@@ -208,7 +208,6 @@ impl Layout {
     pub fn schema(&self) -> Schema {
         Schema {
             name: self.schema.clone(),
-            version: 1,
             doc: String::new(),
             fields: self
                 .fields

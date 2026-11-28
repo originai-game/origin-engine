@@ -12,11 +12,7 @@ fn cook_story(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<String>), CookErro
         .ok_or_else(|| CookError("story was not prepared".into()))?;
     let data = asset.to_bytes().map_err(CookError)?;
     let (mut w, note) = if let og_story::asset::Asset::Quest(q) = asset {
-        let w = BlobWriter::new(
-            format::Quest::type_hash(),
-            format::Quest::schema_version(),
-            stamp,
-        );
+        let w = BlobWriter::new(format::Quest::type_hash(), stamp);
         let objectives: usize = q.stages.iter().map(|s| s.objectives.len()).sum();
         let note = format!(
             "quest '{}': {} stages, {objectives} objectives",
@@ -28,11 +24,7 @@ fn cook_story(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<String>), CookErro
         let og_story::asset::Asset::Dialogue(d) = asset else {
             unreachable!()
         };
-        let w = BlobWriter::new(
-            format::Dialogue::type_hash(),
-            format::Dialogue::schema_version(),
-            stamp,
-        );
+        let w = BlobWriter::new(format::Dialogue::type_hash(), stamp);
         let choices: usize = d.nodes.iter().map(|n| n.choices.len()).sum();
         let note = format!(
             "dialogue '{}': {} nodes, {choices} choices, {} speakers",

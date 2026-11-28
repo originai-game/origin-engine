@@ -14,7 +14,7 @@ interface World {
   # members follow, each quoted below
 ```
 
-<sub>Module `world` line 236</sub>
+<sub>Module `world` line 235</sub>
 
 <a id="member-World-tick"></a>
 
@@ -32,7 +32,7 @@ Binding symbol `og_world_get_tick` · publish builds: kept
 prop tick u32 "Fixed steps taken since the world was created."
 ```
 
-<sub>Module `world` line 239</sub>
+<sub>Module `world` line 238</sub>
 
 <a id="member-World-spawn"></a>
 
@@ -64,7 +64,7 @@ fn spawn {
 }
 ```
 
-<sub>Module `world` line 241</sub>
+<sub>Module `world` line 240</sub>
 
 <a id="member-World-despawn"></a>
 
@@ -96,7 +96,7 @@ fn despawn {
 }
 ```
 
-<sub>Module `world` line 249</sub>
+<sub>Module `world` line 248</sub>
 
 <a id="member-World-alive"></a>
 
@@ -124,7 +124,7 @@ fn alive {
 }
 ```
 
-<sub>Module `world` line 257</sub>
+<sub>Module `world` line 256</sub>
 
 <a id="member-World-has"></a>
 
@@ -155,7 +155,7 @@ fn has {
 }
 ```
 
-<sub>Module `world` line 263</sub>
+<sub>Module `world` line 262</sub>
 
 <a id="member-World-insert"></a>
 
@@ -191,7 +191,7 @@ fn insert {
 }
 ```
 
-<sub>Module `world` line 271</sub>
+<sub>Module `world` line 270</sub>
 
 <a id="member-World-remove"></a>
 
@@ -223,7 +223,7 @@ fn remove {
 }
 ```
 
-<sub>Module `world` line 283</sub>
+<sub>Module `world` line 282</sub>
 
 <a id="member-World-get"></a>
 
@@ -255,7 +255,7 @@ fn get {
 }
 ```
 
-<sub>Module `world` line 292</sub>
+<sub>Module `world` line 291</sub>
 
 <a id="member-World-set"></a>
 
@@ -289,7 +289,7 @@ fn set {
 }
 ```
 
-<sub>Module `world` line 301</sub>
+<sub>Module `world` line 300</sub>
 
 <a id="member-World-resource"></a>
 
@@ -319,7 +319,7 @@ fn resource {
 }
 ```
 
-<sub>Module `world` line 311</sub>
+<sub>Module `world` line 310</sub>
 
 <a id="member-World-children"></a>
 
@@ -347,7 +347,7 @@ fn children {
 }
 ```
 
-<sub>Module `world` line 319</sub>
+<sub>Module `world` line 318</sub>
 
 <a id="member-World-removed"></a>
 
@@ -377,7 +377,7 @@ fn removed {
 }
 ```
 
-<sub>Module `world` line 325</sub>
+<sub>Module `world` line 324</sub>
 
 <a id="member-World-spatial"></a>
 
@@ -408,7 +408,7 @@ fn spatial {
 }
 ```
 
-<sub>Module `world` line 333</sub>
+<sub>Module `world` line 332</sub>
 
 <a id="member-World-state"></a>
 
@@ -436,7 +436,7 @@ fn state {
 }
 ```
 
-<sub>Module `world` line 342</sub>
+<sub>Module `world` line 341</sub>
 
 <a id="member-World-setState"></a>
 
@@ -466,7 +466,7 @@ fn setState {
 }
 ```
 
-<sub>Module `world` line 348</sub>
+<sub>Module `world` line 347</sub>
 
 <a id="member-World-find"></a>
 
@@ -494,7 +494,7 @@ fn find {
 }
 ```
 
-<sub>Module `world` line 355</sub>
+<sub>Module `world` line 354</sub>
 
 <a id="member-World-prefabOf"></a>
 
@@ -522,7 +522,7 @@ fn prefabOf {
 }
 ```
 
-<sub>Module `world` line 361</sub>
+<sub>Module `world` line 360</sub>
 
 <a id="member-World-nameOf"></a>
 
@@ -550,7 +550,7 @@ fn nameOf {
 }
 ```
 
-<sub>Module `world` line 367</sub>
+<sub>Module `world` line 366</sub>
 
 <a id="member-World-setName"></a>
 
@@ -583,7 +583,7 @@ fn setName {
 }
 ```
 
-<sub>Module `world` line 373</sub>
+<sub>Module `world` line 372</sub>
 
 <a id="member-World-query"></a>
 
@@ -612,7 +612,7 @@ fn query {
 }
 ```
 
-<sub>Module `world` line 381</sub>
+<sub>Module `world` line 380</sub>
 
 <a id="member-World-events"></a>
 
@@ -642,7 +642,7 @@ fn events {
 }
 ```
 
-<sub>Module `world` line 388</sub>
+<sub>Module `world` line 387</sub>
 
 <a id="member-World-emit"></a>
 
@@ -674,7 +674,7 @@ fn emit {
 }
 ```
 
-<sub>Module `world` line 396</sub>
+<sub>Module `world` line 395</sub>
 
 <a id="member-World-instantiate"></a>
 
@@ -711,13 +711,13 @@ fn instantiate {
 }
 ```
 
-<sub>Module `world` line 405</sub>
+<sub>Module `world` line 404</sub>
 
 <a id="member-World-snapshot"></a>
 
 #### `World.snapshot`
 
-The world as og-save:4 text: entities, components, names, resources, pending events, module state, schema hashes, the exact engine version and GameDesc.saveVersion. Another engine version or saved layout is refused, never upgraded. Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks.
+The world as og-save: text: entities, components, names, resources, pending events, module state, schema hashes, the exact engine build identity and GameDesc.saveVersion. Another engine build or saved layout is refused, never upgraded. Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks.
 
 Also known as: save game, savegame, checkpoint, serialise the world, persist state, quick save
 
@@ -736,7 +736,7 @@ Binding symbol `og_world_snapshot` · publish builds: kept
 ```ogt
 fn snapshot {
   custom true
-  doc "The world as og-save:4 text: entities, components, names, resources, pending events, module state, schema hashes, the exact engine version and GameDesc.saveVersion. Another engine version or saved layout is refused, never upgraded. Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks."
+  doc "The world as og-save: text: entities, components, names, resources, pending events, module state, schema hashes, the exact engine build identity and GameDesc.saveVersion. Another engine build or saved layout is refused, never upgraded. Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks."
   aliases "save game, savegame, checkpoint, serialise the world, persist state, quick save"
   param desc SnapshotDesc "The whole world, or a selection: tagged entities and chosen resources." {
     optional true
@@ -745,13 +745,13 @@ fn snapshot {
 }
 ```
 
-<sub>Module `world` line 415</sub>
+<sub>Module `world` line 414</sub>
 
 <a id="member-World-openSave"></a>
 
 #### `World.openSave`
 
-Open a current-engine save for editing (SaveEdit), without restoring it. Other engine versions are refused; the engine never upgrades its records or module state. GameDesc.migrations may explicitly edit game-owned records before strict layout validation.
+Open a current-engine save for editing (SaveEdit), without restoring it. Other engine build identities are refused; the engine never upgrades its records or module state. GameDesc.migrations may explicitly edit game-owned records before strict layout validation.
 
 ```ts
 World.openSave(save: string): Result<SaveEdit>
@@ -768,19 +768,19 @@ Binding symbol `og_world_open_save` · publish builds: kept
 ```ogt
 fn openSave {
   custom true
-  doc "Open a current-engine save for editing (SaveEdit), without restoring it. Other engine versions are refused; the engine never upgrades its records or module state. GameDesc.migrations may explicitly edit game-owned records before strict layout validation."
+  doc "Open a current-engine save for editing (SaveEdit), without restoring it. Other engine build identities are refused; the engine never upgrades its records or module state. GameDesc.migrations may explicitly edit game-owned records before strict layout validation."
   param save String "The text world.snapshot returned."
   returns Result.SaveEdit "Refused for text world.snapshot did not write, or a save of a newer GameDesc.saveVersion."
 }
 ```
 
-<sub>Module `world` line 425</sub>
+<sub>Module `world` line 424</sub>
 
 <a id="member-World-restore"></a>
 
 #### `World.restore`
 
-Replace the world with a current-engine snapshot; a selection replaces only its tagged entities and resources. Other engine versions and saved layouts are refused, never automatically upgraded. GameDesc.migrations may explicitly edit game-owned data; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first.
+Replace the world with a current-engine snapshot; a selection replaces only its tagged entities and resources. Other engine build identities and saved layouts are refused, never automatically upgraded. GameDesc.migrations may explicitly edit game-owned data; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first.
 
 ```ts
 World.restore(save: string, desc?: RestoreDesc): Result<void>
@@ -791,18 +791,18 @@ World.restore(save: string, desc?: RestoreDesc): Result<void>
 | `save` | `string` | no | The text world.snapshot returned. |
 | `desc` | `RestoreDesc` | yes | Whether to restore the saved input instead of keeping the host's. |
 
-**Returns** `Result<void>`: Refused, with nothing changed, for text world.snapshot did not write, another engine version, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility.
+**Returns** `Result<void>`: Refused, with nothing changed, for text world.snapshot did not write, another engine build identity, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility.
 
 Binding symbol `og_world_restore` · publish builds: kept
 
 ```ogt
 fn restore {
   custom true
-  doc "Replace the world with a current-engine snapshot; a selection replaces only its tagged entities and resources. Other engine versions and saved layouts are refused, never automatically upgraded. GameDesc.migrations may explicitly edit game-owned data; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first."
+  doc "Replace the world with a current-engine snapshot; a selection replaces only its tagged entities and resources. Other engine build identities and saved layouts are refused, never automatically upgraded. GameDesc.migrations may explicitly edit game-owned data; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first."
   param save String "The text world.snapshot returned."
   param desc RestoreDesc "Whether to restore the saved input instead of keeping the host's."
-  returns Result.Void "Refused, with nothing changed, for text world.snapshot did not write, another engine version, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility."
+  returns Result.Void "Refused, with nothing changed, for text world.snapshot did not write, another engine build identity, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility."
 }
 ```
 
-<sub>Module `world` line 432</sub>
+<sub>Module `world` line 431</sub>

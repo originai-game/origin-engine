@@ -3,15 +3,15 @@
 //!
 //! | item | what it is |
 //! |---|---|
-//! | [`Probe`] | RuntimeProbe protocol 5 + `hello`, `capture`, `sweep`, `reload`, `snapshot`, `restore`, `dump`, `commands`; the command channel's scheduler and actions |
+//! | [`Probe`] | the current RuntimeProbe contract + `hello`, `capture`, `sweep`, `reload`, `snapshot`, `restore`, `dump`, `commands`; the command channel's scheduler and actions |
 //! | [`Probe::call`] | the transport-free JSON-RPC 2.0 entry (`call(json) -> json`) |
 //! | [`server::ProbeServer`] | the loopback WebSocket at `127.0.0.1:<port>/probe` (feature `ws`, native only) |
 //! | [`command`] | the script grammar ([`command::parse`]), registry entries, reports, outputs |
 //! | [`hooks`] | what hosts and modules provide: [`Capture`], [`UiTree`] (+ [`StaticUi`]), [`Reloader`] |
-//! | [`input`] | protocol 5's [`InjectedInput`], the `Input` resource, the [`InputSink`] seam |
+//! | [`input`] | [`InjectedInput`], the `Input` resource, the [`InputSink`] seam |
 //! | [`Names`] | probe entity ids: names, or `#<index>.<generation>` |
 //!
-//! Rules: a refusal is `false`/`null` exactly as protocol 5; a JSON-RPC
+//! Rules: a refusal is `false`/`null` exactly as the current probe contract; a JSON-RPC
 //! error is only for a malformed call, an unknown method (`-32601`) or a
 //! fault. The probe never writes files and never reads a clock; every call
 //! is answered on the world's thread between ticks. With the `publish`
@@ -53,6 +53,6 @@ pub use names::Names;
 pub use probe::{
     AfterTickFn, BUILD, DeriveFn, ENGINE_VERSION, FRAME_UNCHECKED, GateFn, Heard, InputFilterFn,
     ListenFn, MAX_CAPTURE_EDGE, MAX_CAPTURE_VIEWS, MAX_SNAPSHOTS, MAX_SWEEP_VALUES, MEMBERS,
-    PLAYTEST_MAX_TICKS, PROBE_PROGRAM_MAX_OPERATIONS, PROBE_VERSION, PROBE_WIRE_VERSION,
-    PUBLISH_MEMBERS, Probe, ReaderFn, SweepDesc, resource_json, served_members, time_json,
+    PLAYTEST_MAX_TICKS, PROBE_PROGRAM_MAX_OPERATIONS, PUBLISH_MEMBERS, Probe, ReaderFn, SweepDesc,
+    resource_json, served_members, time_json,
 };

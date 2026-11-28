@@ -73,7 +73,7 @@ fn cooked() -> Result<&'static PathBuf, String> {
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         std::fs::create_dir_all(root.join("src")).map_err(|e| e.to_string())?;
         for (file, text) in [
-            ("og-project.json", r#"{"version":1,"name":"Plants","engine":"0.9.0"}"#),
+            ("og-project.json", r#"{"name":"Plants","engine":"0.9.0"}"#),
             ("project.ts", "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'plants',entry:'src/main.ts'});"),
             ("src/main.ts", ""),
         ] {

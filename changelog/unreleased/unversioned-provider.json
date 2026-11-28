@@ -1,0 +1,1 @@
+{"breaking":[{"member":"@origingame/engine/provider","change":"Removed PROVIDER_VERSION. PlatformProvider and RoomProvider have one current shape, validated by their existing conformance helpers.","fix":"Remove PROVIDER_VERSION imports and numeric dispatch; implement the methods and answer shapes of the installed engine's provider contract."}]}

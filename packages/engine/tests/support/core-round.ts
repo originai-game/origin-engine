@@ -78,7 +78,7 @@ if (which === "startup") {
     return result.reason;
   });
   out.invalid = [
-    "type project\nversion 1\n---\ntick 30", null,
+    "type project\n---\ntick 30", null,
     { tick: 0 }, { tick: 241 }, { tick: 30.5 }, { seed: -1 }, { seed: 4294967296 },
     { saveVersion: 0 }, { unknown: 1 }, { flow: { dialogue: "x", unknown: true } }, { tick: null },
   ].map((project) => {

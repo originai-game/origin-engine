@@ -2658,8 +2658,8 @@ unsafe extern "C" fn og_commands_schedule(args: *const crate::OgValue, out: *mut
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
-unsafe extern "C" fn og_runtime_probe_get_version(args: *const crate::OgValue, out: *mut crate::OgValue) {
-    let r = <Host as ProbeApi>::og_runtime_probe_get_version(&Host, unsafe { crate::arg(args, 0) });
+unsafe extern "C" fn og_runtime_probe_get_engine_build(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProbeApi>::og_runtime_probe_get_engine_build(&Host, unsafe { crate::arg(args, 0) });
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
@@ -4049,7 +4049,7 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_commands_help", arity: 1, call: og_commands_help },
     #[cfg(not(feature = "publish"))]
     crate::Symbol { name: c"og_commands_schedule", arity: 2, call: og_commands_schedule },
-    crate::Symbol { name: c"og_runtime_probe_get_version", arity: 1, call: og_runtime_probe_get_version },
+    crate::Symbol { name: c"og_runtime_probe_get_engine_build", arity: 1, call: og_runtime_probe_get_engine_build },
     crate::Symbol { name: c"og_runtime_probe_tick", arity: 1, call: og_runtime_probe_tick },
     crate::Symbol { name: c"og_runtime_probe_state", arity: 1, call: og_runtime_probe_state },
     #[cfg(not(feature = "publish"))]

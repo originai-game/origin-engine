@@ -13,7 +13,7 @@ A key event. `key` names the physical key as KeyboardEvent.code does: ArrowRight
 | `key` | `string` | `""` | — | — | — | The physical key code. |
 | `action` | `KeyAction` | `"press"` | — | — | — | Press, down or up. |
 | `modifiers` | `Modifiers` | `{ alt: false, control: false, platform: false, shift: false }` | — | — | optional | Held modifiers; omitted means none. |
-| `at` | `number` | `0` | -1 … 1 | — | optional | When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it. An engine extension of protocol 5. |
+| `at` | `number` | `0` | -1 … 1 | — | optional | When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it. |
 
 ```ogt
 struct KeyInput {
@@ -23,7 +23,7 @@ struct KeyInput {
   field modifiers Modifiers "Held modifiers; omitted means none." {
     optional true
   }
-  field at f32 "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it. An engine extension of protocol 5." {
+  field at f32 "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it." {
     min -1
     max 1
     optional true

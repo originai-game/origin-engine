@@ -18,7 +18,7 @@
 // - input: keyboard, pointers (touch ids carried), gamepads as keys;
 // - the error card (§6): the reason, the last 200 log lines and the world
 //   dump (state in a publish build), with Reload and Copy report;
-// - the probe: `globalThis.__runtime_probe__` (protocol 5, every member a
+// - the probe: `globalThis.__runtime_probe__` (current shape, every member a
 //   Promise, plus `lanes`, `memory()` (what the engine holds), `trace()`
 //   and `saveTrace()` (the run's Chrome trace; `?trace` records from the
 //   boot), `perf()` (the engine's performance record, guide perf), `boot`
@@ -30,6 +30,7 @@
 //   only when the install criteria hold;
 // - "Made with Origin Engine" in the corner unless the project turns it off.
 
+import { ENGINE_BUILD } from "../src/build-identity.ts";
 import type { ProjectStartup } from "../types/index.d.ts";
 import { Shell } from "../src/web/shell.ts";
 import { webGpuAbsent } from "../src/web/webgpu.ts";
@@ -162,7 +163,7 @@ const MEMBERS = [
   "describe", "expect", "expectations", "marks", "timeline", "logs", "set", "get",
 ] as const;
 
-/** Positional protocol-5 arguments to JSON-RPC params, as og-probe reads them. */
+/** Positional probe arguments to JSON-RPC params, as og-probe reads them. */
 export function probeParams(member: string, args: unknown[]): Record<string, unknown> {
   switch (member) {
     case "advance":
@@ -841,12 +842,12 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
 
   // ── the probe: in-page and over the og-probe wire ────────────────────
   // `lanes`: the mode the engine got at boot (on with its Workers, or why it runs single-threaded).
-  const probe: Record<string, unknown> = { version: 5, substrate: "origin-engine", lanes: Object.freeze({ ...lanes }) };
+  const probe: Record<string, unknown> = { engineBuild: ENGINE_BUILD, substrate: "origin-engine", lanes: Object.freeze({ ...lanes }) };
   // `error`: what stopped the engine (a panic with its tick and lane, an error, a hang), null while it runs.
   Object.defineProperty(probe, "error", { get: () => shell.error, enumerable: true });
   // `boot`: where the Worker's boot went (src/web/worker.ts BootPhases), null before the first frame.
   Object.defineProperty(probe, "boot", { get: () => shell.boot, enumerable: true });
-  for (const m of MEMBERS) probe[m] = (...args: unknown[]) => shell.probe(m, probeParams(m, args));
+  for (const m of MEMBERS) probe[m] = (...args: unknown[]) => shell.probe(m, m === "hello" ? { engineBuild: ENGINE_BUILD } : probeParams(m, args));
   // `memory`: what the engine holds (ProbeMemory), from the Worker in every build (a publish probe has no `memory`).
   probe["memory"] = () => shell.call("memory");
   // `trace`: the run's Chrome trace, as `og run --trace` writes it ("take", "start", "stop");

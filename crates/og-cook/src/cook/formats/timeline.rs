@@ -165,12 +165,7 @@ fn plan<'a>(cx: &Cx<'a>, _: &mut PlanState, s: &'a Source, hash: [u8; 8], outs: 
     let canonical = p.timeline.to_text();
     let st = stamp(
         &[Area::Scene],
-        &[
-            b"timeline TS 1",
-            &hash,
-            canonical.as_bytes(),
-            deps.as_bytes(),
-        ],
+        &[b"timeline TS", &hash, canonical.as_bytes(), deps.as_bytes()],
     );
     outs.push((
         s.rel.clone(),
@@ -201,11 +196,7 @@ impl Job for TimelineJob<'_> {
             )));
         }
         let t = self.timeline;
-        let mut w = BlobWriter::new(
-            format::Timeline::type_hash(),
-            format::Timeline::schema_version(),
-            p.stamp,
-        );
+        let mut w = BlobWriter::new(format::Timeline::type_hash(), p.stamp);
         w.table(
             "meta",
             &[format::TimelineMeta {

@@ -1,0 +1,1 @@
+{"breaking":[{"member":"og.load.data content manifest","change":"Removed format. Content manifests contain { catalog, version, files, packs? }; version identifies an immutable content publication, not its layout.","fix":"Publish the current manifest without format, preserving catalog/version identity and all integrity digests. Unknown top-level fields are refused."}]}

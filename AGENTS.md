@@ -4,7 +4,7 @@ Current rules only; history is in git. Design `docs/design.md`, UI
 `docs/ui.md`, gate and toolchain `docs/ci.md`, release `docs/release.md`,
 status `docs/roadmap.md`. Platform contracts implemented here:
 `origingame/docs/game-workflow.md` and
-`origin-agent/packages/contracts/src/probe.ts` (probe, protocol 5).
+`origin-agent/packages/contracts/src/probe.ts` (current probe shape, exact engine build identity).
 
 ## Ownership
 
@@ -24,8 +24,7 @@ status `docs/roadmap.md`. Platform contracts implemented here:
   - `packages/knowledge/scripts/mount.ts`: `installed`, `mount`, `summary`.
   - `packages/knowledge/scripts/lib.ts`: `payload`, `defaultRoots`,
     `PayloadFile`, `Roots`.
-  - `packages/engine/src/provider.ts` (`@origingame/engine/provider`) and
-    `PROVIDER_VERSION` (`docs/design.md` §2.8 Providers).
+  - `packages/engine/src/provider.ts` (`@origingame/engine/provider`), the current provider shape without a format version (`docs/design.md` §2.8 Providers).
   - `packages/knowledge/scripts/brief.ts`: `artBrief`, `readLook`,
     `presetLook` (`docs/art.md` §2.2).
   - A version's `manifest.json` at `/downloads/engine/<version>/` and
@@ -34,7 +33,7 @@ status `docs/roadmap.md`. Platform contracts implemented here:
     `knowledge/presets/`, `knowledge/scaffold/` (`origin-engine.json`,
     `distribution.json`, `template/`) and `knowledge/wiki/` paths
     (`docs/release.md` §2, `packages/knowledge/knowledge.json`).
-  - Scaffold `og-project.json` (`version: 1`, concrete `engine`, `name`, optional
+  - Scaffold `og-project.json` (concrete `engine`, `name`, optional
     preset or content-ref `look`) and `project.ts` (`defineProject`), plus the
     checked JSON from `og project --json`; the platform never evaluates TS.
   - `og test --json`, `og probe`, `og build --json` and where outputs land
@@ -75,6 +74,7 @@ status `docs/roadmap.md`. Platform contracts implemented here:
   replaces in the same stack: no second path, legacy field, alias, shim,
   save or schema migration, or version fallback. A change a game sees is a
   breaking changelog fragment saying what to write instead.
+- **One current format, no format numbers.** Author and platform documents carry their current shape, never schema, layout or format revision fields. The engine release is the product version. Internal caches use content hashes; saves and engine-owned peer handshakes use the exact source-derived engine build identity. Game save versions and live mutation counters are not engine format revisions.
 - **Size and speed cuts never cost features.** Data only some games need
   is loaded or packed on demand; an optimisation never removes what a frame
   shows. A cost worth cutting goes behind a quality tier or a setting the

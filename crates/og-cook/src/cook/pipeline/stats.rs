@@ -1040,7 +1040,6 @@ pub fn cook_report_json(report: &Report, cooked: &Path, budgets: &Budgets) -> Va
         assets.push(entry);
     }
     let mut out = json!({
-        "version": 1,
         "cooker": report.cooker,
         "budgets": budgets.to_json(),
         "totals": {

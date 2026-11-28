@@ -45,22 +45,14 @@ pub(crate) struct Block {
     pub block: Box<dyn StateBlock>,
 }
 
-/// The optional trailer a block appends after its first form's bytes, so a
-/// block with no version of its own (`og.physics`, `og.nav`, `og.ai`) can
-/// grow without a format change: `OGXT` (a magic `u32`), a format version
-/// byte ([`TRAILER_VERSION`]), then sections of a `u16` tag, a `u32` length
-/// and that many bytes, all little-endian, tags strictly ascending. A block
-/// writes it only when a section is non-empty, so a state using no
-/// extension saves (and hashes) byte for byte as before; a decoder skips a
-/// tag it does not know, so a later extension adds a tag, not a format.
+/// Optional tagged state sections after a block's current payload: OGXT, then
+/// a u16 tag, u32 length and bytes, little-endian, with strictly ascending tags.
+/// The enclosing snapshot checks the exact engine build identity.
 pub mod trailer {
     use og_core::{Error, ErrorKind, Result};
 
     /// The trailer's first four bytes.
     pub const TRAILER_MAGIC: [u8; 4] = *b"OGXT";
-    /// The layout of the section headers that follow the magic.
-    pub const TRAILER_VERSION: u8 = 1;
-
     /// Appends the trailer holding `sections` (`(tag, bytes)`, tags strictly
     /// ascending) to `out`; nothing when `sections` is empty.
     pub fn write(out: &mut Vec<u8>, sections: &[(u16, Vec<u8>)]) {
@@ -69,7 +61,6 @@ pub mod trailer {
         }
         debug_assert!(sections.windows(2).all(|w| w[0].0 < w[1].0));
         out.extend_from_slice(&TRAILER_MAGIC);
-        out.push(TRAILER_VERSION);
         for (tag, bytes) in sections {
             out.extend_from_slice(&tag.to_le_bytes());
             out.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
@@ -94,18 +85,9 @@ pub mod trailer {
         rest = rest
             .strip_prefix(&TRAILER_MAGIC)
             .ok_or_else(|| bad("does not start with OGXT"))?;
-        let (&version, body) = rest
-            .split_first()
-            .ok_or_else(|| bad("ends before its version"))?;
-        if version != TRAILER_VERSION {
-            return Err(bad(&format!(
-                "has version {version}, not {TRAILER_VERSION}"
-            )));
-        }
-        if body.is_empty() {
+        if rest.is_empty() {
             return Err(bad("has no sections"));
         }
-        rest = body;
         while !rest.is_empty() {
             if rest.len() < 6 {
                 return Err(bad("ends inside a section header"));

@@ -107,8 +107,7 @@ pub(crate) struct Goal {
     pub speed: f32,
     pub arrival_heading: Option<f32>,
     pub deceleration: f32,
-    /// How fast a walk gains speed, m/s² (infinite: at full speed in its
-    /// first tick, as goals saved before MOTION5 did).
+    /// How fast a walk gains speed, m/s² (infinite: at full speed in its first tick).
     pub acceleration: f32,
     /// A jump's apex over its takeoff, m (`height`), and the seconds before
     /// takeoff (`prepare`); its `duration` is the recovery after landing,

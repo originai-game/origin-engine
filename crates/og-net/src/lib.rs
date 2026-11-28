@@ -6,7 +6,7 @@
 //!   `error`): the web shell maps them onto the platform's rooms
 //!   (docs/platform-asks.md), the native host onto the relay below. The
 //!   relay speaks exactly these shapes as WebSocket text frames.
-//! - [`state`]: a world snapshot (og-ecs's format 2 to 4) read without a
+//! - [`state`]: a current world snapshot read without a
 //!   world: the shared hash lockstep compares (the snapshot with each
 //!   peer's own session left out) and the component-level diff of two
 //!   snapshots that answers "what is not deterministic".

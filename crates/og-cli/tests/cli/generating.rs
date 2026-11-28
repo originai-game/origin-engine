@@ -12,7 +12,7 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
     };
     write(
         "og-project.json",
-        r#"{"version":1,"name":"Materials","engine":"0.9.0"}"#,
+        r#"{"name":"Materials","engine":"0.9.0"}"#,
     );
     write(
         "project.ts",
@@ -110,7 +110,7 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
     // make writes author images that deliberately collide with derived maps.
     write(
         "og-project.json",
-        r#"{"version":1,"name":"Materials","engine":"0.9.0","look":"pixel"}"#,
+        r#"{"name":"Materials","engine":"0.9.0","look":"pixel"}"#,
     );
     let out = cook();
     assert!(out.status.success(), "{}", text(&out));
@@ -195,7 +195,7 @@ fn typed_material_libraries_generate_maps_and_drive_author_tools() {
     assert_eq!(out.status.code(), Some(2));
     assert!(text(&out).contains("unknown"), "{}", text(&out));
     write("modules/north/content/library.ts", library);
-    write("assets/old.ogt", "type materials\nversion 1\n---\n");
+    write("assets/old.ogt", "type materials\n---\n");
     let out = cook();
     assert!(
         !out.status.success(),
@@ -221,10 +221,7 @@ fn rig2d_cooks_native_fields_imports_and_captured_parts() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Rig","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Rig","engine":"0.9.0"}"#);
     write(
         "project.ts",
         "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'rig',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
@@ -386,10 +383,7 @@ fn rig2d_cooks_native_fields_imports_and_captured_parts() {
         assert!(text(&out).contains("content/hero.ts:"), "{}", text(&out));
     }
     write("content/hero.ts", &authored);
-    write(
-        "assets/old.ogt",
-        "type rig2d\nversion 1\n---\ntexture \"atlas.png\"\n",
-    );
+    write("assets/old.ogt", "type rig2d\n---\ntexture \"atlas.png\"\n");
     let out = cook();
     assert!(!out.status.success(), "{}", text(&out));
 }
@@ -405,10 +399,7 @@ fn lightmap_bakes_roundtrip_typed_sources_and_module_ownership() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Lighting","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Lighting","engine":"0.9.0"}"#);
     write(
         "project.ts",
         "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'lighting',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
@@ -523,10 +514,7 @@ fn typed_locale_tools_extract_and_eject_without_overwriting_sources() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Locales","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Locales","engine":"0.9.0"}"#);
     write(
         "project.ts",
         "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'locales',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
@@ -644,7 +632,7 @@ fn typed_terrains_load_module_images_noise_and_ordered_model_stamps() {
     for prefix in ["", "materials/"] {
         write(
             &format!("{prefix}og-project.json"),
-            r#"{"version":1,"name":"Terrain","engine":"0.9.0"}"#,
+            r#"{"name":"Terrain","engine":"0.9.0"}"#,
         );
         write(&format!("{prefix}src/main.ts"), "export default {};");
     }
@@ -800,7 +788,7 @@ fn typed_terrains_load_module_images_noise_and_ordered_model_stamps() {
     write("modules/north/content/surface.ts", declaration);
     write(
         "assets/removed.ogt",
-        "type terrain\nversion 1\n---\nheightmap \"height.png\"\n",
+        "type terrain\n---\nheightmap \"height.png\"\n",
     );
     let out = cook(&root);
     assert!(!out.status.success(), "terrain OGT authoring accepted");
@@ -822,10 +810,7 @@ fn typed_timelines_load_tracks_captions_and_module_references() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, contents).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Timeline","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Timeline","engine":"0.9.0"}"#);
     write(
         "project.ts",
         "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'timeline',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
@@ -1016,10 +1001,7 @@ fn typed_timelines_load_tracks_captions_and_module_references() {
         assert!(!out.status.success(), "accepted {invalid}");
     }
     write("content/timelines/intro.ts", declaration);
-    write(
-        "assets/removed.ogt",
-        "type timeline\nversion 1\n---\nduration 1\n",
-    );
+    write("assets/removed.ogt", "type timeline\n---\nduration 1\n");
     let out = cook();
     assert!(!out.status.success(), "accepted author OGT");
 }
@@ -1034,10 +1016,7 @@ fn typed_videos_cook_module_media_and_localized_audio() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Video","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Video","engine":"0.9.0"}"#);
     let project = "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({id:'video',entry:'src/main.ts',roots:[ref('base/clips/intro#frames#layer1')],modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});";
     write("project.ts", project);
     write("src/main.ts", "export default {};");
@@ -1243,10 +1222,7 @@ fn typed_videos_cook_module_media_and_localized_audio() {
         std::fs::remove_file(root.join("sources/link.mp4")).unwrap();
         write("content/clips/intro.ts", declaration);
     }
-    write(
-        "assets/old.ogt",
-        "type video\nversion 1\n---\nsource \"intro.mp4\"\n",
-    );
+    write("assets/old.ogt", "type video\n---\nsource \"intro.mp4\"\n");
     let out = cook();
     assert!(!out.status.success());
     assert!(
@@ -1266,10 +1242,7 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Icons","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Icons","engine":"0.9.0"}"#);
     write(
         "project.ts",
         "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'icons',entry:'src/main.ts',modules:[{id:'north',root:'modules/north',dependsOn:['base']}]});",
@@ -1358,10 +1331,7 @@ fn typed_icons_load_module_svg_aliases_and_builtin_styles() {
         std::fs::remove_file(root.join("sources/icons/link")).unwrap();
         write("content/icons/ui.ts", declaration);
     }
-    write(
-        "assets/old.ogt",
-        "type icons\nversion 1\n---\nicon \"gate\"\n",
-    );
+    write("assets/old.ogt", "type icons\n---\nicon \"gate\"\n");
     let out = cook();
     assert!(!out.status.success());
     assert!(
@@ -1446,7 +1416,7 @@ fn typed_environments_cook_module_images_and_refresh_cached_maps() {
     };
     write(
         "og-project.json",
-        r#"{"version":1,"name":"Environments","engine":"0.9.0"}"#,
+        r#"{"name":"Environments","engine":"0.9.0"}"#,
     );
     write(
         "project.ts",
@@ -1598,7 +1568,7 @@ fn typed_environments_cook_module_images_and_refresh_cached_maps() {
     }
     write(
         "assets/old.ogt",
-        "type environment\nversion 1\n---\nsource \"sky.hdr\"\n",
+        "type environment\n---\nsource \"sky.hdr\"\n",
     );
     let out = cook();
     assert!(!out.status.success());
@@ -1617,10 +1587,7 @@ fn typed_vectors_cook_explicit_svg_inputs_and_inline_geometry() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Vectors","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Vectors","engine":"0.9.0"}"#);
     write(
         "project.ts",
         "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'vectors',entry:'src/main.ts',modules:[{id:'island',root:'modules/island',dependsOn:['base']}]});",
@@ -1728,7 +1695,7 @@ fn typed_vectors_cook_explicit_svg_inputs_and_inline_geometry() {
     }
     write(
         "assets/old.ogt",
-        "type vector\nversion 1\n---\nsource \"emblem.svg\"\n",
+        "type vector\n---\nsource \"emblem.svg\"\n",
     );
     let out = cook();
     assert!(!out.status.success(), "removed OGT vector accepted");
@@ -1749,10 +1716,7 @@ fn typed_texture_arrays_cook_module_inputs_and_real_layers() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Arrays","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Arrays","engine":"0.9.0"}"#);
     let project = "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({id:'arrays',entry:'src/main.ts',modules:[{id:'island',root:'modules/island',dependsOn:['base']}],roots:[ref('base/nested/tiles#layer1'),ref('island/nested/tiles#layer0')]});";
     write("project.ts", project);
     write("src/main.ts", "export default {};\n");
@@ -1896,7 +1860,7 @@ fn typed_texture_arrays_cook_module_inputs_and_real_layers() {
     }
     write(
         "assets/old.ogt",
-        "type texture-array\nversion 1\n---\nlayer \"a.png\"\n",
+        "type texture-array\n---\nlayer \"a.png\"\n",
     );
     let out = cook();
     assert!(!out.status.success(), "removed OGT author input accepted");
@@ -2002,7 +1966,7 @@ fn checked_project_startup_is_fresh_and_metadata_is_read_only() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    let metadata = "{\n  \"version\": 1, \"name\": \"港口\", \"engine\": \"dev.20261126.3\",\n  \"look\": {\"$ogRef\":\"base/looks/harbor\"}\n}\n";
+    let metadata = "{\n  \"name\": \"港口\", \"engine\": \"dev.20261126.3\",\n  \"look\": {\"$ogRef\":\"base/looks/harbor\"}\n}\n";
     write("og-project.json", metadata);
     write("project.ogt", "THIS MUST NOT BE PARSED");
     write("src/main.ts", "throw new Error('GAME_EXECUTED');");
@@ -2090,10 +2054,7 @@ fn checked_project_startup_is_fresh_and_metadata_is_read_only() {
         "project.ts",
         "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'startup',entry:'src/main.ts'});",
     );
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Minimal","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Minimal","engine":"0.9.0"}"#);
     let minimal = snapshot();
     assert!(minimal.status.success(), "{}", text(&minimal));
     let minimal: serde_json::Value = serde_json::from_slice(&minimal.stdout).unwrap();
@@ -2123,10 +2084,7 @@ fn project_types_refresh_without_merging_module_roles() {
         std::fs::create_dir_all(at.parent().unwrap()).unwrap();
         std::fs::write(at, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Types","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Types","engine":"0.9.0"}"#);
     write(
         "project.ts",
         &format!(
@@ -2481,7 +2439,7 @@ fn generated_effect_sources_cook_and_link() {
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
     std::fs::write(
         root.join("og-project.json"),
-        r#"{"version":1,"name":"Effects","engine":"0.9.0"}"#,
+        r#"{"name":"Effects","engine":"0.9.0"}"#,
     )
     .unwrap();
     std::fs::write(root.join("project.ts"), "import {defineProject,ref} from '@origingame/engine/author'; export default defineProject({id:'effects',entry:'src/main.ts',roots:[ref('base/volume#array'),ref('base/volume#emission#array#layer2')]});").unwrap();
@@ -2584,11 +2542,7 @@ export default file['effect-texture']({
         text(&out)
     );
     std::fs::write(root.join("content/volume.ts"), volume).unwrap();
-    std::fs::write(
-        assets.join("volume.ogt"),
-        "type effect-texture\nversion 1\n---\n",
-    )
-    .unwrap();
+    std::fs::write(assets.join("volume.ogt"), "type effect-texture\n---\n").unwrap();
     let out = cook("off");
     assert!(!out.status.success(), "removed OGT author entry accepted");
     assert!(
@@ -2620,7 +2574,7 @@ fn animation_graph_cooks_with_tracked_clip_bindings() {
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
     std::fs::write(
         root.join("og-project.json"),
-        r#"{"version":1,"name":"Graph","engine":"0.9.0"}"#,
+        r#"{"name":"Graph","engine":"0.9.0"}"#,
     )
     .unwrap();
     std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'graph',entry:'src/main.ts'});").unwrap();
@@ -2819,11 +2773,7 @@ fn animation_graph_cooks_with_tracked_clip_bindings() {
         assert!(text(&out).contains("content/graph.ts"), "{}", text(&out));
     }
     std::fs::remove_file(root.join("content/graph.ts")).unwrap();
-    std::fs::write(
-        assets.join("old.ogt"),
-        "type animgraph\nversion 1\n---\nsprite true\n",
-    )
-    .unwrap();
+    std::fs::write(assets.join("old.ogt"), "type animgraph\n---\nsprite true\n").unwrap();
     assert!(!cook().status.success(), "old author graph accepted");
 }
 
@@ -2840,7 +2790,7 @@ fn generated_fields_load_losslessly_and_feed_particles() {
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
     std::fs::write(
         root.join("og-project.json"),
-        r#"{"version":1,"name":"Field","engine":"0.9.0"}"#,
+        r#"{"name":"Field","engine":"0.9.0"}"#,
     )
     .unwrap();
     std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'field',entry:'src/main.ts'});").unwrap();
@@ -2979,7 +2929,7 @@ fn generated_fields_load_losslessly_and_feed_particles() {
     std::fs::remove_file(root.join("content/source.ts")).unwrap();
     std::fs::write(
         assets.join("old.ogt"),
-        "type field\nversion 1\n---\ndimensions 1 1 1\nchannels 1\nvalues 3\n",
+        "type field\n---\ndimensions 1 1 1\nchannels 1\nvalues 3\n",
     )
     .unwrap();
     let out = cook();
@@ -3554,7 +3504,7 @@ fn generated_tilemap_cooks_loads_and_rejects_invalid_grids() {
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
     std::fs::write(
         root.join("og-project.json"),
-        r#"{"version":1,"name":"Map","engine":"0.9.0"}"#,
+        r#"{"name":"Map","engine":"0.9.0"}"#,
     )
     .unwrap();
     std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'map',entry:'src/main.ts'});").unwrap();
@@ -3650,7 +3600,7 @@ export default file.tilemap({width:3,height:2,tileWidth:8,tileHeight:16,unit:3,
         assert!(text(&out).contains("content/map.ts"), "{}", text(&out));
     }
     std::fs::remove_file(root.join("content/map.ts")).unwrap();
-    std::fs::write(assets.join("map.ogt"), "type tilemap\nversion 1\n---\n").unwrap();
+    std::fs::write(assets.join("map.ogt"), "type tilemap\n---\n").unwrap();
     let out = cook();
     assert!(!out.status.success());
     assert!(
@@ -3671,7 +3621,7 @@ fn generated_pcm_cooks_as_an_authored_sound() {
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
     std::fs::write(
         root.join("og-project.json"),
-        r#"{"version":1,"name":"PCM","engine":"0.9.0"}"#,
+        r#"{"name":"PCM","engine":"0.9.0"}"#,
     )
     .unwrap();
     std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'pcm',entry:'src/main.ts'});").unwrap();
@@ -3755,7 +3705,7 @@ fn generated_pcm_cooks_as_an_authored_sound() {
         );
     }
     std::fs::remove_file(root.join("content/made.ts")).unwrap();
-    std::fs::write(assets.join("made.ogt"), "type sound\nversion 1\n---\n").unwrap();
+    std::fs::write(assets.join("made.ogt"), "type sound\n---\n").unwrap();
     let old = cook();
     assert!(!old.status.success());
     assert!(
@@ -3868,11 +3818,7 @@ fn generated_pcm_cooks_as_an_authored_sound() {
         assert!(text(&out).contains(message), "{}", text(&out));
     }
     std::fs::remove_file(root.join("content/bad.ts")).unwrap();
-    std::fs::write(
-        assets.join("old.ogt"),
-        "type sfx\nversion 1\n---\npreset \"click\"\n",
-    )
-    .unwrap();
+    std::fs::write(assets.join("old.ogt"), "type sfx\n---\npreset \"click\"\n").unwrap();
     let out = cook();
     assert!(!out.status.success());
     assert!(
@@ -3895,7 +3841,7 @@ fn generated_mesh_cooks_with_attributes_and_placed_frames() {
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
     std::fs::write(
         root.join("og-project.json"),
-        r#"{"version":1,"name":"Mesh","engine":"0.9.0"}"#,
+        r#"{"name":"Mesh","engine":"0.9.0"}"#,
     )
     .unwrap();
     std::fs::write(root.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'mesh',entry:'src/main.ts'});").unwrap();
@@ -4084,7 +4030,7 @@ fn generated_scene_cooks_as_authored_declarations() {
     std::fs::write(root.join("src/main.ts"), "export default {};\n").unwrap();
     std::fs::write(
         root.join("og-project.json"),
-        r#"{"version":1,"name":"Scene","engine":"0.9.0"}"#,
+        r#"{"name":"Scene","engine":"0.9.0"}"#,
     )
     .unwrap();
     std::fs::create_dir_all(root.join("src/schema")).unwrap();
@@ -4167,10 +4113,7 @@ fn source_commands_generate_and_edit_checked_declarations() {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, text).unwrap();
     };
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Source","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Source","engine":"0.9.0"}"#);
     write(
         "project.ts",
         "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'source',entry:'src/main.ts',schemas:['src/schema/records.ts']});",

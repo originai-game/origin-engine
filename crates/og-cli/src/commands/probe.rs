@@ -38,9 +38,16 @@ pub fn call(
 pub fn call_with_timeout(
     port: u16,
     method: &str,
-    params: serde_json::Value,
+    mut params: serde_json::Value,
     timeout: Duration,
 ) -> Result<serde_json::Value, String> {
+    if method == "hello"
+        && let Some(params) = params.as_object_mut()
+    {
+        params
+            .entry("engineBuild")
+            .or_insert_with(|| og_core::build_identity::ENGINE.into());
+    }
     let url = format!("ws://127.0.0.1:{port}/probe");
     let addr = SocketAddr::from(([127, 0, 0, 1], port));
     let stream = TcpStream::connect_timeout(&addr, timeout).map_err(|e| {

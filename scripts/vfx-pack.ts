@@ -173,7 +173,6 @@ function manifest(packArg: string, specPath: string, revision?: string) {
     return e;
   });
   const doc = {
-    format: 1,
     engine: { version: spec.minEngine, revision: revision || gitHead() },
     files,
     effects: outEffects,
@@ -356,7 +355,6 @@ function preview(args: PreviewArgs) {
       mkdirSync(dirname(target), { recursive: true });
       copyFileSync(record.sheet, target);
       const cost = {
-        format: 1,
         engine: assets.engine,
         device,
         peakFrameMs: record.cost.peakFrameMs,

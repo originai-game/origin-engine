@@ -1,5 +1,4 @@
 {
-  "schemaVersion": 1,
   "about": "Where @origingame/engine-knowledge lands in the platform's production tree: the project skeleton as one scaffold overlay and the generated VFX catalogue at game/vfx/catalogue.json. The generated API wiki, style catalogue and look presets stay in the engine package. @template/ is packages/create/template in the repository and scaffold/template/ in the published package.",
   "overlay": "origin-engine-ts",
   "mounts": [

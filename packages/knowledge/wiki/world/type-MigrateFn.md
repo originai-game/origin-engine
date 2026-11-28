@@ -26,4 +26,4 @@ callback MigrateFn {
 }
 ```
 
-<sub>Module `world` line 95</sub>
+<sub>Module `world` line 94</sub>

@@ -1,6 +1,6 @@
 //! The desktop window a store shell draws in (feature `window`): one winit
 //! window per process, presenting the engine's frames on its surface and
-//! handing its keys, pointer and wheel to the engine as protocol 5's
+//! handing its keys, pointer and wheel to the engine as the current probe contract's
 //! `InjectedInput`, the events the web shell sends (`og_runtime_probe_input`).
 //!
 //! The shell owns the loop: `og_c_window_open` once, after the engine

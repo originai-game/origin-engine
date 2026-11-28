@@ -101,7 +101,6 @@ export function creationDocument(previews?: Readonly<Record<string, PreviewFile>
     Object.entries(CHOICE_LABELS[key]).map(([id, copy]) => ({ id, ...localized(copy), ...(slot ? { preview: preview(slot(id)) } : {}) }));
   const text = (en: string, zh: string | undefined) => (zh === undefined ? { en } : { en, "zh-CN": zh });
   return {
-    schemaVersion: 2,
     /** The home page's questions, in order; `more` holds the rest behind "more settings". */
     order: ["form", "genre", "look", "variant", "ui"],
     more: ["view", "platform", "input", "players", "lang", "music"],

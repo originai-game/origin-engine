@@ -127,8 +127,8 @@ fn member(probe: u32, method: &str, params: Value) -> Value {
     v.get("result").cloned().unwrap_or(Value::Null)
 }
 
-pub fn og_runtime_probe_get_version(_probe: u32) -> u32 {
-    og_probe::PROBE_VERSION
+pub fn og_runtime_probe_get_engine_build(_probe: u32) -> String {
+    og_core::build_identity::ENGINE.to_owned()
 }
 
 pub fn og_runtime_probe_tick(probe: u32) -> u32 {
@@ -207,7 +207,12 @@ pub fn og_runtime_probe_run(probe: u32, program: String) -> String {
 }
 
 pub fn og_engine_probe_hello(probe: u32) -> String {
-    member(probe, "hello", json!({})).to_string()
+    member(
+        probe,
+        "hello",
+        json!({"engineBuild": og_core::build_identity::ENGINE}),
+    )
+    .to_string()
 }
 
 pub fn og_engine_probe_capture(

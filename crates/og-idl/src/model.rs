@@ -7,7 +7,6 @@ use std::fmt;
 
 #[derive(Debug, Clone, Default)]
 pub struct Api {
-    pub version: u32,
     pub package: String,
     pub doc: Vec<String>,
     pub units: Vec<Unit>,

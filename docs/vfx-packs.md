@@ -22,7 +22,7 @@ project's `content/`, not `type sfx` files under the copied `assets/` directory;
 `sound` elements name their canonical `<module>/<content-relative-stem>` IDs.
 A pack ships no recorded audio. Put TS sound declarations in the pack's `content/` subtree so the installer carries them with its effects.
 
-`extension.json`: `format` 1, `kind` `"vfx"`, `name` (lowercase letters,
+`extension.json`: `kind` `"vfx"`, `name` (lowercase letters,
 digits and `-`, unique in the library: `effekseer-<contributor>`,
 `pixel-scenario`), `version` x.y.z, `description`, no `entry` or `types`,
 and the catalog fields:
@@ -37,7 +37,7 @@ and the catalog fields:
 
 ## 2. assets.json
 
-Beside `extension.json`, `format` 1:
+Beside `extension.json`, the current shape without a format revision:
 
 - `engine`: `{ "version": <minEngine>, "revision": <the main revision it was made with> }`.
 - `files`: every installed file (extension.json, README.md, each declaration,
@@ -70,7 +70,7 @@ Inside the pack, stored by the library and never installed:
   `preview --stage day --only <those>` after the pack's dusk run), with
   the camera placed so its measured core fills the view (a mark on the
   ground is looked down on; `og vfx preview`, below).
-- `preview/<effect>.cost.json`: `{ "format": 1, "engine", "device",
+- `preview/<effect>.cost.json`: `{ "engine", "device",
   "peakFrameMs": { "total", "sim", "transparent" }, "peakParticles",
   "draws", "bounds" }`. `total` is the 90th percentile of the effect's GPU frame
   time over the empty frames before it in its own timed run (from the fifth tick after the spawn: the first

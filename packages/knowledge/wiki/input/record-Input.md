@@ -6,7 +6,7 @@ Module [`input`](../input.md) · [index](../index.md)
 
 ### `og.Input` (resource)
 
-The input state at the start of this tick (og-input's og.Input, version 3). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods.
+The input state at the start of this tick (og-input's og.Input). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods.
 
 Key sets are 128 bits over og-input's KEY_CODES (KeyboardEvent.code names): code i is bit i % 32 of word i / 32. Button masks: left 1, middle 2, right 4.
 
@@ -62,7 +62,7 @@ Token `og.Input`, registered under the schema name `og.Input`; its value type is
 
 ```ogt
 resource Input {
-  doc "The input state at the start of this tick (og-input's og.Input, version 3). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods."
+  doc "The input state at the start of this tick (og-input's og.Input). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods."
   doc "Key sets are 128 bits over og-input's KEY_CODES (KeyboardEvent.code names): code i is bit i % 32 of word i / 32. Button masks: left 1, middle 2, right 4."
   group "Pointer"
   field pointer Vector2 "The pointer position." {

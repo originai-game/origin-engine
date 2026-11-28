@@ -49,7 +49,7 @@ fn encode(
     out: &mut Vec<u8>,
 ) {
     let mut w = ByteWriter::new(out);
-    w.u32(2); // format
+    w.build_identity();
     w.u32(states.len() as u32);
     for (&e, s) in states {
         w.u64(e);
@@ -193,13 +193,7 @@ fn decode(bytes: &[u8]) -> Result<Saved> {
     if bytes.is_empty() {
         return Ok(saved);
     }
-    let format = r.u32()?;
-    if format != 2 {
-        return Err(Error::new(
-            ErrorKind::Parse,
-            format!("og.anim state format {format}; this engine reads 2"),
-        ));
-    }
+    r.build_identity()?;
     let n = r.count(8)?;
     let mut last = None;
     for _ in 0..n {

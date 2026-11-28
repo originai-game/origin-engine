@@ -200,9 +200,9 @@ export interface BriefStyle {
   readonly variants?: readonly BriefVariant[];
   readonly look: {
     readonly profiles: readonly ("2d" | "3d")[];
-    /** The mood the preset is drawn in (catalogue schema 3). */
+    /** The mood the preset is drawn in (current catalogue shape). */
     readonly mood?: Mood;
-    /** A `content` style's art that conformance cannot make: each kind and what it must be (catalogue schema 3). */
+    /** A `content` style's art that conformance cannot make: each kind and what it must be (current catalogue shape). */
     readonly authored?: readonly AuthoredArt[];
   };
 }
@@ -994,7 +994,13 @@ function readPalette(handle: string, from: BriefPalette["from"], palettes: Cooke
 
 function readStyle(slug: string | null, variant: string | null, catalogue: string): { style: BriefStyle | null; preview?: string } {
   if (slug === null) return { style: null };
-  const styles = (JSON.parse(readFileSync(catalogue, "utf8")) as { styles: BriefStyle[] }).styles;
+  const value = JSON.parse(readFileSync(catalogue, "utf8"));
+  if (!value || !Array.isArray(value.styles) || !Array.isArray(value.ui) || !value.categories
+    || typeof value.artBibleTemplate !== "string"
+    || Object.keys(value).some(key => !["about", "categories", "ui", "artBibleTemplate", "styles"].includes(key))) {
+    throw new Error(`${catalogue}: expected categories, ui, artBibleTemplate and styles, with no unknown fields`);
+  }
+  const styles = value.styles as BriefStyle[];
   const entry = styles.find((s) => s.slug === slug) ?? null;
   if (!entry) return { style: null };
   // A variant's text stands in for the style's: the brief and the critic read the variant.

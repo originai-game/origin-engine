@@ -35,7 +35,7 @@ pub(crate) fn run(
     }
     let result = fracture()?;
     if let Some(store) = &store {
-        let mut blob = BlobWriter::new(hash_bytes(b"og.PrefractureCache"), 1, stamp);
+        let mut blob = BlobWriter::new(hash_bytes(b"og.PrefractureCache"), stamp);
         blob.raw("asset", result.asset.to_bytes(), 16)
             .raw("glb", result.glb.as_slice(), 16);
         let _ = store.put_action(&action_key(input, &result.read), &blob.finish(), &[]);
@@ -66,9 +66,7 @@ fn action_key(input: &str, read: &[(String, Vec<u8>)]) -> String {
 fn decode(bytes: &[u8], stamp: u64, read: Vec<(String, Vec<u8>)>) -> Option<Fractured> {
     let blob = Blob::parse(bytes, "prefracture cache").ok()?;
     let h = blob.header();
-    if (h.type_hash, h.schema_version, h.cook_stamp)
-        != (hash_bytes(b"og.PrefractureCache"), 1, stamp)
-    {
+    if (h.type_hash, h.cook_stamp) != (hash_bytes(b"og.PrefractureCache"), stamp) {
         return None;
     }
     Some(Fractured {

@@ -64,7 +64,6 @@ pub fn engine_schemas() -> Vec<og_core::Schema> {
                 .collect::<Option<Vec<_>>>()?;
             Some(og_core::Schema {
                 name: r.name.to_string(),
-                version: 1,
                 doc: String::new(),
                 fields,
             })

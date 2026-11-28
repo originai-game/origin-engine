@@ -15,7 +15,7 @@
 // layout hashes and storage order) is taken; every K ticks and at the last
 // one the world's save is kept as a keyframe.
 //
-// - --record writes the trace: { schema: 1, kind: "og-replay", engine,
+// - --record writes the trace: { kind: "og-replay", engine,
 //   project: { id, entry, bundleSha256 }, seed, clock, locale, commands,
 //   ticks, startTick, table, hashes, keyframes: [{ tick, save }], platform, loads }. `table`
 //   is every type with its fields the run registered: the hash's domain.
@@ -68,7 +68,6 @@ import type { LoadCompletion, World } from "../../types/index.d.ts";
 type Table = Record<string, string[]>;
 
 export interface ReplayTrace {
-  schema: 1;
   kind: "og-replay";
   engine: string;
   project: { id: string | null; entry: string; bundleSha256: string };
@@ -81,9 +80,9 @@ export interface ReplayTrace {
   table: Table;
   hashes: string[];
   keyframes: { tick: number; save: string }[];
-  /** The journal of host-timed loads (og.load.completions); absent in traces before G3-4, and without kinds before runtime bundle opens were journaled. */
+  /** The journal of host-timed loads (og.load.completions), when recorded. */
   loads?: LoadCompletion[];
-  /** The platform's journal; absent in traces from before it. */
+  /** The platform's journal, when recorded. */
   platform?: PlatformJournal;
 }
 
@@ -168,7 +167,9 @@ if (comparePath) {
   } catch (e) {
     fail(`${comparePath}: ${e instanceof Error ? e.message : String(e)}`);
   }
-  if (trace!.kind !== "og-replay" || trace!.schema !== 1) fail(`${comparePath} is not an og replay trace (schema 1)`);
+  if (!trace || trace.kind !== "og-replay"
+    || Object.keys(trace).some(key => !["kind", "engine", "project", "seed", "clock", "locale", "commands", "ticks", "startTick", "table", "hashes", "keyframes", "loads", "platform"].includes(key))
+    || !Array.isArray(trace.hashes) || !Array.isArray(trace.keyframes) || !trace.table || typeof trace.table !== "object") fail(`${comparePath} is not an og replay trace (expected the current trace shape)`);
   commands = trace!.commands;
   ticks = trace!.ticks;
   seed = trace!.seed ?? undefined;
@@ -417,7 +418,6 @@ sink.close();
 if (!trace) {
   if (keyframes.at(-1)?.tick !== lastTick) keyframes.push({ tick: lastTick, save: snapshot() });
   const out: ReplayTrace = {
-    schema: 1,
     kind: "og-replay",
     engine: engineVersion(),
     project: { id: projectId, entry: projectEntry ?? entry, bundleSha256 },

@@ -41,10 +41,8 @@ const known = [...new Set([...offered, ...documented])].sort();
 // overlay it could collide with.
 const own = JSON.parse(readFileSync(join(here, "knowledge.json"), "utf8")) as { overlay: string };
 const overlays = readdirSync(join(knowledge, "production/game-scaffold")).filter((o) => o !== own.overlay).sort();
-const godotPin = JSON.parse(readFileSync(join(knowledge, "production/game-scaffold/origin-engine/origin-engine.json"), "utf8"));
 
 const rules = {
-  schemaVersion: 1,
   about: "The OriginGame platform's knowledge rules, transcribed as data so the package validates without a platform checkout. Refresh with `bun scripts/sync-rules.ts <origingame checkout>`.",
   payload: {
     roots: ["game", "game-scaffold"],
@@ -67,11 +65,10 @@ const rules = {
   },
   scaffold: {
     pinFile: "origin-engine.json",
-    pin: { schema: 1, probe: { protocol: godotPin.probe.protocol, wire: godotPin.probe.wire } },
     distributionFile: "distribution.json",
     distributionEntry: ["path", "bytes", "sha256", "licence", "source"],
     existingOverlays: overlays,
-    source: "packages/game-knowledge/production/game-scaffold/origin-engine/{origin-engine.json,distribution.json}; scripts/production.test.mjs asserts pin.distribution and pin.probe.protocol 5; production/README.md: the payload is UTF-8 text only, binary files are named with digests in distribution.json",
+    source: "packages/game-knowledge/production/game-scaffold/origin-engine/{origin-engine.json,distribution.json}; production/README.md: the payload is UTF-8 text only, binary files are named with digests in distribution.json; engine-owned connections match the exact engine build identity",
   },
 };
 const text = JSON.stringify(rules, null, 2) + "\n";

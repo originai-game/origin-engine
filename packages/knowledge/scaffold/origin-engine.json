@@ -1,5 +1,4 @@
 {
-  "schema": 1,
   "distribution": "origin-engine",
   "substrate": "origin-engine-ts",
   "engine": {
@@ -11,9 +10,5 @@
     "source": "packages/create/template",
     "create": "@origingame/create-game",
     "version": "0.9.0"
-  },
-  "probe": {
-    "protocol": 5,
-    "wire": 1
   }
 }

@@ -11,14 +11,12 @@ A type a save holds, as it was saved.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `name` | `string` | `""` | — | — | — | Its reflected name (`Wallet`, `og.Transform`). |
-| `version` | `number` | `0` | — | — | — | Its schema version when it was saved. |
 | `fields` | `readonly string[]` | `[]` | — | — | — | Its fields, in saved order. |
 
 ```ogt
 struct SaveType {
   doc "A type a save holds, as it was saved."
   field name String "Its reflected name (`Wallet`, `og.Transform`)."
-  field version u32 "Its schema version when it was saved."
   field fields List.String "Its fields, in saved order."
 }
 ```

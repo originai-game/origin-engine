@@ -6,36 +6,36 @@ Module [`probe`](../probe.md) · [index](../index.md)
 
 ### `RuntimeProbe` (interface)
 
-RuntimeProbe protocol 5, member for member. Every member answers synchronously with JSON-serialisable values.
+the current RuntimeProbe contract, member for member. Every member answers synchronously with JSON-serialisable values.
 
 ```ogt
 interface RuntimeProbe {
-  doc "RuntimeProbe protocol 5, member for member. Every member answers synchronously with JSON-serialisable values."
+  doc "the current RuntimeProbe contract, member for member. Every member answers synchronously with JSON-serialisable values."
   publish false
   # members follow, each quoted below
 ```
 
-<sub>Module `probe` line 823</sub>
+<sub>Module `probe` line 820</sub>
 
-<a id="member-RuntimeProbe-version"></a>
+<a id="member-RuntimeProbe-engineBuild"></a>
 
-#### `RuntimeProbe.version` (property)
+#### `RuntimeProbe.engineBuild` (property)
 
-PROBE_VERSION.
+Exact source-derived engine build identity (SHA-256), shared by native and web. No layout or protocol revision.
 
 ```ts
-readonly version: number
+readonly engineBuild: string
 ```
 
-Binding symbol `og_runtime_probe_get_version` · publish builds: kept
+Binding symbol `og_runtime_probe_get_engine_build` · publish builds: kept
 
 ```ogt
-prop version u32 "PROBE_VERSION." {
+prop engineBuild String "Exact source-derived engine build identity (SHA-256), shared by native and web. No layout or protocol revision." {
   publish true
 }
 ```
 
-<sub>Module `probe` line 827</sub>
+<sub>Module `probe` line 824</sub>
 
 <a id="member-RuntimeProbe-tick"></a>
 
@@ -59,7 +59,7 @@ fn tick {
 }
 ```
 
-<sub>Module `probe` line 830</sub>
+<sub>Module `probe` line 827</sub>
 
 <a id="member-RuntimeProbe-state"></a>
 
@@ -83,7 +83,7 @@ fn state {
 }
 ```
 
-<sub>Module `probe` line 835</sub>
+<sub>Module `probe` line 832</sub>
 
 <a id="member-RuntimeProbe-advance"></a>
 
@@ -112,7 +112,7 @@ fn advance {
 }
 ```
 
-<sub>Module `probe` line 840</sub>
+<sub>Module `probe` line 837</sub>
 
 <a id="member-RuntimeProbe-pause"></a>
 
@@ -135,7 +135,7 @@ fn pause {
 }
 ```
 
-<sub>Module `probe` line 846</sub>
+<sub>Module `probe` line 843</sub>
 
 <a id="member-RuntimeProbe-resume"></a>
 
@@ -158,7 +158,7 @@ fn resume {
 }
 ```
 
-<sub>Module `probe` line 850</sub>
+<sub>Module `probe` line 847</sub>
 
 <a id="member-RuntimeProbe-input"></a>
 
@@ -187,7 +187,7 @@ fn input {
 }
 ```
 
-<sub>Module `probe` line 854</sub>
+<sub>Module `probe` line 851</sub>
 
 <a id="member-RuntimeProbe-accepted"></a>
 
@@ -210,7 +210,7 @@ fn accepted {
 }
 ```
 
-<sub>Module `probe` line 860</sub>
+<sub>Module `probe` line 857</sub>
 
 <a id="member-RuntimeProbe-pick"></a>
 
@@ -241,7 +241,7 @@ fn pick {
 }
 ```
 
-<sub>Module `probe` line 864</sub>
+<sub>Module `probe` line 861</sub>
 
 <a id="member-RuntimeProbe-entity"></a>
 
@@ -270,7 +270,7 @@ fn entity {
 }
 ```
 
-<sub>Module `probe` line 871</sub>
+<sub>Module `probe` line 868</sub>
 
 <a id="member-RuntimeProbe-bounds"></a>
 
@@ -298,7 +298,7 @@ fn bounds {
 }
 ```
 
-<sub>Module `probe` line 877</sub>
+<sub>Module `probe` line 874</sub>
 
 <a id="member-RuntimeProbe-patch"></a>
 
@@ -330,7 +330,7 @@ fn patch {
 }
 ```
 
-<sub>Module `probe` line 882</sub>
+<sub>Module `probe` line 879</sub>
 
 <a id="member-RuntimeProbe-run"></a>
 
@@ -359,4 +359,4 @@ fn run {
 }
 ```
 
-<sub>Module `probe` line 889</sub>
+<sub>Module `probe` line 886</sub>

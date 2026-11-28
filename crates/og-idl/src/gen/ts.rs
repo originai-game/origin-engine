@@ -173,7 +173,7 @@ impl<'a> Gen<'a, '_> {
     fn file(&mut self) {
         self.line(&format!("// {GENERATED_BY}"));
         let api = self.ix.api;
-        self.line(&format!("// {} API v{}.", api.package, api.version));
+        self.line(&format!("// {} API.", api.package));
         self.line("");
         for d in &api.doc {
             self.line(&format!("// {d}"));

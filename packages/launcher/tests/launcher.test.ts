@@ -196,10 +196,10 @@ describe.if(unix)("install events", () => {
     ch.publish("3.4.0");
     ch.publish("3.4.1");
     const game = scratch("og-game-");
-    writeFileSync(join(game, "og-project.json"), JSON.stringify({version: 1, name: "Game", engine: "3.4.0"}));
+    writeFileSync(join(game, "og-project.json"), JSON.stringify({name: "Game", engine: "3.4.0"}));
     const pinned = await run(ch, ch.dir, ["engine", "install", "--json"], game);
     expect(pinned.events.at(-1)).toMatchObject({ event: "installed", version: "3.4.0", cached: false });
-    writeFileSync(join(game, "og-project.json"), JSON.stringify({version: 1, name: "Game", engine: "3.4.1"}));
+    writeFileSync(join(game, "og-project.json"), JSON.stringify({name: "Game", engine: "3.4.1"}));
     const quiet = await run(ch, ch.dir, ["test", "."], game);
     expect(quiet.stdout.trim()).toStartWith("engine 3.4.1 ");
     expect(quiet.stderr.split("\n").filter((l) => l.startsWith("{")).map((l) => JSON.parse(l).event)).toEqual(["resolve", "download", "verify", "unpack", "installed"]);
@@ -225,15 +225,15 @@ describe.if(unix)("install events", () => {
     expect(outside.code).toBe(0);
     expect(outside.stdout).toContain("engine 3.5.0 ");
     const metadata = join(game, "og-project.json");
-    const text = JSON.stringify({version: 1, name: "Game", engine: "3.5.0", look: {$ogRef: "base/look/night"}});
+    const text = JSON.stringify({name: "Game", engine: "3.5.0", look: {$ogRef: "base/look/night"}});
     writeFileSync(metadata, text);
     const pinned = await run(ch, ch.dir, ["test", ".", "--json"], child);
     expect(pinned.code).toBe(0);
     expect(readFileSync(metadata, "utf8")).toBe(text);
     for (const [body, code] of [
       ["{", "project_metadata_invalid"],
-      [JSON.stringify({version: 1, name: "Game"}), "no_pin"],
-      [JSON.stringify({version: 1, name: "Game", engine: "latest"}), "no_pin"],
+      [JSON.stringify({name: "Game"}), "no_pin"],
+      [JSON.stringify({name: "Game", engine: "latest"}), "no_pin"],
       [JSON.stringify({version: 2, name: "Game", engine: "3.5.0"}), "project_metadata_invalid"],
     ]) {
       writeFileSync(metadata, body!);

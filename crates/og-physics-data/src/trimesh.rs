@@ -28,8 +28,8 @@ pub fn trimesh(mesh: &crate::MeshDesc, s: Vec3) -> Result<rp::SharedShape> {
     })
 }
 
-/// Baked collider format; change it with a Parry serialization change.
-pub const BAKED: &[u8; 8] = b"OGPC\x01\x00\x00\x00";
+/// Baked collider discriminator; the following identity covers its codec.
+pub const BAKED: &[u8; 4] = b"OGPC";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum BakeKind {
@@ -74,6 +74,7 @@ pub fn bake_collider(mesh: &crate::MeshDesc, kind: BakeKind) -> Result<Vec<u8>> 
         }
     };
     let mut out = BAKED.to_vec();
+    og_core::bytes::ByteWriter::new(&mut out).build_identity();
     out.extend_from_slice(&hash.to_le_bytes());
     out.push(u8::from(kind != BakeKind::Trimesh));
     crate::encode(&mut out, &shape)
@@ -89,6 +90,9 @@ pub fn unbake(bytes: &[u8]) -> Result<BakedCollider> {
             "not a baked triangle mesh of this engine's format (cook the model again)",
         )
     })?;
+    let mut header = og_core::bytes::ByteReader::new(body, "baked collider");
+    header.build_identity()?;
+    let body = &body[body.len() - header.remaining()..];
     let (hash, body) = body
         .split_first_chunk::<8>()
         .ok_or_else(|| Error::new(ErrorKind::Invalid, "a baked triangle mesh is cut short"))?;

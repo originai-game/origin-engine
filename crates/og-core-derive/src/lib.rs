@@ -10,7 +10,7 @@
 //! ```ignore
 //! /// Hit points of anything that can be destroyed.
 //! #[derive(Clone, Copy, Debug, Reflect)]
-//! #[reflect(name = "Health", version = 1)]
+//! #[reflect(name = "Health")]
 //! struct Health {
 //!     /// Current hit points.
 //!     #[reflect(min = 0.0, max = 1000.0, label = "Hit points", unit = "hp", tunable, default = 100.0)]
@@ -67,18 +67,14 @@ fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
         ));
     }
     let ident = &input.ident;
-    let (mut name, mut version) = (ident.to_string(), 1u32);
+    let mut name = ident.to_string();
     for attr in reflect_attrs(&input.attrs) {
         attr.parse_nested_meta(|meta| {
             if meta.path.is_ident("name") {
                 name = meta.value()?.parse::<LitStr>()?.value();
                 Ok(())
-            } else if meta.path.is_ident("version") {
-                version = meta.value()?.parse::<syn::LitInt>()?.base10_parse()?;
-                Ok(())
             } else {
-                Err(meta
-                    .error("unknown reflect attribute on a struct; expected `name` or `version`"))
+                Err(meta.error("unknown reflect attribute on a struct; expected `name`"))
             }
         })?;
     }
@@ -205,7 +201,6 @@ fn expand(input: &DeriveInput) -> syn::Result<TokenStream2> {
                 const FIELDS: &[::og_core::reflect::FieldDecl] = &[#(#schema_fields),*];
                 ::og_core::reflect::Schema::declared(
                     #name,
-                    #version,
                     ::og_core::reflect_doc!(#doc),
                     FIELDS,
                 )

@@ -131,11 +131,7 @@ pub(crate) fn cook(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<String>), Coo
             rig.size[1]
         ),
     );
-    let mut w = BlobWriter::new(
-        format::Rig2D::type_hash(),
-        format::Rig2D::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Rig2D::type_hash(), stamp);
     w.table(
         "meta",
         &[Rig2DMeta {

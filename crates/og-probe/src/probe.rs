@@ -1,4 +1,4 @@
-//! [`Probe`]: RuntimeProbe protocol 5 plus the engine's wire members, and the
+//! [`Probe`]: the current RuntimeProbe contract plus the engine's wire members, and the
 //! command channel's execution, over a world the host owns and passes in.
 
 mod actions;
@@ -35,9 +35,6 @@ use std::rc::Rc;
 
 mod record;
 
-/// The RuntimeProbe contract revision and the wire revision `hello` reports,
-/// the IDL's (`probe.ogt` constants, `og_api::consts`).
-pub use og_api::consts::{PROBE_VERSION, PROBE_WIRE_VERSION};
 /// The longest playtest one request may advance, in fixed steps: the IDL's
 /// [`og_api::consts::PLAYTEST_MAX_TICKS`], as the u64 the tick loop counts in.
 pub const PLAYTEST_MAX_TICKS: u64 = og_api::consts::PLAYTEST_MAX_TICKS as u64;

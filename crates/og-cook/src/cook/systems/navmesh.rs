@@ -552,11 +552,7 @@ fn navmesh_blob(
         }
     }
     let index_bytes: Vec<u8> = indices.iter().flat_map(|i| i.to_le_bytes()).collect();
-    let mut w = BlobWriter::new(
-        format::NavMesh::type_hash(),
-        format::NavMesh::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::NavMesh::type_hash(), stamp);
     w.table("meta", &[meta], format::row_hash::<format::NavMeshMeta>())
         .raw("columns", columns, 16)
         .raw("spans", spans, 16)
@@ -628,7 +624,7 @@ fn plan_nav_mesh<'a>(
     let prepared = s.navmesh.as_ref().expect("bound typed navigation");
     let st = stamp(
         &[Area::Nav],
-        &[b"typed navmesh 1", &hash, &prepared.hash.to_le_bytes()],
+        &[b"typed navmesh", &hash, &prepared.hash.to_le_bytes()],
     );
     outs.push((
         s.rel.clone(),

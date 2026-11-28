@@ -1,0 +1,1 @@
+{"breaking":[{"member":"creation.json","change":"Removed schemaVersion. The release document directly carries order, more, schema, options, compat and defaults for the current creation form.","fix":"Read the current creation shape from manifest.creation; remove accept-schema-2 branches. The JSON Schema $schema URI still names the external JSON Schema standard."}]}

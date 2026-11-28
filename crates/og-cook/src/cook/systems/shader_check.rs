@@ -280,11 +280,7 @@ impl Job for ShaderJob<'_> {
         let shader = material_shader(&s.rel, s.input().map_err(CookError)?).map_err(CookError)?;
         let compiled = validate_shader(&shader)
             .map_err(|e| CookError(format!("the shader does not compile: {e}")))?;
-        let mut w = og_blob::BlobWriter::new(
-            format::Shader::type_hash(),
-            format::Shader::schema_version(),
-            p.stamp,
-        );
+        let mut w = og_blob::BlobWriter::new(format::Shader::type_hash(), p.stamp);
         w.table(
             "meta",
             &[format::ShaderMeta {
@@ -345,11 +341,7 @@ impl Job for PostJob<'_> {
         post.check().map_err(CookError)?;
         let compiled = validate_post(&post)
             .map_err(|e| CookError(format!("the post pass does not compile: {e}")))?;
-        let mut w = og_blob::BlobWriter::new(
-            format::Post::type_hash(),
-            format::Post::schema_version(),
-            p.stamp,
-        );
+        let mut w = og_blob::BlobWriter::new(format::Post::type_hash(), p.stamp);
         w.table(
             "meta",
             &[format::PostMeta {
@@ -409,11 +401,7 @@ impl Job for UiMaterialJob<'_> {
         material.check().map_err(CookError)?;
         let compiled = validate_ui_material(&material)
             .map_err(|e| CookError(format!("the UI material does not compile: {e}")))?;
-        let mut w = og_blob::BlobWriter::new(
-            format::UiMaterial::type_hash(),
-            format::UiMaterial::schema_version(),
-            p.stamp,
-        );
+        let mut w = og_blob::BlobWriter::new(format::UiMaterial::type_hash(), p.stamp);
         w.table(
             "meta",
             &[format::UiMaterialMeta {

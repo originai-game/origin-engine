@@ -2,7 +2,7 @@ use super::*;
 
 row!(
     /// Native animation graph with local clip slots and model bindings.
-    AnimGraphMeta, "og.AnimGraph", 2 { data_bytes: u32 }
+    AnimGraphMeta, "og.AnimGraph" { data_bytes: u32 }
 );
 pub struct AnimGraph;
 impl BlobKind for AnimGraph {
@@ -14,7 +14,7 @@ impl BlobKind for AnimGraph {
 
 row!(
     /// An authored scalar/vector lattice, values in the `values` section.
-    FieldMeta, "og.Field", 1 {
+    FieldMeta, "og.Field" {
         width: u32,
         height: u32,
         depth: u32,
@@ -40,7 +40,7 @@ impl BlobKind for Field {
 
 row!(
     /// Native tileset from a checked TS declaration or an external map import.
-    TilesetMeta, "og.Tileset", 2 {
+    TilesetMeta, "og.Tileset" {
         /// Bytes of the native tileset in `data`.
         data_bytes: u32,
     }
@@ -58,7 +58,7 @@ impl BlobKind for Tileset {
 row!(
     /// The root of a tilemap blob (checked TypeScript, a Tiled `.tmj` or
     /// an LDtk `.ldtk`).
-    TilemapMeta, "og.Tilemap", 1 {
+    TilemapMeta, "og.Tilemap" {
         width: u32,
         height: u32,
         tile_width_px: u32,
@@ -93,7 +93,7 @@ row!(
     /// One layer: its `width × height` cells start at `cell_offset` (in
     /// cells) of the `cells` section (u32 little-endian per cell, the
     /// `og_tilemap::Layer::cells` encoding).
-    MapLayerRow, "og.TilemapLayer", 1 {
+    MapLayerRow, "og.TilemapLayer" {
         name_offset: u32,
         name_len: u32,
         tileset: u32,
@@ -117,7 +117,7 @@ row!(
 row!(
     /// A map object in map-local world units (top-left corner, y up), with
     /// `prop_count` rows of `props` from `prop_first`.
-    MapObjectRow, "og.TilemapObject", 1 {
+    MapObjectRow, "og.TilemapObject" {
         name_offset: u32,
         name_len: u32,
         kind_offset: u32,
@@ -133,7 +133,7 @@ row!(
 
 row!(
     /// A key and value of an object's properties.
-    MapPropRow, "og.TilemapProp", 1 {
+    MapPropRow, "og.TilemapProp" {
         key_offset: u32,
         key_len: u32,
         value_offset: u32,
@@ -144,7 +144,7 @@ row!(
 row!(
     /// A map's tileset: `embedded` 0 indexes its ID in `strings`;
     /// 1 indexes native tileset bytes in `embedded`.
-    MapTilesetRow, "og.TilemapTileset", 2 {
+    MapTilesetRow, "og.TilemapTileset" {
         embedded: u32,
         offset: u32,
         len: u32,
@@ -171,7 +171,7 @@ impl BlobKind for Tilemap {
 
 row!(
     /// The root of a native flipbook sheet blob.
-    FlipbookMeta, "og.Flipbook", 2 {
+    FlipbookMeta, "og.Flipbook" {
         /// Bytes of the little-endian sheet fields in `sheet`.
         data_bytes: u32,
     }
@@ -190,7 +190,7 @@ impl BlobKind for Flipbook {
 
 row!(
     /// The root of a native 2D rig blob.
-    Rig2DMeta, "og.Rig2D", 2 {
+    Rig2DMeta, "og.Rig2D" {
         /// Bytes of the validated native rig in `data`.
         data_bytes: u32,
     }
@@ -210,7 +210,7 @@ impl BlobKind for Rig2D {
 
 row!(
     /// The root of a compiled behaviour blob.
-    BehaviourMeta, "og.Behaviour", 2 {
+    BehaviourMeta, "og.Behaviour" {
         /// Bytes of the native fields in `data`.
         data_bytes: u32,
     }
@@ -227,7 +227,7 @@ impl BlobKind for Behaviour {
 
 row!(
     /// The root of a native dialogue blob.
-    DialogueMeta, "og.Dialogue", 4 {
+    DialogueMeta, "og.Dialogue" {
         /// Bytes of the validated native asset in `data`.
         data_bytes: u32,
     }
@@ -244,7 +244,7 @@ impl BlobKind for Dialogue {
 
 row!(
     /// The root of a native quest blob.
-    QuestMeta, "og.Quest", 2 {
+    QuestMeta, "og.Quest" {
         /// Bytes of the validated native asset in `data`.
         data_bytes: u32,
     }
@@ -261,7 +261,7 @@ impl BlobKind for Quest {
 
 row!(
     /// Native reflected rows and identity/localization metadata.
-    TableMeta, "og.Table", 2 {
+    TableMeta, "og.Table" {
         row_count: u32,
     }
 );
@@ -277,7 +277,7 @@ impl BlobKind for Table {
 
 row!(
     /// A humanoid map; string ranges address the UTF-8 `strings` section.
-    RigMeta, "og.Rig", 2 {
+    RigMeta, "og.Rig" {
         scheme_offset: u32, scheme_len: u32,
         /// Whether the two explicit ankle heights are present.
         foot_height: u32,
@@ -287,7 +287,7 @@ row!(
 
 row!(
     /// One standard bone override; a zero `mapped` explicitly unmaps it.
-    RigBoneRow, "og.RigBone", 1 {
+    RigBoneRow, "og.RigBone" {
         bone: u32, mapped: u32,
         node_offset: u32, node_len: u32,
     }
@@ -304,7 +304,7 @@ impl BlobKind for Rig {
 
 row!(
     /// A checked reaction; string ranges address the UTF-8 `strings` section.
-    MotionActionMeta, "og.MotionAction", 2 {
+    MotionActionMeta, "og.MotionAction" {
         source_offset: u32, source_len: u32,
         clip_offset: u32, clip_len: u32,
         rig_offset: u32, rig_len: u32,
@@ -325,7 +325,7 @@ impl BlobKind for MotionAction {
 
 row!(
     /// The root of a checked, resolved native look blob.
-    LookMeta, "og.Look", 2 {
+    LookMeta, "og.Look" {
         /// Bytes of native look values in `data`.
         data_bytes: u32,
     }
@@ -343,7 +343,7 @@ impl BlobKind for Look {
 
 row!(
     /// The root of a palette blob (a `.hex` or `.gpl` file).
-    PaletteMeta, "og.Palette", 1 {
+    PaletteMeta, "og.Palette" {
         /// Colours in `rgb`.
         count: u32,
     }
@@ -361,7 +361,7 @@ impl BlobKind for Palette {
 row!(
     /// The root of a navmesh blob (a checked `file.navmesh` declaration): the
     /// heightfield's grid and the agent it was baked for.
-    NavMeshMeta, "og.NavMesh", 2 {
+    NavMeshMeta, "og.NavMesh" {
         cell_size: f32,
         cell_height: f32,
         agent_height: f32,
@@ -382,14 +382,14 @@ row!(
 row!(
     /// One column of the heightfield (x fastest): how many spans it has.
     /// Its spans follow the previous column's in `spans`.
-    NavColumnRow, "og.NavMesh.column", 2 {
+    NavColumnRow, "og.NavMesh.column" {
         count: u32,
     }
 );
 
 row!(
     /// One walkable floor: its height and the headroom above it, in cell heights.
-    NavSpanRow, "og.NavMesh.span", 1 {
+    NavSpanRow, "og.NavMesh.span" {
         floor: u32,
         clear: u32,
     }
@@ -397,7 +397,7 @@ row!(
 
 row!(
     /// One tile: its vertices and polygons, as ranges of `verts` and `polys`.
-    NavTileRow, "og.NavMesh.tile", 1 {
+    NavTileRow, "og.NavMesh.tile" {
         vert_first: u32,
         vert_count: u32,
         poly_first: u32,
@@ -407,7 +407,7 @@ row!(
 
 row!(
     /// One tile vertex: world position and lattice coordinates.
-    NavVertRow, "og.NavMesh.vert", 1 {
+    NavVertRow, "og.NavMesh.vert" {
         x: f32,
         y: f32,
         z: f32,
@@ -419,7 +419,7 @@ row!(
 row!(
     /// One polygon: its vertex indices as a range of `poly_verts` (u32,
     /// into its tile's vertices), and its region.
-    NavPolyRow, "og.NavMesh.poly", 1 {
+    NavPolyRow, "og.NavMesh.poly" {
         index_first: u32,
         index_count: u32,
         region: u32,
@@ -450,7 +450,7 @@ impl BlobKind for NavMesh {
 
 row!(
     /// Native locale metadata; ranges address UTF-8 `text` bytes.
-    StringsMeta, "og.Strings", 2 {
+    StringsMeta, "og.Strings" {
         locale_offset: u32, locale_len: u32,
         fallback_offset: u32, fallback_len: u32,
         base: u32,
@@ -461,14 +461,14 @@ row!(
 
 row!(
     /// One ICU message; both key and source ranges address `text`.
-    StringEntryRow, "og.StringEntry", 1 {
+    StringEntryRow, "og.StringEntry" {
         key_offset: u32, key_len: u32,
         message_offset: u32, message_len: u32,
     }
 );
 row!(
     /// An ordered font asset ID in `text`.
-    StringFontRow, "og.StringFont", 1 { offset: u32, len: u32 }
+    StringFontRow, "og.StringFont" { offset: u32, len: u32 }
 );
 
 /// Locale metadata, ordered fonts and ICU message sources, without author text.
@@ -486,7 +486,7 @@ impl BlobKind for Strings {
 
 row!(
     /// Native font-pack metadata; the name is a UTF-8 range in `strings`.
-    FontPackMeta, "og.FontPack", 2 {
+    FontPackMeta, "og.FontPack" {
         name_offset: u32,
         name_len: u32,
     }
@@ -494,11 +494,11 @@ row!(
 
 row!(
     /// A UTF-8 range in `strings`, in the ordered `faces` or `languages` table.
-    FontPackStringRow, "og.FontPackString", 1 { offset: u32, len: u32 }
+    FontPackStringRow, "og.FontPackString" { offset: u32, len: u32 }
 );
 row!(
     /// One sorted, disjoint inclusive Unicode coverage range.
-    FontPackRangeRow, "og.FontPackRange", 1 { start: u32, end: u32 }
+    FontPackRangeRow, "og.FontPackRange" { start: u32, end: u32 }
 );
 
 /// The font pack's native languages, ordered face IDs and cmap coverage.
@@ -518,7 +518,7 @@ impl BlobKind for FontPack {
 
 row!(
     /// The root of a timeline blob (an `.ogt` of `type timeline`).
-    TimelineMeta, "og.TimelineAsset", 1 {
+    TimelineMeta, "og.TimelineAsset" {
         /// Bytes of the canonical timeline text in `text`.
         text_bytes: u32,
         /// Its tracks.
@@ -544,7 +544,7 @@ impl BlobKind for Timeline {
 row!(
     /// The root of a fracture blob (`<model>#fracture`, a model with a
     /// `fracture` block).
-    FractureMeta, "og.Fracture", 1 {
+    FractureMeta, "og.Fracture" {
         /// Its chunks, support chunks and their children together.
         chunks: u32,
         /// Its support chunks.
@@ -571,7 +571,7 @@ impl BlobKind for Fracture {
 row!(
     /// The root of an HLOD blob (`<scene>#hlod`, a scene with an `hlod`
     /// block).
-    HlodMeta, "og.Hlod", 1 {
+    HlodMeta, "og.Hlod" {
         node_count: u32,
         member_count: u32,
         /// The leaves' cell size and error in metres, as the scene asks.
@@ -584,7 +584,7 @@ row!(
     /// One node of a scene's HLOD tree, in depth-first order (a node, then
     /// its children's subtrees): the proxy model `<scene>#hlod-<index>`
     /// (`crate::hlod::node_id`) stands in for its members.
-    HlodNodeRow, "og.HlodNode", 1 {
+    HlodNodeRow, "og.HlodNode" {
         /// Its parent's index ([`NONE`]: a root).
         parent: u32,
         /// The index after its last descendant: its children are the
@@ -609,7 +609,7 @@ row!(
     /// One member of an HLOD tree: a model entity of the scene and where
     /// the cook read it standing, as the first three rows of its matrix in
     /// the scene's space (`x' = xx x + xy y + xz z + xt`).
-    HlodMemberRow, "og.HlodMember", 1 {
+    HlodMemberRow, "og.HlodMember" {
         /// Its index in the scene's `entities`.
         entity: u32,
         xx: f32, xy: f32, xz: f32, xt: f32,
@@ -623,7 +623,7 @@ row!(
     /// scene (its index in the scene's `entities`) and the root of the
     /// cell's sub-scene's tree the node stands in for, drawn at the cell;
     /// with the cell's matrix in the scene's space as the cook read it.
-    HlodCellRow, "og.HlodCell", 1 {
+    HlodCellRow, "og.HlodCell" {
         node: u32,
         entity: u32,
         root: u32,
@@ -652,7 +652,7 @@ impl BlobKind for Hlod {
 
 row!(
     /// Native scene lighting bindings and their captured KTX2 pages.
-    LightmapMeta, "og.LightmapAsset", 2 {
+    LightmapMeta, "og.LightmapAsset" {
         scene_offset: u32,
         scene_len: u32,
         scene_hash: u64,
@@ -671,7 +671,7 @@ row!(
 
 row!(
     /// Model binding, with a range in the ordered parts table.
-    LightmapModelRow, "og.LightmapModel", 1 {
+    LightmapModelRow, "og.LightmapModel" {
         entity_offset: u32, entity_len: u32,
         asset_offset: u32, asset_len: u32,
         hash: u64,
@@ -680,7 +680,7 @@ row!(
 );
 row!(
     /// Vertex remapping into the xref/UV and index tables.
-    LightmapPartRow, "og.LightmapPart", 1 {
+    LightmapPartRow, "og.LightmapPart" {
         vertices: u32,
         xref_start: u32, xref_count: u32,
         indices_start: u32, indices_count: u32,
@@ -688,13 +688,13 @@ row!(
 );
 row!(
     /// A remapped source vertex and its UV/page coordinate.
-    LightmapVertexRow, "og.LightmapVertex", 1 {
+    LightmapVertexRow, "og.LightmapVertex" {
         xref: u32, u: f32, v: f32, page: f32,
     }
 );
 row!(
     /// Irradiance lattice in world metres, x-fastest probes.
-    LightmapVolumeRow, "og.LightmapVolume", 1 {
+    LightmapVolumeRow, "og.LightmapVolume" {
         entity_offset: u32, entity_len: u32,
         min_x: f32, min_y: f32, min_z: f32,
         max_x: f32, max_y: f32, max_z: f32,
@@ -723,7 +723,7 @@ impl BlobKind for Lightmap {
 
 row!(
     /// The root of a terrain blob (an `.ogt` of `type terrain`).
-    TerrainMeta, "og.Terrain", 7 {
+    TerrainMeta, "og.Terrain" {
         /// Extent along x and z in metres, centred on the terrain's origin.
         size_x: f32,
         size_z: f32,
@@ -791,7 +791,7 @@ row!(
     /// v6: with holes, the stream ends with the tile's hole mask, one byte
     /// per sample's cell (0 kept, 255 cut), the mask the renderer and
     /// physics read as it is (v5 carried one bit per sample).
-    TerrainTileRow, "og.Terrain.tile", 6 {
+    TerrainTileRow, "og.Terrain.tile" {
         index: u32,
         level: u32,
         x: u32,
@@ -810,7 +810,7 @@ row!(
     /// or with the terrain's arrays its layers of them, and og-render's
     /// `TerrainLayer` fields.
     /// v4: `displacement`; v5: `cell_variation`.
-    TerrainLayerRow, "og.Terrain.layer", 5 {
+    TerrainLayerRow, "og.Terrain.layer" {
         albedo_at: u32,
         albedo_len: u32,
         normal_at: u32,
@@ -864,7 +864,7 @@ impl BlobKind for Terrain {
 row!(
     /// The root of an environment map blob (a typed environment declaration):
     /// og-render's `EnvironmentMapData` and what it was baked from.
-    EnvironmentMeta, "og.EnvironmentMap", 4 {
+    EnvironmentMeta, "og.EnvironmentMap" {
         /// Level 0's face size (a power of two) and the level count
         /// (og-render's `ENVIRONMENT_MAP_LEVELS`; level m is roughness
         /// m / (levels - 1)).
@@ -901,7 +901,7 @@ row!(
 row!(
     /// One harmonic coefficient of the irradiance over pi (og-render's
     /// `EnvironmentMapData::irradiance`), nine in order.
-    EnvironmentShRow, "og.EnvironmentMap.sh", 1 {
+    EnvironmentShRow, "og.EnvironmentMap.sh" {
         r: f32,
         g: f32,
         b: f32,
@@ -922,7 +922,7 @@ impl BlobKind for EnvironmentMap {
 row!(
     /// The root of a streaming group's pack (`cooked/stream/<group>.ogb`):
     /// the cooked files of the group's assets, one download.
-    StreamPackMeta, "og.StreamPack", 1 {
+    StreamPackMeta, "og.StreamPack" {
         files: u32,
     }
 );
@@ -930,7 +930,7 @@ row!(
 row!(
     /// One file of a pack: its path under `cooked/` (a range of `names`)
     /// and its bytes (a range of `data`, 16-aligned).
-    StreamFileRow, "og.StreamPack.file", 1 {
+    StreamFileRow, "og.StreamPack.file" {
         name_at: u32,
         name_len: u32,
         data_at: u32,

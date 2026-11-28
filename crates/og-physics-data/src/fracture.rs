@@ -10,8 +10,6 @@ use serde::{Deserialize, Serialize};
 /// No chunk (a root's parent, a leaf's children).
 pub const NONE: u32 = u32::MAX;
 
-/// The format version of [`FractureAsset::to_bytes`].
-pub const ASSET_VERSION: u32 = 3;
 /// [`FractureAsset::mortar`] when there is none.
 pub const NO_MATERIAL: u32 = u32::MAX;
 
@@ -77,22 +75,11 @@ pub struct FractureAsset {
 
 impl FractureAsset {
     pub fn to_bytes(&self) -> Vec<u8> {
-        let mut out = ASSET_VERSION.to_le_bytes().to_vec();
-        out.extend(bincode::serialize(self).expect("a fracture asset serialises"));
-        out
+        bincode::serialize(self).expect("a fracture asset serialises")
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Result<FractureAsset, String> {
-        let (v, rest) = bytes
-            .split_first_chunk::<4>()
-            .ok_or("a fracture asset is cut short")?;
-        let v = u32::from_le_bytes(*v);
-        if v != ASSET_VERSION {
-            return Err(format!(
-                "a fracture asset of version {v}, not {ASSET_VERSION}: cook it again"
-            ));
-        }
-        let a: FractureAsset = bincode::deserialize(rest).map_err(|e| e.to_string())?;
+        let a: FractureAsset = bincode::deserialize(bytes).map_err(|e| e.to_string())?;
         a.check()?;
         Ok(a)
     }

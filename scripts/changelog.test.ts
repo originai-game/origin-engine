@@ -17,7 +17,6 @@ function scratch(log: Changelog, fragments: Record<string, unknown>): string {
 }
 
 const base = (): Changelog => ({
-  schema: 1,
   unreleased: { simulation: "unchanged", breaking: [], added: [{ member: "og.old", summary: "already folded" }], fixed: [] },
   versions: [{ version: "0.7.7", date: "2026-10-31", kind: "patch", simulation: "unchanged", breaking: [], added: [], fixed: ["x"] }],
 });

@@ -202,7 +202,7 @@ pub struct CookedMaterial {
     pub translucency: f32,
     /// How far its normals turn to the canopy's dome (0..1; the foliage's y).
     pub dome_normals: f32,
-    /// How its leaves follow the year (`og.ModelMaterial` version 5).
+    /// How its leaves follow the year (`og.ModelMaterial`).
     pub season: og_render_data::foliage::LeafSeason,
     /// Each texture slot's `KHR_texture_transform` (og-render's slot
     /// order, [`og_render_data::StandardMaterial::uv_transforms`]): identity

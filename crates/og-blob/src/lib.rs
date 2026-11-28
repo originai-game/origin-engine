@@ -1,17 +1,16 @@
 //! `.ogb`, the one cooked blob container (`docs/design.md` §2.5).
 //!
-//! A blob is a 64-byte header, a section table, a name pool and the section
-//! payloads. The header names what the blob holds (`type_hash`,
-//! `schema_version`) and what it was cooked from (`cook_stamp`: a hash of the
-//! sources, the cook options and the cooker version). Each section is a named
+//! A blob is a 56-byte header, a section table, a name pool and the section
+//! payloads. The header names what the blob holds (`type_hash`) and what it was cooked from (`cook_stamp`: a hash of the
+//! sources, the cook options and the cooker source identities). Each section is a named
 //! byte range aligned to a power of two, so a loader that places the blob at
 //! [`Blob::max_align`] can view a payload in place (`&[T]` for a plain-data
 //! `T`) instead of copying it. The exact byte layout is in `README.md`.
 //!
 //! - [`BlobWriter`] builds a blob. The same calls give the same bytes.
-//! - [`Blob::parse`] validates the structure (magic, version, sizes, bounds,
+//! - [`Blob::parse`] validates the structure (magic, sizes, bounds,
 //!   alignment, names) and borrows the bytes; [`Blob::open`] also checks the
-//!   type, schema version and cook stamp a loader expects and refuses with the
+//!   type, type hash and cook stamp a loader expects and refuses with the
 //!   path and both values on a mismatch (design §6).
 //!
 //! All integers are little-endian. The crate has no knowledge of what the
@@ -23,10 +22,8 @@ use std::fmt;
 /// The first eight bytes of every blob: `\x89OGB\r\n\x1a\n` (PNG-style, so a
 /// text-mode transfer or a truncated download is detected at once).
 pub const MAGIC: [u8; 8] = [0x89, b'O', b'G', b'B', 0x0d, 0x0a, 0x1a, 0x0a];
-/// The container layout this crate reads and writes.
-pub const CONTAINER_VERSION: u16 = 1;
 /// Bytes in the header.
-pub const HEADER_SIZE: usize = 64;
+pub const HEADER_SIZE: usize = 56;
 /// Bytes in one section table entry.
 pub const SECTION_ENTRY_SIZE: usize = 48;
 /// The alignment [`BlobWriter::raw`] uses unless told otherwise.
@@ -41,19 +38,11 @@ pub enum BlobError {
     /// The bytes are not a well-formed blob (bad magic, truncated, a section
     /// out of bounds, ...).
     Malformed { path: String, reason: String },
-    /// A container version this reader does not know.
-    ContainerVersion { path: String, found: u16 },
     /// The blob holds another type than the loader asked for.
     TypeMismatch {
         path: String,
         expected: u64,
         found: u64,
-    },
-    /// The blob was written with another schema version of the type.
-    SchemaVersion {
-        path: String,
-        expected: u32,
-        found: u32,
     },
     /// The blob was cooked from other sources, options or cooker than the
     /// manifest records: it is stale (or the manifest is).
@@ -78,10 +67,6 @@ impl fmt::Display for BlobError {
             BlobError::Malformed { path, reason } => {
                 write!(f, "{path}: not a valid .ogb blob: {reason}")
             }
-            BlobError::ContainerVersion { path, found } => write!(
-                f,
-                "{path}: .ogb container version {found} is not supported (this reader knows {CONTAINER_VERSION}); rebuild with matching engine tools and hosts"
-            ),
             BlobError::TypeMismatch {
                 path,
                 expected,
@@ -89,14 +74,6 @@ impl fmt::Display for BlobError {
             } => write!(
                 f,
                 "{path}: holds type {found:016x}, expected {expected:016x}; rebuild with matching engine tools and hosts"
-            ),
-            BlobError::SchemaVersion {
-                path,
-                expected,
-                found,
-            } => write!(
-                f,
-                "{path}: schema version {found}, expected {expected}; rebuild with matching engine tools and hosts"
             ),
             BlobError::StampMismatch {
                 path,
@@ -121,16 +98,13 @@ impl std::error::Error for BlobError {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Expect {
     pub type_hash: u64,
-    pub schema_version: u32,
     pub stamp: Option<u64>,
 }
 
 /// The header fields of a blob.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {
-    pub container_version: u16,
     pub type_hash: u64,
-    pub schema_version: u32,
     pub flags: u32,
     pub cook_stamp: u64,
     pub file_size: u64,
@@ -153,9 +127,6 @@ pub struct Section<'a> {
     pub align: u32,
 }
 
-fn rd_u16(b: &[u8], at: usize) -> u16 {
-    u16::from_le_bytes([b[at], b[at + 1]])
-}
 fn rd_u32(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().expect("4 bytes"))
 }
@@ -192,28 +163,19 @@ impl<'a> Blob<'a> {
         if bytes[..8] != MAGIC {
             return Err(bad("wrong magic (not an .ogb file)".into()));
         }
-        let container_version = rd_u16(bytes, 8);
-        if container_version != CONTAINER_VERSION {
-            return Err(BlobError::ContainerVersion {
-                path: path.to_string(),
-                found: container_version,
-            });
-        }
-        if rd_u16(bytes, 10) as usize != HEADER_SIZE {
+        if rd_u32(bytes, 8) as usize != HEADER_SIZE {
             return Err(bad(format!(
                 "header size {} != {HEADER_SIZE}",
-                rd_u16(bytes, 10)
+                rd_u32(bytes, 8)
             )));
         }
         let count = rd_u32(bytes, 12) as usize;
         let header = Header {
-            container_version,
             type_hash: rd_u64(bytes, 16),
-            schema_version: rd_u32(bytes, 24),
-            flags: rd_u32(bytes, 28),
+            flags: rd_u32(bytes, 24),
             cook_stamp: rd_u64(bytes, 32),
             file_size: rd_u64(bytes, 40),
-            max_align: rd_u32(bytes, 52),
+            max_align: rd_u32(bytes, 28),
         };
         let names_size = rd_u32(bytes, 48) as usize;
         if header.file_size != bytes.len() as u64 {
@@ -223,7 +185,7 @@ impl<'a> Blob<'a> {
                 bytes.len()
             )));
         }
-        if rd_u64(bytes, 56) != 0 || header.flags != 0 {
+        if rd_u32(bytes, 52) != 0 || header.flags != 0 {
             return Err(bad("reserved header fields are not zero".into()));
         }
         let table_end = count
@@ -314,7 +276,7 @@ impl<'a> Blob<'a> {
     }
 
     /// [`Blob::parse`] plus the loader's expectations: refuses another type,
-    /// another schema version or (when given) another cook stamp, naming
+    /// another layout hash or (when given) another cook stamp, naming
     /// `path` and both values.
     pub fn open(bytes: &'a [u8], path: &str, expect: &Expect) -> Result<Blob<'a>, BlobError> {
         let blob = Blob::parse(bytes, path)?;
@@ -330,13 +292,6 @@ impl<'a> Blob<'a> {
                 path,
                 expected: expect.type_hash,
                 found: self.header.type_hash,
-            });
-        }
-        if self.header.schema_version != expect.schema_version {
-            return Err(BlobError::SchemaVersion {
-                path,
-                expected: expect.schema_version,
-                found: self.header.schema_version,
             });
         }
         if let Some(stamp) = expect.stamp
@@ -492,16 +447,14 @@ struct Pending {
 #[derive(Clone)]
 pub struct BlobWriter {
     type_hash: u64,
-    schema_version: u32,
     cook_stamp: u64,
     sections: Vec<Pending>,
 }
 
 impl BlobWriter {
-    pub fn new(type_hash: u64, schema_version: u32, cook_stamp: u64) -> BlobWriter {
+    pub fn new(type_hash: u64, cook_stamp: u64) -> BlobWriter {
         BlobWriter {
             type_hash,
-            schema_version,
             cook_stamp,
             sections: Vec::new(),
         }
@@ -592,17 +545,15 @@ impl BlobWriter {
         let file_size = cursor;
         let mut out = Vec::with_capacity(file_size as usize);
         out.extend_from_slice(&MAGIC);
-        out.extend_from_slice(&CONTAINER_VERSION.to_le_bytes());
-        out.extend_from_slice(&(HEADER_SIZE as u16).to_le_bytes());
+        out.extend_from_slice(&(HEADER_SIZE as u32).to_le_bytes());
         out.extend_from_slice(&(count as u32).to_le_bytes());
         out.extend_from_slice(&self.type_hash.to_le_bytes());
-        out.extend_from_slice(&self.schema_version.to_le_bytes());
         out.extend_from_slice(&0u32.to_le_bytes());
+        out.extend_from_slice(&max_align.to_le_bytes());
         out.extend_from_slice(&self.cook_stamp.to_le_bytes());
         out.extend_from_slice(&file_size.to_le_bytes());
         out.extend_from_slice(&(names.len() as u32).to_le_bytes());
-        out.extend_from_slice(&max_align.to_le_bytes());
-        out.extend_from_slice(&0u64.to_le_bytes());
+        out.extend_from_slice(&0u32.to_le_bytes());
         debug_assert_eq!(out.len(), HEADER_SIZE);
         for (i, s) in self.sections.iter().enumerate() {
             out.extend_from_slice(&name_spans[i].0.to_le_bytes());

@@ -155,7 +155,7 @@ impl Settings {
         }
         // District already owns the stamp's native entries and ordering. This
         // is an internal cache identity, not an author text or conversion path.
-        let mut doc = og_core::ogt::Document::new("district-stamps", 1);
+        let mut doc = og_core::ogt::Document::new("district-stamps");
         doc.body = self.carves.clone();
         h.write_str(&doc.to_text().expect("native district stamps"));
         h.finish()

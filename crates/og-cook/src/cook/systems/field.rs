@@ -67,11 +67,7 @@ struct FieldJob<'a>(&'a Source);
 impl Job for FieldJob<'_> {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         let data = &get(&self.0.fields, &self.0.rel).map_err(CookError)?.data;
-        let mut w = BlobWriter::new(
-            format::Field::type_hash(),
-            format::Field::schema_version(),
-            p.stamp,
-        );
+        let mut w = BlobWriter::new(format::Field::type_hash(), p.stamp);
         let [width, height, depth] = data.dimensions;
         let [origin_x, origin_y, origin_z] = data.origin;
         let [spacing_x, spacing_y, spacing_z] = data.spacing;

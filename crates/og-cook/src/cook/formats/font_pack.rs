@@ -308,11 +308,7 @@ pub(crate) fn cook(
             end: *r.end(),
         })
         .collect();
-    let mut w = BlobWriter::new(
-        format::FontPack::type_hash(),
-        format::FontPack::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::FontPack::type_hash(), stamp);
     w.table(
         "meta",
         &[format::FontPackMeta {
@@ -415,7 +411,7 @@ fn plan_font_pack<'a>(
     let st = stamp(
         &[Area::Font],
         &[
-            b"font-pack 3",
+            b"font-pack",
             &hash,
             m.face_hashes.as_bytes(),
             shipped.as_bytes(),

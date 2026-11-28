@@ -81,8 +81,6 @@ use og_blob::BlobWriter;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// In every HLOD stamp: a change to what a proxy is cooks them again.
-const VERSION: u8 = 3;
 /// The levels above the leaves a tree may have (a root 1024 leaves wide).
 const MAX_LEVELS: u32 = 10;
 /// The most triangles a proxy keeps; past it the simplification stops
@@ -1642,7 +1640,7 @@ fn planned<'a>(
             &[Area::Hlod],
             &[
                 b"hlod-node",
-                &[VERSION],
+                Area::Hlod.identity().as_bytes(),
                 &settings_bytes,
                 &n.level.to_le_bytes(),
                 &(n.own as u64).to_le_bytes(),
@@ -1749,7 +1747,7 @@ fn planned<'a>(
                 &[Area::Hlod],
                 &[
                     b"hlod-cells",
-                    &[VERSION],
+                    Area::Hlod.identity().as_bytes(),
                     &settings_bytes,
                     &level.to_le_bytes(),
                     &described,
@@ -1767,7 +1765,7 @@ fn planned<'a>(
         &[Area::Hlod],
         &[
             b"hlod",
-            &[VERSION],
+            Area::Hlod.identity().as_bytes(),
             &settings_bytes,
             &node_stamps,
             &entities,
@@ -1953,11 +1951,7 @@ impl Job for TreeJob<'_> {
                 })
             })
             .collect();
-        let mut w = BlobWriter::new(
-            format::Hlod::type_hash(),
-            format::Hlod::schema_version(),
-            p.stamp,
-        );
+        let mut w = BlobWriter::new(format::Hlod::type_hash(), p.stamp);
         w.table(
             "meta",
             &[HlodMeta {

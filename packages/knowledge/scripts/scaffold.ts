@@ -42,7 +42,6 @@ export function distribution(template: string): string {
     }));
   return `${JSON.stringify(
     {
-      schema: 1,
       about: "Binary files of the Origin Engine project template that a scaffolded Game needs but that are not knowledge text. The scaffolder copies them from the published template (@origingame/create-game) and verifies each digest.",
       files,
     },

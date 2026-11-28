@@ -1,0 +1,1 @@
+{"breaking":[{"member":"knowledge/looks/catalogue.json","change":"Removed schemaVersion. The platform reads { about?, categories, ui, artBibleTemplate, styles } with each style's current look and preview fields.","fix":"Read the current catalogue fields directly; remove the accept-schema-3 branch. artBrief, readLook and presetLook signatures are unchanged."}]}

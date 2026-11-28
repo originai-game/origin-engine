@@ -66,11 +66,7 @@ fn plan<'a>(
 struct Cook(Vec<u8>);
 impl Job for Cook {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        let mut w = BlobWriter::new(
-            format::Behaviour::type_hash(),
-            format::Behaviour::schema_version(),
-            p.stamp,
-        );
+        let mut w = BlobWriter::new(format::Behaviour::type_hash(), p.stamp);
         w.table(
             "meta",
             &[format::BehaviourMeta {

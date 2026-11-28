@@ -156,7 +156,7 @@
         bytes = new Bytes(256);
         view = new View(apply(typedBuffer, bytes, []));
         used = 0; nodes = 0;
-        tag(79); tag(71); tag(65); tag(86); tag(1); // OGAV, private layout 1
+        tag(79); tag(71); tag(65); tag(86); // OGAV, current tagged tree
         encode(value, '$', null);
         // TypedArray#subarray consults user-editable constructor/species hooks.
         // A direct view over our private buffer cannot invoke those hooks.

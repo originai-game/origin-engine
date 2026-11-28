@@ -6,9 +6,6 @@ use crate::{Ease, Group, GroupKind, Lane, Leaf, Node, Running, State, StepPositi
 use og_core::bytes::{ByteReader, ByteWriter};
 use og_core::{Error, ErrorKind, Result};
 
-/// 3: a leaf's repeat delay, and timelines (version 2 still decodes).
-const VERSION: u32 = 3;
-
 /// How deep timelines nest in a state block.
 const MAX_DEPTH: u32 = 16;
 
@@ -141,7 +138,7 @@ fn leaf(w: &mut ByteWriter<'_>, l: &Leaf) {
 
 pub(crate) fn encode(state: &State, out: &mut Vec<u8>) {
     let w = &mut ByteWriter::new(out);
-    w.u32(VERSION);
+    w.build_identity();
     w.u64(state.next);
     w.u32(state.running.len() as u32);
     for (h, r) in &state.running {
@@ -174,7 +171,6 @@ pub(crate) fn encode(state: &State, out: &mut Vec<u8>) {
 /// og-core's [`ByteReader`] (its primitives, by `Deref`) and the block's own values.
 struct Reader<'a> {
     bytes: ByteReader<'a>,
-    version: u32,
 }
 
 impl<'a> std::ops::Deref for Reader<'a> {
@@ -342,7 +338,7 @@ impl Reader<'_> {
         }
         let loops = self.i32()?;
         let yoyo = self.u32()? != 0;
-        let repeat_delay = if self.version >= 3 { self.f32()? } else { 0.0 };
+        let repeat_delay = self.f32()?;
         let elapsed = f64::from_le_bytes(self.take(8)?.try_into().expect("8 bytes"));
         let started = self.u32()? != 0;
         let start = self.floats()?;
@@ -375,12 +371,8 @@ impl Reader<'_> {
 pub(crate) fn decode(bytes: &[u8]) -> Result<State> {
     let mut r = Reader {
         bytes: ByteReader::new(bytes, "og.tween state block"),
-        version: 0,
     };
-    r.version = r.u32()?;
-    if !(2..=VERSION).contains(&r.version) {
-        return Err(bad("unknown version"));
-    }
+    r.build_identity()?;
     let mut state = State {
         next: r.u64()?,
         ..State::default()
@@ -410,7 +402,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<State> {
                     runs,
                 })
             }
-            3 if r.version >= 3 => Node::Timeline(Box::new(r.timeline(0)?)),
+            3 => Node::Timeline(Box::new(r.timeline(0)?)),
             _ => return Err(bad("unknown node")),
         };
         state.running.insert(

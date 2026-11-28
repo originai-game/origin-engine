@@ -1007,11 +1007,7 @@ pub(crate) fn cook_look(
 ) -> Result<(Vec<u8>, Vec<String>), CookError> {
     let look = resolve(s, known).map_err(CookError)?;
     let data = look.to_bytes().map_err(CookError)?;
-    let mut w = BlobWriter::new(
-        format::Look::type_hash(),
-        format::Look::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Look::type_hash(), stamp);
     w.table(
         "meta",
         &[format::LookMeta {
@@ -1041,11 +1037,7 @@ pub(crate) fn cook_palette(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
     let text =
         std::str::from_utf8(&s.bytes).map_err(|_| CookError("a palette is text (UTF-8)".into()))?;
     let colours = crate::look::parse_palette(&s.rel, text).map_err(CookError)?;
-    let mut w = BlobWriter::new(
-        format::Palette::type_hash(),
-        format::Palette::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Palette::type_hash(), stamp);
     w.table(
         "meta",
         &[format::PaletteMeta {
@@ -1093,11 +1085,7 @@ impl Job for LutJob<'_> {
         let text = std::str::from_utf8(&s.bytes)
             .map_err(|_| CookError("a .cube LUT is text (UTF-8)".into()))?;
         let lut = crate::fx::parse_cube(text).map_err(CookError)?;
-        let mut w = og_blob::BlobWriter::new(
-            format::Lut::type_hash(),
-            format::Lut::schema_version(),
-            p.stamp,
-        );
+        let mut w = og_blob::BlobWriter::new(format::Lut::type_hash(), p.stamp);
         w.table(
             "meta",
             &[format::LutMeta { size: lut.size }],
@@ -1126,7 +1114,7 @@ fn plan_look<'a>(
 ) {
     let Cx { known, .. } = *cx;
     let deps = look_dependencies(s, &|id| known.contains(id));
-    let st = stamp(&[Area::Look], &[b"look 1", &hash, deps.as_bytes()]);
+    let st = stamp(&[Area::Look], &[b"look", &hash, deps.as_bytes()]);
     outs.push((s.rel.clone(), format::Look::NAME, st, Box::new(LookJob(s))));
 }
 
@@ -1157,7 +1145,7 @@ fn plan_palette<'a>(
     hash: [u8; 8],
     outs: &mut Vec<Out<'a>>,
 ) {
-    let st = stamp(&[Area::Look], &[b"palette 1", &hash]);
+    let st = stamp(&[Area::Look], &[b"palette", &hash]);
     outs.push((
         s.rel.clone(),
         format::Palette::NAME,

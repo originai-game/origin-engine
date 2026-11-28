@@ -28,8 +28,6 @@ pub(crate) use og_physics_data::encode;
 /// and where they go (empty with tag 0, no simulation yet).
 type Block = (Vec<Push>, Vec<Hole>, Vec<u8>);
 
-const FORMAT: u8 = 2;
-
 /// After a restore and before the next step, height field `handle` was
 /// registered with other heights: the restored simulation is decoded again
 /// from its bytes over them (its shape caches for the field dropped), its
@@ -60,7 +58,7 @@ pub(super) fn reload_restored(shared: &mut Shared, handle: u64) -> Result<bool> 
 
 impl StateBlock for PhysicsState {
     fn save(&self, out: &mut Vec<u8>) {
-        out.push(FORMAT);
+        og_core::bytes::ByteWriter::new(out).build_identity();
         let shared = lock(&self.0);
         let pushes = shared.pushes.clone();
         let mut sections = Vec::new();
@@ -95,12 +93,9 @@ impl StateBlock for PhysicsState {
                 format!("the rapier world does not decode: {e}"),
             )
         };
-        let Some((&FORMAT, bytes)) = bytes.split_first() else {
-            return Err(Error::new(
-                ErrorKind::Parse,
-                "incompatible og.physics state format; old saves are not supported",
-            ));
-        };
+        let mut header = og_core::bytes::ByteReader::new(bytes, "og.physics state");
+        header.build_identity()?;
+        let bytes = &bytes[bytes.len() - header.remaining()..];
         let Some((&tag, rest)) = bytes.split_first() else {
             return Ok(Box::new(Saved::Empty));
         };

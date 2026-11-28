@@ -1,7 +1,6 @@
 {
   "$comment": "Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate.",
   "package": "@origingame/engine",
-  "api": 1,
   "splits": {
     "procgen": [
       "shape"
@@ -27823,12 +27822,12 @@
     {
       "id": 485,
       "kind": "prop",
-      "path": "RuntimeProbe.version",
-      "symbol": "og_runtime_probe_get_version",
+      "path": "RuntimeProbe.engineBuild",
+      "symbol": "og_runtime_probe_get_engine_build",
       "module": "probe",
       "owner": "RuntimeProbe",
-      "name": "version",
-      "type": "u32",
+      "name": "engineBuild",
+      "type": "String",
       "publish": true
     },
     {

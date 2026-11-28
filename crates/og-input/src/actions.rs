@@ -86,8 +86,6 @@ pub fn ui_actions() -> Vec<ActionDesc> {
         a("rotate", &["KeyR", "pad.x"], "Rotate"),
     ]
 }
-/// The version of the text [`ActionMap::save_bindings`] writes.
-pub const BINDINGS_VERSION: u64 = 1;
 
 const NO_CONTROL: &str = "write a key code (KeyW, Space), mouse.left, mouse.xy, wheel.y, pad.a, pad.leftX, pad.leftXY, pad.dpad or touch; a one-axis control takes + or - for its half (pad.leftX+)";
 
@@ -1350,7 +1348,7 @@ impl ActionMap {
             .filter(|(_, d)| **d != PadDeadzone::DEFAULT)
             .map(|(p, d)| json!({ "pad": p, "stick": d.stick, "trigger": d.trigger }))
             .collect();
-        let mut out = json!({ "version": BINDINGS_VERSION, "bindings": bindings, "toggles": toggles, "deadzones": deadzones });
+        let mut out = json!({ "bindings": bindings, "toggles": toggles, "deadzones": deadzones });
         if !self.senses.is_empty() {
             out["sensitivity"] = self
                 .senses
@@ -1369,11 +1367,16 @@ impl ActionMap {
     pub fn load_bindings(&mut self, text: &str) -> Result<Vec<String>, String> {
         let v: Value =
             serde_json::from_str(text).map_err(|e| format!("the bindings are not JSON: {e}"))?;
-        let version = v["version"].as_u64().unwrap_or(0);
-        if version != BINDINGS_VERSION {
-            return Err(format!(
-                "bindings version {version}: this engine reads version {BINDINGS_VERSION}"
-            ));
+        if !v["bindings"].is_object()
+            || !v["toggles"].is_object()
+            || !v["deadzones"].is_array()
+            || v.as_object().is_none_or(|o| {
+                o.keys().any(|k| {
+                    !["bindings", "toggles", "deadzones", "sensitivity"].contains(&k.as_str())
+                })
+            })
+        {
+            return Err("bindings must contain bindings and toggles objects and a deadzones array, with optional sensitivity and no other fields".into());
         }
         let mut warnings = Vec::new();
         self.rev += 1;

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 /// particles blurred into a field the renderer thresholds into one surface
 /// of `color`, on sprite layer `layer`.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
-#[reflect(name = "og.Fluid2D", version = 2)]
+#[reflect(name = "og.Fluid2D")]
 pub struct Fluid2D {
     /// How many particles (spawned when the component appears or count changes).
     #[reflect(min = 0, max = 8192, default = 1000)]
@@ -128,7 +128,7 @@ impl Default for Fluid2D {
 /// surface, refracting what is behind by its thickness and reflecting the
 /// sky, lit by the scene's lights.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
-#[reflect(name = "og.Fluid3D", version = 4)]
+#[reflect(name = "og.Fluid3D")]
 pub struct Fluid3D {
     /// How many particles to spawn in the box (when the component appears
     /// or count or seed changes; 0: none, the emitter fills it). The tick

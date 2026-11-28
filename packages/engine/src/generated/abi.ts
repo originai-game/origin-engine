@@ -1085,8 +1085,8 @@ export interface HostAbi<A, V> {
   og_commands_help(world: number): string;
   /** `og.commands.schedule` */
   og_commands_schedule(world: number, script: string): string;
-  /** `RuntimeProbe.version` */
-  og_runtime_probe_get_version(runtime_probe: number): number;
+  /** `RuntimeProbe.engineBuild` */
+  og_runtime_probe_get_engine_build(runtime_probe: number): string;
   /** `RuntimeProbe.tick` */
   og_runtime_probe_tick(runtime_probe: number): number;
   /** `RuntimeProbe.state` */
@@ -1900,7 +1900,7 @@ export const SYMBOLS: readonly string[] = [
   "og_commands_parse",
   "og_commands_help",
   "og_commands_schedule",
-  "og_runtime_probe_get_version",
+  "og_runtime_probe_get_engine_build",
   "og_runtime_probe_tick",
   "og_runtime_probe_state",
   "og_runtime_probe_advance",

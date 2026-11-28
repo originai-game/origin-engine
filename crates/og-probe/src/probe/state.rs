@@ -482,8 +482,7 @@ impl Host {
     /// [`Probe::hello`].
     pub(super) fn hello(&self, world: &World) -> Value {
         json!({
-            "protocol": PROBE_VERSION,
-            "wire": PROBE_WIRE_VERSION,
+            "engineBuild": og_core::build_identity::ENGINE,
             "substrate": "origin-engine",
             "engine": self.engine,
             "ticksPerSecond": world.time().rate,

@@ -289,12 +289,12 @@ invalidated by the compiler itself.
   `.ogt` is internal text for IDL, probes, dumps and manifests, not an author
   format. Remaining domain cutovers remove each old author parser with its
   TS consumer; they do not introduce compatibility paths.
-- **`.ogb`** is the one cooked blob: type hash, schema version, cook stamp,
+- **`.ogb`** is the one cooked blob: type hash and cook stamp, without a container or schema revision,
   then the reflected struct with its payloads (meshopt vertex streams, KTX2
   Basis Universal textures, QOA audio, MSDF fonts, scenes as component
   tables). Blobs load by copy-free view where alignment allows.
 - **Cook** (`og cook`): incremental and hash-stamped. A stamp holds the
-  revisions of the cook areas that write its output (`format::Area`:
+  source-content identities of the cook areas that write its output (`format::Area`:
   textures, models, fonts…), never the engine's version, so a new build
   cooks again only what a moved area writes. TS imports, explicit raw inputs,
   reflected schemas and content references participate in cache invalidation.
@@ -544,11 +544,11 @@ little-endian length followed by serde JSON, and nothing is sent without a
 subscription.
 
 - **Accessibility.** After `Hello` the window sends
-  `{"AccessibilitySubscribe":{"version":1}}`; version 1 pins AccessKit
-  0.25.2's `TreeUpdate` and `ActionRequest`. The engine sends
-  `{"AccessibilityUpdate":{"version":1,"generation":g,"seq":s,"update":<TreeUpdate>}}`,
+  `{"AccessibilitySubscribe":{"engine_build":"<exact build identity>"}}`, using this build's AccessKit
+  0.25.2 `TreeUpdate` and `ActionRequest`. The engine sends
+  `{"AccessibilityUpdate":{"engine_build":"<exact build identity>","generation":g,"seq":s,"update":<TreeUpdate>}}`,
   a full tree first and then changes; the window sends
-  `{"AccessibilityAction":{"version":1,"request":<ActionRequest>}}`. Node
+  `{"AccessibilityAction":{"engine_build":"<exact build identity>","request":<ActionRequest>}}`. Node
   ids follow UI paths and are stable within a connection; bounds are the
   shared frame's physical pixels; every update is applied in socket order.
   Actions are applied in the next UI tick after checking focus scope,
@@ -639,7 +639,7 @@ under each.
   JSON arguments, answers each once, and may send notices and pause or
   resume the game. A **room provider** carries og-net's room protocol
   (`crates/og-net/src/protocol.rs`): ops out, events in, in order.
-- The contract has a version (`PROVIDER_VERSION`). The method vocabulary has
+- The contract has one current shape, without a format version. The method vocabulary has
   **core** methods any store or portal can answer (`store.*`,
   `leaderboard.*`, `telemetry`, `purchase.*`, `ad.*`, `achievement.*`,
   `player.get`, `friends.list`, `invite.*`, `share`, `catalog.head`) and **host extensions**
@@ -1046,7 +1046,7 @@ listed with their arguments by `og` command help.
 
 ### 3.4 Probe
 
-The engine implements `RuntimeProbe` protocol 5 natively (`hello`, `tick`,
+The engine implements the current `RuntimeProbe` shape natively (`hello`, `tick`,
 `state`, `advance`, `pause`, `resume`, `input`, `accepted`, `pick`, `entity`,
 `bounds`, `patch`, `run`) plus the wire-only members `capture`, `sweep`,
 `reload`, `snapshot`, `restore`, `dump`, `commands`. Transport: in-page calls
@@ -1182,7 +1182,7 @@ anything unclassified or unresolved selects, unselected suites count as
 | wasm trap (engine bug) | the shell shows the crash card with the last 200 log lines and the world dump; telemetry uploads the report |
 | WebGPU unavailable | not supported: the player shell says so instead of starting the engine (§8) |
 | cook stamp mismatch at load | refuse with the asset path and the two stamps |
-| probe refusal | `false`/`null` exactly as protocol 5; `error` only for malformed calls |
+| probe refusal | `false`/`null` exactly as the current probe contract; `error` only for malformed calls |
 
 ## 7. Budgets
 
@@ -1513,5 +1513,5 @@ it caps the quality at medium and draws TAAU at low.
 Observed shapes, not code: the HZ engine's AI-native workflow (command
 channel, evidence loop, wiki-as-map, reflection to blobs, one build tool);
 wgpu, naga, rapier, meshoptimizer, KTX2/Basis, QOA, MSDF, Clay layout; the
-platform's probe protocol 5, its play-surface and agent-system decisions, and
+platform's current probe contract, its play-surface and agent-system decisions, and
 the platform's design language for the player shell and the marks only (§9).

@@ -67,7 +67,7 @@ fn embedded_looks_cover_the_template_catalogue() {
         let bytes = look.to_bytes().unwrap();
         let decoded = LookFile::from_bytes(&bytes).unwrap();
         assert_eq!(look_json(&look), look_json(&decoded));
-        assert!(LookFile::from_bytes(b"type look\nversion 1\n---\n").is_err());
+        assert!(LookFile::from_bytes(b"type look\n---\n").is_err());
     }
 }
 

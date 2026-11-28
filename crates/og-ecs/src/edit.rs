@@ -14,14 +14,14 @@
 //! new component set, created where the first such row is, so entity ids,
 //! names, the other types' values and iteration order stay.
 //!
-//! A selection (format 5) has the type table, the types an entity had to
+//! A selection has the type table, the types an entity had to
 //! carry to be selected, those entities' archetypes, the chosen resources
 //! and the entities' names; its entity ids are the saved world's, mapped
 //! to new entities when it is restored.
 
 use crate::entity::Entity;
 use crate::registry::SchemaId;
-use crate::snapshot::{FORMAT_SELECTION, MigrationReport, Parsed, bad, parse_any as parse, plan};
+use crate::snapshot::{MigrationReport, Parsed, bad, parse_any as parse, plan};
 use crate::world::{MAX_NAME, World};
 use og_core::bytes::ByteWriter;
 use og_core::handle::{HandleAllocator, RawHandle, SlotState};
@@ -87,7 +87,6 @@ fn write_types(w: &mut ByteWriter<'_>, types: &[Schema]) {
     for t in types {
         w.sized(t.name.as_bytes());
         w.u64(t.layout_hash());
-        w.length(t.version as usize);
         w.length(t.fields.len());
         for f in &t.fields {
             w.sized(f.name.as_bytes());
@@ -104,13 +103,7 @@ impl SnapshotEdit {
     fn from_parsed(p: Parsed<'_>) -> Result<SnapshotEdit> {
         let mut types = Vec::with_capacity(p.types.len());
         for t in &p.types {
-            let Some(schema) = &t.schema else {
-                return Err(Error::new(
-                    ErrorKind::Schema,
-                    "snapshot: a format 1 snapshot carries no field table, so it cannot be migrated",
-                ));
-            };
-            types.push(schema.clone());
+            types.push(t.schema.clone());
         }
         let archetypes = p
             .archetypes
@@ -160,9 +153,9 @@ impl SnapshotEdit {
         })
     }
 
-    /// Reads a snapshot (or a selection) of format 2 to 5 without a world:
+    /// Reads a current snapshot (or a selection) without a world:
     /// what a host's save migrations open before it checks the save
-    /// against its world. Refused for a malformed one, or format 1.
+    /// against its world. Refused for a malformed one or another engine build.
     pub fn from_bytes(bytes: &[u8]) -> Result<SnapshotEdit> {
         SnapshotEdit::from_parsed(parse(&crate::registry::Registry::default(), bytes)?)
     }
@@ -638,14 +631,15 @@ impl SnapshotEdit {
         Ok(e)
     }
 
-    /// The snapshot (or selection) as bytes, in its format: a whole world
-    /// as format 2, or 3 with state blocks, or 4 taken mid-tick.
+    /// The snapshot (or selection) as current bytes, including state blocks
+    /// and the optional mid-tick continuation.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::new();
         let mut w = ByteWriter::new(&mut out);
         w.bytes(b"OGWS");
+        w.build_identity();
         let Some(whole) = &self.whole else {
-            w.length(FORMAT_SELECTION as usize);
+            w.bool(true);
             write_types(&mut w, &self.types);
             w.length(self.filter.len());
             for &t in &self.filter {
@@ -654,12 +648,7 @@ impl SnapshotEdit {
             self.write_rows(&mut w);
             return out;
         };
-        let format = match (whole.resume.is_some(), whole.blocks.is_empty()) {
-            (true, _) => 4,
-            (false, true) => 2,
-            (false, false) => 3,
-        };
-        w.length(format);
+        w.bool(false);
         write_types(&mut w, &self.types);
         w.length(whole.slots.len());
         for s in &whole.slots {
@@ -686,16 +675,14 @@ impl SnapshotEdit {
             }
         }
         self.write_names(&mut w);
-        if format != 2 {
+        {
             w.length(whole.blocks.len());
             for (name, bytes) in &whole.blocks {
                 w.sized(name.as_bytes());
                 w.sized(bytes);
             }
         }
-        if let Some(r) = &whole.resume {
-            w.sized(r.as_bytes());
-        }
+        w.sized(whole.resume.as_deref().unwrap_or_default().as_bytes());
         out
     }
 
@@ -763,14 +750,14 @@ pub struct SelectionReport {
 
 impl World {
     /// Reads a snapshot (or a selection) into an editable [`SnapshotEdit`].
-    /// Refused for a malformed one, or one of format 1 (no field table).
+    /// Refused for a malformed one or another engine build.
     pub fn edit_snapshot(&self, bytes: &[u8]) -> Result<SnapshotEdit> {
         SnapshotEdit::from_parsed(parse(&self.registry, bytes)?)
     }
 
     /// The entities that carry every type of `with` (and their names), and
     /// the resources `resources` names that the world has, as a selection
-    /// (format 5, see the module docs): its type table holds only the types
+    /// (see the module docs): its type table holds only the types
     /// those use. [`Self::restore_selection`] takes it back.
     pub fn snapshot_selection(&self, with: &[SchemaId], resources: &[SchemaId]) -> Result<Vec<u8>> {
         self.selection(with, resources, false)
@@ -923,16 +910,9 @@ impl World {
                 continue;
             };
             let info = self.registry.info(id);
-            let only_grown = grown(&t.name)
-                && t.schema
-                    .as_ref()
-                    .is_some_and(|saved| crate::snapshot::only_added(saved, &info.schema));
+            let only_grown = grown(&t.name) && crate::snapshot::only_added(&t.schema, &info.schema);
             if info.layout_hash != t.hash && !free && !only_grown {
-                let detail = t
-                    .schema
-                    .as_ref()
-                    .map(|s| crate::snapshot::layout_difference(s, &self.registry.info(id).schema))
-                    .unwrap_or_default();
+                let detail = crate::snapshot::layout_difference(&t.schema, &info.schema);
                 return Err(Error::new(
                     ErrorKind::Schema,
                     format!(

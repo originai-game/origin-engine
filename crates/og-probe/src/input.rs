@@ -1,4 +1,4 @@
-//! Input as the probe injects it: og-input's protocol 5 `InjectedInput`, the
+//! Input as the probe injects it: og-input's current `InjectedInput`, the
 //! `og.Input` resource systems poll, and the [`InputSink`] the probe and the
 //! command channel deliver every event through. The default sink is
 //! og-input's `InputLayer` ([`WorldInput`]), which writes the resource and

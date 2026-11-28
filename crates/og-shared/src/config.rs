@@ -4,7 +4,6 @@
 //!
 //! ```text
 //! type world-server
-//! version 1
 //! ---
 //! worlds "main" "plaza"     # the worlds a client may join (empty: any name)
 //! cellSize 128              # the interest grid's cell, metres

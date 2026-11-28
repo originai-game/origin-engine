@@ -11,15 +11,15 @@ ring. It depends on `og-core` and `og-ecs` only and reads no clock.
 
 | Item | Entry points |
 |---|---|
-| `Input` (`og.Input`, version 3) | `down(code)`, `pressed`, `released`, `axis(neg, pos)`, `axis2`, `button_down(PointerButton)`, `button_pressed`, `button_released`, `contains(KeySet, i)`, `word(KeySet, w)`; `apply(&InjectedInput) -> Option<Vec<InputEvent>>`, `end_tick() -> Vec<InputEvent>` |
-| `Pointers` (`og.Pointers`, version 2) | `position(id)`, `start(id)`, `down(id)`, `is_pressed(id)`, `is_released(id)`, `count()`; masks `held`, `pressed`, `released` (bit `id`); `movement` (pointer 0's relative movement this tick); `apply`, `end_tick` |
-| `PointerLock` (`og.PointerLock`, version 1) | `wanted` (the game's), `locked` (the host's, from `InjectedInput::PointerLock`) |
-| `Gamepad` (`og.Gamepad`, version 3) | `masks(pad) -> (held, pressed, released)`, `is_connected(pad)`, `device(pad) -> Option<Device>`, `down(button, pad)`, `pressed`, `released`, `axis(GamepadAxis, pad)`; `GAMEPAD_BUTTONS` (17 standard-mapping names, bit order), `gamepad_button(name)`, `MAX_GAMEPADS = 8`, `MAX_POINTERS = 5` |
+| `Input` (`og.Input`) | `down(code)`, `pressed`, `released`, `axis(neg, pos)`, `axis2`, `button_down(PointerButton)`, `button_pressed`, `button_released`, `contains(KeySet, i)`, `word(KeySet, w)`; `apply(&InjectedInput) -> Option<Vec<InputEvent>>`, `end_tick() -> Vec<InputEvent>` |
+| `Pointers` (`og.Pointers`) | `position(id)`, `start(id)`, `down(id)`, `is_pressed(id)`, `is_released(id)`, `count()`; masks `held`, `pressed`, `released` (bit `id`); `movement` (pointer 0's relative movement this tick); `apply`, `end_tick` |
+| `PointerLock` (`og.PointerLock`) | `wanted` (the game's), `locked` (the host's, from `InjectedInput::PointerLock`) |
+| `Gamepad` (`og.Gamepad`) | `masks(pad) -> (held, pressed, released)`, `is_connected(pad)`, `device(pad) -> Option<Device>`, `down(button, pad)`, `pressed`, `released`, `axis(GamepadAxis, pad)`; `GAMEPAD_BUTTONS` (17 standard-mapping names, bit order), `gamepad_button(name)`, `MAX_GAMEPADS = 8`, `MAX_POINTERS = 5` |
 | `ActionMap` (`og.input.*`) | `define(ActionDesc)`, `state(name) -> ActionState`, `infos`, `bindings`, `set_contexts`, `set_deadzone`, `set_toggle`, `rebind(RebindDesc) -> RebindAnswer`, `conflicts`, `reset`, `save_bindings`/`load_bindings`, `start_capture(CaptureDesc)`/`capture()`/`cancel_capture`/`apply_capture(ConflictPolicy)`, `glyphs(action, device)`, `device()`, `rumble`/`take_rumble`, `sample(input, pointers, pads, tick, dt)`, `feed()`; `install(world, shared, surface)` adds the `og.input.actions` system and state block |
 | controls | `Control::parse("pad.leftXY")`, `name`, `shape`, `class`, `glyph(device)`; `Binding` (a control or a composite: `negative`/`positive`, `up`/`down`/`left`/`right`; `scale`, `invert_y`, `deadzone`); `PadDeadzone`, `Surface`, `ControlZone`, `ZoneState` |
 | glyphs | `Device` (`keyboardMouse xbox playstation switch gamepad touch`), `Glyph { icon, text }`, `key_glyph`, `pad_glyph`, `binding_glyphs`, `combined_glyph`: og-ui's UI actions draw from the same tables |
 | events | `KeyDown { key: Str64, repeat }`, `KeyUp { key }`, `PointerDown { x, y, button, id }`, `PointerUp { x, y, button, id }`, `PointerMove { x, y, id, movementX, movementY }`, `Wheel { deltaX, deltaY }` as `og.KeyDown` ... `og.Wheel`; `InputEvent` (one of them) `.send(world)`; `register(world)` |
-| injected input | `InjectedInput::{Key, Pointer { .., id, movement_x, movement_y }, PointerLock { locked }, Wheel, Gamepad(RawPad { pad, connected, layout, guid, buttons, axes, hat })}` with `from_json`/`to_json` (protocol 5), `KeyAction`, `PointerAction`, `PointerButton` (`bit`, `index`, `name`, `from_index`, `from_name`), `Modifiers` |
+| injected input | `InjectedInput::{Key, Pointer { .., id, movement_x, movement_y }, PointerLock { locked }, Wheel, Gamepad(RawPad { pad, connected, layout, guid, buttons, axes, hat })}` with `from_json`/`to_json`, `KeyAction`, `PointerAction`, `PointerButton` (`bit`, `index`, `name`, `from_index`, `from_name`), `Modifiers` |
 | keys | `KEY_CODES` (106 `KeyboardEvent.code` names, the key-set bit order), `KEY_SET_BITS = 128`, `key_index`, `key_for_char` (US layout) |
 | sink | `InputSink { attach, inject, end_tick, accepted }`, `InputLayer` (alias `WorldInput`), `InputLayer::drain_ring(world, ring) -> RingReport` |
 | ring | `ring::{drain, drain_mut, decode_slot, encode_slot, write, new_ring}`, `HEADER_WORDS`, `SLOT_WORDS`, `SLOTS`, `KEY_BYTES`, `BYTE_LEN`, `KINDS`, `ACTIONS`, `BUTTONS` |
@@ -43,7 +43,7 @@ A TypeScript `Input.down("KeyW")` is `keys[i >> 5] >>> (i & 31) & 1` with
 ## Several pointers and gamepads
 
 `og.Pointers` holds every pointer on the play surface: pointer 0 is
-`og.Input`'s pointer (the mouse, the first touch, what protocol 5 means) and
+`og.Input`'s pointer (the mouse or the first touch) and
 ids 1 to 4 are further touches, which never move `og.Input`'s pointer or
 its buttons. Each has a position, the position it went down at, and
 held/pressed/released bits with the same one-tick edges as `og.Input`; its
@@ -72,7 +72,7 @@ are exact. Hosts map nothing: the web shell
 ## Mouse-look
 
 A pointer event carries the mouse's relative movement (`movementX`,
-`movementY` in protocol 5 JSON, 0 when absent; the browser's, which keeps
+`movementY` in the probe's JSON, 0 when absent; the browser's, which keeps
 coming while the pointer is locked and its position stands still).
 `og.Pointers.movement` sums pointer 0's over the events before a tick and
 is zero again when the tick ends; a move whose movement is not zero raises
@@ -218,16 +218,13 @@ takes a copy of the bytes (or the live buffer), returns the events oldest
 first, the slots it could not decode with a reason, and the new read index
 for word 1. `ring::write` mirrors `writeRing` for native hosts and tests.
 
-## Adopting it in the probe
+## Probe input
 
-`InputSink` has og-probe's interim trait shape and `InjectedInput`,
-`KeyAction`, `PointerAction`, `PointerButton`, `Modifiers`, `KEY_CODES`,
-`key_index` and `key_for_char` are the same items, so the probe's
-`input.rs` can become `pub use og_input::{...}` with `WorldInput` (an alias
-of `InputLayer`). The resource changes layout (`og.Input` version 2:
-`pointerInside` is a bool, key sets are `u32` words); the button masks and
-their Rust field names (`buttons`, `buttons_pressed`, `buttons_released`)
-are unchanged.
+The probe uses `InputSink`, `InjectedInput`, `KeyAction`, `PointerAction`,
+`PointerButton`, `Modifiers`, `KEY_CODES`, `key_index` and `key_for_char`
+from this crate. `WorldInput` aliases `InputLayer`. In `og.Input`,
+`pointerInside` is a bool and key sets are `u32` words; button masks use
+the Rust field names `buttons`, `buttons_pressed`, `buttons_released`.
 
 ## Tests
 

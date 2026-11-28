@@ -1,7 +1,6 @@
 [
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "cartoon",
       "version": "1.0.0",
@@ -863,7 +862,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "cinematic-realism",
       "version": "1.0.0",
@@ -2269,7 +2267,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "effekseer-andrewfm01",
       "version": "1.0.0",
@@ -2521,7 +2518,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "effekseer-effekseer01",
       "version": "1.0.0",
@@ -2760,7 +2756,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "effekseer-hato01",
       "version": "1.0.0",
@@ -2854,7 +2849,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "effekseer-magicalxspiral",
       "version": "1.0.0",
@@ -4472,7 +4466,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "effekseer-nextsoft01",
       "version": "1.0.0",
@@ -4819,7 +4812,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "effekseer-pierre01",
       "version": "1.0.0",
@@ -5019,7 +5011,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "effekseer-pierre02",
       "version": "1.0.0",
@@ -5247,7 +5238,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "effekseer-starter",
       "version": "1.0.0",
@@ -5963,7 +5953,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "effekseer-suzuki01",
       "version": "1.0.0",
@@ -6039,7 +6028,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "effekseer-tktk01",
       "version": "1.0.0",
@@ -7115,7 +7103,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "effekseer-tktk02",
       "version": "1.0.0",
@@ -7633,7 +7620,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "low-poly",
       "version": "1.0.0",
@@ -8890,7 +8876,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "pixel-scenario",
       "version": "1.0.0",
@@ -9682,7 +9667,6 @@
   },
   {
     "manifest": {
-      "format": 1,
       "kind": "vfx",
       "name": "realistic-starter",
       "version": "1.0.0",

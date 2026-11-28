@@ -22,10 +22,7 @@ fn content_index_discovers_namespaces_and_types_without_evaluation() {
         )
     };
     write("src/main.ts", "throw new Error('GAME_EXECUTED');");
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"World","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"World","engine":"0.9.0"}"#);
     std::fs::create_dir_all(dir.join("modules/north")).unwrap();
     std::fs::create_dir_all(dir.join("modules/empty")).unwrap();
     write("project.ts", &manifest("modules/north"));
@@ -235,10 +232,7 @@ fn content_preparation_tracks_scoped_sources_and_captured_inputs() {
             ),
         );
     };
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"World","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"World","engine":"0.9.0"}"#);
     write(
         "src/main.ts",
         "export type Token = string; throw new Error('GAME_EXECUTED');",
@@ -809,10 +803,7 @@ fn project_bootstrap_checks_namespaces_without_running_game_or_content() {
         "content/field/wind.ts",
         "throw new Error('CONTENT_EXECUTED');",
     );
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Room","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Room","engine":"0.9.0"}"#);
     let small = json!({"id":"room","entry":"src/main.ts"});
     write("project.ts", &manifest(&small));
     let minimal = Project::open(&dir).unwrap();

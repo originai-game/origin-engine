@@ -100,7 +100,7 @@ pub(crate) fn prepare(
         doc,
         hash: stamp(
             &[Area::Terrain],
-            &[b"terrain surface 1", &hash.finish().to_le_bytes()],
+            &[b"terrain surface", &hash.finish().to_le_bytes()],
         ),
         files: paths,
         field: Default::default(),
@@ -726,11 +726,7 @@ pub(crate) fn cook_terrain(
         holes: hole_cells,
         control_pages: layout.pages,
     };
-    let mut w = BlobWriter::new(
-        format::Terrain::type_hash(),
-        format::Terrain::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Terrain::type_hash(), stamp);
     w.table("meta", &[meta], format::row_hash::<format::TerrainMeta>())
         .table(
             "tiles",
@@ -802,7 +798,7 @@ fn plan_terrain<'a>(
         known, provided, ..
     } = *cx;
     let deps = terrain_dependencies(s, &|id| known.contains(id), provided);
-    let st = stamp(&[Area::Terrain], &[b"terrain 2", &hash, deps.as_bytes()]);
+    let st = stamp(&[Area::Terrain], &[b"terrain", &hash, deps.as_bytes()]);
     outs.push((
         s.rel.clone(),
         format::Terrain::NAME,

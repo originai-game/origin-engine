@@ -146,7 +146,7 @@ function stage(): void {
   if (existsSync(join(project, ".staged-1"))) return;
   mkdirSync(join(project, "assets", "terrain"), { recursive: true });
   mkdirSync(join(project, "assets", "textures"), { recursive: true });
-  writeFileSync(join(project, "og-project.json"), '{"version":1,"name":"Terrain fly bench","engine":"0.9.0"}\n');
+  writeFileSync(join(project, "og-project.json"), '{"name":"Terrain fly bench","engine":"0.9.0"}\n');
   writeFileSync(join(project, "project.ts"), 'import {defineProject} from "@origingame/engine/author"; export default defineProject({id:"terrain-fly",entry:"main.ts",tick:60,seed:1});\n');
   writeFileSync(join(project, "main.ts"), '// Cooked for its assets only: bench/terrain-fly.ts drives the world.\nimport { og } from "@origingame/engine";\n\nexport default og.game();\n');
   writeFileSync(join(project, "assets", "textures", "grass.png"), texture([70, 104, 44], 3));
@@ -156,7 +156,7 @@ function stage(): void {
     writeFileSync(join(project, "assets", "terrain", `${m.name}.png`), grey16(m));
     writeFileSync(
       join(project, "assets", "terrain", `${m.name}.ogt`),
-      `type terrain\nversion 1\n---\n# bench/terrain-fly.ts: ${m.size} m, ${m.samples} x ${m.samples} samples.\nheightmap "${m.name}.png"\nheight ${m.low} ${m.high}\nsize ${m.size} ${m.size}\n` +
+      `type terrain\n---\n# bench/terrain-fly.ts: ${m.size} m, ${m.samples} x ${m.samples} samples.\nheightmap "${m.name}.png"\nheight ${m.low} ${m.high}\nsize ${m.size} ${m.size}\n` +
         'layer {\n  albedo "textures/grass.png"\n  tile 6\n  slope 0 30\n  slopeFade 6\n  altitude 4 1000\n  altitudeFade 2\n}\n' +
         'layer {\n  albedo "textures/rock.png"\n  tile 12\n  triplanar true\n  slope 28 90\n  slopeFade 6\n}\n' +
         'layer {\n  albedo "textures/sand.png"\n  tile 5\n  altitude -200 5\n  altitudeFade 2\n}\n',

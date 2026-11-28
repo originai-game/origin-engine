@@ -127,7 +127,7 @@ const texturesDist = join(work, "textures");
     writeFileSync(join(project, "content", "textures", `stone${i}.ts`), `import {file} from '@origingame/engine/author'; export default file.import({kind:'texture',source:'assets/textures/stone${i}.png'});\n`);
     ids.push(`base/textures/stone${i}`);
   }
-  writeFileSync(join(project, "og-project.json"), '{"version":1,"name":"Basis textures","engine":"0.9.0"}\n');
+  writeFileSync(join(project, "og-project.json"), '{"name":"Basis textures","engine":"0.9.0"}\n');
   writeFileSync(join(project, "project.ts"), 'import {defineProject} from "@origingame/engine/author"; export default defineProject({id:"basis-textures",entry:"src/main.ts"});\n');
   // The game loads them all at its start; its facts report the GPU bytes the renderer's
   // textures hold. A texture whose transcode is missing would be a 1×1 placeholder.

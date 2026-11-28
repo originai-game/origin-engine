@@ -37,7 +37,7 @@ only (§Content-hashed names), listed in og-build.json.
 | `icons/` | `publish.icon`, or the brand tile at 192 and 512 px. |
 | `og-build.json` | The build manifest (below). |
 | `_headers` | For static hosts (Netlify and Cloudflare Pages format): the headers of §Hosting. |
-| `origingame.runtime.json` | `{"version":1,"crossOriginIsolated":true}` when `isolation` is not `off`: the platform's per-release isolation declaration. |
+| `origingame.runtime.json` | `{"crossOriginIsolated":true}` when `isolation` is not `off`: the platform's per-release isolation declaration. |
 | `manifest.webmanifest`, `sw.js` | `--publish` only: the PWA manifest and the service worker. |
 
 The same inputs give the same bytes wherever the directory is written: no
@@ -48,7 +48,6 @@ dates, no absolute paths, files in sorted order
 
 ```json
 {
-  "format": 1,
   "engine": { "name": "origin-engine", "version": "0.0.1", "pinned": "0.0.1" },
   "build": "publish",
   "game": { "name": "Runner", "id": "runner", "profile": "2d" },
@@ -57,7 +56,7 @@ dates, no absolute paths, files in sorted order
   "wasm": "origin-engine_bg.9b0c51d2e7a4.wasm",
   "variant": "publish",
   "names": { "game.js": "game.3f2a9c1e04b7.js", "play.js": "play.81aa0f3c6d25.js", "…": "…" },
-  "probe": { "protocol": 5, "wire": 1, "build": "publish",
+  "probe": { "engineBuild": "<source-derived SHA-256>", "build": "publish",
              "members": ["hello", "tick", "state", "pick", "entity", "input", "capture"] },
   "crossOriginIsolation": "preferred",
   "assets": null,
@@ -876,8 +875,7 @@ publication).
 ### Providers
 
 `@origingame/engine/provider` (`src/provider.ts`) is the host side of
-og.platform as a versioned contract (`PROVIDER_VERSION`, 1; a bump is a
-break): a `PlatformProvider` (`host`, `capabilities`, `handle(calls,
+og.platform as one current contract, without a format revision: a `PlatformProvider` (`host`, `capabilities`, `handle(calls,
 answer, link)`, optional `poll`; the shapes `PlatformCall`,
 `PlatformAnswer`, `PlatformNotice`, `PlatformLink`) and a `RoomProvider`
 (`host`, `handle(ops, deliver)`, optional `attach(deliver)`; `RoomOp` and

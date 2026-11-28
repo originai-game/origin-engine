@@ -188,13 +188,6 @@ pub struct Conform {
 /// changes: why, and how a HUD or UI image opts out.
 pub const DEFAULT_MESH_TEXTURE: &str = "conformed as a mesh texture (no model claims it; a HUD or UI image takes `conform ui` in its import settings)";
 
-/// Moves painted mesh textures' stamps when the paint steps change.
-const PAINT_VERSION: u32 = 5;
-
-/// Moves flattened mesh textures' stamps when the palette limit's steps
-/// change (`flatten`).
-const FLAT_VERSION: u32 = 2;
-
 /// What an output the contract leaves as it was reports.
 pub const UNCHANGED: &str = "meets the contract as it is";
 
@@ -368,7 +361,7 @@ impl Conform {
     pub fn model_desc(&self) -> String {
         let atlas = if self.density > 0.0 || self.max_size > 0 {
             format!(
-                " atlas-repack-v1 density {} maxSize {}",
+                " atlas-repack density {} maxSize {}",
                 self.density, self.max_size
             )
         } else {
@@ -378,7 +371,7 @@ impl Conform {
             return atlas;
         }
         format!(
-            "conform-mesh-v9 faces {} {} silhouette {} normals {:?} facets {} bevel {} voxel {} bakes {} {} line {:?}{atlas}",
+            "conform-mesh faces {} {} silhouette {} normals {:?} facets {} bevel {} voxel {} bakes {} {} line {:?}{atlas}",
             self.prop_faces,
             self.character_faces,
             self.silhouette,
@@ -413,7 +406,7 @@ impl Conform {
             let w = &p.wash;
             format!(
                 " paint {} radius {} anisotropy {} edge {} bleed {} canvas {} scale {} wash {} {} {} {} {} {} {:?} {:016x}",
-                PAINT_VERSION,
+                og_bundle::format::Area::Texture.identity(),
                 p.radius,
                 p.anisotropy,
                 p.edge,
@@ -435,14 +428,14 @@ impl Conform {
             }
         });
         format!(
-            "conform-texture-v5 density {} maxSize {} filter {:?} mips {:?} maxColors {} rampSteps {} flat {} strict {} {}{paint}",
+            "conform-texture density {} maxSize {} filter {:?} mips {:?} maxColors {} rampSteps {} flat {} strict {} {}{paint}",
             self.density,
             self.max_size,
             self.filter,
             self.mips,
             self.max_colors,
             self.ramp_steps,
-            FLAT_VERSION,
+            og_bundle::format::Area::Texture.identity(),
             self.strict,
             if self.strict {
                 self.palette_desc()
@@ -470,7 +463,7 @@ impl Conform {
 impl Motion {
     pub fn describe(&self) -> String {
         format!(
-            "conform-motion-v1 stepFps {} maxFrames {}",
+            "conform-motion stepFps {} maxFrames {}",
             self.step_fps, self.max_frames
         )
     }

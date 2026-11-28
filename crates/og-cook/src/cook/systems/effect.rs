@@ -239,11 +239,7 @@ impl Job for FxJob<'_> {
         }
         let (mut writer, notes) = match prepared {
             Prepared::Emitter(v) => {
-                let mut w = BlobWriter::new(
-                    format::Emitter::type_hash(),
-                    format::Emitter::schema_version(),
-                    p.stamp,
-                );
+                let mut w = BlobWriter::new(format::Emitter::type_hash(), p.stamp);
                 w.table(
                     "meta",
                     &[format::EmitterMeta {
@@ -261,11 +257,7 @@ impl Job for FxJob<'_> {
                 )
             }
             Prepared::Effect(v) => {
-                let mut w = BlobWriter::new(
-                    format::Effect::type_hash(),
-                    format::Effect::schema_version(),
-                    p.stamp,
-                );
+                let mut w = BlobWriter::new(format::Effect::type_hash(), p.stamp);
                 w.table(
                     "meta",
                     &[format::EffectMeta {
@@ -279,11 +271,7 @@ impl Job for FxJob<'_> {
                 )
             }
             Prepared::Vfx(v) => {
-                let mut w = BlobWriter::new(
-                    format::Vfx::type_hash(),
-                    format::Vfx::schema_version(),
-                    p.stamp,
-                );
+                let mut w = BlobWriter::new(format::Vfx::type_hash(), p.stamp);
                 w.table(
                     "meta",
                     &[format::VfxMeta {

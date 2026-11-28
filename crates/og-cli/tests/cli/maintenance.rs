@@ -12,7 +12,13 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
     let source = "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'upgrade',entry:'src/main.ts'});\n";
     std::fs::write(dir.join("project.ts"), source).unwrap();
     let manifest = |engine: &str| {
-        format!("{}\n", serde_json::to_string_pretty(&serde_json::json!({"version":1,"name":"u","engine":engine,"look":{"$ogRef":"base/looks/main"}})).unwrap())
+        format!(
+            "{}\n",
+            serde_json::to_string_pretty(
+                &serde_json::json!({"name":"u","engine":engine,"look":{"$ogRef":"base/looks/main"}})
+            )
+            .unwrap()
+        )
     };
     let write = |engine: &str| {
         std::fs::write(dir.join("og-project.json"), manifest(engine)).unwrap();
@@ -88,7 +94,6 @@ fn upgrade_rewrites_the_pin_applies_codemods_and_lists_hand_edits() {
     let entry = |v: &str, breaking: serde_json::Value| serde_json::json!({ "version": v, "kind": "patch", "simulation": "unchanged", "breaking": breaking, "added": [], "fixed": ["x"] });
     let cut = serde_json::json!([{ "member": "og.x", "change": "c", "fix": "f" }]);
     let log = serde_json::json!({
-        "schema": 1,
         "unreleased": { "simulation": "unchanged", "breaking": [], "added": [], "fixed": [] },
         "versions": [entry("0.9.3", serde_json::json!([])), entry("0.9.2", cut), entry("0.9.1", serde_json::json!([])), entry("0.9.0", serde_json::json!([]))],
     });

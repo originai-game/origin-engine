@@ -2,11 +2,11 @@
 
 # The `probe` module
 
-The probe: RuntimeProbe protocol 5 (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members.
+The probe: the current RuntimeProbe contract (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members.
 
 In a page it is published on globalThis.__runtime_probe__; on native, `og` serves it as JSON-RPC 2.0 over a loopback WebSocket at /probe.
 
-A refusal is false or null exactly as protocol 5; a JSON-RPC error is only for a malformed call or an unknown method.
+A refusal is false or null exactly as the current probe contract; a JSON-RPC error is only for a malformed call or an unknown method.
 
 Probe entity ids are entity names; an unnamed entity is `#<index>.<generation>`.
 
@@ -16,9 +16,9 @@ Probe entity ids are entity names; an unnamed entity is `#<index>.<generation>`.
 
 ```ogt
 module probe {
-  doc "The probe: RuntimeProbe protocol 5 (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members."
+  doc "The probe: the current RuntimeProbe contract (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members."
   doc "In a page it is published on globalThis.__runtime_probe__; on native, `og` serves it as JSON-RPC 2.0 over a loopback WebSocket at /probe."
-  doc "A refusal is false or null exactly as protocol 5; a JSON-RPC error is only for a malformed call or an unknown method."
+  doc "A refusal is false or null exactly as the current probe contract; a JSON-RPC error is only for a malformed call or an unknown method."
   doc "Probe entity ids are entity names; an unnamed entity is `#<index>.<generation>`."
   # declarations follow, each on its own page
 ```
@@ -30,8 +30,6 @@ module probe {
 | Name | Kind | Signature | Summary |
 |---|---|---|---|
 | [`PROBE_GLOBAL`](#const-PROBE_GLOBAL) | constant |  | The global the page publishes the probe on. |
-| [`PROBE_VERSION`](#const-PROBE_VERSION) | constant |  | The RuntimeProbe contract revision both sides speak. |
-| [`PROBE_WIRE_VERSION`](#const-PROBE_WIRE_VERSION) | constant |  | The wire revision hello reports. |
 | [`REPLAY_SEED_PARAM`](#const-REPLAY_SEED_PARAM) | constant |  | The page query parameter that starts a deterministic replay from a uint32 seed. |
 | [`PLAYTEST_MAX_TICKS`](#const-PLAYTEST_MAX_TICKS) | constant |  | The longest playtest one request may advance, in fixed steps. |
 | [`PROBE_PROGRAM_MAX_OPERATIONS`](#const-PROBE_PROGRAM_MAX_OPERATIONS) | constant |  | The most operations one probe program may carry. |
@@ -110,16 +108,14 @@ module probe {
 | [`ProbeLogs`](probe/type-ProbeLogs.md) | struct |  | Recent probe logs and warnings (up to 512 entries). |
 | [`ProbeSetResult`](probe/type-ProbeSetResult.md) | struct |  | Outcome of a synchronous probe set call. |
 | [`ProbeGetResult`](probe/type-ProbeGetResult.md) | struct |  | Outcome of a synchronous probe get call. |
-| [`RuntimeProbe`](probe/type-RuntimeProbe.md) | interface |  | RuntimeProbe protocol 5, member for member. |
-| [`EngineProbe`](probe/type-EngineProbe.md) | interface |  | The engine's probe: protocol 5 plus the wire members of the loopback WebSocket and the in-page request ring. |
+| [`RuntimeProbe`](probe/type-RuntimeProbe.md) | interface |  | the current RuntimeProbe contract, member for member. |
+| [`EngineProbe`](probe/type-EngineProbe.md) | interface |  | The engine's current probe shape and wire members of the loopback WebSocket and the in-page request ring; peers must share the exact engine build identity. |
 
 ## Constants
 
 | Constant | Type | Value | Doc |
 |---|---|---|---|
 | <a id="const-PROBE_GLOBAL"></a>`PROBE_GLOBAL` | `string` | `"__runtime_probe__"` | The global the page publishes the probe on. |
-| <a id="const-PROBE_VERSION"></a>`PROBE_VERSION` | `number` | `5` | The RuntimeProbe contract revision both sides speak. |
-| <a id="const-PROBE_WIRE_VERSION"></a>`PROBE_WIRE_VERSION` | `number` | `1` | The wire revision hello reports. |
 | <a id="const-REPLAY_SEED_PARAM"></a>`REPLAY_SEED_PARAM` | `string` | `"replay-seed"` | The page query parameter that starts a deterministic replay from a uint32 seed. |
 | <a id="const-PLAYTEST_MAX_TICKS"></a>`PLAYTEST_MAX_TICKS` | `number` | `3600` | The longest playtest one request may advance, in fixed steps. |
 | <a id="const-PROBE_PROGRAM_MAX_OPERATIONS"></a>`PROBE_PROGRAM_MAX_OPERATIONS` | `number` | `256` | The most operations one probe program may carry. |
@@ -132,37 +128,25 @@ const PROBE_GLOBAL String "__runtime_probe__" "The global the page publishes the
 <sub>Module `probe` line 7</sub>
 
 ```ogt
-const PROBE_VERSION u32 5 "The RuntimeProbe contract revision both sides speak."
+const REPLAY_SEED_PARAM String "replay-seed" "The page query parameter that starts a deterministic replay from a uint32 seed."
 ```
 
 <sub>Module `probe` line 8</sub>
 
 ```ogt
-const PROBE_WIRE_VERSION u32 1 "The wire revision hello reports."
+const PLAYTEST_MAX_TICKS u32 3600 "The longest playtest one request may advance, in fixed steps."
 ```
 
 <sub>Module `probe` line 9</sub>
 
 ```ogt
-const REPLAY_SEED_PARAM String "replay-seed" "The page query parameter that starts a deterministic replay from a uint32 seed."
+const PROBE_PROGRAM_MAX_OPERATIONS u32 256 "The most operations one probe program may carry."
 ```
 
 <sub>Module `probe` line 10</sub>
 
 ```ogt
-const PLAYTEST_MAX_TICKS u32 3600 "The longest playtest one request may advance, in fixed steps."
-```
-
-<sub>Module `probe` line 11</sub>
-
-```ogt
-const PROBE_PROGRAM_MAX_OPERATIONS u32 256 "The most operations one probe program may carry."
-```
-
-<sub>Module `probe` line 12</sub>
-
-```ogt
 const CAPTURE_FIT u32 1280 "The long side capture, marks and key frames fit an image to unless asked otherwise: a whole frame a model reads in few tokens; a detail is cut at full resolution as its own image (capture's region)."
 ```
 
-<sub>Module `probe` line 184</sub>
+<sub>Module `probe` line 181</sub>

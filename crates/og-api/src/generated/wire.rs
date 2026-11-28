@@ -238,7 +238,6 @@ pub mod world {
     #[derive(Clone, Debug, PartialEq)]
     pub struct SaveType {
         pub name: String,
-        pub version: u32,
         pub fields: Vec<String>,
     }
 
@@ -246,7 +245,6 @@ pub mod world {
         fn default() -> Self {
             Self {
                 name: Default::default(),
-                version: Default::default(),
                 fields: Default::default(),
             }
         }
@@ -260,7 +258,6 @@ pub mod world {
             let o = object(v)?;
             Ok(Self {
                 name: field(o, "name", d.name)?,
-                version: field(o, "version", d.version)?,
                 fields: field(o, "fields", d.fields)?,
             })
         }
@@ -270,7 +267,6 @@ pub mod world {
         fn to_json(&self) -> Value {
             let mut o = Map::new();
             o.insert("name".into(), self.name.to_json());
-            o.insert("version".into(), self.version.to_json());
             o.insert("fields".into(), self.fields.to_json());
             Value::Object(o)
         }
@@ -21906,8 +21902,7 @@ pub mod probe {
     /// `Hello`: packages/knowledge/wiki/probe.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct Hello {
-        pub protocol: u32,
-        pub wire: u32,
+        pub engine_build: String,
         pub substrate: String,
         pub engine: String,
         pub ticks_per_second: u32,
@@ -21920,8 +21915,7 @@ pub mod probe {
     impl Default for Hello {
         fn default() -> Self {
             Self {
-                protocol: Default::default(),
-                wire: Default::default(),
+                engine_build: Default::default(),
                 substrate: Default::default(),
                 engine: Default::default(),
                 ticks_per_second: Default::default(),
@@ -21940,8 +21934,7 @@ pub mod probe {
         fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
             let o = object(v)?;
             Ok(Self {
-                protocol: field(o, "protocol", d.protocol)?,
-                wire: field(o, "wire", d.wire)?,
+                engine_build: field(o, "engineBuild", d.engine_build)?,
                 substrate: field(o, "substrate", d.substrate)?,
                 engine: field(o, "engine", d.engine)?,
                 ticks_per_second: field(o, "ticksPerSecond", d.ticks_per_second)?,
@@ -21956,8 +21949,7 @@ pub mod probe {
     impl ToJson for Hello {
         fn to_json(&self) -> Value {
             let mut o = Map::new();
-            o.insert("protocol".into(), self.protocol.to_json());
-            o.insert("wire".into(), self.wire.to_json());
+            o.insert("engineBuild".into(), self.engine_build.to_json());
             o.insert("substrate".into(), self.substrate.to_json());
             o.insert("engine".into(), self.engine.to_json());
             o.insert("ticksPerSecond".into(), self.ticks_per_second.to_json());

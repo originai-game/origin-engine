@@ -367,11 +367,7 @@ pub(super) fn cook(
         }
     }
     let bytes = og_rive::encode(&a);
-    let mut w = BlobWriter::new(
-        format::RiveArtboard::type_hash(),
-        format::RiveArtboard::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::RiveArtboard::type_hash(), stamp);
     w.table(
         "meta",
         &[RiveArtboardMeta {
@@ -437,12 +433,12 @@ fn plan_rive<'a>(
     match plan(s, &options.font) {
         Ok((names, images, fonts)) => {
             for f in fonts {
-                // The font cook's version and settings, and the
+                // The font cook's source identity and settings, and the
                 // file's bytes (a referenced font's own).
                 let st = stamp(
                     &[Area::Vector, Area::Font],
                     &[
-                        b"rive font 1 font 9",
+                        b"rive font",
                         &hash,
                         &f.index.to_le_bytes(),
                         f.settings.describe().as_bytes(),
@@ -471,7 +467,7 @@ fn plan_rive<'a>(
                 ));
             }
             for name in names {
-                let st = stamp(&[Area::Vector], &[b"rive 3", &hash, name.as_bytes()]);
+                let st = stamp(&[Area::Vector], &[b"rive", &hash, name.as_bytes()]);
                 outs.push((
                     format!("{}#{name}", s.rel),
                     format::RiveArtboard::NAME,

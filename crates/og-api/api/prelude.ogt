@@ -1,5 +1,4 @@
 type api
-version 1
 ---
 # The Origin Engine API, declared once. Every TypeScript declaration, the
 # runtime binding table and the JSON schema are generated from this file

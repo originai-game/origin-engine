@@ -35,14 +35,11 @@ pub struct DecoderConfig {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
 pub struct Config {
-    pub format: String,
     pub student: StudentConfig,
     pub decoder: DecoderConfig,
 }
-
-/// The bundle format this crate reads.
-pub const FORMAT: &str = "og-motion/1";
 
 #[derive(Clone, Debug)]
 pub struct Tensor {
@@ -72,7 +69,6 @@ pub enum BundleError {
         expected: Vec<usize>,
         found: Vec<usize>,
     },
-    Format(String),
 }
 
 impl std::fmt::Display for BundleError {
@@ -91,7 +87,6 @@ impl std::fmt::Display for BundleError {
             } => {
                 write!(f, "{name}: shape {found:?}, expected {expected:?}")
             }
-            BundleError::Format(found) => write!(f, "bundle format {found:?}, expected {FORMAT:?}"),
         }
     }
 }
@@ -117,9 +112,6 @@ impl Bundle {
                 .ok_or_else(|| BundleError::Header("no config metadata".into()))?,
         )
         .map_err(|e| BundleError::Header(format!("config: {e}")))?;
-        if config.format != FORMAT {
-            return Err(BundleError::Format(config.format));
-        }
         Ok(Bundle {
             config,
             tensors,

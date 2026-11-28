@@ -8,7 +8,7 @@ use serde_json::json;
 pub(super) struct Block(pub(super) Arc<Mutex<Goals>>);
 
 pub(super) fn save(g: &Goals, out: &mut Vec<u8>) {
-    out.extend_from_slice(b"MOTION5\0");
+    og_core::bytes::ByteWriter::new(out).build_identity();
     let u32_ = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
     let f32_ = |out: &mut Vec<u8>, v: f32| out.extend_from_slice(&v.to_le_bytes());
     let goal = |out: &mut Vec<u8>, g: &Goal| {
@@ -62,26 +62,8 @@ pub(super) fn save(g: &Goals, out: &mut Vec<u8>) {
 }
 
 pub(super) fn load(bytes: &[u8]) -> og_core::Result<Goals> {
-    // MOTION5 adds a walk's acceleration and the mover's speed (older
-    // goals start at full speed, the mover from rest); MOTION4 added a
-    // jump's ground and landing prediction to MOTION3's jumps; MOTION3
-    // added jumps to MOTION2's goals; before MOTION2 there was no tag.
-    let version = if bytes.starts_with(b"MOTION5\0") {
-        5
-    } else if bytes.starts_with(b"MOTION4\0") {
-        4
-    } else if bytes.starts_with(b"MOTION3\0") {
-        3
-    } else if bytes.starts_with(b"MOTION2\0") {
-        2
-    } else {
-        1
-    };
-    let modern = version >= 2;
-    let mut r = ByteReader::new(
-        if modern { &bytes[8..] } else { bytes },
-        "the og.motion state",
-    );
+    let mut r = ByteReader::new(bytes, "the og.motion state");
+    r.build_identity()?;
     let mut g = Goals::default();
     for _ in 0..r.u32()? {
         let e = r.u64()?;
@@ -92,14 +74,12 @@ pub(super) fn load(bytes: &[u8]) -> og_core::Result<Goals> {
             ..Agent::default()
         };
         let queued = r.u32()?;
-        if version >= 5 {
-            a.speed = r.f32()?;
-        }
+        a.speed = r.f32()?;
         for _ in 0..queued {
-            a.queue.push_back(r.goal(version)?);
+            a.queue.push_back(r.goal()?);
         }
         if r.u32()? != 0 {
-            let goal = r.goal(version)?;
+            let goal = r.goal()?;
             let mut current = Current {
                 goal,
                 elapsed: r.f32()?,
@@ -107,7 +87,7 @@ pub(super) fn load(bytes: &[u8]) -> og_core::Result<Goals> {
                 start_heading: r.f32()?,
                 jump: None,
             };
-            if version >= 3 && r.u32()? != 0 {
+            if r.u32()? != 0 {
                 let stage = match r.u32()? {
                     0 => JumpStage::Prepare,
                     1 => JumpStage::Air,
@@ -126,9 +106,7 @@ pub(super) fn load(bytes: &[u8]) -> og_core::Result<Goals> {
                     rest: None,
                     eta: None,
                 });
-                if version >= 4
-                    && let Some(j) = current.jump.as_mut()
-                {
+                if let Some(j) = current.jump.as_mut() {
                     for v in [&mut j.rest, &mut j.eta] {
                         let some = r.u32()? != 0;
                         let x = r.f32()?;
@@ -141,10 +119,8 @@ pub(super) fn load(bytes: &[u8]) -> og_core::Result<Goals> {
             }
             a.current = Some(current);
         }
-        if modern {
-            let data = r.sized()?;
-            a.performance = serde_json::from_slice(data).map_err(|e| invalid(e.to_string()))?;
-        }
+        let data = r.sized()?;
+        a.performance = serde_json::from_slice(data).map_err(|e| invalid(e.to_string()))?;
         g.agents.insert(e, a);
     }
     if !r.is_done() {
@@ -155,11 +131,11 @@ pub(super) fn load(bytes: &[u8]) -> og_core::Result<Goals> {
 
 /// The og.motion block's own values on og-core's reader.
 trait Reader {
-    fn goal(&mut self, version: u32) -> og_core::Result<Goal>;
+    fn goal(&mut self) -> og_core::Result<Goal>;
 }
 
 impl Reader for ByteReader<'_> {
-    fn goal(&mut self, version: u32) -> og_core::Result<Goal> {
+    fn goal(&mut self) -> og_core::Result<Goal> {
         let kind =
             Kind::from_u32(self.u32()?).ok_or_else(|| invalid("an unknown og.motion goal"))?;
         let pose = self.u32()?;
@@ -179,21 +155,13 @@ impl Reader for ByteReader<'_> {
             height: 0.0,
             prepare: 0.0,
         };
-        if version >= 2 {
-            let has_heading = self.u32()? != 0;
-            let heading = self.f32()?;
-            goal.arrival_heading = has_heading.then_some(heading);
-            goal.deceleration = self.f32()?;
-        }
-        if version >= 3 {
-            goal.height = self.f32()?;
-            goal.prepare = self.f32()?;
-        }
-        goal.acceleration = if version >= 5 {
-            self.f32()?
-        } else {
-            f32::INFINITY
-        };
+        let has_heading = self.u32()? != 0;
+        let heading = self.f32()?;
+        goal.arrival_heading = has_heading.then_some(heading);
+        goal.deceleration = self.f32()?;
+        goal.height = self.f32()?;
+        goal.prepare = self.f32()?;
+        goal.acceleration = self.f32()?;
         Ok(goal)
     }
 }

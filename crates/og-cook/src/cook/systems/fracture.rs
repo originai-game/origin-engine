@@ -1145,11 +1145,7 @@ pub(crate) fn cook(s: &super::Source, stamp: u64) -> (Vec<u8>, Vec<String>) {
         .as_ref()
         .expect("planned only for a fractured model");
     let bytes = a.to_bytes();
-    let mut w = og_blob::BlobWriter::new(
-        format::Fracture::type_hash(),
-        format::Fracture::schema_version(),
-        stamp,
-    );
+    let mut w = og_blob::BlobWriter::new(format::Fracture::type_hash(), stamp);
     let children = a.chunks.len() as u32 - a.support;
     w.table(
         "meta",

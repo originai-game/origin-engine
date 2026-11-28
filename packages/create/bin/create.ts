@@ -89,7 +89,13 @@ export function catalogueFile(): string {
 }
 
 export function readCatalogue(file = catalogueFile()): Style[] {
-  return (JSON.parse(readFileSync(file, "utf8")) as { styles: Style[] }).styles;
+  const value = JSON.parse(readFileSync(file, "utf8"));
+  if (!value || !Array.isArray(value.styles) || !Array.isArray(value.ui) || !value.categories
+    || typeof value.artBibleTemplate !== "string"
+    || Object.keys(value).some(key => !["about", "categories", "ui", "artBibleTemplate", "styles"].includes(key))) {
+    throw new Error(`${file}: expected categories, ui, artBibleTemplate and styles, with no unknown fields`);
+  }
+  return value.styles as Style[];
 }
 
 /** The looks a new game may pick: the catalogue's styles with a preset. */

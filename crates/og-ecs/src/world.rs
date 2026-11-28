@@ -1070,7 +1070,7 @@ impl World {
 
     /// Adds a state block ([`StateBlock`]) under `name`: snapshots save it,
     /// the world hash covers it and restores bring it back. A world with a
-    /// block writes snapshot format 3. Refused for an empty name, one longer
+    /// block writes its bytes in snapshots. Refused for an empty name, one longer
     /// than 256 bytes, or one already taken.
     pub fn add_state_block(&mut self, name: &str, block: Box<dyn StateBlock>) -> Result<()> {
         if name.is_empty() || name.len() > MAX_NAME {
@@ -1391,7 +1391,7 @@ impl World {
     /// the system named; the world is left as it was when the system failed
     /// (earlier systems' effects stay; restore a snapshot to undo them).
     ///
-    /// The first step after restoring a snapshot a system took (format 4)
+    /// The first step after restoring a snapshot a system took mid-tick
     /// completes that snapshot's tick instead: it runs the systems after
     /// the one that took it, with the tick's events as they were, then
     /// advances `Time`, as the tick that saved went on.

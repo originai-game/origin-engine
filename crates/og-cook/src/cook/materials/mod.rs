@@ -203,7 +203,7 @@ pub fn hash(bytes: &[u8]) -> String {
 
 /// A versioned key for the source bytes and every processing option.
 pub fn cache_key(r: &Request, source: &[u8]) -> String {
-    let mut bytes = b"og-materials-v1\0".to_vec();
+    let mut bytes = b"og-materials\0".to_vec();
     bytes.extend(serde_json::to_vec(r).expect("finite request fields"));
     bytes.extend(source);
     hash(&bytes)

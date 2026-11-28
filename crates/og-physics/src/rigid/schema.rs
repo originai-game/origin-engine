@@ -42,7 +42,7 @@ pub const LOCK_ROTATION_Z: u32 = 32;
 /// an `og.Collider`. In the 2D profile the body moves in the xy plane and
 /// rotates about z.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
-#[reflect(name = "og.RigidBody", version = 5)]
+#[reflect(name = "og.RigidBody")]
 pub struct RigidBody {
     /// dynamic (simulated), fixed (not moved by the solver), kinematic (Velocity each tick, Transform teleports).
     #[reflect(variants = ["dynamic", "fixed", "kinematic"], label = "Kind")]
@@ -208,7 +208,7 @@ pub(crate) fn polygon(shape: u32, hx: f32, hy: f32) -> Vec<[f32; 2]> {
 /// no RigidBody, a static collider at its Transform). Sizes are scaled by
 /// og.Transform.scale.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
-#[reflect(name = "og.Collider", version = 5)]
+#[reflect(name = "og.Collider")]
 pub struct Collider {
     /// box, sphere (circle in 2D), capsule, cylinder (3D), convex hull of `mesh` (polygon in 2D), triangle mesh of `mesh` (its outline in 2D), the height field `mesh` (3D grid or 2D profile), diamond, hexagon, cone (3D) and polyline: the `SHAPE_*` codes, in order.
     #[reflect(
@@ -392,7 +392,7 @@ pub const PROFILE_3D: u32 = 3;
 /// The physics settings of a world. The profile picks the 2D or the 3D
 /// simulation, and may change at run time; the same components serve both.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.Physics", version = 2)]
+#[reflect(name = "og.Physics")]
 pub struct Physics {
     /// 2 for the 2D profile (rapier2d: xy plane, rotation about z), 3 for 3D
     /// (rapier3d). Changed at run time, the next step builds the other

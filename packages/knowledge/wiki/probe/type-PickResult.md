@@ -27,4 +27,4 @@ struct PickResult {
 }
 ```
 
-<sub>Module `probe` line 14</sub>
+<sub>Module `probe` line 12</sub>

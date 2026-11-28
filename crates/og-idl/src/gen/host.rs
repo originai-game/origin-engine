@@ -168,7 +168,7 @@ pub enum Wire {
     /// as the host's `Self::Bytes`.
     Bytes,
     /// Structured data carrying TypedArrays or raw Bytes as an 8-byte-aligned
-    /// `OGB1` binary packet (`Self::Bytes` / `Uint8Array`).
+    /// `OGBP` binary packet (`Self::Bytes` / `Uint8Array`).
     Binary,
 }
 
@@ -201,7 +201,7 @@ impl Wire {
 }
 
 /// Whether `ty` (or any struct/union/generic argument it reaches) contains a
-/// TypedArray or `Bytes` payload that should travel via `OGB1` binary wire.
+/// TypedArray or `Bytes` payload that should travel via `OGBP` binary wire.
 fn has_binary<'a>(
     ix: &Index<'a>,
     f: Option<&Function>,

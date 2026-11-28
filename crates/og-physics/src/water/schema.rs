@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 /// `buoyancy`. The heights are world state; an og.Water on the same entity
 /// draws them.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
-#[reflect(name = "og.WaterSurface", version = 2)]
+#[reflect(name = "og.WaterSurface")]
 pub struct WaterSurface {
     /// Grid points along each side.
     #[reflect(min = 8, max = 256, default = 64)]

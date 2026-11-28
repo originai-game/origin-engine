@@ -1,0 +1,1 @@
+{"breaking":[{"member":"og-assets.json","change":"Removed version from asset pin lists, including knowledge/previews/og-assets.json. The current shape is { files: [{ path, sha256, size, visibility, source?, licence? }] }.","fix":"Read files directly and verify each digest and size; emit no version field and reject unknown top-level fields."}]}

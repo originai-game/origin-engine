@@ -25,7 +25,7 @@ pub use bin::{to_bin_f32, to_bin_f64, to_bin_i32, to_bin_u8, to_bin_u32};
 mod types;
 pub use types::*;
 
-/// A value read from its JSON or OGB1 binary wire form.
+/// A value read from its JSON or OGBP binary wire form.
 pub trait FromJson: Sized {
     fn from_json(v: &Value) -> Result<Self, String>;
     /// `v` read over `base`: an object's absent fields keep `base`'s, so a
@@ -48,11 +48,11 @@ pub trait FromJson: Sized {
     fn from_null(default: Self) -> Self {
         default
     }
-    /// The OGB1 blob tag matching `Vec<Self>`, when `Self` is a TypedArray scalar.
+    /// The OGBP blob tag matching `Vec<Self>`, when `Self` is a TypedArray scalar.
     fn bin_tag() -> Option<u32> {
         None
     }
-    /// Decodes a raw little-endian OGB1 blob into `Vec<Self>`.
+    /// Decodes a raw little-endian OGBP blob into `Vec<Self>`.
     fn from_bin_blob(tag: u32, bytes: &[u8]) -> Option<Result<Vec<Self>, String>> {
         let _ = (tag, bytes);
         None

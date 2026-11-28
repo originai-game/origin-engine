@@ -196,11 +196,7 @@ pub fn tail(whole: &[u8], stamp: u64) -> Result<(Vec<u8>, String), CookError> {
         height: meta.height,
         levels,
     };
-    let mut w = BlobWriter::new(
-        format::Texture::type_hash(),
-        format::Texture::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
     w.table("meta", &[tail_meta], row_hash::<TextureMeta>())
         .raw("ktx2", ktx2::tail(ktx, from as usize).map_err(bad)?, 16)
         .raw("mips", chain.to_bytes(), 4);
@@ -679,11 +675,7 @@ pub fn cook_oriented(
             has_alpha: alpha as u32,
             supercompression: 0,
         };
-        let mut w = BlobWriter::new(
-            format::Texture::type_hash(),
-            format::Texture::schema_version(),
-            stamp,
-        );
+        let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
         w.table("meta", &[meta], row_hash::<TextureMeta>())
             .raw("ktx2", ktx, 16);
         if orientation != 1 {
@@ -754,11 +746,7 @@ pub fn cook_oriented(
         has_alpha: alpha as u32,
         supercompression: info.supercompression,
     };
-    let mut w = BlobWriter::new(
-        format::Texture::type_hash(),
-        format::Texture::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<TextureMeta>())
         .raw("ktx2", ktx, 16);
     if orientation != 1 {
@@ -887,7 +875,7 @@ fn plan_texture<'a>(
                             let st = stamp(
                                 &[Area::Texture],
                                 &[
-                                    b"texture sway 1",
+                                    b"texture sway",
                                     tex_desc.as_bytes(),
                                     &hash,
                                     &kind,
@@ -1057,11 +1045,7 @@ fn with_sway(
         .copied()
         .ok_or_else(|| bad("no meta row".into()))?;
     let ktx = blob.raw("ktx2").map_err(|e| bad(e.to_string()))?;
-    let mut w = BlobWriter::new(
-        format::Texture::type_hash(),
-        format::Texture::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<TextureMeta>())
         .raw("ktx2", ktx.to_vec(), 16)
         .raw("sway", parts.to_bytes(), 4);

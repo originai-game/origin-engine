@@ -270,14 +270,14 @@ fn output_file(id: &str) -> String {
 }
 
 /// The node rows' layout, in the stamp of every blob that has them (a model,
-/// its proxy, its `#anim`): `NodeRow` version 2 carries `visible`.
-const NODE_ROWS: &[u8] = b"nodes-v2";
+/// its proxy, its `#anim`). Its field layout is covered by the blob type hash.
+const NODE_ROWS: &[u8] = b"nodes";
 
-/// An output's cook stamp: the revisions of the `areas` whose code wrote
-/// it ([`format::revisions`]), then its inputs.
+/// An output's cook stamp: the source identities of the `areas` whose code wrote
+/// it ([`format::identities`]), then its inputs.
 fn stamp(areas: &[Area], parts: &[&[u8]]) -> u64 {
     let mut h = StableHasher::new();
-    h.write_u64(format::revisions(areas));
+    h.write_u64(format::identities(areas));
     for p in parts {
         h.write_u64(p.len() as u64);
         h.write(p);

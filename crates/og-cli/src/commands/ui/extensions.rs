@@ -6,7 +6,6 @@ use std::process::ExitCode;
 #[derive(Clone, Debug, serde::Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
-    pub format: u32,
     pub kind: String,
     pub name: String,
     pub version: String,
@@ -226,7 +225,7 @@ pub fn read(directory: &Path, installed: bool) -> Result<Extension, String> {
             .ok_or("style directory needs a UTF-8 basename")?;
         let description = style_description(directory);
         let manifest = serde_json::from_value(serde_json::json!({
-            "format": 1, "kind": "style", "name": name,
+            "kind": "style", "name": name,
             "version": "0.0.0", "description": description
         }))
         .map_err(|e| e.to_string())?;
@@ -241,8 +240,7 @@ pub fn read(directory: &Path, installed: bool) -> Result<Extension, String> {
     )
     .map_err(|e| format!("{}: {e}", path.display()))?;
     let m = &manifest;
-    if m.format != 1
-        || !matches!(m.kind.as_str(), "materials" | "style" | "vfx" | "font")
+    if !matches!(m.kind.as_str(), "materials" | "style" | "vfx" | "font")
         || !m.name.starts_with(|c: char| c.is_ascii_lowercase())
         || !m
             .name

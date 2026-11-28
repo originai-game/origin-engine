@@ -727,16 +727,15 @@ pub fn bake(
     })
 }
 
-/// The rule [`card_trim`] bounds a card by beside the values it reads,
-/// which [`trim_stamp`] hashes: bumped only when its code changes.
-const TRIM_VERSION: u32 = 1;
-
 /// What a cooked outline depends on, in the model blob's stamp: the
-/// rule's version, its own values and the shader's march
+/// rule's source identity, its own values and the shader's march
 /// (og-render-data's `impostor::march`), so a change to any cooks the
 /// outlines again.
 pub fn trim_stamp() -> Vec<u8> {
-    let mut b = TRIM_VERSION.to_le_bytes().to_vec();
+    let mut b = og_bundle::format::Area::Model
+        .identity()
+        .as_bytes()
+        .to_vec();
     b.extend((TRIM_WINDOW as u32).to_le_bytes());
     b.extend(TRIM_VIEWS.to_le_bytes());
     b.extend(TRIM_PAD_TEXELS.to_le_bytes());

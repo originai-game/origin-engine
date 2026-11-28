@@ -32,7 +32,7 @@ for (const pack of ["latin", "arabic"]) {
   cpSync(join(source, "assets"), join(project, "assets"), { recursive: true });
   cpSync(join(source, "content"), join(project, "content"), { recursive: true });
 }
-writeFileSync(join(project, "og-project.json"), '{"version":1,"name":"Font start","engine":"0.9.0"}\n');
+writeFileSync(join(project, "og-project.json"), '{"name":"Font start","engine":"0.9.0"}\n');
 writeFileSync(join(project, "project.ts"), 'import {defineProject} from "@origingame/engine/author"; export default defineProject({id:"font-start",entry:"main.ts",publish:{keep:["base/fonts/arabic/index"]}});\n');
 writeFileSync(join(project, "main.ts"), `import { og, defineSystem } from "@origingame/engine";
 let font = 0, startTick = -1, same = false, draws = 0;

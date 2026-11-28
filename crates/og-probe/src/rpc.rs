@@ -393,7 +393,14 @@ impl Probe {
         let internal =
             |err: og_core::Error| RpcError::internal(format!("{method}: {}", err.reason()));
         Ok(match method {
-            "hello" => self.hello(world),
+            "hello" => {
+                if p["engineBuild"].as_str() != Some(og_core::build_identity::ENGINE) {
+                    return Err(RpcError::invalid(
+                        "probe peers use different engine builds; hello.engineBuild must match the exact engine build",
+                    ));
+                }
+                self.hello(world)
+            }
             "tick" => json!(self.tick(world)),
             "state" => self.state(world),
             #[cfg(not(feature = "publish"))]

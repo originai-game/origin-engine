@@ -10,7 +10,10 @@ use serde_json::json;
 #[test]
 fn only_player_facing_members_answer() {
     let mut h = support::build(7, true);
-    let hello = h.result("hello", json!({}));
+    let hello = h.result(
+        "hello",
+        json!({"engineBuild": og_core::build_identity::ENGINE}),
+    );
     assert_eq!(hello["build"], json!("publish"));
     assert_eq!(BUILD, "publish");
     assert_eq!(

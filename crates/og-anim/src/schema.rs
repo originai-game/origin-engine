@@ -234,7 +234,7 @@ pub const NAMED_BLENDSHAPES: usize = 8;
 /// channels write them; with `component` game code does. The renderer reads
 /// the result from the animation system's output every frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
-#[reflect(name = "og.Blendshapes", version = 2)]
+#[reflect(name = "og.Blendshapes")]
 pub struct Blendshapes {
     /// Who decides the weights: component (game code writes w0…w7) or clips (the animation writes them).
     #[reflect(variants = ["component", "clips"])]
@@ -757,7 +757,7 @@ impl Default for SpringCollider {
 /// A named marker of a clip that playback passed in the last tick (read in
 /// the tick after it fired, like every event), with where it came from.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.AnimationEvent", version = 2)]
+#[reflect(name = "og.AnimationEvent")]
 pub struct AnimationEvent {
     /// The skeleton entity.
     pub entity: u64,

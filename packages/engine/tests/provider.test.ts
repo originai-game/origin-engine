@@ -9,7 +9,7 @@
 // with the wrong shape. The page's choice of providers (pageProviders) is
 // checked, and a publish build never fakes a purchase through it.
 import { expect, test } from "bun:test";
-import { catalogHeadAnswer, checkPlatformProvider, CORE_METHODS, CORE_ONLY_METHODS, staticCatalog, ERROR_CODES, HOST_EXTENSIONS, PROVIDER_VERSION, RETRYABLE_CODES, SERVICE_METHODS, unavailable, type PlatformProvider } from "../src/provider.ts";
+import { catalogHeadAnswer, checkPlatformProvider, CORE_METHODS, CORE_ONLY_METHODS, staticCatalog, ERROR_CODES, HOST_EXTENSIONS, RETRYABLE_CODES, SERVICE_METHODS, unavailable, type PlatformProvider } from "../src/provider.ts";
 import * as vocabulary from "../src/generated/vocabulary.ts";
 import { fail, LOCAL_CAPABILITIES, localPlatform, memoryPersistence, noPlatform } from "../src/platform-local.ts";
 import { pageProviders, playerPlatform, type PlayerLink } from "../shell/platform.ts";
@@ -28,7 +28,6 @@ test("the vocabulary is generated from the IDL: provider re-exports platform.ogt
   expect(HOST_EXTENSIONS.every((h) => !(CORE_METHODS as readonly string[]).includes(h))).toBeTrue();
   // The local platform answers the core vocabulary but `catalog.head` (only a content base serves it).
   expect(new Set([...LOCAL_CAPABILITIES, "catalog.head"])).toEqual(new Set([...CORE_ONLY_METHODS, ...HOST_EXTENSIONS]));
-  expect(PROVIDER_VERSION).toBe(1);
 });
 
 test("the retryable error codes are among all of them, and the local failures follow", () => {

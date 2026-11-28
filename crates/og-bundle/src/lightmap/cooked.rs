@@ -159,7 +159,7 @@ impl LightmapFile {
                     .flat_map(|v| v.to_le_bytes()),
             );
         }
-        let mut writer = BlobWriter::new(Lightmap::type_hash(), Lightmap::schema_version(), stamp);
+        let mut writer = BlobWriter::new(Lightmap::type_hash(), stamp);
         writer
             .table(
                 "meta",

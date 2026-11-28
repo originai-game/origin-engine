@@ -81,7 +81,7 @@ function building(k: number): string {
   const wall = [0.35 + 0.5 * r(3), 0.3 + 0.45 * r(4), 0.25 + 0.4 * r(5)].map(n3);
   const roof = [0.15 + 0.4 * r(6), 0.1 + 0.2 * r(7), 0.08 + 0.2 * r(8)].map(n3);
   const lit = r(9) > 0.6;
-  let t = `type model\nversion 1\n---\n# bench/hlod-town.ts: kind ${k}, ${w} x ${h} x ${d} m.\n`;
+  let t = `type model\n---\n# bench/hlod-town.ts: kind ${k}, ${w} x ${h} x ${d} m.\n`;
   t += `material "wall" {\n  color ${wall.join(" ")}\n  roughness 0.85\n}\n`;
   t += `material "roof" {\n  color ${roof.join(" ")}\n  roughness 0.6\n}\n`;
   t += `material "glass" {\n  color 0.05 0.09 0.14\n  roughness 0.15\n${lit ? "  emissive 0.9 0.7 0.35\n  emissiveIntensity 1.5\n" : ""}}\n`;
@@ -122,7 +122,7 @@ function building(k: number): string {
 
 /** The town's scene, with the HLOD block or without, and the kinds it places. */
 function town(hlod: boolean, kinds: Set<number>): string {
-  let t = `type scene\nversion 1\n---\nname "Town"\n`;
+  let t = `type scene\n---\nname "Town"\n`;
   if (hlod) t += "hlod {\n  size 80\n}\n";
   t += `entity "ground" {\n  model "models/ground.ogt"\n  Transform {\n    position ${SPAN / 2} -0.1 ${SPAN / 2}\n  }\n}\n`;
   for (let j = 0; j < SIDE; j++) {
@@ -146,12 +146,12 @@ function stage(): string {
   if (existsSync(mark)) return readFileSync(notes, "utf8");
   mkdirSync(join(project, "assets", "models"), { recursive: true });
   mkdirSync(join(project, "assets", "scenes"), { recursive: true });
-  writeFileSync(join(project, "og-project.json"), '{"version":1,"name":"HLOD town bench","engine":"0.9.0"}\n');
+  writeFileSync(join(project, "og-project.json"), '{"name":"HLOD town bench","engine":"0.9.0"}\n');
   writeFileSync(join(project, "project.ts"), 'import {defineProject} from "@origingame/engine/author"; export default defineProject({id:"hlod-town",entry:"main.ts",tick:60,seed:1});\n');
   writeFileSync(join(project, "main.ts"), '// Cooked for its assets only: bench/hlod-town.ts drives the world.\nimport { og } from "@origingame/engine";\n\nexport default og.game();\n');
   writeFileSync(
     join(project, "assets", "models", "ground.ogt"),
-    `type model\nversion 1\n---\nmaterial "ground" {\n  color 0.33 0.36 0.3\n  roughness 0.95\n}\npart "ground" {\n  material "ground"\n  boxGeometry {\n    width ${SPAN + 4000}\n    height 0.2\n    depth ${SPAN + 4000}\n  }\n}\n`,
+    `type model\n---\nmaterial "ground" {\n  color 0.33 0.36 0.3\n  roughness 0.95\n}\npart "ground" {\n  material "ground"\n  boxGeometry {\n    width ${SPAN + 4000}\n    height 0.2\n    depth ${SPAN + 4000}\n  }\n}\n`,
   );
   const kinds = new Set<number>();
   writeFileSync(join(project, "assets", "scenes", "town.ogt"), town(true, kinds));

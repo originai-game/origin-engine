@@ -235,7 +235,7 @@ export async function generate(dir: string, list: Page[], packNames: string[], n
   mkdirSync(join(dir, "src"), { recursive: true });
   mkdirSync(join(dir, "content", "looks"), { recursive: true });
   const engine = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).version;
-  writeFileSync(join(dir, "og-project.json"), JSON.stringify({version:1,engine,name:"UI gallery"}) + "\n");
+  writeFileSync(join(dir, "og-project.json"), JSON.stringify({engine,name:"UI gallery"}) + "\n");
   writeFileSync(join(dir, "project.ts"), PROJECT);
   for (const p of packNames.filter((p) => p !== "default")) writeFileSync(join(dir, "content", "looks", `${p}.ts`), LOOK(p));
   writeFileSync(join(dir, "src", "main.tsx"), MAIN(list, noArt));

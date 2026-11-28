@@ -11,16 +11,6 @@
 // game, it answers each call once (telemetry never), a method it does not
 // list is answered `unavailable`, and a published page never fakes money.
 
-/**
- * The contract's version. It moves only with a break of this module: a
- * member removed or renamed, a type narrowed, an answer's or room event's
- * shape changed, or a rule above changed. Adding a method to the vocabulary,
- * an error code, or an optional member is additive and keeps the version. A
- * provider built against version N works with every engine whose
- * PROVIDER_VERSION is N; the engine's changelog names each bump as a break.
- */
-export const PROVIDER_VERSION = 1;
-
 // The vocabulary is the IDL's (crates/og-api/api/platform.ogt), generated into
 // ./generated/vocabulary.ts by `og api gen` and re-exported here: a method or
 // an error code the IDL gains is this module's without a hand edit.

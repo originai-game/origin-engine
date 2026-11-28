@@ -38,7 +38,7 @@ pub const MOTOR_MODEL_FORCE: u32 = 1;
 /// second anchor is a world point. A joint whose bodies are not both
 /// `og.RigidBody` entities does nothing until they are.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
-#[reflect(name = "og.Joint", version = 4)]
+#[reflect(name = "og.Joint")]
 pub struct Joint {
     /// fixed, revolute (a hinge), prismatic (a slider), spring, rope, ball or generic (6-DOF): the `JOINT_*` codes.
     #[reflect(

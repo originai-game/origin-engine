@@ -506,7 +506,6 @@ function write(pack: string, spec: Pack): number {
     rows.push(`| ${name} | ${r.loop ? "loops" : "once"} | ${placement} |`);
   }
   const ext = {
-    format: 1,
     kind: "vfx",
     name: pack,
     version: "1.0.0",

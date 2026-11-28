@@ -1,10 +1,10 @@
-//! `OGB1` binary wire envelope for TypedArrays and raw byte buffers crossing the
+//! `OGBP` binary wire envelope for TypedArrays and raw byte buffers crossing the
 //! host boundary (`Self::Bytes` / `Uint8Array`), eliminating JSON number
 //! serialization and base64 overhead while preserving exact IEEE-754 bit patterns
 //! (including `NaN`/`Infinity` for runtime validation) and full structural errors.
 //!
 //! Layout (all little-endian, 8-byte aligned):
-//! - Header (16 bytes): `magic = b"OGB1"`, `flags: u32 (0)`, `json_len: u32`, `blob_count: u32`.
+//! - Header (16 bytes): `magic = b"OGBP"`, `flags: u32 (0)`, `json_len: u32`, `blob_count: u32`.
 //! - Blob table (`16 * blob_count` bytes): `(tag: u32, elem_count: u32, byte_offset: u32, byte_len: u32)`.
 //!   - `tag`: `0 = Uint8Array`, `1 = Int32Array`, `2 = Uint32Array`, `3 = Float32Array`, `4 = Float64Array`.
 //! - UTF-8 JSON skeleton (`json_len` bytes), zero-padded to an 8-byte boundary.
@@ -16,7 +16,7 @@ use crate::wire::{self, FromJson, ToJson};
 use serde_json::{Map, Value};
 use std::cell::RefCell;
 
-pub const MAGIC: &[u8; 4] = b"OGB1";
+pub const MAGIC: &[u8; 4] = b"OGBP";
 
 pub const TAG_U8: u32 = 0;
 pub const TAG_I32: u32 = 1;
@@ -117,7 +117,7 @@ impl Drop for OutputGuard {
     }
 }
 
-/// If `v` is a binary blob placeholder `{"$b": idx}` while decoding an `OGB1`
+/// If `v` is a binary blob placeholder `{"$b": idx}` while decoding an `OGBP`
 /// packet, returns `Some(idx)`.
 pub fn blob_index(v: &Value) -> Option<usize> {
     let o = v.as_object()?;
@@ -146,8 +146,8 @@ pub fn with_blob<R>(idx: usize, f: impl FnOnce(u32, &[u8]) -> R) -> Option<R> {
     })
 }
 
-/// Decodes a binary `OGB1` argument (or falls back to plain UTF-8 JSON when
-/// not prefixed by `OGB1`) into typed `T`.
+/// Decodes a binary `OGBP` argument (or falls back to plain UTF-8 JSON when
+/// not prefixed by `OGBP`) into typed `T`.
 pub fn arg<T: FromJson + Default>(bytes: Option<Vec<u8>>, name: &str) -> Result<T, String> {
     let Some(bytes) = bytes else {
         return Ok(T::default());
@@ -161,22 +161,22 @@ pub fn arg<T: FromJson + Default>(bytes: Option<Vec<u8>>, name: &str) -> Result<
         return wire::arg(Some(text), name);
     }
     if bytes.len() < 16 {
-        return Err(format!("{name}: truncated OGB1 header"));
+        return Err(format!("{name}: truncated OGBP header"));
     }
     let _flags = read_u32(&bytes, 4);
     let json_len = read_u32(&bytes, 8) as usize;
     let blob_count = read_u32(&bytes, 12) as usize;
     let table_bytes = blob_count
         .checked_mul(16)
-        .ok_or_else(|| format!("{name}: OGB1 blob count overflow"))?;
+        .ok_or_else(|| format!("{name}: OGBP blob count overflow"))?;
     let json_start = 16usize
         .checked_add(table_bytes)
-        .ok_or_else(|| format!("{name}: OGB1 header overflow"))?;
+        .ok_or_else(|| format!("{name}: OGBP header overflow"))?;
     let json_end = json_start
         .checked_add(json_len)
-        .ok_or_else(|| format!("{name}: OGB1 json length overflow"))?;
+        .ok_or_else(|| format!("{name}: OGBP json length overflow"))?;
     if json_end > bytes.len() {
-        return Err(format!("{name}: OGB1 json extends past packet end"));
+        return Err(format!("{name}: OGBP json extends past packet end"));
     }
     let mut blobs = Vec::with_capacity(blob_count);
     for i in 0..blob_count {
@@ -186,15 +186,15 @@ pub fn arg<T: FromJson + Default>(bytes: Option<Vec<u8>>, name: &str) -> Result<
         let offset = read_u32(&bytes, base + 8) as usize;
         let byte_len = read_u32(&bytes, base + 12) as usize;
         let stride = elem_size(tag)
-            .ok_or_else(|| format!("{name}: unknown OGB1 blob tag {tag} at blob {i}"))?;
+            .ok_or_else(|| format!("{name}: unknown OGBP blob tag {tag} at blob {i}"))?;
         if elem_count.checked_mul(stride) != Some(byte_len) {
-            return Err(format!("{name}: OGB1 blob {i} length mismatch"));
+            return Err(format!("{name}: OGBP blob {i} length mismatch"));
         }
         let end = offset
             .checked_add(byte_len)
-            .ok_or_else(|| format!("{name}: OGB1 blob {i} offset overflow"))?;
+            .ok_or_else(|| format!("{name}: OGBP blob {i} offset overflow"))?;
         if end > bytes.len() {
-            return Err(format!("{name}: OGB1 blob {i} extends past packet end"));
+            return Err(format!("{name}: OGBP blob {i} extends past packet end"));
         }
         blobs.push(BlobEntry {
             tag,
@@ -203,7 +203,7 @@ pub fn arg<T: FromJson + Default>(bytes: Option<Vec<u8>>, name: &str) -> Result<
         });
     }
     let val: Value = serde_json::from_slice(&bytes[json_start..json_end])
-        .map_err(|e| format!("{name}: invalid OGB1 json: {e}"))?;
+        .map_err(|e| format!("{name}: invalid OGBP json: {e}"))?;
     let _guard = InputGuard::enter(InputPacket { buf: bytes, blobs });
     wire::value(&val, name)
 }
@@ -314,7 +314,7 @@ fn pack(json_bytes: &[u8], blobs: Vec<(u32, u32, Vec<u8>)>) -> Vec<u8> {
 }
 
 /// Encodes a JSON skeleton built inside `f` together with any TypedArray blobs
-/// pushed by `to_bin_*` into an 8-byte-aligned `OGB1` packet.
+/// pushed by `to_bin_*` into an 8-byte-aligned `OGBP` packet.
 pub fn encode(f: impl FnOnce() -> Value) -> Vec<u8> {
     let guard = OutputGuard::enter();
     let value = f();
@@ -323,13 +323,13 @@ pub fn encode(f: impl FnOnce() -> Value) -> Vec<u8> {
     pack(&json_bytes, writer.blobs)
 }
 
-/// Encodes a structured value `T` as an `OGB1` packet.
+/// Encodes a structured value `T` as an `OGBP` packet.
 pub fn value<T: ToJson>(v: &T) -> Vec<u8> {
     encode(|| v.to_json())
 }
 
 /// Encodes `Result<T, String>` (`{ ok: true, value }` or `{ ok: false, reason }`)
-/// as an `OGB1` packet.
+/// as an `OGBP` packet.
 pub fn answer<T: ToJson>(r: Result<T, String>) -> Vec<u8> {
     encode(|| match r {
         Ok(_) if T::VOID => serde_json::json!({ "ok": true }),

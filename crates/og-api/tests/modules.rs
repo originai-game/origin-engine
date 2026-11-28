@@ -6,12 +6,10 @@
 use og_api::host::{RECORDS, RecordDecl};
 use og_core::reflect::{FieldSchema, FieldType, Reflect, Schema};
 
-/// The IDL's fields, compared at the module's version. Engine saves are
-/// strict layouts, not a history of record-version migrations.
-fn idl_schema(decl: &RecordDecl, version: u32) -> Schema {
+/// The IDL's current fields. Engine saves carry strict layouts.
+fn idl_schema(decl: &RecordDecl) -> Schema {
     Schema {
         name: decl.schema.to_string(),
-        version,
         doc: String::new(),
         fields: decl
             .fields
@@ -120,8 +118,7 @@ fn check<T: Reflect>(failures: &mut Vec<String>) {
             }
         }
     }
-    let version = module.version;
-    let idl = idl_schema(decl, version);
+    let idl = idl_schema(decl);
     if idl.layout_hash() != module.layout_hash() {
         let show = |s: &Schema| {
             s.fields
@@ -131,10 +128,9 @@ fn check<T: Reflect>(failures: &mut Vec<String>) {
                 .join(", ")
         };
         failures.push(format!(
-            "{}: api/<module>.ogt has version {version} [{}], the module registers version {} [{}]",
+            "{}: api/<module>.ogt has fields [{}], the module registers [{}]",
             module.name,
             show(&idl),
-            module.version,
             show(&module)
         ));
     }

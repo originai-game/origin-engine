@@ -8,7 +8,7 @@ hosts wrap. Four crates, so that an edit rebuilds only what compiles it:
 |---|---|---|
 | `og-idl` (`crates/og-idl`) | the IDL's model, validator and generators: `read`, `generate`, `write`, `check` | `og` (`og api gen`, `og api check`) |
 | `og-records` (`crates/og-records`) | the record and column tables (`RECORDS`, `COLUMNS` and their decl types), which `og_api::host` re-exports; no dependencies | `og-api`, `og`'s cook |
-| `og-api` (this crate) | `api/`, generated host traits and typed wire readers; the OGB1 envelope; depends on `og-records`, glam and serde_json | both hosts, `og-runtime`, pure generators |
+| `og-api` (this crate) | `api/`, generated host traits and typed wire readers; the OGBP envelope; depends on `og-records`, glam and serde_json | both hosts, `og-runtime`, pure generators |
 | `og-runtime` (`crates/og-runtime`) | the host-neutral runtime the traits call (below) | both hosts |
 
 `og api gen` rewrites only a file whose bytes change, and the generated Rust

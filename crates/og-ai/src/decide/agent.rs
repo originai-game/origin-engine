@@ -9,7 +9,7 @@ use og_ecs::World;
 
 /// An agent that thinks with a behaviour (`og.ai.load`).
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.AiAgent", version = 2)]
+#[reflect(name = "og.AiAgent")]
 pub struct AiAgent {
     /// The behaviour it runs (og.ai.load); 0 runs nothing.
     pub behaviour: u64,

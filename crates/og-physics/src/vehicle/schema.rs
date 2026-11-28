@@ -12,7 +12,7 @@ pub const VEHICLE_DRIVETRAIN: u32 = 1;
 /// Suspension stiffness and damping are per chassis kg; drive and brake are
 /// wheel torques in N·m. Game code draws wheels using vehicleWheels poses.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.Vehicle", version = 4)]
+#[reflect(name = "og.Vehicle")]
 pub struct Vehicle {
     #[reflect(min = -1, max = 1)]
     pub throttle: f32,

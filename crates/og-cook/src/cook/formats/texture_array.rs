@@ -142,11 +142,7 @@ pub fn array_blob(
         levels,
         kind,
     };
-    let mut wr = BlobWriter::new(
-        format::TextureArray::type_hash(),
-        format::TextureArray::schema_version(),
-        stamp,
-    );
+    let mut wr = BlobWriter::new(format::TextureArray::type_hash(), stamp);
     wr.table("meta", &[meta], row_hash::<TextureArrayMeta>())
         .table("layers", &rows, row_hash::<ArrayLayerRow>())
         .raw("strings", names.into_bytes(), 1);
@@ -206,7 +202,7 @@ fn plan_texture_array<'a>(
         Ok(decl) => {
             let deps = dependencies(&root, &decl);
             let base = [
-                b"texture-array 1".as_slice(),
+                b"texture-array".as_slice(),
                 tex_desc.as_bytes(),
                 &hash,
                 deps.as_bytes(),

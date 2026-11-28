@@ -110,24 +110,23 @@ world.add_system(
 - **System info**: `matched` is the number of entities each query matched
   when the system started in the last tick it ran (after earlier systems'
   commands landed), `reads` excludes what `writes` lists, names in id order.
-- **Snapshots** (format 2) hold the type table (names, layout hashes and the
-  field table: version, field names, types, enum variants), the allocator
+- **Snapshots** hold the exact engine build identity, type table (names, layout hashes and the
+  field table: field names, types, enum variants), the allocator
   (generations and free list in reuse order), every archetype with its rows
   in order, every resource, both event queues and the names; the layout is
-  in `src/snapshot.rs`. Format 1 snapshots (M1–M5) are still read.
+  in `src/snapshot.rs`. There is one current shape; another engine build is refused.
   `restore` maps types by name, requires equal layout hashes, validates
   everything and changes nothing on refusal. Systems are code: restore into
   a world with the same schedule.
 - **State blocks** (`StateBlock`: `save`, `decode`, `apply`) are module
   state outside archetypes and resources (a physics engine's contacts and
-  solver caches). A world with blocks writes format 3: format 2 plus each
-  block's name and bytes in added order. A restore decodes every block
+  solver caches). Every snapshot includes each block's name and bytes in added order. A restore decodes every block
   before changing anything, refuses a block this world did not add, and
   resets (`apply(None)`) a block the snapshot lacks; a migrating restore
   drops the unknown block and warns about the missing one, both by name.
-- **World hash**: FNV-1a of the state stream, which is format 1's bytes plus,
+- **World hash**: FNV-1a of the current state stream plus,
   only when an entity is named, the names, then, only when the world has
-  state blocks, the blocks: a world without either hashes exactly as in M1 (the bouncing-boxes hash is unchanged), and equal state
+  state blocks, the blocks. Equal state
   gives an equal hash.
 - **Migrating restore** (`restore_migrating`, for hot reload): types by
   name, fields by name; an added field takes its schema default, a removed
@@ -139,8 +138,8 @@ world.add_system(
   apart merge in snapshot order, and a resource of a type the snapshot does
   not know keeps its current value. `MigrationReport { migrated, added,
   removed, dropped, warnings }` says what happened; empty (`is_exact()`)
-  means the result equals `restore`. Format 1 snapshots migrate only when
-  every type fits exactly. Nothing changes on refusal.
+  means the result equals `restore`. Only this engine build's current
+  snapshot shape is read. Nothing changes on refusal.
 - `World` is `Send` (it can move to the engine thread), not `Sync`.
 
 ## Tests

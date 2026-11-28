@@ -12,17 +12,14 @@ fn vfx_pack_installs_checked_pixel_effects_and_cooks() {
         std::fs::write(path, text).unwrap();
     };
     write("src/main.ts", "");
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Effects","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Effects","engine":"0.9.0"}"#);
     write(
         "project.ts",
         "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'effects',entry:'src/main.ts'});",
     );
     write(
         "pack/extension.json",
-        r#"{"format":1,"kind":"vfx","name":"tiny","version":"1.0.0","description":"Tiny effect"}"#,
+        r#"{"kind":"vfx","name":"tiny","version":"1.0.0","description":"Tiny effect"}"#,
     );
     let declaration = "import {file} from '@origingame/engine/author';export default file.vfx2d({recipe:{w:8,h:12,frames:3,layers:[{type:'burst'}]}});";
     write("pack/content/hit.ts", declaration);
@@ -77,7 +74,7 @@ fn font_pack_installs_typed_content_and_cooks() {
     std::fs::write(dir.join("src/main.ts"), "export default 0;\n").unwrap();
     std::fs::write(
         dir.join("og-project.json"),
-        r#"{"version":1,"name":"Fonts","engine":"0.9.0"}"#,
+        r#"{"name":"Fonts","engine":"0.9.0"}"#,
     )
     .unwrap();
     std::fs::write(dir.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'fonts',entry:'src/main.ts'});").unwrap();
@@ -125,7 +122,7 @@ fn material_pack_installs_checked_sources_and_cooks() {
     std::fs::write(dir.join("src/main.ts"), "export default 0;\n").unwrap();
     std::fs::write(
         dir.join("og-project.json"),
-        r#"{"version":1,"name":"Materials","engine":"0.9.0"}"#,
+        r#"{"name":"Materials","engine":"0.9.0"}"#,
     )
     .unwrap();
     std::fs::write(dir.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'materials',entry:'src/main.ts'});").unwrap();
@@ -254,7 +251,7 @@ fn vfx_add_downloads_a_signed_pack_and_refuses_anything_else() {
     std::fs::write(project.join("src/main.ts"), "export default 0;\n").unwrap();
     std::fs::write(
         project.join("og-project.json"),
-        r#"{"version":1,"name":"T","engine":"0.9.0"}"#,
+        r#"{"name":"T","engine":"0.9.0"}"#,
     )
     .unwrap();
     std::fs::write(project.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'test',entry:'src/main.ts'});").unwrap();
@@ -408,7 +405,7 @@ fn check_reports_screen_facts_without_refusing_the_game() {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(
         dir.join("og-project.json"),
-        r#"{"version":1,"name":"Screens","engine":"0.9.0"}"#,
+        r#"{"name":"Screens","engine":"0.9.0"}"#,
     )
     .unwrap();
     std::fs::write(dir.join("project.ts"), "import {defineProject} from '@origingame/engine/author'; export default defineProject({id:'screens',entry:'src/main.tsx'});").unwrap();

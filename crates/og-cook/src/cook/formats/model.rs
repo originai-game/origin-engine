@@ -484,7 +484,7 @@ fn sample_channel_bilinear(img: &texture::Image, u: f32, v: f32, ch: usize) -> u
 /// [`texture::decode`] packs the two when the texture cooks
 /// ([`decode_orm`]), and its stamp and its key in the shared cache are the
 /// two sources' own bytes, whatever writes an image file.
-pub(crate) const ORM_PACK: &[u8; 8] = b"og-orm\0\x01";
+pub(crate) const ORM_PACK: &[u8; 8] = b"og-orm\0\0";
 
 fn orm_pack(mr: &[u8], ao: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(ORM_PACK.len() + 16 + mr.len() + ao.len());
@@ -933,7 +933,7 @@ fn plan_model<'a>(
     let with = |areas: &[Area], parts: &[&[u8]], desc: &str, extra: &[u8]| {
         let mut v: Vec<&[u8]> = parts.to_vec();
         if g.doc.skins().len() > 0 {
-            v.push(b"scale-relative-skin-binds-v1");
+            v.push(b"scale-relative-skin-binds");
         }
         if !desc.is_empty() {
             v.push(desc.as_bytes());
@@ -1052,7 +1052,7 @@ fn plan_model<'a>(
     let st = stamp(
         &[Area::Model],
         &[
-            b"lod-surface-v6-etc1s-normal",
+            b"lod-surface-etc1s-normal",
             &st.to_le_bytes(),
             &impostor::trim_stamp(),
         ],
@@ -1082,7 +1082,7 @@ fn plan_model<'a>(
                 )
             })?;
         let blob = og_blob::Blob::parse(&bytes, &s.rel).ok()?;
-        if blob.header().schema_version != format::Model::schema_version() {
+        if blob.header().type_hash != format::Model::type_hash() {
             return None;
         }
         let refs = blob
@@ -1130,7 +1130,7 @@ fn plan_model<'a>(
                 &[Area::Fracture],
                 &[
                     b"fracture",
-                    &og_physics_data::fracture::ASSET_VERSION.to_le_bytes(),
+                    format::Area::Fracture.identity().as_bytes(),
                     &hash,
                 ],
             ),
@@ -1165,18 +1165,11 @@ fn plan_model<'a>(
         ]
         .concat();
         for (kind, id) in impostor_ids(&s.rel).into_iter().enumerate() {
-            // `6`: the atlas's layout version (2, the
-            // hemi-octahedron; 3, 16 samples a texel, filtered
-            // textures and the material atlas; 4, the leaves' dome
-            // normals and the mean normal's length; 6, the sun's
-            // share in the material's alpha, 5 an unlanded bake of
-            // it), so an atlas baked by an older layout is baked
-            // again.
             let st = with(
                 &[Area::Model, Area::Texture],
                 &[
                     b"impostor",
-                    &[6, kind as u8],
+                    &[kind as u8],
                     &size,
                     tex_desc.as_bytes(),
                     &hash,
@@ -1260,7 +1253,7 @@ impl<'a> PreparedModel<'a> {
         let stamp = stamp(
             &[Area::Model, Area::Texture],
             &[
-                b"lod-surface-v6-etc1s-normal",
+                b"lod-surface-etc1s-normal",
                 &self.stamp.to_le_bytes(),
                 self.tex_desc.as_bytes(),
                 id.as_bytes(),

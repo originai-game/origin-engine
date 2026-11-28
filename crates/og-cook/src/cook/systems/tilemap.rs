@@ -236,11 +236,7 @@ pub fn cook_tileset(
     }
     let mut data = Vec::new();
     t.encode(&mut data);
-    let mut w = BlobWriter::new(
-        format::Tileset::type_hash(),
-        format::Tileset::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Tileset::type_hash(), stamp);
     w.table(
         "meta",
         &[TilesetMeta {
@@ -460,11 +456,7 @@ pub fn encode(map: &TilemapAsset, stamp: u64) -> Vec<u8> {
         tileset_count: tilesets.len() as u32,
         prop_count: props.len() as u32,
     };
-    let mut w = BlobWriter::new(
-        format::Tilemap::type_hash(),
-        format::Tilemap::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Tilemap::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<TilemapMeta>())
         .table("layers", &layers, row_hash::<MapLayerRow>())
         .raw("cells", cells, 16)

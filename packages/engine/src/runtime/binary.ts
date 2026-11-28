@@ -1,4 +1,4 @@
-// OGB1 binary wire codec for TypedArrays and raw Uint8Array payloads crossing
+// OGBP binary wire codec for TypedArrays and raw Uint8Array payloads crossing
 // the host boundary (Self::Bytes). Keeps small metadata as compact JSON while
 // moving numeric buffers as 8-byte-aligned raw little-endian slices, enabling
 // zero-copy TypedArray views on decode and avoiding JSON.stringify / Array.from
@@ -7,7 +7,7 @@
 const MAGIC0 = 0x4f; // 'O'
 const MAGIC1 = 0x47; // 'G'
 const MAGIC2 = 0x42; // 'B'
-const MAGIC3 = 0x31; // '1'
+const MAGIC3 = 0x50; // 'P'
 
 const TAG_U8 = 0;
 const TAG_I32 = 1;
@@ -56,7 +56,7 @@ function viewBytesLE(view: TypedView, tag: number): Uint8Array {
   return out;
 }
 
-/** Encode any structured argument (including nested TypedArrays) into an OGB1 packet. */
+/** Encode any structured argument (including nested TypedArrays) into an OGBP packet. */
 export function bin(value: unknown): Uint8Array {
   const blobs: BlobSpec[] = [];
   const text = JSON.stringify(value, (_key, v: unknown) => {
@@ -166,7 +166,7 @@ function resolveBlobs(v: unknown, views: TypedView[]): unknown {
   return o;
 }
 
-/** Decode an OGB1 binary packet returned by a host binding with zero-copy TypedArray views. */
+/** Decode an OGBP binary packet returned by a host binding with zero-copy TypedArray views. */
 export function binDecode(packet: Uint8Array): unknown {
   if (
     packet.byteLength < 16 ||

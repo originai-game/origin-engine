@@ -3187,10 +3187,10 @@ pub fn og_commands_schedule(env: Env, world: u32, script: String) -> String {
     <Host as CommandsApi>::og_commands_schedule(&Host, world, script)
 }
 
-#[napi(js_name = "og_runtime_probe_get_version")]
-pub fn og_runtime_probe_get_version(env: Env, runtime_probe: u32) -> u32 {
+#[napi(js_name = "og_runtime_probe_get_engine_build")]
+pub fn og_runtime_probe_get_engine_build(env: Env, runtime_probe: u32) -> String {
     let _env = crate::EnvScope::enter(&env);
-    <Host as ProbeApi>::og_runtime_probe_get_version(&Host, runtime_probe)
+    <Host as ProbeApi>::og_runtime_probe_get_engine_build(&Host, runtime_probe)
 }
 
 #[napi(js_name = "og_runtime_probe_tick")]

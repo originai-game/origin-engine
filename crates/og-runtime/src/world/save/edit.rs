@@ -79,7 +79,6 @@ pub fn og_save_edit_types(edit: u32) -> Result<Vec<crate::host::wire::SaveType>,
             .iter()
             .map(|t| SaveType {
                 name: t.name.clone(),
-                version: t.version,
                 fields: t.fields.iter().map(|f| f.name.clone()).collect(),
             })
             .collect::<Vec<_>>())

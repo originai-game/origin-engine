@@ -9,7 +9,6 @@ import { VERSION_RE } from "../packages/launcher/og.ts";
 export const PACK_TARGETS = ["linux-x64", "darwin-arm64", "win32-x64"] as const;
 export type PackTarget = typeof PACK_TARGETS[number];
 export interface PackRecord {
-  schema: 1;
   version: string;
   revision: string;
   target: PackTarget;
@@ -26,7 +25,7 @@ export function packFiles(version: string, target: PackTarget): string[] {
 }
 const digest = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 export function checkPack(record: PackRecord, version: string, revision: string, target: PackTarget, dir?: string): void {
-  if (record.schema !== 1 || record.version !== version || record.revision !== revision || record.target !== target
+  if (Object.keys(record).some(k => !["version", "revision", "target", "dirty", "elapsedSeconds", "files"].includes(k)) || record.version !== version || record.revision !== revision || record.target !== target
     || typeof record.dirty !== "boolean" || !Number.isFinite(record.elapsedSeconds) || record.elapsedSeconds < 0)
     throw new Error(`${target}: pack identity differs from ${version} at ${revision}`);
   const names = packFiles(version, target);
@@ -65,7 +64,7 @@ async function main() {
     const head = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
     if (head !== revision) throw new Error("HEAD changed while packing");
     const record: PackRecord = {
-      schema: 1, version, revision, target, dirty: args.includes("--dirty"), elapsedSeconds: Number(opt("--elapsed")),
+      version, revision, target, dirty: args.includes("--dirty"), elapsedSeconds: Number(opt("--elapsed")),
       files: Object.fromEntries(packFiles(version, target).map((name) => {
         const bytes = readFileSync(join(dir, name));
         return [name, { sha256: digest(bytes), size: bytes.length }];

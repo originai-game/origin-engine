@@ -381,7 +381,7 @@ export class Shell {
   /**
    * Call one probe member (JSON-RPC 2.0) through the request ring when the
    * page is cross-origin isolated, else through postMessage. Resolves with
-   * the member's result (a protocol-5 refusal is `false` or `null`); rejects
+   * the member's result (a probe refusal is `false` or `null`); rejects
    * with the JSON-RPC error's message, its `code` on the error. A `capture` resolves once its
    * readback has landed (the Worker retries it on the following frames).
    */

@@ -8,56 +8,14 @@
 //! Systems are code and are not in it; restore into a world whose schedule
 //! and registrations match.
 //!
-//! Format 2 (little-endian), what [`World::snapshot`] writes for a world
-//! without state blocks; format 3 is the same with the blocks section:
-//!
-//! ```text
-//! "OGWS" u32:2 (or 3)
-//! types      u32 n, n × { str name, u64 layout_hash, u32 version,
-//!                         u32 fields, fields × { str name, str type,
-//!                                                u32 k, k × str variant } }
-//! allocator  u32 slots, slots × { u32 generation, u8 alive }, u32 n, n × u32 free
-//! archetypes u32 n, n × { u32 k, k × u32 type, u32 rows, rows × u64 entity,
-//!                         per type, per field: rows × field bytes }
-//! resources  u32 n, n × { u32 type, str bytes }
-//! events     u32 n, n × { u32 type, u32 current, current × bytes,
-//!                                   u32 pending, pending × bytes }
-//! names      u32 n, n × { u64 entity, str name }      (entity order)
-//! blocks     u32 n, n × { str name, str bytes }       (format 3, added order)
-//! resume     str system                               (format 4 only)
-//! ```
-//!
-//! Format 4 is format 3 taken in the middle of a tick: by a system
-//! ([`crate::SystemContext::snapshot`]), or of a world restored from one
-//! that has not stepped since. `resume` names the system that took it, so
-//! a restore completes that tick: the next [`World::step`] runs the systems
-//! after it (the tick's events are already delivered) and then ends the
-//! tick, and the restored world goes on exactly as the one that saved did,
-//! provided the system made the snapshot its last write of the tick. A
-//! snapshot between ticks is format 2 or 3, as before.
-//!
-//! Format 5 is a selection ([`World::snapshot_selection`], the `edit`
-//! module): the type table, `u32 k, k × u32 type` (the filter), the
-//! selected entities' archetypes, the resources and the names, with no
-//! allocator, events, blocks or resume. [`World::restore`] refuses it;
-//! [`World::restore_selection`] takes it.
-//!
-//! `str` is a `u32` length then the bytes. Format 1 (the M1 snapshots) has
-//! only `str name, u64 layout_hash` per type and no names section; it is
-//! still read. [`World::restore`] maps types by name, requires equal layout
-//! hashes, validates every count and length, and changes nothing unless the
-//! whole snapshot is valid. [`World::restore_migrating`] maps fields by name
-//! instead (see [`MigrationReport`]).
-//!
-//! [`World::world_hash`] is FNV-1a of the *state stream*: the snapshot as
-//! format 1 lays it out (type names and layout hashes, no field table), then,
-//! only when some entity is named, `"NAME"` and the names section, then,
-//! only when the world has state blocks, `"BLOK"` and the blocks section,
-//! then, only mid-tick, `"RSUM"` and the resume section. The field
-//! table is a function of the registrations the layout hashes already cover,
-//! so two worlds have the same hash exactly when their state is identical,
-//! and a world without names or blocks hashes exactly as it did before they
-//! existed.
+//! The current little-endian envelope is `OGWS`, a length-prefixed exact
+//! engine build identity, a selection boolean and the reflected type table
+//! (name, layout hash, fields and variants; no schema revision).
+//! Whole-world snapshots then contain allocator, archetypes, resources,
+//! events, names, state blocks and a resume-system string (empty between ticks).
+//! Selections carry their type filter, entities, resources and names instead.
+//! Other engine builds and unknown layouts are refused before world mutation.
+//! The deterministic state hash uses a separate OGHS stream without an envelope.
 
 use crate::entity::Entity;
 use crate::registry::{Registry, SchemaId};
@@ -76,18 +34,6 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 const MAGIC: &[u8; 4] = b"OGWS";
-/// The format [`World::snapshot`] writes for a world without state blocks.
-const FORMAT: u32 = 2;
-/// Format 2 with the state blocks section.
-const FORMAT_BLOCKS: u32 = 3;
-/// The M1 format: no field table, no names. Read, and the hash stream's.
-const FORMAT_STATE: u32 = 1;
-/// Format 3 with the resume section: taken mid-tick.
-const FORMAT_RESUME: u32 = 4;
-/// A selection ([`World::snapshot_selection`]): the field table, the
-/// filter, the selected entities' archetypes, the chosen resources and the
-/// entities' names; no allocator, events, blocks or resume.
-pub(crate) const FORMAT_SELECTION: u32 = 5;
 const NAMES_TAG: &[u8; 4] = b"NAME";
 const RESUME_TAG: &[u8; 4] = b"RSUM";
 const BLOCKS_TAG: &[u8; 4] = b"BLOK";
@@ -138,10 +84,9 @@ impl MigrationReport {
 pub(crate) struct SnapType {
     pub(crate) name: String,
     pub(crate) hash: u64,
-    /// The snapshot's own field table (format 2).
-    pub(crate) schema: Option<Schema>,
-    /// Packed size of each field, from the field table or, in format 1, from
-    /// this world's type of the same name and layout hash.
+    /// The snapshot's own field table.
+    pub(crate) schema: Schema,
+    /// Packed size of each field, from the field table.
     pub(crate) sizes: Vec<usize>,
 }
 
@@ -171,11 +116,11 @@ pub(crate) struct Parsed<'a> {
     pub(crate) resources: Vec<(usize, &'a [u8])>,
     pub(crate) events: Vec<Queue<'a>>,
     pub(crate) names: Vec<(Entity, String)>,
-    /// State blocks (format 3): name, saved bytes.
+    /// State blocks: name, saved bytes.
     pub(crate) blocks: Vec<(&'a str, &'a [u8])>,
-    /// The system that took a mid-tick snapshot (format 4).
+    /// The system that took a mid-tick snapshot.
     pub(crate) resume: Option<&'a str>,
-    /// A selection (format 5): the types an entity had to carry to be
+    /// A selection: the types an entity had to carry to be
     /// selected. Its allocator is empty and its entities are the saved ids.
     pub(crate) selection: Option<Vec<usize>>,
 }
@@ -425,20 +370,14 @@ pub fn snapshot_type_names(bytes: &[u8]) -> Result<Vec<String>> {
     if r.take(4)? != MAGIC {
         return Err(bad("not a world snapshot (magic)"));
     }
-    let format = r.length()? as u32;
-    if !(FORMAT_STATE..=FORMAT_SELECTION).contains(&format) {
-        return Err(bad(format!(
-            "format {format}, this engine reads {FORMAT_STATE} to {FORMAT_SELECTION}"
-        )));
-    }
-    let tables = format != FORMAT_STATE;
+    r.build_identity()?;
+    r.bool()?; // Whole world or selection; both carry the current type table.
     let n = r.count(12)?;
     let mut out = Vec::with_capacity(n);
     for _ in 0..n {
         out.push(r.str()?.to_owned());
         r.u64()?;
-        if tables {
-            r.length()?;
+        {
             for _ in 0..r.count(12)? {
                 r.sized()?;
                 r.sized()?;
@@ -451,36 +390,21 @@ pub fn snapshot_type_names(bytes: &[u8]) -> Result<Vec<String>> {
     Ok(out)
 }
 
-/// Reads and validates a snapshot of any format, or a selection.
-pub(crate) fn parse_any<'a>(registry: &Registry, bytes: &'a [u8]) -> Result<Parsed<'a>> {
+/// Reads and validates a whole-world snapshot or a selection.
+pub(crate) fn parse_any<'a>(_registry: &Registry, bytes: &'a [u8]) -> Result<Parsed<'a>> {
     let mut r = ByteReader::new(bytes, "snapshot");
     if r.take(4)? != MAGIC {
         return Err(bad("not a world snapshot (magic)"));
     }
-    let format = r.length()? as u32;
-    if !(FORMAT_STATE..=FORMAT_SELECTION).contains(&format) {
-        return Err(bad(format!(
-            "format {format}, this engine reads {FORMAT_STATE} to {FORMAT_SELECTION}"
-        )));
-    }
-    // Formats 2, 3 and 4 share everything but the blocks and resume
-    // sections; a selection (5) has their type table and names.
-    let selection = format == FORMAT_SELECTION;
-    let resume_section = format == FORMAT_RESUME;
-    let blocks_section = format == FORMAT_BLOCKS || resume_section;
-    let format = if blocks_section || selection {
-        FORMAT
-    } else {
-        format
-    };
+    r.build_identity()?;
+    let selection = r.bool()?;
 
     let type_count = r.count(12)?;
     let mut types: Vec<SnapType> = Vec::with_capacity(type_count);
     for _ in 0..type_count {
         let name = r.str()?.to_owned();
         let hash = r.u64()?;
-        let (schema, sizes) = if format == FORMAT {
-            let version = r.length()? as u32;
+        let (schema, sizes) = {
             let n = r.count(12)?;
             let mut fields = Vec::with_capacity(n);
             for _ in 0..n {
@@ -500,7 +424,6 @@ pub(crate) fn parse_any<'a>(registry: &Registry, bytes: &'a [u8]) -> Result<Pars
             }
             let schema = Schema {
                 name: name.clone(),
-                version,
                 doc: String::new(),
                 fields,
             };
@@ -510,19 +433,7 @@ pub(crate) fn parse_any<'a>(registry: &Registry, bytes: &'a [u8]) -> Result<Pars
                 )));
             }
             let sizes = schema.fields.iter().map(|f| f.ty.size()).collect();
-            (Some(schema), sizes)
-        } else {
-            let id = registry
-                .id_by_name(&name)
-                .map_err(|_| not_registered(&name))?;
-            if registry.info(id).layout_hash != hash {
-                return Err(other_layout(&name));
-            }
-            let layout = &registry.info(id).layout;
-            let sizes = (0..layout.field_count())
-                .map(|f| layout.range(f).len())
-                .collect();
-            (None, sizes)
+            (schema, sizes)
         };
         if types.iter().any(|t| t.name == name) {
             return Err(bad(format!("type '{name}' appears twice")));
@@ -657,9 +568,9 @@ pub(crate) fn parse_any<'a>(registry: &Registry, bytes: &'a [u8]) -> Result<Pars
         events.push((t, current, pending));
     }
 
-    // Names (format 2).
+    // Entity names.
     let mut names: Vec<(Entity, String)> = Vec::new();
-    if format == FORMAT {
+    {
         let n = r.count(12)?;
         for _ in 0..n {
             let e = Entity(RawHandle::from_bits(r.u64()?));
@@ -682,7 +593,7 @@ pub(crate) fn parse_any<'a>(registry: &Registry, bytes: &'a [u8]) -> Result<Pars
         }
     }
     let mut blocks: Vec<(&str, &[u8])> = Vec::new();
-    if blocks_section {
+    {
         let n = r.count(8)?;
         for _ in 0..n {
             let name = r.str()?;
@@ -692,7 +603,8 @@ pub(crate) fn parse_any<'a>(registry: &Registry, bytes: &'a [u8]) -> Result<Pars
             blocks.push((name, r.sized()?));
         }
     }
-    let resume = if resume_section { Some(r.str()?) } else { None };
+    let resume = r.str()?;
+    let resume = (!resume.is_empty()).then_some(resume);
     if !r.is_done() {
         return Err(bad(format!("{} trailing bytes", r.remaining())));
     }
@@ -809,7 +721,7 @@ pub(crate) struct Plan {
     fields: Option<Vec<Source>>,
     /// Byte ranges of the snapshot type's fields.
     source_ranges: Vec<std::ops::Range<usize>>,
-    /// The snapshot type's field types (empty for a format 1 snapshot).
+    /// The snapshot type's field types.
     source_types: Vec<FieldType>,
     /// This world's field types.
     types: Vec<FieldType>,
@@ -927,11 +839,7 @@ pub(crate) fn plan(
         .map(FieldSchema::default_bytes)
         .collect();
     let types = info.schema.fields.iter().map(|f| f.ty).collect();
-    let source_types = t
-        .schema
-        .as_ref()
-        .map(|s| s.fields.iter().map(|f| f.ty).collect())
-        .unwrap_or_default();
+    let source_types = t.schema.fields.iter().map(|f| f.ty).collect();
     if info.layout_hash == t.hash {
         return Ok(Plan {
             target,
@@ -942,15 +850,7 @@ pub(crate) fn plan(
             defaults,
         });
     }
-    let Some(snap) = &t.schema else {
-        return Err(Error::new(
-            ErrorKind::Schema,
-            format!(
-                "snapshot: type '{}' has a different layout in this world, and a format 1 snapshot carries no field names to migrate it by",
-                t.name
-            ),
-        ));
-    };
+    let snap = &t.schema;
     report.migrated.push(t.name.clone());
     let mut fields = Vec::with_capacity(info.schema.fields.len());
     for f in &info.schema.fields {
@@ -1086,23 +986,19 @@ impl World {
         });
         let mut out = Vec::new();
         let mut w = ByteWriter::new(&mut out);
-        w.bytes(MAGIC);
+        w.bytes(if state { b"OGHS" } else { MAGIC });
+        if !state {
+            w.build_identity();
+            w.bool(false);
+        }
         let reactive = self.reactive.enabled();
         let no_blocks = self.blocks.is_empty() && !reactive;
-        let format = match (state, no_blocks, resume.is_some()) {
-            (true, ..) => FORMAT_STATE,
-            (false, _, true) => FORMAT_RESUME,
-            (false, true, false) => FORMAT,
-            (false, false, false) => FORMAT_BLOCKS,
-        };
-        w.length(format as usize);
 
         w.length(self.registry.len());
         for t in &self.registry.types {
             w.sized(t.schema.name.as_bytes());
             w.u64(t.layout_hash);
             if !state {
-                w.length(t.schema.version as usize);
                 w.length(t.schema.fields.len());
                 for f in &t.schema.fields {
                     w.sized(f.name.as_bytes());
@@ -1217,7 +1113,7 @@ impl World {
             }
         }
 
-        if !no_blocks || (!state && resume.is_some()) {
+        if !state || !no_blocks {
             if state {
                 w.bytes(BLOCKS_TAG);
             }
@@ -1235,16 +1131,16 @@ impl World {
             }
         }
 
-        if let Some(name) = resume {
+        if !state || resume.is_some() {
             if state {
                 w.bytes(RESUME_TAG);
             }
-            w.sized(name.as_bytes());
+            w.sized(resume.unwrap_or_default().as_bytes());
         }
         out
     }
 
-    /// The whole world as bytes (format 2, or 3 with state blocks). See the
+    /// The whole world as current bytes, including state blocks. See the
     /// module docs for what is included.
     pub fn snapshot(&self) -> Vec<u8> {
         self.write(false)
@@ -1302,30 +1198,13 @@ impl World {
             let info = self.registry.info(id);
             if info.layout_hash != t.hash && !parsed.holds(i) {
                 // Nothing of it saved: nothing to misread (Parsed::holds).
-            } else if info.layout_hash != t.hash && replaced.contains(&t.name.as_str()) {
-                if t.schema.is_none() {
-                    return Err(Error::new(
-                        ErrorKind::Schema,
-                        format!(
-                            "snapshot: type '{}' has a different layout in this world, and a format 1 snapshot carries no field names to migrate it by",
-                            t.name
-                        ),
-                    ));
-                }
-                differs = true;
             } else if info.layout_hash != t.hash
-                && grown(&t.name)
-                && t.schema
-                    .as_ref()
-                    .is_some_and(|saved| only_added(saved, &info.schema))
+                && (replaced.contains(&t.name.as_str())
+                    || grown(&t.name) && only_added(&t.schema, &info.schema))
             {
                 differs = true;
             } else if info.layout_hash != t.hash {
-                let detail = t
-                    .schema
-                    .as_ref()
-                    .map(|saved| layout_difference(saved, &info.schema))
-                    .unwrap_or_default();
+                let detail = layout_difference(&t.schema, &info.schema);
                 return Err(Error::new(
                     ErrorKind::Schema,
                     format!(
@@ -1454,17 +1333,11 @@ impl World {
     /// order (archetypes that only a dropped type kept apart are merged, in
     /// snapshot order), names, `Time` and the rng states are kept.
     ///
-    /// Refused, with nothing changed, for a malformed snapshot, or a format
-    /// 1 snapshot whose types do not all fit this world exactly (format 1
-    /// has no field names). The report says what was mapped; for a snapshot
-    /// that fits exactly it is empty and the result equals [`Self::restore`].
+    /// Refused, with nothing changed, for a malformed snapshot or another
+    /// engine build. The report says what was mapped; for a snapshot that
+    /// fits exactly it is empty and the result equals [`Self::restore`].
     pub fn restore_migrating(&mut self, bytes: &[u8]) -> Result<MigrationReport> {
-        let parsed = parse(&self.registry, bytes).map_err(|e| match e.kind() {
-            ErrorKind::NotFound | ErrorKind::Schema => e.context(
-                "a format 1 snapshot carries no field names, so it restores only into a world whose types fit it exactly",
-            ),
-            _ => e,
-        })?;
+        let parsed = parse(&self.registry, bytes)?;
         let mut report = MigrationReport::default();
         let mut plans: Vec<Option<Plan>> = Vec::with_capacity(parsed.types.len());
         for t in &parsed.types {

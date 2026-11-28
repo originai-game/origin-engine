@@ -20,10 +20,7 @@ fn project_records_bind_module_scoped_world_inputs() {
         std::fs::write(at, text).unwrap();
     };
     write("src/main.ts", "throw new Error('GAME_EXECUTED');");
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"Records","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"Records","engine":"0.9.0"}"#);
     write(
         "project.ts",
         &format!(
@@ -185,10 +182,7 @@ fn evaluated_content_resolves_snapshot_scoped_references() {
         )
     };
     write("src/main.ts", "throw new Error('GAME_EXECUTED');");
-    write(
-        "og-project.json",
-        r#"{"version":1,"name":"World","engine":"0.9.0"}"#,
-    );
+    write("og-project.json", r#"{"name":"World","engine":"0.9.0"}"#);
     write("project.ts", &manifest(&["base", "east"], "north/main"));
     write("sources/title.txt", "北😀");
     write(

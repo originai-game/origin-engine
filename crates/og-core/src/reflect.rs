@@ -327,9 +327,9 @@ impl Worldspace {
 
 /// The reflected description of a layout: a component, resource or event.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Schema {
     pub name: String,
-    pub version: u32,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub doc: String,
     pub fields: Vec<FieldSchema>,
@@ -357,10 +357,9 @@ impl Schema {
     /// The schema of a derived type from its declared fields.
     #[doc(hidden)]
     #[inline(never)]
-    pub fn declared(name: &str, version: u32, doc: &str, fields: &[FieldDecl]) -> Schema {
+    pub fn declared(name: &str, doc: &str, fields: &[FieldDecl]) -> Schema {
         Schema {
             name: name.to_owned(),
-            version,
             doc: doc.to_owned(),
             fields: fields
                 .iter()
@@ -403,12 +402,6 @@ impl Schema {
         if !is_identifier(&self.name, true) {
             return err(format!(
                 "schema name '{}' is not an identifier (letters, digits, '_', dot-separated)",
-                self.name
-            ));
-        }
-        if self.version == 0 {
-            return err(format!(
-                "schema '{}' has version 0; versions start at 1",
                 self.name
             ));
         }
@@ -552,13 +545,12 @@ impl Schema {
         Ok(())
     }
 
-    /// Hash of what determines the bytes and their meaning: name, version,
+    /// Hash of what determines the bytes and their meaning: name,
     /// field names and types, and an enum field's variant names in order.
     /// Docs, labels, units, ranges and defaults do not change it.
     pub fn layout_hash(&self) -> u64 {
         let mut h = StableHasher::new();
         h.write_str(&self.name);
-        h.write_u32(self.version);
         h.write_u64(self.fields.len() as u64);
         for f in &self.fields {
             h.write_str(&f.name);
@@ -629,16 +621,14 @@ impl Schema {
 #[derive(Serialize)]
 struct SchemaSet<'a> {
     format: &'static str,
-    version: u32,
     types: &'a [Schema],
 }
 
 /// The JSON document `og schema` prints:
-/// `{"format": "og-schema", "version": 1, "types": [...]}`.
+/// `{"format": "og-schema", "types": [...]}`.
 pub fn schemas_to_json(schemas: &[Schema]) -> String {
     serde_json::to_string_pretty(&SchemaSet {
         format: "og-schema",
-        version: 1,
         types: schemas,
     })
     .expect("schemas serialize")

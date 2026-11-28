@@ -194,10 +194,10 @@ impl A11yAct {
     }
 }
 
-/// One input event in the game's own vocabulary (protocol 5, plus these
-/// engine extensions: a pointer `id` for multi-touch and its relative
+/// One input event in the game's own vocabulary, including
+/// a pointer `id` for multi-touch and its relative
 /// `movementX`/`movementY`, the `gamepad` kind, the `text` kind, the `a11y`
-/// kind and the `pointerLock` kind).
+/// kind and the `pointerLock` kind.
 /// Positions are CSS pixels of the play surface, the space `pick` reads;
 /// `key` is a `KeyboardEvent.code` name.
 #[derive(Clone, Debug, PartialEq)]
@@ -218,8 +218,8 @@ pub enum InjectedInput {
         x: f32,
         y: f32,
         button: PointerButton,
-        /// Which pointer: 0 the primary (the mouse, the first touch, what
-        /// protocol 5 means), 1 to [`MAX_POINTERS`] - 1 further touches.
+        /// Which pointer: 0 the primary (the mouse, the first touch),
+        /// 1 to [`MAX_POINTERS`] - 1 further touches.
         id: u32,
         /// The mouse's relative movement since its last event, CSS pixels
         /// (the browser's `movementX`/`movementY`, which keep coming while
@@ -405,7 +405,7 @@ impl InjectedInput {
         }
     }
 
-    /// The event as protocol 5 JSON.
+    /// The event as the current probe contract JSON.
     pub fn to_json(&self) -> Value {
         match self {
             InjectedInput::Intent {

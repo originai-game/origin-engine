@@ -3,7 +3,6 @@
 // type check ("unused @ts-expect-error"), and every other line must compile.
 import { og, defineComponent, defineResource, defineSystem, f32, u32, bool, Vector3 } from "@origingame/engine";
 import type { World, EngineProbe, RuntimeProbe, InjectedInput, Entity, Value, View } from "@origingame/engine";
-import { PROBE_VERSION } from "@origingame/engine";
 import { input as authorInput, procgen as authorProcgen } from "@origingame/engine/author";
 
 function authorInputs(): void {
@@ -107,10 +106,10 @@ function clips(w: World, e: Entity): void {
   w.insert(e, og.AnimationPlayer, { clip: og.anim.clip(book.value, "walk") });
 }
 
-// The probe: the engine's probe is a protocol-5 RuntimeProbe with its extensions.
+// The probe: the engine's probe is a probe RuntimeProbe with its extensions.
 function probe(p: EngineProbe): void {
   const asRuntime: RuntimeProbe = p;
-  const version: 5 = PROBE_VERSION;
+  const engineBuild: string = p.engineBuild;
   const event: InjectedInput = { kind: "key", key: "Space", action: "press" };
   asRuntime.input(event);
   // @ts-expect-error a key event names its key
@@ -120,7 +119,7 @@ function probe(p: EngineProbe): void {
   p.dump({ what: "entity", id: "player" });
   const result = p.run([{ op: "advance", steps: 60 }, { op: "read" }, { op: "pick", x: 10, y: 20 }]);
   const refused: number | null = result.refused;
-  void [version, refused];
+  void [engineBuild, refused];
 }
 
 void world;

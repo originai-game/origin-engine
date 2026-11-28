@@ -109,7 +109,7 @@ struct Entry {
 #[derive(Default, Serialize, Deserialize)]
 struct Saved {
     options: String,
-    headers: BTreeMap<String, Option<(u64, u32)>>,
+    headers: BTreeMap<String, Option<u64>>,
     inputs: BTreeMap<PathBuf, Stat>,
     outputs: BTreeMap<PathBuf, Stat>,
     entries: BTreeMap<PathBuf, Entry>,
@@ -210,7 +210,7 @@ fn outputs(root: &Path) -> std::io::Result<BTreeMap<PathBuf, Stat>> {
     Ok(files)
 }
 
-fn headers(report: &Report) -> BTreeMap<String, Option<(u64, u32)>> {
+fn headers(report: &Report) -> BTreeMap<String, Option<u64>> {
     report
         .assets
         .iter()
@@ -235,7 +235,7 @@ impl Index {
         options.code.files.clear();
         let options = cache::key(
             &crate::format::Area::ALL,
-            "index-v6-entry-font-demand",
+            "index-entry-font-demand",
             &[format!(
                 "{options:?} {:?} {}",
                 super::texture::encoder_name(&options.texture),

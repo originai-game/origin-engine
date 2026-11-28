@@ -1,12 +1,10 @@
 module probe {
-  doc "The probe: RuntimeProbe protocol 5 (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members."
+  doc "The probe: the current RuntimeProbe contract (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members."
   doc "In a page it is published on globalThis.__runtime_probe__; on native, `og` serves it as JSON-RPC 2.0 over a loopback WebSocket at /probe."
-  doc "A refusal is false or null exactly as protocol 5; a JSON-RPC error is only for a malformed call or an unknown method."
+  doc "A refusal is false or null exactly as the current probe contract; a JSON-RPC error is only for a malformed call or an unknown method."
   doc "Probe entity ids are entity names; an unnamed entity is `#<index>.<generation>`."
 
   const PROBE_GLOBAL String "__runtime_probe__" "The global the page publishes the probe on."
-  const PROBE_VERSION u32 5 "The RuntimeProbe contract revision both sides speak."
-  const PROBE_WIRE_VERSION u32 1 "The wire revision hello reports."
   const REPLAY_SEED_PARAM String "replay-seed" "The page query parameter that starts a deterministic replay from a uint32 seed."
   const PLAYTEST_MAX_TICKS u32 3600 "The longest playtest one request may advance, in fixed steps."
   const PROBE_PROGRAM_MAX_OPERATIONS u32 256 "The most operations one probe program may carry."
@@ -161,8 +159,7 @@ module probe {
 
   struct Hello {
     doc "The wire's hello: who is speaking."
-    field protocol u32 "PROBE_VERSION."
-    field wire u32 "PROBE_WIRE_VERSION."
+    field engineBuild String "Exact source-derived engine build identity (SHA-256); a peer must match it."
     field substrate String "Always `origin-engine`."
     field engine String "`origin-engine <version>`."
     field ticksPerSecond u32 "The fixed tick rate." {
@@ -821,10 +818,10 @@ module probe {
   }
 
   interface RuntimeProbe {
-    doc "RuntimeProbe protocol 5, member for member. Every member answers synchronously with JSON-serialisable values."
+    doc "the current RuntimeProbe contract, member for member. Every member answers synchronously with JSON-serialisable values."
     publish false
 
-    prop version u32 "PROBE_VERSION." {
+    prop engineBuild String "Exact source-derived engine build identity (SHA-256), shared by native and web. No layout or protocol revision." {
       publish true
     }
     fn tick {
@@ -895,12 +892,12 @@ module probe {
   }
 
   interface EngineProbe {
-    doc "The engine's probe: protocol 5 plus the wire members of the loopback WebSocket and the in-page request ring."
+    doc "The engine's current probe shape and wire members of the loopback WebSocket and the in-page request ring; peers must share the exact engine build identity."
     extends RuntimeProbe
     publish false
 
     fn hello {
-      doc "Who is speaking: protocol, wire, engine version, tick rate, renderer tier, build."
+      doc "Who is speaking: exact engine build identity, engine release, tick rate, renderer tier and build kind."
       publish true
       returns Hello
     }

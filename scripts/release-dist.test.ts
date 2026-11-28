@@ -95,7 +95,7 @@ const SLOTS: (Slot & { bytes: string })[] = [
 function drawLooks(dir: string, version: string, revision: string) {
   const engine = scratch("og-looks-engine-");
   mkdirSync(join(engine, "knowledge/looks"), { recursive: true });
-  const catalogue = `${JSON.stringify({ schemaVersion: 3, styles: [{ slug: "pixel", preview: "previews/pixel.webp" }, { slug: "neon", preview: "previews/neon.webp" }] }, null, 2)}\n`;
+  const catalogue = `${JSON.stringify({ styles: [{ slug: "pixel", preview: "previews/pixel.webp" }, { slug: "neon", preview: "previews/neon.webp" }] }, null, 2)}\n`;
   writeFileSync(join(engine, "knowledge/looks/catalogue.json"), catalogue);
   for (const s of SLOTS) {
     mkdirSync(join(dir, s.path, ".."), { recursive: true });

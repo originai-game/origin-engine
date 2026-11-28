@@ -940,9 +940,8 @@ fn index(ix: &Index<'_>) -> String {
     let _ = writeln!(out, "# The Origin Engine API\n");
     let _ = writeln!(
         out,
-        "`{}`, API version {}: {} modules, generated from `crates/og-api/api.ogt`. Each module has an overview page and every function, component and type a page of its own under `<module>/`; every signature is quoted from the IDL. `og api find <words>` ranks every entry; `og api show <name>` prints one.\n",
+        "`{}`, API: {} modules, generated from `crates/og-api/api.ogt`. Each module has an overview page and every function, component and type a page of its own under `<module>/`; every signature is quoted from the IDL. `og api find <words>` ranks every entry; `og api show <name>` prints one.\n",
         api.package,
-        api.version,
         api.modules.len()
     );
     paragraphs(&mut out, &api.doc);

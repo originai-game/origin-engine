@@ -743,11 +743,7 @@ pub fn cook_meta(plan: &VideoPlan, stamp: u64) -> Result<(Vec<u8>, Vec<String>),
         ai_generated: u32::from(plan.decl.ai_generated),
         alpha: u32::from(plan.decl.alpha),
     };
-    let mut w = BlobWriter::new(
-        format::Video::type_hash(),
-        format::Video::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Video::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<VideoMeta>());
     let raw = u64::from(plan.size.0) * u64::from(plan.size.1) * 4 * u64::from(plan.frames);
     if plan.decl.stream {
@@ -1419,11 +1415,7 @@ pub fn cook_stream(
         chunk_frames,
         chunks: plan.chunks(),
     };
-    let mut w = BlobWriter::new(
-        format::VideoStream::type_hash(),
-        format::VideoStream::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::VideoStream::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<format::VideoStreamMeta>());
     w.table("units", &rows, row_hash::<format::VideoUnitRow>());
     w.raw("config", e.config.clone(), 4);
@@ -1464,11 +1456,7 @@ pub fn cook_chunk(
     for u in units {
         data.extend_from_slice(&u.data);
     }
-    let mut w = BlobWriter::new(
-        format::VideoChunk::type_hash(),
-        format::VideoChunk::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::VideoChunk::type_hash(), stamp);
     let meta = format::VideoChunkMeta {
         chunk: n,
         first: first as u32,
@@ -1590,7 +1578,7 @@ fn plan_video<'a>(
         Ok((src, src_hash, plan, locale_files)) => {
             let described = plan.describe();
             let base = [
-                b"video 3".as_slice(),
+                b"video".as_slice(),
                 tex_desc.as_bytes(),
                 &hash,
                 &src_hash.to_le_bytes(),
@@ -1669,11 +1657,7 @@ fn plan_video<'a>(
                 |outs: &mut Vec<Out<'a>>, aid: String, asrc: PathBuf, ahash: u64, tag: &[u8]| {
                     let ast = stamp(
                         &[Area::Video, Area::Audio],
-                        &[
-                            &base[..],
-                            &[b"audio-v2".as_slice(), tag, &ahash.to_le_bytes()],
-                        ]
-                        .concat(),
+                        &[&base[..], &[b"audio".as_slice(), tag, &ahash.to_le_bytes()]].concat(),
                     );
                     outs.push((
                         aid.clone(),

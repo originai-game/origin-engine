@@ -118,7 +118,7 @@ fn load_path_argument(expr: &Expression<'_>) -> Option<usize> {
     PATHS
         .get_or_init(|| {
             let text = concat!(
-                "type api\nversion 1\n---\n",
+                "type api\n---\n",
                 include_str!("../../../../og-api/api/load.ogt")
             );
             let doc = og_core::ogt::Document::parse(text).expect("load IDL");

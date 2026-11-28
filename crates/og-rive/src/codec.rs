@@ -1,13 +1,11 @@
 //! The bytes of an [`Artboard`]: what og-cook writes into a Rive
-//! component blob and the runtime reads back. Little endian, versioned by
-//! [`VERSION`]; a reader refuses another version rather than guess.
+//! component blob and the runtime reads back. Little endian, current layout
+//! only, enclosed by typed cooked blobs.
 
 use super::*;
 use og_draw::UiBlend;
 use og_ui_model::codec::{R, W};
 
-/// The codec's version (in the blob after its magic).
-pub const VERSION: u32 = 3;
 const MAGIC: &[u8; 4] = b"OGRV";
 
 /// The bytes of `a`.
@@ -15,7 +13,6 @@ pub fn encode(a: &Artboard) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(MAGIC);
     let mut w = W(&mut out);
-    w.u32(VERSION);
     artboard(&mut w, a);
     out
 }
@@ -26,12 +23,6 @@ pub fn decode(bytes: &[u8]) -> Result<Artboard, String> {
         return Err("not a Rive artboard (no OGRV magic)".into());
     }
     let mut r = R::new(&bytes[4..]);
-    let v = r.u32().ok_or("the artboard is cut short")?;
-    if v != VERSION {
-        return Err(format!(
-            "a Rive artboard of codec version {v}; this engine reads {VERSION} (cook it again)"
-        ));
-    }
     let a = rartboard(&mut r, 0).ok_or("the artboard is cut short or malformed")?;
     check(&a)?;
     Ok(a)

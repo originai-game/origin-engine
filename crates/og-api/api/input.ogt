@@ -636,7 +636,7 @@ module input {
     field modifiers Modifiers "Held modifiers; omitted means none." {
       optional true
     }
-    field at f32 "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it. An engine extension of protocol 5." {
+    field at f32 "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it." {
       min -1
       max 1
       optional true
@@ -653,16 +653,16 @@ module input {
       unit cssPx
     }
     field button PointerButton "The button; `none` for a hover move."
-    field id u32 "Which pointer: 0 the primary one (the mouse, the first touch; what protocol 5 means), 1 to 4 further touches held at the same time (an engine extension). Omitted is 0." {
+    field id u32 "Which pointer: 0 the primary one (the mouse, the first touch), 1 to 4 further touches held at the same time. Omitted is 0." {
       max 4
       optional true
     }
-    field at f32 "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it. An engine extension of protocol 5." {
+    field at f32 "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it." {
       min -1
       max 1
       optional true
     }
-    field movementX f32 "The mouse's relative movement since its last event (the browser's movementX), which keeps coming while the pointer is locked and x, y stand still: og.Pointers.movement sums pointer 0's over the tick for mouse-look. Omitted is 0. An engine extension of protocol 5." {
+    field movementX f32 "The mouse's relative movement since its last event (the browser's movementX), which keeps coming while the pointer is locked and x, y stand still: og.Pointers.movement sums pointer 0's over the tick for mouse-look. Omitted is 0." {
       unit cssPx
       optional true
     }
@@ -673,7 +673,7 @@ module input {
   }
 
   struct PointerLockReport {
-    doc "The host reports whether the pointer is locked to the play surface now (an engine extension of protocol 5): the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it."
+    doc "The host reports whether the pointer is locked to the play surface now: the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it."
     field locked bool "Locked now (true) or unlocked (false)."
   }
 
@@ -688,7 +688,7 @@ module input {
   }
 
   struct GamepadInput {
-    doc "A gamepad's raw state, whole (an engine extension of protocol 5): the host sends one whenever a pad changes, and a playtest can send its own. og-input maps it to og.Gamepad's standard layout through SDL_GameControllerDB mappings."
+    doc "A gamepad's raw state, whole: the host sends one whenever a pad changes, and a playtest can send its own. og-input maps it to og.Gamepad's standard layout through SDL_GameControllerDB mappings."
     field pad u32 "Which pad, 0 to 7; omitted is 0. A host keeps a pad's slot while it is connected." {
       max 7
       optional true
@@ -731,7 +731,7 @@ module input {
   }
 
   struct TextEntry {
-    doc "Typed or composed text (an engine extension of protocol 5): what the page's `beforeinput` inserted (a key's character, a paste, an input method's commit), or with `composing` an input method's composition so far. Raises TextInput events; the UI's focused text field takes them."
+    doc "Typed or composed text: what the page's `beforeinput` inserted (a key's character, a paste, an input method's commit), or with `composing` an input method's composition so far. Raises TextInput events; the UI's focused text field takes them."
     field text String "The text."
     field composing bool "An input method's composition, not yet committed: it replaces the composition before it, and empty ends it. Omitted is false: committed text." {
       optional true
@@ -747,7 +747,7 @@ module input {
   }
 
   struct A11yRequest {
-    doc "A screen reader's request on a UI control (an engine extension of protocol 5): the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native window sends it for the platform's reader. Raises an A11yAction event; the UI acts on it at the start of the next frame."
+    doc "A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native window sends it for the platform's reader. Raises an A11yAction event; the UI acts on it at the start of the next frame."
     field action A11yActionKind "What is asked."
     field path String "The node's id in the UI's accessibility tree, as text."
   }
@@ -765,7 +765,7 @@ module input {
   }
 
   resource Input {
-    doc "The input state at the start of this tick (og-input's og.Input, version 3). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods."
+    doc "The input state at the start of this tick (og-input's og.Input). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods."
     doc "Key sets are 128 bits over og-input's KEY_CODES (KeyboardEvent.code names): code i is bit i % 32 of word i / 32. Button masks: left 1, middle 2, right 4."
     group "Pointer"
     field pointer Vector2 "The pointer position." {
@@ -1000,7 +1000,7 @@ module input {
   }
 
   resource Gamepad {
-    doc "Up to eight gamepads at the start of this tick (og-input's og.Gamepad, version 3), in the W3C standard layout. A pad is world state and replays."
+    doc "Up to eight gamepads at the start of this tick (og-input's og.Gamepad), in the W3C standard layout. A pad is world state and replays."
     doc "Button masks are bit `GamepadButton` index per pad; edges last exactly one tick, and a press and a release between two ticks leave both edges set. Read them through the methods. Pads are in the W3C standard layout, mapped from what the host sent; sticks and triggers are past no dead zone: dead zones are the actions' (og.input.setDeadzones). `devices` holds each pad's family (og.input.padDevice)."
     group "Pads"
     field connectedMask u32 "Connected pads: bit `pad`." {

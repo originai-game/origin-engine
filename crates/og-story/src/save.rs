@@ -1,4 +1,4 @@
-//! The story's saved form: `OGST`, a version byte, then every field of
+//! The story's saved form: `OGST`, the exact engine build identity, then every field of
 //! [`Story`] but its warnings, little-endian, strings as a `u32`
 //! length and UTF-8, maps and sets in key order, so equal stories save
 //! equal bytes (the world hash compares them). Places are saved by id
@@ -13,9 +13,6 @@ use og_core::bytes::{ByteReader, ByteWriter};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAGIC: &[u8; 4] = b"OGST";
-/// Native TS story identities, separate from localization keys. No older
-/// saved representation is accepted.
-pub const SAVE_VERSION: u8 = 11;
 
 /// og-core's [`ByteWriter`] (its primitives, by `Deref`) and the story's values.
 struct W<'a>(ByteWriter<'a>);
@@ -190,7 +187,7 @@ impl Story {
     pub fn save(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(MAGIC);
         let mut w = W(ByteWriter::new(out));
-        w.u8(SAVE_VERSION);
+        w.build_identity();
         w.u32(self.rng.seed());
         w.u32(self.rng.save());
         w.u32(self.tick);
@@ -351,7 +348,7 @@ impl Story {
                 }
             }
         }
-        // Version 2: barks, ambient barkers, cooldowns and voices.
+        // Barks, ambient barkers, cooldowns and voices.
         w.u32(self.barks.len() as u32);
         for (e, b) in &self.barks {
             w.u64(*e);
@@ -403,7 +400,7 @@ impl Story {
             w.u32(*seq);
             w.u64(*e);
         }
-        // Version 3: the solo shot the story holds.
+        // The solo shot the story holds.
         match self.camera {
             Some((found, wrote)) => {
                 w.u8(1);
@@ -438,12 +435,7 @@ impl Story {
             .strip_prefix(MAGIC)
             .ok_or("the story's saved state does not start with OGST")?;
         let mut r = R(ByteReader::new(rest, "the story's saved state"));
-        let v = r.u8()?;
-        if v != SAVE_VERSION {
-            return Err(format!(
-                "the story's saved state has version {v}; this engine reads {SAVE_VERSION}"
-            ));
-        }
+        text(r.0.build_identity())?;
         let seed = r.u32()?;
         let state = r.u32()?;
         let mut rng = Rng::new(seed);

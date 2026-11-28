@@ -960,7 +960,6 @@ function write(v: Variant): { effects: number; files: number } {
     rows.push(`| ${e.name} | ${e.loop ? "loops" : "once"} | ${e.placement} |`);
   }
   const ext = {
-    format: 1,
     kind: "vfx",
     name: v.pack,
     version: "1.0.0",

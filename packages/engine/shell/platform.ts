@@ -138,7 +138,7 @@ export function playerPlatform(player: PlayerLink, local: LocalPersistence): Pla
     if (!got.ok) return got.error.code === "unavailable" ? viaLocal(call) : fromPlayer(got, () => null);
     const at = read ? ((got.data ?? {}) as { data?: unknown; revision?: number | null }) : { data: got.data, revision: undefined };
     const save = asSave(at.data);
-    const doc: LocalDocument = { version: 1, player: "", store: { ...(save.store ?? {}) }, boards: {}, points: { balance: 0, grants: [] }, marks: [], events: [] };
+    const doc: LocalDocument = { player: "", store: { ...(save.store ?? {}) }, boards: {}, points: { balance: 0, grants: [] }, marks: [], events: [] };
     const answer = answerLocally(doc, call);
     if (call.method !== "store.set" || !answer?.ok) return answer && { ...answer, ...stamp(got) };
     // Written back at the revision it was read at: a write from another device in between is a conflict.

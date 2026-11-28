@@ -269,7 +269,7 @@ export class Engine {
   readonly game: GameToken;
   /** The engine's world, as game code sees it. */
   readonly world: Api.World;
-  /** The engine's probe: RuntimeProbe protocol 5 and the wire members. */
+  /** The engine's probe: the current RuntimeProbe contract and the wire members. */
   readonly probe: Api.EngineProbe;
 
   #platform: PlatformHost = noPlatform;

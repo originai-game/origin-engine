@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 /// What an agent sees and hears, and how.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.Perception", version = 2)]
+#[reflect(name = "og.Perception")]
 pub struct Perception {
     /// How far it sees.
     #[reflect(min = 0, max = 500, default = 8, unit = "m", tunable)]

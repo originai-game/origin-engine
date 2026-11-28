@@ -169,7 +169,7 @@ summary as warnings and never refuses a build.
 
 ### 2.6 The catalogue: honest layers, previews, sample scenes
 
-`looks/catalogue.json` (`schemaVersion` 3) gives each style:
+`looks/catalogue.json` (the current shape, without a schema version) gives each style:
 
 - `preview`: `previews/<slug>.webp`, 960×540, checked present by the
   validator: the engine's own frame of the look's preset scene
@@ -352,7 +352,7 @@ checked `file.look`; the engine ships no retired preset aliases.
 Creation on the platform (origin-agent; ask 12 of `docs/platform-asks.md`)
 asks for the style:
 
-- **The picker** uses `creation.json` schema 2: its first, default choice is Realistic (engine default) / 写实（引擎默认）, ID `none`, preview `previews/realistic-default.webp`. It works with every form and view and has no variants. The remaining cards are the catalogue's optional stylisations. `pickStyle` matches explicit style words in English and Chinese, never genres, moods, settings or audiences. Omitted `look` and input `none` both become an absent look in the resolved choices; the picker must display that absence as `none`.
+- **The picker** reads the current `creation.json` shape without a schema revision: its first, default choice is Realistic (engine default) / 写实（引擎默认）, ID `none`, preview `previews/realistic-default.webp`. It works with every form and view and has no variants. The remaining cards are the catalogue's optional stylisations. `pickStyle` matches explicit style words in English and Chinese, never genres, moods, settings or audiences. Omitted `look` and input `none` both become an absent look in the resolved choices; the picker must display that absence as `none`.
 - **Created with it.** The scaffold writes `og-project.json`'s optional `look` and a checked look declaration only for a selected stylisation. Without one, the agent uses realistic engine rendering and no stylised art bible or contract checks. With one, asset requests go through `artBrief` and `og style check-project` reports the contract's facts.
 - **The critic** receives the entry's checks and the captured frames.
 - **Previews** come from the engine package (`knowledge/previews/`), each an

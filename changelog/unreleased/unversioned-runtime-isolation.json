@@ -1,0 +1,1 @@
+{"breaking":[{"member":"origingame.runtime.json","change":"Removed version. The release isolation declaration is { crossOriginIsolated: true }, emitted when isolation is not off.","fix":"Read crossOriginIsolated directly from the installed release's declaration; remove version dispatch and reject unknown fields."}]}

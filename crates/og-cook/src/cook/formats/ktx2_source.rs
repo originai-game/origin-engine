@@ -224,11 +224,7 @@ pub fn cook(
             has_alpha: info.has_alpha as u32,
             supercompression: info.supercompression,
         };
-        let mut w = BlobWriter::new(
-            format::Texture::type_hash(),
-            format::Texture::schema_version(),
-            stamp,
-        );
+        let mut w = BlobWriter::new(format::Texture::type_hash(), stamp);
         w.table("meta", &[meta], row_hash::<TextureMeta>())
             .raw("ktx2", bytes.to_vec(), 16);
         return Ok((w.finish(), vec![format!("{what}: taken as it is")]));

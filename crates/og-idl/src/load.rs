@@ -26,11 +26,8 @@ impl Loader {
         });
     }
 
-    pub fn api(&mut self, version: u32, nodes: &[Node]) -> Api {
-        let mut api = Api {
-            version,
-            ..Api::default()
-        };
+    pub fn api(&mut self, nodes: &[Node]) -> Api {
+        let mut api = Api::default();
         for node in nodes {
             match node.key.as_str() {
                 "package" => api.package = self.string_value(node).unwrap_or_default(),

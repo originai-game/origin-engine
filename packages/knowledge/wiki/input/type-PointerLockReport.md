@@ -6,7 +6,7 @@ Module [`input`](../input.md) · [index](../index.md)
 
 ### `PointerLockReport` (struct)
 
-The host reports whether the pointer is locked to the play surface now (an engine extension of protocol 5): the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it.
+The host reports whether the pointer is locked to the play surface now: the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it.
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
@@ -14,7 +14,7 @@ The host reports whether the pointer is locked to the play surface now (an engin
 
 ```ogt
 struct PointerLockReport {
-  doc "The host reports whether the pointer is locked to the play surface now (an engine extension of protocol 5): the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it."
+  doc "The host reports whether the pointer is locked to the play surface now: the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it."
   field locked bool "Locked now (true) or unlocked (false)."
 }
 ```

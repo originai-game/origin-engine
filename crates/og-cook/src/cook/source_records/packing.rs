@@ -86,7 +86,6 @@ impl PackedRecord {
         }
         let schema = Schema {
             name: record.name.clone(),
-            version: 1,
             doc: String::new(),
             fields,
         };

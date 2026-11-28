@@ -775,11 +775,7 @@ pub fn cook(
         max_y: hi.y,
         max_z: hi.z,
     };
-    let mut w = BlobWriter::new(
-        format::Model::type_hash(),
-        format::Model::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Model::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<ModelMeta>())
         .table("primitives", &prims, row_hash::<PrimitiveRow>())
         .table("lods", &lods, row_hash::<LodRow>())

@@ -120,29 +120,28 @@ pub enum Msg {
     /// Engine: the next thing on the socket is a `Hello` starting the next
     /// generation; the previous generation's slots are no longer drawn into.
     Rehello,
-    /// Host opts into the accessibility extension (version 1, AccessKit 0.25.2).
-    /// No extension messages are sent to legacy consumers.
-    AccessibilitySubscribe { version: u32 },
+    /// Host opts into this build's accessibility extension (AccessKit 0.25.2).
+    AccessibilitySubscribe { engine_build: String },
     /// Engine: incremental AccessKit TreeUpdate for this shared frame.
     AccessibilityUpdate {
-        version: u32,
+        engine_build: String,
         generation: u32,
         seq: u64,
         update: serde_json::Value,
     },
     /// Host: AccessKit ActionRequest in the negotiated schema.
     AccessibilityAction {
-        version: u32,
+        engine_build: String,
         request: serde_json::Value,
     },
-    /// Host opts into the cursor extension (version 1): it shows the
+    /// Host opts into this build's cursor extension: it shows the
     /// pointer's shape the engine's UI resolved over the frame.
-    CursorSubscribe { version: u32 },
+    CursorSubscribe { engine_build: String },
     /// Engine: the pointer's shape changed (and once after a subscription):
     /// a CSS cursor keyword, and the image to show instead when there is
     /// one (CSS `cursor: url()`), with the keyword its fallback.
     Cursor {
-        version: u32,
+        engine_build: String,
         keyword: String,
         image: Option<CursorImage>,
     },
@@ -375,7 +374,7 @@ impl FrameLink {
             let _ = self.requests.send(Request::Message {
                 connection,
                 msg: Msg::AccessibilityUpdate {
-                    version: 1,
+                    engine_build: og_core::build_identity::ENGINE.into(),
                     generation,
                     seq,
                     update,
@@ -418,7 +417,7 @@ impl FrameLink {
         let _ = self.requests.send(Request::Message {
             connection: host.connection,
             msg: Msg::Cursor {
-                version: 1,
+                engine_build: og_core::build_identity::ENGINE.into(),
                 keyword: keyword.clone(),
                 image: image.clone(),
             },
@@ -558,16 +557,22 @@ impl FrameLink {
                                 height.clamp(MIN_SIDE, MAX_SIZE.1),
                             ));
                         }
-                        Msg::AccessibilitySubscribe { version: 1 } => {
+                        Msg::AccessibilitySubscribe { engine_build }
+                            if engine_build == og_core::build_identity::ENGINE =>
+                        {
                             host.accessibility = true;
                         }
-                        Msg::CursorSubscribe { version: 1 } => {
+                        Msg::CursorSubscribe { engine_build }
+                            if engine_build == og_core::build_identity::ENGINE =>
+                        {
                             host.cursor = true;
                         }
                         Msg::AccessibilityAction {
-                            version: 1,
+                            engine_build,
                             request,
-                        } if host.accessibility => {
+                        } if host.accessibility
+                            && engine_build == og_core::build_identity::ENGINE =>
+                        {
                             if self.actions.len() < 256 {
                                 self.actions.push(request);
                             }

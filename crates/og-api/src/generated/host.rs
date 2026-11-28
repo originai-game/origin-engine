@@ -1193,8 +1193,8 @@ pub trait CommandsApi: Wire {
 
 /// `probe`: packages/knowledge/wiki/probe.md.
 pub trait ProbeApi: Wire {
-    /// `RuntimeProbe.version`
-    fn og_runtime_probe_get_version(&self, runtime_probe: u32) -> u32;
+    /// `RuntimeProbe.engineBuild`
+    fn og_runtime_probe_get_engine_build(&self, runtime_probe: u32) -> String;
     /// `RuntimeProbe.tick`
     fn og_runtime_probe_tick(&self, runtime_probe: u32) -> u32;
     /// `RuntimeProbe.state`
@@ -2085,7 +2085,7 @@ pub const SYMBOLS: &[&str] = &[
     "og_commands_parse",
     "og_commands_help",
     "og_commands_schedule",
-    "og_runtime_probe_get_version",
+    "og_runtime_probe_get_engine_build",
     "og_runtime_probe_tick",
     "og_runtime_probe_state",
     "og_runtime_probe_advance",

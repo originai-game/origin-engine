@@ -2,16 +2,16 @@
 //! the world, or the part of it a game keeps, as text a game puts in the
 //! platform store, and back.
 //!
-//! The text is `og-save:4:` and the base64 of a deflated payload: `OGSV`,
-//! a `u32` version (4), the `u64` tick it was taken at, the `u64` FNV-1a
+//! The text is `og-save:` and the base64 of a deflated payload: `OGSV`,
+//! the `u64` tick it was taken at, the `u64` FNV-1a
 //! of the body (a damaged save is refused) and the `u32` save version
 //! of the game that wrote it (GameDesc.saveVersion), then the length-prefixed world
 //! snapshot (og-ecs's format, which carries every type's name, layout hash
 //! and field table, so a save from a build whose types changed is refused
-//! naming them). The envelope also carries the exact engine version;
-//! saves from another engine version are refused, never upgraded.
+//! naming them). The envelope also carries the exact engine build identity;
+//! saves from another engine build are refused, never upgraded.
 //! The body ends with a portable UI presentation checkpoint, outside the
-//! simulation hash. Other envelope versions are refused without conversion.
+//! simulation hash. There is one current envelope shape, without conversion.
 //!
 //! The game's edits (GameDesc.migrations) run in TypeScript before restore,
 //! on a save opened with `World.openSave`: [`og_world_open_save`] and the
@@ -47,9 +47,6 @@ pub use edit::*;
 
 const PREFIX: &str = "og-save:";
 const MAGIC: &[u8; 4] = b"OGSV";
-const VERSION: u32 = 4;
-/// og-ecs's selection format: the snapshot's `u32` after its magic.
-const SELECTION: u32 = 5;
 /// The largest save inflated: far over any world the 64 KiB store holds.
 const MAX_INFLATED: usize = 64 << 20;
 
@@ -81,7 +78,10 @@ struct Save {
 }
 
 fn is_selection(snapshot: &[u8]) -> bool {
-    snapshot.get(4..8) == Some(&SELECTION.to_le_bytes()[..])
+    let mut reader = og_core::bytes::ByteReader::new(snapshot, "snapshot");
+    reader.take(4).ok() == Some(b"OGWS".as_slice())
+        && reader.build_identity().is_ok()
+        && reader.bool().unwrap_or(false)
 }
 
 /// A selection's tags and resources, as this world's type ids.
@@ -166,22 +166,21 @@ fn encode(
 ) -> String {
     let ui = serde_json::to_vec(&ui).expect("UI checkpoint contains bytes only");
     let mut body = Vec::with_capacity(snapshot.len() + ui.len() + 4);
-    let engine = env!("CARGO_PKG_VERSION").as_bytes();
+    let engine = og_core::build_identity::ENGINE.as_bytes();
     body.extend_from_slice(&(engine.len() as u32).to_le_bytes());
     body.extend_from_slice(engine);
     body.extend_from_slice(&(snapshot.len() as u32).to_le_bytes());
     body.extend_from_slice(snapshot);
     body.extend_from_slice(&ui);
     let hash = og_core::hash::hash_bytes(&body);
-    let mut payload = Vec::with_capacity(body.len() + 28);
+    let mut payload = Vec::with_capacity(body.len() + 24);
     payload.extend_from_slice(MAGIC);
-    payload.extend_from_slice(&VERSION.to_le_bytes());
     payload.extend_from_slice(&tick.to_le_bytes());
     payload.extend_from_slice(&hash.to_le_bytes());
     payload.extend_from_slice(&version.to_le_bytes());
     payload.extend_from_slice(&body);
     let deflated = miniz_oxide::deflate::compress_to_vec(&payload, 6);
-    format!("{PREFIX}{VERSION}:{}", og_core::base64::encode(&deflated))
+    format!("{PREFIX}{}", og_core::base64::encode(&deflated))
 }
 
 /// The world snapshot a save's text holds (`og replay compare` diffs a
@@ -193,16 +192,9 @@ pub fn save_snapshot_bytes(save: &str) -> Result<Vec<u8>, String> {
 /// What a save holds.
 fn decode_save(save: &str) -> Result<Save, String> {
     let not_a_save = || {
-        "this is not a save: world.restore takes the text world.snapshot returned (`og-save:4:...`), as it was stored".to_string()
+        "this is not a save: world.restore takes the text world.snapshot returned (`og-save:...`), as it was stored".to_string()
     };
-    let rest = save.trim().strip_prefix(PREFIX).ok_or_else(not_a_save)?;
-    let (format, body) = rest.split_once(':').ok_or_else(not_a_save)?;
-    let format: u32 = format.parse().map_err(|_| not_a_save())?;
-    if format != VERSION {
-        return Err(format!(
-            "save format {format} is incompatible with engine save format {VERSION}; save migration is not supported"
-        ));
-    }
+    let body = save.trim().strip_prefix(PREFIX).ok_or_else(not_a_save)?;
     let deflated = og_core::base64::decode(body).ok_or_else(|| {
         "the save's text is damaged (not base64): store and read it back unchanged".to_string()
     })?;
@@ -211,12 +203,12 @@ fn decode_save(save: &str) -> Result<Save, String> {
             "the save's text is damaged (it does not inflate): store and read it back unchanged"
                 .to_string()
         })?;
-    let header = 28;
-    if payload.len() < header || &payload[..4] != MAGIC || payload[4..8] != format.to_le_bytes() {
+    let header = 24;
+    if payload.len() < header || &payload[..4] != MAGIC {
         return Err(not_a_save());
     }
     let body = &payload[header..];
-    let hash = u64::from_le_bytes(payload[16..24].try_into().expect("8 bytes"));
+    let hash = u64::from_le_bytes(payload[12..20].try_into().expect("8 bytes"));
     if og_core::hash::hash_bytes(body) != hash {
         return Err("the save's text is damaged (its checksum does not match): store and read it back unchanged".into());
     }
@@ -226,10 +218,10 @@ fn decode_save(save: &str) -> Result<Save, String> {
     let engine = body
         .get(4..engine_end)
         .and_then(|b| std::str::from_utf8(b).ok());
-    if engine != Some(env!("CARGO_PKG_VERSION")) {
+    if engine != Some(og_core::build_identity::ENGINE) {
         return Err(format!(
-            "the save is from another engine version; this engine is {}; old saves are not supported",
-            env!("CARGO_PKG_VERSION")
+            "the save is from another engine build; this engine is {}; old engine saves are not supported",
+            og_core::build_identity::ENGINE
         ));
     }
     let body = &body[engine_end..];
@@ -246,8 +238,8 @@ fn decode_save(save: &str) -> Result<Save, String> {
     Ok(Save {
         snapshot: snapshot.to_vec(),
         ui,
-        tick: u64::from_le_bytes(payload[8..16].try_into().expect("8 bytes")),
-        version: u32::from_le_bytes(payload[24..28].try_into().expect("4 bytes")),
+        tick: u64::from_le_bytes(payload[4..12].try_into().expect("8 bytes")),
+        version: u32::from_le_bytes(payload[20..24].try_into().expect("4 bytes")),
     })
 }
 

@@ -192,7 +192,7 @@ impl Settings {
 
 struct Block(Arc<Mutex<Shared>>);
 
-const MAGIC: &[u8; 8] = b"DESTR2D2";
+const MAGIC: &[u8; 8] = b"DESTR2DS";
 
 impl StateBlock for Block {
     fn save(&self, out: &mut Vec<u8>) {

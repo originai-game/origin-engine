@@ -662,11 +662,7 @@ pub fn cook(
                 parts[0].clone()
             }
         };
-        let mut w = BlobWriter::new(
-            format::Sound::type_hash(),
-            format::Sound::schema_version(),
-            stamp,
-        );
+        let mut w = BlobWriter::new(format::Sound::type_hash(), stamp);
         w.table("meta", &[meta], row_hash::<SoundMeta>())
             .raw("opus", opus, 16);
         return Ok((w.finish(), note));
@@ -692,11 +688,7 @@ pub fn cook(
             parts[0].clone()
         }
     };
-    let mut w = BlobWriter::new(
-        format::Sound::type_hash(),
-        format::Sound::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Sound::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<SoundMeta>())
         .raw("qoa", qoa, 16);
     Ok((w.finish(), note))
@@ -724,11 +716,7 @@ pub fn cook_chunk(e: &Encoded, n: u32, stamp: u64) -> Result<Vec<u8>, CookError>
         first_frame: first as u32,
         frame_count: (total.saturating_sub(first)).min(u64::from(*per)) as u32,
     };
-    let mut w = BlobWriter::new(
-        format::SoundChunk::type_hash(),
-        format::SoundChunk::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::SoundChunk::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<SoundChunkMeta>()).raw(
         if is_opus { "opus" } else { "qoa" },
         part.clone(),

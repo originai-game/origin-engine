@@ -1,5 +1,5 @@
 // Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate.
-// @origingame/engine API v1.
+// @origingame/engine API.
 
 // The Origin Engine API. Game code declares components and systems, and reads the world through typed views over engine memory.
 // Every failure is a returned Result; desc objects may omit any field; nothing reads the wall clock inside a tick.
@@ -1501,8 +1501,6 @@ export interface SnapshotDesc {
 export interface SaveType {
   /** Its reflected name (`Wallet`, `og.Transform`). */
   readonly name: string;
-  /** Its schema version when it was saved. */
-  readonly version: number;
   /** Its fields, in saved order. */
   readonly fields: readonly string[];
 }
@@ -1982,25 +1980,25 @@ export interface World {
    */
   instantiate(asset: Asset, desc?: SpawnDesc): Result<Entity>;
   /**
-   * The world as og-save:4 text: entities, components, names, resources, pending events, module state, schema hashes, the exact engine version and GameDesc.saveVersion. Another engine version or saved layout is refused, never upgraded. Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks.
+   * The world as og-save: text: entities, components, names, resources, pending events, module state, schema hashes, the exact engine build identity and GameDesc.saveVersion. Another engine build or saved layout is refused, never upgraded. Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks.
    *
    * @param desc The whole world, or a selection: tagged entities and chosen resources.
    * @returns The save, or why not (the world could not be read, or SnapshotDesc names a type this world does not register).
    */
   snapshot(desc?: SnapshotDesc): Result<string>;
   /**
-   * Open a current-engine save for editing (SaveEdit), without restoring it. Other engine versions are refused; the engine never upgrades its records or module state. GameDesc.migrations may explicitly edit game-owned records before strict layout validation.
+   * Open a current-engine save for editing (SaveEdit), without restoring it. Other engine build identities are refused; the engine never upgrades its records or module state. GameDesc.migrations may explicitly edit game-owned records before strict layout validation.
    *
    * @param save The text world.snapshot returned.
    * @returns Refused for text world.snapshot did not write, or a save of a newer GameDesc.saveVersion.
    */
   openSave(save: string): Result<SaveEdit>;
   /**
-   * Replace the world with a current-engine snapshot; a selection replaces only its tagged entities and resources. Other engine versions and saved layouts are refused, never automatically upgraded. GameDesc.migrations may explicitly edit game-owned data; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first.
+   * Replace the world with a current-engine snapshot; a selection replaces only its tagged entities and resources. Other engine build identities and saved layouts are refused, never automatically upgraded. GameDesc.migrations may explicitly edit game-owned data; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first.
    *
    * @param save The text world.snapshot returned.
    * @param desc Whether to restore the saved input instead of keeping the host's.
-   * @returns Refused, with nothing changed, for text world.snapshot did not write, another engine version, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility.
+   * @returns Refused, with nothing changed, for text world.snapshot did not write, another engine build identity, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility.
    */
   restore(save: string, desc?: RestoreDesc): Result<void>;
 }
@@ -2454,7 +2452,7 @@ export interface GameDesc {
    */
   readonly saveVersion?: number;
   /**
-   * The game's explicit save edits: world.restore runs each one whose `from` lies between the save's version and saveVersion, in order. The save must have the current engine version and og-save:4 envelope; other versions are refused, never converted. Engine records and state are never upgraded.
+   * The game's explicit save edits: world.restore runs each one whose `from` lies between the save's version and saveVersion, in order. Saves must match the current engine build and og-save: envelope; other builds are refused. Engine records and state are never upgraded.
    *
    * @default []
    */
@@ -5190,7 +5188,7 @@ export interface KeyInput {
   /** Held modifiers; omitted means none. */
   readonly modifiers?: Modifiers;
   /**
-   * When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it. An engine extension of protocol 5.
+   * When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it.
    *
    * @range -1..1
    */
@@ -5216,19 +5214,19 @@ export interface PointerInput {
   /** The button; `none` for a hover move. */
   readonly button: PointerButton;
   /**
-   * Which pointer: 0 the primary one (the mouse, the first touch; what protocol 5 means), 1 to 4 further touches held at the same time (an engine extension). Omitted is 0.
+   * Which pointer: 0 the primary one (the mouse, the first touch), 1 to 4 further touches held at the same time. Omitted is 0.
    *
    * @range ..4
    */
   readonly id?: number;
   /**
-   * When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it. An engine extension of protocol 5.
+   * When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it.
    *
    * @range -1..1
    */
   readonly at?: number;
   /**
-   * The mouse's relative movement since its last event (the browser's movementX), which keeps coming while the pointer is locked and x, y stand still: og.Pointers.movement sums pointer 0's over the tick for mouse-look. Omitted is 0. An engine extension of protocol 5.
+   * The mouse's relative movement since its last event (the browser's movementX), which keeps coming while the pointer is locked and x, y stand still: og.Pointers.movement sums pointer 0's over the tick for mouse-look. Omitted is 0.
    *
    * @unit cssPx (CSS pixels of the play surface, origin at the top left)
    */
@@ -5242,7 +5240,7 @@ export interface PointerInput {
 }
 
 /**
- * The host reports whether the pointer is locked to the play surface now (an engine extension of protocol 5): the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it.
+ * The host reports whether the pointer is locked to the play surface now: the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it.
  */
 export interface PointerLockReport {
   /** Locked now (true) or unlocked (false). */
@@ -5261,7 +5259,7 @@ export interface PointerLockReport {
 export type GamepadLayout = "standard" | "web" | "linux" | "windows" | "macos" | "xinput";
 
 /**
- * A gamepad's raw state, whole (an engine extension of protocol 5): the host sends one whenever a pad changes, and a playtest can send its own. og-input maps it to og.Gamepad's standard layout through SDL_GameControllerDB mappings.
+ * A gamepad's raw state, whole: the host sends one whenever a pad changes, and a playtest can send its own. og-input maps it to og.Gamepad's standard layout through SDL_GameControllerDB mappings.
  */
 export interface GamepadInput {
   /**
@@ -5323,7 +5321,7 @@ export interface WheelInput {
 }
 
 /**
- * Typed or composed text (an engine extension of protocol 5): what the page's `beforeinput` inserted (a key's character, a paste, an input method's commit), or with `composing` an input method's composition so far. Raises TextInput events; the UI's focused text field takes them.
+ * Typed or composed text: what the page's `beforeinput` inserted (a key's character, a paste, an input method's commit), or with `composing` an input method's composition so far. Raises TextInput events; the UI's focused text field takes them.
  */
 export interface TextEntry {
   /** The text. */
@@ -5344,7 +5342,7 @@ export interface TextEntry {
 export type A11yActionKind = "focus" | "activate" | "increment" | "decrement";
 
 /**
- * A screen reader's request on a UI control (an engine extension of protocol 5): the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native window sends it for the platform's reader. Raises an A11yAction event; the UI acts on it at the start of the next frame.
+ * A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native window sends it for the platform's reader. Raises an A11yAction event; the UI acts on it at the start of the next frame.
  */
 export interface A11yRequest {
   /** What is asked. */
@@ -5373,7 +5371,7 @@ export type InjectedInput =
   | ({ readonly kind: "pointerLock" } & PointerLockReport);
 
 /**
- * The input state at the start of this tick (og-input's og.Input, version 3). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods.
+ * The input state at the start of this tick (og-input's og.Input). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods.
  * Key sets are 128 bits over og-input's KEY_CODES (KeyboardEvent.code names): code i is bit i % 32 of word i / 32. Button masks: left 1, middle 2, right 4.
  *
  * The `Input` resource (token `og.Input`).
@@ -5749,7 +5747,7 @@ export interface PointerLock {
 }
 
 /**
- * Up to eight gamepads at the start of this tick (og-input's og.Gamepad, version 3), in the W3C standard layout. A pad is world state and replays.
+ * Up to eight gamepads at the start of this tick (og-input's og.Gamepad), in the W3C standard layout. A pad is world state and replays.
  * Button masks are bit `GamepadButton` index per pad; edges last exactly one tick, and a press and a release between two ticks leave both edges set. Read them through the methods. Pads are in the W3C standard layout, mapped from what the host sent; sticks and triggers are past no dead zone: dead zones are the actions' (og.input.setDeadzones). `devices` holds each pad's family (og.input.padDevice).
  *
  * The `Gamepad` resource (token `og.Gamepad`).
@@ -14810,7 +14808,7 @@ export interface ShapeClass {
 
 // ── load ────────────────────────────────────────────────────────
 // Load cooked output: `og cook` turns content/**/*.ts and imported assets into cooked/ (.ogb blobs and the internal manifest cooked/.cook.ogt). The runtime reads only cooked/.
-// Paths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`models/ship.glb`). Every blob is checked against the manifest's type, schema version and cook stamp.
+// Paths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`models/ship.glb`). Every blob is checked against the manifest's type, type hash and cook stamp.
 // The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be fetching: keep pending handles and query status before instantiating. Pending loads complete at tick boundaries.
 
 /**
@@ -29411,19 +29409,13 @@ export interface CommandsReport {
 
 
 // ── probe ───────────────────────────────────────────────────────
-// The probe: RuntimeProbe protocol 5 (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members.
+// The probe: the current RuntimeProbe contract (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members.
 // In a page it is published on globalThis.__runtime_probe__; on native, `og` serves it as JSON-RPC 2.0 over a loopback WebSocket at /probe.
-// A refusal is false or null exactly as protocol 5; a JSON-RPC error is only for a malformed call or an unknown method.
+// A refusal is false or null exactly as the current probe contract; a JSON-RPC error is only for a malformed call or an unknown method.
 // Probe entity ids are entity names; an unnamed entity is `#<index>.<generation>`.
 
 /** The global the page publishes the probe on. */
 export declare const PROBE_GLOBAL: "__runtime_probe__";
-
-/** The RuntimeProbe contract revision both sides speak. */
-export declare const PROBE_VERSION: 5;
-
-/** The wire revision hello reports. */
-export declare const PROBE_WIRE_VERSION: 1;
 
 /** The page query parameter that starts a deterministic replay from a uint32 seed. */
 export declare const REPLAY_SEED_PARAM: "replay-seed";
@@ -29663,10 +29655,8 @@ export interface ProbeProgramResult {
 
 /** The wire's hello: who is speaking. */
 export interface Hello {
-  /** PROBE_VERSION. */
-  readonly protocol: number;
-  /** PROBE_WIRE_VERSION. */
-  readonly wire: number;
+  /** Exact source-derived engine build identity (SHA-256); a peer must match it. */
+  readonly engineBuild: string;
   /** Always `origin-engine`. */
   readonly substrate: string;
   /** `origin-engine <version>`. */
@@ -30808,11 +30798,13 @@ export interface ProbeGetResult {
 }
 
 /**
- * RuntimeProbe protocol 5, member for member. Every member answers synchronously with JSON-serialisable values.
+ * the current RuntimeProbe contract, member for member. Every member answers synchronously with JSON-serialisable values.
  */
 export interface RuntimeProbe {
-  /** PROBE_VERSION. */
-  readonly version: number;
+  /**
+   * Exact source-derived engine build identity (SHA-256), shared by native and web. No layout or protocol revision.
+   */
+  readonly engineBuild: string;
   /** Fixed steps the world has taken since load. */
   tick(): number;
   /** A JSON snapshot: the fixed timings head, then the game's own facts. */
@@ -30877,10 +30869,12 @@ export interface RuntimeProbe {
 }
 
 /**
- * The engine's probe: protocol 5 plus the wire members of the loopback WebSocket and the in-page request ring.
+ * The engine's current probe shape and wire members of the loopback WebSocket and the in-page request ring; peers must share the exact engine build identity.
  */
 export interface EngineProbe extends RuntimeProbe {
-  /** Who is speaking: protocol, wire, engine version, tick rate, renderer tier, build. */
+  /**
+   * Who is speaking: exact engine build identity, engine release, tick rate, renderer tier and build kind.
+   */
   hello(): Hello;
   /**
    * The frame of the current tick, rendered offscreen and read back as a PNG; null without a renderer (hello's tier `none`).
@@ -38342,7 +38336,7 @@ export declare namespace og {
    */
   const PauseIntent: EventType<PauseIntent>;
   /**
-   * The input state at the start of this tick (og-input's og.Input, version 3). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods.
+   * The input state at the start of this tick (og-input's og.Input). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods.
    * Key sets are 128 bits over og-input's KEY_CODES (KeyboardEvent.code names): code i is bit i % 32 of word i / 32. Button masks: left 1, middle 2, right 4.
    */
   const Input: ResourceType<{ readonly pointer: FieldSpec<"Vector2">; readonly pointerInside: FieldSpec<"bool">; readonly wheel: FieldSpec<"Vector2">; readonly buttons: FieldSpec<"u32">; readonly buttonsJustPressed: FieldSpec<"u32">; readonly buttonsJustReleased: FieldSpec<"u32">; readonly buttonsReleaseNext: FieldSpec<"u32">; readonly keys0: FieldSpec<"u32">; readonly keys1: FieldSpec<"u32">; readonly keys2: FieldSpec<"u32">; readonly keys3: FieldSpec<"u32">; readonly justPressed0: FieldSpec<"u32">; readonly justPressed1: FieldSpec<"u32">; readonly justPressed2: FieldSpec<"u32">; readonly justPressed3: FieldSpec<"u32">; readonly justReleased0: FieldSpec<"u32">; readonly justReleased1: FieldSpec<"u32">; readonly justReleased2: FieldSpec<"u32">; readonly justReleased3: FieldSpec<"u32">; readonly releaseNext0: FieldSpec<"u32">; readonly releaseNext1: FieldSpec<"u32">; readonly releaseNext2: FieldSpec<"u32">; readonly releaseNext3: FieldSpec<"u32"> }, Input>;
@@ -38357,7 +38351,7 @@ export declare namespace og {
    */
   const PointerLock: ResourceType<{ readonly wanted: FieldSpec<"bool">; readonly locked: FieldSpec<"bool"> }, PointerLock>;
   /**
-   * Up to eight gamepads at the start of this tick (og-input's og.Gamepad, version 3), in the W3C standard layout. A pad is world state and replays.
+   * Up to eight gamepads at the start of this tick (og-input's og.Gamepad), in the W3C standard layout. A pad is world state and replays.
    * Button masks are bit `GamepadButton` index per pad; edges last exactly one tick, and a press and a release between two ticks leave both edges set. Read them through the methods. Pads are in the W3C standard layout, mapped from what the host sent; sticks and triggers are past no dead zone: dead zones are the actions' (og.input.setDeadzones). `devices` holds each pad's family (og.input.padDevice).
    */
   const Gamepad: ResourceType<{ readonly connectedMask: FieldSpec<"u32">; readonly devices: FieldSpec<"u32">; readonly buttons0: FieldSpec<"u32">; readonly buttons1: FieldSpec<"u32">; readonly buttons2: FieldSpec<"u32">; readonly buttons3: FieldSpec<"u32">; readonly buttons4: FieldSpec<"u32">; readonly buttons5: FieldSpec<"u32">; readonly buttons6: FieldSpec<"u32">; readonly buttons7: FieldSpec<"u32">; readonly justPressed0: FieldSpec<"u32">; readonly justPressed1: FieldSpec<"u32">; readonly justPressed2: FieldSpec<"u32">; readonly justPressed3: FieldSpec<"u32">; readonly justPressed4: FieldSpec<"u32">; readonly justPressed5: FieldSpec<"u32">; readonly justPressed6: FieldSpec<"u32">; readonly justPressed7: FieldSpec<"u32">; readonly justReleased0: FieldSpec<"u32">; readonly justReleased1: FieldSpec<"u32">; readonly justReleased2: FieldSpec<"u32">; readonly justReleased3: FieldSpec<"u32">; readonly justReleased4: FieldSpec<"u32">; readonly justReleased5: FieldSpec<"u32">; readonly justReleased6: FieldSpec<"u32">; readonly justReleased7: FieldSpec<"u32">; readonly leftStick0: FieldSpec<"Vector2">; readonly leftStick1: FieldSpec<"Vector2">; readonly leftStick2: FieldSpec<"Vector2">; readonly leftStick3: FieldSpec<"Vector2">; readonly leftStick4: FieldSpec<"Vector2">; readonly leftStick5: FieldSpec<"Vector2">; readonly leftStick6: FieldSpec<"Vector2">; readonly leftStick7: FieldSpec<"Vector2">; readonly rightStick0: FieldSpec<"Vector2">; readonly rightStick1: FieldSpec<"Vector2">; readonly rightStick2: FieldSpec<"Vector2">; readonly rightStick3: FieldSpec<"Vector2">; readonly rightStick4: FieldSpec<"Vector2">; readonly rightStick5: FieldSpec<"Vector2">; readonly rightStick6: FieldSpec<"Vector2">; readonly rightStick7: FieldSpec<"Vector2">; readonly triggers0: FieldSpec<"Vector2">; readonly triggers1: FieldSpec<"Vector2">; readonly triggers2: FieldSpec<"Vector2">; readonly triggers3: FieldSpec<"Vector2">; readonly triggers4: FieldSpec<"Vector2">; readonly triggers5: FieldSpec<"Vector2">; readonly triggers6: FieldSpec<"Vector2">; readonly triggers7: FieldSpec<"Vector2"> }, Gamepad>;
@@ -39313,7 +39307,7 @@ export declare namespace og {
   const AssetFailed: EventType<AssetFailed>;
   /**
    * Load cooked output: `og cook` turns content/**\/*.ts and imported assets into cooked/ (.ogb blobs and the internal manifest cooked/.cook.ogt). The runtime reads only cooked/.
-   * Paths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`models/ship.glb`). Every blob is checked against the manifest's type, schema version and cook stamp.
+   * Paths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`models/ship.glb`). Every blob is checked against the manifest's type, type hash and cook stamp.
    * The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be fetching: keep pending handles and query status before instantiating. Pending loads complete at tick boundaries.
    */
   namespace load {

@@ -143,11 +143,7 @@ pub(crate) fn pack(files: &[(String, Vec<u8>)], stamp: u64) -> Vec<u8> {
         names.push_str(path);
         data.extend_from_slice(bytes);
     }
-    let mut w = BlobWriter::new(
-        format::StreamPack::type_hash(),
-        format::StreamPack::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::StreamPack::type_hash(), stamp);
     w.table(
         "meta",
         &[format::StreamPackMeta {

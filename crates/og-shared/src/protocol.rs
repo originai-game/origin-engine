@@ -1,4 +1,4 @@
-//! The shared-world protocol, version 1 (docs/design.md §2.12): binary
+//! The shared-world protocol (docs/design.md §2.12): binary
 //! messages, one per WebSocket binary frame (later one per WebTransport
 //! datagram or stream frame). The first byte names the message.
 //!
@@ -32,8 +32,6 @@ use crate::wire::{Reader, WireError, WireResult, Writer};
 
 /// The protocol's first four bytes in `hello`.
 pub const MAGIC: [u8; 4] = *b"OGSW";
-/// This protocol's version.
-pub const PROTOCOL: u16 = 1;
 /// The most bytes of a game's own avatar fields.
 pub const MAX_FIELDS: usize = 32;
 /// The most bytes of one event.
@@ -404,7 +402,7 @@ impl AvatarState {
 /// A client's first message.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hello {
-    pub version: u16,
+    pub engine_build: String,
     /// The provider's token, opaque to the engine.
     pub token: String,
     /// The world to join.
@@ -494,7 +492,7 @@ impl ClientMsg {
             ClientMsg::Hello(h) => {
                 w.u8(C_HELLO);
                 w.buf.extend_from_slice(&MAGIC);
-                w.u16(h.version);
+                w.str(&h.engine_build);
                 w.str(&h.token);
                 w.str(&h.world);
                 w.u64(h.shape);
@@ -554,23 +552,12 @@ impl ClientMsg {
                 if magic != MAGIC {
                     return Err(WireError("not a shared-world hello"));
                 }
-                let version = r.u16()?;
-                if version != PROTOCOL {
-                    // The rest may be another version's layout: stop here.
-                    return Ok(ClientMsg::Hello(Hello {
-                        version,
-                        token: String::new(),
-                        world: String::new(),
-                        shape: 0,
-                        fields_len: 0,
-                        authority: Authority::Validate,
-                        send_hz: 0,
-                        kind: 0,
-                        resume: None,
-                    }));
+                let engine_build = r.str(64)?.to_string();
+                if engine_build != og_core::build_identity::ENGINE {
+                    return Err(WireError("shared-world peers use different engine builds"));
                 }
                 ClientMsg::Hello(Hello {
-                    version,
+                    engine_build,
                     token: r.str(MAX_TOKEN)?.to_string(),
                     world: r.str(MAX_NAME)?.to_string(),
                     shape: r.u64()?,
@@ -759,7 +746,7 @@ impl ServerMsg {
         match self {
             ServerMsg::Welcome(v) => {
                 w.u8(S_WELCOME);
-                w.u16(PROTOCOL);
+                w.str(og_core::build_identity::ENGINE);
                 w.u64(v.session);
                 w.str(&v.player);
                 w.str(&v.name);
@@ -845,8 +832,8 @@ impl ServerMsg {
         let mut r = Reader::new(b);
         let msg = match r.u8()? {
             S_WELCOME => {
-                if r.u16()? != PROTOCOL {
-                    return Err(WireError("the server speaks another protocol version"));
+                if r.str(64)? != og_core::build_identity::ENGINE {
+                    return Err(WireError("shared-world peers use different engine builds"));
                 }
                 ServerMsg::Welcome(Welcome {
                     session: r.u64()?,

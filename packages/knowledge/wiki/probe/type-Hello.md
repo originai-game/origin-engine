@@ -10,8 +10,7 @@ The wire's hello: who is speaking.
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
-| `protocol` | `number` | `0` | — | — | — | PROBE_VERSION. |
-| `wire` | `number` | `0` | — | — | — | PROBE_WIRE_VERSION. |
+| `engineBuild` | `string` | `""` | — | — | — | Exact source-derived engine build identity (SHA-256); a peer must match it. |
 | `substrate` | `string` | `""` | — | — | — | Always `origin-engine`. |
 | `engine` | `string` | `""` | — | — | — | `origin-engine <version>`. |
 | `ticksPerSecond` | `number` | `0` | — | `hz` | — | The fixed tick rate. |
@@ -23,8 +22,7 @@ The wire's hello: who is speaking.
 ```ogt
 struct Hello {
   doc "The wire's hello: who is speaking."
-  field protocol u32 "PROBE_VERSION."
-  field wire u32 "PROBE_WIRE_VERSION."
+  field engineBuild String "Exact source-derived engine build identity (SHA-256); a peer must match it."
   field substrate String "Always `origin-engine`."
   field engine String "`origin-engine <version>`."
   field ticksPerSecond u32 "The fixed tick rate." {
@@ -37,4 +35,4 @@ struct Hello {
 }
 ```
 
-<sub>Module `probe` line 162</sub>
+<sub>Module `probe` line 160</sub>

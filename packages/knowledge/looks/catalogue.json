@@ -1,5 +1,4 @@
 {
-  "schemaVersion": 3,
   "about": "Five optional stylised looks; Realistic is the engine default with no look and is offered by creation.json, not as a preset here. Each style has one plain slug, one preset, a UI pack, an art direction and frame checks. Views select how a look is drawn, never a variant or another style: cartoon covers 2D and cel-shaded 3D, anime covers side-view 2D and cel-shaded 3D, pixel covers side-view and top-down 2D. A game's file.look extends [\"<slug>\"]. No retired slugs or variants are aliases. preview is the engine-rendered 960x540 previews/<slug>.webp relative to knowledge/. look.layers names frame, conform, runtime and authored requirements; support is content when authored art is needed, full when all other layers are implemented, partial otherwise. look.views lists only views the style draws. look.mood is the preset's mood; games may select any of the six base moods. checks and intended are read by the critic; intended describes deliberate traits without naming the style. The descriptions are original, not imitations of games or studios.",
   "categories": {
     "low-poly": "Low-poly",

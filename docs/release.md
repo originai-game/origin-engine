@@ -156,12 +156,11 @@ its `exports`: the engine's package.json is the one map from specifier to
 file, and the templates' `tsconfig.json` names no engine path.
 
 **Project identity.** `og-project.json` is an ordinary authored JSON file:
-`{version: 1, engine, name, look?}`. These fields live only here, never in
+`{engine, name, look?}`. These fields live only here, never in
 `project.ts`. `og new` writes it; authors and tools edit it; `upgrade`
 changes the pin. `check/cook/dev` only read it and never rewrite it. `look`
 is a preset string or `{$ogRef: "<module>/<content-id>"}`; name and look
-cannot be empty. Unknown fields, invalid types and version other than 1
-are ordinary project errors. There are no size or length limits, source
+cannot be empty. Unknown fields and invalid types are ordinary project errors. There is no format version field. There are no size or length limits, source
 lists, hashes, projection, staleness checks or source-path/symlink rules.
 The cook's own dependency tracking and source sandbox remain independent.
 
@@ -320,10 +319,10 @@ own) has breaking entries in the installed package's `changelog.json`.
 Otherwise `og doctor` names the breaking versions crossed and points to
 `og upgrade`.
 
-**`changelog.json`** (in the engine package, schema 1) is the engine's one
+**`changelog.json`** (in the engine package, the current shape) is the engine's one
 changelog: the machine contract the platform builds its "new engine
 version" card from, the source of `og upgrade`'s codemods and of each
-release's notes. Its shape is `{schema, about, unreleased, versions:
+release's notes. Its shape is `{about, unreleased, versions:
 [{version, date, kind: "patch"|"minor", simulation: "unchanged"|"changed",
 breaking: [{member, change, fix, find?: [identifier], codemod?: {from,
 to}}], added: [{member, summary}], fixed: [{member, summary} | string]}]}`,
@@ -398,7 +397,7 @@ The workflow's `dev=true` option makes an uncommitted throwaway bump and uses `-
 
 **Private staging contract (platform-owned).** A base URL outside `/downloads/engine/` serves authenticated `PUT` and `GET` at `<base>/<version>/<full-commit>/<target>/<filename>`. Every object is private, including records. The platform validates the version, 40-character lowercase commit, one of the three targets and a basename from that target's allowlist (`scripts/release-stage.ts`, `packFiles`), plus `pack.json`. PUT carries `X-Content-SHA256` and raw bytes (`application/octet-stream`); the server verifies the digest before committing the object. A repeated identical PUT succeeds, a different digest at an existing key returns 409, a missing GET returns 404, invalid credentials return 401/403. No redirects. The server bounds object sizes (at least 210 MiB per tgz), streams to temporary storage, atomically commits, and expires throwaway prefixes by retention policy. No listing, SSH, public URLs, publish, promotion or `latest` mutation is part of this contract.
 
-`pack.json` is the last upload and completion marker: `{schema:1, version, revision, target, dirty, elapsedSeconds, files:{"<filename>":{sha256,size}}}`. The server validates its identity and complete file set against stored objects before accepting it. Linux owns its native tarball, engine/create-game/design tgz files, wasm-symbols tgz and `NOTES.md`; each other host owns only its native tgz. The orb's GET credential can read the exact version/commit prefix; each host's PUT credential is restricted to its own target there. These are separate from `OG_PLATFORM_ENGINE_UPLOAD_TOKEN`. The records stay local/private, never in the public manifest or checksum list. Dirty records propagate to `release.json`, so publication refuses them.
+`pack.json` is the last upload and completion marker: `{version, revision, target, dirty, elapsedSeconds, files:{"<filename>":{sha256,size}}}`. The server validates its identity and complete file set against stored objects before accepting it. Linux owns its native tarball, engine/create-game/design tgz files, wasm-symbols tgz and `NOTES.md`; each other host owns only its native tgz. The orb's GET credential can read the exact version/commit prefix; each host's PUT credential is restricted to its own target there. These are separate from `OG_PLATFORM_ENGINE_UPLOAD_TOKEN`. The records stay local/private, never in the public manifest or checksum list. Dirty records propagate to `release.json`, so publication refuses them.
 
 **Signing.** Darwin binaries remain ad-hoc signed (`build.sh`, `codesign -s -`). Developer ID signing and notarization are deferred; no Apple certificate or signing secrets are required. The archive checksums are minisign-signed in the orb as before. The recorded sha256s bind the actual packed bytes.
 

@@ -3,7 +3,7 @@
 //! | module | what it owns |
 //! |---|---|
 //! | [`resource`] | [`Input`] (`og.Input`), the resource systems poll; the events [`KeyDown`], [`KeyUp`], [`PointerDown`], [`PointerUp`], [`PointerMove`], [`Wheel`], [`TextInput`] (typed and composed text), [`A11yAction`] (a screen reader's request on a UI control); [`PointerLock`] (mouse-look's lock: the game's `wanted`, the host's `locked`); [`Input::apply`] and [`Input::end_tick`], the edge rules |
-//! | [`event`] | [`InjectedInput`] (protocol 5), [`KeyAction`], [`PointerAction`], [`PointerButton`], [`Modifiers`] |
+//! | [`event`] | [`InjectedInput`], [`KeyAction`], [`PointerAction`], [`PointerButton`], [`Modifiers`] |
 //! | [`keys`] | [`KEY_CODES`] (`KeyboardEvent.code`, the key-set bit order), [`key_index`], [`key_for_char`] |
 //! | [`sink`] | [`InputSink`] (the probe's seam) and [`InputLayer`], the engine's sink |
 //! | [`ring`] | the web shell's SharedArrayBuffer input ring: layout, decoder, writer |

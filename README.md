@@ -36,7 +36,7 @@ Normative detail is in `docs/design.md` (and `docs/ui.md` for the UI).
   whole world, a portable world hash, record and replay (`og replay`).
   Rendering never feeds back into simulation.
 - **Observable from the first frame.** The command channel, the probe
-  (RuntimeProbe protocol 5), `dump_world`/`dump_entity`/`dump_ui` and frame
+  (the current RuntimeProbe contract), `dump_world`/`dump_entity`/`dump_ui` and frame
   capture exist in every build except `publish`, which keeps only the
   player-facing probe members.
 - **Reflection is the single schema.** Components are declared once; the

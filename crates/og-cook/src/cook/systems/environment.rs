@@ -534,11 +534,7 @@ pub(crate) fn environment_blob(
     let texels: Vec<u8> = map.texels.iter().flat_map(|t| t.to_le_bytes()).collect();
     let packed = miniz_oxide::deflate::compress_to_vec_zlib(&texels, 6);
     let (raw, zipped) = (texels.len(), packed.len());
-    let mut w = BlobWriter::new(
-        format::EnvironmentMap::type_hash(),
-        format::EnvironmentMap::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::EnvironmentMap::type_hash(), stamp);
     w.table(
         "meta",
         &[meta],
@@ -616,7 +612,7 @@ fn plan_environment<'a>(
             return;
         }
     };
-    let mut parts = vec![b"environment typed 1".as_slice(), &hash];
+    let mut parts = vec![b"environment typed".as_slice(), &hash];
     parts.extend(images.values().map(Vec::as_slice));
     let st = stamp(&[Area::Lighting], &parts);
     outs.push((

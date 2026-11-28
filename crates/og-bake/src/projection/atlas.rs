@@ -26,7 +26,7 @@ pub struct Projected {
     pub written: usize,
 }
 
-const MAGIC: &[u8; 8] = b"OGPAINT1";
+const MAGIC: &[u8; 8] = b"OGPAINTS";
 
 impl Paint {
     pub fn new(texels: &Texels) -> Paint {
@@ -44,6 +44,7 @@ impl Paint {
     pub fn write(&self, w: &mut impl Write) -> std::io::Result<()> {
         w.write_all(MAGIC)?;
         w.write_all(&(self.texels.len() as u64).to_le_bytes())?;
+        w.write_all(og_core::build_identity::ENGINE.as_bytes())?;
         let mut buf = Vec::with_capacity(self.texels.len() * 7);
         for t in &self.texels {
             buf.extend_from_slice(&t.rgb);
@@ -59,6 +60,14 @@ impl Paint {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::InvalidData,
                 "not a paint file",
+            ));
+        }
+        let mut identity = [0u8; og_core::build_identity::ENGINE.len()];
+        r.read_exact(&mut identity)?;
+        if identity != og_core::build_identity::ENGINE.as_bytes() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "paint file belongs to a different engine build; repaint it",
             ));
         }
         let n = u64::from_le_bytes(head[8..16].try_into().unwrap_or_default()) as usize;

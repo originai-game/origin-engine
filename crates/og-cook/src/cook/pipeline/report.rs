@@ -60,10 +60,10 @@ impl CookTimes {
     /// Parses the text: `asset "<source>" <ms>` lines.
     pub fn parse(text: &str) -> Result<CookTimes, String> {
         let doc = Document::parse(text).map_err(|e| e.to_string())?;
-        if doc.ty != "cook-times" || doc.version != 1 {
+        if doc.ty != "cook-times" {
             return Err(format!(
-                "expected a 'cook-times' version 1 document, got '{}' version {}",
-                doc.ty, doc.version
+                "expected a 'cook-times' document, got '{}' ",
+                doc.ty
             ));
         }
         let mut assets = BTreeMap::new();
@@ -77,7 +77,7 @@ impl CookTimes {
 
     pub fn to_text(&self) -> String {
         use og_core::ogt::{Entry, Number, Value};
-        let mut doc = Document::new("cook-times", 1);
+        let mut doc = Document::new("cook-times");
         for (source, ms) in &self.assets {
             // To the microsecond.
             let ms = ((ms * 1000.0).round() / 1000.0) as f32;
@@ -385,7 +385,7 @@ pub(crate) fn read_conform_log(cooked: &Path) -> ConformLog {
     let Some(doc) = std::fs::read_to_string(cooked.join(CONFORM_LOG))
         .ok()
         .and_then(|t| Document::parse(&t).ok())
-        .filter(|d| d.ty == "conform-log" && d.version == 1)
+        .filter(|d| d.ty == "conform-log")
     else {
         return out;
     };
@@ -405,7 +405,7 @@ pub(crate) fn read_conform_log(cooked: &Path) -> ConformLog {
 
 pub(crate) fn conform_log_text(log: &ConformLog) -> String {
     use og_core::ogt::{Entry, Value};
-    let mut doc = Document::new("conform-log", 1);
+    let mut doc = Document::new("conform-log");
     for ((id, stamp), what) in log {
         let mut e = Entry::new("output")
             .with(Value::String(id.clone()))

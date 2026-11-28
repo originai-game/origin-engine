@@ -31,7 +31,6 @@ export interface Rules {
   tools: { snake: string; notTools: string[]; retired: string[]; known: string[] };
   scaffold: {
     pinFile: string;
-    pin: { schema: number; probe: { protocol: number; wire: number } };
     distributionFile: string;
     distributionEntry: string[];
     existingOverlays: string[];
@@ -39,7 +38,13 @@ export interface Rules {
 }
 
 export function readRules(pkg: string): Rules {
-  return JSON.parse(readFileSync(join(pkg, "rules/platform.json"), "utf8")) as Rules;
+  const value = JSON.parse(readFileSync(join(pkg, "rules/platform.json"), "utf8"));
+  if (!value || !Array.isArray(value.payload?.roots) || !value.tools || !value.scaffold
+    || Object.keys(value).some(key => !["about", "payload", "packs", "tools", "scaffold"].includes(key))
+    || Object.keys(value.scaffold).some(key => !["pinFile", "distributionFile", "distributionEntry", "existingOverlays", "source"].includes(key))) {
+    throw new Error("rules/platform.json: expected current payload, packs, tools and scaffold rules, with no unknown fields");
+  }
+  return value as Rules;
 }
 
 /** What a scaffolded project must contain (scaffold/README.md describes each). */
@@ -139,15 +144,12 @@ function scaffold(roots: Roots, rules: Rules, overlay: string, files: readonly P
 
   // The pin.
   const pinFile = byPath.get(prefix + rules.scaffold.pinFile);
-  let pin: { schema?: number; distribution?: string; engine?: { package?: string; version?: string }; probe?: { protocol?: number; wire?: number } } = {};
+  let pin: { distribution?: string; engine?: { package?: string; version?: string } } = {};
   if (!pinFile) problems.push(`${prefix}${rules.scaffold.pinFile}: missing; the overlay pins its engine there`);
   else pin = JSON.parse(decoder.decode(pinFile.bytes));
   if (pinFile) {
-    if (pin.schema !== rules.scaffold.pin.schema) problems.push(`${prefix}${rules.scaffold.pinFile}: schema ${pin.schema}, the platform reads ${rules.scaffold.pin.schema}`);
     if (!pin.distribution) problems.push(`${prefix}${rules.scaffold.pinFile}: no distribution`);
-    if (pin.probe?.protocol !== rules.scaffold.pin.probe.protocol || pin.probe?.wire !== rules.scaffold.pin.probe.wire) {
-      problems.push(`${prefix}${rules.scaffold.pinFile}: probe ${JSON.stringify(pin.probe)}, the platform speaks protocol ${rules.scaffold.pin.probe.protocol} wire ${rules.scaffold.pin.probe.wire}`);
-    }
+    if (Object.keys(pin).some(key => !["distribution", "substrate", "engine", "template", "build"].includes(key))) problems.push(`${prefix}${rules.scaffold.pinFile}: unknown pin field`);
   }
   const engineVersion = (JSON.parse(readFileSync(join(roots.engine, "package.json"), "utf8")) as { version: string }).version;
   if (pinFile && pin.engine?.version !== engineVersion) problems.push(`${prefix}${rules.scaffold.pinFile}: pins engine ${pin.engine?.version}, packages/engine is ${engineVersion}`);
@@ -158,9 +160,9 @@ function scaffold(roots: Roots, rules: Rules, overlay: string, files: readonly P
   if (metadata && isText(metadata.bytes)) {
     try {
       const value = JSON.parse(decoder.decode(metadata.bytes));
-      if (value?.version !== 1 || typeof value.name !== "string" || !value.name) problems.push(`${prefix}og-project.json: requires version 1 and a nonempty name`);
+      if (typeof value?.name !== "string" || !value.name) problems.push(`${prefix}og-project.json: requires a nonempty name`);
       if (value?.engine !== engineVersion) problems.push(`${prefix}og-project.json: engine ${JSON.stringify(value?.engine)}, packages/engine is ${engineVersion}`);
-      if (value && Object.keys(value).some(key => !["version", "engine", "name", "look"].includes(key))) problems.push(`${prefix}og-project.json: unknown identity field`);
+      if (value && Object.keys(value).some(key => !["engine", "name", "look"].includes(key))) problems.push(`${prefix}og-project.json: unknown identity field`);
     } catch (e) {
       problems.push(`${prefix}og-project.json: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -171,7 +173,8 @@ function scaffold(roots: Roots, rules: Rules, overlay: string, files: readonly P
   const listed = new Map<string, Record<string, unknown>>();
   if (!distFile) problems.push(`${prefix}${rules.scaffold.distributionFile}: missing; run \`bun scripts/scaffold.ts --write\``);
   else {
-    const dist = JSON.parse(decoder.decode(distFile.bytes)) as { schema?: number; files?: Record<string, unknown>[] };
+    const dist = JSON.parse(decoder.decode(distFile.bytes)) as { files?: Record<string, unknown>[] };
+    if (!Array.isArray(dist.files) || Object.keys(dist).some(key => !["about", "files"].includes(key))) problems.push(`${prefix}${rules.scaffold.distributionFile}: expected { about?, files: [...] }`);
     for (const e of dist.files ?? []) {
       for (const k of rules.scaffold.distributionEntry) if (!(k in e)) problems.push(`${prefix}${rules.scaffold.distributionFile}: ${String(e.path)} has no ${k}`);
       listed.set(String(e.path), e);
@@ -303,14 +306,15 @@ function looks(roots: Roots, problems: string[]): void {
     problems.push(`${at}: missing; the art brief (scripts/brief.ts) and create read the style catalogue from it`);
     return;
   }
-  let cat: { schemaVersion?: number; categories?: Record<string, string>; ui?: string[]; artBibleTemplate?: string; styles?: Style[] };
+  let cat: { categories?: Record<string, string>; ui?: string[]; artBibleTemplate?: string; styles?: Style[] };
   try {
     cat = JSON.parse(readFileSync(path, "utf8"));
   } catch (e) {
     problems.push(`${at}: not JSON (${(e as Error).message})`);
     return;
   }
-  if (cat.schemaVersion !== 3) problems.push(`${at}: schemaVersion ${cat.schemaVersion}, expected 3`);
+  if (!Array.isArray(cat.styles) || !Array.isArray(cat.ui) || !cat.categories
+    || Object.keys(cat).some(k => !["about", "categories", "ui", "artBibleTemplate", "styles"].includes(k))) problems.push(`${at}: expected categories, ui, artBibleTemplate and styles, with no unknown fields`);
   const categories = Object.keys(cat.categories ?? {});
   const packs = cat.ui ?? [];
   const choiceUi: readonly string[] = CREATION_CHOICES.ui;
@@ -372,7 +376,7 @@ function looks(roots: Roots, problems: string[]): void {
     const layers = Array.isArray(look.layers) ? look.layers : [];
     if (!layers.includes("frame") || new Set(layers).size !== layers.length || !layers.every((l) => (LAYERS as readonly string[]).includes(l))) problems.push(`${id}: look.layers must include frame and name only ${LAYERS.join(", ")}, each once`);
     if (layers.includes("authored") !== (look.support === "content")) problems.push(`${id}: support ${look.support} disagrees with look.layers (content exactly when authored art is needed)`);
-    if ("family" in look) problems.push(`${id}: look.family is gone (schema 3): the sample scene is tools/art-samples/scenes.json's, not a reader's`);
+    if ("family" in look) problems.push(`${id}: look.family is gone: the sample scene is tools/art-samples/scenes.json's, not a reader's`);
     const views = Array.isArray(look.views) ? look.views : [];
     if (views.length === 0 || new Set(views).size !== views.length || !views.every((v) => (VIEWS as readonly string[]).includes(v))) problems.push(`${id}: look.views must name the views the style suits, each once, among ${VIEWS.join(", ")}`);
     for (const v of views) if (!profiles.includes(v.endsWith("-2d") ? "2d" : "3d")) problems.push(`${id}: look.views names ${v}, which its profiles (${profiles.join(", ")}) do not draw`);
@@ -514,10 +518,10 @@ export function artDoc(roots: Roots, problems: string[]): void {
   if (unlisted.length) problems.push(`${at} has no row for ${unlisted.join(", ")}`);
 }
 
-export function bundle(roots: Roots = defaultRoots()): { schemaVersion: 1; files: Record<string, string> } {
+export function bundle(roots: Roots = defaultRoots()): { files: Record<string, string> } {
   const files: Record<string, string> = {};
   for (const f of payload(roots)) if (isText(f.bytes)) files[f.path] = decoder.decode(f.bytes);
-  return { schemaVersion: 1, files };
+  return { files };
 }
 
 export { packName, walk, TEMPLATE_SKIP };

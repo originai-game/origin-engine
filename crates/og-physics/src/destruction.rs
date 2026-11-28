@@ -14,7 +14,7 @@ pub mod stress;
 pub mod terrain2d;
 
 use glam::Vec3;
-pub use og_physics_data::fracture::{ASSET_VERSION, Bond, Chunk, FractureAsset, NO_MATERIAL, NONE};
+pub use og_physics_data::fracture::{Bond, Chunk, FractureAsset, NO_MATERIAL, NONE};
 use serde::{Deserialize, Serialize};
 use stress::{AngLin6, SolverBond, SolverNode, StressLimits, StressProcessor};
 

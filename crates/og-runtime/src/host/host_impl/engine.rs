@@ -203,8 +203,8 @@ macro_rules! __og_host_bindings_engine {
         }
 
         impl $crate::host_impl::api::ProbeApi for $host {
-            fn og_runtime_probe_get_version(&self, runtime_probe: u32) -> u32 {
-                $crate::og_runtime_probe_get_version(runtime_probe)
+            fn og_runtime_probe_get_engine_build(&self, runtime_probe: u32) -> String {
+                $crate::og_runtime_probe_get_engine_build(runtime_probe)
             }
             fn og_runtime_probe_tick(&self, runtime_probe: u32) -> u32 {
                 $crate::og_runtime_probe_tick(runtime_probe)

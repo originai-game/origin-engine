@@ -1,16 +1,15 @@
 {
-  "version": 1,
   "files": [
     {
       "path": "tests/motion/fixtures/case.safetensors",
-      "sha256": "9be9b1ad3238b5ae76069ebd333fa627b1cebd77c4be8b1e361a975478a20ac0",
-      "size": 349436,
+      "sha256": "aea29f17ec812838ed6ff36ca69309504da0571c3b8480184cc27c1a01548b1f",
+      "size": 349380,
       "visibility": "public"
     },
     {
       "path": "tests/motion/fixtures/tiny.safetensors",
-      "sha256": "3eab1455f00efa7a85ee63f93fedec06496248b4920af14a71e7b1cedcc98a2b",
-      "size": 518896,
+      "sha256": "7e824a0936e0fa56009d1dac720dea108e9d8900709793ad2809435f50e1e953",
+      "size": 518840,
       "visibility": "public"
     }
   ]

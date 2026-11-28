@@ -107,7 +107,7 @@ module game {
       default 1
       min 1
     }
-    field migrations List.SaveMigration "The game's explicit save edits: world.restore runs each one whose `from` lies between the save's version and saveVersion, in order. The save must have the current engine version and og-save:4 envelope; other versions are refused, never converted. Engine records and state are never upgraded." {
+    field migrations List.SaveMigration "The game's explicit save edits: world.restore runs each one whose `from` lies between the save's version and saveVersion, in order. Saves must match the current engine build and og-save: envelope; other builds are refused. Engine records and state are never upgraded." {
     }
     field explore ExploreDesc "How `og explore` searches this game's states: what a cell reads and which inputs it presses. Left out, cells come from every field of the game's resources and components and the inputs from its own button actions and none of the intents. Read by the tool only; the engine and the world never see it."
     field look String "A cooked asset ID (og.load.look), applied after the first scene spawned, before start; its antialias applies when render leaves it out. Left unset, checked startup look from og-project.json (whose art contract the cook reads), else none; conflicting explicit values refuse the engine."

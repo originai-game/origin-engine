@@ -126,15 +126,6 @@ impl<'a> Validator<'a, '_> {
 
     fn run(&mut self) {
         let api = self.ix.api;
-        if api.version != 1 {
-            self.error(
-                2,
-                format!(
-                    "api.ogt version {} is not supported: this og-api reads version 1",
-                    api.version
-                ),
-            );
-        }
         if api.package.is_empty() {
             self.error(4, "missing `package \"<npm name>\"`");
         }

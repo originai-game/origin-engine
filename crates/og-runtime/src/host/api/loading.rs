@@ -511,7 +511,7 @@ pub fn og_load_data_json(world: u32, asset: f64) -> Result<serde_json::Value, St
     })
 }
 
-/// Raw bytes of a ready og.load.data file (transferred over OGB1 binary wire).
+/// Raw bytes of a ready og.load.data file (transferred over OGBP binary wire).
 pub fn og_load_data_bytes(world: u32, asset: f64) -> Result<Vec<u8>, String> {
     engine(world).and_then(|eng| {
         crate::world::data::with(&eng, asset, |path, d| match d {

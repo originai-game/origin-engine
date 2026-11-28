@@ -52,7 +52,7 @@ fn build_with(seed: u32, middle: Option<Middle>) -> World {
     w.register::<Log>().unwrap();
     // A host-declared layout with a raw resource and raw components.
     let wind = w
-        .register_schema(Schema::from_json(r#"{"name":"Wind","version":1,"fields":[{"name":"dir","type":"vec3"},{"name":"gust","type":"u32"}]}"#).unwrap())
+        .register_schema(Schema::from_json(r#"{"name":"Wind","fields":[{"name":"dir","type":"vec3"},{"name":"gust","type":"u32"}]}"#).unwrap())
         .unwrap();
     let mut wind_bytes = Vec::new();
     for f in [0.5f32, 0.0, -0.5] {

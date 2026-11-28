@@ -188,12 +188,6 @@ pub const RETRYABLE_CODES: &str = "offline timeout unavailable rate_limited no_f
 /// The global the page publishes the probe on.
 pub const PROBE_GLOBAL: &str = "__runtime_probe__";
 
-/// The RuntimeProbe contract revision both sides speak.
-pub const PROBE_VERSION: u32 = 5;
-
-/// The wire revision hello reports.
-pub const PROBE_WIRE_VERSION: u32 = 1;
-
 /// The page query parameter that starts a deterministic replay from a uint32 seed.
 pub const REPLAY_SEED_PARAM: &str = "replay-seed";
 

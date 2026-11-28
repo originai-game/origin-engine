@@ -3,7 +3,6 @@
 //!
 //! ```text
 //! type scene
-//! version 1
 //! ---
 //! name "Main"
 //! gravity 0 -9.81 0
@@ -17,7 +16,7 @@
 //!
 //! Grammar, one construct per line:
 //!
-//! - a header: `type <word>`, then `version <integer>`, then `---`;
+//! - a header: `type <word>`, then `---`;
 //! - `key value*` — an entry; `key value* {` opens a nested block that a line
 //!   holding only `}` closes;
 //! - values are numbers (bare: `-1`, `0.25`, `6.02e23`), strings (quoted, with
@@ -418,15 +417,13 @@ impl Block {
 pub struct Document {
     /// What the file describes: `scene`, `material`, `project`, ...
     pub ty: String,
-    pub version: u32,
     pub body: Block,
 }
 
 impl Document {
-    pub fn new(ty: impl Into<String>, version: u32) -> Document {
+    pub fn new(ty: impl Into<String>) -> Document {
         Document {
             ty: ty.into(),
-            version,
             body: Block::new(),
         }
     }
@@ -436,7 +433,7 @@ impl Document {
         parse(text)
     }
 
-    /// Parses only the header (`type`, `version`, up to `---`), with an
+    /// Parses only the header (`type`, up to `---`), with an
     /// empty body: what a file is, for formats whose body has lines of
     /// their own (og-ui's documents and styles).
     pub fn parse_header(text: &str) -> Result<Document> {
@@ -461,7 +458,7 @@ impl Document {
                 format!("document type '{}' is not a word", self.ty),
             ));
         }
-        let _ = write!(out, "type {}\nversion {}\n---\n", self.ty, self.version);
+        let _ = write!(out, "type {}\n---\n", self.ty);
         write_block(&mut out, &self.body, 0)?;
         Ok(out)
     }
@@ -787,38 +784,25 @@ pub fn parse(text: &str) -> Result<Document> {
             continue;
         }
         if trimmed == "---" {
-            if header.len() != 2 {
-                return Err(parse_error(
-                    n,
-                    "'---' before the 'type' and 'version' header lines",
-                ));
+            if header.len() != 1 {
+                return Err(parse_error(n, "'---' before the 'type' header line"));
             }
             break;
         }
-        if header.len() == 2 {
+        if header.len() == 1 {
             return Err(parse_error(n, "expected '---' after the header"));
         }
         header.push((n, tokenize(line, n)?));
     }
-    let (ty, version) = match header.as_slice() {
-        [(n1, t1), (n2, t2)] => {
-            let ty = match t1.as_slice() {
-                [Token::Word(k), Token::Word(v)] if k == "type" => v.clone(),
-                _ => return Err(parse_error(*n1, "expected 'type <word>'")),
-            };
-            let version = match t2.as_slice() {
-                [Token::Word(k), Token::Number(v)] if k == "version" => v
-                    .text()
-                    .parse::<u32>()
-                    .map_err(|_| parse_error(*n2, "version must be a non-negative integer"))?,
-                _ => return Err(parse_error(*n2, "expected 'version <integer>'")),
-            };
-            (ty, version)
-        }
+    let ty = match header.as_slice() {
+        [(n1, t1)] => match t1.as_slice() {
+            [Token::Word(k), Token::Word(v)] if k == "type" => v.clone(),
+            _ => return Err(parse_error(*n1, "expected 'type <word>'")),
+        },
         _ => {
             return Err(Error::new(
                 ErrorKind::Parse,
-                "missing header: 'type <word>', 'version <integer>', '---'",
+                "missing header: 'type <word>', '---'",
             ));
         }
     };
@@ -855,11 +839,7 @@ pub fn parse(text: &str) -> Result<Document> {
             format!("block '{}' opened here is not closed", entry.key),
         ));
     }
-    Ok(Document {
-        ty,
-        version,
-        body: root,
-    })
+    Ok(Document { ty, body: root })
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@
 //! (the source path under `assets/`, `assets/` prefix optional; a glTF's
 //! textures are `<model>#tex<n>`, or [`gltf_texture_id`] where the cook
 //! writes one per image and use), finds the output in the manifest and
-//! refuses a blob whose type, schema version or cook stamp disagrees with it
+//! refuses a blob whose layout-derived type hash or cook stamp disagrees with it
 //! (`docs/design.md` §6). Bytes come from the host (`fetch` on the web); on
 //! native targets [`Bundle::open`] and the `load_*` methods read files.
 
@@ -120,8 +120,7 @@ impl From<LoadError> for og_core::Error {
         let kind = match &e {
             LoadError::NotCooked { .. } => og_core::ErrorKind::NotFound,
             LoadError::Blob(BlobError::StampMismatch { .. })
-            | LoadError::Blob(BlobError::TypeMismatch { .. })
-            | LoadError::Blob(BlobError::SchemaVersion { .. }) => og_core::ErrorKind::Schema,
+            | LoadError::Blob(BlobError::TypeMismatch { .. }) => og_core::ErrorKind::Schema,
             _ => og_core::ErrorKind::Parse,
         };
         og_core::Error::new(kind, e.to_string())
@@ -255,7 +254,7 @@ pub struct Manifest {
     /// the runtime reads it in the background once the bundle is open.
     pub motion: Option<ManifestFile>,
     /// Font-pack face files explicitly reachable outside the pack's index.
-    /// Optional in older manifests; the web fetches these before start.
+    /// The web fetches these before start.
     /// These are cooked output paths (bytes and integrity in `assets`),
     /// not engine module names in `modules`: they must already be resident
     /// when a synchronous loader runs, not best-effort code prefetch hints.
@@ -291,10 +290,10 @@ impl Manifest {
     pub fn parse(text: &str) -> Result<Manifest, LoadError> {
         let bad = |r: String| LoadError::Manifest(r);
         let doc = Document::parse(text).map_err(|e| bad(e.to_string()))?;
-        if doc.ty != "cook" || doc.version != 1 {
+        if doc.ty != "cook" {
             return Err(bad(format!(
-                "expected a 'cook' version 1 document, got '{}' version {}",
-                doc.ty, doc.version
+                "expected a 'cook' document, got '{}' ",
+                doc.ty
             )));
         }
         let mut m = Manifest {
@@ -550,7 +549,7 @@ impl Manifest {
         let s = |v: &str| Value::String(v.to_string());
         let w = |v: &str| Value::Word(v.to_string());
         let n = |v: u64| Value::Number(Number::from(v));
-        let mut doc = Document::new("cook", 1);
+        let mut doc = Document::new("cook");
         doc.body.push(Entry::new("cooker").with(s(&self.cooker)));
         doc.body
             .push(Entry::new("profile").with(s(self.profile.name())));
@@ -803,7 +802,7 @@ impl Bundle {
         Ok(og_blob::AlignedBytes::from_slice(&bytes))
     }
 
-    /// Validates `bytes` as the blob of `id`: type, schema version and the
+    /// Validates `bytes` as the blob of `id`: layout-derived type hash and the
     /// manifest's cook stamp.
     pub fn blob<'a, K: BlobKind>(&self, id: &str, bytes: &'a [u8]) -> Result<Blob<'a>, LoadError> {
         let out = self.output(id)?;
@@ -815,19 +814,17 @@ impl Bundle {
         }
         let expect = Expect {
             type_hash: K::type_hash(),
-            schema_version: K::schema_version(),
             stamp: Some(out.stamp),
         };
         Ok(Blob::open(bytes, &format!("cooked/{}", out.file), &expect)?)
     }
 
     /// Decodes a model blob the cook has just written (no manifest yet:
-    /// its type and schema version are checked, not its stamp). 16-aligned
+    /// its layout-derived type hash is checked, not its stamp). 16-aligned
     /// `bytes`.
     pub fn decode_model(id: &str, bytes: &[u8]) -> Result<CookedModel, LoadError> {
         let expect = Expect {
             type_hash: format::Model::type_hash(),
-            schema_version: format::Model::schema_version(),
             stamp: None,
         };
         let blob = Blob::open(bytes, id, &expect)?;
@@ -1830,7 +1827,6 @@ pub fn unpack(bytes: &[u8]) -> Result<Vec<(String, Vec<u8>)>, LoadError> {
     let words = og_blob::AlignedBytes::from_slice(bytes);
     let expect = Expect {
         type_hash: format::StreamPack::type_hash(),
-        schema_version: format::StreamPack::schema_version(),
         stamp: None,
     };
     let blob = Blob::open(words.as_slice(), "stream pack", &expect)?;

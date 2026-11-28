@@ -25,4 +25,4 @@ struct AuthoredTarget {
 }
 ```
 
-<sub>Module `probe` line 44</sub>
+<sub>Module `probe` line 42</sub>

@@ -21,7 +21,7 @@ use og_ecs::World;
 /// 128-bit key sets as four `u32` words each over [`KEY_CODES`] (bit `i` is
 /// word `i / 32`, bit `i % 32`; `keys0` holds codes 0–31).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
-#[reflect(name = "og.Input", version = 3)]
+#[reflect(name = "og.Input")]
 pub struct Input {
     /// The pointer position.
     #[reflect(unit = "cssPx")]
@@ -192,7 +192,7 @@ pub struct PointerMove {
 /// player's Escape releases it). A host without a cursor (headless, the
 /// native runs) never locks: `locked` follows only injected reports.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
-#[reflect(name = "og.PointerLock", version = 1)]
+#[reflect(name = "og.PointerLock")]
 pub struct PointerLock {
     /// The game wants the pointer locked (and its cursor hidden).
     pub wanted: bool,
@@ -669,7 +669,7 @@ impl Input {
 /// [`Input`]'s do; a click holds its pointer until the end of the next tick.
 /// `movement` sums pointer 0's relative movement over the tick.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
-#[reflect(name = "og.Pointers", version = 2)]
+#[reflect(name = "og.Pointers")]
 pub struct Pointers {
     /// Pointers held down (a touch, or any button of pointer 0).
     #[reflect(name = "heldMask")]
@@ -900,7 +900,7 @@ impl Pointers {
 /// change, through the same ring as keys, so it is world state and replays.
 /// `devices` holds each pad's family, four bits per pad ([`Gamepad::device`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
-#[reflect(name = "og.Gamepad", version = 3)]
+#[reflect(name = "og.Gamepad")]
 pub struct Gamepad {
     /// Connected pads: bit `pad`.
     #[reflect(name = "connectedMask")]

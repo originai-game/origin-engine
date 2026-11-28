@@ -4,10 +4,7 @@
 //! Every blob's root is a reflected struct in its `meta` section (packed
 //! bytes, `og_core::reflect::Layout`); every table is rows of a reflected
 //! struct made only of 4-byte scalars, so a row's packed layout equals its
-//! `#[repr(C)]` layout and a table can be viewed in place. The blob header's
-//! `type_hash` is [`type_hash`] over the root and row schemas, its
-//! `schema_version` the root schema's version: changing any row layout
-//! changes the type hash and old blobs are refused.
+//! `#[repr(C)]` layout and a table can be viewed in place. The blob header's type hash covers the root and row schemas: a changed layout changes the hash and stale blobs are refused.
 //!
 //! Models keep a second meshopt index stream, `cluster_indices`, for
 //! drawing LOD 0, the simulation mesh, without changing its triangle or
@@ -61,15 +58,15 @@ use og_core::{Reflect, Schema};
 
 /// The cook that wrote a bundle, for the manifest and the report to name.
 /// No stamp reads it: a new build cooks again only the [`Area`]s whose
-/// revision moved.
+/// source identity moved.
 pub const COOKER: &str = concat!("og-cook ", env!("CARGO_PKG_VERSION"));
 
 /// The `KTXwriter` of every texture the cook writes: no version, so a
 /// texture's bytes are the same from every build that encodes it alike.
 pub const KTX_WRITER: &str = "og-cook";
 
-/// A part of the cook, with its own revision. Every cook stamp and cache
-/// key names the areas whose code wrote its output ([`revisions`]), so a
+/// A part of the cook, with its own source identity. Every cook stamp and cache
+/// key names the areas whose code wrote its output ([`identities`]), so a
 /// changed area cooks again only its own outputs: a font change leaves
 /// every texture as encoded. [`Area::Blob`], the container and writers
 /// every area shares, is in every stamp.
@@ -139,56 +136,19 @@ impl Area {
         Area::Hlod,
     ];
 
-    /// Its name in stamps and its revision. The revision is bumped in the
-    /// commit that changes the bytes this area writes for the same input.
-    /// A layout change needs no bump: the blob's type hash and schema
-    /// version refuse the old one ([`expected_header`]). The name, not the
-    /// variant's place in the enum, is what a stamp holds, so adding or
-    /// reordering areas moves no other area's stamps.
-    const fn entry(self) -> (&'static str, u32) {
-        match self {
-            Area::Blob => ("blob", 1),
-            // Honor generated sheets' conformance opt-out with typed imports.
-            Area::Texture => ("texture", 3),
-            // Preserve authored tangent frames even without a normal map.
-            Area::Model => ("model", 3),
-            // Bounded chroma mattes for animated-source flipbooks.
-            Area::Anim => ("anim", 2),
-            Area::Fracture => ("fracture", 1),
-            Area::Audio => ("audio", 1),
-            Area::Font => ("font", 1),
-            Area::Video => ("video", 1),
-            Area::Vector => ("vector", 1),
-            // Record development-only TypeScript entity/field source locations.
-            Area::Scene => ("scene", 2),
-            Area::Data => ("data", 1),
-            Area::Nav => ("nav", 1),
-            // Resolved look values are native binary, not author text.
-            Area::Look => ("look", 2),
-            Area::Shader => ("shader", 1),
-            Area::Ui => ("ui", 1),
-            Area::Effect => ("effect", 1),
-            Area::Lighting => ("lighting", 1),
-            Area::Terrain => ("terrain", 2),
-            Area::Hlod => ("hlod", 1),
-        }
-    }
-
-    /// This area's revision ([`Area::entry`]).
-    pub const fn revision(self) -> u32 {
-        self.entry().1
+    /// The content identity of the source that writes this area.
+    pub const fn identity(self) -> &'static str {
+        og_core::build_identity::COOK[self as usize]
     }
 }
 
-/// The revisions of [`Area::Blob`] and of `areas`, hashed: what a cook
+/// The identities of [`Area::Blob`] and of `areas`, hashed: what a cook
 /// stamp or a cache key of an output those areas write starts from.
-pub fn revisions(areas: &[Area]) -> u64 {
+pub fn identities(areas: &[Area]) -> u64 {
     let mut h = StableHasher::new();
-    h.write_u64(Area::Blob.revision() as u64);
+    h.write_str(Area::Blob.identity());
     for &a in areas {
-        let (name, revision) = a.entry();
-        h.write_str(name);
-        h.write_u64(revision as u64);
+        h.write_str(a.identity());
     }
     h.finish()
 }
@@ -218,20 +178,16 @@ pub trait BlobKind {
     fn type_hash() -> u64 {
         type_hash(&Self::schemas())
     }
-    fn schema_version() -> u32 {
-        Self::schemas()[0].version
-    }
 }
 
-/// Every kind of blob the cook writes: its manifest type name, type hash
-/// and schema version, as this build defines them.
-fn kinds() -> &'static [(&'static str, u64, u32)] {
+/// Every kind of blob the cook writes: its manifest type name and type hash.
+fn kinds() -> &'static [(&'static str, u64)] {
     macro_rules! kinds {
         ($($k:ident),* $(,)?) => {
-            vec![$((<$k as BlobKind>::NAME, <$k as BlobKind>::type_hash(), <$k as BlobKind>::schema_version())),*]
+            vec![$((<$k as BlobKind>::NAME, <$k as BlobKind>::type_hash())),*]
         };
     }
-    static KINDS: std::sync::OnceLock<Vec<(&'static str, u64, u32)>> = std::sync::OnceLock::new();
+    static KINDS: std::sync::OnceLock<Vec<(&'static str, u64)>> = std::sync::OnceLock::new();
     KINDS.get_or_init(|| {
         kinds!(
             Model,
@@ -281,44 +237,43 @@ fn kinds() -> &'static [(&'static str, u64, u32)] {
     })
 }
 
-/// The type hash and schema version a cooked file of manifest type `name`
+/// The layout-derived type hash a cooked file of manifest type `name`
 /// must hold today, for every kind the cook writes. The incremental cook
 /// reads a kept output's header against this, so a schema that changed
-/// without an [`Area`] revision bump still re-cooks its blobs instead of
+/// without an [`Area`] source change still re-cooks its blobs instead of
 /// leaving files the loader refuses. `None`: not a kind the cook writes
 /// (such an output is never fresh, which the first cook test shows).
-pub fn expected_header(name: &str) -> Option<(u64, u32)> {
+pub fn expected_header(name: &str) -> Option<u64> {
     kinds()
         .iter()
         .find(|(n, ..)| *n == name)
-        .map(|&(_, hash, version)| (hash, version))
+        .map(|&(_, hash)| hash)
 }
 
-/// One hash of every [`Area`]'s revision and every kind's type hash and schema
-/// version: equal in two builds exactly when each writes and reads the same
+/// One hash of every [`Area`]'s source identity and every kind's type hash:
+/// equal in two builds exactly when each writes and reads the same
 /// cooked files. `og` hands its own to the engine's scripts and the native
 /// host reports its own, so an `og` and a host library built from different
 /// sources (one rebuilt, the other not) are told apart before a loader
 /// refuses a blob with "holds type ...", which a re-cook
 /// cannot fix: the cook's up-to-date check already holds every kept file to
-/// this build's type hashes and schema versions ([`expected_header`]).
+/// this build's layout-derived type hashes ([`expected_header`]).
 pub fn format_stamp() -> u64 {
     let mut h = StableHasher::new();
-    h.write_u64(revisions(&Area::ALL));
-    for &(name, hash, version) in kinds() {
+    h.write_u64(identities(&Area::ALL));
+    for &(name, hash) in kinds() {
         h.write_str(name);
         h.write_u64(hash);
-        h.write_u64(version as u64);
     }
     h.finish()
 }
 
 macro_rules! row {
-    ($(#[$doc:meta])* $name:ident, $schema:literal, $version:literal { $($(#[$fdoc:meta])* $field:ident : $ty:ty),* $(,)? }) => {
+    ($(#[$doc:meta])* $name:ident, $schema:literal { $($(#[$fdoc:meta])* $field:ident : $ty:ty),* $(,)? }) => {
         $(#[$doc])*
         #[repr(C)]
         #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect, bytemuck::Pod, bytemuck::Zeroable)]
-        #[reflect(name = $schema, version = $version)]
+        #[reflect(name = $schema)]
         pub struct $name {
             $($(#[$fdoc])* pub $field: $ty,)*
         }
@@ -335,7 +290,7 @@ pub use world::*;
 
 row!(
     /// The root of a model blob (a glTF file).
-    ModelMeta, "og.Model", 1 {
+    ModelMeta, "og.Model" {
         primitive_count: u32,
         mesh_count: u32,
         material_count: u32,
@@ -423,7 +378,7 @@ row!(
     /// `u16` ([`tangent_pack`] against the decoded normal; zero without
     /// one), normal `i16 x 2` (snorm octahedral), then when present uv `u16
     /// x 2` (unorm over the uv range) and colour `u8 x 4` (unorm).
-    PrimitiveRow, "og.ModelPrimitive", 6 {
+    PrimitiveRow, "og.ModelPrimitive" {
         material: u32,
         attributes: u32,
         vertex_count: u32,
@@ -469,7 +424,7 @@ row!(
     /// `count`: a leaf's range of the primitive's `bvh_tris` (relative to
     /// its first), or (`count` 0) the right child's index in the
     /// primitive's nodes.
-    BvhNodeRow, "og.ModelBvhNode", 1 {
+    BvhNodeRow, "og.ModelBvhNode" {
         min_xy: u32,
         min_z_max_x: u32,
         max_yz: u32,
@@ -480,7 +435,7 @@ row!(
 
 row!(
     /// One level of detail: a range of a primitive's decoded indices.
-    LodRow, "og.ModelLod", 5 {
+    LodRow, "og.ModelLod" {
         index_first: u32,
         index_count: u32,
         /// The level's largest distance from the full mesh, both ways, in
@@ -524,7 +479,7 @@ row!(
     /// sphere and `group` k, so exactly one level is drawn, the one
     /// og-render's `lod::select` picks. A DAG writes each cluster's own
     /// error and group and its parents' error and bounds.
-    ClusterRow, "og.ModelCluster", 2 {
+    ClusterRow, "og.ModelCluster" {
         index_first: u32,
         triangle_count: u32,
         center_x: f32, center_y: f32, center_z: f32,
@@ -545,7 +500,7 @@ row!(
     /// og-render's `impostor`): the whole model drawn as one camera-facing
     /// card from its two atlases, the last level of its chain. At most one
     /// per model (the optional `impostors` table; absent or empty: none).
-    ImpostorRow, "og.ModelImpostor", 3 {
+    ImpostorRow, "og.ModelImpostor" {
         /// The atlases' `og.Texture` ids (in `strings`): the albedo with
         /// its coverage in alpha, and the normal (in each frame's basis)
         /// with the depth towards the viewer.
@@ -581,7 +536,7 @@ row!(
     /// cards shaded by their material's factors): its `og.Texture` id (in
     /// `strings`), each frame's texel the model's roughness in red, its
     /// translucency in green and its metallic in blue.
-    ImpostorMaterialRow, "og.ModelImpostorMaterial", 1 {
+    ImpostorMaterialRow, "og.ModelImpostorMaterial" {
         material_offset: u32,
         material_len: u32,
     }
@@ -594,7 +549,7 @@ row!(
     /// and stiffness, the leaf anchor and flutter, in the cooked vertex
     /// order) as one meshopt vertex stream per primitive. og-render's
     /// `meshlet::MeshFoliage` sways them on the meshlet path.
-    FoliageRow, "og.ModelFoliage", 1 {
+    FoliageRow, "og.ModelFoliage" {
         primitive: u32,
         /// Its stream's bytes in the `foliage` section.
         stream_offset: u32,
@@ -606,7 +561,7 @@ row!(
 
 row!(
     /// A glTF mesh: a contiguous range of primitives.
-    MeshRow, "og.ModelMesh", 1 {
+    MeshRow, "og.ModelMesh" {
         primitive_first: u32,
         primitive_count: u32,
         name_offset: u32,
@@ -626,9 +581,8 @@ row!(
     /// (og-render's `PhysicalExtensions`). Texture fields index the model's
     /// `textures` table ([`NONE`] when absent). The last material of every
     /// model is the default one primitives without a material use.
-    /// Version 4 added `translucency` and `dome_normals`, version 5 the
-    /// leaf's season (`season` to `season_shift`).
-    MaterialRow, "og.ModelMaterial", 6 {
+    /// Includes translucency, dome normals and the leaf's season.
+    MaterialRow, "og.ModelMaterial" {
         base_r: f32, base_g: f32, base_b: f32, base_a: f32,
         emissive_r: f32, emissive_g: f32, emissive_b: f32,
         metallic: f32,
@@ -717,7 +671,7 @@ row!(
 
 row!(
     /// A texture a model uses: the asset id of its own texture blob.
-    TextureRefRow, "og.ModelTexture", 1 {
+    TextureRefRow, "og.ModelTexture" {
         id_offset: u32,
         id_len: u32,
         /// 0 colour, 1 normal, 2 linear data ([`TextureMeta::kind`]).
@@ -727,8 +681,7 @@ row!(
 
 row!(
     /// A glTF node in topological order (a parent precedes its children).
-    /// Version 2 added `visible`.
-    NodeRow, "og.ModelNode", 2 {
+    NodeRow, "og.ModelNode" {
         parent: u32,
         mesh: u32,
         name_offset: u32,
@@ -751,7 +704,7 @@ row!(
     /// of detail) uses this instead of the node's transform, which an
     /// exporter may scale arbitrarily (an `Armature` at 0.01 over vertices
     /// in metres).
-    NodeBindRow, "og.ModelNodeBind", 1 {
+    NodeBindRow, "og.ModelNodeBind" {
         node: u32,
         tx: f32, ty: f32, tz: f32,
         rx: f32, ry: f32, rz: f32, rw: f32,
@@ -771,7 +724,7 @@ row!(
     /// [`SHAPE_STATIONS`] evenly spaced stations from the back (forward's
     /// least) to the front: where a line along -up through the centre line
     /// first meets a triangle, else the slab's highest vertex.
-    ShapeRow, "og.ModelShape", 1 {
+    ShapeRow, "og.ModelShape" {
         /// Signed towards +Z (else +X) of the model's own axes.
         forward_x: f32, forward_y: f32, forward_z: f32,
         /// Of the other two axes the one nearest +Y, signed upward.
@@ -795,7 +748,7 @@ impl ShapeRow {
 
 row!(
     /// A glTF scene: a range of the `roots` section.
-    SceneRow, "og.ModelScene", 1 {
+    SceneRow, "og.ModelScene" {
         root_first: u32,
         root_count: u32,
         name_offset: u32,
@@ -814,7 +767,7 @@ row!(
     /// A `KHR_lights_punctual` light on a node (in cooked node order),
     /// shining along the node's local -Z. glTF's units: candela for point
     /// and spot lights, lux for directional ones.
-    LightRow, "og.ModelLight", 1 {
+    LightRow, "og.ModelLight" {
         node: u32,
         /// [`light`].
         kind: u32,
@@ -834,7 +787,7 @@ row!(
     /// One `EXT_mesh_gpu_instancing` instance of a node's mesh, in the
     /// node's space: the node draws its mesh once per row, never at its own
     /// transform alone. Rows of one node are consecutive, in its order.
-    InstanceRow, "og.ModelInstance", 1 {
+    InstanceRow, "og.ModelInstance" {
         node: u32,
         tx: f32, ty: f32, tz: f32,
         rx: f32, ry: f32, rz: f32, rw: f32,
@@ -844,7 +797,7 @@ row!(
 
 row!(
     /// A `KHR_materials_variants` variant: its name.
-    VariantRow, "og.ModelVariant", 1 {
+    VariantRow, "og.ModelVariant" {
         name_offset: u32,
         name_len: u32,
     }
@@ -853,7 +806,7 @@ row!(
 row!(
     /// A primitive's material under a variant (`KHR_materials_variants`
     /// mappings): a primitive without a row for a variant keeps its own.
-    VariantMappingRow, "og.ModelVariantMapping", 1 {
+    VariantMappingRow, "og.ModelVariantMapping" {
         primitive: u32,
         variant: u32,
         material: u32,
@@ -914,7 +867,7 @@ pub mod codec {
 
 row!(
     /// The root of a texture blob; the `ktx2` section is the KTX2 file.
-    TextureMeta, "og.Texture", 1 {
+    TextureMeta, "og.Texture" {
         width: u32,
         height: u32,
         levels: u32,
@@ -933,7 +886,7 @@ row!(
     /// `layers` same-sized layers, each an `og.Texture` blob of its own
     /// (`<id>#layer<n>`, named in `layers` [`ArrayLayerRow`]), which the
     /// runtime uploads as one 2D-array texture.
-    TextureArrayMeta, "og.TextureArray", 1 {
+    TextureArrayMeta, "og.TextureArray" {
         width: u32,
         height: u32,
         layers: u32,
@@ -946,7 +899,7 @@ row!(
 
 row!(
     /// A texture array's layer: its texture's asset id in `strings`.
-    ArrayLayerRow, "og.TextureArrayLayer", 1 {
+    ArrayLayerRow, "og.TextureArrayLayer" {
         name_offset: u32,
         name_len: u32,
     }
@@ -968,7 +921,7 @@ row!(
     /// the AV1 units of `<id>#stream` ([`VideoStreamMeta`]), decoded as it
     /// plays, and its first frame the texture `<id>#poster`. Its sound
     /// (when `audio` is 1) is the sound `<id>#audio` either way.
-    VideoMeta, "og.Video", 4 {
+    VideoMeta, "og.Video" {
         width: u32,
         height: u32,
         frames: u32,
@@ -1023,7 +976,7 @@ row!(
     /// units' bytes are in its chunks (`<stream id>.<n>`, [`VideoChunkMeta`]),
     /// each `chunk_frames` frames from a key frame on, so a player fetches
     /// only the part it plays.
-    VideoStreamMeta, "og.VideoStream", 2 {
+    VideoStreamMeta, "og.VideoStream" {
         /// [`video_codec`].
         codec: u32,
         width: u32,
@@ -1042,7 +995,7 @@ row!(
 
 row!(
     /// One frame's unit: where it is in its chunk's `data`.
-    VideoUnitRow, "og.VideoUnit", 2 {
+    VideoUnitRow, "og.VideoUnit" {
         /// From the start of its chunk's `data`.
         offset: u32,
         size: u32,
@@ -1064,7 +1017,7 @@ row!(
     /// The root of a video chunk blob (`<stream id>.<n>`): its `data`
     /// section is the units of frames `first .. first + frames`, as the
     /// stream's [`VideoUnitRow`]s place them.
-    VideoChunkMeta, "og.VideoChunk", 1 {
+    VideoChunkMeta, "og.VideoChunk" {
         /// Its index in the stream.
         chunk: u32,
         /// Its first frame (a key frame) and how many it holds.
@@ -1108,8 +1061,8 @@ row!(
     /// in chunks (`chunk_count` > 0), this blob holds the header (with the
     /// whole length) and the first `chunk_frames` blocks (QOA frames or Opus
     /// blocks), and chunk `n` (1..chunk_count) is the blob `<id>#chunk<n>`
-    /// ([`SoundChunkMeta`]). Version 3 added `codec`.
-    SoundMeta, "og.Sound", 3 {
+    /// ([`SoundChunkMeta`]).
+    SoundMeta, "og.Sound" {
         sample_rate: u32,
         channels: u32,
         /// Samples per channel.
@@ -1136,7 +1089,7 @@ row!(
     /// The root of a chunk of a sound cooked in chunks (`<id>#chunk<n>`);
     /// its `qoa` section holds QOA frames without a file header, or its `opus`
     /// section holds Opus blocks indexed by `og_bundle::opus::encode_chunk`.
-    SoundChunkMeta, "og.SoundChunk", 1 {
+    SoundChunkMeta, "og.SoundChunk" {
         /// The chunk's index (1 and up: the first is in the sound's blob).
         chunk: u32,
         /// Its first block (QOA frame or Opus block) in the whole file, and how many it holds.
@@ -1224,8 +1177,8 @@ pub fn charset_words(codepoints: &[u32]) -> (Vec<&'static str>, usize) {
 
 row!(
     /// The root of a font blob: metrics in em units, the atlas pages' size.
-    /// Version 2: glyphs by id are keyed past Unicode ([`GLYPH_ID_KEYS`]).
-    FontMeta, "og.Font", 2 {
+    /// Glyphs by id are keyed past Unicode ([`GLYPH_ID_KEYS`]).
+    FontMeta, "og.Font" {
         units_per_em: u32,
         /// Atlas pixels per em.
         em_px: f32,
@@ -1249,7 +1202,7 @@ row!(
     /// One glyph, sorted by key. Plane bounds are in em relative to the
     /// pen position (y up); atlas bounds in pixels of page `page`, rows top
     /// to bottom. A glyph with no outline (space) has empty bounds.
-    GlyphRow, "og.FontGlyph", 2 {
+    GlyphRow, "og.FontGlyph" {
         /// A character's code point, or a glyph by id (a shaped form) at
         /// [`GLYPH_ID_KEYS`] + its id ([`GlyphRow::key`]).
         codepoint: u32,
@@ -1288,7 +1241,7 @@ impl GlyphRow {
 row!(
     /// One kerning pair: `adjust` em added to the advance of `left` when
     /// `right` follows it (negative pulls them together).
-    KernRow, "og.FontKern", 1 {
+    KernRow, "og.FontKern" {
         left: u32,
         right: u32,
         adjust: f32,

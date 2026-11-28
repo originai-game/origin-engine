@@ -28,16 +28,15 @@
 //! | offset | type | field |
 //! |---:|---|---|
 //! | 0 | u32 | magic `ogop` |
-//! | 4 | u8 | version (1) |
-//! | 5 | u8 | channels (1 or 2) |
-//! | 6 | u16 | packets per block ([`BLOCK_PACKETS`]) |
-//! | 8 | u16 | pre-roll packets per block ([`PREROLL_PACKETS`]) |
-//! | 10 | u16 | samples per packet ([`PACKET_FRAMES`]) |
-//! | 12 | u32 | samples per channel at 48 kHz |
-//! | 16 | u32 | the source's rate before resampling (informational) |
-//! | 20 | u32 | the bitrate it was encoded at, bits per second |
-//! | 24 | u32 | blocks |
-//! | 28 | u32 × (blocks + 1) | each block's byte offset from the file's start, then the file's end |
+//! | 4 | u8 | channels (1 or 2) |
+//! | 5 | u16 | packets per block ([`BLOCK_PACKETS`]) |
+//! | 7 | u16 | pre-roll packets per block ([`PREROLL_PACKETS`]) |
+//! | 9 | u16 | samples per packet ([`PACKET_FRAMES`]) |
+//! | 11 | u32 | samples per channel at 48 kHz |
+//! | 15 | u32 | the source's rate before resampling (informational) |
+//! | 19 | u32 | the bitrate it was encoded at, bits per second |
+//! | 23 | u32 | blocks |
+//! | 27 | u32 × (blocks + 1) | each block's byte offset from the file's start, then the file's end |
 //!
 //! then the blocks, each its packets (pre-roll first) as a u16 byte length
 //! and the packet.
@@ -46,7 +45,6 @@ use opus_pure::{Application, OpusDecoder, OpusEncoder};
 
 /// "ogop", little-endian.
 pub const MAGIC: u32 = u32::from_le_bytes(*b"ogop");
-const VERSION: u8 = 1;
 /// The rate every Opus sound decodes at.
 pub const RATE: u32 = 48_000;
 /// Samples per channel in one packet (20 ms).
@@ -58,7 +56,7 @@ pub const PREROLL_PACKETS: usize = 2;
 /// Samples per channel in a full block (0.48 s).
 pub const BLOCK_FRAMES: u64 = (BLOCK_PACKETS * PACKET_FRAMES) as u64;
 /// The bytes before the block table.
-const HEADER: usize = 28;
+const HEADER: usize = 27;
 /// The largest packet Opus makes.
 const MAX_PACKET: usize = 1275;
 
@@ -151,7 +149,6 @@ pub fn encode_blocks_file(
     let body_len: usize = blocks.iter().map(Vec::len).sum();
     let mut out = Vec::with_capacity(table + body_len);
     out.extend_from_slice(&MAGIC.to_le_bytes());
-    out.push(VERSION);
     out.push(channels as u8);
     out.extend_from_slice(&(BLOCK_PACKETS as u16).to_le_bytes());
     out.extend_from_slice(&(PREROLL_PACKETS as u16).to_le_bytes());
@@ -412,25 +409,19 @@ fn index_inner(bytes: &[u8], whole: bool) -> Result<Index, String> {
     if bytes.len() < HEADER || !is_opus(bytes) {
         return Err(bad("no header"));
     }
-    if bytes[4] != VERSION {
-        return Err(bad(&format!(
-            "version {} (this engine reads {VERSION})",
-            bytes[4]
-        )));
-    }
-    let channels = usize::from(bytes[5]);
+    let channels = usize::from(bytes[4]);
     let shape = (
-        usize::from(u16_at(6).unwrap_or(0)),
-        usize::from(u16_at(8).unwrap_or(0)),
-        usize::from(u16_at(10).unwrap_or(0)),
+        usize::from(u16_at(5).unwrap_or(0)),
+        usize::from(u16_at(7).unwrap_or(0)),
+        usize::from(u16_at(9).unwrap_or(0)),
     );
     if !(1..=2).contains(&channels) || shape != (BLOCK_PACKETS, PREROLL_PACKETS, PACKET_FRAMES) {
         return Err(bad("unsupported channels or block shape"));
     }
-    let frames = u64::from(u32_at(12).ok_or_else(|| bad("no length"))?);
-    let source_rate = u32_at(16).unwrap_or(0);
-    let bitrate = u32_at(20).unwrap_or(0);
-    let count = u32_at(24).ok_or_else(|| bad("no block count"))? as usize;
+    let frames = u64::from(u32_at(11).ok_or_else(|| bad("no length"))?);
+    let source_rate = u32_at(15).unwrap_or(0);
+    let bitrate = u32_at(19).unwrap_or(0);
+    let count = u32_at(23).ok_or_else(|| bad("no block count"))? as usize;
     let total_blocks = block_count(frames);
     if whole {
         if count != total_blocks {

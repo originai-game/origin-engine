@@ -17,7 +17,7 @@
 //!   no backoff on a second loss), so a stall it shows is a floor.
 
 use crate::auth::sign_hs256;
-use crate::protocol::{Authority, AvatarState, ClientMsg, Hello, PROTOCOL, ServerMsg};
+use crate::protocol::{Authority, AvatarState, ClientMsg, Hello, ServerMsg};
 use crate::view::{Proposer, View};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::json;
@@ -497,7 +497,7 @@ async fn bot(d: &LoadDesc, i: usize, start: Instant) -> BotReport {
         None => player.clone(),
     };
     let hello = ClientMsg::Hello(Hello {
-        version: PROTOCOL,
+        engine_build: og_core::build_identity::ENGINE.into(),
         token,
         world: d.world.clone(),
         shape: 1,

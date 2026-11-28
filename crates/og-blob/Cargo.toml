@@ -5,7 +5,7 @@ version = "0.9.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Origin Engine .ogb: the one cooked blob container (header with type hash, schema version and cook stamp; named, aligned sections)."
+description = "Origin Engine .ogb: the current cooked blob container (header with layout-derived type hash and cook stamp; named, aligned sections)."
 
 [dependencies]
 bytemuck = { workspace = true }

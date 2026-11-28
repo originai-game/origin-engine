@@ -30,5 +30,5 @@ test("the package carries looks/catalogue.json, a preset per ready style, the sc
   expect(ready.length).toBeGreaterThan(0);
   for (const slug of ready) expect(existsSync(join(pkg, "presets", `${slug}.json`)), `presets/${slug}.json`).toBe(true);
   const scaffold = JSON.parse(readFileSync(join(pkg, "scaffold/origin-engine.json"), "utf8"));
-  expect(Object.keys(scaffold)).toEqual(expect.arrayContaining(["schema", "engine", "template", "probe"]));
+  expect(Object.keys(scaffold).sort()).toEqual(["distribution", "engine", "substrate", "template"]);
 });

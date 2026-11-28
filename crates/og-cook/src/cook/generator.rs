@@ -582,7 +582,7 @@ impl Program {
         ));
         hash.update(og_generation::MODULE_SOURCE.as_bytes());
         hash.update(include_bytes!("../../../../Cargo.lock"));
-        hash.update(&crate::format::revisions(&crate::format::Area::ALL).to_le_bytes());
+        hash.update(&crate::format::identities(&crate::format::Area::ALL).to_le_bytes());
         let mut modules = BTreeMap::from([
             (
                 BUILTIN.to_string(),

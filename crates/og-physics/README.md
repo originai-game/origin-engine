@@ -151,7 +151,7 @@ one that is not is refused, naming it.
 Compound children's built poses, sleep, joint breaking, the drivetrain,
 soft volumes and garments are not in `Sim`'s bincode but in a trailer after
 the block, in og-ecs's shared state-block format (`og_ecs::trailer`, which
-`og.nav` and `og.ai` use too): `OGXT`, a format byte 1, then sections of
+`og.nav` and `og.ai` use too): `OGXT`, then sections of
 a little-endian `u16` tag, `u32` length and bytes, tags ascending
 (`sim::SimExt`). It is written only when a section is non-empty, so a world
 using none of it saves and hashes without one (`tests/unchanged.rs` pins

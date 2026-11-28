@@ -43,7 +43,6 @@ export interface Entry {
   fixed: Note[];
 }
 export interface Changelog {
-  schema: number;
   about?: string;
   unreleased: Entry;
   versions: Entry[];
@@ -102,7 +101,7 @@ export function fragmentProblems(name: string, f: unknown): string[] {
 /** Problems with changelog.json itself (its entries' shape). */
 export function changelogProblems(log: Changelog): string[] {
   const out: string[] = [];
-  if (log.schema !== 1) out.push(`${CHANGELOG}: schema is 1`);
+  if (Object.keys(log).some(k => !["about", "unreleased", "versions"].includes(k))) out.push(`${CHANGELOG}: expected about, unreleased and versions, with no unknown fields`);
   for (const e of [log.unreleased, ...log.versions]) {
     const name = `${CHANGELOG} ${e.version ?? "unreleased"}`;
     if (e.simulation !== "unchanged" && e.simulation !== "changed") out.push(`${name}: simulation is "unchanged" or "changed"`);

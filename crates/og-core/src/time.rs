@@ -12,7 +12,7 @@ use crate::Reflect;
 /// f32 arithmetic of a system, [`Time::seconds`] and [`Time::elapsed`] for
 /// clocks, exact to f64.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.Time", version = 2)]
+#[reflect(name = "og.Time")]
 pub struct Time {
     /// Ticks completed before the current one (0 during the first tick).
     pub tick: u64,

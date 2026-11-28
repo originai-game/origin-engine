@@ -112,7 +112,6 @@ without a breaking changelog entry.
 
 | Field | Contents |
 |---|---|
-| `schemaVersion` | 2 |
 | `order`, `more` | the home page's questions in order (`form`, `genre`, `look`, `variant`, `ui`), and those behind "more settings" |
 | `schema` | `creationSchema(looks)`: JSON Schema 2020-12 of a selection, with `form`, `variant`, and `allOf` rules (a view is its form's; every genre but interactive-film names one) |
 | `options.<field>` | each option's `id`, `label` and `description` (`en`, `zh-CN`); views carry their `form`; looks carry `variants`; looks, variants and `ui` options carry `preview` |

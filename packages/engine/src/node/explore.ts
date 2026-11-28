@@ -981,7 +981,6 @@ const uncovered = [...sites.values()].filter((s) => covers(s.kind) && !s.fired).
 const sum = (k: keyof WorkerResult) => results.reduce((a, r) => a + (r[k] as number), 0);
 const report = {
   kind: "og-explore",
-  schema: 1,
   engine: (JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")) as { version: string }).version,
   entry: opt["--project-entry"] ?? entry,
   seed,

@@ -98,18 +98,18 @@ module input {
 | [`Modifiers`](input/type-Modifiers.md) | struct |  | Modifier keys held during a key event. |
 | [`KeyInput`](input/type-KeyInput.md) | struct |  | A key event. `key` names the physical key as KeyboardEvent.code does: ArrowRight, Space, KeyA. |
 | [`PointerInput`](input/type-PointerInput.md) | struct |  | A pointer event at a point in CSS pixels of the play surface. |
-| [`PointerLockReport`](input/type-PointerLockReport.md) | struct |  | The host reports whether the pointer is locked to the play surface now (an engine extension of protocol 5): the web shell sends one from the page's pointerlockchange, and a playtest can send its own;… |
+| [`PointerLockReport`](input/type-PointerLockReport.md) | struct |  | The host reports whether the pointer is locked to the play surface now: the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it. |
 | [`GamepadLayout`](input/type-GamepadLayout.md) | enum |  | The order a raw pad's buttons and axes follow: who listed them, so og-input knows which mapping reads it. |
-| [`GamepadInput`](input/type-GamepadInput.md) | struct |  | A gamepad's raw state, whole (an engine extension of protocol 5): the host sends one whenever a pad changes, and a playtest can send its own. |
+| [`GamepadInput`](input/type-GamepadInput.md) | struct |  | A gamepad's raw state, whole: the host sends one whenever a pad changes, and a playtest can send its own. |
 | [`WheelInput`](input/type-WheelInput.md) | struct |  | A wheel or trackpad scroll at a point. |
-| [`TextEntry`](input/type-TextEntry.md) | struct |  | Typed or composed text (an engine extension of protocol 5): what the page's `beforeinput` inserted (a key's character, a paste, an input method's commit), or with `composing` an input method's compos… |
+| [`TextEntry`](input/type-TextEntry.md) | struct |  | Typed or composed text: what the page's `beforeinput` inserted (a key's character, a paste, an input method's commit), or with `composing` an input method's composition so far. |
 | [`A11yActionKind`](input/type-A11yActionKind.md) | enum |  | What an assistive technology asks of a UI control. |
-| [`A11yRequest`](input/type-A11yRequest.md) | struct |  | A screen reader's request on a UI control (an engine extension of protocol 5): the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native … |
+| [`A11yRequest`](input/type-A11yRequest.md) | struct |  | A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native window sends it for the platform's r… |
 | [`InjectedInput`](input/type-InjectedInput.md) | union |  | One input event in the game's own vocabulary, as the probe's input() and playtest scripts carry it. |
-| [`og.Input`](input/record-Input.md) | resource |  | The input state at the start of this tick (og-input's og.Input, version 3). |
+| [`og.Input`](input/record-Input.md) | resource |  | The input state at the start of this tick (og-input's og.Input). |
 | [`og.Pointers`](input/record-Pointers.md) | resource |  | Every pointer on the play surface at once, at the start of this tick (og-input's og.Pointers): a touch stick and a touch button can be held together. |
 | [`og.PointerLock`](input/record-PointerLock.md) | resource |  | Pointer lock for mouse-look (a first- or third-person camera turned by the mouse), as browser games ask for it with requestPointerLock: the game sets `wanted` (a system that writes og.PointerLock), t… |
-| [`og.Gamepad`](input/record-Gamepad.md) | resource |  | Up to eight gamepads at the start of this tick (og-input's og.Gamepad, version 3), in the W3C standard layout. |
+| [`og.Gamepad`](input/record-Gamepad.md) | resource |  | Up to eight gamepads at the start of this tick (og-input's og.Gamepad), in the W3C standard layout. |
 | [`og.KeyDown`](input/record-KeyDown.md) | event |  | A key went down (a down for a held key is a repeat and sets no edge). |
 | [`og.TextInput`](input/record-TextInput.md) | event |  | Text typed or composed (an engine extension): the shell sends it from the page's `beforeinput` and composition events, the probe's `type:`, `compose:` and `commit:` from scripts. |
 | [`og.KeyUp`](input/record-KeyUp.md) | event |  | A key went up. |

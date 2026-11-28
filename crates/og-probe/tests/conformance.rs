@@ -1,4 +1,4 @@
-//! Protocol 5 conformance through the transport-free JSON entry: every
+//! Current probe conformance through the transport-free JSON entry: every
 //! member, every refusal rule, every malformed-call code, as
 //! `origin/packages/contracts/src/probe.ts` and `engine/docs/probe-wire.md`
 //! fix them. A refusal is `result: false` or `result: null`; `error` is only
@@ -75,17 +75,26 @@ impl Transcript {
 }
 
 #[test]
-fn every_member_answers_as_protocol_5_says() {
+fn every_member_answers_the_current_contract() {
     let mut t = Transcript {
         h: build(7, true),
         log: Vec::new(),
         checks: 0,
     };
 
+    // A product release alone is not sufficient: another source build is refused.
+    t.err("hello", json!({}), INVALID_PARAMS);
+    t.err(
+        "hello",
+        json!({"engineBuild": "different-build"}),
+        INVALID_PARAMS,
+    );
     // hello: who is speaking.
-    let hello = t.ok("hello", json!({}));
-    assert_eq!(hello["protocol"], json!(5));
-    assert_eq!(hello["wire"], json!(1));
+    let hello = t.ok(
+        "hello",
+        json!({"engineBuild": og_core::build_identity::ENGINE}),
+    );
+    assert_eq!(hello["engineBuild"], json!(og_core::build_identity::ENGINE));
     assert_eq!(hello["substrate"], json!("origin-engine"));
     assert!(
         hello["engine"]
@@ -97,7 +106,7 @@ fn every_member_answers_as_protocol_5_says() {
     assert_eq!(hello["tier"], json!("vulkan"));
     assert!(["dev", "release"].contains(&hello["build"].as_str().unwrap()));
     assert_eq!(hello["members"], json!(MEMBERS));
-    assert_eq!(MEMBERS.len(), 36, "13 protocol-5 members + 23 wire members");
+    assert_eq!(MEMBERS.len(), 36, "13 probe members + 23 wire members");
     t.err("save_scene", json!({"write":true}), -32601);
     // assertions: an empty report, a fresh one after take.
     let report = t.ok("assertions", json!({"take": true}));
@@ -579,7 +588,13 @@ fn every_member_answers_as_protocol_5_says() {
         log: Vec::new(),
         checks: 0,
     };
-    assert_eq!(bare.ok("hello", json!({}))["tier"], json!("none"));
+    assert_eq!(
+        bare.ok(
+            "hello",
+            json!({"engineBuild": og_core::build_identity::ENGINE})
+        )["tier"],
+        json!("none")
+    );
     assert_eq!(bare.ok("capture", json!({})), Value::Null);
     assert_eq!(
         bare.ok("pick", json!({"x": 1, "y": 1})),
@@ -599,7 +614,7 @@ fn every_member_answers_as_protocol_5_says() {
     write_evidence(
         "conformance-transcript.json",
         &json!({
-            "suite": "og-probe protocol 5 conformance (crates/og-probe/tests/conformance.rs)",
+            "suite": "og-probe current contract conformance (crates/og-probe/tests/conformance.rs)",
             "checks": t.checks,
             "exchanges": t.log,
         }),

@@ -67,7 +67,6 @@ export interface LocalFake {
 }
 
 export interface LocalDocument {
-  version: 1;
   player: string;
   store: Record<string, { value: unknown; revision: number }>;
   boards: Record<string, { order: "asc" | "desc"; entries: Array<{ name: string; score: number }> }>;
@@ -90,18 +89,18 @@ export interface LocalPersistence {
 }
 
 export function emptyDocument(player = "You"): LocalDocument {
-  return { version: 1, player, store: {}, boards: {}, points: { balance: 0, grants: [] }, marks: [], events: [] };
+  return { player, store: {}, boards: {}, points: { balance: 0, grants: [] }, marks: [], events: [] };
 }
 
 function readDocument(text: string | null): LocalDocument {
   if (!text) return emptyDocument();
-  try {
-    const d = JSON.parse(text) as Partial<LocalDocument>;
-    const e = emptyDocument(typeof d.player === "string" ? d.player : "You");
-    return { ...e, ...d, points: { ...e.points, ...(d.points ?? {}) }, version: 1 } as LocalDocument;
-  } catch {
-    return emptyDocument();
+  const d = JSON.parse(text) as LocalDocument;
+  if (!d || typeof d.player !== "string" || !d.store || !d.boards || !d.points
+    || !Array.isArray(d.marks) || !Array.isArray(d.events)
+    || Object.keys(d).some(k => !["player", "store", "boards", "points", "marks", "events", "purchases", "achievements", "shares", "invitesSent", "ads", "seq"].includes(k))) {
+    throw new Error("local platform document: expected the current player, store, boards, points, marks and events shape");
   }
+  return d;
 }
 
 /** A failed answer; `retryable` as the contract gives it for `code`. */

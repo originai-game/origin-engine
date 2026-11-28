@@ -16,7 +16,7 @@ test("creation offers the lookless engine default and only explicit style words 
   expect(() => resolveCreationChoices("", { variant: "paper" })).toThrow("requires a look");
   expect(() => resolveCreationChoices("", { ui: "pixel" })).toThrow("requires a look");
   const doc = creationDocument();
-  expect(doc.schemaVersion).toBe(2);
+  expect(doc).not.toHaveProperty("schemaVersion");
   expect(doc.options.look[0]).toMatchObject({ id: "none", label: { en: "Realistic (engine default)", "zh-CN": "写实（引擎默认）" }, preview: { path: "previews/realistic-default.webp" }, variants: [] });
   expect(doc.schema.required).not.toContain("look");
   for (const choices of Object.values(doc.defaults.byForm)) expect(choices.look).toBeUndefined();

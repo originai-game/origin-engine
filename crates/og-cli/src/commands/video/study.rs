@@ -466,7 +466,7 @@ pub(super) fn run(args: &[&str]) -> Result<(), String> {
         json!({ "start": t.frames[start].time, "end": t.frames.get(end).map_or(t.duration, |f| f.time),
             "palette": palette_for(palette_frames.iter().copied().filter(|i| *i >= start && *i < end).collect()) })
     }).collect();
-    let doc = json!({ "schema": 1, "source": path, "media": media, "duration": t.duration,
+    let doc = json!({ "source": path, "media": media, "duration": t.duration,
         "width": t.width, "height": t.height, "time_base": t.time_base,
         "frame_rate": t.frame_rate, "fps": t.frame_rate[0] as f64 / t.frame_rate[1] as f64,
         "source_frames": t.frames, "interval": interval, "window": window,

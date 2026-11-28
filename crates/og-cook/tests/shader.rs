@@ -129,11 +129,7 @@ fn a_shader_cooks_for_every_back_end_and_loads() {
         2.5
     );
     for kind in ["shader", "post", "ui-material"] {
-        write(
-            &root,
-            "assets/old.ogt",
-            &format!("type {kind}\nversion 1\n---\n"),
-        );
+        write(&root, "assets/old.ogt", &format!("type {kind}\n---\n"));
         let report = cook_project(&root, &options).unwrap();
         assert!(!report.ok(), "legacy {kind} author entry was accepted");
     }

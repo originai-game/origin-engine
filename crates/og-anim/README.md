@@ -467,8 +467,8 @@ writes happen after every computation, so a failing tick changes nothing.
 Composition in model space (IK, root motion) assumes uniform scale along a
 chain; palettes and spring Parent frames use exact `Mat4` products.
 `Trs::inverse` returns an exact inverse matrix; `inverse_transform_point`
-undoes rotation before dividing by scale. Animation state format is 2;
-old snapshots are not supported.
+undoes rotation before dividing by scale. Animation state carries the exact
+engine build identity; snapshots from another build are not supported.
 
 ## Tests
 

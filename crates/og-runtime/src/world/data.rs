@@ -243,8 +243,13 @@ fn manifest(text: &[u8], catalog: &str, version: &str) -> Manifest {
     let v: Value = serde_json::from_slice(text)
         .map_err(|e| format!("invalid: {catalog}/{version}/manifest.json: {e}"))?;
     let invalid = |why: &str| format!("invalid: {catalog}/{version}/manifest.json: {why}");
-    if v["format"] != 1 {
-        return Err(invalid("format is not 1"));
+    if v.as_object().is_none_or(|o| {
+        o.keys()
+            .any(|k| !["catalog", "version", "files", "packs"].contains(&k.as_str()))
+    }) {
+        return Err(invalid(
+            "expected catalog, version, files and optional packs, with no other fields",
+        ));
     }
     if v["catalog"] != catalog || v["version"] != version {
         return Err(invalid(&format!(

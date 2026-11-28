@@ -177,7 +177,7 @@ fn plan<'a>(
     }
     let st = stamp(
         &[Area::Data],
-        &[b"native-table-v2", &hash, native.finalize().as_bytes()],
+        &[b"native-table", &hash, native.finalize().as_bytes()],
     );
     outs.push((
         s.rel.clone(),
@@ -191,11 +191,7 @@ struct TableJob<'a>(&'a Source);
 impl Job for TableJob<'_> {
     fn cook(&self, p: &Planned, _ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
         let t = self.0.table.as_ref().expect("prepared table");
-        let mut w = BlobWriter::new(
-            format::Table::type_hash(),
-            format::Table::schema_version(),
-            p.stamp,
-        );
+        let mut w = BlobWriter::new(format::Table::type_hash(), p.stamp);
         let info = (
             &t.locale,
             t.rows.iter().map(|r| &r.id).collect::<Vec<_>>(),

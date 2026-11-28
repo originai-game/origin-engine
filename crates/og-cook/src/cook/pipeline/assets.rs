@@ -67,7 +67,7 @@ impl Index {
             )
         })?;
         let doc = Document::parse(&text).map_err(|e| e.to_string())?;
-        if doc.ty != "assets" || doc.version != 1 {
+        if doc.ty != "assets" {
             return Err(format!(
                 "{}: unsupported asset index; retry the command to refresh cooked metadata",
                 path.display()
@@ -140,7 +140,7 @@ impl Index {
     }
 
     pub fn write(&self, cooked: &Path) -> Result<(), CookError> {
-        let mut doc = Document::new("assets", 1);
+        let mut doc = Document::new("assets");
         doc.body.push(list("roots", &self.roots));
         for a in &self.assets {
             let mut b = Block::default();

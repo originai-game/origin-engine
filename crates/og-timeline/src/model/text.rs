@@ -9,12 +9,6 @@ impl Timeline {
         if doc.ty != TIMELINE_TYPE {
             return Err(format!("a timeline is `type timeline`, not `{}`", doc.ty));
         }
-        if doc.version != 1 {
-            return Err(format!(
-                "timeline version {} (this engine reads 1)",
-                doc.version
-            ));
-        }
         let mut t = Timeline {
             name: String::new(),
             duration: 0.0,
@@ -80,7 +74,7 @@ impl Timeline {
     /// The canonical text: every caption file imported as keys, every
     /// rotation as a quaternion, every key with its resolved values.
     pub fn to_text(&self) -> String {
-        let mut doc = Document::new(TIMELINE_TYPE, 1);
+        let mut doc = Document::new(TIMELINE_TYPE);
         let b = &mut doc.body;
         if !self.name.is_empty() {
             b.push(Entry::new("name").with(Value::String(self.name.clone())));
@@ -131,7 +125,7 @@ pub const PATHS_TYPE: &str = "paths";
 
 /// Named paths as canonical text (`type paths`: a scene blob's `paths`).
 pub fn paths_to_text(paths: &[(String, PathDesc)]) -> String {
-    let mut doc = Document::new(PATHS_TYPE, 1);
+    let mut doc = Document::new(PATHS_TYPE);
     for (name, p) in paths {
         doc.body.push(write_path(name, p));
     }

@@ -1,6 +1,6 @@
 //! Owned author data, independent of a JS realm and of source provenance.
 //!
-//! The private cache layout is `OGAV\x01`, then a tagged tree: null/false/true
+//! The private cache layout is `OGAV`, then a tagged tree: null/false/true
 //! (0..2), f64 (3), UTF-16 string (4), array (5), object (6), numeric buffer
 //! (16..24). Counts are u32; numbers and code units are little-endian. Objects
 //! use UTF-16 key order, arrays retain order. No text-number expansion occurs.
@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 const MAX_BYTES: usize = 64 * 1024 * 1024;
 const MAX_NODES: usize = 1_000_000;
 const MAX_DEPTH: usize = 128;
-const MAGIC: &[u8] = b"OGAV\x01";
+const MAGIC: &[u8] = b"OGAV";
 
 /// Canonical bytes owned by Rust, with no borrowed VM values or handles.
 #[derive(Clone, Debug, PartialEq, Eq)]

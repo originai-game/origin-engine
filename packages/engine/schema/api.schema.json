@@ -1,8 +1,8 @@
 {
   "$comment": "Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate.",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:origingame:engine:api:1",
-  "title": "@origingame/engine API v1",
+  "$id": "urn:origingame:engine:api",
+  "title": "@origingame/engine API",
   "description": "The Origin Engine API. Game code declares components and systems, and reads the world through typed views over engine memory.\nEvery failure is a returned Result; desc objects may omit any field; nothing reads the wall clock inside a tick.",
   "x-og-units": {
     "m": "metres",
@@ -2660,7 +2660,7 @@
             },
             {
               "name": "snapshot",
-              "doc": "The world as og-save:4 text: entities, components, names, resources, pending events, module state, schema hashes, the exact engine version and GameDesc.saveVersion. Another engine version or saved layout is refused, never upgraded. Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks.",
+              "doc": "The world as og-save: text: entities, components, names, resources, pending events, module state, schema hashes, the exact engine build identity and GameDesc.saveVersion. Another engine build or saved layout is refused, never upgraded. Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks.",
               "params": [
                 {
                   "name": "desc",
@@ -2675,7 +2675,7 @@
             },
             {
               "name": "openSave",
-              "doc": "Open a current-engine save for editing (SaveEdit), without restoring it. Other engine versions are refused; the engine never upgrades its records or module state. GameDesc.migrations may explicitly edit game-owned records before strict layout validation.",
+              "doc": "Open a current-engine save for editing (SaveEdit), without restoring it. Other engine build identities are refused; the engine never upgrades its records or module state. GameDesc.migrations may explicitly edit game-owned records before strict layout validation.",
               "params": [
                 {
                   "name": "save",
@@ -2690,7 +2690,7 @@
             },
             {
               "name": "restore",
-              "doc": "Replace the world with a current-engine snapshot; a selection replaces only its tagged entities and resources. Other engine versions and saved layouts are refused, never automatically upgraded. GameDesc.migrations may explicitly edit game-owned data; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first.",
+              "doc": "Replace the world with a current-engine snapshot; a selection replaces only its tagged entities and resources. Other engine build identities and saved layouts are refused, never automatically upgraded. GameDesc.migrations may explicitly edit game-owned data; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first.",
               "params": [
                 {
                   "name": "save",
@@ -2706,7 +2706,7 @@
                 }
               ],
               "returns": "Result<Void>",
-              "returnsDoc": "Refused, with nothing changed, for text world.snapshot did not write, another engine version, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility.",
+              "returnsDoc": "Refused, with nothing changed, for text world.snapshot did not write, another engine build identity, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility.",
               "publish": true
             }
           ]
@@ -6853,7 +6853,7 @@
     },
     {
       "name": "load",
-      "doc": "Load cooked output: `og cook` turns content/**/*.ts and imported assets into cooked/ (.ogb blobs and the internal manifest cooked/.cook.ogt). The runtime reads only cooked/.\nPaths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`models/ship.glb`). Every blob is checked against the manifest's type, schema version and cook stamp.\nThe bundle opens before GameDesc.scene spawns. Manifests and blobs may still be fetching: keep pending handles and query status before instantiating. Pending loads complete at tick boundaries.",
+      "doc": "Load cooked output: `og cook` turns content/**/*.ts and imported assets into cooked/ (.ogb blobs and the internal manifest cooked/.cook.ogt). The runtime reads only cooked/.\nPaths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`models/ship.glb`). Every blob is checked against the manifest's type, type hash and cook stamp.\nThe bundle opens before GameDesc.scene spawns. Manifests and blobs may still be fetching: keep pending handles and query status before instantiating. Pending loads complete at tick boundaries.",
       "place": "namespace",
       "publish": true,
       "types": [
@@ -13729,7 +13729,7 @@
     },
     {
       "name": "probe",
-      "doc": "The probe: RuntimeProbe protocol 5 (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members.\nIn a page it is published on globalThis.__runtime_probe__; on native, `og` serves it as JSON-RPC 2.0 over a loopback WebSocket at /probe.\nA refusal is false or null exactly as protocol 5; a JSON-RPC error is only for a malformed call or an unknown method.\nProbe entity ids are entity names; an unnamed entity is `#<index>.<generation>`.",
+      "doc": "The probe: the current RuntimeProbe contract (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members.\nIn a page it is published on globalThis.__runtime_probe__; on native, `og` serves it as JSON-RPC 2.0 over a loopback WebSocket at /probe.\nA refusal is false or null exactly as the current probe contract; a JSON-RPC error is only for a malformed call or an unknown method.\nProbe entity ids are entity names; an unnamed entity is `#<index>.<generation>`.",
       "place": "namespace",
       "publish": true,
       "types": [
@@ -13816,18 +13816,6 @@
           "doc": "The global the page publishes the probe on."
         },
         {
-          "name": "PROBE_VERSION",
-          "type": "u32",
-          "value": 5,
-          "doc": "The RuntimeProbe contract revision both sides speak."
-        },
-        {
-          "name": "PROBE_WIRE_VERSION",
-          "type": "u32",
-          "value": 1,
-          "doc": "The wire revision hello reports."
-        },
-        {
           "name": "REPLAY_SEED_PARAM",
           "type": "String",
           "value": "replay-seed",
@@ -13856,12 +13844,12 @@
       "interfaces": [
         {
           "name": "RuntimeProbe",
-          "doc": "RuntimeProbe protocol 5, member for member. Every member answers synchronously with JSON-serialisable values.",
+          "doc": "the current RuntimeProbe contract, member for member. Every member answers synchronously with JSON-serialisable values.",
           "members": [
             {
-              "name": "version",
-              "prop": "u32",
-              "doc": "PROBE_VERSION.",
+              "name": "engineBuild",
+              "prop": "String",
+              "doc": "Exact source-derived engine build identity (SHA-256), shared by native and web. No layout or protocol revision.",
               "publish": true
             },
             {
@@ -14025,12 +14013,12 @@
         },
         {
           "name": "EngineProbe",
-          "doc": "The engine's probe: protocol 5 plus the wire members of the loopback WebSocket and the in-page request ring.",
+          "doc": "The engine's current probe shape and wire members of the loopback WebSocket and the in-page request ring; peers must share the exact engine build identity.",
           "extends": "RuntimeProbe",
           "members": [
             {
               "name": "hello",
-              "doc": "Who is speaking: protocol, wire, engine version, tick rate, renderer tier, build.",
+              "doc": "Who is speaking: exact engine build identity, engine release, tick rate, renderer tier and build kind.",
               "params": [],
               "returns": "Hello",
               "publish": true
@@ -18824,12 +18812,6 @@
           "type": "string",
           "description": "Its reflected name (`Wallet`, `og.Transform`)."
         },
-        "version": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "Its schema version when it was saved."
-        },
         "fields": {
           "type": "array",
           "items": {
@@ -18840,7 +18822,6 @@
       },
       "required": [
         "name",
-        "version",
         "fields"
       ],
       "additionalProperties": false
@@ -19548,7 +19529,7 @@
           "items": {
             "$ref": "#/$defs/SaveMigration"
           },
-          "description": "The game's explicit save edits: world.restore runs each one whose `from` lies between the save's version and saveVersion, in order. The save must have the current engine version and og-save:4 envelope; other versions are refused, never converted. Engine records and state are never upgraded.",
+          "description": "The game's explicit save edits: world.restore runs each one whose `from` lies between the save's version and saveVersion, in order. Saves must match the current engine build and og-save: envelope; other builds are refused. Engine records and state are never upgraded.",
           "default": []
         },
         "explore": {
@@ -23060,7 +23041,7 @@
         },
         "at": {
           "type": "number",
-          "description": "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it. An engine extension of protocol 5.",
+          "description": "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it.",
           "minimum": -1,
           "maximum": 1
         }
@@ -23099,18 +23080,18 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "Which pointer: 0 the primary one (the mouse, the first touch; what protocol 5 means), 1 to 4 further touches held at the same time (an engine extension). Omitted is 0.",
+          "description": "Which pointer: 0 the primary one (the mouse, the first touch), 1 to 4 further touches held at the same time. Omitted is 0.",
           "maximum": 4
         },
         "at": {
           "type": "number",
-          "description": "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it. An engine extension of protocol 5.",
+          "description": "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it.",
           "minimum": -1,
           "maximum": 1
         },
         "movementX": {
           "type": "number",
-          "description": "The mouse's relative movement since its last event (the browser's movementX), which keeps coming while the pointer is locked and x, y stand still: og.Pointers.movement sums pointer 0's over the tick for mouse-look. Omitted is 0. An engine extension of protocol 5.",
+          "description": "The mouse's relative movement since its last event (the browser's movementX), which keeps coming while the pointer is locked and x, y stand still: og.Pointers.movement sums pointer 0's over the tick for mouse-look. Omitted is 0.",
           "x-og-unit": "cssPx"
         },
         "movementY": {
@@ -23130,7 +23111,7 @@
     "PointerLockReport": {
       "x-og-kind": "struct",
       "x-og-module": "input",
-      "description": "The host reports whether the pointer is locked to the play surface now (an engine extension of protocol 5): the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it.",
+      "description": "The host reports whether the pointer is locked to the play surface now: the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it.",
       "type": "object",
       "properties": {
         "locked": {
@@ -23168,7 +23149,7 @@
     "GamepadInput": {
       "x-og-kind": "struct",
       "x-og-module": "input",
-      "description": "A gamepad's raw state, whole (an engine extension of protocol 5): the host sends one whenever a pad changes, and a playtest can send its own. og-input maps it to og.Gamepad's standard layout through SDL_GameControllerDB mappings.",
+      "description": "A gamepad's raw state, whole: the host sends one whenever a pad changes, and a playtest can send its own. og-input maps it to og.Gamepad's standard layout through SDL_GameControllerDB mappings.",
       "type": "object",
       "properties": {
         "pad": {
@@ -23252,7 +23233,7 @@
     "TextEntry": {
       "x-og-kind": "struct",
       "x-og-module": "input",
-      "description": "Typed or composed text (an engine extension of protocol 5): what the page's `beforeinput` inserted (a key's character, a paste, an input method's commit), or with `composing` an input method's composition so far. Raises TextInput events; the UI's focused text field takes them.",
+      "description": "Typed or composed text: what the page's `beforeinput` inserted (a key's character, a paste, an input method's commit), or with `composing` an input method's composition so far. Raises TextInput events; the UI's focused text field takes them.",
       "type": "object",
       "properties": {
         "text": {
@@ -23290,7 +23271,7 @@
     "A11yRequest": {
       "x-og-kind": "struct",
       "x-og-module": "input",
-      "description": "A screen reader's request on a UI control (an engine extension of protocol 5): the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native window sends it for the platform's reader. Raises an A11yAction event; the UI acts on it at the start of the next frame.",
+      "description": "A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native window sends it for the platform's reader. Raises an A11yAction event; the UI acts on it at the start of the next frame.",
       "type": "object",
       "properties": {
         "action": {
@@ -23335,7 +23316,7 @@
             },
             "at": {
               "type": "number",
-              "description": "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it. An engine extension of protocol 5.",
+              "description": "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it.",
               "minimum": -1,
               "maximum": 1
             }
@@ -23377,18 +23358,18 @@
               "type": "integer",
               "minimum": 0,
               "maximum": 4294967295,
-              "description": "Which pointer: 0 the primary one (the mouse, the first touch; what protocol 5 means), 1 to 4 further touches held at the same time (an engine extension). Omitted is 0.",
+              "description": "Which pointer: 0 the primary one (the mouse, the first touch), 1 to 4 further touches held at the same time. Omitted is 0.",
               "maximum": 4
             },
             "at": {
               "type": "number",
-              "description": "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it. An engine extension of protocol 5.",
+              "description": "When it happened, in ticks from the start of the tick that reads it (-1 to 1; omitted is 0): the KeyDown, KeyUp, PointerDown or PointerUp it raises carry it.",
               "minimum": -1,
               "maximum": 1
             },
             "movementX": {
               "type": "number",
-              "description": "The mouse's relative movement since its last event (the browser's movementX), which keeps coming while the pointer is locked and x, y stand still: og.Pointers.movement sums pointer 0's over the tick for mouse-look. Omitted is 0. An engine extension of protocol 5.",
+              "description": "The mouse's relative movement since its last event (the browser's movementX), which keeps coming while the pointer is locked and x, y stand still: og.Pointers.movement sums pointer 0's over the tick for mouse-look. Omitted is 0.",
               "x-og-unit": "cssPx"
             },
             "movementY": {
@@ -23570,7 +23551,7 @@
     "Input": {
       "x-og-kind": "resource",
       "x-og-module": "input",
-      "description": "The input state at the start of this tick (og-input's og.Input, version 3). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods.\nKey sets are 128 bits over og-input's KEY_CODES (KeyboardEvent.code names): code i is bit i % 32 of word i / 32. Button masks: left 1, middle 2, right 4.",
+      "description": "The input state at the start of this tick (og-input's og.Input). Edges (justPressed, justReleased) last exactly one tick; read the state through the methods.\nKey sets are 128 bits over og-input's KEY_CODES (KeyboardEvent.code names): code i is bit i % 32 of word i / 32. Button masks: left 1, middle 2, right 4.",
       "type": "object",
       "properties": {
         "pointer": {
@@ -23947,7 +23928,7 @@
     "Gamepad": {
       "x-og-kind": "resource",
       "x-og-module": "input",
-      "description": "Up to eight gamepads at the start of this tick (og-input's og.Gamepad, version 3), in the W3C standard layout. A pad is world state and replays.\nButton masks are bit `GamepadButton` index per pad; edges last exactly one tick, and a press and a release between two ticks leave both edges set. Read them through the methods. Pads are in the W3C standard layout, mapped from what the host sent; sticks and triggers are past no dead zone: dead zones are the actions' (og.input.setDeadzones). `devices` holds each pad's family (og.input.padDevice).",
+      "description": "Up to eight gamepads at the start of this tick (og-input's og.Gamepad), in the W3C standard layout. A pad is world state and replays.\nButton masks are bit `GamepadButton` index per pad; edges last exactly one tick, and a press and a release between two ticks leave both edges set. Read them through the methods. Pads are in the W3C standard layout, mapped from what the host sent; sticks and triggers are past no dead zone: dead zones are the actions' (og.input.setDeadzones). `devices` holds each pad's family (og.input.padDevice).",
       "type": "object",
       "properties": {
         "connectedMask": {
@@ -53320,17 +53301,9 @@
       "description": "The wire's hello: who is speaking.",
       "type": "object",
       "properties": {
-        "protocol": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "PROBE_VERSION."
-        },
-        "wire": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "PROBE_WIRE_VERSION."
+        "engineBuild": {
+          "type": "string",
+          "description": "Exact source-derived engine build identity (SHA-256); a peer must match it."
         },
         "substrate": {
           "type": "string",
@@ -53371,8 +53344,7 @@
         }
       },
       "required": [
-        "protocol",
-        "wire",
+        "engineBuild",
         "substrate",
         "engine",
         "ticksPerSecond",

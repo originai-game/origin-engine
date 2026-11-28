@@ -78,8 +78,6 @@ export const AI_INTERRUPTED: typeof Api.AI_INTERRUPTED = 4;
 
 // probe
 export const PROBE_GLOBAL: typeof Api.PROBE_GLOBAL = "__runtime_probe__";
-export const PROBE_VERSION: typeof Api.PROBE_VERSION = 5;
-export const PROBE_WIRE_VERSION: typeof Api.PROBE_WIRE_VERSION = 1;
 export const REPLAY_SEED_PARAM: typeof Api.REPLAY_SEED_PARAM = "replay-seed";
 export const PLAYTEST_MAX_TICKS: typeof Api.PLAYTEST_MAX_TICKS = 3600;
 export const PROBE_PROGRAM_MAX_OPERATIONS: typeof Api.PROBE_PROGRAM_MAX_OPERATIONS = 256;

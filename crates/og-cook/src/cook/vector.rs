@@ -135,11 +135,7 @@ pub(crate) fn write(data: &UiVectorData, stamp: u64) -> Vec<u8> {
             }
         })
         .collect();
-    let mut w = BlobWriter::new(
-        format::Vector::type_hash(),
-        format::Vector::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Vector::type_hash(), stamp);
     let [x, y, width, height] = data.view_box;
     w.table(
         "meta",

@@ -15,7 +15,7 @@ pub struct Texels {
     pub triangle: Vec<u32>,
 }
 
-const MAGIC: &[u8; 8] = b"OGTEXEL1";
+const MAGIC: &[u8; 8] = b"OGTEXELS";
 /// A texel whose centre misses every triangle still takes the nearest one
 /// within this many texels, so bilinear filtering at a chart's edge reads
 /// painted texels.
@@ -151,6 +151,7 @@ impl Texels {
         w.write_all(MAGIC)?;
         w.write_all(&self.size.to_le_bytes())?;
         w.write_all(&(self.index.len() as u64).to_le_bytes())?;
+        w.write_all(og_core::build_identity::ENGINE.as_bytes())?;
         let mut buf = Vec::with_capacity(self.index.len() * 32);
         for i in 0..self.index.len() {
             buf.extend_from_slice(&self.index[i].to_le_bytes());
@@ -176,6 +177,13 @@ impl Texels {
         r.read_exact(&mut head)?;
         if &head[..8] != MAGIC {
             return Err(bad("not a texel cache"));
+        }
+        let mut identity = [0u8; og_core::build_identity::ENGINE.len()];
+        r.read_exact(&mut identity)?;
+        if identity != og_core::build_identity::ENGINE.as_bytes() {
+            return Err(bad(
+                "texel cache belongs to a different engine build; rasterise it again",
+            ));
         }
         let size = u32::from_le_bytes(head[8..12].try_into().unwrap_or_default());
         let n = u64::from_le_bytes(head[12..20].try_into().unwrap_or_default()) as usize;

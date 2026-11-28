@@ -38,7 +38,7 @@ fn cooked(below: bool) -> Result<&'static PathBuf, String> {
         std::fs::write(models.join("tree.glb"), crate::scenes::asset("tree.glb")?)
             .map_err(|e| format!("tree.glb: {e}"))?;
         for (file, text) in [
-            ("og-project.json", r#"{"version":1,"name":"Impostor","engine":"0.9.0"}"#.into()),
+            ("og-project.json", r#"{"name":"Impostor","engine":"0.9.0"}"#.into()),
             ("project.ts", "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'impostor',entry:'src/main.ts'});".into()),
             ("src/main.ts", "export default {};".into()),
             ("content/models/tree.ts", format!("import {{file}} from '@origingame/engine/author';export default file.import({{kind:'model',source:'assets/models/tree.glb',impostor:true,impostorSize:256,impostorBelow:{below}}});")),

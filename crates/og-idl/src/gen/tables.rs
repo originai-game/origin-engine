@@ -45,8 +45,7 @@ pub fn bindings(ix: &Index<'_>) -> String {
     let api = ix.api;
     let mut root = Json::obj()
         .with("$comment", Json::str(GENERATED_BY))
-        .with("package", Json::str(api.package.clone()))
-        .with("api", Json::num(api.version));
+        .with("package", Json::str(api.package.clone()));
 
     let mut columns = Vec::new();
     let mut records: [Vec<Json>; 3] = [Vec::new(), Vec::new(), Vec::new()];
@@ -212,14 +211,8 @@ pub fn schema(ix: &Index<'_>) -> String {
             "$schema",
             Json::str("https://json-schema.org/draft/2020-12/schema"),
         )
-        .with(
-            "$id",
-            Json::str(format!("urn:origingame:engine:api:{}", api.version)),
-        )
-        .with(
-            "title",
-            Json::str(format!("{} API v{}", api.package, api.version)),
-        )
+        .with("$id", Json::str("urn:origingame:engine:api"))
+        .with("title", Json::str(format!("{} API", api.package)))
         .with("description", Json::str(joined(&api.doc)));
 
     let mut units = Json::obj();

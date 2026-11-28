@@ -28,8 +28,8 @@ use crate::host::codec::{Layout, RecordKind};
 use crate::host::wire::{self, SharedObjectInfo, SharedRemote, SharedState, SharedStatus, record};
 use og_ecs::{Entity, QueryDesc, SystemContext, SystemDesc, World};
 use og_shared::protocol::{
-    Authority, AvatarState, ClientMsg, Hello, MAX_EVENT, MAX_FIELDS, MAX_OBJECT, ObjectOp,
-    PROTOCOL, Place, ServerMsg, SharedObject,
+    Authority, AvatarState, ClientMsg, Hello, MAX_EVENT, MAX_FIELDS, MAX_OBJECT, ObjectOp, Place,
+    ServerMsg, SharedObject,
 };
 use og_shared::view::{Proposer, View};
 use serde_json::{Value, json};
@@ -1116,7 +1116,7 @@ fn apply(
                 s.transport = transport;
                 s.view = View::new();
                 let hello = Hello {
-                    version: PROTOCOL,
+                    engine_build: og_core::build_identity::ENGINE.into(),
                     token,
                     world: s.world.clone(),
                     shape: s.fingerprint,

@@ -28,7 +28,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
     };
     write(
         "og-project.json",
-        r#"{"version":1,"name":"Styles","engine":"0.9.0","look":{"$ogRef":"base/look"}}"#,
+        r#"{"name":"Styles","engine":"0.9.0","look":{"$ogRef":"base/look"}}"#,
     );
     write(
         "project.ts",
@@ -377,10 +377,7 @@ fn typed_behaviours_inline_native_trees_and_refresh_machine_consumers() {
         write("modules/north/content/patrol.ts", patrol);
         write("modules/north/content/leaf.ts", leaf);
     }
-    write(
-        "assets/old.ogt",
-        "type behaviour\nversion 1\n---\ntree { stop }\n",
-    );
+    write("assets/old.ogt", "type behaviour\n---\ntree { stop }\n");
     assert!(!cook_project(&root, &CookOptions::default()).unwrap().ok());
     std::fs::remove_dir_all(root.join("content")).unwrap();
     std::fs::remove_dir_all(root.join("modules")).unwrap();
@@ -835,7 +832,7 @@ fn typed_imports_capture_external_inputs_and_keep_canonical_identity() {
     write("lib/options.ts", "export const lods=[1];");
     write(
         "assets/import.ogt",
-        "type import\nversion 1\n---\nmatch \"*.png\" {texture {kind pixel}}\n",
+        "type import\n---\nmatch \"*.png\" {texture {kind pixel}}\n",
     );
     let report = cook_project(&root, &CookOptions::default()).unwrap();
     assert!(!report.ok(), "removed directory defaults were accepted");
@@ -1098,7 +1095,7 @@ fn typed_flipbooks_cook_native_sheets_and_arrays() {
     write("content/grid.ts", grid);
     write(
         "assets/old.ogt",
-        "type flipbook\nversion 1\n---\ntexture sheet.png\ngrid 3 2\n",
+        "type flipbook\n---\ntexture sheet.png\ngrid 3 2\n",
     );
     assert!(!cook_project(&root, &opts).unwrap().ok());
 }
@@ -1171,7 +1168,7 @@ fn typed_pixel_effects_cook_native_frames_and_events() {
         .unwrap();
     write(
         "og-project.json",
-        r#"{"version":1,"name":"Pixel effects","engine":"0.9.0","look":{"$ogRef":"base/look"}}"#,
+        r#"{"name":"Pixel effects","engine":"0.9.0","look":{"$ogRef":"base/look"}}"#,
     );
     write(
         "content/look.ts",
@@ -1211,7 +1208,7 @@ fn typed_pixel_effects_cook_native_frames_and_events() {
     std::fs::remove_file(root.join("content/hit.ts")).unwrap();
     write(
         "assets/old.ogt",
-        "type vfx2d\nversion 1\n---\n{\"layers\":[{\"type\":\"burst\"}]}\n",
+        "type vfx2d\n---\n{\"layers\":[{\"type\":\"burst\"}]}\n",
     );
     assert!(!cook_project(&root, &opts).unwrap().ok());
 }
@@ -1403,8 +1400,8 @@ fn typed_grammars_build_districts_and_reject_invalid_rules() {
     }
     write("modules/north/content/building.ts", source);
     for old in [
-        "type grammar\nversion 1\n---\nstart A\nrule A {\n drop\n}\n",
-        "type district\nversion 1\n---\n",
+        "type grammar\n---\nstart A\nrule A {\n drop\n}\n",
+        "type district\n---\n",
     ] {
         write("assets/old.ogt", old);
         assert!(
@@ -1578,7 +1575,7 @@ fn typed_tilesets_preserve_shapes_animation_terrain_and_import_bindings() {
     assert!(error.contains("external.tsx"), "{error}");
     std::fs::remove_file(root.join("modules/north/content/map.ts")).unwrap();
     std::fs::remove_file(root.join("modules/north/assets/map.tmj")).unwrap();
-    write("assets/old.ogt", "type tileset\nversion 1\n---\n");
+    write("assets/old.ogt", "type tileset\n---\n");
     assert!(
         !cook_project(&root, &options).unwrap().ok(),
         "old tileset author parser accepted input"
@@ -1586,7 +1583,7 @@ fn typed_tilesets_preserve_shapes_animation_terrain_and_import_bindings() {
     std::fs::remove_file(root.join("assets/old.ogt")).unwrap();
     write(
         "og-project.json",
-        r#"{"version":1,"name":"Tiles","engine":"0.9.0","look":{"$ogRef":"base/look"}}"#,
+        r#"{"name":"Tiles","engine":"0.9.0","look":{"$ogRef":"base/look"}}"#,
     );
     write(
         "content/look.ts",
@@ -1753,7 +1750,7 @@ fn typed_lightmaps_preserve_bindings_and_capture_page_dependencies() {
     let error = cook_project(&root, &options).err().unwrap().to_string();
     assert!(error.contains("more than one lightmap"), "{error}");
     std::fs::remove_file(root.join("modules/north/content/duplicate.ts")).unwrap();
-    write("assets/old.ogt", "type lightmap\nversion 1\n---\n");
+    write("assets/old.ogt", "type lightmap\n---\n");
     assert!(
         !cook_project(&root, &options).unwrap().ok(),
         "old lightmap author entry accepted"
@@ -1965,7 +1962,7 @@ fn typed_locales_preserve_messages_and_resolve_font_chains() {
     write("content/strings/labels.ts", declaration);
     write(
         "assets/old.ogt",
-        "type strings\nversion 1\n---\nlocale \"en\"\nstring \"hello\" \"Old\"\n",
+        "type strings\n---\nlocale \"en\"\nstring \"hello\" \"Old\"\n",
     );
     assert!(!cook_project(&root, &options).unwrap().ok());
 }
@@ -2100,7 +2097,7 @@ fn typed_rigs_load_native_maps_and_refresh_model_consumers() {
         );
     }
     write("modules/cast/content/rigs/hero.ts", declaration);
-    write("assets/old.ogt", "type rig\nversion 1\n---\nscheme auto\n");
+    write("assets/old.ogt", "type rig\n---\nscheme auto\n");
     assert!(
         !cook_project(&root, &options).unwrap().ok(),
         "old rig author entry was accepted"
@@ -2178,7 +2175,7 @@ fn typed_motion_actions_resolve_refs_and_load_native_fields() {
     write("content/actions/brace.ts", declaration);
     write(
         "assets/old.ogt",
-        "type motion-action\nversion 1\n---\nsource \"brace.gltf\"\nclip \"brace\"\nholdEnd 1\n",
+        "type motion-action\n---\nsource \"brace.gltf\"\nclip \"brace\"\nholdEnd 1\n",
     );
     let report = cook_project(&root, &options).unwrap();
     assert!(!report.ok(), "old motion-action author entry was accepted");
@@ -2340,7 +2337,7 @@ fn typed_navigation_bakes_captured_geometry_and_preserves_profiles_and_links() {
         assert!(error.contains("content/navigation.ts:2"), "{error}");
     }
     write("modules/north/content/navigation.ts", declaration);
-    write("assets/old.ogt", "type navmesh\nversion 1\n---\n");
+    write("assets/old.ogt", "type navmesh\n---\n");
     let report = cook_project(&root, &options).unwrap();
     assert!(!report.ok(), "old navigation author entry was accepted");
 }

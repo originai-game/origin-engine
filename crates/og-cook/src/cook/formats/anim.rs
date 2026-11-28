@@ -84,11 +84,7 @@ fn cook_rig(rig: &og_anim::RigAsset, stamp: u64) -> Result<(Vec<u8>, Vec<String>
             }
         })
         .collect();
-    let mut w = BlobWriter::new(
-        format::Rig::type_hash(),
-        format::Rig::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Rig::type_hash(), stamp);
     w.table(
         "meta",
         &[format::RigMeta {
@@ -144,11 +140,7 @@ fn cook_motion_action(
     let (source_offset, source_len) = strings.add(&action.source);
     let (clip_offset, clip_len) = strings.add(&action.clip);
     let (rig_offset, rig_len) = strings.add(&action.rig);
-    let mut w = BlobWriter::new(
-        format::MotionAction::type_hash(),
-        format::MotionAction::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::MotionAction::type_hash(), stamp);
     w.table(
         "meta",
         &[format::MotionActionMeta {
@@ -273,7 +265,7 @@ impl AnimSettings {
             "rate {} resample f64 skin u16x4/unorm16x4 morph f32 sparse codec meshopt-v1 samples {}",
             self.rate.map_or("source".to_string(), |r| r.to_string()),
             if self.compress {
-                format!("quantized-v1 tolerance {}", self.tolerance)
+                format!("quantized tolerance {}", self.tolerance)
             } else {
                 "f32".to_string()
             }
@@ -285,16 +277,13 @@ impl AnimSettings {
             s.push_str(&format!(" rig {r:?}"));
         }
         for l in &self.libraries {
-            s.push_str(&format!(
-                " library {l:?} retarget-v3 footIk {}",
-                self.foot_ik
-            ));
+            s.push_str(&format!(" library {l:?} retarget footIk {}", self.foot_ik));
         }
         for (c, n) in &self.mirrors {
-            s.push_str(&format!(" mirror {c:?} {n:?} mirror-v1"));
+            s.push_str(&format!(" mirror {c:?} {n:?} mirror"));
         }
         if !self.clips.is_empty() {
-            s.push_str(&format!(" authored-keys-v1 {:?}", self.clips));
+            s.push_str(&format!(" authored-keys {:?}", self.clips));
         }
         s
     }
@@ -1333,11 +1322,7 @@ fn cook_with(
         skin_stream_count: skin_streams.len() as u32,
         morph_count: morphs.len() as u32,
     };
-    let mut w = BlobWriter::new(
-        format::Animation::type_hash(),
-        format::Animation::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Animation::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<AnimMeta>())
         .table("nodes", &order.rows, row_hash::<NodeRow>())
         .table("hidden", &hidden, 0)
@@ -1415,7 +1400,7 @@ fn plan_motion_action<'a>(
     let st = stamp(
         &[Area::Anim],
         &[
-            b"motion-action TS 1",
+            b"motion-action TS",
             &hash,
             action.source.as_bytes(),
             action.rig.as_bytes(),

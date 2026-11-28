@@ -3,7 +3,7 @@
 //! The UI never reads the shell or the probe directly: it takes an
 //! [`InputFrame`] read from any [`InputSource`] at the start of the tick.
 //! [`OgInput`] names the `og.Input` resource it reads from the world
-//! (`og-input`'s, version 2); pointing the UI at another resource is the one
+//! (`og-input`'s); pointing the UI at another resource is the one
 //! `pub type OgInput` line below plus an `impl InputSource` for it.
 
 use crate::PointerButton;

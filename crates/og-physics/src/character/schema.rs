@@ -180,7 +180,7 @@ pub const DEFAULT_PUSH_STRENGTH: f32 = 1000.0;
 /// it runs into (`pushBodies`) with at most `pushStrength`, so a heavy one
 /// holds where a light one is shoved.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
-#[reflect(name = "og.PlatformerController", version = 2)]
+#[reflect(name = "og.PlatformerController")]
 pub struct PlatformerController {
     /// Virtual mass for pushing and weight; zero pushes nothing.
     #[reflect(min = 0, unit = "kg")]

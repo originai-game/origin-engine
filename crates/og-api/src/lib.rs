@@ -9,7 +9,7 @@
 //! offline generators, so both consume the IDL's defaults and validation.
 //! The cook's record-only consumers still depend on `og-records` directly.
 
-/// The OGB1 binary wire envelope shared by hosts and offline generators.
+/// The OGBP binary wire envelope shared by hosts and offline generators.
 pub mod bin;
 /// Typed wire arguments generated from the IDL, with common JSON readers.
 pub mod wire;

@@ -20,7 +20,7 @@ pub const SOFT_MESH: u32 = 2;
 /// state (the og.physics block's trailer), og.physics.softBodyPoints reads
 /// them and the renderer draws the surface.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.SoftBody", version = 5)]
+#[reflect(name = "og.SoftBody")]
 pub struct SoftBody {
     /// sphere, box or mesh: SOFT_SPHERE, SOFT_BOX and SOFT_MESH, in order.
     #[reflect(variants = ["sphere", "box", "mesh"])]
@@ -127,7 +127,7 @@ impl Default for SoftBody {
 /// before each step; its points are world state (the og.physics block's
 /// trailer).
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.Garment", version = 5)]
+#[reflect(name = "og.Garment")]
 pub struct Garment {
     /// The glTF mesh of the entity's model that is the garment.
     pub mesh: u32,
@@ -229,7 +229,7 @@ impl Default for Garment {
 /// og.physics.ropePoints reads them and the renderer draws the rope as a
 /// strip of `width` and `color`.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
-#[reflect(name = "og.Rope", version = 3)]
+#[reflect(name = "og.Rope")]
 pub struct Rope {
     /// The number of links (points minus one).
     #[reflect(min = 1, max = 256, default = 16)]
@@ -329,7 +329,7 @@ pub const PIN_TOP_RINGS: u32 = 8;
 /// its points are world state. Drawn as a double-sided mesh with
 /// `material` (og.render.standardMaterial; 0: a plain cloth colour).
 #[derive(Clone, Copy, Debug, PartialEq, Reflect, Serialize, Deserialize)]
-#[reflect(name = "og.Cloth", version = 5)]
+#[reflect(name = "og.Cloth")]
 pub struct Cloth {
     /// Points across.
     #[reflect(min = 2, max = 64, default = 12)]

@@ -1,11 +1,11 @@
 //! A world snapshot read without a world, for what lockstep compares.
 //!
-//! og-ecs writes snapshots in format 2 (3 with state blocks, 4 taken
-//! mid-tick), each type with its field table, so a snapshot describes itself:
+//! og-ecs writes the current snapshot shape with an exact engine build identity.
+//! Each type carries its field table, so a snapshot describes itself:
 //! [`Snapshot::decode`] reads one into entities with their components'
 //! packed bytes, resources, event queues, names and state blocks, and
-//! [`field_json`] reads any field by its type. Format 1 (no field table) is
-//! refused: lockstep only reads snapshots this engine just took.
+//! [`field_json`] reads any field by its type. Lockstep only reads snapshots
+//! this engine build just took.
 //!
 //! Two peers' worlds are the same simulation when everything but each
 //! peer's own session is equal. [`Snapshot::shared_hash`] is FNV-1a over the
@@ -101,7 +101,6 @@ pub struct Queue {
 /// A decoded snapshot.
 #[derive(Clone, Debug)]
 pub struct Snapshot {
-    pub format: u32,
     pub types: Vec<Type>,
     /// Every allocator slot: (generation, alive).
     pub slots: Vec<(u32, bool)>,
@@ -112,7 +111,7 @@ pub struct Snapshot {
     pub events: Vec<Queue>,
     pub names: Vec<(u64, String)>,
     pub blocks: Vec<(String, Vec<u8>)>,
-    /// The system a mid-tick snapshot (format 4) was taken in.
+    /// The system a mid-tick snapshot was taken in.
     pub resume: Option<String>,
 }
 
@@ -152,24 +151,21 @@ impl<'a> Reader<'a> {
 }
 
 impl Snapshot {
-    /// Reads a snapshot of format 2, 3 or 4.
+    /// Reads a whole-world snapshot from this exact engine build.
     pub fn decode(bytes: &[u8]) -> Result<Snapshot, String> {
         let mut r = Reader::new(bytes);
         if r.take(4)? != MAGIC {
             return Err("not a world snapshot".into());
         }
-        let format = r.u32()? as u32;
-        if !(2..=4).contains(&format) {
-            return Err(format!(
-                "snapshot format {format}: lockstep reads formats 2 to 4, which carry their field tables"
-            ));
+        text(r.0.build_identity())?;
+        if text(r.0.bool())? {
+            return Err("snapshot: a selection is not a whole-world snapshot".into());
         }
         let n = r.count(12)?;
         let mut types = Vec::with_capacity(n);
         for _ in 0..n {
             let name = r.str()?;
             let hash = r.u64()?;
-            let version = r.u32()? as u32;
             let fields = r.count(12)?;
             let mut list = Vec::with_capacity(fields);
             for _ in 0..fields {
@@ -186,7 +182,6 @@ impl Snapshot {
             }
             let schema = Schema {
                 name: name.clone(),
-                version,
                 doc: String::new(),
                 fields: list,
             };
@@ -277,19 +272,21 @@ impl Snapshot {
             names.push((e, r.str()?));
         }
         let mut blocks = Vec::new();
-        if format >= 3 {
+        {
             let n = r.count(8)?;
             for _ in 0..n {
                 let name = r.str()?;
                 blocks.push((name, r.sized()?.to_vec()));
             }
         }
-        let resume = if format == 4 { Some(r.str()?) } else { None };
+        let resume = match r.str()? {
+            s if s.is_empty() => None,
+            s => Some(s),
+        };
         if !r.0.is_done() {
             return Err(format!("snapshot: {} trailing bytes", r.0.remaining()));
         }
         Ok(Snapshot {
-            format,
             types,
             slots,
             free,
@@ -600,11 +597,9 @@ pub fn shared_hash(bytes: &[u8]) -> Result<u64, String> {
     if r.take(4)? != MAGIC {
         return Err("not a world snapshot".into());
     }
-    let format = r.u32()? as u32;
-    if !(2..=4).contains(&format) {
-        return Err(format!(
-            "snapshot format {format}: lockstep reads formats 2 to 4, which carry their field tables"
-        ));
+    crate::state::text(r.0.build_identity())?;
+    if crate::state::text(r.0.bool())? {
+        return Err("snapshot: a selection is not a whole-world snapshot".into());
     }
     let mut h = StableHasher::new();
     let n = r.count(12)?;
@@ -615,7 +610,6 @@ pub fn shared_hash(bytes: &[u8]) -> Result<u64, String> {
         let name = text(r.sized()?)?;
         h.write_str(name);
         h.write_u64(r.u64()?);
-        let _version = r.u32()?;
         let fields = r.count(12)?;
         let first = sizes.len();
         for _ in 0..fields {
@@ -681,7 +675,7 @@ pub fn shared_hash(bytes: &[u8]) -> Result<u64, String> {
         h.write_u64(r.u64()?);
         h.write_str(text(r.sized()?)?);
     }
-    if format >= 3 {
+    {
         for _ in 0..r.count(8)? {
             let name = text(r.sized()?)?;
             let block = r.sized()?;
@@ -693,8 +687,9 @@ pub fn shared_hash(bytes: &[u8]) -> Result<u64, String> {
             h.write(block);
         }
     }
-    if format == 4 {
-        h.write_str(text(r.sized()?)?);
+    let resume = text(r.sized()?)?;
+    if !resume.is_empty() {
+        h.write_str(resume);
     }
     if !r.0.is_done() {
         return Err(format!("snapshot: {} trailing bytes", r.0.remaining()));
@@ -1799,7 +1794,6 @@ mod tests {
     fn ty(name: &str, fields: &[&str]) -> Type {
         let schema = Schema {
             name: name.into(),
-            version: 1,
             doc: String::new(),
             fields: fields
                 .iter()
@@ -1822,7 +1816,6 @@ mod tests {
     /// og.Time-like resource, in the older engine's types.
     fn world() -> Snapshot {
         Snapshot {
-            format: 3,
             types: vec![
                 ty("Position", &["x", "y"]),
                 ty("Speed", &["v"]),

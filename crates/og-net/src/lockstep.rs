@@ -84,11 +84,6 @@ mod peers;
 mod session;
 mod ticks;
 
-/// The version of lockstep's messages: a `start` of another version is
-/// refused, so peers on different engines never play together.
-pub const WIRE_VERSION: u64 = 4;
-
-/// og.Lockstep's settings, as the game set them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Config {
     pub enabled: bool,
@@ -441,7 +436,7 @@ fn start_msg(
         .collect();
     json!({
         "k": "start",
-        "v": WIRE_VERSION,
+        "engineBuild": og_core::build_identity::ENGINE,
         "tick": tick,
         "start": run.start,
         "players": run.players,
@@ -463,11 +458,8 @@ fn start_msg(
 type Parsed = (Run, u64, Vec<u8>, Vec<(u64, u32, Vec<u8>)>, Vec<(u32, u64)>);
 
 fn parse_start(d: &Value) -> Result<Parsed, String> {
-    let v = d["v"].as_u64().unwrap_or(1);
-    if v != WIRE_VERSION {
-        return Err(format!(
-            "it speaks lockstep version {v} and this engine {WIRE_VERSION}: both peers need the same engine version"
-        ));
+    if d["engineBuild"].as_str() != Some(og_core::build_identity::ENGINE) {
+        return Err("lockstep peers use different engine builds; both peers need the exact same engine build".into());
     }
     parse_run(d).ok_or_else(|| "it is malformed".to_string())
 }

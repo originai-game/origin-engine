@@ -74,7 +74,7 @@ pub fn parse(text: &str) -> Result<Api, Vec<Diagnostic>> {
         }]);
     }
     let mut loader = load::Loader { diags: Vec::new() };
-    let mut api = loader.api(doc.version, &doc.body.entries);
+    let mut api = loader.api(&doc.body.entries);
     api.source = text.lines().map(str::to_string).collect();
     let mut diags = loader.diags;
     diags.extend(validate::validate(&api));

@@ -54,7 +54,6 @@ impl CookedAnimation {
         let aligned = og_blob::AlignedBytes::from_slice(bytes);
         let expect = Expect {
             type_hash: format::Animation::type_hash(),
-            schema_version: format::Animation::schema_version(),
             stamp: None,
         };
         let blob = Blob::open(aligned.as_slice(), id, &expect)?;

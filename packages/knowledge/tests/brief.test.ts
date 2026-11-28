@@ -60,7 +60,7 @@ test.skipIf(!process.env.OG_BIN)("project briefs use the restricted JSON/TS boot
   mkdirSync(join(dir, "lib"));
   mkdirSync(join(dir, "content/looks"), { recursive: true });
   mkdirSync(join(dir, "assets/palettes"), { recursive: true });
-  writeFileSync(join(dir, "og-project.json"), JSON.stringify({ version: 1, engine: "0.9.0", name: "Brief", look: { $ogRef: "base/looks/brief" } }));
+  writeFileSync(join(dir, "og-project.json"), JSON.stringify({ engine: "0.9.0", name: "Brief", look: { $ogRef: "base/looks/brief" } }));
   writeFileSync(join(dir, "project.ts"), `import { defineProject } from "@origingame/engine/author";
 import { choices } from "./lib/choices.ts";
 export default defineProject({ id: "brief", entry: "src/main.ts", create: choices });`);
@@ -116,7 +116,7 @@ export default defineProject({ id: "brief", entry: "src/main.ts", create: choice
   expect(readLook(dir).profile).toBe("3d");
   expect(readAudioChoices(dir)).toEqual({ music: "orchestral", genre: "strategy", mood: "cold" });
   // Removing the look must not reuse the old report's pixel/cold contract.
-  writeFileSync(join(dir, "og-project.json"), JSON.stringify({ version: 1, engine: "0.9.0", name: "Brief" }));
+  writeFileSync(join(dir, "og-project.json"), JSON.stringify({ engine: "0.9.0", name: "Brief" }));
   for (const form of ["2d", "3d"]) {
     writeFileSync(choices, `export const choices = { form: "${form}", music: "ambient", genre: "rpg" };`);
     const plain = readLook(dir);

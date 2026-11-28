@@ -1,6 +1,6 @@
 // The page side of the platform's `og-probe` wire
-// (origingame/origin/packages/contracts/src/probe-wire.ts, wire 1, probe
-// protocol 5) over the engine's in-page probe. The engine runs in a Worker,
+// (origingame/origin/packages/contracts/src/probe-wire.ts, current shape,
+// exact engine build identity) over the in-page probe. The engine runs in a Worker,
 // so every member is answered asynchronously through the shell's request
 // ring (or postMessage without isolation); the wire's shapes are the
 // contract's whatever the engine answers.
@@ -11,7 +11,7 @@
 //   is the origin the page was told: `window.__OG_STAGE_HOST__`; a page that
 //   was told no origin sends nothing;
 // - every post names that origin; `"*"` is never used;
-// - anything else (another `og`, another `v`, not a call, a foreign source or
+// - anything else (another `og`, another engine build, not a call, a foreign source or
 //   origin) gets no result and no error.
 //
 // A publish build serves the 7 player members (hello, tick, state, pick,
@@ -20,7 +20,8 @@
 
 // The generated constants (src/generated/consts.ts): the IDL's, so the shell
 // and the engine's probe (`og-probe`) state the same numbers once.
-import { PLAYTEST_MAX_TICKS, PROBE_VERSION, PROBE_WIRE_VERSION } from "../src/generated/consts.ts";
+import { PLAYTEST_MAX_TICKS } from "../src/generated/consts.ts";
+import { ENGINE_BUILD } from "../src/build-identity.ts";
 
 export const PROBE_WIRE = "probe";
 export const STAGE_HOST_GLOBAL = "__OG_STAGE_HOST__";
@@ -137,7 +138,7 @@ export function createWire(options: WireOptions) {
   /** One engine member; a member this build does not serve is `unsupported`, any other error `failed`. */
   const member = async (method: string, params: Record<string, unknown> = {}): Promise<unknown> => {
     try {
-      return await need()(method, params);
+      return await need()(method, method === "hello" ? { ...params, engineBuild: ENGINE_BUILD } : params);
     } catch (e) {
       if (e instanceof WireError) throw e;
       const code = (e as { code?: unknown }).code;
@@ -151,8 +152,8 @@ export function createWire(options: WireOptions) {
   };
   const state = async () => wireState(await member("state"));
 
-  function hello(): { protocol: 5 | null; substrate: "origin-engine" | null } {
-    return options.probe() ? { protocol: PROBE_VERSION, substrate: "origin-engine" } : { protocol: null, substrate: null };
+  function hello(): { engineBuild: string; substrate: "origin-engine" | null } {
+    return { engineBuild: ENGINE_BUILD, substrate: options.probe() ? "origin-engine" : null };
   }
 
   async function answer(method: string, params: Record<string, unknown>, received: number): Promise<unknown> {
@@ -289,7 +290,7 @@ export function createWire(options: WireOptions) {
     if (!origin || origin === "*") return;
     for (const target of to ? [to] : callers()) {
       try {
-        target.postMessage({ og: PROBE_WIRE, v: PROBE_WIRE_VERSION, ...message }, origin);
+        target.postMessage({ og: PROBE_WIRE, engineBuild: ENGINE_BUILD, ...message }, origin);
       } catch {
         /* the host went away */
       }
@@ -301,10 +302,14 @@ export function createWire(options: WireOptions) {
     const from = callers().find((w) => w === event.source);
     if (!from || !origin || event.origin !== origin) return;
     const data = plain(event.data);
-    if (!data || data["og"] !== PROBE_WIRE || data["v"] !== PROBE_WIRE_VERSION || data["kind"] !== "call") return;
+    if (!data || data["og"] !== PROBE_WIRE || data["kind"] !== "call") return;
     const id = data["id"];
     const params = plain(data["params"]);
     if (typeof id !== "string" || typeof data["method"] !== "string" || !params) return;
+    if (data["engineBuild"] !== ENGINE_BUILD) {
+      post({ kind: "error", id, code: "refused", message: "probe peers use different engine builds; engineBuild must match the exact engine build" }, from);
+      return;
+    }
     const received = now();
     answer(data["method"], params, received).then(
       (result) => {
@@ -325,7 +330,7 @@ export function createWire(options: WireOptions) {
         return;
       }
       const h = hello();
-      const key = `${origin}|${h.protocol}|${h.substrate}`;
+      const key = `${origin}|${h.engineBuild}|${h.substrate}`;
       if (key === last) return;
       last = key;
       post({ kind: "hello", ...h });

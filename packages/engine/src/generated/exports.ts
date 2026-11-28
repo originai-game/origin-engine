@@ -141,7 +141,7 @@ export const VectorArt = ((value = 0 as Api.VectorArt, options) => spec("VectorA
 export const UiMaterial = ((value = 0 as Api.UiMaterial, options) => spec("UiMaterial", value, options)) as typeof Api.UiMaterial;
 
 // probe
-export { PROBE_GLOBAL, PROBE_VERSION, PROBE_WIRE_VERSION, REPLAY_SEED_PARAM, PLAYTEST_MAX_TICKS, PROBE_PROGRAM_MAX_OPERATIONS, CAPTURE_FIT } from "./consts.ts";
+export { PROBE_GLOBAL, REPLAY_SEED_PARAM, PLAYTEST_MAX_TICKS, PROBE_PROGRAM_MAX_OPERATIONS, CAPTURE_FIT } from "./consts.ts";
 
 // terrain
 export const TerrainData = ((value = 0 as Api.TerrainData, options) => spec("TerrainData", value, options)) as typeof Api.TerrainData;

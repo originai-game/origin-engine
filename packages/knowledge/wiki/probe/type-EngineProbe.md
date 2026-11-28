@@ -6,25 +6,25 @@ Module [`probe`](../probe.md) · [index](../index.md)
 
 ### `EngineProbe` (interface)
 
-The engine's probe: protocol 5 plus the wire members of the loopback WebSocket and the in-page request ring.
+The engine's current probe shape and wire members of the loopback WebSocket and the in-page request ring; peers must share the exact engine build identity.
 
 Extends [`RuntimeProbe`](../probe/type-RuntimeProbe.md#type-RuntimeProbe): every member of it is a member here.
 
 ```ogt
 interface EngineProbe {
-  doc "The engine's probe: protocol 5 plus the wire members of the loopback WebSocket and the in-page request ring."
+  doc "The engine's current probe shape and wire members of the loopback WebSocket and the in-page request ring; peers must share the exact engine build identity."
   extends RuntimeProbe
   publish false
   # members follow, each quoted below
 ```
 
-<sub>Module `probe` line 897</sub>
+<sub>Module `probe` line 894</sub>
 
 <a id="member-EngineProbe-hello"></a>
 
 #### `EngineProbe.hello`
 
-Who is speaking: protocol, wire, engine version, tick rate, renderer tier, build.
+Who is speaking: exact engine build identity, engine release, tick rate, renderer tier and build kind.
 
 ```ts
 EngineProbe.hello(): Hello
@@ -36,13 +36,13 @@ Binding symbol `og_engine_probe_hello` · publish builds: kept
 
 ```ogt
 fn hello {
-  doc "Who is speaking: protocol, wire, engine version, tick rate, renderer tier, build."
+  doc "Who is speaking: exact engine build identity, engine release, tick rate, renderer tier and build kind."
   publish true
   returns Hello
 }
 ```
 
-<sub>Module `probe` line 902</sub>
+<sub>Module `probe` line 899</sub>
 
 <a id="member-EngineProbe-capture"></a>
 
@@ -94,7 +94,7 @@ fn capture {
 }
 ```
 
-<sub>Module `probe` line 907</sub>
+<sub>Module `probe` line 904</sub>
 
 <a id="member-EngineProbe-captureViews"></a>
 
@@ -137,7 +137,7 @@ fn captureViews {
 }
 ```
 
-<sub>Module `probe` line 927</sub>
+<sub>Module `probe` line 924</sub>
 
 <a id="member-EngineProbe-visible"></a>
 
@@ -168,7 +168,7 @@ fn visible {
 }
 ```
 
-<sub>Module `probe` line 942</sub>
+<sub>Module `probe` line 939</sub>
 
 <a id="member-EngineProbe-marks"></a>
 
@@ -204,7 +204,7 @@ fn marks {
 }
 ```
 
-<sub>Module `probe` line 948</sub>
+<sub>Module `probe` line 945</sub>
 
 <a id="member-EngineProbe-timeline"></a>
 
@@ -227,7 +227,7 @@ fn timeline {
 }
 ```
 
-<sub>Module `probe` line 957</sub>
+<sub>Module `probe` line 954</sub>
 
 <a id="member-EngineProbe-sweep"></a>
 
@@ -257,7 +257,7 @@ fn sweep {
 }
 ```
 
-<sub>Module `probe` line 961</sub>
+<sub>Module `probe` line 958</sub>
 
 <a id="member-EngineProbe-reload"></a>
 
@@ -280,7 +280,7 @@ fn reload {
 }
 ```
 
-<sub>Module `probe` line 968</sub>
+<sub>Module `probe` line 965</sub>
 
 <a id="member-EngineProbe-snapshot"></a>
 
@@ -303,7 +303,7 @@ fn snapshot {
 }
 ```
 
-<sub>Module `probe` line 972</sub>
+<sub>Module `probe` line 969</sub>
 
 <a id="member-EngineProbe-restore"></a>
 
@@ -332,7 +332,7 @@ fn restore {
 }
 ```
 
-<sub>Module `probe` line 976</sub>
+<sub>Module `probe` line 973</sub>
 
 <a id="member-EngineProbe-dump"></a>
 
@@ -362,7 +362,7 @@ fn dump {
 }
 ```
 
-<sub>Module `probe` line 982</sub>
+<sub>Module `probe` line 979</sub>
 
 <a id="member-EngineProbe-commands"></a>
 
@@ -390,7 +390,7 @@ fn commands {
 }
 ```
 
-<sub>Module `probe` line 989</sub>
+<sub>Module `probe` line 986</sub>
 
 <a id="member-EngineProbe-listen"></a>
 
@@ -420,7 +420,7 @@ fn listen {
 }
 ```
 
-<sub>Module `probe` line 994</sub>
+<sub>Module `probe` line 991</sub>
 
 <a id="member-EngineProbe-memory"></a>
 
@@ -443,7 +443,7 @@ fn memory {
 }
 ```
 
-<sub>Module `probe` line 1001</sub>
+<sub>Module `probe` line 998</sub>
 
 <a id="member-EngineProbe-describe"></a>
 
@@ -473,7 +473,7 @@ fn describe {
 }
 ```
 
-<sub>Module `probe` line 1005</sub>
+<sub>Module `probe` line 1002</sub>
 
 <a id="member-EngineProbe-expect"></a>
 
@@ -501,7 +501,7 @@ fn expect {
 }
 ```
 
-<sub>Module `probe` line 1012</sub>
+<sub>Module `probe` line 1009</sub>
 
 <a id="member-EngineProbe-expectations"></a>
 
@@ -524,7 +524,7 @@ fn expectations {
 }
 ```
 
-<sub>Module `probe` line 1017</sub>
+<sub>Module `probe` line 1014</sub>
 
 <a id="member-EngineProbe-assertions"></a>
 
@@ -554,7 +554,7 @@ fn assertions {
 }
 ```
 
-<sub>Module `probe` line 1021</sub>
+<sub>Module `probe` line 1018</sub>
 
 <a id="member-EngineProbe-assertionEvents"></a>
 
@@ -577,7 +577,7 @@ fn assertionEvents {
 }
 ```
 
-<sub>Module `probe` line 1028</sub>
+<sub>Module `probe` line 1025</sub>
 
 <a id="member-EngineProbe-observe"></a>
 
@@ -611,7 +611,7 @@ fn observe {
 }
 ```
 
-<sub>Module `probe` line 1032</sub>
+<sub>Module `probe` line 1029</sub>
 
 <a id="member-EngineProbe-pickUi"></a>
 
@@ -641,7 +641,7 @@ fn pickUi {
 }
 ```
 
-<sub>Module `probe` line 1042</sub>
+<sub>Module `probe` line 1039</sub>
 
 <a id="member-EngineProbe-logs"></a>
 
@@ -671,7 +671,7 @@ fn logs {
 }
 ```
 
-<sub>Module `probe` line 1048</sub>
+<sub>Module `probe` line 1045</sub>
 
 <a id="member-EngineProbe-set"></a>
 
@@ -701,7 +701,7 @@ fn set {
 }
 ```
 
-<sub>Module `probe` line 1055</sub>
+<sub>Module `probe` line 1052</sub>
 
 <a id="member-EngineProbe-get"></a>
 
@@ -729,4 +729,4 @@ fn get {
 }
 ```
 
-<sub>Module `probe` line 1061</sub>
+<sub>Module `probe` line 1058</sub>

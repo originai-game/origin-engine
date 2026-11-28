@@ -24,7 +24,7 @@ guide search entries are shipped.
 source) and runs the tests in `tests/`. Validation checks the generated
 reference's headers and links, the look catalogue and the scaffold.
 `bun scripts/validate.ts --bundle` prints the text payload in the
-platform's `readProductionBundle` shape (`{ schemaVersion: 1, files }`).
+platform's `readProductionBundle` shape (`{ files }`). Knowledge documents have one current shape, with no schema or format revision field. `knowledge.json` names `overlay` and `mounts`; `looks/catalogue.json` names `categories`, `ui`, `artBibleTemplate` and `styles`; `rules/platform.json` carries the current rules; `scaffold/distribution.json` names binary `files`; `scaffold/origin-engine.json` names the distribution, substrate, engine and template. Engine and template package release versions remain product identities. The scaffold's `og-project.json` is `{ engine, name, look? }`, with a concrete engine release and no `version` field. `creation.json` is the current creation choices, labels, schema and styles without `schemaVersion`; read those fields directly and reject an unknown shape rather than dispatching by revision.
 
 `bun scripts/mount.ts <origin-agent checkout> [--check] [--commit <rev> | --package <dir>]`
 writes the payload into the checkout's `knowledge/`, which must contain

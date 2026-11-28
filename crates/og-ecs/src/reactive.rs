@@ -53,8 +53,6 @@ use og_core::{Error, ErrorKind, Result};
 
 /// The name of the reactive state among the snapshot's state blocks.
 pub(crate) const BLOCK: &str = "og.ecs";
-/// The reactive block's byte version.
-const VERSION: u32 = 1;
 /// How deep hooks may run hooks.
 const MAX_HOOK_DEPTH: u32 = 16;
 
@@ -644,7 +642,7 @@ impl World {
         let mut out = Vec::new();
         let mut w = ByteWriter::new(&mut out);
         let r = &self.reactive;
-        w.length(VERSION as usize);
+        w.build_identity();
         w.u64(r.change_tick);
         w.u64(r.step_start);
         w.length(self.systems.len());
@@ -717,12 +715,7 @@ impl World {
         mut report: Option<&mut crate::MigrationReport>,
     ) -> Result<SavedReactive> {
         let mut r = ByteReader::new(bytes, "snapshot");
-        let version = r.length()? as u32;
-        if version != VERSION {
-            return Err(bad(format!(
-                "the og.ecs block is version {version}, this engine reads {VERSION}"
-            )));
-        }
+        r.build_identity()?;
         let mut out = SavedReactive {
             change_tick: r.u64()?,
             step_start: r.u64()?,

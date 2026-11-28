@@ -50,6 +50,7 @@
 // later); with --json one JSON line:
 //   { event: "build", ok, out, publish, files: [{ path, bytes, compressed, codec }], total, downloads, probe: { build, members }, manifest }
 
+import { ENGINE_BUILD } from "../build-identity.ts";
 import { appendFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { referencedModules } from "./modules.ts";
@@ -274,7 +275,6 @@ function publishAssets(project: string, manifest: string): PublishAssets {
 
 /** og-build.json (docs/web-export.md §The manifest). */
 export interface BuildManifest {
-  readonly format: 1;
   readonly engine: { readonly name: "origin-engine"; readonly version: string; readonly pinned: string };
   readonly build: "publish" | "dev";
   /** Unreachable outputs omitted from this export, and conservative computed-load retention. */
@@ -310,7 +310,7 @@ export interface BuildManifest {
   readonly names: Readonly<Record<string, string>>;
   /** Font-pack faces explicitly fetched before start, with their raw byte sizes. Absent in older builds. */
   readonly fontPreloads?: readonly BuildFile[];
-  readonly probe: { readonly protocol: 5; readonly wire: 1; readonly build: string; readonly members: readonly string[] };
+  readonly probe: { readonly engineBuild: string; readonly build: string; readonly members: readonly string[] };
   readonly crossOriginIsolation: "required" | "preferred" | "off";
   /**
    * Where the package is served from (docs/web-export.md §Asset base):
@@ -610,15 +610,15 @@ export const ENGINE_FACTS = join(ENGINE_ROOT, "dist", "build-facts.json");
 
 /**
  * The file builds keep their facts in: `facts.json` in `OG_BUILD_CACHE`, or
- * in `~/.cache/origingame/build-v1` (`%LOCALAPPDATA%\origingame\build-v1`
+ * in `~/.cache/origingame/build` (`%LOCALAPPDATA%\origingame\build`
  * without a home). Null when `OG_BUILD_CACHE` is `off` or empty, or there is
  * no directory to use: the build then recomputes.
  */
 export function factsFile(env: Record<string, string | undefined> = process.env): string | null {
   const given = env.OG_BUILD_CACHE;
   if (given !== undefined) return given === "" || given === "off" ? null : join(given, "facts.json");
-  if (env.HOME) return join(env.HOME, ".cache", "origingame", "build-v1", "facts.json");
-  if (env.LOCALAPPDATA) return join(env.LOCALAPPDATA, "origingame", "build-v1", "facts.json");
+  if (env.HOME) return join(env.HOME, ".cache", "origingame", "build", "facts.json");
+  if (env.LOCALAPPDATA) return join(env.LOCALAPPDATA, "origingame", "build", "facts.json");
   return null;
 }
 
@@ -1239,7 +1239,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
   };
   writeFileSync(join(out, "index.html"), pageHtml({ settings, profile, publish, config, icon, pwa: publish, play: served("play.js"), css: served("shell.css"), install: served("install.js") }));
   writeFileSync(join(out, "_headers"), headersFile(p.isolation, Object.values(names)));
-  if (p.isolation !== "off") writeFileSync(join(out, "origingame.runtime.json"), JSON.stringify({ version: 1, crossOriginIsolated: true }) + "\n");
+  if (p.isolation !== "off") writeFileSync(join(out, "origingame.runtime.json"), JSON.stringify({ crossOriginIsolated: true }) + "\n");
   if (publish) {
     const webmanifest = {
       id: "./",
@@ -1299,7 +1299,6 @@ export async function webBuild(project: string, entry: string, out: string, publ
   const probe = await probeOf(join(out, served("origin-engine.js")), join(out, served("origin-engine_bg.wasm")), profile);
   const rows = fileRows();
   const manifest: BuildManifest = {
-    format: 1,
     engine: { name: "origin-engine", version: ENGINE_VERSION, pinned: settings.engine },
     build: publish ? "publish" : "dev",
     delivery,
@@ -1312,7 +1311,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
     lanes: lanes ? { glue: served("origin-engine-lanes.js"), wasm: served("origin-engine-lanes_bg.wasm") } : null,
     names,
     fontPreloads: rows.filter((f) => preloads.has(f.path)),
-    probe: { protocol: 5, wire: 1, build: probe?.build ?? (publish ? "publish" : "release"), members: probe?.members ?? [] },
+    probe: { engineBuild: ENGINE_BUILD, build: probe?.build ?? (publish ? "publish" : "release"), members: probe?.members ?? [] },
     crossOriginIsolation: p.isolation,
     assets: p.assets ? { base: p.assets, origin: new URL(p.assets).origin } : null,
     content: p.content ? { base: p.content, origin: new URL(p.content).origin } : null,

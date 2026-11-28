@@ -315,29 +315,21 @@ fn a_snapshot_carries_mesh_colliders_by_their_asset_and_restores_to_the_same_wor
     }
     let saved = w.snapshot();
     let hash = w.world_hash();
-    // The format byte is a hard boundary, including missing/unknown formats.
+    // A state block from a different engine cannot partially restore a world.
     let mut edit = og_ecs::SnapshotEdit::from_bytes(&saved).unwrap();
-    let block = edit.block("og.physics").unwrap().to_vec();
-    assert_eq!(block[0], 2);
-    for bytes in [
-        Vec::new(),
-        [vec![1], block[1..].to_vec()].concat(),
-        [vec![3], block[1..].to_vec()].concat(),
-    ] {
-        edit.set_block("og.physics", bytes).unwrap();
-        let error = w.restore(&edit.to_bytes()).unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("incompatible og.physics state format"),
-            "{error}"
-        );
-        assert_eq!(
-            w.world_hash(),
-            hash,
-            "a refused format leaves the world intact"
-        );
-    }
+    let mut other_build = Vec::new();
+    og_core::bytes::ByteWriter::new(&mut other_build).str("different-engine-source");
+    edit.set_block("og.physics", other_build).unwrap();
+    let error = w.restore(&edit.to_bytes()).unwrap_err();
+    assert!(
+        error.to_string().contains("different engine build"),
+        "{error}"
+    );
+    assert_eq!(
+        w.world_hash(),
+        hash,
+        "a refused build leaves the world intact"
+    );
     // The triangles alone are 7,200 × 12 bytes of indices and 3,721 × 12
     // of positions before their BVH: the save holds none of them.
     assert!(

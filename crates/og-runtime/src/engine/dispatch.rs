@@ -239,7 +239,7 @@ pub(crate) struct Engine {
     /// The time scale a system call last carried, as its `time` reads it.
     pub time_read: super::feel::TimeRead,
     pub state: RefCell<State>,
-    /// og-probe over this engine's world: the command channel and protocol 5.
+    /// og-probe over this engine's world: the command channel and current probe.
     pub probe: RefCell<og_probe::Probe>,
     /// The renderer side, shared with the probe's capture hook.
     pub render: Rc<RefCell<RenderState>>,

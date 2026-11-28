@@ -27,9 +27,6 @@ use std::sync::{Arc, Mutex};
 /// The block's name in snapshots.
 pub(crate) const BLOCK: &str = "og.cells";
 
-/// The layout of the block's bytes.
-const VERSION: u32 = 1;
-
 /// One kept entity.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Row {
@@ -88,7 +85,7 @@ pub(crate) struct Block(pub Shared);
 impl Store {
     fn save(&self, out: &mut Vec<u8>) {
         let mut w = ByteWriter::new(out);
-        w.u32(VERSION);
+        w.build_identity();
         w.u32(self.kept.len() as u32);
         for (cell, rows) in &self.kept {
             w.u64(*cell);
@@ -113,25 +110,18 @@ impl Store {
                 w.u64(*e);
             }
         }
-        // Keep the bytes (and hashes) of error-free worlds unchanged.
-        if !self.retries.is_empty() {
-            w.u32(0x52545259); // RTRY: optional extension of version 1.
-            w.u32(self.retries.len() as u32);
-            for (cell, retry) in &self.retries {
-                w.u64(*cell);
-                w.u64(retry.scene);
-                w.u32(retry.attempts);
-                w.u64(retry.next);
-            }
+        w.u32(self.retries.len() as u32);
+        for (cell, retry) in &self.retries {
+            w.u64(*cell);
+            w.u64(retry.scene);
+            w.u32(retry.attempts);
+            w.u64(retry.next);
         }
     }
 
     fn read(bytes: &[u8]) -> Result<Store> {
         let mut r = ByteReader::new(bytes, BLOCK);
-        let version = r.u32()?;
-        if version != VERSION {
-            return Err(bad(&format!("has version {version}, not {VERSION}")));
-        }
+        r.build_identity()?;
         let mut s = Store::default();
         for _ in 0..r.u32()? {
             let cell = r.u64()?;
@@ -169,21 +159,16 @@ impl Store {
             }
             s.loading.insert(cell, Loading { source, spawned });
         }
-        if !r.is_done() {
-            if r.u32()? != 0x52545259 {
-                return Err(bad("has an unknown extension"));
-            }
-            for _ in 0..r.u32()? {
-                let cell = r.u64()?;
-                s.retries.insert(
-                    cell,
-                    Retry {
-                        scene: r.u64()?,
-                        attempts: r.u32()?,
-                        next: r.u64()?,
-                    },
-                );
-            }
+        for _ in 0..r.u32()? {
+            let cell = r.u64()?;
+            s.retries.insert(
+                cell,
+                Retry {
+                    scene: r.u64()?,
+                    attempts: r.u32()?,
+                    next: r.u64()?,
+                },
+            );
         }
         if !r.is_done() {
             return Err(bad("has bytes after its end"));

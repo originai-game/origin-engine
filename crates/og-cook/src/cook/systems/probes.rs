@@ -84,7 +84,7 @@ impl ProbeRecord {
             v.iter()
                 .fold(Entry::new(k), |e, x| e.with(s(format!("{x}"))))
         };
-        let mut doc = Document::new("probe", 1);
+        let mut doc = Document::new("probe");
         doc.body.push(three("position", self.position));
         doc.body.push(three("box", self.size));
         doc.body.push(Entry::new("room").with(s(self.room.clone())));
@@ -106,8 +106,8 @@ impl ProbeRecord {
 
     pub fn parse(text: &str) -> Result<ProbeRecord, String> {
         let doc = Document::parse(text).map_err(|e| e.to_string())?;
-        if doc.ty != "probe" || doc.version != 1 {
-            return Err(format!("not a probe record ('{}' {})", doc.ty, doc.version));
+        if doc.ty != "probe" {
+            return Err(format!("not a probe record ('{}')", doc.ty));
         }
         for e in &doc.body.entries {
             if !LINES.iter().any(|f| f.key == e.key) {

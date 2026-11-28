@@ -732,7 +732,7 @@ impl RigAsset {
 
     /// An internal text dump, not an author input or a cooked transport.
     pub fn to_text(&self) -> String {
-        let mut s = String::from("type rig\nversion 1\n---\n");
+        let mut s = String::from("type rig\n---\n");
         s.push_str(&format!(
             "scheme {}\n",
             self.scheme.as_deref().unwrap_or("auto")

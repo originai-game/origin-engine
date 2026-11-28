@@ -429,7 +429,6 @@ pub fn sound_chunk_of(bytes: &[u8], path: &str, stamp: u64) -> Result<(u32, Vec<
     let aligned = og_blob::AlignedBytes::from_slice(bytes);
     let expect = Expect {
         type_hash: format::SoundChunk::type_hash(),
-        schema_version: format::SoundChunk::schema_version(),
         stamp: Some(stamp),
     };
     let blob = Blob::open(aligned.as_slice(), path, &expect)?;
@@ -452,7 +451,6 @@ pub fn video_stream_of(
     let aligned = og_blob::AlignedBytes::from_slice(bytes);
     let expect = Expect {
         type_hash: format::VideoStream::type_hash(),
-        schema_version: format::VideoStream::schema_version(),
         stamp: Some(stamp),
     };
     let blob = Blob::open(aligned.as_slice(), path, &expect)?;
@@ -516,7 +514,6 @@ pub fn video_chunk_of(bytes: &[u8], path: &str, stamp: u64) -> Result<CookedVide
     let aligned = og_blob::AlignedBytes::from_slice(bytes);
     let expect = Expect {
         type_hash: format::VideoChunk::type_hash(),
-        schema_version: format::VideoChunk::schema_version(),
         stamp: Some(stamp),
     };
     let blob = Blob::open(aligned.as_slice(), path, &expect)?;

@@ -84,6 +84,11 @@ impl<'a> ByteWriter<'a> {
     pub fn str(&mut self, s: &str) {
         self.sized(s.as_bytes());
     }
+
+    /// The exact engine source identity, for persisted state envelopes.
+    pub fn build_identity(&mut self) {
+        self.str(crate::build_identity::ENGINE);
+    }
 }
 
 /// Reads little-endian values in order, checking every read against the end.
@@ -105,6 +110,16 @@ impl<'a> ByteReader<'a> {
     /// A parse error about these bytes: `"{what}: {reason}"`.
     pub fn error(&self, reason: impl std::fmt::Display) -> Error {
         Error::new(ErrorKind::Parse, format!("{}: {reason}", self.what))
+    }
+
+    /// Refuses state from another engine before any state is decoded.
+    pub fn build_identity(&mut self) -> Result<()> {
+        if self.str()? != crate::build_identity::ENGINE {
+            return Err(
+                self.error("written by a different engine build; old state is not supported")
+            );
+        }
+        Ok(())
     }
 
     /// The bytes read so far.

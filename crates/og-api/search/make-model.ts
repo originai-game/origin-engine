@@ -46,7 +46,7 @@ for (let i = 0; i < words.length; i++) {
   }
 }
 const hdr = Buffer.alloc(20);
-hdr.write("OGWORDS1");
+hdr.write("OGWORDS\0");
 hdr.writeUInt32LE(words.length, 8);
 hdr.writeUInt32LE(dim, 12);
 hdr.writeUInt32LE(vocab[tok.model.unk_token]!, 16);

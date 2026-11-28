@@ -10,10 +10,6 @@ use super::jsmath::{self as m, hypot, max, min, round, to_i32, to_u32, truthy};
 use super::json::Val;
 use std::f64::consts::PI;
 
-/// The renderer's version: part of what the cook hashes, so a change to
-/// what it draws cooks every effect again.
-pub const ENGINE_VERSION: u32 = 1;
-
 pub(super) const TAU: f64 = PI * 2.0;
 pub(super) const DEG: f64 = PI / 180.0;
 /// Heat that forces the darkest ramp colour (void cores).

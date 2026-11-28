@@ -24,7 +24,7 @@ test.skipIf(!clones(dir))("a cloned project past 512 MiB is admitted", () => {
   try {
     const project = join(dir, "project");
     mkdirSync(join(project, "cooked"), { recursive: true });
-    const metadata = '{"version":1,"name":"Clone","engine":"0.9.0"}\n';
+    const metadata = '{"name":"Clone","engine":"0.9.0"}\n';
     writeFileSync(join(project, "og-project.json"), metadata);
     writeFileSync(join(project, "project.ts"), 'import {defineProject} from "@origingame/engine/author"; export default defineProject({id:"clone",entry:"src/main.ts"});\n');
     // Sparse: 600 MiB long, no blocks written.

@@ -33,7 +33,7 @@
 use crate::config::{Config, TeleportPolicy};
 use crate::protocol::{
     ACK_WINDOW, Authority, AvatarState, ClientMsg, Enter, Hello, MAX_EVENT, MAX_FIELDS, ObjectOp,
-    PROTOCOL, Refusal, ServerMsg, SharedObject, SnapshotHead, Welcome, mask,
+    Refusal, ServerMsg, SharedObject, SnapshotHead, Welcome, mask,
 };
 use crate::view::{acked, baseline_index};
 use crate::wire::Writer;
@@ -413,11 +413,11 @@ impl Shard {
             this.stats.refusals += 1;
             Err((r, m))
         };
-        if h.version != PROTOCOL {
+        if h.engine_build != og_core::build_identity::ENGINE {
             return refused(
                 self,
                 Refusal::Version,
-                format!("this server speaks protocol {PROTOCOL}, not {}", h.version),
+                "shared-world peers use different engine builds".into(),
             );
         }
         if self.draining {

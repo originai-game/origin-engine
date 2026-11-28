@@ -143,9 +143,8 @@ fn keep_fresh(cx: &Cx, plan: &mut [Planned], threads: usize) {
         ..
     } = *cx;
     // Up to date: the manifest's stamp and file agree, and the file still
-    // holds the type and schema version the loader expects today (a schema
-    // change without a cooker bump would otherwise keep a blob the loader
-    // refuses). Each output's file is read for it, all at once.
+    // holds the layout-derived type hash the loader expects today.
+    // Each output's file is read for it, all at once.
     let fresh = each(plan, threads, |p| {
         let want = format::expected_header(p.ty);
         old_outputs.get(p.id.as_str()).is_some_and(|o| {
@@ -156,7 +155,7 @@ fn keep_fresh(cx: &Cx, plan: &mut [Planned], threads: usize) {
                         && hash_bytes(&b) == o.hash
                         && og_blob::Blob::parse(&b, &p.file).is_ok_and(|blob| {
                             let h = blob.header();
-                            want == Some((h.type_hash, h.schema_version))
+                            want == Some(h.type_hash)
                         })
                 })
         })

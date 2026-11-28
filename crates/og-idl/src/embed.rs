@@ -27,7 +27,7 @@ pub struct Model {
 pub fn model() -> &'static Model {
     static M: OnceLock<Model> = OnceLock::new();
     M.get_or_init(|| {
-        Model::read(WORDS).expect("crates/og-api/search/words.bin is an OGWORDS1 model")
+        Model::read(WORDS).expect("crates/og-api/search/words.bin is an OGWORDS model")
     })
 }
 
@@ -36,7 +36,7 @@ impl Model {
         let u32_at = |at: usize| -> Option<u32> {
             Some(u32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
         };
-        if b.get(..8)? != b"OGWORDS1" {
+        if b.get(..8)? != b"OGWORDS\0" {
             return None;
         }
         let n = u32_at(8)? as usize;

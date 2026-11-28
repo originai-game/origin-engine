@@ -49,11 +49,7 @@ pub(crate) fn cook_strings(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
             format::StringFontRow { offset, len }
         })
         .collect();
-    let mut w = BlobWriter::new(
-        format::Strings::type_hash(),
-        format::Strings::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Strings::type_hash(), stamp);
     w.table(
         "meta",
         &[format::StringsMeta {

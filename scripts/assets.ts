@@ -2,7 +2,7 @@
 // asset store, addressed by their SHA-256 (docs/ci.md §The asset store). A
 // directory that owns pinned files keeps an `og-assets.json` beside them:
 //
-//   { "version": 1, "files": [{ "path", "sha256", "size", "visibility": "public"|"private", "source"?, "licence"? }] }
+//   { "files": [{ "path", "sha256", "size", "visibility": "public"|"private", "source"?, "licence"? }] }
 //
 // `path` is relative to the manifest's directory and stays inside it. The
 // manifest names no location: every pin is read from
@@ -62,8 +62,8 @@ class Manifest {
       if (!create) fail(`${shown(this.file)} does not exist`);
       return;
     }
-    const read = JSON.parse(readFileSync(this.file, "utf8")) as { version?: unknown; files?: unknown };
-    if (read.version !== 1 || !Array.isArray(read.files)) fail(`${shown(this.file)}: expected { "version": 1, "files": [...] }`);
+    const read = JSON.parse(readFileSync(this.file, "utf8")) as { files?: unknown };
+    if (!read || Object.keys(read).some(key => key !== "files") || !Array.isArray(read.files)) fail(`${shown(this.file)}: expected { "files": [...] }`);
     for (const pin of read.files as Pin[]) {
       if (typeof pin.path !== "string" || !/^[a-f0-9]{64}$/.test(pin.sha256) || !Number.isSafeInteger(pin.size) || pin.size < 0
         || (pin.visibility !== "public" && pin.visibility !== "private")) {
@@ -83,7 +83,7 @@ class Manifest {
 
   write(): void {
     this.pins.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
-    writeFileSync(this.file, `${JSON.stringify({ version: 1, files: this.pins }, null, 2)}\n`);
+    writeFileSync(this.file, `${JSON.stringify({ files: this.pins }, null, 2)}\n`);
     ignore(this.dir, this.pins.map((p) => p.path));
   }
 }

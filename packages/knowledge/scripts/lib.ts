@@ -52,13 +52,18 @@ export interface Mount {
 }
 
 export interface Manifest {
-  readonly schemaVersion: 1;
   readonly overlay: string;
   readonly mounts: readonly Mount[];
 }
 
 export function readManifest(pkg: string): Manifest {
-  return JSON.parse(readFileSync(join(pkg, "knowledge.json"), "utf8")) as Manifest;
+  const value = JSON.parse(readFileSync(join(pkg, "knowledge.json"), "utf8"));
+  if (!value || typeof value.overlay !== "string" || !Array.isArray(value.mounts)
+    || Object.keys(value).some(key => !["about", "overlay", "mounts"].includes(key))
+    || value.mounts.some((m: Mount) => !m || typeof m.from !== "string" || typeof m.to !== "string")) {
+    throw new Error("knowledge.json: expected { about?, overlay, mounts: [{ from, to }] }");
+  }
+  return value as Manifest;
 }
 
 /** One file of the payload: its production path, where it came from, its bytes. */

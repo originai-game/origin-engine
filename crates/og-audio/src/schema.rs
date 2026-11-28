@@ -43,7 +43,7 @@ impl Bus {
 /// plays; setting `playing` to false stops it; a one-shot that reaches its
 /// end sets `playing` back to false and emits `og.SoundEnded`.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.AudioSource", version = 4)]
+#[reflect(name = "og.AudioSource")]
 pub struct AudioSource {
     /// The sound to play (a Sound handle); 0 plays nothing. A handle not yet in the bank waits and starts on the first tick it is there.
     pub sound: u64,
@@ -354,7 +354,7 @@ pub struct SoundEnded {
 /// Engine-owned: what the mixer was last told about a playing source, and
 /// where the tick side's playhead is. Present while the source plays.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Reflect)]
-#[reflect(name = "og.AudioPlayback", version = 2)]
+#[reflect(name = "og.AudioPlayback")]
 pub struct AudioPlayback {
     /// The voice id.
     pub voice: u32,
@@ -443,7 +443,7 @@ pub use og_ecs::transform::{Parent, Transform};
 /// bus (the first in query order counts); changes reach the mixer as `fx`
 /// commands in the stream.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.AudioBusFx", version = 2)]
+#[reflect(name = "og.AudioBusFx")]
 pub struct AudioBusFx {
     /// The bus these effects are on.
     #[reflect(variants = ["master", "music", "sfx", "ui"], default = 1)]
@@ -810,7 +810,7 @@ pub mod event_order {
 /// og.AudioSource and og.AudioEventVoice, parented to this entity, so a
 /// spatial event is heard where its entity is), despawned when it ends.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.AudioEvent", version = 2)]
+#[reflect(name = "og.AudioEvent")]
 pub struct AudioEvent {
     /// The variations (og.load.sound or og.audio.createSound handles); 0s are skipped.
     pub sounds: List<u64, 8>,

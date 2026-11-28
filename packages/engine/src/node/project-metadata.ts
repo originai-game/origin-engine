@@ -11,7 +11,6 @@ export class ProjectMetadataError extends Error {
   constructor(code: ProjectErrorCode, message: string) { super(message); this.code = code; }
 }
 export interface ProjectMetadata {
-  readonly version: 1;
   readonly engine: string;
   readonly name: string;
   readonly look?: string | { readonly $ogRef: string };
@@ -26,8 +25,7 @@ export function parseProjectMetadata(text: string): ProjectMetadata {
   if (typeof v.engine !== "string" || !/^(?:\d+\.\d+\.\d+|dev\.\d{8}\.[1-9]\d*)$/.test(v.engine)) {
     throw new ProjectMetadataError("no_pin", "og-project.json: engine must name a concrete engine version");
   }
-  if (Object.keys(v).some((key) => !["version", "engine", "name", "look"].includes(key))) invalid("unknown project field");
-  if (v.version !== 1) invalid("version must be 1");
+  if (Object.keys(v).some((key) => !["engine", "name", "look"].includes(key))) invalid("unknown project field");
   if (typeof v.name !== "string" || !v.name) invalid("name must not be empty");
   if (Object.hasOwn(v, "look")) {
     const look = v.look;

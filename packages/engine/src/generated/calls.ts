@@ -300,8 +300,8 @@ export class RuntimeProbe {
   static handleOf(o: RuntimeProbe): number {
     return o.#handle;
   }
-  get version(): number {
-    return abi().og_runtime_probe_get_version(this.#handle);
+  get engineBuild(): string {
+    return abi().og_runtime_probe_get_engine_build(this.#handle);
   }
   tick(): number {
     return abi().og_runtime_probe_tick(this.#handle);

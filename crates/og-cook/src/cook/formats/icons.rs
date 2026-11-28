@@ -651,11 +651,7 @@ fn cook(
         uncooked_codepoints: 0,
     };
     let names: Vec<&str> = set.icons.iter().map(|(n, _)| n.as_str()).collect();
-    let mut w = BlobWriter::new(
-        format::Font::type_hash(),
-        format::Font::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Font::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<FontMeta>())
         .table("glyphs", &glyphs, row_hash::<GlyphRow>())
         .table("kerning", &Vec::<KernRow>::new(), row_hash::<KernRow>())
@@ -734,7 +730,7 @@ fn plan_icons<'a>(
             return;
         }
     };
-    let mut parts = vec![b"icons typed 1".as_slice(), &hash];
+    let mut parts = vec![b"icons typed".as_slice(), &hash];
     parts.extend(svgs.values().map(|svg| svg.as_bytes()));
     let st = stamp(&[Area::Font], &parts);
     outs.push((

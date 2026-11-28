@@ -18,7 +18,6 @@ use std::sync::OnceLock;
 /// afternoon's physical sky, the kit's pines scattered where the biomes
 /// laid grass.
 pub const GENERATED_TERRAIN: &str = "type terrain
-version 1
 ---
 height -20 90
 size 1024 1024

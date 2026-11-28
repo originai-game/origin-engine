@@ -32,11 +32,7 @@ pub fn cook(bytes: &[u8], s: &FontSettings, stamp: u64) -> Result<(Vec<u8>, Font
         page_height: 0,
         uncooked_codepoints: 0,
     };
-    let mut w = BlobWriter::new(
-        format::Font::type_hash(),
-        format::Font::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Font::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<FontMeta>())
         .table("glyphs", &Vec::<GlyphRow>::new(), row_hash::<GlyphRow>())
         .table("kerning", &Vec::<KernRow>::new(), row_hash::<KernRow>());
@@ -114,8 +110,8 @@ fn plan_font<'a>(
     let PlanState { early_errors, .. } = state;
     match font_settings(s, &options.font) {
         Ok(f) => {
-            // "font 11": the file and its metrics, no atlas.
-            let st = stamp(&[Area::Font], &[b"font 11", f.describe().as_bytes(), &hash]);
+            // The file and its metrics, no atlas.
+            let st = stamp(&[Area::Font], &[b"font", f.describe().as_bytes(), &hash]);
             outs.push((
                 s.rel.clone(),
                 format::Font::NAME,

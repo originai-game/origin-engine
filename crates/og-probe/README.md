@@ -2,11 +2,13 @@
 
 The command channel and the probe (design §3.3, §3.4; IDL `commands.ogt` and
 `probe.ogt` in `crates/og-api/api/`), over a world the host owns. It
-implements `RuntimeProbe` protocol 5 (`origin/packages/contracts/src/probe.ts`)
+implements the current `RuntimeProbe` shape (`origin/packages/contracts/src/probe.ts`)
 plus the engine's wire members, served as JSON-RPC 2.0 over a loopback
 WebSocket on native and through a transport-free `call(json) -> json` the
 web host drives from its request ring. It depends on `og-core` and `og-ecs`
-only: frames, the UI tree and bundle swaps come in through traits.
+only: frames, the UI tree and bundle swaps come in through traits. Native hello
+calls carry `params.engineBuild`, the exact source-derived engine identity;
+missing or mismatching identities are refused before use.
 
 ## API map
 

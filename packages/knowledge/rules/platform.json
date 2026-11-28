@@ -1,5 +1,4 @@
 {
-  "schemaVersion": 1,
   "about": "The OriginGame platform's knowledge rules, transcribed as data so the package validates without a platform checkout. Refresh with `bun scripts/sync-rules.ts <origingame checkout>`.",
   "payload": {
     "roots": [
@@ -271,13 +270,6 @@
   },
   "scaffold": {
     "pinFile": "origin-engine.json",
-    "pin": {
-      "schema": 1,
-      "probe": {
-        "protocol": 5,
-        "wire": 1
-      }
-    },
     "distributionFile": "distribution.json",
     "distributionEntry": [
       "path",
@@ -292,6 +284,6 @@
       "shared",
       "three"
     ],
-    "source": "packages/game-knowledge/production/game-scaffold/origin-engine/{origin-engine.json,distribution.json}; scripts/production.test.mjs asserts pin.distribution and pin.probe.protocol 5; production/README.md: the payload is UTF-8 text only, binary files are named with digests in distribution.json"
+    "source": "packages/game-knowledge/production/game-scaffold/origin-engine/{origin-engine.json,distribution.json}; production/README.md: the payload is UTF-8 text only, binary files are named with digests in distribution.json; engine-owned connections match the exact engine build identity"
   }
 }

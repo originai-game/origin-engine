@@ -651,7 +651,6 @@ fn contextual_world_author_contracts() {
     power.max = Some(8.0);
     let item = Schema {
         name: "game.Item".into(),
-        version: 1,
         doc: String::new(),
         fields: vec![
             power,

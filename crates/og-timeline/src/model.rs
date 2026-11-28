@@ -3,7 +3,6 @@
 //!
 //! ```text
 //! type timeline
-//! version 1
 //! ---
 //! name "Intro"
 //! duration 8

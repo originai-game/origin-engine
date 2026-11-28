@@ -389,7 +389,7 @@ fn plan_pack<'a>(
     let st = stamp(
         &[Area::Ui],
         &[
-            b"style pack 2",
+            b"style pack",
             &hash,
             refs.join("\n").as_bytes(),
             og_ui_next::pack::design::DEFAULT_PACK.as_bytes(),
@@ -452,11 +452,7 @@ impl Job for PackJob<'_> {
             return Err(CookError(format!("{}: {}", s.rel, errors.join("; "))));
         }
         let data = layer.to_bytes().map_err(CookError)?;
-        let mut w = og_blob::BlobWriter::new(
-            format::Pack::type_hash(),
-            format::Pack::schema_version(),
-            p.stamp,
-        );
+        let mut w = og_blob::BlobWriter::new(format::Pack::type_hash(), p.stamp);
         w.table(
             "meta",
             &[format::PackMeta {

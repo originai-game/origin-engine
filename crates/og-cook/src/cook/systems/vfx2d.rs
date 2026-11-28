@@ -7,7 +7,7 @@ mod json;
 mod layers;
 
 use super::{Source, source_schemas::media::vfx2d::Vfx2d};
-pub use engine::{ENGINE_VERSION, LAYER_TYPES, Rendered};
+pub use engine::{LAYER_TYPES, Rendered};
 use og_anim::{FlipClip, FlipMode, FlipbookSheet, SheetFilter, SheetFrame};
 use serde_json::Value;
 use std::sync::Arc;

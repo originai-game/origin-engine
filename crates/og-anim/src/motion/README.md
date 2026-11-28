@@ -47,8 +47,8 @@ let on_rig = og_anim::retarget(&skeleton.asset(), &HumanoidMap::detect(&skeleton
 
 ## The bundle
 
-One safetensors file written by og-motion-train's `scripts/export.py`
-(`og-motion/1`): `student.*` and `decoder.*` in PyTorch state-dict names,
+One current safetensors shape written by og-motion-train's `scripts/export.py`
+(config has `student` and `decoder`, no format revision): `student.*` and `decoder.*` in PyTorch state-dict names,
 the teacher's frozen `codebook` [5,16,32], motion statistics `stats.mean`
 and `stats.std` [370] and T-pose offsets [30,3,3]. 70.6 MB in f32, 35 MB in
 f16. The codebook, statistics and

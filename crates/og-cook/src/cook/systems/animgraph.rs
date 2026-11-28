@@ -106,11 +106,7 @@ fn plan<'a>(
 struct GraphJob(Vec<u8>);
 impl Job for GraphJob {
     fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
-        let mut w = BlobWriter::new(
-            format::AnimGraph::type_hash(),
-            format::AnimGraph::schema_version(),
-            p.stamp,
-        );
+        let mut w = BlobWriter::new(format::AnimGraph::type_hash(), p.stamp);
         w.table(
             "meta",
             &[format::AnimGraphMeta {

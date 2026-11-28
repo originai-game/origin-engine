@@ -123,8 +123,7 @@ fn hit(
     store.action(key).filter(|(bytes, _)| {
         Blob::parse(bytes, "cached output").is_ok_and(|blob| {
             let h = blob.header();
-            format::expected_header(ty) == Some((h.type_hash, h.schema_version))
-                && h.cook_stamp == stamp
+            format::expected_header(ty) == Some(h.type_hash) && h.cook_stamp == stamp
         })
     })
 }

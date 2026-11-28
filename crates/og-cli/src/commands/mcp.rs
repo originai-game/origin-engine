@@ -687,9 +687,12 @@ impl Server {
                     tail(&err)
                 ));
             }
-            if let Ok(answer) =
-                super::probe::call_with_timeout(port, "hello", json!({}), Duration::from_secs(2))
-                && let Some(hello) = answer.get("result")
+            if let Ok(answer) = super::probe::call_with_timeout(
+                port,
+                "hello",
+                json!({"engineBuild": og_core::build_identity::ENGINE}),
+                Duration::from_secs(2),
+            ) && let Some(hello) = answer.get("result")
             {
                 let hello = hello.clone();
                 self.games.push(BackgroundGame {

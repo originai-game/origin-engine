@@ -1,7 +1,7 @@
 //! What the hosts and the other modules provide: frames ([`Capture`], the
 //! renderer), the UI tree ([`UiTree`], the UI module), and the bundle swap
 //! of a hot reload ([`Reloader`], the host). Each is optional: without one,
-//! the members that need it refuse exactly as protocol 5 says.
+//! the members that need it refuse exactly as the current probe contract says.
 
 use og_ecs::{Entity, World};
 use serde_json::{Map, Value, json};

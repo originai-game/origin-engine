@@ -4,7 +4,7 @@ use super::*;
 
 row!(
     /// The root of a scene blob.
-    SceneMeta, "og.Scene", 1 {
+    SceneMeta, "og.Scene" {
         entity_count: u32,
         component_count: u32,
         ref_count: u32,
@@ -15,7 +15,7 @@ row!(
 
 row!(
     /// One entity in document order (a parent precedes its children).
-    EntityRow, "og.SceneEntity", 1 {
+    EntityRow, "og.SceneEntity" {
         name_offset: u32,
         name_len: u32,
         parent: u32,
@@ -26,7 +26,7 @@ row!(
 
 row!(
     /// An asset the scene references, by asset id.
-    RefRow, "og.SceneRef", 1 {
+    RefRow, "og.SceneRef" {
         id_offset: u32,
         id_len: u32,
     }
@@ -35,7 +35,7 @@ row!(
 row!(
     /// One component table: `c.<name>` holds rows of `u32` entity index then
     /// the packed fields of `s.<name>` (the schema JSON).
-    ComponentRow, "og.SceneComponent", 1 {
+    ComponentRow, "og.SceneComponent" {
         name_offset: u32,
         name_len: u32,
         layout_hash_lo: u32,
@@ -53,7 +53,7 @@ row!(
     /// placed, the outermost for a nested one) or [`NONE`] for an
     /// authored entity, `node` its index in that prefab's own table and
     /// `root` the entity index of its instance's root.
-    PrefabRow, "og.ScenePrefab", 1 {
+    PrefabRow, "og.ScenePrefab" {
         prefab: u32,
         node: u32,
         root: u32,
@@ -68,7 +68,7 @@ row!(
     /// blob (it is not flattened): the runtime spawns it under the entity,
     /// with it or, for a streaming cell (`og.StreamCell`), when the cell
     /// loads.
-    SubsceneRow, "og.SceneSubscene", 1 {
+    SubsceneRow, "og.SceneSubscene" {
         entity: u32,
         scene: u32,
     }
@@ -81,7 +81,7 @@ row!(
     /// instance placed from a prefab the instance's own line; 0 for none.
     /// What the probe answers as a scene entity's source
     /// (`scenes/main.ogt:12`) on every host, with no source text to read.
-    SceneLineRow, "og.SceneLine", 1 {
+    SceneLineRow, "og.SceneLine" {
         line: u32,
     }
 );
@@ -115,7 +115,7 @@ row!(
     /// (every node, in the model blob's order), skins, clips resampled at a
     /// fixed rate, the skinned primitives' joint streams and the morph
     /// targets, each primitive indexed as in the model blob.
-    AnimMeta, "og.Animation", 2 {
+    AnimMeta, "og.Animation" {
         node_count: u32,
         skin_count: u32,
         joint_count: u32,
@@ -131,7 +131,7 @@ row!(
 
 row!(
     /// A glTF skin: a range of `joints` (and of `inverse_binds`, 16 floats each).
-    SkinRow, "og.AnimSkin", 1 {
+    SkinRow, "og.AnimSkin" {
         joint_first: u32,
         joint_count: u32,
         /// glTF `skin.skeleton` as a node index, or [`NONE`].
@@ -144,7 +144,7 @@ row!(
 row!(
     /// A clip: `frames` samples per channel at `rate` Hz from 0 to `duration`
     /// (the last at `duration`); `source_rate` is 1 / the source's smallest key interval.
-    ClipRow, "og.AnimClip", 1 {
+    ClipRow, "og.AnimClip" {
         name_offset: u32,
         name_len: u32,
         duration: f32,
@@ -181,7 +181,7 @@ row!(
     /// `sample_offset` (f32), one sample there (constant), or `keys`
     /// quantised keys in `packed` from `packed_offset` with their per-lane
     /// range in `samples` (quantised; the loader rebuilds every frame).
-    ChannelRow, "og.AnimChannel", 2 {
+    ChannelRow, "og.AnimChannel" {
         node: u32,
         path: u32,
         /// The source sampler; STEP channels hold each sample, the others interpolate.
@@ -200,7 +200,7 @@ row!(
 row!(
     /// A named marker of clip `clip` (from the glTF animation's
     /// `extras."og.events"` or the import settings).
-    EventRow, "og.AnimEvent", 1 {
+    EventRow, "og.AnimEvent" {
         clip: u32,
         time: f32,
         name_offset: u32,
@@ -212,7 +212,7 @@ row!(
     /// The skin attributes of one skinned model primitive, per cooked vertex
     /// (the model blob's order): joints `u16 x 4`, weights `u16 x 4` (unorm,
     /// summing to 65535), meshopt-encoded at stride 16 in `skin_data`.
-    SkinStreamRow, "og.AnimSkinStream", 1 {
+    SkinStreamRow, "og.AnimSkinStream" {
         primitive: u32,
         mesh: u32,
         vertex_count: u32,
@@ -231,7 +231,7 @@ row!(
     /// indices (u32, ascending per target) as one meshopt stream at stride
     /// 4 (`index_offset`/`index_size`). A vertex a target does not list
     /// has a zero delta.
-    MorphRow, "og.AnimMorph", 2 {
+    MorphRow, "og.AnimMorph" {
         primitive: u32,
         mesh: u32,
         vertex_count: u32,
@@ -251,7 +251,7 @@ row!(
     /// A morph target's name (glTF `mesh.extras.targetNames`; empty when
     /// unnamed), its default weight (`mesh.weights`) and its range of its
     /// morph's moved vertices (`moved_first`, `moved_count`).
-    TargetRow, "og.AnimTarget", 2 {
+    TargetRow, "og.AnimTarget" {
         name_offset: u32,
         name_len: u32,
         default_weight: f32,
@@ -283,7 +283,7 @@ impl BlobKind for Animation {
 
 row!(
     /// The root of a colour lookup table blob (a `.cube` file).
-    LutMeta, "og.Lut", 1 {
+    LutMeta, "og.Lut" {
         /// The table's side (og-render's LUT_SIZE, 32).
         size: u32,
     }
@@ -300,7 +300,7 @@ impl BlobKind for Lut {
 
 row!(
     /// Native particle fields and their typed resource table.
-    EmitterMeta, "og.ParticleEmitter", 2 {
+    EmitterMeta, "og.ParticleEmitter" {
         /// Bytes of native fields in `data`.
         data_bytes: u32,
     }
@@ -308,7 +308,7 @@ row!(
 
 row!(
     /// Native effect material fields and their typed resource table.
-    EffectMeta, "og.EffectMaterial", 2 {
+    EffectMeta, "og.EffectMaterial" {
         /// Bytes of native fields in `data`.
         data_bytes: u32,
     }
@@ -316,7 +316,7 @@ row!(
 
 row!(
     /// Native composed effect timeline, events and elements.
-    VfxMeta, "og.Vfx", 2 {
+    VfxMeta, "og.Vfx" {
         /// Bytes of native fields in `data`.
         data_bytes: u32,
     }
@@ -324,7 +324,7 @@ row!(
 
 row!(
     /// The root of a checked style layer.
-    PackMeta, "og.UiPack", 3 {
+    PackMeta, "og.UiPack" {
         /// Bytes of the native layer in `data`.
         data_bytes: u32,
     }
@@ -341,7 +341,7 @@ impl BlobKind for Pack {
 
 row!(
     /// A checked file.shader declaration, with no author text in the blob.
-    ShaderMeta, "og.MaterialShader", 2 {
+    ShaderMeta, "og.MaterialShader" {
         code_bytes: u32,
         /// 0 hooks, 1 full lit, 2 full unlit, 3 sprite.
         mode: u32,
@@ -350,7 +350,7 @@ row!(
 
 row!(
     /// Ordered shader uniforms, shared by the three shader families.
-    ShaderParamRow, "og.ShaderParam", 1 {
+    ShaderParamRow, "og.ShaderParam" {
         name_offset: u32, name_len: u32,
         components: u32,
         x: f32, y: f32, z: f32, w: f32,
@@ -368,7 +368,7 @@ impl BlobKind for Shader {
 
 row!(
     /// The root of a checked file.post declaration.
-    PostMeta, "og.PostPass", 2 {
+    PostMeta, "og.PostPass" {
         code_bytes: u32,
     }
 );
@@ -384,7 +384,7 @@ impl BlobKind for Post {
 
 row!(
     /// The root of a checked file['ui-material'] declaration.
-    UiMaterialMeta, "og.UiMaterial", 2 {
+    UiMaterialMeta, "og.UiMaterial" {
         code_bytes: u32,
     }
 );
@@ -401,7 +401,7 @@ impl BlobKind for UiMaterial {
 row!(
     /// The root of a vector blob (an `.ogt` of `type vector`, `docs/ui.md`
     /// §5.1): its view box and counts.
-    VectorMeta, "og.Vector", 1 {
+    VectorMeta, "og.Vector" {
         x: f32, y: f32, width: f32, height: f32,
         /// `og_draw::ui::UiVectorVertex`es in `vertices` (24 bytes each).
         vertex_count: u32,
@@ -416,7 +416,7 @@ row!(
     /// alpha), 1 linear, 2 radial, 3 conic, 4 diamond gradient (`from`,
     /// `to` in view-box units, its stops at `first_stop` in `stops`);
     /// `spread` 0 pad, 1 repeat, 2 reflect.
-    VectorPaintRow, "og.VectorPaint", 1 {
+    VectorPaintRow, "og.VectorPaint" {
         kind: u32,
         spread: u32,
         dither: u32,
@@ -429,7 +429,7 @@ row!(
 
 row!(
     /// A gradient stop of a vector's paint (linear RGBA, straight alpha).
-    VectorStopRow, "og.VectorStop", 1 {
+    VectorStopRow, "og.VectorStop" {
         offset: f32,
         r: f32, g: f32, b: f32, a: f32,
     }
@@ -452,7 +452,7 @@ impl BlobKind for Vector {
 row!(
     /// The root of a Rive artboard blob (`docs/ui.md` §3.3): the bytes of
     /// the converted artboard in `artboard` (og-ui's `rive::encode`).
-    RiveArtboardMeta, "og.RiveArtboard", 1 {
+    RiveArtboardMeta, "og.RiveArtboard" {
         bytes: u32,
     }
 );

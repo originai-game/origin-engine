@@ -38,7 +38,7 @@ fn cooked() -> CookedTexture {
     for (file, text) in [
         (
             "og-project.json",
-            r#"{"version":1,"name":"Device formats","engine":"0.9.0"}"#,
+            r#"{"name":"Device formats","engine":"0.9.0"}"#,
         ),
         (
             "project.ts",

@@ -64,11 +64,9 @@ fn ogt_literals(text: &str) -> Result<Vec<ts_refs::Literal>, String> {
                     i += if bytes[i] == b'\\' { 2 } else { 1 };
                 }
                 i += 1;
-                let doc = Document::parse(&format!(
-                    "type literal\nversion 1\n---\nvalue {}\n",
-                    &text[start..i]
-                ))
-                .map_err(|e| e.to_string())?;
+                let doc =
+                    Document::parse(&format!("type literal\n---\nvalue {}\n", &text[start..i]))
+                        .map_err(|e| e.to_string())?;
                 literals.push(ts_refs::Literal {
                     value: doc
                         .body

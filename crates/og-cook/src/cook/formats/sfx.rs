@@ -12,9 +12,6 @@ pub use og_audio::synth::{
     render, render_desc, render_layers, render_layers_f32,
 };
 
-/// Bumped when the synthesiser or a preset changes, so cooked presets re-cook.
-pub const SYNTH_VERSION: &str = "3";
-
 /// A standalone declaration for `og sfx`, using the same factory as hand authors.
 pub fn preset_ts(name: &str, v: Variation) -> String {
     format!(
@@ -203,11 +200,7 @@ fn cook_desc(desc: &SfxDesc, stamp: u64) -> Result<(Vec<u8>, String), CookError>
         desc.variation.seed,
         f64::from(frames) / f64::from(RATE)
     );
-    let mut w = BlobWriter::new(
-        format::Sound::type_hash(),
-        format::Sound::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Sound::type_hash(), stamp);
     w.table("meta", &[meta], row_hash::<SoundMeta>())
         .raw("qoa", qoa, 16);
     Ok((w.finish(), note))
@@ -247,7 +240,7 @@ fn plan_sfx<'a>(
             super::audio::decode(name, &bytes)
         })
     });
-    let mut parts = vec![b"sfx".as_slice(), SYNTH_VERSION.as_bytes(), &hash];
+    let mut parts = vec![b"sfx".as_slice(), Area::Audio.identity().as_bytes(), &hash];
     parts.extend(inputs.iter().map(Vec::as_slice));
     let st = stamp(&[Area::Audio], &parts);
     outs.push((

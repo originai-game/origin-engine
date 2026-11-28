@@ -208,8 +208,8 @@ should answer `{ type: "error", op: "quick", code: "unavailable" }`.
 only on both hosts. `save_scene`, `saveScene`, SavedScene and saved-scene
 notifications are removed; use checked `og set` edits for direct TS literals.
 The platform should remove its OGT-only `scene_saved` persistence
-UI and capability advertisement when consuming this release. Probe wire 1
-at protocol 5 is unchanged; no replacement entity-writeback service is required.
+UI and capability advertisement when consuming this release. The current probe
+wire uses exact engine build identity; no replacement entity-writeback service is required.
 
 ## The inspector's prefab Apply and Revert on a web page
 
@@ -225,16 +225,16 @@ diagnostics retain TS file/line provenance; they do not authorize a source write
 Preview window; the engine supplies the tree and consumes actions through
 the shared-frame socket (docs/design.md §2.6) and never attaches to another
 process's window. After each shared-frame `Hello` on a new connection,
-Desktop sends `{"AccessibilitySubscribe":{"version":1}}`. Every message is a
-`u32` little-endian byte length followed by JSON. Version 1 pins AccessKit
+Desktop sends `{"AccessibilitySubscribe":{"engine_build":"<exact build identity>"}}`. Every message is a
+`u32` little-endian byte length followed by JSON. The exact engine build pins AccessKit
 0.25.2's serde representation. Desktop deserializes the `update` field of
-`{"AccessibilityUpdate":{"version":1,"generation":0,"seq":42,"update":...}}`
+`{"AccessibilityUpdate":{"engine_build":"<exact build identity>","generation":0,"seq":42,"update":...}}`
 as `accesskit::TreeUpdate` and applies every update in socket order: the
 first is a full tree, later ones changed nodes and focus, and dropping one
 loses tree state. Reconnection starts a new tree. Bounds are in the shared
 frame's physical pixels; Desktop applies the Preview's placement transform
 and clips to it. Desktop forwards its adapter's `ActionRequest` unchanged
-as `{"AccessibilityAction":{"version":1,"request":...}}`; the engine applies
+as `{"AccessibilityAction":{"engine_build":"<exact build identity>","request":...}}`; the engine applies
 the actions each node advertises on the UI tick. Until then native frames
 are visual-only to the OS.
 
@@ -303,7 +303,7 @@ the old layout is the fallback in `server/src/core/engine.ts` that resolves
 ## Picking the UI
 
 **Ask 30, open.** origin-agent's point-and-comment asks the engine's
-`pickUi(x, y)` (wire member `pick_ui`, an engine member beside protocol 5,
+`pickUi(x, y)` (wire member `pick_ui`, an engine probe member,
 listed in `hello.members`) first, and `pick(x, y)` second. `pickUi`
 answers the topmost UI element under the point that shows something or
 takes input: `{ id, path, kind, text, rect: { x, y, width, height }, layer,
@@ -312,7 +312,7 @@ source, part, rule, rules }`, `source` the document line that built it
 (`Button.base[primary][hover]`), `rules` the style rules that dress it,
 each `{ selector, source }`, in the order they apply, and `rule` the most
 specific. A layout container that draws nothing answers `null`. `pick`
-keeps protocol 5's `PickResult`; its `source` names the scene line that
+keeps the current `PickResult`; its `source` names the scene line that
 declares the entity, and outside a publish build it carries the UI element
 as an extra `ui` field. The platform highlights `rect` and opens `source`,
 then the rule's.

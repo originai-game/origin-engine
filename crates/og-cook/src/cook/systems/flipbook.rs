@@ -375,11 +375,7 @@ pub(crate) fn cook(
         sheet.size[0],
         sheet.size[1]
     );
-    let mut w = BlobWriter::new(
-        format::Flipbook::type_hash(),
-        format::Flipbook::schema_version(),
-        stamp,
-    );
+    let mut w = BlobWriter::new(format::Flipbook::type_hash(), stamp);
     w.table(
         "meta",
         &[FlipbookMeta {
@@ -551,7 +547,7 @@ fn plan_flipbook<'a>(
         && sheet.array
     {
         let base = [
-            b"flipbook array 1".as_slice(),
+            b"flipbook array".as_slice(),
             tex_desc.as_bytes(),
             &hash,
             deps.as_bytes(),

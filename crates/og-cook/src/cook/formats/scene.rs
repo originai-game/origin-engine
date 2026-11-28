@@ -316,11 +316,7 @@ pub fn cook(
         name_offset,
         name_len,
     };
-    let mut writer = BlobWriter::new(
-        format::Scene::type_hash(),
-        format::Scene::schema_version(),
-        stamp,
-    );
+    let mut writer = BlobWriter::new(format::Scene::type_hash(), stamp);
     writer
         .table("meta", &[meta], row_hash::<SceneMeta>())
         .table("entities", &entities, row_hash::<EntityRow>())

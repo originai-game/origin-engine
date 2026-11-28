@@ -34,10 +34,10 @@ change as it is saved: §Cook times).
    their domain cutovers; unrelated files (licences, notes) are ignored.
 2. **Plan**: every output gets a cook stamp (below). An output whose stamp the
    manifest already holds, with its file present, its bytes' hash unchanged
-   and its header holding the type hash and schema version the loader
+   and its header holding the layout-derived type hash the loader
    expects today (`format::expected_header`), is up to date and not cooked.
    The header check catches a schema that changed without an area
-   revision bump: the manifest and the file agree, but the loader
+   source identity change: the manifest and the file agree, but the loader
    would refuse the blob ("holds type ..., expected ...").
 3. **Cook** the stale outputs on a thread pool (`CookOptions::threads`, 0 =
    all cores); results are collected by plan index, so scheduling never
@@ -370,16 +370,15 @@ appended (`#` becomes `.`).
 the option text of each output kind, and per source: kind, source hash, size,
 and per output: id, type, file, **stamp**, hash and size of the bytes. The
 runtime reads it as its index: `Bundle::blob` refuses a blob whose type hash,
-schema version or cook stamp differs from it, with the path and both stamps.
+layout hash or cook stamp differs from it, with the path and both stamps.
 
-A stamp is FNV-1a 64 (`og_core::hash`) over the revisions of the areas
-whose code writes that output (`format::Area`, `format::revisions`: the
+A stamp is FNV-1a 64 (`og_core::hash`) over the source identities of the areas
+whose code writes that output (`format::Area`, `format::identities`: the
 blob container's always, then e.g. Texture for a texture, Model and Texture
 for a model's LOD surfaces) and exactly what that output depends on. A
-change to what an area writes bumps that area's `Area::revision` in the
-same commit, and only that area's outputs cook again; the package version
-is in no stamp and no cache key, so a release with no revision moved keeps
-every cooked file and every cached result:
+change to what an area writes changes its source-content identity automatically,
+and only affected outputs cook again. Package versions enter no stamp or cache key;
+source-identical releases keep cooked files and cached results:
 
 | Output | Stamp inputs |
 |---|---|

@@ -135,7 +135,7 @@ pub enum Op {
 /// The fracture assets of an engine's loaded models, by asset handle.
 pub type Assets = BTreeMap<u64, Arc<FractureAsset>>;
 
-pub const MAGIC: &[u8; 8] = b"DESTRUC3";
+pub const MAGIC: &[u8; 8] = b"DESTRUCT";
 
 impl State {
     /// Fine pieces and grit: gone `life` ticks after they broke off (when

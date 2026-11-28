@@ -655,7 +655,7 @@ channels })` (og-runtime) clamps the floats to 16 bits and calls
 `SoundBank::insert_pcm`; the sound is listed with the loaded ones, so
 `og.load.soundInfo` answers for it.
 
-**Opus.** A cooked sound's `opus` section (`og.Sound` version 3, `codec`
+**Opus.** A cooked sound's `opus` section (`og.Sound`, `codec`
 1) is og-bundle's ogop format: 48 kHz, mono or stereo, self-contained
 blocks of 24 packets of 20 ms (23,040 frames, 0.48 s), each preceded by 2
 pre-roll packets so a block decodes alone and its seam is clean.

@@ -1132,7 +1132,7 @@ fn go(args: &[&str]) -> Result<Vec<Value>, (u8, String)> {
     // scene, seed and look. Assets still come from the project's bundle.
     std::fs::write(
         scratch.join("og-project.json"),
-        json!({"version": 1, "engine": p.engine, "name": "VFX preview"}).to_string(),
+        json!({"engine": p.engine, "name": "VFX preview"}).to_string(),
     )
     .map_err(|e| fail(e.to_string()))?;
     std::fs::write(scratch.join("entry.ts"), "export {};\n").map_err(|e| fail(e.to_string()))?;

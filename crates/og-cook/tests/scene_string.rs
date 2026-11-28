@@ -118,10 +118,7 @@ fn native_scene_prefab_records_round_trip_and_reject_invalid_source() {
         );
     }
     std::fs::remove_file(dir.join("content/scene.ts")).unwrap();
-    write(
-        "assets/removed.ogt",
-        "type scene\nversion 1\n---\nentity \"old\" {}\n",
-    );
+    write("assets/removed.ogt", "type scene\n---\nentity \"old\" {}\n");
     let result = cook_project(&dir, &options);
     let error = match result {
         Err(e) => e.to_string(),

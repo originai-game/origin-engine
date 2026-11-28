@@ -110,7 +110,7 @@ test("an invalid package mounts nothing", () => {
   mkdirSync(join(dir, "packages/engine"), { recursive: true });
   cpSync(join(roots.engine, "package.json"), join(dir, "packages/engine/package.json"));
   const project = join(dir, "packages/create/template/og-project.json");
-  writeFileSync(project, JSON.stringify({version: 1, engine: "0.9.0"}));
+  writeFileSync(project, JSON.stringify({engine: "0.9.0"}));
   const p = platform();
   const r = spawnSync("bun", [join(dir, "packages/knowledge/scripts/mount.ts"), p], { encoding: "utf8" });
   expect(r.status).toBe(1);

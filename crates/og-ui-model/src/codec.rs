@@ -67,19 +67,12 @@ impl W<'_> {
 pub struct R<'a> {
     /// The bytes, read in order.
     pub b: ByteReader<'a>,
-    /// A UI state before version 19: a placement has no glyph id, and a
-    /// shaped form is its text's character U+F0000 + glyph id.
-    pub legacy_glyphs: bool,
-    /// A UI state before version 22: a map has no projective row.
-    pub affine_only: bool,
 }
 impl<'a> R<'a> {
-    /// A reader of `bytes` as this version writes them.
+    /// A reader of the current shape of `bytes`.
     pub fn new(bytes: &'a [u8]) -> R<'a> {
         R {
             b: ByteReader::new(bytes, "og-ui bytes"),
-            legacy_glyphs: false,
-            affine_only: false,
         }
     }
     pub fn u8(&mut self) -> Option<u8> {
@@ -122,9 +115,6 @@ impl<'a> R<'a> {
             self.f32()?,
             self.f32()?,
         );
-        if self.affine_only {
-            return Some(m);
-        }
         Some(Affine {
             g: self.f32()?,
             h: self.f32()?,

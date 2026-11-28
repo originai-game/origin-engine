@@ -27,7 +27,6 @@ fn invalid(message: impl Into<String>) -> Error {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Metadata {
-    pub version: u32,
     pub engine: String,
     pub name: String,
     pub look: Option<LookBase>,
@@ -67,9 +66,6 @@ impl Metadata {
             return Err(invalid("look cannot be null"));
         }
         let metadata: Self = serde_json::from_value(value).map_err(|e| invalid(e.to_string()))?;
-        if metadata.version != 1 {
-            return Err(invalid("version must be 1"));
-        }
         if metadata.name.is_empty() {
             return Err(invalid("name must not be empty"));
         }

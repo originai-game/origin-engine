@@ -27,7 +27,7 @@ pub const SKELETON2D_SYSTEM: &str = "og.skeleton2d";
 /// Plays a clip of a 2D rig at the entity: drawn as textured triangles in
 /// the sprite order at `layer`, lit by og.Lighting2D like a sprite there.
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]
-#[reflect(name = "og.Skeleton2D", version = 2)]
+#[reflect(name = "og.Skeleton2D")]
 pub struct Skeleton2D {
     /// The rig (og.load.rig2d's `rig`); 0 is none.
     pub rig: u64,

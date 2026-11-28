@@ -220,7 +220,7 @@ impl Probe {
             .collect()
     }
 
-    // ---- RuntimeProbe protocol 5 ------------------------------------------
+    // ---- the current RuntimeProbe contract ------------------------------------------
 
     /// `hello`: who is speaking.
     pub fn hello(&self, world: &World) -> Value {

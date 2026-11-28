@@ -2658,8 +2658,8 @@ pub fn og_commands_schedule(world: u32, script: String) -> String {
 }
 
 #[wasm_bindgen]
-pub fn og_runtime_probe_get_version(runtime_probe: u32) -> u32 {
-    <Host as ProbeApi>::og_runtime_probe_get_version(&Host, runtime_probe)
+pub fn og_runtime_probe_get_engine_build(runtime_probe: u32) -> String {
+    <Host as ProbeApi>::og_runtime_probe_get_engine_build(&Host, runtime_probe)
 }
 
 #[wasm_bindgen]
