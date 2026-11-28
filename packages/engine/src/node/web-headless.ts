@@ -1,8 +1,9 @@
 // Drives the exact Worker bundle emitted by og build, without a browser or
-// GPU. Only the Worker's message port and file transport are supplied here;
+// GPU by default. Node/Dawn also supplies WebGPU for offscreen captures.
+// Only the Worker's message port and file transport are supplied here;
 // boot, game registration, wasm binding, input and ticks stay in that bundle.
 // Run in a fresh process: the engine binding and Worker scope are process-wide.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { Start, Message } from "../web/worker/messages.ts";
@@ -13,6 +14,8 @@ export interface WebReplay {
   readonly start: Omit<Start, "type" | "canvas" | "autoplay" | "prime" | "lanes" | "ring" | "rpc">;
   readonly ticks: number;
   readonly inputs?: readonly { readonly tick: number; readonly event: Extract<Message, { type: "input" }>["event"] }[];
+  readonly commands?: readonly { readonly action: string; readonly args?: string[] }[];
+  readonly capture?: { readonly file: string; readonly warmupFrames: number; readonly webgpu: string };
 }
 
 /** A scripted replay through the web Worker's public message protocol. */
@@ -25,19 +28,21 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
   const scope = {
     onmessage: null as ((event: { data: Message }) => unknown) | null,
     postMessage(message: unknown) {
-      const m = message as { type: string; id?: number; value?: unknown; error?: unknown; message?: string; calls?: PlatformCall[] };
+      const m = message as { type: string; id?: number; value?: unknown; error?: unknown; message?: string; reason?: string; lines?: string[]; calls?: PlatformCall[] };
       if (m.type === "error" || m.type === "crash") throw new Error(m.message ?? JSON.stringify(m.error));
+      if (m.type === "unsupported") throw new Error(m.reason ?? "WebGPU unavailable: frame unchecked");
+      if (m.type === "log" && m.lines?.length) process.stderr.write(`${m.lines.join("\n")}\n`);
       if (m.type === "platform") noPlatform.handle(m.calls!, (request, answer) => {
         void scope.onmessage!({ data: { type: "platform-answer", request, answer } });
       });
       if (m.type === "result") {
-        if (m.error) throw new Error(String(m.error));
-        answer = m.value;
+        if (m.error) answer?.reject(new Error(String(m.error)));
+        else answer?.resolve(m.value);
       }
       if (m.type === "ready") ready = true;
     },
   };
-  let answer: unknown;
+  let answer: { resolve(value: unknown): void; reject(error: Error): void } | undefined;
   let ready = false;
   // Node's fetch does not read file URLs. Keep every other transport (and
   // integrity checking for network resources) on the host's own fetch.
@@ -50,6 +55,9 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
       return new Response(null, { status: 404 });
     }
   };
+  // js-sys discovers its global through self before globalThis. Forward
+  // host globals (including Dawn's navigator.gpu), not just the message port.
+  Object.setPrototypeOf(scope, globalThis);
   Object.defineProperty(globalThis, "self", { value: scope, configurable: true });
   try {
     await import(pathToFileURL(resolve(replay.bundle)).href);
@@ -57,11 +65,14 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
     const send = async (data: Message) => { await scope.onmessage!({ data }); };
     await send({ ...replay.start, type: "start", autoplay: false, prime: false });
     if (!ready) throw new Error("web Worker did not become ready");
-    const call = async (method: string, args: unknown[] = []) => {
-      answer = undefined;
-      await send({ type: "call", id: 1, method, args });
-      return answer;
-    };
+    const call = (method: string, args: unknown[] = []) => new Promise<unknown>((resolve, reject) => {
+      answer = { resolve, reject };
+      void send({ type: "call", id: 1, method, args }).catch(reject);
+    });
+    for (const command of replay.commands ?? []) {
+      const result = await call("command", [command.action, command.args ?? []]) as { ok: boolean; reason?: string };
+      if (!result.ok) throw new Error(result.reason);
+    }
     const hashes = [String(await call("hash"))];
     for (let tick = 0; tick < replay.ticks; tick++) {
       for (const input of replay.inputs ?? []) if (input.tick === tick) await send({ type: "input", event: input.event });
@@ -77,6 +88,23 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
       }
       hashes.push(String(await call("hash")));
     }
+    if (replay.capture) {
+      if (!replay.start.offscreen) throw new Error("capture needs start.offscreen dimensions and a WebGPU host");
+      for (let frame = 0; frame < replay.capture.warmupFrames; frame++) {
+        const result = await call("frame", [0]) as { ok: boolean; reason?: string };
+        if (!result.ok) throw new Error(result.reason);
+      }
+      const deadline = performance.now() + 120_000;
+      for (;;) {
+        const image = await call("probe", ["capture", replay.start.offscreen.width, replay.start.offscreen.height, 0]) as { png: string } | null;
+        if (image) {
+          writeFileSync(replay.capture.file, Uint8Array.from(atob(image.png), (c) => c.charCodeAt(0)));
+          break;
+        }
+        if (performance.now() > deadline) throw new Error("WebGPU capture timed out");
+        await new Promise((done) => setTimeout(done, 1));
+      }
+    }
     return { host: "web", jsEngine: "Bun" in globalThis ? "JavaScriptCore" : "V8", hashes };
   } finally {
     globalThis.fetch = savedFetch;
@@ -84,11 +112,40 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  let rendering = false;
+  const validationErrors: string[] = [];
+  let gpu: unknown;
   try {
     const replay = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as WebReplay;
-    console.log(JSON.stringify(await replayWeb(replay)));
+    if (replay.start.offscreen) {
+      rendering = true;
+      // Dawn publishes real WebGPU classes. wgpu discovers a Worker by
+      // this nominal global; no canvas or DOM is emulated.
+      if (!replay.capture) throw new Error("offscreen runner needs capture options");
+      const { create, globals } = await import(replay.capture.webgpu);
+      Object.assign(globalThis, globals);
+      const proto = globals.GPUAdapter.prototype;
+      const requestDevice = proto.requestDevice;
+      proto.requestDevice = async function (...args: unknown[]) {
+        const info = this.info;
+        gpu = { vendor: info?.vendor, architecture: info?.architecture, device: info?.device, description: info?.description };
+        if (this.info?.isFallbackAdapter || this.isFallbackAdapter) throw new Error("Dawn selected a software adapter: GPU frame unchecked");
+        const device = await requestDevice.apply(this, args);
+        device.addEventListener("uncapturederror", (event: { error: { message: string } }) => validationErrors.push(event.error.message));
+        return device;
+      };
+      Object.defineProperty(globalThis, "navigator", { value: { gpu: create(["backend=vulkan"]) }, configurable: true });
+      Object.defineProperty(globalThis, "WorkerGlobalScope", { value: Object, configurable: true });
+    }
+    const result = await replayWeb(replay);
+    if (validationErrors.length) throw new Error(`Dawn validation: ${validationErrors.join("; ")}`);
+    console.log(JSON.stringify({ ...result, ...(rendering ? { renderer: "Dawn", gpu } : {}) }));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
+  } finally {
+    // Dawn's poller stays alive while wasm holds the GPU. This is the
+    // isolated command's end, not a second engine lifetime API.
+    if (rendering) process.exit(process.exitCode ?? 0);
   }
 }

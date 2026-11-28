@@ -29,6 +29,8 @@ export interface Start {
    */
   modules?: { single: EngineModules; lanes?: EngineModules };
   canvas?: OffscreenCanvas;
+  /** A headless WebGPU texture target instead of a transferred canvas. */
+  offscreen?: { width: number; height: number };
   seed?: number;
   ring?: SharedArrayBuffer;
   /** The page and engine/lane Workers' shared download budget, when isolated. */

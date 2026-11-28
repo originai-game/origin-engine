@@ -656,7 +656,7 @@ WEB_JOBS_DEFAULT=3
 # page scan's taps on the controls over the canvas.
 web_ui() {
   local rc=0
-  bun tests/web/a11y.ts || rc=1
+  bun run test:release-smoke || rc=1
   bun tests/web/autoplay.ts || rc=1
   return "$rc"
 }

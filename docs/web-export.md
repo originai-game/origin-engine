@@ -1061,6 +1061,32 @@ and prints one line on stdout when ready:
   through checked `og set`; edit computed/shared expressions in their source.
   Read-only source diagnostics retain their TS file/line and `read_source`.
 
+## Verification tiers
+
+1. `og test --host web --ticks 600 --inputs inputs.json --json` bundles the
+   same Worker as `og build`, runs it with the same wasm under Bun/JSC and
+   Node/V8 without a browser or GPU, and compares every world hash including
+   tick zero. Inputs are `{tick,event}` Worker input messages, applied before
+   that zero-based tick. Simulation code uses `math` from the engine instead
+   of implementation-approximated `Math` functions; `og check` names the
+   replacements. Platform services use the shared unavailable-host answers;
+   uncooked browser decoders and page services are not emulated.
+2. On a real GPU host with `webgpu@0.6.2` installed in the project,
+   `og test --host web --ticks 180 --capture frame.png --size 1280x720
+   --setup scene:daylight --setup tier:high --json` runs Node/V8 and Dawn's
+   Vulkan WebGPU binding. It attaches the same wasm renderer without a
+   presentation surface; frame submission, pipeline creation, capture and
+   recovery are shared with the canvas host. `--frames` chooses the number
+   of zero-tick render warmup frames before a converged reference capture
+   (30 by default). This is a frame check, not a cross-JS hash comparison;
+   JSON reports `ticksCompared: 0`. Inspect its PNG beside the native
+   reference on the same GPU; a software adapter is not a GPU check.
+3. Before release, `bun run --cwd packages/engine test:release-smoke` runs
+   the existing real-Chrome export suite (shell, Worker loading, input,
+   lanes and offline service worker) and accessibility-mirror suite.
+   `scripts/check.sh web-reference` includes this smoke in its UI group.
+   Neither headless tier substitutes for this final full-page check.
+
 ## Packaging
 
 ```sh

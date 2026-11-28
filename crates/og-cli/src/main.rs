@@ -181,6 +181,9 @@ commands:
                       --ticks defaults to 600; --inputs is a JSON array of {tick,event}
                       Worker input messages (zero-based tick); JSON names host, JS engines
                       and firstDivergentTick (null when every hash agrees, including tick zero)
+                      --capture FILE runs Node/Dawn on a GPU instead; --size WxH (1280x720),
+                      --frames N (30 render warmup frames), --setup action:args (repeatable);
+                      install webgpu@0.6.2 in the project on the GPU host; no browser is used
   build [project] [--publish] [--out DIR] [--assets URL] [--content URL] [--modules cdn|local] [--json] [--no-check]
                       cook, type-check and export the game to dist/ (or publish.out): the player shell,
                       game.js, the web host, cooked/, og-build.json, _headers; --publish keeps

@@ -1,4 +1,4 @@
-//! The canvas renderer: an engine drawing to the page's OffscreenCanvas.
+//! The web renderer, presenting to a canvas or an offscreen WebGPU texture.
 
 use og_render::{Backend, RenderDesc, RenderScene, RenderTarget, Renderer, RgbaImage};
 use og_runtime::{RenderBackend, set_render_backend};
@@ -27,8 +27,8 @@ struct CanvasBackend {
     /// once a reader has asked (the renderer keeps each presented frame
     /// offscreen from then on), answered once it lands.
     kept: Option<Kept>,
-    /// The canvas, for a renderer on a new device after a loss.
-    canvas: web_sys::OffscreenCanvas,
+    /// The presentation surface, absent for a headless WebGPU host.
+    canvas: Option<web_sys::OffscreenCanvas>,
     /// Devices lost and the renderer made again on a new one.
     losses: u32,
     /// A new renderer is being made (the device was lost): frames
@@ -138,9 +138,7 @@ impl CanvasBackend {
             let readback = self.readback.is_some();
             wasm_bindgen_futures::spawn_local(async move {
                 let instance = Backend::WebGpu.instance();
-                let made = if readback {
-                    successor.make(None).await.map_err(|e| e.to_string())
-                } else {
+                let made = if let Some(canvas) = canvas.filter(|_| !readback) {
                     match instance.create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas)) {
                         Ok(surface) => successor
                             .make(Some((&instance, surface)))
@@ -148,6 +146,8 @@ impl CanvasBackend {
                             .map_err(|e| e.to_string()),
                         Err(e) => Err(format!("surface: {e}")),
                     }
+                } else {
+                    successor.make(None).await.map_err(|e| e.to_string())
                 };
                 RECOVERED.with(|m| m.borrow_mut().insert(engine, made));
             });
@@ -211,8 +211,10 @@ impl RenderBackend for CanvasBackend {
             self.renderer.resize(w, h);
             if let Some(readback) = &mut self.readback {
                 readback.pending = None;
-                self.canvas.set_width(w);
-                self.canvas.set_height(h);
+                if let Some(canvas) = &self.canvas {
+                    canvas.set_width(w);
+                    canvas.set_height(h);
+                }
             }
         }
         self.renderer.poll();
@@ -254,7 +256,7 @@ impl RenderBackend for CanvasBackend {
                 return Ok(());
             }
         }
-        let target = if self.readback.is_some() {
+        let target = if self.readback.is_some() || self.canvas.is_none() {
             RenderTarget::Offscreen
         } else {
             RenderTarget::Surface
@@ -498,24 +500,58 @@ pub async fn og_web_attach_canvas(
     cpu_pass_timing_only: Option<bool>,
     render_tier: Option<String>,
 ) -> Result<String, JsValue> {
+    let desc = RenderDesc {
+        width: canvas.width().max(1),
+        height: canvas.height().max(1),
+        backend: Backend::WebGpu,
+        low_power,
+        display_high_dynamic_range: high_dynamic_range,
+        ..RenderDesc::default()
+    };
+    attach(
+        engine,
+        Some(canvas),
+        desc,
+        cpu_pass_timing_only.unwrap_or(false),
+        render_tier,
+    )
+    .await
+}
+
+/// The same renderer without a presentation surface (Node with Dawn).
+/// Frames, captures, pipelines and device recovery use the canvas backend;
+/// only the final output target is an offscreen WebGPU texture.
+#[wasm_bindgen]
+pub async fn og_web_attach_offscreen(
+    engine: u32,
+    width: u32,
+    height: u32,
+    render_tier: Option<String>,
+) -> Result<String, JsValue> {
+    let desc = RenderDesc {
+        width: width.max(1),
+        height: height.max(1),
+        backend: Backend::WebGpu,
+        display_high_dynamic_range: Some(false),
+        ..RenderDesc::default()
+    };
+    attach(engine, None, desc, false, render_tier).await
+}
+
+async fn attach(
+    engine: u32,
+    canvas: Option<web_sys::OffscreenCanvas>,
+    desc: RenderDesc,
+    cpu_pass_timing_only: bool,
+    render_tier: Option<String>,
+) -> Result<String, JsValue> {
     if !wgpu::util::is_browser_webgpu_supported().await {
         return Err(JsValue::from_str(
-            "no WebGPU adapter: this browser offers no WebGPU (navigator.gpu), which the engine needs",
+            "no WebGPU adapter: this host offers no WebGPU (navigator.gpu), which the engine needs",
         ));
     }
     let backend = Backend::WebGpu;
-    let mut desc = og_runtime::render_desc(
-        engine,
-        RenderDesc {
-            width: canvas.width().max(1),
-            height: canvas.height().max(1),
-            backend,
-            low_power,
-            // The page's `(dynamic-range: high)`: the Worker's canvas cannot ask.
-            display_high_dynamic_range: high_dynamic_range,
-            ..RenderDesc::default()
-        },
-    );
+    let mut desc = og_runtime::render_desc(engine, desc);
     // A harness's ask (the shell's `renderTier`): the same renderer made for
     // the compatibility tier on any adapter, so its frames are judged where
     // the browser offers no compatibility device that presents.
@@ -531,29 +567,33 @@ pub async fn og_web_attach_canvas(
         .await
         .map_err(|e| JsValue::from_str(&e.to_string()))?;
     let software = adapter.get_info().device_type == wgpu::DeviceType::Cpu;
-    let (surface, readback) = if software {
-        use wasm_bindgen::JsCast;
-        let context = canvas
-            .get_context("2d")?
-            .ok_or_else(|| JsValue::from_str("no 2D canvas context for fallback presentation"))?
-            .dyn_into::<web_sys::OffscreenCanvasRenderingContext2d>()?;
-        super::console_warn(
-            "origin-engine: fallback WebGPU adapter; presenting through bounded CPU readback",
-        );
-        (
-            None,
-            Some(ReadbackCanvas {
-                context,
-                pending: None,
-                failed: None,
-                shown: false,
-            }),
-        )
+    let (surface, readback) = if let Some(canvas) = canvas {
+        if software {
+            use wasm_bindgen::JsCast;
+            let context = canvas
+                .get_context("2d")?
+                .ok_or_else(|| JsValue::from_str("no 2D canvas context for fallback presentation"))?
+                .dyn_into::<web_sys::OffscreenCanvasRenderingContext2d>()?;
+            super::console_warn(
+                "origin-engine: fallback WebGPU adapter; presenting through bounded CPU readback",
+            );
+            (
+                None,
+                Some(ReadbackCanvas {
+                    context,
+                    pending: None,
+                    failed: None,
+                    shown: false,
+                }),
+            )
+        } else {
+            let surface = instance
+                .create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas))
+                .map_err(|e| JsValue::from_str(&format!("surface: {e}")))?;
+            (Some(surface), None)
+        }
     } else {
-        let surface = instance
-            .create_surface(wgpu::SurfaceTarget::OffscreenCanvas(canvas))
-            .map_err(|e| JsValue::from_str(&format!("surface: {e}")))?;
-        (Some(surface), None)
+        (None, None)
     };
     let renderer = Renderer::on_adapter(&desc, adapter, surface)
         .await
@@ -575,7 +615,7 @@ pub async fn og_web_attach_canvas(
             renderer,
             readback,
             tier: tier.clone(),
-            cpu_pass_timing_only: cpu_pass_timing_only.unwrap_or(false),
+            cpu_pass_timing_only,
             pending: Vec::new(),
             capture_error: None,
             drawn: 0,
@@ -588,6 +628,6 @@ pub async fn og_web_attach_canvas(
         })),
     )
     .map_err(|e| JsValue::from_str(&e))?;
-    og_runtime::set_power_preference(engine, low_power);
+    og_runtime::set_power_preference(engine, desc.low_power);
     Ok(tier)
 }

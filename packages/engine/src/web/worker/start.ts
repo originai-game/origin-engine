@@ -173,17 +173,20 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     run.probes.rings = data.rpc;
     run.boot.phase("create");
     let tier = "none";
-    if (data.canvas) {
+    if (data.canvas || data.offscreen) {
       run.canvas = data.canvas;
       // WebKit's getMappedRange synchronously waits on its GPU process even
       // after mapAsync resolves. Don't put pass profiling on the play clock.
-      const ua = navigator.userAgent;
+      const ua = data.canvas ? navigator.userAgent : "";
       const cpuPassTimingOnly = /AppleWebKit\//.test(ua) && !/Chrome\/|Chromium\//.test(ua);
       // The adapter is asked here, where boot first needs the device: after the wasm and the
       // world, never on the page's main thread (webgpu.ts). The page checked navigator.gpu
       // itself. WebGPU only: a rejection is the reason the renderer did not start (no
       // fallback), and no adapter says the browser cannot run the engine (the page shows why).
-      const attached = await glue.og_web_attach_canvas(engine.id, data.canvas, data.lowPower === true, data.highDynamicRange, cpuPassTimingOnly, data.renderTier).then(
+      const attaching = data.canvas
+        ? glue.og_web_attach_canvas(engine.id, data.canvas, data.lowPower === true, data.highDynamicRange, cpuPassTimingOnly, data.renderTier)
+        : glue.og_web_attach_offscreen(engine.id, data.offscreen!.width, data.offscreen!.height, data.renderTier);
+      const attached = await attaching.then(
         (t: string) => ({ tier: t, error: null }),
         (e: unknown) => ({ tier: "none", error: e instanceof Error ? e.message : String(e) }),
       );
