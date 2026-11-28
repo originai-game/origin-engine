@@ -30,6 +30,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { settingsOf, webBuild } from "../../src/node/web-build.ts";
 import { readProject } from "../../src/node/project.ts";
+import { adapterName } from "../../src/web/webgpu.ts";
 import { cookProject } from "../support/og-bin.ts";
 import { decodePng, RECORDING, type Image } from "../support/png.ts";
 import { Browser, chromePath } from "./cdp.ts";
@@ -116,6 +117,13 @@ try {
   const failed = await tab.eval<string | undefined>("globalThis.__og_shell_error__");
   if (failed) throw new Error(`the engine did not start: ${failed}`);
   result["renderer"] = await tab.eval<string>("__og_shell__.tier");
+  const adapterInfo = await tab
+    .eval<Parameters<typeof adapterName>[0]>(
+      `navigator.gpu.requestAdapter({ powerPreference: "high-performance", featureLevel: "compatibility" }).then((a) => a && a.info && { vendor: a.info.vendor, architecture: a.info.architecture, isFallbackAdapter: a.info.isFallbackAdapter }).catch(() => null)`,
+    )
+    .catch(() => null);
+  result["adapter"] = adapterName(adapterInfo);
+  result["software"] = Boolean(adapterInfo?.isFallbackAdapter);
   const scheduled = await tab.eval<{ scheduled?: number } | null>(`__og_shell__.call("probe", "commands", "0.2:keyed")`);
   if (!scheduled?.scheduled) throw new Error(`keyed was not scheduled: ${JSON.stringify(scheduled)}`);
   // Captures at ticks 30 and 40 (the native run's screenshot is at 30); the

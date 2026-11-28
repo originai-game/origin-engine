@@ -170,6 +170,7 @@ const tier = attached.value;
 // same frames.
 extras.og_node_frame_kind(engine.id, "recorded");
 if (tier === "none" && !leader) fail("no renderer (OG_RENDERER=none): og render needs a headless renderer (og doctor)");
+if (tier === "vulkan-cpu") process.stderr.write("WARNING software adapter (vulkan-cpu): rendered frames are on CPU lavapipe, not a hardware GPU\n");
 const started = engine.advance(0);
 if (!started.ok) fail(started.reason);
 

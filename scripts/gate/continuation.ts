@@ -23,7 +23,9 @@ function command(...args: string[]): string {
 }
 export function fingerprint(scope: string): string | null {
   const env = process.env;
-  if (process.platform !== "linux" || env.OG_RENDERER === "none" || ["OG_GFX_CAPTURE", "OG_BIN", "OG_ENGINE_PACKAGE"].some(k => env[k])) return null;
+  const defaultOgBin = env.OG_TARGET_DIR ? resolve(join(env.OG_TARGET_DIR, "debug/og")) : null;
+  const customOgBin = Boolean(env.OG_BIN && (!defaultOgBin || resolve(env.OG_BIN) !== defaultOgBin));
+  if (process.platform !== "linux" || env.OG_RENDERER === "none" || customOgBin || ["OG_GFX_CAPTURE", "OG_ENGINE_PACKAGE"].some(k => env[k])) return null;
   const run = JSON.parse(readFileSync(join(env.GATE_LOGS!, "run.json"), "utf8"));
   if (!run.force || run.skipped.length || !run.tree) return null;
   if (command("git", "rev-parse", "HEAD^{tree}") !== run.tree || command("git", "status", "--porcelain")) return null;

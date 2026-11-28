@@ -20,13 +20,13 @@ if (import.meta.main) {
   }
 }
 
-// The probe takes what `og test` takes (docs/ci.md): hardware unless
-// OG_RENDERER says otherwise, so a host with only a software adapter
-// (lavapipe, llvmpipe) leaves its GPU tests skipped, not drawn on the CPU
-// past their limits; OG_RENDERER=software opts in.
+// The probe enforces hardware rendering (docs/ci.md, AGENTS.md): a host
+// with only a software adapter (lavapipe, llvmpipe) leaves its GPU tests
+// skipped, never passed on CPU rendering; OG_RENDERER=none also skips them.
 function unavailable(): string | null {
   if (import.meta.main) return null;
-  const env = { ...process.env, OG_RENDERER: process.env.OG_RENDERER ?? "hardware" };
+  const renderer = process.env.OG_RENDERER?.trim().toLowerCase() === "none" ? "none" : "hardware";
+  const env = { ...process.env, OG_RENDERER: renderer };
   const probe = Bun.spawnSync(["bun", fileURLToPath(import.meta.url)], { stdout: "pipe", stderr: "pipe", env });
   if (probe.exitCode !== 0) throw new Error(new TextDecoder().decode(probe.stderr));
   const result: { ok: boolean; reason?: string } = JSON.parse(new TextDecoder().decode(probe.stdout));

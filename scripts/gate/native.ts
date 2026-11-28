@@ -137,7 +137,8 @@ function run(kind: string): number {
   const reports = join(LOGS, `${kind}-gpu-reports`), moved = join(LOGS, `${kind}-reference-mismatches`);
   mkdirSync(reports); mkdirSync(moved);
   const env: NodeJS.ProcessEnv = { ...process.env, OG_GPU_REPORT_DIR: reports, OG_REFERENCE_REPORT_DIR: moved };
-  if (kind === "cpu") env.OG_RENDERER = "none"; else env.OG_RENDERER ??= "hardware";
+  if (kind === "cpu") env.OG_RENDERER = "none";
+  else env.OG_RENDERER = env.OG_RENDERER?.trim().toLowerCase() === "none" ? "none" : "hardware";
   let threads = process.env.OG_GATE_THREADS!, gpuConfig: string | undefined;
   if (kind === "gpu") {
     threads = process.env.OG_GPU_CAPACITY!; gpuConfig = join(LOGS, "gpu-nextest.toml");

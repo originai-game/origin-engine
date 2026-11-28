@@ -425,6 +425,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         const bytes = o.kind === "png" || o.kind === "wav" ? decode(o.data) : o.data;
         writeFileSync(path, bytes);
         if (forks > 0 && o.kind === "png") shots.set(path, sha256(bytes));
+        if (tier === "vulkan-cpu" && o.action === "screenshot") unchecked.push(o.file);
         outputs.push(path);
         // `dump_ui:<name>.uicheck.json`: og ui check's reading of the same frame
         // beside it, `<name>.uiframe.json` (checkUi in a playtest reads it).
@@ -455,6 +456,9 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       if (!attached.ok) fail(attached.reason);
       tier = attached.value;
       adapterError = attached.adapterError;
+      if (tier === "vulkan-cpu") {
+        process.stderr.write("WARNING software adapter (vulkan-cpu): GPU frames, timings and expectations are unchecked, not passed\n");
+      }
       // The first tick boundary: GameDesc.start, with the surface in place.
       const startTime = unixMs();
       const started = engine.advance(0);
@@ -958,6 +962,16 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     }
     // The script's expectations (`expect:` steps): a failure fails the run.
     const expectations = engine.probe.expectations();
+    if (tier === "vulkan-cpu") {
+      for (const r of expectations.results) {
+        if (r.status === "pass" && (r.kind === "frame" || r.kind === "region" || r.kind === "timings")) {
+          r.status = "unchecked";
+          r.reason = "software adapter (vulkan-cpu), GPU check unchecked";
+          expectations.passed--;
+          expectations.unchecked++;
+        }
+      }
+    }
     drain();
     // The run's assertions (og.assert, the default invariants, `invariant:` steps): a violation fails the run.
     const assertions = engine.probe.assertions() as unknown as { violations: unknown[]; uncovered: unknown[] };

@@ -223,9 +223,20 @@ pub fn check(scene: &str, out_dir: &Path) -> Result<GfxReport, String> {
 /// [`check`] of a scene already built as `scene`: og-tests-cooked's
 /// registry builds its own scenes and checks them here.
 pub fn check_built(scene: &str, built: &mut GfxScene, out_dir: &Path) -> Result<GfxReport, String> {
+    check_built_against(scene, scene, built, out_dir)
+}
+
+/// [`check_built`] comparing against `reference_scene`'s reference frame
+/// (used by `compat-<scene>` to hold compat tier frames against `<scene>`).
+pub fn check_built_against(
+    scene: &str,
+    reference_scene: &str,
+    built: &mut GfxScene,
+    out_dir: &Path,
+) -> Result<GfxReport, String> {
     let rendered = render_built(built)?;
     let tier = rendered.info.backend_tier();
-    let own = reference_path(&tier, scene);
+    let own = reference_path(&tier, reference_scene);
     let mut report = GfxReport {
         scene: scene.to_string(),
         tier: tier.clone(),
@@ -235,14 +246,14 @@ pub fn check_built(scene: &str, built: &mut GfxScene, out_dir: &Path) -> Result<
         comparison: None,
     };
     if capture_requested(scene) {
-        save_reference(&own, &rendered.image)?;
+        save_reference(&reference_path(&tier, scene), &rendered.image)?;
         return Ok(report);
     }
     // Frame by frame, as every reference harness here: a tier without its
     // own reference for this scene is judged against the recording tier's
     // and says so (docs/ci.md §Reference frames), so a scene recorded on the
     // GPU host is held on the other tiers without a frame of their own.
-    let recorded = reference_path(RECORDING_TIER, scene);
+    let recorded = reference_path(RECORDING_TIER, reference_scene);
     let reference = if own.exists() || !recorded.exists() {
         own.clone()
     } else {
@@ -255,7 +266,7 @@ pub fn check_built(scene: &str, built: &mut GfxScene, out_dir: &Path) -> Result<
     report.reference = reference.clone();
     if !reference.exists() {
         return Err(format!(
-            "{report}: no reference at {} for backend tier '{tier}', nor on {RECORDING_TIER}; record one with OG_GFX_CAPTURE={scene}",
+            "{report}: no reference at {} for backend tier '{tier}', nor on {RECORDING_TIER}; record one with OG_GFX_CAPTURE={reference_scene}",
             own.display()
         ));
     }

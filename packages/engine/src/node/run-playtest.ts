@@ -322,8 +322,9 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   } else summary = await spawn(command(desc.commands, out, clock), "og run");
   if (!summary) return refuse();
   for (const s of [summary, ...peerSummaries]) reports.push(s.assertions ?? EMPTY_ASSERTIONS);
-  checks += holdBudget(desc, summary.timings ?? NO_TIMINGS, failures, unchecked);
-  const rendered = summary.tier !== "none";
+  const softwareTimings: PlaytestTimings = { frameMs: null, gpuPasses: null, missing: { frameMs: "software adapter (vulkan-cpu)", gpuPasses: "software adapter (vulkan-cpu)" } };
+  checks += holdBudget(desc, summary.tier === "vulkan-cpu" ? softwareTimings : (summary.timings ?? NO_TIMINGS), failures, unchecked);
+  const rendered = summary.tier !== "none" && summary.tier !== "vulkan-cpu";
   unchecked.push(...(summary.unchecked ?? []));
   // More runs of the same script (desc.runs), each with a fresh world into
   // its own directory: only their end hashes are kept.
@@ -343,7 +344,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
     };
     const missed = new Set(s.unchecked ?? []);
     for (const f of missed) missedNames.add(f);
-    const runRendered = s.tier !== "none";
+    const runRendered = s.tier !== "none" && s.tier !== "vulkan-cpu";
     return {
       tick: s.tick,
       hash: s.hash,
@@ -400,7 +401,7 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
         for (const f of fresh) missedNames.add(f);
         report({ kind: "unchecked", files: fresh });
         // The test's assertion here is that each frame is reported unchecked, never that it passed.
-        expect(names.every((f) => missedNames.has(f)), `${names.join(", ")}: no renderer, frame unchecked`).toBe(true);
+        expect(names.every((f) => missedNames.has(f)), `${names.join(", ")}: ${s.tier === "vulkan-cpu" ? "software adapter (vulkan-cpu)" : "no renderer"}, frame unchecked`).toBe(true);
       },
     };
   };

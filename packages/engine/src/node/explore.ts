@@ -94,6 +94,9 @@ function num(name: string, fallback: number, min = 0): number {
 }
 
 const entry = opt["--entry"] ?? usage("no game entry: pass --entry <file>");
+if (opt["--web"] !== undefined && !["auto", "on", "off"].includes(opt["--web"])) {
+  usage(`--web takes auto, on or off, not '${opt["--web"]}'`);
+}
 const root = opt["--root"] ? resolve(opt["--root"]) : undefined;
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -923,19 +926,24 @@ for (const f of toReport.sort((a, b) => (a.event.outcome === b.event.outcome ? a
     hashes.ogRun = summary?.hash ?? null;
     if (!summary?.hash) notes.push(`og run gave no summary (exit ${r.code}): ${r.err.trim().slice(0, 400)}`);
   }
+  let webReached = false;
   if (!noWeb) {
     const r = await child(["bun", fileURLToPath(import.meta.url), "--entry", entry, ...(root ? ["--root", root] : []), "--replay", reproFile, "--host", "web"]);
     try {
       const w = JSON.parse(r.out.trim().split("\n").pop() ?? "") as { hash: string; events: Event[] };
       hashes.web = w.hash;
-      if (!w.events.some((e) => siteOf(e) === f.site)) notes.push("the web replay did not reach the finding");
+      webReached = w.events.some((e) => siteOf(e) === f.site);
+      if (!webReached) notes.push("the web replay did not reach the finding");
     } catch {
       hashes.web = null;
       notes.push(`the web replay failed (exit ${r.code}): ${r.err.trim().slice(0, 400)}`);
     }
   } else notes.push(`not replayed on the web host: ${noWeb}`);
-  const values = Object.values(hashes).filter((h): h is string => h !== null);
-  const deterministic = values.length > 0 && values.every((h) => h === values[0]);
+  const values = Object.values(hashes);
+  const deterministic =
+    values.length > 0 &&
+    values.every((h): h is string => h !== null && h === hashes.explore) &&
+    (Boolean(noWeb) || webReached);
   const finding = {
     id,
     kind: kindOf(f.event),

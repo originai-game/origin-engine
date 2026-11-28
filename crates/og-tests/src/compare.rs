@@ -158,21 +158,39 @@ impl Comparison {
     }
 }
 
-/// Why `actual` is broken whatever its reference shows: one colour over the
-/// whole frame (black or a lost pass) where `reference` has more than one.
-/// A moved frame is reported; a broken one fails (docs/ci.md §Reference
-/// frames).
+/// Why `actual` is broken whatever its reference shows: one flat or
+/// near-flat colour over the whole frame (black or a lost pass, luminance
+/// standard deviation under 0.004 — matching `final-l4-pass.sh`'s `blank()`)
+/// where `reference` is not. A moved frame is reported; a broken one fails
+/// (docs/ci.md §Reference frames).
 pub fn broken(actual: &[u8], reference: &[u8]) -> Option<String> {
-    let uniform = |p: &[u8]| {
+    let luma_stats = |p: &[u8]| -> Option<(f64, f64)> {
         let px = p.as_chunks::<4>().0;
-        px.iter().all(|c| c[..3] == px[0][..3])
+        if px.is_empty() {
+            return None;
+        }
+        let n = px.len() as f64;
+        let mut sum = 0.0f64;
+        let mut sum_sq = 0.0f64;
+        for c in px {
+            let y =
+                (0.2126 * f64::from(c[0]) + 0.7152 * f64::from(c[1]) + 0.0722 * f64::from(c[2]))
+                    / 255.0;
+            sum += y;
+            sum_sq += y * y;
+        }
+        let mean = sum / n;
+        let var = (sum_sq / n - mean * mean).max(0.0);
+        Some((mean, var.sqrt()))
     };
-    if actual.len() < 4 || !uniform(actual) || uniform(reference) {
+    let (mean, sd) = luma_stats(actual)?;
+    let (_, ref_sd) = luma_stats(reference)?;
+    if sd >= 0.004 || ref_sd < 0.004 {
         return None;
     }
     let c = &actual[..3];
     Some(format!(
-        "the frame is one colour, rgb({}, {}, {}), where its reference is not",
+        "the frame is effectively blank/one colour (mean luma {mean:.4}, sd {sd:.5}, first pixel rgb({}, {}, {})), where its reference is not (sd {ref_sd:.4})",
         c[0], c[1], c[2]
     ))
 }

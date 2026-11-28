@@ -71,7 +71,7 @@ impl Next {
     /// `path` of op ids (what `touch_move_to` and the captures name), its
     /// box and text; a control's `role`; `disabled`, `checked` and
     /// `focused` among its states; its name only where its text is not it.
-    fn op_elements(tree: &Tree, unit: f32) -> (Vec<og_probe::UiElement>, Vec<String>) {
+    fn op_elements(tree: &Tree, unit: f32) -> (Vec<og_probe::UiElement>, Vec<String>, Vec<String>) {
         /// The roles a player operates: what the model may press or move.
         const CONTROLS: &[&str] = &[
             "button",
@@ -95,6 +95,8 @@ impl Next {
         const STATES: &[&str] = &["disabled", "checked", "focused"];
         let (facts, order) = tree.a11y_snapshot();
         let ops = tree.dump_ops();
+        let (vw, vh) = tree.size();
+        let (vw, vh) = (vw * unit, vh * unit);
         let parent: std::collections::HashMap<u32, u32> =
             ops.iter().map(|n| (n.id, n.parent)).collect();
         let path = |mut id: u32| {
@@ -114,6 +116,7 @@ impl Next {
             .iter()
             .filter_map(|node| by_node.get(node).map(|&id| path(id)))
             .collect();
+        let mut warnings = Vec::new();
         let elements = ops
             .iter()
             // What a scroller or a cut box hides entirely is not on screen;
@@ -128,6 +131,22 @@ impl Next {
                 let f = facts.get(&n.node);
                 let control = f
                     .is_some_and(|f| CONTROLS.contains(&f.role) || f.states.contains(&"focusable"));
+                let p = path(n.id);
+                if control && !n.scrollable && vw > 0.0 && vh > 0.0 {
+                    let [bx0, by0, bx1, by1] = n.bounds.map(|v| v * unit);
+                    if bx1 > bx0 && by1 > by0 {
+                        let past = (-bx0).max(-by0).max(bx1 - vw).max(by1 - vh);
+                        if past > 1.0 {
+                            warnings.push(format!(
+                                "'{}' is laid out {} px past the {}x{} screen",
+                                p,
+                                past.round() as u32,
+                                vw.round() as u32,
+                                vh.round() as u32,
+                            ));
+                        }
+                    }
+                }
                 // In the surface's CSS px, as og-ui's elements are.
                 // The part that shows on screen; clipped when its
                 // ancestors' cuts take some of it.
@@ -141,7 +160,7 @@ impl Next {
                     } else {
                         n.parent.to_string()
                     },
-                    path: path(n.id),
+                    path: p,
                     text: n.text.into(),
                     role: f.filter(|_| control).map_or("", |f| f.role).into(),
                     name: f
@@ -229,7 +248,7 @@ impl Next {
                 }
             })
             .collect();
-        (elements, order)
+        (elements, order, warnings)
     }
 
     /// A TSX node's box on the UI's surface, in CSS px, as last laid out
@@ -240,9 +259,9 @@ impl Next {
         Some(b.map(|v| v * self.unit))
     }
 
-    /// The new core's op nodes as the probe lists them, and the focus
-    /// order as their paths: for `og ui check`.
-    pub(crate) fn op_dump(&self) -> (Vec<og_probe::UiElement>, Vec<String>) {
+    /// The new core's op nodes as the probe lists them, the focus order as
+    /// their paths, and any offscreen layout warnings: for `og ui check`.
+    pub(crate) fn op_dump(&self) -> (Vec<og_probe::UiElement>, Vec<String>, Vec<String>) {
         self.tree
             .as_ref()
             .map(|tree| Self::op_elements(tree, self.unit))

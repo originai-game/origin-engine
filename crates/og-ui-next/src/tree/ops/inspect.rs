@@ -10,6 +10,9 @@ pub struct OpNode<'a> {
     pub parent: u32,
     pub node: Id,
     pub rect: [f32; 4],
+    /// The laid-out box on screen (x0, y0, x1, y1), through its transform,
+    /// before ancestor cuts.
+    pub bounds: [f32; 4],
     /// The part of it a scroller or a box cutting its overflow lets show
     /// on screen (x0, y0, x1, y1): `rect`, or under a transform the box
     /// bounding `rect` drawn through it, cut to `clip`.
@@ -19,6 +22,8 @@ pub struct OpNode<'a> {
     pub clip: Option<[f32; 4]>,
     /// Whether `clip` cuts any of it.
     pub clipped: bool,
+    /// Whether an ancestor scroll container can scroll this node into view.
+    pub scrollable: bool,
     pub shown: bool,
     pub text: &'a str,
     /// Where its laid-out lines cut a word with no UAX #14 break there,
@@ -126,6 +131,18 @@ impl Tree {
                     own[3].min(cut[3]).max(own[1].max(cut[1])),
                 ];
                 let clipped = visible != own;
+                let scrollable = {
+                    let mut p = el.parent;
+                    let mut found = false;
+                    while p != NONE {
+                        if self.input.per(p).is_some_and(|per| per.scroller) {
+                            found = true;
+                            break;
+                        }
+                        p = self.els[p as usize].parent;
+                    }
+                    found
+                };
                 // Its text as the last paint laid it out.
                 let glyphs = el
                     .leaf
@@ -141,9 +158,11 @@ impl Tree {
                     parent,
                     node: el.node,
                     rect: [x, y, b.w, b.h],
+                    bounds: own,
                     visible,
                     clip,
                     clipped,
+                    scrollable,
                     shown,
                     text: &el.text,
                     broken: glyphs.map_or(Vec::new(), crate::text::Leaf::broken_words),

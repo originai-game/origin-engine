@@ -74,8 +74,8 @@ fn main() {
         og_render::log_compiles(true);
     }
     let mut args = std::env::args().skip(1);
-    let (mut names, mut out, mut frames, mut capture, mut costs) =
-        (Vec::new(), None, 0u32, None, false);
+    let (mut names, mut out, mut frames, mut capture, mut check_dir, mut costs, mut list_checked) =
+        (Vec::new(), None, 0u32, None, None, false, false);
     let mut only: Option<&str> = None;
     let (mut sequence, mut length, mut step) = (None::<PathBuf>, 120u32, 1u32);
     while let Some(a) = args.next() {
@@ -86,6 +86,8 @@ fn main() {
                     .chain(scenes::NATIVE_SCENES)
                     .map(|s| s.to_string()),
             ),
+            "--list-checked" => list_checked = true,
+            "--check" => check_dir = Some(PathBuf::from(args.next().expect("--check DIR"))),
             "--out" => out = Some(args.next().expect("--out PATH")),
             "--capture" => capture = Some(PathBuf::from(args.next().expect("--capture DIR"))),
             "--costs" => costs = true,
@@ -113,13 +115,30 @@ fn main() {
             }
             "-h" | "--help" => {
                 println!(
-                    "og-gfx SCENE...|--all [--out frame.png] [--frames N] [--capture DIR]\nog-gfx SCENE --sequence DIR [--length N] [--step N]\nog-gfx --costs [--frames N]\nscenes: {}",
+                    "og-gfx SCENE...|--all [--out frame.png] [--frames N] [--capture DIR]\nog-gfx --list-checked\nog-gfx --check DIR SCENE...\nog-gfx SCENE --sequence DIR [--length N] [--step N]\nog-gfx --costs [--frames N]\nscenes: {}",
                     scenes::SCENES.join(", ")
                 );
                 return;
             }
+            flag if flag.starts_with('-') => {
+                eprintln!("og-gfx: unknown option `{flag}`");
+                std::process::exit(2);
+            }
             name => names.push(name.to_string()),
         }
+    }
+    if list_checked {
+        for &scene in scenes::SCENES.iter().chain(scenes::NATIVE_SCENES) {
+            if gfx::reference_path(compare::RECORDING_TIER, scene).exists() {
+                println!("{scene}");
+            }
+        }
+        for &scene in scenes::COMPAT_SCENES {
+            if gfx::reference_path(compare::RECORDING_TIER, scene).exists() {
+                println!("compat-{scene}");
+            }
+        }
+        return;
     }
     if costs {
         let table = if let Some(only) = only {
@@ -142,6 +161,19 @@ fn main() {
             scenes::SCENES.join(", ")
         );
         std::process::exit(2);
+    }
+    if let Some(dir) = check_dir {
+        let mut failed = false;
+        for name in &names {
+            match og_tests_cooked::gfx::check(name, &dir) {
+                Ok(report) => println!("{report}"),
+                Err(e) => {
+                    eprintln!("og-gfx --check {name}: {e}");
+                    failed = true;
+                }
+            }
+        }
+        std::process::exit(if failed { 1 } else { 0 });
     }
     if let Some(dir) = sequence {
         let [name] = names.as_slice() else {

@@ -147,10 +147,17 @@ sec_gallery() {
   local only=()
   [ "$DRY" = 1 ] && only=(--only "hud/crosshair · default,shooter/radar · default,racing/garage · default,screens/subtitles · captions")
   rm -rf "$root/target/ui-gallery/project"
-  (cd "$root/packages/engine" && OG_NATIVE_ADDON="$BUNDLE/bin/og-addon.node" bun src/node/gallery.ts --og "$BUNDLE/bin/og" \
+  (cd "$root/packages/engine" && { [ "$DRY" = 1 ] || export OG_RENDERER=hardware; } &&
+    OG_NATIVE_ADDON="$BUNDLE/bin/og-addon.node" bun src/node/gallery.ts --og "$BUNDLE/bin/og" \
     --packs default --schemes dark,light --out "$OUT/gallery/frames" "${only[@]}")
   local rc=$?
-  cp "$OUT/gallery/frames/defects.txt" "$OUT/lane.txt" 2>/dev/null || : > "$OUT/lane.txt"
+  local has_defects=0
+  if [ -f "$OUT/gallery/frames/defects.txt" ]; then
+    has_defects=1
+    cp "$OUT/gallery/frames/defects.txt" "$OUT/lane.txt"
+  else
+    : > "$OUT/lane.txt"
+  fi
   local c
   for c in "$OUT"/gallery/frames/*/; do
     c="$(basename "$c")"; [ "$c" = rest ] && continue
@@ -158,8 +165,14 @@ sec_gallery() {
     sheet "$OUT/gallery" "$c" $(ls "$OUT/gallery/frames/$c"/*.png 2>/dev/null)
   done
   note "gallery: $(wc -l < "$OUT/lane.txt") lane lines; $(grep -c 'draws no glyph\|tofu' "$OUT/lane.txt") missing-glyph, $(grep -c 'draws nothing' "$OUT/lane.txt") empty"
-  # The lane exits 1 on its own lines: findings for review, not a broken run.
-  [ "$rc" -le 1 ]
+  # gallery.ts exits 1 only after finishing and writing defects.txt; cook failures and crashes exit 2 or leave no defects.txt.
+  if [ "$rc" = 0 ]; then
+    [ "$has_defects" = 1 ] || { fail gallery "gallery exited 0 without writing defects.txt"; return 1; }
+    return 0
+  elif [ "$rc" = 1 ] && [ "$has_defects" = 1 ] && [ -s "$OUT/gallery/frames/defects.txt" ]; then
+    return 0
+  fi
+  return "$rc"
 }
 
 sec_text() {
@@ -173,12 +186,13 @@ sec_text() {
   [ -n "${CHROME:-}" ] || { fail text "no Chrome"; return 0; }
   local rc
   ( export OG_ENGINE_PACKAGE="$root/packages/engine"
-    [ "$DRY" = 1 ] && export SWIFTSHADER=1
+    if [ "$DRY" = 1 ]; then export SWIFTSHADER=1; else export OG_RENDERER=hardware; fi
     cd "$root" && scripts/text-l4/run.sh "$BUNDLE/bin/og" "$CHROME" "$OUT/text" ) ; rc=$?
   [ -s "$OUT/text/failures.txt" ] && sed 's/^/text: /' "$OUT/text/failures.txt" >> "$OUT/failures.txt"
   # shellcheck disable=SC2046
   sheet "$OUT/text" frames $(find "$OUT/text" -name 'cmp-*.png' -o -name 'og-*.png' | sort)
-  [ "$rc" -le 1 ]
+  # Exit 1 is tolerated only when the runner recorded its own findings in failures.txt; a crash before writing it fails.
+  [ "$rc" = 0 ] || { [ "$rc" = 1 ] && [ -s "$OUT/text/failures.txt" ]; }
 }
 
 # The fused fixture: one run dumps the flow every tick to find the cuts, a second shoots the
@@ -187,6 +201,7 @@ sec_text() {
 sec_fused() {
   local src="$root/packages/engine/tests/fixtures/fused" route keys end size=1280x720
   [ "$DRY" = 1 ] && size=320x180
+  [ "$DRY" = 0 ] && export OG_RENDERER=hardware
   for route in won lost; do
     case $route in
       won) keys="3:key_down:KeyD"; end=11 ;;
@@ -248,8 +263,16 @@ console.log([...s, `${(Math.max(...ts)/60+0.2).toFixed(4)}:quit`].join(";"));' "
 # og-render's UI paint tests (bb11's float-output blend among them): unchecked on lavapipe, run here.
 sec_gpu_tests() {
   local log="$OUT/gpu-tests/ui_paint.txt"
-  "$BUNDLE/bin/t/deps/og-render-tests" ui_paint --test-threads=1 > "$log" 2>&1; local rc=$?
+  if [ "$DRY" = 0 ]; then
+    OG_RENDERER=hardware "$BUNDLE/bin/t/deps/og-render-tests" ui_paint --test-threads=1 > "$log" 2>&1
+  else
+    "$BUNDLE/bin/t/deps/og-render-tests" ui_paint --test-threads=1 > "$log" 2>&1
+  fi
+  local rc=$?
   grep -q "missing GPU" "$log" && fail gpu-tests "ui_paint: no GPU adapter, so the tests were skipped, never passed"
+  if [ "$DRY" = 0 ] && grep -qiE "llvmpipe|lavapipe|swiftshader|vulkan-cpu" "$log"; then
+    fail gpu-tests "ui_paint: ran on a software adapter (unchecked, never passed)"
+  fi
   [ "$rc" = 0 ] || fail gpu-tests "ui_paint: exit $rc ($(grep -c '^test .* FAILED' "$log") failed; gpu-tests/ui_paint.txt)"
   note "gpu-tests: $(grep -E '^test result' "$log" | tail -1)"
   grep -E "on (.*NVIDIA|.*llvmpipe|.*SwiftShader)" "$log" | head -1 | sed 's/^/gpu-tests adapter: /' >> "$OUT/summary.txt"
@@ -276,9 +299,17 @@ sec_web() {
     note "web $g: $([ "$rc" = 0 ] && echo PASS || echo "FAIL exit $rc") in $(( $(date +%s) - t0 ))s"
     [ "$rc" = 0 ] || fail web "$g: exit $rc (web/$g.log)"
   done
-  # The adapter each timing and frame was made on; one marked (software) is not counted.
-  grep -rhoE '"adapter": *"[^"]*"' "$OUT/web" 2>/dev/null | sort -u | sed 's/^/web adapter: /' >> "$OUT/summary.txt"
-  grep -rqE '"adapter": *"[^"]*software' "$OUT/web" 2>/dev/null && [ "$DRY" = 0 ] && fail web "a web run named a software adapter: its frames and times are not counted"
+  # The adapter each timing and frame was made on; one marked (software) or SwiftShader/llvmpipe/lavapipe is not counted.
+  local adapters
+  adapters="$(grep -rhoE '"adapter": *"[^"]*"' "$OUT/web" 2>/dev/null | sort -u)"
+  if [ -n "$adapters" ]; then
+    printf '%s\n' "$adapters" | sed 's/^/web adapter: /' >> "$OUT/summary.txt"
+  elif [ "$DRY" = 0 ]; then
+    fail web "no web run reported an adapter: cannot verify hardware GPU execution"
+  fi
+  if [ "$DRY" = 0 ] && grep -rqiE '"adapter": *"[^"]*(software|swiftshader|llvmpipe|lavapipe)|"software": *true' "$OUT/web" 2>/dev/null; then
+    fail web "a web run named a software adapter: its frames and times are not counted"
+  fi
   # shellcheck disable=SC2046
   sheet "$OUT/web" frames $(find "$OUT/web" -name '*.png' ! -name '*.diff*' | sort)
   return 0
@@ -345,6 +376,7 @@ sec_filters() {
   local packs="default" schemes="dark light" scenes="glass shadows spotlight minimap all hud" size=1920x1080 pk sc s
   # The dry run proves the wiring only: one scene, small, and no timing (a CPU judges no budget).
   [ "$DRY" = 1 ] && packs="default" schemes="dark" scenes="all" size=320x180
+  [ "$DRY" = 0 ] && export OG_RENDERER=hardware
   # One run a scene: a mount is never taken down mid-run.
   for pk in $packs; do for sc in $schemes; do for s in $scenes; do
     (cd "$p" && OG_NATIVE_ADDON="$BUNDLE/bin/og-addon.node" "$BUNDLE/bin/og" run . --headless --no-check --size "$size" --out "$w/shots" \
@@ -381,7 +413,7 @@ else {
   return 0
 }
 
-# og-gfx's core (og-tests and og-tests-cooked `gfx`) and compat scenes against main's references.
+# og-gfx's core and compat scenes against main's references.
 # A moved frame is reported with its actual and diff PNGs, for review; only a crash, a black or
 # blank frame or an unchecked run is a failure.
 # The LDR environment scene (scripts/final-l4/environment): the pinned AI sky as a full sphere, its
@@ -400,6 +432,7 @@ sec_environment() {
     || { fail environment "could not cut the sky's upper half"; return 0; }
   local size=1920x1080 views="full upper blur blend" v cmds="" t=0.2
   [ "$DRY" = 1 ] && size=320x180
+  [ "$DRY" = 0 ] && export OG_RENDERER=hardware
   for v in $views; do
     cmds+="$t:sky:$v;$(awk -v t="$t" 'BEGIN{print t+0.2}'):screenshot:$v-sun.png;$(awk -v t="$t" 'BEGIN{print t+0.25}'):face:away;$(awk -v t="$t" 'BEGIN{print t+0.45}'):screenshot:$v-away.png;$(awk -v t="$t" 'BEGIN{print t+0.5}'):face:sun;"
     t="$(awk -v t="$t" 'BEGIN{print t+0.6}')"
@@ -416,31 +449,47 @@ sec_environment() {
   return 0
 }
 sec_gfx() {
-  local rep="$OUT/gfx/movements" pkg filter=gfx rc
-  mkdir -p "$rep"
-  [ "$DRY" = 1 ] && filter="gfx::ui_shapes"
+  local rep="$OUT/gfx/movements" frames="$OUT/gfx/frames" log="$OUT/gfx/og-gfx.txt" rc
+  mkdir -p "$rep" "$frames"
   export OG_REFERENCE_REPORT_DIR="$rep" OG_TEST_REFERENCES="$root/crates/og-tests/references" OG_TEST_ASSETS="$root/crates/og-tests/assets"
-  # One process a scene, as nextest runs them: in one process the GPU memory of scene after scene
-  # piles up (21 GB by the tenth on the L4) and every later scene fails out of memory.
-  local t bin passed failed
-  for pkg in og-tests og-tests-cooked; do
-    bin="$BUNDLE/bin/t/deps/$pkg-tests" passed=0 failed=0
-    : > "$OUT/gfx/$pkg.txt"
-    for t in $("$bin" "$filter" --list 2>/dev/null | sed -n 's/: test$//p'); do
-      "$bin" "$t" --exact --test-threads=1 >> "$OUT/gfx/$pkg.txt" 2>&1; rc=$?
-      if [ "$rc" = 0 ]; then passed=$((passed + 1)); else failed=$((failed + 1)); fail gfx "$pkg $t: exit $rc (a crash, a broken frame or a missing reference; gfx/$pkg.txt)"; fi
-    done
-    grep -q "missing GPU" "$OUT/gfx/$pkg.txt" && fail gfx "$pkg: no GPU adapter, so the scenes were skipped, never passed"
-    note "gfx $pkg: $passed passed, $failed failed, one process a scene"
+  [ "$DRY" = 0 ] && export OG_RENDERER=hardware
+  # One process a scene: in one process the GPU memory of scene after scene piles up
+  # (21 GB by the tenth on the L4) and every later scene fails out of memory.
+  local bin="$BUNDLE/bin/og-gfx" scenes passed=0 failed=0 s
+  if [ "$DRY" = 1 ]; then
+    scenes="ui-shapes"
+  else
+    scenes="$("$bin" --list-checked)" || { fail gfx "og-gfx --list-checked failed"; return 1; }
+  fi
+  if [ -z "$scenes" ]; then
+    fail gfx "og-gfx --list-checked returned 0 scenes (are references under $OG_TEST_REFERENCES installed?)"
+    return 1
+  fi
+  : > "$log"
+  for s in $scenes; do
+    "$bin" --check "$frames" "$s" >> "$log" 2>&1; rc=$?
+    if [ "$rc" = 0 ]; then
+      passed=$((passed + 1))
+    else
+      failed=$((failed + 1))
+      fail gfx "$s: exit $rc (a crash, a broken frame or a missing reference; gfx/og-gfx.txt)"
+    fi
   done
-  grep -h -m1 -oE '\[[a-z0-9-]+ on [^,]*' "$OUT"/gfx/*.txt | head -1 | sed 's/^/gfx adapter: /' >> "$OUT/summary.txt"
-  # The movements: reference | actual | diff, side by side, one row each.
-  local out_dir="$BUNDLE/bin/tmp/og-gfx" a s n=0
-  mkdir -p "$OUT/gfx/frames"
-  [ -d "$out_dir" ] && cp -r "$out_dir/." "$OUT/gfx/frames/"
-  for a in $(find "$OUT/gfx/frames" -name '*.actual.png' | sort); do
-    s="${a%.actual.png}"
-    $MONTAGE -label '%t' "$a" "$s.diff.png" -tile 2x -geometry 640x360+4+4 -background '#333' -fill '#ddd' "$OUT/gfx/sheet-$(basename "$s").jpg" 2>/dev/null
+  if [ $((passed + failed)) -eq 0 ]; then
+    fail gfx "0 gfx scenes ran"
+    return 1
+  fi
+  grep -q "missing GPU" "$log" && fail gfx "no GPU adapter, so the scenes were skipped, never passed"
+  if [ "$DRY" = 0 ] && grep -qiE "vulkan-cpu|llvmpipe|lavapipe|swiftshader" "$log"; then
+    fail gfx "ran on a software adapter (unchecked, never passed)"
+  fi
+  note "gfx og-gfx: $passed passed, $failed failed, one process a scene"
+  grep -h -m1 -oE '\[[a-z0-9-]+ on [^,]*' "$log" | head -1 | sed 's/^/gfx adapter: /' >> "$OUT/summary.txt"
+  # The movements: actual | diff, side by side, one row each.
+  local a stem n=0
+  for a in $(find "$frames" -name '*.actual.png' | sort); do
+    stem="${a%.actual.png}"
+    $MONTAGE -label '%t' "$a" "$stem.diff.png" -tile 2x -geometry 640x360+4+4 -background '#333' -fill '#ddd' "$OUT/gfx/sheet-$(basename "$stem").jpg" 2>/dev/null
     n=$((n + 1))
   done
   note "gfx: $n moved frames (gfx/sheet-*.jpg), for quality review"
@@ -458,7 +507,7 @@ run() {
     esac
     shift
   done
-  for a in "$BUNDLE/bin/og" "$BUNDLE/bin/og-addon.node" "$BUNDLE/sha"; do [ -e "$a" ] || die "run: $a missing (scripts/final-l4-pass.sh bundle)"; done
+  for a in "$BUNDLE/bin/og" "$BUNDLE/bin/og-gfx" "$BUNDLE/bin/og-addon.node" "$BUNDLE/sha"; do [ -e "$a" ] || die "run: $a missing (scripts/final-l4-pass.sh bundle)"; done
   rm -rf "$OUT"; mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"; : > "$OUT/failures.txt"
   # The test binaries read the checkout at the path they were built in (CARGO_MANIFEST_DIR).
   local built="/home/user/workspace/repo"

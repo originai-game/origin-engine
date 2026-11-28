@@ -894,20 +894,22 @@ interface Report {
   lan: string[];
   budgetMs: number;
   findings: Finding[];
+  uncheckedCount: number;
   fps: number;
   ticksPerSecond: number;
   measured: Measured;
   served: Record<string, Record<string, string>>;
 }
 
-async function main(): Promise<void> {
+async function main(): Promise<number> {
   const dist = opt("--dist");
   const project = opt("--project");
   const target = opt("--device");
   const out = opt("--out");
   const preflight = flag("--preflight");
+  const requireChecked = flag("--require-checked");
   if (!target || (!preflight && (!dist || !project || !out)))
-    refuse("usage: bun src/node/device.ts --dist <build> --project <root> --device chrome|safari|android[:serial]|iphone[:udid] --out <dir> [--seconds N] [--port P] [--headed] [--chrome <path>] [--cert <pem> --key <pem>] [--host <ip>] [--size WxH] [--json] (--preflight: only check the options and the target's tools)");
+    refuse("usage: bun src/node/device.ts --dist <build> --project <root> --device chrome|safari|android[:serial]|iphone[:udid] --out <dir> [--seconds N] [--port P] [--headed] [--chrome <path>] [--cert <pem> --key <pem>] [--host <ip>] [--size WxH] [--json] [--require-checked] (--preflight: only check the options and the target's tools)");
   const [kindRaw, ...rest] = target!.split(":");
   const kind = kindRaw === "ios" ? "iphone" : kindRaw!;
   if (!(kind in BUDGET_MS)) refuse(`--device ${target}: the targets are chrome, safari, android[:serial] and iphone[:udid] (or ios[:udid])`);
@@ -929,7 +931,7 @@ async function main(): Promise<void> {
   if (kind === "chrome") findChrome();
   else if (kind === "android" && !Bun.which("adb")) refuse(NO_ADB);
   else if ((kind === "iphone" || kind === "safari") && (process.platform !== "darwin" || !Bun.which("safaridriver"))) refuse(NO_SAFARIDRIVER);
-  if (preflight) return;
+  if (preflight) return 0;
   if (!existsSync(join(dist!, "index.html"))) refuse(`${dist} has no index.html: og run --device builds it with og build --publish`);
 
   // Only the iPhone reaches the server over the network; chrome and safari
@@ -963,6 +965,8 @@ async function main(): Promise<void> {
     onExit(() => opened.close());
     const m = await measure(driver, url, seconds);
     const findings = findingsOf(kind, m, served);
+    const software = /\(software\)|swiftshader|llvmpipe|lavapipe/i.test(m.adapter);
+    const uncheckedCount = software ? 1 : 0;
     const report: Report = {
       project: basename(resolve(project!)),
       date: new Date().toISOString().slice(0, 10),
@@ -974,6 +978,7 @@ async function main(): Promise<void> {
       lan,
       budgetMs: BUDGET_MS[kind]!,
       findings,
+      uncheckedCount,
       fps: Math.round((m.frames / m.seconds) * 10) / 10,
       ticksPerSecond: Math.round((m.ticks / m.seconds) * 10) / 10,
       measured: m,
@@ -983,11 +988,13 @@ async function main(): Promise<void> {
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, "device.json"), JSON.stringify(report, null, 1) + "\n");
     writeFileSync(join(dir, "report.md"), markdown(report));
-    if (flag("--json")) process.stdout.write(JSON.stringify({ project: report.project, target, tier: m.tier, adapter: m.adapter, firstFrameMs: m.firstFrameMs, interval: m.interval, findings: findings.length, uncheckedCount: 0, report: join(dir, "report.md") }) + "\n");
+    if (software) process.stderr.write(`og run --device ${target}: software adapter (${m.adapter}); GPU timings and frames are unchecked\n`);
+    if (flag("--json")) process.stdout.write(JSON.stringify({ project: report.project, target, tier: m.tier, adapter: m.adapter, firstFrameMs: m.firstFrameMs, interval: m.interval, findings: findings.length, uncheckedCount, report: join(dir, "report.md") }) + "\n");
     else
       process.stdout.write(
-        `og run --device ${target}: ${m.tier} on ${m.adapter}, first frame ${m.firstFrameMs} ms, frame p50 ${m.interval.p50} / p95 ${m.interval.p95} / p99 ${m.interval.p99} ms; ${findings.length} finding(s); ${join(dir, "report.md")}\n`,
+        `og run --device ${target}: ${m.tier} on ${m.adapter}, first frame ${m.firstFrameMs} ms, frame p50 ${m.interval.p50} / p95 ${m.interval.p95} / p99 ${m.interval.p99} ms; ${findings.length} finding(s)${uncheckedCount > 0 ? "; unchecked (software adapter)" : ""}; ${join(dir, "report.md")}\n`,
       );
+    return requireChecked && uncheckedCount > 0 ? 1 : 0;
   } finally {
     await cleanUp();
   }
@@ -1014,7 +1021,7 @@ if (import.meta.main) {
       leave(code);
     });
   main().then(
-    () => leave(0),
+    (code) => leave(code),
     (e) => {
       if (!signalled) process.stderr.write(`og run --device: ${e instanceof Refusal ? e.message : e instanceof Error ? (e.stack ?? e.message) : String(e)}\n`);
       leave(1);

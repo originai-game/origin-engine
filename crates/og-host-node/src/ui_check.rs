@@ -23,7 +23,7 @@ fn frame(engine: u32) -> Value {
             .iter()
             .map(|e| (e.to_string(), json!(sounds.iter().any(|s| s == e))))
             .collect();
-    let (elements, focus_order) = og_runtime::ui_next_dump(engine);
+    let (elements, focus_order, warnings) = og_runtime::ui_next_dump(engine);
     let c = vp.covered;
     let s = vp.safe_area;
     json!({
@@ -53,7 +53,7 @@ fn frame(engine: u32) -> Value {
             })).collect::<Vec<_>>(),
         },
         "motion": [],
-        "warnings": [],
+        "warnings": warnings,
     })
 }
 
