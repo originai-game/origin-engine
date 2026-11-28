@@ -1,8 +1,8 @@
 // Hillaire (EGSR 2020 §5.3) Sky-View LUT compute shader (`media/sky_lut.rs`):
 // precomputes the 32-step spherical physical atmosphere scattering (sun + moon)
 // into a 192x108 rgba16float lookup texture with non-linear horizon-focused
-// elevation mapping and an explicit horizon seam split so sky and ground never
-// bleed across the horizon during hardware bilinear filtering.
+// elevation mapping continuous through the ground/sky horizon, including the
+// bilinear footprint straddling it (Hillaire's Sky-View parameterization).
 //
 // Prepended by `common.wgsl` and `sky_scatter.wgsl` (with `SCATTER` rewritten
 // to `lut.scatter`).
@@ -29,24 +29,18 @@ fn cs_sky_lut(@builtin(global_invocation_id) id: vec3<u32>) {
 
   let bottom = lut.scatter[3].x;
   let h0 = max(lut.sun_dir.w, 0.001);
-  let horizon = -acos(clamp(bottom / (bottom + h0), 0.0, 1.0));
+  let horizon = -atan2(sqrt(h0 * (2.0 * bottom + h0)), bottom);
 
   // Periodic azimuth with duplicated endpoints (id.x = 0 and dims.x - 1 both
   // map to +-PI) so ClampToEdge filtering never introduces an azimuth seam.
   let phi = (f32(id.x) / f32(max(dims.x - 1u, 1u))) * (2.0 * PI) - PI;
 
-  // Non-linear latitude mapping concentrated around the horizon, split cleanly
-  // between upper rows (sky, >= dims.y / 2) and lower rows (ground, < dims.y / 2).
-  let half_h = dims.y / 2u;
-  let span = max(f32(half_h) - 1.0, 1.0);
-  var beta: f32;
-  if (id.y >= half_h) {
-    let adj = f32(id.y - half_h) / span;
-    beta = min(horizon + 1e-4 + (0.5 * PI - horizon - 1e-4) * adj * adj, 0.5 * PI);
-  } else {
-    let adj = f32(half_h - 1u - id.y) / span;
-    beta = max(horizon - 1e-4 - (0.5 * PI + horizon - 1e-4) * adj * adj, -0.5 * PI);
-  }
+  // Pixel centres span [-1, 1]. The horizon is the boundary between the two
+  // middle rows, not a skipped row or an angular gap. The inverse lookup uses
+  // this same continuous coordinate so the hardware filters across the limb.
+  let adj = 2.0 * f32(id.y) / f32(max(dims.y - 1u, 1u)) - 1.0;
+  let extent = select(-0.5 * PI - horizon, 0.5 * PI - horizon, adj >= 0.0);
+  let beta = horizon + extent * adj * adj;
 
   let cb = cos(beta);
   let d = normalize(vec3<f32>(cb * cos(phi), sin(beta), cb * sin(phi)));

@@ -360,7 +360,9 @@ impl Lightmaps {
             &wgpu::BufferDescriptor {
                 label: Some("light volumes"),
                 size: (capacity * 16) as u64,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             },
         );
@@ -471,7 +473,9 @@ impl Lightmaps {
             &wgpu::BufferDescriptor {
                 label: Some("light volumes"),
                 size: (capacity * 16) as u64,
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             },
         );

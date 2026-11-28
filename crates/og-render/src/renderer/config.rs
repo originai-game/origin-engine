@@ -172,7 +172,9 @@ pub enum Antialias {
     /// sprites and text; no temporal blur.
     Msaa4,
     /// Temporal antialiasing: a sub-pixel jitter per frame and a
-    /// reprojected, neighbourhood-clamped history. Converges over ~8 frames.
+    /// reprojected, neighbourhood-clamped history. At native resolution
+    /// the jitter cycles over eight frames; the 0.1 temporal blend takes
+    /// 44 updates to reduce its initial weight below 1%.
     /// [`RenderDesc::taa_history`] and [`RenderDesc::taa_sharpen`] refine it.
     Taa,
     /// FXAA 3.11 (quality preset 12) over the tonemapped image, before the

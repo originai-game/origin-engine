@@ -2,11 +2,11 @@
 
 use super::*;
 
-/// The frames [`Renderer::render_capture`] draws of one scene where GI or
-/// screen-space reflections accumulate without TAA (under TAA it draws one
-/// cycle of the jitter, 8 to 32 frames): what their history reaches on a
-/// still frame.
-pub const CAPTURE_WARMUP: u64 = 8;
+/// The minimum frames [`Renderer::render_capture`] draws where screen GI or
+/// reflections accumulate: SSGI's noise repeats every 64 frames and the SSR
+/// denoiser keeps up to 64 samples (`ssr.wgsl` temporal). Probe GI has its
+/// own cascade-dependent startup budget before those frames.
+pub const CAPTURE_WARMUP: u64 = 64;
 
 /// The systems a scene has, as [`Renderer::warm`] reads them: it makes the
 /// pipelines of these only. Set by each [`Renderer::render`].
@@ -395,9 +395,11 @@ impl Renderer {
     /// and sway, the phase that turns the jitter, the shadow filters'
     /// spiral and the screen noise: [`Renderer::phase`]), auto exposure meters this
     /// frame at once, and frames of the same scene are drawn, the last kept:
-    /// under TAA one cycle of its jitter, which converges a still frame;
-    /// [`CAPTURE_WARMUP`] where GI or reflections accumulate without it;
-    /// one otherwise. Afterwards the display's frame history is put back
+    /// complete jitter cycles until TAA's initial weight falls below 1%
+    /// (also accumulating AO, which has no separate temporal history),
+    /// [`CAPTURE_WARMUP`] for screen GI/SSR, and probe GI's cascade-dependent
+    /// startup before these screen histories; one without temporal features.
+    /// Afterwards the display's frame history is put back
     /// (`history.rs`), so the frames the display draws next go on from the
     /// frame before the capture, as if it had not been taken.
     pub fn render_capture(
@@ -409,15 +411,29 @@ impl Renderer {
         self.forget_frames();
         self.phase_base = self.frame_index;
         self.post.forget_exposure();
-        let warmup = if self.info.antialias.temporal() {
+        let jitter = if self.info.antialias.temporal() {
             frame::jitter_phases((self.width, self.height), self.history_size())
-        } else if self.frame_ssr(scene).is_some()
-            || scene.look.post.gi.is_some_and(|g| g.intensity > 0.0)
-        {
-            CAPTURE_WARMUP
         } else {
             1
         };
+        let mut screen = if self.info.antialias.temporal() {
+            // Exponential TAA at weight 0.1 needs 44 updates for <1%
+            // startup influence, not just its eight jitter positions.
+            1 + (0.01_f32.ln() / (1.0 - post::taa_weight(true)).ln()).ceil() as u64
+        } else {
+            1
+        };
+        if self.frame_ssr(scene).is_some()
+            || (scene.frame.quality.global_illumination
+                && scene.look.post.gi.is_some_and(|g| g.intensity > 0.0))
+        {
+            screen = screen.max(CAPTURE_WARMUP);
+        }
+        let probes = self
+            .frame_gi_probes(scene)
+            .as_ref()
+            .map_or(0, gi_probes::capture_frames);
+        let warmup = (probes + screen).div_ceil(jitter) * jitter;
         if let Some(t) = self.world.terrain.get_mut() {
             t.settled = true;
         }
@@ -492,6 +508,9 @@ impl Renderer {
     /// Everything a frame carries from the frame before it, forgotten.
     pub(super) fn forget_frames(&mut self) {
         self.reset_history();
+        if let Some(g) = &mut self.gi_probes {
+            g.restart();
+        }
         self.history.prev_view_proj = None;
         self.history.previous_time = None;
         self.instances.previous_sway.clear();

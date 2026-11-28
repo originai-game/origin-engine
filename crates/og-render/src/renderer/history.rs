@@ -1,9 +1,10 @@
 //! The frame history the display carries from one frame to the next, kept
 //! with a world snapshot (docs/design.md §2.4, presentation checkpoints):
 //! TAA's, SMAA T2x's and FSR's histories, screen-space GI's copy of the lit
-//! image, the reflections' accumulation and the clouds' history, the
-//! previous camera, clock, wind and sway (motion vectors), the temporal
-//! phase (the jitter, the shadow filters' spiral, the screen noise), the
+//! image, probe GI's estimator and records, the reflections' accumulation
+//! and the clouds' history, the previous camera, clock, wind and sway
+//! (motion vectors), the temporal phase (the jitter, the shadow filters'
+//! spiral, the screen noise), the
 //! adapted exposure, the tick-stepped wind field and trample map, and each
 //! streamed terrain tile's fade. [`Renderer::save_state`] copies them on
 //! the GPU (no readback) and [`Renderer::restore_state`] copies them
@@ -32,6 +33,7 @@ struct GpuParts {
     taa_depth: Option<GpuCopy>,
     smaa: Option<GpuCopy>,
     gi: Option<((u32, u32), GpuCopy)>,
+    gi_probes: Option<gi_probes::GiSave>,
     ssr: Option<ssr::SsrSave>,
     clouds: Option<clouds::CloudsSave>,
     fsr: post::fsr::FsrSave,
@@ -45,6 +47,7 @@ impl GpuParts {
             + self.taa_depth.as_ref().map_or(0, GpuCopy::bytes)
             + self.smaa.as_ref().map_or(0, GpuCopy::bytes)
             + self.gi.as_ref().map_or(0, |(_, c)| c.bytes())
+            + self.gi_probes.as_ref().map_or(0, gi_probes::GiSave::bytes)
             + self.ssr.as_ref().map_or(0, ssr::SsrSave::bytes)
             + self.clouds.as_ref().map_or(0, clouds::CloudsSave::bytes)
             + post::fsr::FsrPasses::saved_bytes(&self.fsr)
@@ -151,6 +154,10 @@ impl Renderer {
                         GpuCopy::of(device, e, &[a.texture(), b.texture()], &[]),
                     )
                 }),
+                gi_probes: self
+                    .gi_probes
+                    .as_ref()
+                    .and_then(|g| g.save(device, e, &self.lights.lightmaps.probe_buffer)),
                 ssr: self.ssr.save(device, e),
                 clouds: self.sky.clouds_low.temporal.save(device, e),
                 fsr: self.post.fsr.save(device, e),
@@ -282,6 +289,12 @@ impl Renderer {
                 self.gi_history = Some(self.frame_index - 1);
             }
             whole &= gi;
+            whole &= match &mut self.gi_probes {
+                Some(probes) => {
+                    probes.restore(e, &self.lights.lightmaps.probe_buffer, g.gi_probes.as_ref())
+                }
+                None => g.gi_probes.is_none(),
+            };
             whole &= self.ssr.restore(e, g.ssr.as_ref());
             whole &= self.sky.clouds_low.temporal.restore(e, g.clouds.as_ref());
             whole &= self.post.fsr.restore(e, &g.fsr);

@@ -41,6 +41,7 @@
 //! frame (all of them on the first frame).
 
 use crate::gi_scene::{GiScene, Placed, Source};
+use crate::gpu::copy::GpuCopy;
 use glam::{IVec3, Mat3, Vec3};
 
 /// Probe GI ([`crate::PostEffects::gi_probes`]).
@@ -100,6 +101,17 @@ const VIEW_BIAS: f32 = 0.3;
 /// distance maps' blend a frame.
 const SHORT_BLEND: f32 = 0.08;
 const DEPTH_BLEND: f32 = 0.05;
+
+/// Capture startup: let the short mean, its variance (half its blend) and
+/// depth moments each retain less than 1% of their first sample, even in
+/// the slowest cascade. The adaptive long mean remains a stochastic
+/// estimate, not a guarantee of noise-free or fully converged transport.
+pub(crate) fn capture_frames(desc: &ProbeGlobalIllumination) -> u64 {
+    let blend = (SHORT_BLEND * 0.5).min(DEPTH_BLEND);
+    let updates = (0.01_f32.ln() / (1.0 - blend).ln()).ceil() as u64;
+    1 + updates * (1 << (desc.cascades.clamp(1, CASCADES as u32) - 1))
+}
+
 /// The parameters' stride: one per slice, at dynamic offsets.
 const PARAMS_STRIDE: u64 = 256;
 /// The slices a frame can hold (every cascade at once on a reset).
@@ -342,7 +354,9 @@ impl Grown {
             &wgpu::BufferDescriptor {
                 label: Some(self.label),
                 size: bytes.max(256).next_power_of_two(),
-                usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+                usage: wgpu::BufferUsages::STORAGE
+                    | wgpu::BufferUsages::COPY_DST
+                    | wgpu::BufferUsages::COPY_SRC,
                 mapped_at_creation: false,
             },
         ));
@@ -417,7 +431,53 @@ type GiFrameBindKey = (
     wgpu::Buffer,
 );
 
+/// Probe records, estimator and rotation phase kept across a capture or
+/// presentation checkpoint. The trace's scratch rays are overwritten.
+pub(crate) struct GiSave {
+    desc: ProbeGlobalIllumination,
+    frame: u64,
+    gpu: GpuCopy,
+}
+
+impl GiSave {
+    pub(crate) fn bytes(&self) -> u64 {
+        self.gpu.bytes()
+    }
+}
+
 impl GiProbes {
+    pub(crate) fn save(
+        &self,
+        device: &wgpu::Device,
+        encoder: &mut wgpu::CommandEncoder,
+        probes: &wgpu::Buffer,
+    ) -> Option<GiSave> {
+        Some(GiSave {
+            desc: self.desc?,
+            frame: self.frame,
+            gpu: GpuCopy::of(device, encoder, &[], &[probes, self.estimator.get()]),
+        })
+    }
+
+    pub(crate) fn restore(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        probes: &wgpu::Buffer,
+        saved: Option<&GiSave>,
+    ) -> bool {
+        self.restart();
+        let Some(s) = saved else { return true };
+        let Some(estimator) = &self.estimator.buffer else {
+            return false;
+        };
+        if !s.gpu.back(encoder, &[], &[probes, estimator]) {
+            return false;
+        }
+        self.desc = Some(s.desc);
+        self.frame = s.frame;
+        true
+    }
+
     // A guarded entry into the engine's `render3d` module (wasm-modules.json).
     #[inline(never)]
     pub fn new(device: &wgpu::Device) -> GiProbes {
@@ -807,6 +867,16 @@ impl GiProbes {
             },
         );
         let rays = self.desc.map_or(64, |d| rays(&d));
+        // A restart must not trace a first bounce through the previous
+        // run's irradiance. Leave authored light volumes and the static
+        // far field intact; only this GI region starts from zero.
+        if self.frame == 1 {
+            encoder.clear_buffer(
+                probes,
+                (crate::lightmap::PROBE_CAPACITY * 16) as u64,
+                self.desc.map(|d| (region_vec4s(&d) * 16) as u64),
+            );
+        }
         let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
             label: Some("gi probes"),
             timestamp_writes: None,

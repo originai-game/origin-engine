@@ -139,7 +139,7 @@ impl PhysicalAtmosphere {
         let ms = self.ms_cached();
         let h0 = (altitude * 1e-3).max(0.001);
         m.march(
-            Vec3::new(0.0, m.bottom + h0, 0.0),
+            h0,
             dir.normalize_or(Vec3::Y),
             sun.normalize_or(Vec3::Y),
             steps.max(1),
@@ -213,17 +213,22 @@ struct Model {
     albedo: Vec3,
 }
 
-/// Where a ray from `o` along unit `d` meets the sphere of radius `r`
-/// about the origin: (near, far), or `None` when it misses.
-fn sphere(o: Vec3, d: Vec3, r: f32) -> Option<Vec2> {
-    let b = o.dot(d);
-    let c = o.length_squared() - r * r;
+/// A ray from `h0` km above `bottom` along unit `d`, meeting radius `r`:
+/// (near, far), or `None`. Keep the small altitude out of Earth-sized
+/// squared-radius subtraction, as `sky_scatter.wgsl` does.
+fn sphere(h0: f32, d: Vec3, bottom: f32, r: f32) -> Option<Vec2> {
+    let b = (bottom + h0) * d.y;
+    let c = (bottom - r + h0) * (bottom + r + h0);
     let disc = b * b - c;
     if disc < 0.0 {
         return None;
     }
     let s = disc.sqrt();
-    Some(Vec2::new(-b - s, -b + s))
+    let q = -b - s.copysign(b);
+    if q == 0.0 {
+        return Some(Vec2::splat(-b));
+    }
+    Some(Vec2::new(q.min(c / q), q.max(c / q)))
 }
 
 /// The Chapman column: the optical depth (in units of the scale height
@@ -322,7 +327,7 @@ impl Model {
         (-depth).exp() * lit
     }
 
-    /// Integrates along a ray from `o` (km, planet-centred) in unit
+    /// Integrates along a ray from altitude `h0` km in unit
     /// direction `d`, the sun along unit `sun` with illuminance 1, at
     /// `steps` samples distributed quadratically (dense near the viewer).
     /// Returns (in-scattered radiance, transmittance, the transfer of an
@@ -331,16 +336,17 @@ impl Model {
     /// isotropic (the table's own integrand).
     fn march(
         &self,
-        o: Vec3,
+        h0: f32,
         d: Vec3,
         sun: Vec3,
         steps: u32,
         ms: Option<&MsTable>,
     ) -> (Vec3, Vec3, Vec3) {
-        let Some(top) = sphere(o, d, self.top) else {
+        let o = Vec3::new(0.0, self.bottom + h0, 0.0);
+        let Some(top) = sphere(h0, d, self.bottom, self.top) else {
             return (Vec3::ZERO, Vec3::ONE, Vec3::ZERO);
         };
-        let ground = sphere(o, d, self.bottom).filter(|g| g.x > 0.0);
+        let ground = sphere(h0, d, self.bottom, self.bottom).filter(|g| g.x > 0.0);
         let start = top.x.max(0.0);
         let end = ground.map_or(top.y, |g| g.x);
         if end <= start {
@@ -401,13 +407,13 @@ impl Model {
             })
             .collect();
         for (k, &hk) in MS_HEIGHTS.iter().enumerate() {
-            let o = Vec3::new(0.0, self.bottom + hk.max(0.001), 0.0);
+            let h0 = hk.max(0.001);
             for j in 0..MS_ENTRIES {
                 let mu = -1.0 + 2.0 * j as f32 / (MS_ENTRIES - 1) as f32;
                 let sun = Vec3::new((1.0 - mu * mu).max(0.0).sqrt(), mu, 0.0);
                 let (mut l2, mut fms) = (Vec3::ZERO, Vec3::ZERO);
                 for &d in &dirs {
-                    let (l, _, f) = self.march(o, d, sun, 20, None);
+                    let (l, _, f) = self.march(h0, d, sun, 20, None);
                     l2 += l;
                     fms += f;
                 }

@@ -17,15 +17,22 @@ const SCATTER_MS: u32 = 16u;
 
 fn scatter_on() -> bool { return SCATTER[0].w > 0.5; }
 
-// Where a ray from `o` along unit `d` meets the sphere of radius `r` about
-// the origin: (near, far, 1), or z 0 when it misses.
-fn scatter_sphere(o: vec3<f32>, d: vec3<f32>, r: f32) -> vec3<f32> {
-  let b = dot(o, d);
-  let c = dot(o, o) - r * r;
+// A ray from altitude `h0` km above the north pole along unit `d`, meeting
+// radius `r`: (near, far, 1), or z 0 on a miss. Keep altitude separate from
+// the planet radius: subtracting two Earth-sized squares lost eye-height
+// precision and moved the limb relative to the LUT's geometric horizon.
+fn scatter_sphere(h0: f32, d: vec3<f32>, r: f32) -> vec3<f32> {
+  let bottom = SCATTER[3].x;
+  let b = (bottom + h0) * d.y;
+  let c = (bottom - r + h0) * (bottom + r + h0);
   let disc = b * b - c;
   if (disc < 0.0) { return vec3<f32>(0.0); }
   let s = sqrt(disc);
-  return vec3<f32>(-b - s, -b + s, 1.0);
+  // The product of the roots is c. Avoid cancellation in the near root
+  // too: a downwards ray from a few metres up still travels a few metres.
+  let q = -b - select(-s, s, b >= 0.0);
+  if (q == 0.0) { return vec3<f32>(-b, -b, 1.0); }
+  return vec3<f32>(min(q, c / q), max(q, c / q), 1.0);
 }
 
 // The Chapman column above the horizon (sky_physical.rs `chapman`).
@@ -170,10 +177,11 @@ fn air_path(d: vec3<f32>, sun: vec3<f32>, moon: vec3<f32>, moon_light: vec3<f32>
 // 2001, §4): the day's blue, dim, brightest round the moon.
 fn physical_sky_lit(d: vec3<f32>, sun: vec3<f32>, sun_light: vec3<f32>, moon: vec3<f32>, moon_light: vec3<f32>, h0: f32, steps: u32) -> vec3<f32> {
   let bottom = SCATTER[3].x;
-  let o = vec3<f32>(0.0, bottom + max(h0, 0.001), 0.0);
-  let top = scatter_sphere(o, d, SCATTER[3].y);
+  let height = max(h0, 0.001);
+  let o = vec3<f32>(0.0, bottom + height, 0.0);
+  let top = scatter_sphere(height, d, SCATTER[3].y);
   if (top.z < 0.5) { return vec3<f32>(0.0); }
-  let ground = scatter_sphere(o, d, bottom);
+  let ground = scatter_sphere(height, d, bottom);
   let hits = ground.z > 0.5 && ground.x > 0.0;
   let start = max(top.x, 0.0);
   let end = select(top.y, ground.x, hits);

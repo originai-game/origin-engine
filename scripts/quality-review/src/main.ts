@@ -167,6 +167,17 @@ export default og.game({
     },
     fog(world) { take(world.resource(og.Fog)).enabled = true; },
     environment(world, args) { take(world.resource(og.RenderSettings)).environmentIntensity = Number(args[0] ?? 0.55); },
+    floor(world, args) {
+      for (const x of [0, 100, 200]) {
+        const e = world.find(`reflective-inlay_${x}_0.048_2`);
+        if (e === null) throw new Error("missing reflective floor");
+        take(og.render.updateMaterial(world, take(world.get(e, og.Mesh)).material, { roughness: Number(args[0] ?? 0.1) }));
+      }
+    },
+    horizon(world, args) {
+      const eye = v(400, Number(args[0] ?? 4), 100);
+      Object.assign(take(world.resource(og.Camera)), { position: eye, quaternion: og.transform.lookAt(eye, v(eye.x, eye.y, 101)), fov: 20 });
+    },
     sun(world, args) {
       const e = world.find("sun");
       if (e === null) throw new Error("missing sun");

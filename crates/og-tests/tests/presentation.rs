@@ -66,3 +66,52 @@ fn a_renderer_made_again_after_a_lost_device_draws_the_same_frame() {
         "the frame after the loss differs from the frame before it"
     );
 }
+
+/// Reference lighting starts from the captured scene, not the last shot's
+/// probes, and neither a capture nor a checkpoint changes display history.
+#[test]
+#[ignore = "requires GPU"]
+fn gi_reference_captures_are_pure_and_preserve_display_history() {
+    let mut scene = og_tests::fx_scenes::gi_scene(true);
+    scene.look.post.gi_probes = Some(og_tests::fx_scenes::room_probes());
+    scene.look.post.ssr = Some(Default::default());
+    scene.look.post.ao = Some(Default::default());
+    let desc = og_render::RenderDesc {
+        width: 320,
+        height: 180,
+        ..scenes::base_desc()
+    };
+    let mut renderer = Renderer::new_blocking(&desc).expect("renderer");
+    renderer
+        .render_capture(&scene, &RenderTarget::Offscreen)
+        .expect("capture");
+    let first = renderer.read_offscreen().expect("read capture");
+    draw(&mut renderer, &scene, 17);
+    let saved = renderer.save_state();
+    let next = draw(&mut renderer, &scene, 1);
+    assert_eq!(renderer.restore_state(saved), og_render::Restored::Whole);
+
+    // A very different lighting history must not leak into the next
+    // reference. Restore the scene, not just the renderer's checkpoint.
+    let intensity = scene.lighting.light.intensity;
+    scene.lighting.light.intensity = 0.0;
+    draw(&mut renderer, &scene, 13);
+    scene.lighting.light.intensity = intensity;
+    renderer
+        .render_capture(&scene, &RenderTarget::Offscreen)
+        .expect("capture");
+    assert_eq!(
+        first.pixels,
+        renderer.read_offscreen().expect("read capture").pixels
+    );
+
+    assert_eq!(renderer.restore_state(saved), og_render::Restored::Whole);
+    renderer
+        .render_capture(&scene, &RenderTarget::Offscreen)
+        .expect("capture");
+    let after = draw(&mut renderer, &scene, 1);
+    assert_eq!(
+        next.pixels, after.pixels,
+        "capture changed the next display frame"
+    );
+}

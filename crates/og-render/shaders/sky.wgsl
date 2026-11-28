@@ -158,24 +158,17 @@ fn sky_moon_light() -> vec3<f32> {
 }
 
 // Hillaire 2020 §5.3 1-tap Sky-View LUT lookup matching sky_lut.wgsl's
-// non-linear horizon-focused mapping with exact horizon seam split.
+// continuous non-linear horizon-focused mapping, including its filter footprint.
 fn sky_view_lut_sample(d: vec3<f32>, h0: f32) -> vec3<f32> {
   let dims = vec2<f32>(textureDimensions(sky_view_lut));
   let phi = atan2(d.z, d.x);
   let u = ((phi / (2.0 * PI) + 0.5) * (dims.x - 1.0) + 0.5) / dims.x;
   let bottom = frame.sky_scatter[3].x;
-  let horizon = -acos(clamp(bottom / (bottom + h0), 0.0, 1.0));
+  let horizon = -atan2(sqrt(h0 * (2.0 * bottom + h0)), bottom);
   let beta = asin(clamp(d.y, -1.0, 1.0));
-  let half_h = dims.y * 0.5;
-  let span = max(half_h - 1.0, 1.0);
-  var y: f32;
-  if (beta >= horizon) {
-    let adj = sqrt(clamp((beta - horizon) / max(0.5 * PI - horizon, 1e-4), 0.0, 1.0));
-    y = half_h + adj * span;
-  } else {
-    let adj = sqrt(clamp((horizon - beta) / max(0.5 * PI + horizon, 1e-4), 0.0, 1.0));
-    y = (half_h - 1.0) - adj * span;
-  }
+  let extent = select(-0.5 * PI - horizon, 0.5 * PI - horizon, beta >= horizon);
+  let adj = sign(beta - horizon) * sqrt(clamp((beta - horizon) / extent, 0.0, 1.0));
+  let y = (adj * 0.5 + 0.5) * (dims.y - 1.0);
   let v = (y + 0.5) / dims.y;
   return textureSampleLevel(sky_view_lut, ibl_sampler, vec2<f32>(u, v), 0.0).rgb;
 }

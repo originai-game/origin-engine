@@ -49,18 +49,24 @@ impl Pass for GiProbesPass {
 }
 
 impl Renderer {
+    /// Probe GI requested by this frame and available on this renderer.
+    pub(in crate::renderer) fn frame_gi_probes(
+        &self,
+        scene: &RenderScene,
+    ) -> Option<crate::ProbeGlobalIllumination> {
+        scene.look.post.gi_probes.filter(|_| {
+            self.runs(FramePass::GiProbes)
+                && scene.frame.quality.global_illumination
+                && !self.info.without.contains(LitFeatures::GI)
+        })
+    }
+
     /// The probe GI's frame (gi_probes.rs): off where the quality's GI
     /// switch or a 2D build says so; then the static lights' far field
     /// (static_far.rs) after its region. The probe buffer grows to hold
     /// both before the frame groups that bind it are made.
     pub(super) fn prepare_gi_probes(&mut self, scene: &RenderScene) {
-        let desc = scene
-            .look
-            .post
-            .gi_probes
-            .filter(|_| scene.frame.quality.global_illumination)
-            // A renderer made without the probe GI (RenderDesc::without).
-            .filter(|_| !self.info.without.contains(LitFeatures::GI));
+        let desc = self.frame_gi_probes(scene);
         if desc.is_none()
             && let Some(g) = &mut self.gi_probes
         {
