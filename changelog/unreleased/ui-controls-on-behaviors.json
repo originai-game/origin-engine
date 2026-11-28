@@ -11,7 +11,11 @@
     },
     {
       "member": "Built-in control primitives",
-      "summary": "Every built-in control is a primitive a game composes others from: `ButtonPrimitive`, `IconButtonPrimitive`, `SwitchPrimitive`, `CheckboxPrimitive`, `TogglePrimitive`, `ToggleGroupPrimitive`, `TabsPrimitive`, `RadioPrimitive`, `SliderPrimitive`, `NumberInputPrimitive` (its buttons repeat while held), `SelectPrimitive`, `MenuPrimitive`, `MenuListPrimitive`, `PopoverPrimitive`, `TooltipPrimitive`, `ModalPrimitive` (Dialog and Sheet), `CollapsiblePrimitive`, `AccordionPrimitive`, `ToolbarPrimitive`, `ToastPrimitive` and `FieldPrimitive`. Each control takes an `id`, the probe's `#id`; left uncontrolled, its own value is checkpointed."
+      "summary": "Every built-in control is a primitive a game composes others from: `ButtonPrimitive`, `IconButtonPrimitive`, `SwitchPrimitive`, `CheckboxPrimitive`, `TogglePrimitive`, `ToggleGroupPrimitive`, `TabsPrimitive`, `RadioPrimitive`, `SliderPrimitive`, `NumberInputPrimitive` (its buttons repeat while held), `SelectPrimitive`, `MenuPrimitive`, `MenuListPrimitive`, `PopoverPrimitive`, `TooltipPrimitive`, `ModalPrimitive` (Dialog and Sheet), `CollapsiblePrimitive`, `AccordionPrimitive`, `ToolbarPrimitive`, `ToastPrimitive`, `FieldPrimitive` and `TreePrimitive`. Each control takes an `id`, the probe's `#id`; left uncontrolled, its own value is checkpointed."
+    },
+    {
+      "member": "SegmentedControl, Rating, Command",
+      "summary": "New built-ins ported from ui-sdk and composed from behaviors: `SegmentedControl` (one of a few options in a well; the arrows and d-pad choose), `Rating` (so many stars, a slider for screen readers, the pointer previews), and `Command`, a searchable list of items or actions with fuzzy ranking, group headings and a highlight Up, Down and the d-pad move while the focus stays in the search. Each has its `…Primitive`."
     }
   ],
   "breaking": [
@@ -69,6 +73,17 @@
       "member": "createPopup",
       "change": "The content piece no longer adds `absolute`: an anchored node is out of flow already, and the built-in popups never had it.",
       "fix": "Nothing, unless a game's content relied on `absolute` from the piece; then write it in the slot's `class`."
+    },
+    {
+      "member": "Tree",
+      "change": "`Tree` takes `nodes` (a nested `TreeNode` list), `expanded` or `defaultExpanded`, `value` and `onSelect(value, e)` / `onExpandedChange(expanded, details)` instead of flattened `rows` with `onChoose` and `onToggle`. Each row is one treeitem (the WAI-ARIA tree's keys: Up and Down, Right opens or steps in, Left closes or steps out, Home, End, `*`), not a toggle and a choose button.",
+      "fix": "Pass the tree as `nodes` and the open branches as `expanded`; handle `onSelect` and `onExpandedChange`."
+    }
+  ],
+  "fixed": [
+    {
+      "member": "MenuList",
+      "summary": "A MenuList whose entries are given lazily (a function of children) lights its current entry: the current entry is the primitive's state, not a context the lazy entries missed."
     }
   ]
 }
