@@ -1,4 +1,4 @@
-import { For, Icon, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
+import { For, Icon, Show, Text, View, apiEvent, definePrimitive, type UiChild, type UiEvent } from "@origingame/engine/ui";
 
 export interface ToastItem {
   /** Its key: a toast keeps its node while it stays in the list. */
@@ -11,33 +11,72 @@ export interface ToastItem {
   tone?: "success" | "danger" | undefined;
 }
 
-export interface ToastStackProps {
-  /** The toasts shown, newest last. The game owns the list and its timing: it drops a toast after its time, or when `onDismiss` reports a swipe or dismiss click. */
+export interface ToastStackOptions {
+  /** The toasts shown, newest last. The game owns the list and its timing (`createToastQueue` keeps both by the world's clock): it drops a toast after its time, or when `onDismiss` reports a swipe or the dismiss button. */
   toasts: readonly ToastItem[];
-  /** Classes of the document that uses it, on the stack. */
-  class?: string | undefined;
   onDismiss?: ((e: UiEvent, id: string) => void) | undefined;
 }
 
 /**
- * Short messages that come and go at the top of the screen (NSH base's
- * `ToastStack` and `Toast`): each is announced to screen readers as it
- * arrives (a `status`, a danger one an `alert`), enters and leaves by the
- * pack's `Toast.frame`, and a swipe sideways/up or the dismiss button closes
- * it. The stack (`Toast.stack`) clears the top safe area and passes presses
- * through between toasts. A game puts it on the `toast` layer.
+ * The toast stack's primitive (ui-sdk's `toastPrimitive`): `Root` (the
+ * region at the top of the screen, which passes presses through between
+ * toasts), `Toast` (one toast, keyed by `id`: announced as it arrives, a
+ * `status` or a danger one's `alert`; a swipe sideways or up dismisses it) and `Close` (its dismiss button, keyed by the
+ * toast's `id`).
  */
-export function ToastStack(props: ToastStackProps) {
+export const ToastPrimitive = definePrimitive({
+  name: "Toast",
+  options: { toasts: "list", onDismiss: "callback" },
+  state: (_o: ToastStackOptions) => ({}),
+  api: (ctx) => {
+    const dismiss = (id: string, e: UiEvent) => ctx.options().onDismiss?.(e, id);
+    return {
+      dismiss: (id: string) => dismiss(id, apiEvent(ctx.world, "dismiss")),
+      on: dismiss,
+    };
+  },
+  slots: (slot) => ({
+    root: slot({ pack: "stack", class: "absolute inset-x-0 top-0" }),
+    toast: slot<{ id: string; tone?: ToastItem["tone"] }>({
+      pack: "frame",
+      role: (_s, p) => (p.props.tone === "danger" ? "alert" : "status"),
+      variant: (_s, p) => p.props.tone,
+      variants: ["success", "danger"],
+      attrs: () => ({ sound: "notify" }),
+      on: {
+        swipe: (e, c) => {
+          if (e.key !== "down") c.api.on(c.key, e);
+        },
+      },
+    }),
+    close: slot<{ id: string }>({
+      role: "button",
+      focus: "self",
+      class: "flex items-center justify-center size-8 shrink-0 rounded-control text-fg-muted hover:bg-hover hover:text-fg active:bg-pressed",
+      attrs: () => ({ label: "Dismiss" }),
+      press: (e, c) => c.api.on(c.key, e),
+    }),
+  }),
+  agent: { actions: ["dismiss"] },
+});
+
+export interface ToastStackProps extends ToastStackOptions {
+  /** Classes of the document that uses it, on the stack. */
+  class?: string | undefined;
+}
+
+/**
+ * Short messages that come and go at the top of the screen (NSH base's
+ * `ToastStack` and `Toast`), the `ToastPrimitive` dressed by the pack:
+ * each enters and leaves by `Toast.frame`, and the stack (`Toast.stack`)
+ * clears the top safe area. A game puts it on the `toast` layer.
+ */
+export function ToastStack(props: ToastStackProps): UiChild {
   return (
-    <View class={`absolute inset-x-0 top-0 ${packClass("Toast", "stack")} ${props.class ?? ""}`}>
+    <ToastPrimitive.Root toasts={props.toasts} onDismiss={props.onDismiss} class={props.class}>
       <For each={props.toasts} key={(t) => t.id}>
         {(t) => (
-          <View
-            role={t().tone === "danger" ? "alert" : "status"}
-            sound="notify"
-            class={packClass("Toast", "frame", t().tone)}
-            onSwipe={(e) => (e.key === "down" ? undefined : props.onDismiss?.(e, t().id))}
-          >
+          <ToastPrimitive.Toast id={t().id} tone={t().tone}>
             <View class="flex-col min-w-0 grow">
               <Text class="font-semibold truncate">{t().title}</Text>
               <Show when={t().description}>
@@ -45,19 +84,14 @@ export function ToastStack(props: ToastStackProps) {
               </Show>
             </View>
             <Show when={props.onDismiss}>
-              <View
-                role="button"
-                label="Dismiss"
-                class="flex items-center justify-center size-8 shrink-0 rounded-control text-fg-muted hover:bg-hover hover:text-fg active:bg-pressed"
-                onPress={(e) => props.onDismiss?.(e, t().id)}
-              >
+              <ToastPrimitive.Close id={t().id}>
                 <Icon name="close" class="size-4" />
-              </View>
+              </ToastPrimitive.Close>
             </Show>
-          </View>
+          </ToastPrimitive.Toast>
         )}
       </For>
-    </View>
+    </ToastPrimitive.Root>
   );
 }
 

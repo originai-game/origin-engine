@@ -1,75 +1,103 @@
-import { Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
+import { Text, createChange, createSpatialNav, createValueGroup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+
+export interface RadioGroupOptions {
+  /** The checked radio's value. Given, the game owns it: a press or `confirm` on a radio reports its value with `onValueChange`. Left out, the group keeps its own, from `defaultValue`. */
+  value?: string | undefined;
+  defaultValue?: string | undefined;
+  disabled?: boolean | undefined;
+  onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
+}
+
+/**
+ * The radio group's primitive (ui-sdk's `radioGroupPrimitive`): `Root`
+ * (role radiogroup, one stop of Tab at the checked radio), `Item` (one
+ * radio, keyed by `value`), `Indicator` (its circle, given its `value`)
+ * and `Dot`. The arrows move the focus among the radios without trapping
+ * the d-pad at the group's edge; a press or `confirm` checks the focused
+ * one (`createValueGroup`).
+ */
+export const RadioPrimitive = definePrimitive({
+  name: "Radio",
+  options: { value: "string", defaultValue: "string", disabled: "boolean", onValueChange: "callback" },
+  state: (o: RadioGroupOptions) => ({ value: o.value ?? o.defaultValue ?? null, disabled: o.disabled === true }),
+  sync: (o) => ({ disabled: o.disabled === true, ...(o.value === undefined ? {} : { value: o.value }) }),
+  api: (ctx) => {
+    const change = createChange(ctx);
+    return {
+      nav: createSpatialNav({ oneStop: true }),
+      group: createValueGroup({
+        value: () => ctx.store().value,
+        setValue: (v, why) => !ctx.store.peek().disabled && v !== null && change("value", v, why),
+      }),
+      check: (value: string) => change("value", value, { reason: "imperative" }),
+    };
+  },
+  slots: (slot) => ({
+    root: slot({ role: "radiogroup", class: "flex-col gap-1", use: (api) => [api.nav.region] }),
+    item: slot<{ value: string }>({
+      role: "radio",
+      focus: "roving",
+      class: "group/radio flex-row items-center gap-3 min-h-11",
+      attrs: (s) => (s.disabled ? { disabled: true } : {}),
+      use: (api) => [api.group.item],
+    }),
+    indicator: slot<{ value: string }>({ attrs: (s, p) => ({ checked: s.value === p.key, hidden: true }) }),
+    dot: slot({}),
+  }),
+  agent: { actions: ["check"] },
+});
+
+export interface RadioGroupProps extends RadioGroupOptions {
+  /** A stable id: the probe's `#id`, and with no `value` its own choice is checkpointed. */
+  id?: string | undefined;
+  /** What screen readers call the set ("Difficulty"). */
+  label?: string | undefined;
+  /** Classes of the document that uses it: its layout (`flex-row` for a row). */
+  class?: string | undefined;
+  /** Its `Radio`s. */
+  children?: any;
+}
+
+/**
+ * A set the player picks one of (NSH base's `RadioGroup`), the
+ * `RadioPrimitive`: one stop of Tab, at the checked radio.
+ */
+export function RadioGroup(props: RadioGroupProps): UiChild {
+  return <RadioPrimitive.Root {...props} />;
+}
 
 export interface RadioProps {
-  /** Checked or not. The game owns the value: a press on an unchecked radio, or the arrows of its group reaching it, asks for `true` with `onChange`. */
-  checked?: boolean | undefined;
+  /** Its value, unique in its group. */
+  value: string;
   disabled?: boolean | undefined;
   /** What a screen reader calls it when its children have no text that says it. */
   label?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
-  onChange?: ((e: UiEvent, checked: true) => void) | undefined;
   /** The label after the circle. */
   children?: any;
 }
 
 /**
- * One option of a set the player picks one of (NSH base's `Radio`), in a
- * `RadioGroup`: it owns its presses and state for screen readers; a
- * checked radio reports nothing, as it cannot uncheck itself. The pack
- * draws its circle (`Radio.indicator`) and the dot (`Radio.dot`).
+ * One option of a `RadioGroup` (NSH base's `Radio`): the pack draws its
+ * circle (`Radio.indicator`) and the dot (`Radio.dot`).
  */
-export function Radio(props: RadioProps) {
-  const ask = (e: UiEvent) => {
-    if (props.checked !== true) props.onChange?.(e, true);
-  };
+export function Radio(props: RadioProps): UiChild {
   return (
-    <View
-      role="radio"
-      class={`group/radio flex-row items-center gap-3 min-h-11 ${props.class ?? ""}`}
-      checked={props.checked === true}
-      selected={props.checked === true}
-      disabled={props.disabled}
-      label={props.label}
-      onPress={ask}
-    >
-      <View class={packClass("Radio", "indicator")} checked={props.checked === true} disabled={props.disabled} hidden>
-        <View class={packClass("Radio", "dot")} />
-      </View>
+    <RadioPrimitive.Item {...props}>
+      <RadioPrimitive.Indicator value={props.value} disabled={props.disabled}>
+        <RadioPrimitive.Dot />
+      </RadioPrimitive.Indicator>
       {props.children}
-    </View>
+    </RadioPrimitive.Item>
   );
 }
-
-export interface RadioGroupProps {
-  /** What screen readers call the set ("Difficulty"). */
-  label?: string | undefined;
-  /** Classes of the document that uses it: its layout (`flex-row` for a row). */
-  class?: string | undefined;
-  children?: any;
-}
-
-/**
- * The set around `Radio`s (NSH base's `RadioGroup`): one stop of Tab, at
- * the checked radio; the arrows move among its radios and confirm/press
- * selects the focused radio without trapping gamepad navigation at the
- * boundary. It holds no value: the game keeps which radio is checked.
- */
-export function RadioGroup(props: RadioGroupProps) {
-  return (
-    <View role="radiogroup" label={props.label} focusGroup="stop" focusMemory focusRoving class={`flex-col gap-1 ${props.class ?? ""}`}>
-      {props.children}
-    </View>
-  );
-}
-
-const change = () => {};
 
 /** The gallery mounts it inside a panel, where a game puts it. */
 export const ground = "panel";
 
-export const fixtures: Record<string, Partial<RadioProps>> = {
-  unchecked: { onChange: change, children: () => <Text>Normal</Text> },
-  checked: { checked: true, onChange: change, children: () => <Text>Hard</Text> },
-  disabled: { disabled: true, onChange: change, children: () => <Text>Nightmare</Text> },
+export const fixtures: Record<string, Partial<RadioGroupProps>> = {
+  unchecked: { label: "Difficulty", children: () => <Radio value="normal"><Text>Normal</Text></Radio> },
+  checked: { label: "Difficulty", defaultValue: "hard", children: () => <Radio value="hard"><Text>Hard</Text></Radio> },
+  disabled: { label: "Difficulty", children: () => <Radio value="nightmare" disabled><Text>Nightmare</Text></Radio> },
 };

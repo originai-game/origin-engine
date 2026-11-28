@@ -1,29 +1,62 @@
-import { Icon, Show, View, packClass, type UiEvent } from "@origingame/engine/ui";
-import type { ButtonVariant } from "./button";
+import { Show, View, definePrimitive, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { buttonVariant, type ButtonVariant } from "./button";
 
-export interface IconButtonProps {
-  /** What a screen reader calls it: required, since it has no words. */
-  label: string;
-  /** The atlas icon it shows (close, settings, play). */
-  icon: string;
+const BOX = { sm: "size-11", md: "size-11", lg: "size-14" };
+const ICON = { sm: "size-4", md: "size-5", lg: "size-6" };
+
+export interface IconButtonOptions {
   /** The look, as Button's: `ghost` (the default), `neutral`, `primary`, `danger`, `outline` … */
   variant?: ButtonVariant | undefined;
   /** `sm` (44 px target, 16 px icon), `md` (44 px, 20 px icon, the default) or `lg` (56 px, 24 px icon). */
   size?: "sm" | "md" | "lg" | undefined;
-  /** A toggle that is on (mute, pin). */
-  pressed?: boolean | undefined;
   /** Its action is running: the pack's spinner replaces the icon. */
   busy?: boolean | undefined;
+}
+
+/**
+ * The icon button's primitive: `Root` (a square press target, role
+ * button, dressed as a Button's plate of its variant and then
+ * `IconButton.frame`) and `Icon` (its glyph, sized by `size`), which the
+ * pack's spinner replaces while `busy`.
+ */
+export const IconButtonPrimitive = definePrimitive({
+  name: "IconButton",
+  options: { variant: "string", size: "string", busy: "boolean" },
+  state: (o: IconButtonOptions) => ({ busy: o.busy === true }),
+  sync: (o) => ({ busy: o.busy === true }),
+  api: () => ({}),
+  slots: (slot) => ({
+    root: slot<IconButtonOptions>({
+      pack: "frame",
+      role: "button",
+      focus: "self",
+      attrs: (s) => ({ busy: s.busy || undefined }),
+      class: (_s, p) => `flex-row items-center justify-center p-0 shrink-0 ${BOX[p.props.size ?? "md"]} ${packClass("Button", "plate", buttonVariant(p.props.variant ?? "ghost"))}`,
+    }),
+    icon: slot<{ size?: "sm" | "md" | "lg" | undefined }>({
+      render: "icon",
+      present: (s) => !s.busy,
+      class: (_s, p) => ICON[p.props.size ?? "md"],
+    }),
+  }),
+});
+
+export interface IconButtonProps extends IconButtonOptions {
+  /** What a screen reader calls it: required, since it has no words. */
+  label: string;
+  /** The atlas icon it shows (close, settings, play). */
+  icon: string;
+  /** A toggle that is on (mute, pin). */
+  pressed?: boolean | undefined;
   disabled?: boolean | undefined;
   /** What pressing it does, read after its name. */
   description?: string | undefined;
+  /** A stable id: the probe's `#id`. */
+  id?: string | undefined;
   /** Classes after its own. */
   class?: string | undefined;
   onPress?: ((e: UiEvent) => void) | undefined;
 }
-
-const BOX = { sm: "size-11", md: "size-11", lg: "size-14" };
-const ICON = { sm: "size-4", md: "size-5", lg: "size-6" };
 
 /**
  * A square press target with only an icon (close, settings, mute): always
@@ -32,28 +65,14 @@ const ICON = { sm: "size-4", md: "size-5", lg: "size-6" };
  * included; `IconButton.frame` adds what is its own (the square, the
  * radius).
  */
-export function IconButton(props: IconButtonProps) {
-  const variant = () => {
-    const v = props.variant ?? "ghost";
-    return v === "quiet" ? "ghost-muted" : v === "neutral" ? undefined : v;
-  };
-  const size = () => props.size ?? "md";
+export function IconButton(props: IconButtonProps): UiChild {
   return (
-    <View
-      role="button"
-      label={props.label}
-      description={props.description}
-      pressed={props.pressed}
-      busy={props.busy}
-      disabled={props.disabled}
-      data-pressed={props.pressed}
-      class={`flex-row items-center justify-center p-0 shrink-0 ${BOX[size()]} ${packClass("Button", "plate", variant())} ${packClass("IconButton", "frame")} ${props.class ?? ""}`}
-      onPress={(e) => props.onPress?.(e)}
-    >
-      <Show when={props.busy} fallback={<Icon class={ICON[size()]} name={props.icon} />}>
+    <IconButtonPrimitive.Root {...props} data-pressed={props.pressed}>
+      <IconButtonPrimitive.Icon name={props.icon} size={props.size} />
+      <Show when={props.busy}>
         <View class={packClass("Button", "spinner")} />
       </Show>
-    </View>
+    </IconButtonPrimitive.Root>
   );
 }
 

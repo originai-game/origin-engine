@@ -1,18 +1,64 @@
-import { Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
+import { Text, createChange, createPopup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
 import { Button } from "./button";
 
-let made = 0;
-
-export interface PopoverProps {
-  /** Shown or not. The game owns it: a press on the trigger reports `onOpenChange` with the next value, `back` with false. */
-  open: boolean;
+export interface PopoverOptions {
+  /** Shown or not. Given, the game owns it: a press on the trigger reports `onOpenChange` with the next value, a press outside and `back` with false. Left out, the popover keeps its own. */
+  open?: boolean | undefined;
+  defaultOpen?: boolean | undefined;
   /** Where it stands by its trigger: `bottom` (the default) or `top`. */
   placement?: "bottom" | "top" | undefined;
+  onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
+}
+
+/**
+ * The popover's primitive (ui-sdk's `popoverPrimitive`): `Root` (the box
+ * its trigger sits in), `Trigger` (a press toggles it; it says whether it
+ * is expanded), `Outside` (a press outside closes it) and `Content` (role
+ * dialog, modal, anchored to the trigger wherever it moves and kept inside
+ * the screen; `back` closes it), on `createPopup`.
+ */
+export const PopoverPrimitive = definePrimitive({
+  name: "Popover",
+  options: { open: "boolean", defaultOpen: "boolean", placement: "string", onOpenChange: "callback" },
+  state: (o: PopoverOptions) => ({ open: o.open ?? o.defaultOpen ?? false }),
+  sync: (o) => (o.open === undefined ? {} : { open: o.open }),
+  api: (ctx) => {
+    const change = createChange(ctx);
+    const top = () => ctx.options().placement === "top";
+    return {
+      ...createPopup({
+        id: ctx.id,
+        open: () => ctx.store().open,
+        setOpen: (open, why) => change("open", open, why),
+        placement: () => (top() ? "top" : "bottom"),
+      }),
+      top,
+    };
+  },
+  slots: (slot) => ({
+    root: slot({ class: "relative self-start" }),
+    trigger: slot({ use: (api) => [api.trigger] }),
+    outside: slot({ present: (s) => s.open, use: (api) => [api.outside] }),
+    content: slot({
+      pack: "frame",
+      role: "dialog",
+      class: "z-40",
+      present: (s) => s.open,
+      use: (api) => [api.content],
+      // A popover stands a little further off its trigger than a menu.
+      attrs: (_s, p) => ({ class: p.api.top() ? "-translate-y-full -mt-2" : "mt-2" }),
+    }),
+  }),
+  agent: { actions: ["open", "close", "toggle"] },
+});
+
+export interface PopoverProps extends PopoverOptions {
+  /** A stable id: the probe's `#id`, and with no `open` its own state is checkpointed. */
+  id?: string | undefined;
   /** What screen readers call it. */
   label?: string | undefined;
   /** Classes of the document that uses it, on its panel. */
   class?: string | undefined;
-  onOpenChange?: ((e: UiEvent, open: boolean) => void) | undefined;
   /** What opens it: a control its presses go to. */
   trigger?: any;
   children?: any;
@@ -20,39 +66,18 @@ export interface PopoverProps {
 
 /**
  * Content by its trigger (NSH base's `Popover`: a filter, a quick
- * detail): the trigger says whether it is expanded, and the panel
- * follows the trigger's box wherever it moves (`anchor`). The pack draws
- * the panel (`Popover.frame`), which pops in by its own `starting:`.
+ * detail), the `PopoverPrimitive` dressed by the pack: the panel
+ * (`Popover.frame`), which pops in by its own `starting:`.
  */
-export function Popover(props: PopoverProps) {
-  const name = `og-popover-${++made}`;
-  const top = () => props.placement === "top";
-  const close = (e: UiEvent) => props.onOpenChange?.(e, false);
+export function Popover(props: PopoverProps): UiChild {
   return (
-    <View class="relative self-start">
-      <View name={name} expanded={props.open} onPress={(e) => props.onOpenChange?.(e, !props.open)}>
-        {props.trigger}
-      </View>
-      <Show when={props.open}>
-        <View class="absolute" spotlight={`${name}-panel`} onPress={close} />
-        <View
-          name={`${name}-panel`}
-          role="dialog"
-          modal={true}
-          sound="open"
-          exitSound="close"
-          label={props.label}
-          anchor={name}
-          lift={[0, top() ? 0 : 1, 0]}
-          clamp="edge"
-          clampMargin={8}
-          class={`z-40 ${top() ? "-translate-y-full -mt-2" : "mt-2"} ${packClass("Popover", "frame")} ${props.class ?? ""}`}
-          onAction={{ back: close }}
-        >
-          {props.children}
-        </View>
-      </Show>
-    </View>
+    <PopoverPrimitive.Root open={props.open} defaultOpen={props.defaultOpen} placement={props.placement} onOpenChange={props.onOpenChange} id={props.id}>
+      <PopoverPrimitive.Trigger>{props.trigger}</PopoverPrimitive.Trigger>
+      <PopoverPrimitive.Outside />
+      <PopoverPrimitive.Content label={props.label} class={props.class}>
+        {props.children}
+      </PopoverPrimitive.Content>
+    </PopoverPrimitive.Root>
   );
 }
 

@@ -35,17 +35,17 @@ function Menu() {
 function Settings() {
   return (
     <Panel title="Settings" class="w-full">
-      <Tabs label="Sections" class="w-full">
-        <Tab selected onPress={press}><Text>Audio</Text></Tab>
-        <Tab onPress={press}><Text>Video</Text></Tab>
-        <Tab onPress={press}><Text>Controls</Text></Tab>
+      <Tabs label="Sections" class="w-full" defaultValue="audio">
+        <Tab value="audio"><Text>Audio</Text></Tab>
+        <Tab value="video"><Text>Video</Text></Tab>
+        <Tab value="controls"><Text>Controls</Text></Tab>
       </Tabs>
       <View class="flex-col gap-1 w-full">
-        <View class="flex-row items-center gap-4"><Text class="w-24">Music</Text><Slider class="grow" value={70} label="Music" onChange={change} /></View>
-        <View class="flex-row items-center gap-4"><Text class="w-24">Effects</Text><Slider class="grow" value={35} label="Effects" onChange={change} /></View>
-        <Switch checked onChange={change}><Text>Subtitles</Text></Switch>
-        <Switch onChange={change}><Text>Screen shake</Text></Switch>
-        <Checkbox checked onChange={change}><Text>Show damage numbers</Text></Checkbox>
+        <View class="flex-row items-center gap-4"><Text class="w-24">Music</Text><Slider class="grow" value={70} label="Music" onValueChange={change} /></View>
+        <View class="flex-row items-center gap-4"><Text class="w-24">Effects</Text><Slider class="grow" value={35} label="Effects" onValueChange={change} /></View>
+        <Switch checked onCheckedChange={change}><Text>Subtitles</Text></Switch>
+        <Switch onCheckedChange={change}><Text>Screen shake</Text></Switch>
+        <Checkbox checked onCheckedChange={change}><Text>Show damage numbers</Text></Checkbox>
       </View>
       <View class="flex-row justify-end gap-3 w-full">
         <Button onPress={press}><Text>Back</Text></Button>

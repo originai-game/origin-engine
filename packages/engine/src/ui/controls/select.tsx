@@ -1,6 +1,4 @@
-import { For, Icon, Scroll, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
-
-let made = 0;
+import { For, Icon, Scroll, Show, Text, createChange, createPopup, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
 
 export interface SelectOption {
   value: string;
@@ -8,108 +6,142 @@ export interface SelectOption {
   disabled?: boolean | undefined;
 }
 
-export interface SelectProps {
-  /** The chosen option's value. The game owns it: a pick reports `onChange`. */
-  value: string;
+export interface SelectOptions {
+  /** The chosen option's value. Given, the game owns it: a pick reports `onValueChange`. Left out, the select keeps its own, from `defaultValue`. */
+  value?: string | undefined;
+  defaultValue?: string | undefined;
   options: readonly SelectOption[];
-  /** Its list is shown. The game owns it: a press on the trigger reports `onOpenChange`, a pick or `back` closes it. */
+  /** Its list is shown. Given, the game owns it: a press on the trigger reports `onOpenChange`, a pick, a press outside or `back` closes it. */
   open?: boolean | undefined;
   disabled?: boolean | undefined;
+  onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
+  onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
+}
+
+/**
+ * The select's primitive (ui-sdk's `selectPrimitive`): `Root` (the box the
+ * list anchors in), `Trigger` (role combobox: a press opens the list, the
+ * left and right arrows step the value while closed), `Outside` (takes a
+ * press outside the open list and closes it), `List` (role listbox,
+ * anchored under the trigger, kept inside the screen, modal while open)
+ * and `Option` (keyed by `value`: a press picks it and closes the list;
+ * the chosen one takes the focus when it opens), on `createPopup`.
+ */
+export const SelectPrimitive = definePrimitive({
+  name: "Select",
+  options: { value: "string", defaultValue: "string", options: "list", open: "boolean", disabled: "boolean", onValueChange: "callback", onOpenChange: "callback" },
+  state: (o: SelectOptions) => ({ value: o.value ?? o.defaultValue ?? o.options[0]?.value ?? "", open: o.open === true, disabled: o.disabled === true }),
+  sync: (o) => ({ disabled: o.disabled === true, ...(o.value === undefined ? {} : { value: o.value }), ...(o.open === undefined ? {} : { open: o.open }) }),
+  api: (ctx) => {
+    const change = createChange(ctx);
+    const live = () => ctx.options().options.filter((o) => !o.disabled);
+    const popup = createPopup({
+      id: ctx.id,
+      open: () => ctx.store().open,
+      setOpen: (open, why) => (!open || !ctx.store.peek().disabled) && change("open", open, why),
+    });
+    const pick = (value: string, why = {}) => change("value", value, why);
+    const step = (by: number, why = {}) => {
+      const list = live();
+      if (!list.length) return false;
+      const at = Math.max(0, list.findIndex((o) => o.value === ctx.store.peek().value));
+      return pick(list[(at + by + list.length) % list.length]!.value, why);
+    };
+    return {
+      popup,
+      pick,
+      step,
+      chosen: () => ctx.options().options.find((o) => o.value === ctx.store().value),
+      items: () => live().map((o) => ({ value: o.value, label: o.label })),
+    };
+  },
+  slots: (slot) => ({
+    root: slot({ class: "relative h-fit" }),
+    trigger: slot({
+      role: "combobox",
+      focus: "self",
+      keys: ["ArrowLeft", "ArrowRight"],
+      attrs: (s, p) => ({ valueText: p.api.chosen()?.label ?? "", disabled: s.disabled }),
+      use: (api) => [api.popup.trigger],
+      on: {
+        key: (e, c) => {
+          if (c.state.open || c.state.disabled) return;
+          if (e.key === "ArrowRight") c.api.step(1, { reason: "list-navigation", event: e });
+          else if (e.key === "ArrowLeft") c.api.step(-1, { reason: "list-navigation", event: e });
+        },
+      },
+    }),
+    outside: slot({ present: (s) => s.open, use: (api) => [api.popup.outside] }),
+    list: slot({ role: "listbox", class: "z-40 min-w-44 max-w-80", present: (s) => s.open, use: (api) => [api.popup.content] }),
+    option: slot<{ value: string; disabled?: boolean | undefined }>({
+      role: "option",
+      focus: "roving",
+      attrs: (s, p) => ({ selected: s.value === p.key, autofocus: s.value === p.key, disabled: p.props.disabled }),
+      press: (e, c) => {
+        c.api.pick(c.key, { reason: "item-press", event: e });
+        c.api.popup.close({ reason: "item-press", event: e });
+      },
+    }),
+  }),
+  agent: { actions: ["pick", "step"], closed: true, items: (api) => api.items() },
+});
+
+export interface SelectProps extends SelectOptions {
+  /** A stable id: the probe's `#id`, and its own value and open state are checkpointed. */
+  id?: string | undefined;
   /** What screen readers call it ("Quality"). */
   label?: string | undefined;
   /** Classes of the document that uses it, on its trigger. */
   class?: string | undefined;
-  onChange?: ((e: UiEvent, value: string) => void) | undefined;
-  onOpenChange?: ((e: UiEvent, open: boolean) => void) | undefined;
 }
 
 /**
- * One value picked from a list (NSH base's `Select`): a combobox for
- * screen readers whose left/right arrows step the value while closed, and
- * whose list opens anchored under the trigger, clamped inside the viewport
- * and scrollable when long. The pack draws the trigger (`Select.trigger`,
- * `aria-expanded:` while open), the list (`Select.list`) and each option
- * (`Select.option`, `selected:` for the chosen one).
+ * One value picked from a list (NSH base's `Select`), the
+ * `SelectPrimitive` dressed by the pack: the trigger (`Select.trigger`,
+ * `aria-expanded:` while open), the list (`Select.list`), scrollable when
+ * long, and each option (`Select.option`, `selected:` for the chosen one).
  */
-export function Select(props: SelectProps) {
-  const name = `og-select-${++made}`;
-  const chosen = () => props.options.find((o) => o.value === props.value);
-  const close = (e: UiEvent) => props.onOpenChange?.(e, false);
-  const step = (e: UiEvent, by: number) => {
-    const live = props.options.filter((o) => !o.disabled);
-    if (!live.length) return;
-    const at = Math.max(0, live.findIndex((o) => o.value === props.value));
-    props.onChange?.(e, live[(at + by + live.length) % live.length]!.value);
-  };
-  return (
-    <View class="relative h-fit">
-      <View
-        name={`${name}-trigger`}
-        role="combobox"
-        tabIndex={0}
-        class={`${packClass("Select", "trigger")} ${props.class ?? ""}`}
-        label={props.label}
-        valueText={chosen()?.label ?? ""}
-        expanded={props.open === true}
-        disabled={props.disabled}
-        onPress={(e) => props.onOpenChange?.(e, props.open !== true)}
-        onKey={(e) => {
-          if (props.open || props.disabled) return;
-          if (e.key === "ArrowRight") step(e, 1);
-          else if (e.key === "ArrowLeft") step(e, -1);
-        }}
-      >
-        <Text class="min-w-0 truncate">{chosen()?.label ?? ""}</Text>
-        <Icon name="chevronDown" class="size-4 shrink-0" />
-      </View>
-      <Show when={props.open}>
-        <View class="absolute" spotlight={name} onPress={close} />
-        <View
-          name={name}
-          role="listbox"
-          label={props.label}
-          modal={true}
-          sound="open"
-          exitSound="close"
-          focusGroup="wrap"
-          anchor={`${name}-trigger`}
-          lift={[0, 1, 0]}
-          clamp="edge"
-          clampMargin={8}
-          class={`z-40 mt-1 min-w-44 max-w-80 ${packClass("Select", "list")}`}
-          onAction={{ back: close }}
-        >
+export function Select(props: SelectProps): UiChild {
+  const inst = SelectPrimitive.use(() => props);
+  return inst.part("root", {
+    children: [
+      inst.part("trigger", {
+        class: props.class,
+        label: props.label,
+        children: [
+          <Text class="min-w-0 truncate">{() => inst.api.chosen()?.label ?? ""}</Text>,
+          <Icon name="chevronDown" class="size-4 shrink-0" />,
+        ],
+      }),
+      inst.part("outside"),
+      inst.part("list", {
+        label: props.label,
+        children: (
           <Scroll class="max-h-64 flex-col">
             <For each={props.options} key={(o) => o.value}>
-              {(o) => (
-                <View
-                  role="option"
-                  tabIndex={0}
-                  class={packClass("Select", "option")}
-                  selected={o().value === props.value}
-                  disabled={o().disabled}
-                  autofocus={o().value === props.value}
-                  label={o().label}
-                  onPress={(e) => {
-                    props.onChange?.(e, o().value);
-                    props.onOpenChange?.(e, false);
-                  }}
-                >
-                  <Text class="grow min-w-0 truncate">{o().label}</Text>
-                  <Show when={o().value === props.value}>
-                    <Icon name="check" class="size-4 shrink-0" />
-                  </Show>
-                </View>
-              )}
+              {(o) =>
+                inst.part("option", {
+                  value: o().value,
+                  disabled: o().disabled,
+                  label: o().label,
+                  children: [
+                    <Text class="grow min-w-0 truncate">{o().label}</Text>,
+                    <Show when={inst.state().value === o().value}>
+                      <Icon name="check" class="size-4 shrink-0" />
+                    </Show>,
+                  ],
+                })
+              }
             </For>
           </Scroll>
-        </View>
-      </Show>
-    </View>
-  );
+        ),
+      }),
+    ],
+  });
 }
 
 const change = () => {};
+
 const QUALITY = [
   { value: "low", label: "Low" },
   { value: "medium", label: "Medium" },
@@ -121,6 +153,6 @@ const QUALITY = [
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<SelectProps>> = {
-  closed: { value: "high", options: QUALITY, label: "Quality", onChange: change, onOpenChange: change },
-  open: { value: "high", options: QUALITY, open: true, label: "Quality", onChange: change, onOpenChange: change },
+  closed: { value: "high", options: QUALITY, label: "Quality", onValueChange: change, onOpenChange: change },
+  open: { value: "high", options: QUALITY, open: true, label: "Quality", onValueChange: change, onOpenChange: change },
 };

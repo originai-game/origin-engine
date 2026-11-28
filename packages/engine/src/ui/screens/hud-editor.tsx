@@ -243,7 +243,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                       max={1.5}
                       step={0.05}
                       valueText={`${formatNumber(Math.round((selected().scale ?? 1) * 100))}%`}
-                      onChange={(e, v) => emitChange(e, selected(), { scale: Math.round(v * 100) / 100 })}
+                      onValueChange={(v, d) => emitChange(d.event!, selected(), { scale: Math.round(v * 100) / 100 })}
                     />
                     <Text class="text-xs tabular-nums text-fg min-w-10 text-end">
                       {`${formatNumber(Math.round((selected().scale ?? 1) * 100))}%`}
@@ -259,7 +259,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                       max={1}
                       step={0.05}
                       valueText={`${formatNumber(Math.round((selected().opacity ?? 1) * 100))}%`}
-                      onChange={(e, v) => emitChange(e, selected(), { opacity: Math.round(v * 100) / 100 })}
+                      onValueChange={(v, d) => emitChange(d.event!, selected(), { opacity: Math.round(v * 100) / 100 })}
                     />
                     <Text class="text-xs tabular-nums text-fg min-w-10 text-end">
                       {`${formatNumber(Math.round((selected().opacity ?? 1) * 100))}%`}
@@ -269,7 +269,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                     class="min-h-11"
                     label={t("screen.hud-editor.visible")}
                     checked={selected().hidden !== true}
-                    onChange={(e, on) => emitChange(e, selected(), { hidden: !on })}
+                    onCheckedChange={(on, d) => emitChange(d.event!, selected(), { hidden: !on })}
                   >
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.visible")}</Text>
                   </Switch>

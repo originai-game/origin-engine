@@ -1,6 +1,22 @@
-import { Text, View, packClass } from "@origingame/engine/ui";
+import { Text, createSpatialNav, definePrimitive, type UiChild } from "@origingame/engine/ui";
 import { Button } from "./button";
 import { Toggle } from "./toggle";
+
+/**
+ * The toolbar's primitive (ui-sdk's `toolbarPrimitive`): `Root` (role
+ * toolbar, one stop of Tab at the item the focus last left; the arrows
+ * and the d-pad move among its items, a `ToggleGroup`'s inside it
+ * included, without pressing them, by `createSpatialNav`) and `Separator`.
+ */
+export const ToolbarPrimitive = definePrimitive({
+  name: "Toolbar",
+  state: () => ({}),
+  api: () => createSpatialNav({ oneStop: true }),
+  slots: (slot) => ({
+    root: slot({ pack: "frame", role: "toolbar", use: (api) => [api.region] }),
+    separator: slot({ role: "separator" }),
+  }),
+});
 
 export interface ToolbarProps {
   /** What screen readers call the toolbar ("Formatting"), when a screen has more than one. */
@@ -13,21 +29,15 @@ export interface ToolbarProps {
 
 /**
  * A bar of controls (NSH base's `Toolbar`: a player's transport, a palette
- * of tools): one stop of Tab, at the item the focus last left; the arrows
- * move among its items without pressing them, a `ToggleGroup`'s inside it
- * included (WAI-ARIA's toolbar). The pack draws its bar (`Toolbar.frame`).
+ * of tools), the `ToolbarPrimitive` dressed by the pack (`Toolbar.frame`).
  */
-export function Toolbar(props: ToolbarProps) {
-  return (
-    <View role="toolbar" label={props.label} focusGroup="stop" focusMemory focusRoving class={`${packClass("Toolbar", "frame")} ${props.class ?? ""}`}>
-      {props.children}
-    </View>
-  );
+export function Toolbar(props: ToolbarProps): UiChild {
+  return <ToolbarPrimitive.Root {...props} />;
 }
 
 /** A line between runs of a toolbar's items (`Toolbar.separator`), never a focus stop. */
-export function ToolbarSeparator(props: { class?: string | undefined }) {
-  return <View role="separator" class={`${packClass("Toolbar", "separator")} ${props.class ?? ""}`} />;
+export function ToolbarSeparator(props: { class?: string | undefined }): UiChild {
+  return <ToolbarPrimitive.Separator class={props.class} />;
 }
 
 const press = () => {};
@@ -42,7 +52,7 @@ export const fixtures: Record<string, Partial<ToolbarProps>> = {
       <Button variant="ghost" size="sm" onPress={press}><Text>Rewind</Text></Button>,
       <Button variant="ghost" size="sm" onPress={press}><Text>Pause</Text></Button>,
       <ToolbarSeparator />,
-      <Toggle pressed onChange={press}><Text>Slow</Text></Toggle>,
+      <Toggle pressed onPressedChange={press}><Text>Slow</Text></Toggle>,
     ],
   },
 };

@@ -1,14 +1,63 @@
-import { Icon, Show, Text, View, createContext, createSignal, packClass, provide, useContext, type Signal, type UiEvent } from "@origingame/engine/ui";
-import { Button } from "./button";
+import { Icon, Show, Text, View, definePrimitive, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
+import { buttonVariant } from "./button";
 
-/** The current entry's key, shared by the entries of one MenuList. */
-const Current = createContext<Signal<string> | null>(null);
+type Lit = { id: string; danger?: boolean | undefined; disabled?: boolean | undefined };
+const lit = (s: { current: string | null }, p: { key: string; props: Lit }) => s.current === p.key && p.props.disabled !== true;
+const danger = (_s: unknown, p: { props: Lit }) => (p.props.danger ? "danger" : undefined);
 
-export interface MenuListProps {
-  /** What screen readers call it ("Main menu"). */
-  label?: string | undefined;
+export interface MenuListOptions {
   /** The arrows wrap from the last entry to the first (a pause menu); the default stops at the ends. */
   wrap?: boolean | undefined;
+}
+
+/**
+ * A front-end menu's primitive: `Root` (role menu, one focus group whose
+ * entries enter one after another when it shows, `List.cascade`) and
+ * `Entry` (keyed by `id`: a press target dressed as a `menu` or
+ * `menu-danger` Button plate, entering in its turn, `List.item`). The entry
+ * the pointer or the focus is on is the current one (`data-current`),
+ * which the list's bar stands behind.
+ */
+export const MenuListPrimitive = definePrimitive({
+  name: "MenuList",
+  options: { wrap: "boolean" },
+  state: (_o: MenuListOptions) => ({ current: null as string | null }),
+  api: (ctx) => ({
+    take: (id: string) => {
+      if (ctx.store.peek().current !== id) ctx.store.set({ current: id });
+    },
+  }),
+  slots: (slot) => ({
+    root: slot<MenuListOptions>({
+      role: "menu",
+      class: `gap-y-0.5 ${packClass("List", "cascade")}`,
+      attrs: (_s, p) => ({ focusGroup: p.props.wrap ? "wrap" : "stop", focusMemory: true }),
+    }),
+    entry: slot<Lit>({
+      role: "button",
+      focus: "self",
+      class: (_s, p) =>
+        `group/entry flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press min-h-11 px-4 gap-2 text-base ${packClass("Button", "plate", buttonVariant(p.props.danger ? "menu-danger" : "menu"))} ${packClass("List", "item")}`,
+      attrs: (_s, p) => ({ name: p.key }),
+      state: (s, p) => ({ current: lit(s, p) }),
+      on: {
+        focus: (_e, c) => {
+          if (!c.props.disabled) c.api.take(c.key);
+        },
+        pointerMove: (_e, c) => {
+          if (!c.props.disabled) c.api.take(c.key);
+        },
+      },
+    }),
+    // The bar behind the current entry and its leading cursor, present on that entry only, so the bar glides from the entry it leaves.
+    indicator: slot<Lit>({ present: lit, variant: danger, variants: ["danger"] }),
+    cursor: slot<Lit>({ class: "pointer-events-none", present: lit, variant: danger, variants: ["danger"] }),
+  }),
+});
+
+export interface MenuListProps extends MenuListOptions {
+  /** What screen readers call it ("Main menu"). */
+  label?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
   /** Its `MenuEntry`s, and spacers between groups. */
@@ -17,21 +66,14 @@ export interface MenuListProps {
 }
 
 /**
- * A front-end menu (a main menu's, a pause menu's): a column of
- * `MenuEntry`s, one focus group, whose entries enter one after another
- * when it shows (`List.cascade`). One bar stands behind the current entry,
- * the one hovered or focused, and glides to the next one as the pointer or
- * the focus moves (`MenuList.indicator`); the pack's cursor marks its
- * leading edge (`MenuList.cursor`). Every look and timing is the pack's.
+ * A front-end menu (a main menu's, a pause menu's), the
+ * `MenuListPrimitive`: a column of `MenuEntry`s. One bar stands behind the
+ * current entry and glides to the next one as the pointer or the focus
+ * moves (`MenuList.indicator`); the pack's cursor marks its leading edge
+ * (`MenuList.cursor`). Every look and timing is the pack's.
  */
-export function MenuList(props: MenuListProps) {
-  const current = createSignal("");
-  const data = Object.fromEntries(Object.entries(props).filter(([k]) => k.startsWith("data-")));
-  return (
-    <View {...data} role="menu" label={props.label} focusGroup={props.wrap ? "wrap" : "stop"} focusMemory class={`gap-y-0.5 ${packClass("List", "cascade")} ${props.class ?? ""}`}>
-      {provide(Current, current, () => props.children)}
-    </View>
-  );
+export function MenuList(props: MenuListProps): UiChild {
+  return <MenuListPrimitive.Root {...props} />;
 }
 
 export interface MenuEntryProps {
@@ -54,33 +96,12 @@ export interface MenuEntryProps {
   onPress?: ((e: UiEvent) => void) | undefined;
 }
 
-/**
- * One entry of a `MenuList`: a built-in `Button` in the `menu` (or
- * `menu-danger`) variant that enters in its turn (`List.item`) and takes
- * the list's bar while hovered or focused.
- */
-export function MenuEntry(props: MenuEntryProps) {
-  const current = useContext(Current);
-  const lit = () => current !== null && current() === props.id && props.disabled !== true;
-  const take = () => {
-    if (current !== null && props.disabled !== true) current.set(props.id);
-  };
+/** One entry of a `MenuList`, which takes the list's bar while hovered or focused. */
+export function MenuEntry(props: MenuEntryProps): UiChild {
   return (
-    <Button
-      variant={props.danger ? "menu-danger" : "menu"}
-      name={props.id}
-      class={`group/entry ${packClass("List", "item")} ${props.class ?? ""}`}
-      data-current={lit()}
-      autofocus={props.autofocus}
-      disabled={props.disabled}
-      onPress={(e) => props.onPress?.(e)}
-      onFocus={take}
-      onPointerMove={take}
-    >
-      <Show when={lit()}>
-        <View class={packClass("MenuList", "indicator", props.danger ? "danger" : undefined)} />
-        <View class={`pointer-events-none ${packClass("MenuList", "cursor", props.danger ? "danger" : undefined)}`} />
-      </Show>
+    <MenuListPrimitive.Entry id={props.id} danger={props.danger} disabled={props.disabled} autofocus={props.autofocus} class={props.class} onPress={(e) => props.onPress?.(e)}>
+      <MenuListPrimitive.Indicator id={props.id} danger={props.danger} disabled={props.disabled} />
+      <MenuListPrimitive.Cursor id={props.id} danger={props.danger} disabled={props.disabled} />
       <View class="relative grow shrink transition-transform duration-control ease-out group-data-current/entry:translate-x-2 rtl:group-data-current/entry:-translate-x-2">
         <Text class={`${packClass("MenuList", "label")} ${props.size === "md" ? packClass("MenuList", "label", "md") : ""}`}>{props.label}</Text>
         <Show when={props.line}>
@@ -90,7 +111,7 @@ export function MenuEntry(props: MenuEntryProps) {
       <Show when={!props.minor}>
         <Icon class={packClass("MenuList", "chevron")} name="chevronRight" />
       </Show>
-    </Button>
+    </MenuListPrimitive.Entry>
   );
 }
 

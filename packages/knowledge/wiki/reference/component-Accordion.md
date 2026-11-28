@@ -3,28 +3,16 @@
 <a id="component-Accordion"></a>
 ### `Accordion`
 
-Stacked sections that expand and collapse (NSH base's `Accordion`), one at a time unless `multiple`, each a `Collapsible` in the pack's `Accordion.item`; the arrows move between their headers.
+Stacked sections that expand and collapse (NSH base's `Accordion`), one at a time unless `multiple`, the `AccordionPrimitive` dressed as collapsibles in the pack's `Accordion.item`; the arrows move between their headers.
 
 `import { Accordion } from "@origingame/engine/ui/components"` (kit `controls`, `packages/engine/src/ui/controls/collapsible.tsx`).
 
 | Prop | Type | What |
 |---|---|---|
-| `value` | `readonly string[]` | The open sections' values. The game owns them: a press reports the next list with `onChange`. |
-| `sections` | `readonly AccordionSection[]` |  |
-| `multiple?` | `boolean \| undefined` | Several may be open at once; otherwise opening one closes the others. |
+| `id?` | `string \| undefined` | A stable id: the probe's `#id`, and with no `value` its own state is checkpointed. |
 | `class?` | `string \| undefined` | Classes of the document that uses it. |
-| `onChange?` | `((e: UiEvent, value: string[]) => void) \| undefined` |  |
 
-Each `AccordionSection`:
-
-| Field | Type | What |
-|---|---|---|
-| `value` | `string` |  |
-| `title` | `string` |  |
-| `disabled?` | `boolean \| undefined` |  |
-| `content` | `() => any` | What it shows while open. |
-
-Pack slots: `Accordion.item`, `Collapsible.chevron`, `Collapsible.panel`, `Collapsible.trigger`.
+Pack slots: `Collapsible.chevron`, `Collapsible.panel`, `Collapsible.trigger`.
 
 A piece of a panel: drawn on a panel's ground.
 

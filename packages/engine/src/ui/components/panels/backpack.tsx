@@ -80,10 +80,10 @@ export function RpgBackpack(props: RpgBackpackProps) {
         <View class="flex-row items-center w-full gap-1" onAction={{ tabNext: (e) => props.onTabNext?.(e), tabPrev: (e) => props.onTabPrev?.(e) }}>
           <Text glyph={"tabPrev"} class={keyCap} />
           <Scroll class="grow shrink basis-0" scrollbar={false}>
-            <Tabs label={t("rpg.backpack.tabs")}>
+            <Tabs label={t("rpg.backpack.tabs")} value={props.tab} onValueChange={(v, d) => props.onChoosetab?.(d.event!, v)}>
               <For each={props.tabs} key={(c) => c.id}>
                 {(c) => (
-                <Tab class="shrink-0 px-1.5 gap-1" selected={c().id === props.tab} onPress={(e) => props.onChoosetab?.(e, c().id)}>
+                <Tab class="shrink-0 px-1.5 gap-1" value={c().id}>
                   <Text class="whitespace-nowrap">{c().label}</Text>
                   <Show when={c().count > 0}>
                     <Text class={packClass("Tab", "count")}>{formatNumber(c().count)}</Text>

@@ -1,4 +1,18 @@
-import { Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
+import { Text, createChange, createSpatialNav, createToggle, definePrimitive, type ChangeDetails, type UiChild } from "@origingame/engine/ui";
+
+/**
+ * A row of toggles' primitive: `Root` (role toolbar), one stop of Tab at
+ * the item the focus last left, the arrows moving among its items without
+ * pressing them (`createSpatialNav`, one stop).
+ */
+export const ToggleGroupPrimitive = definePrimitive({
+  name: "ToggleGroup",
+  state: () => ({}),
+  api: () => createSpatialNav({ oneStop: true }),
+  slots: (slot) => ({
+    root: slot({ pack: "frame", role: "toolbar", use: (api) => [api.region] }),
+  }),
+});
 
 export interface ToggleGroupProps {
   /** What screen readers call the group ("View"). */
@@ -10,49 +24,60 @@ export interface ToggleGroupProps {
 
 /**
  * A row of `Toggle`s (NSH base's `ToggleGroup`); one pressed at a time is
- * rune-kit's segmented control, which the game keeps by pressing the one
- * asked for and letting go of the others. One stop of Tab, at its first
- * pressed toggle; the arrows move among its toggles without pressing them
- * (WAI-ARIA's toolbar). The pack draws its well (`ToggleGroup.frame`).
+ * a `SegmentedControl`. One stop of Tab, at its first pressed toggle; the
+ * arrows move among its toggles without pressing them (WAI-ARIA's
+ * toolbar). The pack draws its well (`ToggleGroup.frame`).
  */
-export function ToggleGroup(props: ToggleGroupProps) {
-  return (
-    <View role="toolbar" label={props.label} focusGroup="stop" focusMemory focusRoving class={`${packClass("ToggleGroup", "frame")} ${props.class ?? ""}`}>
-      {props.children}
-    </View>
-  );
+export function ToggleGroup(props: ToggleGroupProps): UiChild {
+  return <ToggleGroupPrimitive.Root {...props} />;
 }
 
-export interface ToggleProps {
-  /** On or off. The game owns the value: a press reports the opposite with `onChange`. */
+export interface ToggleOptions {
+  /** On or off. Given, the game owns it: a press reports the next value with `onPressedChange`. Left out, the toggle keeps its own, from `defaultPressed`. */
   pressed?: boolean | undefined;
+  defaultPressed?: boolean | undefined;
   disabled?: boolean | undefined;
+  onPressedChange?: ((pressed: boolean, details: ChangeDetails) => void) | undefined;
+}
+
+/** The toggle button's primitive (ui-sdk's `togglePrimitive`): one part, `Root` (role button, `pressed`), built on `createToggle`. */
+export const TogglePrimitive = definePrimitive({
+  name: "Toggle",
+  options: { pressed: "boolean", defaultPressed: "boolean", onPressedChange: "callback" },
+  state: (o: ToggleOptions) => ({ pressed: o.pressed ?? o.defaultPressed ?? false, disabled: o.disabled === true }),
+  sync: (o) => ({ disabled: o.disabled === true, ...(o.pressed === undefined ? {} : { pressed: o.pressed }) }),
+  api: (ctx) => {
+    const change = createChange(ctx);
+    return createToggle({
+      as: "pressed",
+      checked: () => ctx.store().pressed,
+      setChecked: (v, why) => change("pressed", v, why),
+      disabled: () => ctx.store().disabled,
+    });
+  },
+  slots: (slot) => ({
+    root: slot({ pack: "item", role: "button", focus: "self", use: (api) => [api.control] }),
+  }),
+  agent: { actions: ["setChecked", "toggle"] },
+});
+
+export interface ToggleProps extends ToggleOptions {
+  /** A stable id: the probe's `#id`, and with no `pressed` its own value is checkpointed. */
+  id?: string | undefined;
   /** What a screen reader calls it when its children have no text that says it (an icon). */
   label?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
-  onChange?: ((e: UiEvent, pressed: boolean) => void) | undefined;
   children?: any;
 }
 
 /**
  * A button that is on or off (NSH base's `Toggle`), alone or in a
- * `ToggleGroup`: it owns its presses and its pressed state for screen
- * readers; the pack dresses it (`@Toggle.item`, `aria-pressed:` while on).
+ * `ToggleGroup`: the `TogglePrimitive` dressed by the pack
+ * (`@Toggle.item`, `aria-pressed:` while on).
  */
-export function Toggle(props: ToggleProps) {
-  return (
-    <View
-      role="button"
-      class={`${packClass("Toggle", "item")} ${props.class ?? ""}`}
-      pressed={props.pressed === true}
-      disabled={props.disabled}
-      label={props.label}
-      onPress={(e) => props.onChange?.(e, props.pressed !== true)}
-    >
-      {props.children}
-    </View>
-  );
+export function Toggle(props: ToggleProps): UiChild {
+  return <TogglePrimitive.Root {...props} />;
 }
 
 const change = () => {};
@@ -64,9 +89,9 @@ export const fixtures: Record<string, Partial<ToggleGroupProps>> = {
   segmented: {
     label: "Range",
     children: () => [
-      <Toggle class="grow" pressed onChange={change}><Text>Day</Text></Toggle>,
-      <Toggle class="grow" onChange={change}><Text>Week</Text></Toggle>,
-      <Toggle class="grow" onChange={change}><Text>All time</Text></Toggle>,
+      <Toggle class="grow" pressed onPressedChange={change}><Text>Day</Text></Toggle>,
+      <Toggle class="grow" onPressedChange={change}><Text>Week</Text></Toggle>,
+      <Toggle class="grow" onPressedChange={change}><Text>All time</Text></Toggle>,
     ],
   },
 };

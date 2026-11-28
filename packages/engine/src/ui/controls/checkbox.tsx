@@ -1,55 +1,90 @@
-import { Icon, Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
+import { Text, createChange, createToggle, definePrimitive, type ChangeDetails, type Checked, type UiChild } from "@origingame/engine/ui";
 
-export interface CheckboxProps {
-  /** Checked or not. The game owns the value: a press reports the next one with `onChange`, and the checkbox shows what the game passes back. */
+export interface CheckboxOptions {
+  /** Checked or not. Given, the game owns it: a press reports the next value with `onCheckedChange`, and the checkbox shows what the game passes back. Left out, the checkbox keeps its own, from `defaultChecked`. */
   checked?: boolean | undefined;
+  defaultChecked?: boolean | undefined;
   /** Neither (a "select all" over a partial selection), over `checked`: screen readers say mixed, and a press asks for checked. */
   indeterminate?: boolean | undefined;
   disabled?: boolean | undefined;
+  readOnly?: boolean | undefined;
   /** Its value fails the game's checks: screen readers say invalid, and `aria-invalid:` styles apply. */
   invalid?: boolean | undefined;
+  /** The value a press asks for: `true` from unchecked and from indeterminate, `false` from checked. */
+  onCheckedChange?: ((checked: boolean, details: ChangeDetails) => void) | undefined;
+}
+
+/**
+ * The checkbox's primitive (ui-sdk's `checkboxPrimitive`): `Root` (role
+ * checkbox, the press target), `Indicator` (the box), `Mark` (the check)
+ * and `Dash` (the indeterminate bar), built on `createToggle`.
+ */
+export const CheckboxPrimitive = definePrimitive({
+  name: "Checkbox",
+  options: { checked: "boolean", defaultChecked: "boolean", indeterminate: "boolean", readOnly: "boolean", onCheckedChange: "callback" },
+  state: (o: CheckboxOptions) => ({
+    checked: (o.indeterminate ? "mixed" : (o.checked ?? o.defaultChecked ?? false)) as Checked,
+    disabled: o.disabled === true,
+    readOnly: o.readOnly === true,
+    invalid: o.invalid === true,
+  }),
+  sync: (o) => ({
+    disabled: o.disabled === true,
+    readOnly: o.readOnly === true,
+    invalid: o.invalid === true,
+    ...(o.indeterminate ? { checked: "mixed" as Checked } : o.checked === undefined ? {} : { checked: o.checked }),
+  }),
+  api: (ctx) => {
+    const change = createChange(ctx);
+    return createToggle({
+      checked: () => ctx.store().checked,
+      setChecked: (v, why) => change("checked", v, why),
+      disabled: () => ctx.store().disabled,
+      readOnly: () => ctx.store().readOnly,
+    });
+  },
+  slots: (slot) => ({
+    root: slot({
+      role: "checkbox",
+      focus: "self",
+      class: "group/checkbox flex-row items-center gap-3 min-h-11",
+      attrs: (s) => ({ haptic: "tick", invalid: s.invalid }),
+      use: (api) => [api.control],
+    }),
+    indicator: slot({ attrs: (s) => ({ checked: s.checked, disabled: s.disabled, invalid: s.invalid, hidden: true }) }),
+    dash: slot({ present: (s) => s.checked === "mixed" }),
+    mark: slot({ render: "icon", present: (s) => s.checked === true, attrs: () => ({ name: "check" }) }),
+  }),
+  agent: { actions: ["setChecked", "toggle"] },
+});
+
+export interface CheckboxProps extends CheckboxOptions {
+  /** A stable id: the probe's `#id`, and with no `checked` its own value is checkpointed. */
+  id?: string | undefined;
   /** What a screen reader calls it when its children have no text that says it. */
   label?: string | undefined;
   description?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
-  /** The value a press asks for: `true` from unchecked and from indeterminate, `false` from checked. */
-  onChange?: ((e: UiEvent, checked: boolean) => void) | undefined;
   /** The label after the box. */
   children?: any;
 }
 
 /**
  * A control that is checked, unchecked or indeterminate (NSH base's
- * `Checkbox`): it owns its presses, keys and state for screen readers;
- * the pack draws its box (`Checkbox.indicator`, whose `checked:` and
- * `indeterminate:` follow it) and the marks inside (`Checkbox.mark`,
- * `Checkbox.dash`).
+ * `Checkbox`), the `CheckboxPrimitive` dressed by the pack: its box
+ * (`Checkbox.indicator`, whose `checked:` and `indeterminate:` follow it)
+ * and the marks inside (`Checkbox.mark`, `Checkbox.dash`).
  */
-export function Checkbox(props: CheckboxProps) {
-  const state = () => (props.indeterminate ? "mixed" : props.checked === true);
+export function Checkbox(props: CheckboxProps): UiChild {
   return (
-    <View
-      role="checkbox"
-      haptic="tick"
-      class={`group/checkbox flex-row items-center gap-3 min-h-11 ${props.class ?? ""}`}
-      checked={state()}
-      disabled={props.disabled}
-      invalid={props.invalid}
-      label={props.label}
-      description={props.description}
-      onPress={(e) => props.onChange?.(e, props.indeterminate === true || props.checked !== true)}
-    >
-      <View class={packClass("Checkbox", "indicator")} checked={state()} disabled={props.disabled} invalid={props.invalid} hidden>
-        <Show when={props.indeterminate}>
-          <View class={packClass("Checkbox", "dash")} />
-        </Show>
-        <Show when={!props.indeterminate && props.checked}>
-          <Icon name="check" class={packClass("Checkbox", "mark")} />
-        </Show>
-      </View>
+    <CheckboxPrimitive.Root {...props}>
+      <CheckboxPrimitive.Indicator>
+        <CheckboxPrimitive.Dash />
+        <CheckboxPrimitive.Mark />
+      </CheckboxPrimitive.Indicator>
       {props.children}
-    </View>
+    </CheckboxPrimitive.Root>
   );
 }
 
@@ -59,8 +94,8 @@ const change = () => {};
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<CheckboxProps>> = {
-  unchecked: { onChange: change, children: () => <Text>Show damage numbers</Text> },
-  checked: { checked: true, onChange: change, children: () => <Text>Vibration</Text> },
-  indeterminate: { indeterminate: true, onChange: change, children: () => <Text>All rewards</Text> },
-  disabled: { checked: true, disabled: true, onChange: change, children: () => <Text>Cloud saves</Text> },
+  unchecked: { onCheckedChange: change, children: () => <Text>Show damage numbers</Text> },
+  checked: { checked: true, onCheckedChange: change, children: () => <Text>Vibration</Text> },
+  indeterminate: { indeterminate: true, onCheckedChange: change, children: () => <Text>All rewards</Text> },
+  disabled: { checked: true, disabled: true, onCheckedChange: change, children: () => <Text>Cloud saves</Text> },
 };

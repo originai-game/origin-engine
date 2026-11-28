@@ -1,0 +1,74 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "definePrimitive slots",
+      "summary": "A slot takes `pack`, the pack slot it is dressed by when not its key (a button's `root` is `@Button.plate`), and `class` as a function of state and the part (a size's padding); a primitive takes `options`, its options and their kinds, which its Root never forwards as host props. Classes from behaviors' pieces and a slot's `attrs` add up instead of replacing each other. A part may render an `icon`."
+    },
+    {
+      "member": "createToggle, createValueGroup, apiEvent",
+      "summary": "`createToggle` is ui-sdk's toggle control (a switch, a checkbox, a toggle button: checked, unchecked or mixed, read-only, a press asks for the next value). `createValueGroup` is one value a set holds (radios, tabs, a segmented control), with `followFocus` for automatic activation. `apiEvent(world, key)` is the event an api method hands a callback when no input caused it; `createChange` now always gives its details one."
+    },
+    {
+      "member": "Built-in control primitives",
+      "summary": "Every built-in control is a primitive a game composes others from: `ButtonPrimitive`, `IconButtonPrimitive`, `SwitchPrimitive`, `CheckboxPrimitive`, `TogglePrimitive`, `ToggleGroupPrimitive`, `TabsPrimitive`, `RadioPrimitive`, `SliderPrimitive`, `NumberInputPrimitive` (its buttons repeat while held), `SelectPrimitive`, `MenuPrimitive`, `MenuListPrimitive`, `PopoverPrimitive`, `TooltipPrimitive`, `ModalPrimitive` (Dialog and Sheet), `CollapsiblePrimitive`, `AccordionPrimitive`, `ToolbarPrimitive`, `ToastPrimitive` and `FieldPrimitive`. Each control takes an `id`, the probe's `#id`; left uncontrolled, its own value is checkpointed."
+    }
+  ],
+  "breaking": [
+    {
+      "member": "Switch, Checkbox",
+      "change": "`onChange(e, checked)` is gone. A value is controlled by `checked` or uncontrolled from `defaultChecked`; changes report `onCheckedChange(checked, details)`, whose `details` carry `reason`, `source` and `event`.",
+      "fix": "Write `onCheckedChange={(checked, d) => …}` and use `d.event` where the handler needed the event."
+    },
+    {
+      "member": "Toggle",
+      "change": "`onChange(e, pressed)` is gone; changes report `onPressedChange(pressed, details)`. `defaultPressed` keeps an uncontrolled value.",
+      "fix": "Write `onPressedChange={(pressed, d) => …}`."
+    },
+    {
+      "member": "Tabs, Tab",
+      "change": "A `Tab` takes a `value` and no longer `selected`, `onPress` or `onFocus`. `Tabs` holds the selection: `value` (controlled) or `defaultValue`, reported with `onValueChange(value, details)` on a press or when the arrows reach a tab.",
+      "fix": "Give each `Tab` a `value`, and move `selected` and `onPress` to `<Tabs value={…} onValueChange={(v, d) => …}>`."
+    },
+    {
+      "member": "Radio, RadioGroup",
+      "change": "A `Radio` takes a `value` and no longer `checked` or `onChange`. `RadioGroup` holds the choice: `value` or `defaultValue`, reported with `onValueChange(value, details)`, and `disabled`.",
+      "fix": "Give each `Radio` a `value`, and move the checked value and its handler to `<RadioGroup value={…} onValueChange={…}>`."
+    },
+    {
+      "member": "Slider",
+      "change": "`onChange(e, value)` and `onChangeEnd(e, value)` are gone; changes report `onValueChange(value, details)` and the end of a drag or a key's step `onValueCommit(value, details)`. `value` may be left out for `defaultValue`.",
+      "fix": "Write `onValueChange={(v, d) => …}` and `onValueCommit={(v, d) => …}`."
+    },
+    {
+      "member": "NumberInput",
+      "change": "`onChange(e, value)` is gone; changes report `onValueChange(value, details)`. A held step button repeats.",
+      "fix": "Write `onValueChange={(v, d) => …}`."
+    },
+    {
+      "member": "Select",
+      "change": "`onChange(e, value)` and `onOpenChange(e, open)` are gone; they are `onValueChange(value, details)` and `onOpenChange(open, details)`. `value` and `open` may be left out (`defaultValue`), so the select keeps its own.",
+      "fix": "Write `onValueChange={(v, d) => …}` and `onOpenChange={(open, d) => …}`."
+    },
+    {
+      "member": "Menu, ContextMenu, Popover",
+      "change": "`onOpenChange(e, open)` is `onOpenChange(open, details)`, and `open` may be left out (`defaultOpen`). `ContextMenu` is `Menu` with `context`.",
+      "fix": "Write `onOpenChange={(open, d) => …}`; use `d.event` for the event."
+    },
+    {
+      "member": "Collapsible, Accordion",
+      "change": "`Collapsible`'s `onOpenChange(e, open)` is `onOpenChange(open, details)` and `open` may be left out (`defaultOpen`). `Accordion`'s `onChange(e, value)` is `onValueChange(value, details)` and `value` may be left out (`defaultValue`).",
+      "fix": "Write `onOpenChange={(open, d) => …}` and `onValueChange={(v, d) => …}`."
+    },
+    {
+      "member": "TextField, TextArea",
+      "change": "`onChange(e, value)` is `onValueChange(value, details)`; `value` may be left out (`defaultValue`), so the field keeps its own text.",
+      "fix": "Write `onValueChange={(v, d) => …}`."
+    },
+    {
+      "member": "createPopup",
+      "change": "The content piece no longer adds `absolute`: an anchored node is out of flow already, and the built-in popups never had it.",
+      "fix": "Nothing, unless a game's content relied on `absolute` from the piece; then write it in the slot's `class`."
+    }
+  ]
+}

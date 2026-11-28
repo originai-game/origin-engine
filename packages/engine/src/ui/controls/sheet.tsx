@@ -1,9 +1,12 @@
-import { Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
+import { Show, Text, View, packClass, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
+import { ModalPrimitive } from "./dialog";
 
 export interface SheetProps {
   /** Shown or not. The game owns it: Escape, `back`, a press on the scrim or a swipe down reports `onClose`. */
   open: boolean;
+  /** A stable id: the probe's `#id`. */
+  id?: string | undefined;
   /** What screen readers call it. */
   label?: string | undefined;
   /** The handle at its top (default true). */
@@ -20,33 +23,31 @@ export interface SheetProps {
 
 /**
  * A panel that rises from the bottom of the screen over a scrim (NSH
- * base's `Sheet`, the phone's form of a menu or a picker): modal for
- * screen readers and focus. The pack draws its panel (`Sheet.frame`, which
- * slides in and out) and its handle (`Sheet.grabber`). It fills its
- * parent, so a game puts it on the `modal` layer.
+ * base's `Sheet`, the phone's form of a menu or a picker), the
+ * `ModalPrimitive`'s modal layer with a swipe down that closes it. The
+ * pack draws its panel (`Sheet.frame`, which slides in and out) and its
+ * handle (`Sheet.grabber`). It fills its parent, so a game puts it on the
+ * `modal` layer.
  */
-export function Sheet(props: SheetProps) {
-  const dismiss = (e: UiEvent) => (props.dismissible === false ? undefined : props.onClose?.(e));
+export function Sheet(props: SheetProps): UiChild {
   return (
-    <Show when={props.open}>
-      <View class="absolute inset-0 flex-col" modal={true} onAction={{ back: dismiss }}>
-        <View class={packClass("Modal", "scrim")} tabIndex={-1} onPress={dismiss} />
-        <View
-          role="dialog"
-          label={props.label}
-          sound="open"
-          exitSound="close"
-          class={`${packClass("Sheet", "frame")} ${props.class ?? ""}`}
-          onSwipe={(e) => (e.key === "down" ? dismiss(e) : undefined)}
-        >
-          <Show when={props.grabber !== false}>
-            <View class={packClass("Sheet", "grabber")} />
-          </Show>
-          {props.children}
-          {props.footer}
-        </View>
-      </View>
-    </Show>
+    <ModalPrimitive.Root open={props.open} dismissible={props.dismissible} onClose={props.onClose} id={props.id} class="absolute inset-0 flex-col">
+      <ModalPrimitive.Scrim />
+      <ModalPrimitive.Panel
+        role="dialog"
+        label={props.label}
+        class={`${packClass("Sheet", "frame")} ${props.class ?? ""}`}
+        onSwipe={(e: UiEvent) => {
+          if (e.key === "down" && props.dismissible !== false) props.onClose?.(e);
+        }}
+      >
+        <Show when={props.grabber !== false}>
+          <View class={packClass("Sheet", "grabber")} />
+        </Show>
+        {props.children}
+        {props.footer}
+      </ModalPrimitive.Panel>
+    </ModalPrimitive.Root>
   );
 }
 

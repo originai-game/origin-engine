@@ -1,21 +1,101 @@
-import { Icon, Show, Text, View, createContext, createSignal, packClass, provide, useContext, type UiEvent } from "@origingame/engine/ui";
+import { Icon, Show, Text, View, createChange, createPopup, definePrimitive, packClass, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "./button";
 
-let made = 0;
-
-/** What an item asks of the menu it is in: to close once it is chosen. */
-const MenuContext = createContext<((e: UiEvent) => void) | null>(null);
-
-export interface MenuProps {
-  /** Shown or not. The game owns it: a press on the trigger reports `onOpenChange` with the next value; choosing an item, a press outside and `back` report false. */
-  open: boolean;
+export interface MenuOptions {
+  /** Shown or not. Given, the game owns it: a press on the trigger reports `onOpenChange` with the next value; choosing an item, a press outside and `back` report false. Left out, the menu keeps its own. */
+  open?: boolean | undefined;
+  defaultOpen?: boolean | undefined;
   /** Where it opens by its trigger: `bottom` (the default) or `top`. */
   placement?: "bottom" | "top" | undefined;
+  /** Opened by the secondary button (a right click), a finger held, Shift+F10 or the Menu key on its trigger, at the pointer (a context menu); the trigger's own presses keep working. */
+  context?: boolean | undefined;
+  onOpenChange?: ((open: boolean, details: ChangeDetails) => void) | undefined;
+}
+
+/**
+ * The menu's primitive (ui-sdk's `menuPrimitive` and `contextMenu`):
+ * `Root` (the box its trigger sits in), `Trigger` (says it is expanded; a
+ * press toggles it, or with `context` a right click, a held finger, Shift
+ * +F10 or the Menu key opens it at the pointer), `Outside` (a press
+ * outside closes it), `Point` (where a context menu anchors), `Content`
+ * (role menu, modal while open: the arrows go round its items, `back`
+ * closes it and the focus returns to the trigger) and `Item` (a press, Enter or Space chooses it
+ * and closes the menu unless `closeOnSelect` is false).
+ */
+export const MenuPrimitive = definePrimitive({
+  name: "Menu",
+  options: { open: "boolean", defaultOpen: "boolean", placement: "string", context: "boolean", onOpenChange: "callback" },
+  state: (o: MenuOptions) => ({ open: o.open ?? o.defaultOpen ?? false, point: null as [number, number] | null }),
+  sync: (o) => (o.open === undefined ? {} : { open: o.open }),
+  api: (ctx) => {
+    const change = createChange(ctx);
+    const popup = createPopup({
+      id: ctx.id,
+      open: () => ctx.store().open,
+      setOpen: (open, why) => {
+        if (!open) ctx.store.set({ point: null });
+        return change("open", open, why);
+      },
+      placement: () => (ctx.store().point ? "bottom" : (ctx.options().placement ?? "bottom")),
+    });
+    const openAt = (e: UiEvent) => {
+      ctx.store.set({ point: e.value === "key" ? null : [e.x, e.y] });
+      popup.open({ reason: "trigger-press", event: e });
+    };
+    return { popup, openAt, open: () => popup.open({ reason: "imperative" }), close: () => popup.close({ reason: "imperative" }) };
+  },
+  slots: (slot) => ({
+    root: slot({ class: "relative self-start" }),
+    trigger: slot<{ context?: boolean | undefined }>({
+      attrs: (s, p) => ({ name: p.api.popup.names.trigger, expanded: s.open }),
+      on: {
+        press: (e, c) => {
+          if (!c.props.context) c.api.popup.toggle({ reason: "trigger-press", event: e });
+        },
+        contextMenu: (e, c) => {
+          if (c.props.context) c.api.openAt(e);
+        },
+        longPress: (e, c) => {
+          if (c.props.context) c.api.openAt(e);
+        },
+      },
+    }),
+    outside: slot({ present: (s) => s.open, use: (api) => [api.popup.outside] }),
+    point: slot({
+      present: (s) => s.point !== null,
+      class: "fixed size-0 pointer-events-none",
+      attrs: (s, p) => ({ name: `${p.api.popup.names.content}-point`, style: { left: `${s.point?.[0] ?? 0}px`, top: `${s.point?.[1] ?? 0}px` } }),
+    }),
+    content: slot({
+      pack: "frame",
+      role: "menu",
+      class: "z-40",
+      present: (s) => s.open,
+      use: (api) => [api.popup.content],
+      attrs: (s, p) => (s.point ? { anchor: `${p.api.popup.names.content}-point`, lift: [0, 0, 0], class: "" } : {}),
+    }),
+    item: slot<{ value?: string | undefined; checked?: boolean | undefined; radio?: boolean | undefined; danger?: boolean | undefined; closeOnSelect?: boolean | undefined; onSelect?: ((e: UiEvent) => void) | undefined }>({
+      role: (_s, p) => (p.props.checked === undefined ? "menuitem" : p.props.radio ? "menuitemradio" : "menuitemcheckbox"),
+      focus: "roving",
+      variant: (_s, p) => (p.props.danger ? "danger" : undefined),
+      variants: ["danger"],
+      attrs: (_s, p) => ({ checked: p.props.checked }),
+      press: (e, c) => {
+        c.props.onSelect?.(e);
+        if (c.props.closeOnSelect !== false) c.api.popup.close({ reason: "item-press", event: e });
+      },
+    }),
+  }),
+  agent: { actions: ["open", "close"] },
+});
+
+export interface MenuProps extends MenuOptions {
+  /** A stable id: the probe's `#id`, and with no `open` its own state is checkpointed. */
+  id?: string | undefined;
   /** What screen readers call it ("Account"). */
   label?: string | undefined;
   /** Classes of the document that uses it, on its popup. */
   class?: string | undefined;
-  onOpenChange?: ((e: UiEvent, open: boolean) => void) | undefined;
   /** What opens it: a control its presses go to (a `Button`, a hero's portrait). */
   trigger?: any;
   /** Its `MenuItem`s, `MenuSeparator`s and `MenuLabel`s, arranged freely. */
@@ -24,106 +104,26 @@ export interface MenuProps {
 
 /**
  * A list of actions its trigger opens (NSH base's `Menu`; a dropdown menu
- * on a button): the trigger says it is expanded, and the popup follows
- * the trigger's box, shifted inside the screen. It takes the focus while
- * open, so the arrows move among its items (one focus group that wraps)
- * and closing gives the focus back to the trigger; choosing an item, a
- * press outside it and `back` close it. The pack draws the popup
- * (`Menu.frame`), which pops in by its own `starting:`.
+ * on a button), the `MenuPrimitive` dressed by the pack: the popup
+ * (`Menu.frame`), which pops in by its own `starting:`, follows the
+ * trigger's box, shifted inside the screen.
  */
-export function Menu(props: MenuProps) {
-  const name = `og-menu-${++made}`;
-  const top = () => props.placement === "top";
-  const close = (e: UiEvent) => props.onOpenChange?.(e, false);
+export function Menu(props: MenuProps): UiChild {
   return (
-    <View class="relative self-start">
-      <View name={`${name}-trigger`} expanded={props.open} onPress={(e) => props.onOpenChange?.(e, !props.open)}>
-        {props.trigger}
-      </View>
-      <MenuPopup name={name} open={props.open} top={top()} label={props.label} class={props.class} onClose={close}>
+    <MenuPrimitive.Root open={props.open} defaultOpen={props.defaultOpen} placement={props.placement} context={props.context} onOpenChange={props.onOpenChange} id={props.id}>
+      <MenuPrimitive.Trigger context={props.context}>{props.trigger}</MenuPrimitive.Trigger>
+      <MenuPrimitive.Outside />
+      <MenuPrimitive.Point />
+      <MenuPrimitive.Content label={props.label} class={props.class}>
         {props.children}
-      </MenuPopup>
-    </View>
+      </MenuPrimitive.Content>
+    </MenuPrimitive.Root>
   );
 }
 
-export interface ContextMenuProps {
-  /** Shown or not. The game owns it: a right click, a finger held, Shift+F10 or the Menu key on the trigger reports `onOpenChange` with true; choosing an item, a press outside and `back` report false. */
-  open: boolean;
-  label?: string | undefined;
-  /** Classes of the document that uses it, on its popup. */
-  class?: string | undefined;
-  onOpenChange?: ((e: UiEvent, open: boolean) => void) | undefined;
-  /** What it is the menu of (an item's slot, a unit's card); its own presses keep working. */
-  trigger?: any;
-  children?: any;
-}
-
-/**
- * The same menu opened by the secondary button (a right click), a finger
- * held on its trigger, or Shift+F10 and the Menu key while the focus is
- * in it (NSH base's `ContextMenu`), at the pointer for mouse/touch or
- * under the trigger for keyboard, with focus on its first item; the
- * trigger's own presses keep working. A game that opens it otherwise sets
- * `open` itself.
- */
-export function ContextMenu(props: ContextMenuProps) {
-  const name = `og-menu-${++made}`;
-  const at = createSignal<[number, number] | null>(null);
-  const close = (e: UiEvent) => {
-    at.set(null);
-    props.onOpenChange?.(e, false);
-  };
-  const openAt = (e: UiEvent) => {
-    at.set(e.value === "key" ? null : [e.x, e.y]);
-    props.onOpenChange?.(e, true);
-  };
-  return (
-    <View class="relative self-start">
-      <View name={`${name}-trigger`} expanded={props.open} onLongPress={openAt} onContextMenu={openAt}>
-        {props.trigger}
-      </View>
-      <MenuPopup name={name} open={props.open} top={false} point={at()} label={props.label} class={props.class} onClose={close}>
-        {props.children}
-      </MenuPopup>
-    </View>
-  );
-}
-
-/** The popup both menus share: a press shade outside it, the popup on its trigger or pointer. */
-function MenuPopup(props: { name: string; open: boolean; top: boolean; point?: [number, number] | null | undefined; label?: string | undefined; class?: string | undefined; onClose: (e: UiEvent) => void; children?: any }) {
-  return (
-    <Show when={props.open}>
-      {/* Takes every press outside the popup, and draws nothing. */}
-      <View class="absolute" spotlight={props.name} onPress={props.onClose} />
-      <Show when={props.point}>
-        {(pt) => (
-          <View
-            name={`${props.name}-point`}
-            class="fixed size-0 pointer-events-none"
-            style={{ left: `${pt()[0]}px`, top: `${pt()[1]}px` }}
-          />
-        )}
-      </Show>
-      <View
-        role="menu"
-        name={props.name}
-        label={props.label}
-        modal={true}
-        sound="open"
-        exitSound="close"
-        focusGroup="wrap"
-        anchor={props.point ? `${props.name}-point` : `${props.name}-trigger`}
-        lift={[0, props.point ? 0 : props.top ? 0 : 1, 0]}
-        clamp="edge"
-        clampMargin={8}
-        class={`z-40 ${props.point ? "" : props.top ? "-translate-y-full -mt-1" : "mt-1"} ${packClass("Menu", "frame")} ${props.class ?? ""}`}
-        onAction={{ back: props.onClose }}
-      >
-        {provide(MenuContext, props.onClose, () => props.children)}
-      </View>
-    </Show>
-  );
+/** The same menu opened at the pointer by a right click, a held finger, Shift+F10 or the Menu key: `Menu` with `context`. */
+export function ContextMenu(props: Omit<MenuProps, "context" | "placement">): UiChild {
+  return <Menu {...props} context />;
 }
 
 export interface MenuItemProps {
@@ -141,6 +141,8 @@ export interface MenuItemProps {
   shortcut?: string | undefined;
   /** Keeps the menu open once chosen, so a setting shows its new value at once. */
   closeOnSelect?: boolean | undefined;
+  /** A stable id: the probe's `#id`. */
+  id?: string | undefined;
   label?: string | undefined;
   /** Classes of the document that uses it, after its own. */
   class?: string | undefined;
@@ -148,29 +150,15 @@ export interface MenuItemProps {
 }
 
 /**
- * An item of a menu (NSH base's `MenuItem`): a focus stop of its menu
- * that reports `onSelect` and closes it. The pack draws it (`Menu.item`,
- * `Menu.item.danger`), the check before a checkable item's text
- * (`Menu.indicator`, shown by its `checked:` classes) and its hint
+ * An item of a menu (NSH base's `MenuItem`): the pack draws it
+ * (`Menu.item`, `Menu.item.danger`), the check before a checkable item's
+ * text (`Menu.indicator`, shown by its `checked:` classes) and its hint
  * (`Menu.shortcut`).
  */
-export function MenuItem(props: MenuItemProps) {
-  const close = useContext(MenuContext);
-  const checkable = () => props.checked !== undefined;
+export function MenuItem(props: MenuItemProps): UiChild {
   return (
-    <View
-      role={!checkable() ? "menuitem" : props.radio ? "menuitemradio" : "menuitemcheckbox"}
-      tabIndex={0}
-      checked={checkable() ? props.checked : undefined}
-      disabled={props.disabled}
-      label={props.label}
-      class={`${props.danger ? packClass("Menu", "item", "danger") : packClass("Menu", "item")} ${props.class ?? ""}`}
-      onPress={(e) => {
-        props.onSelect?.(e);
-        if (props.closeOnSelect !== false) close?.(e);
-      }}
-    >
-      <Show when={checkable()}>
+    <MenuPrimitive.Item {...props}>
+      <Show when={props.checked !== undefined}>
         <View class={packClass("Menu", "indicator")} checked={props.checked}>
           <Show when={props.radio} fallback={<Icon name="check" class="size-full" />}>
             <View class="size-2 rounded-capsule bg-current" />
@@ -184,17 +172,17 @@ export function MenuItem(props: MenuItemProps) {
       <Show when={props.shortcut}>
         <Text class={packClass("Menu", "shortcut")}>{props.shortcut}</Text>
       </Show>
-    </View>
+    </MenuPrimitive.Item>
   );
 }
 
 /** A line between groups of a menu's items (`Menu.separator`), never a focus stop. */
-export function MenuSeparator(props: { class?: string | undefined }) {
+export function MenuSeparator(props: { class?: string | undefined }): UiChild {
   return <View role="separator" class={`${packClass("Menu", "separator")} ${props.class ?? ""}`} />;
 }
 
 /** A group's heading in a menu (`Menu.label`), never a focus stop. */
-export function MenuLabel(props: { class?: string | undefined; children?: any }) {
+export function MenuLabel(props: { class?: string | undefined; children?: any }): UiChild {
   return <Text class={`${packClass("Menu", "label")} ${props.class ?? ""}`}>{props.children}</Text>;
 }
 

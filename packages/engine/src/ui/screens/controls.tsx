@@ -140,7 +140,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
             label={t("screen.controls.search")}
             placeholder={t("screen.controls.searchHint")}
             value={props.search ?? ""}
-            onChange={(e, v) => props.onSearch?.(e, v)}
+            onValueChange={(v, d) => props.onSearch?.(d.event!, v)}
           />
         </Show>
       </View>

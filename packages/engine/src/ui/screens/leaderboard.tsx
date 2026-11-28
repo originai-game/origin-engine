@@ -58,14 +58,14 @@ export function LeaderboardScreen(props: LeaderboardScreenProps) {
           <Text>{props.period}</Text>
         </Button>
       </View>
-      <Tabs class={`w-fit max-w-264 mx-auto px-1 compact:w-full ${packClass("Plate", "frame")}`} label={t("screen.leaderboard.title")}>
-        <Tab class="uppercase tracking-wide compact:tracking-sm compact:grow compact:basis-0 compact:min-w-0 compact:px-1" selected={props.tab === "global"} onPress={(e) => props.onTab?.(e, "global")}>
+      <Tabs class={`w-fit max-w-264 mx-auto px-1 compact:w-full ${packClass("Plate", "frame")}`} label={t("screen.leaderboard.title")} value={props.tab} onValueChange={(v, d) => props.onTab?.(d.event!, v)}>
+        <Tab class="uppercase tracking-wide compact:tracking-sm compact:grow compact:basis-0 compact:min-w-0 compact:px-1" value="global">
           <Text class="truncate">{t("screen.leaderboard.global")}</Text>
         </Tab>
-        <Tab class="uppercase tracking-wide compact:tracking-sm compact:grow compact:basis-0 compact:min-w-0 compact:px-1" selected={props.tab === "friends"} onPress={(e) => props.onTab?.(e, "friends")}>
+        <Tab class="uppercase tracking-wide compact:tracking-sm compact:grow compact:basis-0 compact:min-w-0 compact:px-1" value="friends">
           <Text class="truncate">{t("screen.leaderboard.friends")}</Text>
         </Tab>
-        <Tab class="uppercase tracking-wide compact:tracking-sm compact:grow compact:basis-0 compact:min-w-0 compact:px-1" selected={props.tab === "league"} onPress={(e) => props.onTab?.(e, "league")}>
+        <Tab class="uppercase tracking-wide compact:tracking-sm compact:grow compact:basis-0 compact:min-w-0 compact:px-1" value="league">
           <Text class="truncate">{t("screen.leaderboard.league")}</Text>
         </Tab>
       </Tabs>

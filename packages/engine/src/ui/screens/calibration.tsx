@@ -1,58 +1,46 @@
-import {Show, Text, packClass, type UiEvent, View, t} from "@origingame/engine/ui";
+import { Show, Text, View, apiEvent, createRange, definePrimitive, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../controls/button";
 import "./calibration.en.strings.ts";
 
-/** A slider stands in for the Svelte range input, which the TSX host has no surface for: a track, a fill and a thumb stepped by the arrow keys (a reader's increment and decrement arrive as ArrowUp and ArrowDown). Pointer dragging has no surface; the game owns the value and each step reports it back. */
-function Slider(props: {
-  value: number;
-  min: number;
-  max: number;
-  step: number;
-  label: string;
-  onChange?: (e: UiEvent, value: number) => void;
-}) {
-  const clamped = () => Math.min(props.max, Math.max(props.min, props.value));
-  const percent = () => ((clamped() - props.min) / (props.max - props.min || 1)) * 100;
-  const stepped = (e: UiEvent, up: boolean) => props.onChange?.(e, Math.min(props.max, Math.max(props.min, clamped() + (up ? props.step : -props.step))));
-  let dragging = false;
-  /** The pointer's drag: the track's box rides in e.value ("x y width height"), pointerdown captures the moves. */
-  const dragged = (e: UiEvent) => {
-    const [bx, , bw] = e.value.split(" ").map(Number);
-    const raw = props.min + Math.min(1, Math.max(0, (e.x - bx) / (bw || 1))) * (props.max - props.min);
-    const s = props.step > 0 ? props.step : 1;
-    props.onChange?.(e, Math.min(props.max, Math.max(props.min, props.min + Math.round((raw - props.min) / s) * s)));
-  };
+/**
+ * The calibration's own slider, composed from `createRange`: a press or
+ * drag sets the value from the pointer on the track, the arrows and the
+ * d-pad step it. Its thin track is the calibration's look, not the pack's
+ * `Slider`.
+ */
+const CalibrationSlider = definePrimitive({
+  name: "CalibrationSlider",
+  options: { value: "number", min: "number", max: "number", step: "number", onValue: "callback" },
+  state: (o: { value: number; min: number; max: number; step: number; onValue?: ((e: UiEvent, value: number) => void) | undefined }) => ({ value: o.value }),
+  sync: ["value"],
+  api: (ctx) =>
+    createRange({
+      value: () => ctx.store().value,
+      min: () => ctx.options().min,
+      max: () => ctx.options().max,
+      step: () => ctx.options().step,
+      setValue: (v, why) => {
+        ctx.options().onValue?.(why.event ?? apiEvent(ctx.world, "set"), v);
+        return true;
+      },
+    }),
+  slots: (slot) => ({
+    root: slot({ class: "grow shrink basis-50 min-w-0 flex-row items-center", use: (api) => [api.track] }),
+    track: slot({ class: "relative grow shrink basis-0 h-1 rounded-capsule bg-track inset-shadow-lit ring ring-rim" }),
+    range: slot({ class: "absolute left-0 top-0 h-full rounded-capsule bg-accent", attrs: (_s, p) => ({ style: { width: `${p.api.share() * 100}%` } }) }),
+    thumb: slot({ class: "absolute top-0 size-2.5 -translate-x-1/2 -translate-y-1 rounded-capsule bg-accent shadow-panel", attrs: (_s, p) => ({ style: { left: `${p.api.share() * 100}%` } }) }),
+  }),
+  agent: { actions: ["set", "increment", "decrement"] },
+});
+
+function Slider(props: { value: number; min: number; max: number; step: number; label: string; onChange?: (e: UiEvent, value: number) => void }) {
   return (
-    <View
-      class="grow shrink basis-50 min-w-0 flex-row items-center"
-      role="slider"
-      tabIndex={0}
-      label={props.label}
-      valueMin={props.min}
-      valueMax={props.max}
-      valueNow={clamped()}
-      onKey={(e) => {
-        if (e.key === "ArrowRight") stepped(e, true);
-        else if (e.key === "ArrowLeft") stepped(e, false);
-      }}
-    >
-      <View
-        class="relative grow shrink basis-0 h-1 rounded-capsule bg-track inset-shadow-lit ring ring-rim"
-        onPointerDown={(e) => {
-          dragging = true;
-          dragged(e);
-        }}
-        onPointerMove={(e) => {
-          if (dragging) dragged(e);
-        }}
-        onPointerUp={() => {
-          dragging = false;
-        }}
-      >
-        <View class="absolute left-0 top-0 h-full rounded-capsule bg-accent" style={{ width: `${percent()}%` }} />
-        <View class="absolute top-0 size-2.5 -translate-x-1/2 -translate-y-1 rounded-capsule bg-accent shadow-panel" style={{ left: `${percent()}%` }} />
-      </View>
-    </View>
+    <CalibrationSlider.Root value={props.value} min={props.min} max={props.max} step={props.step} onValue={props.onChange} label={props.label}>
+      <CalibrationSlider.Track>
+        <CalibrationSlider.Range />
+        <CalibrationSlider.Thumb />
+      </CalibrationSlider.Track>
+    </CalibrationSlider.Root>
   );
 }
 

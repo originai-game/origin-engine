@@ -100,10 +100,10 @@ export function SettingsScreen(props: SettingsScreenProps) {
             <View class="flex-row items-center gap-x-3">
               <InputGlyph class="flex-none" action="tabPrev" size="lg" />
               <Scroll class="grow shrink compact:-mx-2">
-                <Tabs class="border-b-0 gap-x-2 px-1" label={t("screen.settings.title")}>
+                <Tabs class="border-b-0 gap-x-2 px-1" label={t("screen.settings.title")} value={props.page} onValueChange={(v, d) => props.onPage?.(d.event!, v)}>
                   <For each={props.pages}>
                     {(p) => (
-                      <Tab class="shrink-0 gap-x-2" selected={props.page === p().id} onPress={(e) => props.onPage?.(e, p().id)}>
+                      <Tab class="shrink-0 gap-x-2" value={p().id}>
                         <Show when={p().icon}>
                           <Icon class="size-5" name={p().icon!} />
                         </Show>
@@ -127,7 +127,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                       onPointerDown={() => activeEntryId.set(entry().id)}
                     >
                       <Show when={entry().kind === "toggle"}>
-                        <Switch class="min-h-14 text-lg portrait:text-xl py-2 px-5 compact:text-base compact:px-3" checked={entry().value === true} onChange={(e, on) => { activeEntryId.set(entry().id); props.onChange?.(e, entry().id, on); }}>
+                        <Switch class="min-h-14 text-lg portrait:text-xl py-2 px-5 compact:text-base compact:px-3" checked={entry().value === true} onCheckedChange={(on, d) => { activeEntryId.set(entry().id); props.onChange?.(d.event!, entry().id, on); }}>
                           <Text class="grow shrink font-semibold">{entry().name}</Text>
                         </Switch>
                       </Show>
@@ -142,7 +142,7 @@ export function SettingsScreen(props: SettingsScreenProps) {
                               max={entry().max}
                               step={entry().step}
                               label={entry().name}
-                              onChange={(e, v) => { activeEntryId.set(entry().id); props.onChange?.(e, entry().id, v); }}
+                              onValueChange={(v, d) => { activeEntryId.set(entry().id); props.onChange?.(d.event!, entry().id, v); }}
                             />
                             <Text class="m-0 w-12 text-end tabular-nums font-bold">{String(entry().value)}</Text>
                           </View>
@@ -156,8 +156,8 @@ export function SettingsScreen(props: SettingsScreenProps) {
                             options={(entry().options ?? []).map((o) => ({ value: o, label: o }))}
                             open={openChoice() === entry().id}
                             label={entry().name}
-                            onChange={(e, v) => { activeEntryId.set(entry().id); props.onChange?.(e, entry().id, v); }}
-                            onOpenChange={(_, open) => { activeEntryId.set(entry().id); openChoice.set(open ? entry().id : ""); }}
+                            onValueChange={(v, d) => { activeEntryId.set(entry().id); props.onChange?.(d.event!, entry().id, v); }}
+                            onOpenChange={(open) => { activeEntryId.set(entry().id); openChoice.set(open ? entry().id : ""); }}
                           />
                         </View>
                       </Show>

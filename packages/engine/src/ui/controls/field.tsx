@@ -1,30 +1,78 @@
-import { Input, Show, Text, View, formatNumber, packClass, type UiEvent } from "@origingame/engine/ui";
+import { Show, Text, View, createChange, definePrimitive, formatNumber, type ChangeDetails, type UiChild, type UiEvent } from "@origingame/engine/ui";
 
-export interface TextFieldProps {
-  /** The field's visible label, also its name for screen readers. */
-  label: string;
-  /** The value; the game owns it and writes back each `onChange`. */
+export interface FieldOptions {
+  /** The value. Given, the game owns it and writes back each `onValueChange`. Left out, the field keeps its own, from `defaultValue`. */
   value?: string | undefined;
-  placeholder?: string | undefined;
-  /** A line under the field explaining it; replaced by `error` while there is one. */
-  description?: string | undefined;
+  defaultValue?: string | undefined;
   /** What is wrong with the value; non-empty marks the field invalid. */
   error?: string | undefined;
   /** Marks the field invalid without words (the error is shown elsewhere). */
   invalid?: boolean | undefined;
-  /** A mark after the label; the game still checks the value. */
-  required?: boolean | undefined;
   /** The most characters it takes; shows a count of them under the field. */
   maxLength?: number | undefined;
-  type?: "text" | "password" | "number" | "email" | "url" | "tel" | "search" | undefined;
   disabled?: boolean | undefined;
-  readOnly?: boolean | undefined;
-  autofocus?: boolean | undefined;
-  /** Classes after the field group's own. */
-  class?: string | undefined;
-  onChange?: ((e: UiEvent, value: string) => void) | undefined;
+  onValueChange?: ((value: string, details: ChangeDetails) => void) | undefined;
   /** Enter pressed in a single-line field. */
   onSubmit?: ((e: UiEvent) => void) | undefined;
+}
+
+/**
+ * A labelled text field's primitive (ui-sdk's `fieldPrimitive` and its
+ * text field): `Root` (the group, `data-invalid` and `data-disabled`),
+ * `Label`, `Control` and `Area` (the single- and multi-line text `Input`: typing reports the value, cut to
+ * `maxLength`; Enter submits a single-line one; it says it is invalid and
+ * is described by the error or the description), `Description`, `Error`
+ * (role alert) and `Count` (the characters typed of `maxLength`).
+ */
+export const FieldPrimitive = definePrimitive({
+  name: "Field",
+  options: { value: "string", defaultValue: "string", error: "string", invalid: "boolean", maxLength: "number", disabled: "boolean", onValueChange: "callback", onSubmit: "callback" },
+  state: (o: FieldOptions) => ({ value: o.value ?? o.defaultValue ?? "" }),
+  sync: (o) => (o.value === undefined ? {} : { value: o.value }),
+  api: (ctx) => {
+    const change = createChange(ctx);
+    const invalid = () => ctx.options().invalid === true || (ctx.options().error ?? "") !== "";
+    const set = (value: string, why = {}) => {
+      const max = ctx.options().maxLength;
+      return change("value", max ? value.slice(0, max) : value, why);
+    };
+    return { set, invalid, clear: () => set("", { reason: "imperative" }) };
+  },
+  slots: (slot) => ({
+    root: slot({
+      class: "flex-col gap-1.5 w-full",
+      attrs: (_s, p) => ({ "data-invalid": p.api.invalid(), "data-disabled": (p.props as FieldOptions).disabled === true }),
+    }),
+    label: slot({ render: "text" }),
+    control: slot({ render: "input", pack: "frame", class: "w-full", attrs: (s, p) => ({ value: s.value, invalid: p.api.invalid() }), on: { change: (e, c) => void c.api.set(e.value, { reason: "input", event: e }) } }),
+    area: slot({ render: "input", pack: "area", class: "w-full", attrs: (s, p) => ({ value: s.value, invalid: p.api.invalid(), multiline: true }), on: { change: (e, c) => void c.api.set(e.value, { reason: "input", event: e }) } }),
+    description: slot({ render: "text", pack: "hint", class: "grow shrink basis-0" }),
+    error: slot({ render: "text", class: "grow shrink basis-0", attrs: () => ({ role: "alert" }) }),
+    count: slot<{ max: number }>({
+      render: "text",
+      pack: "hint",
+      class: "shrink-0 tabular-nums data-over:text-danger",
+      state: (s, p) => ({ over: s.value.length >= p.props.max }),
+    }),
+  }),
+  agent: { actions: ["set", "clear"] },
+});
+
+export interface TextFieldProps extends FieldOptions {
+  /** The field's visible label, also its name for screen readers. */
+  label: string;
+  placeholder?: string | undefined;
+  /** A line under the field explaining it; replaced by `error` while there is one. */
+  description?: string | undefined;
+  /** A mark after the label; the game still checks the value. */
+  required?: boolean | undefined;
+  type?: "text" | "password" | "number" | "email" | "url" | "tel" | "search" | undefined;
+  readOnly?: boolean | undefined;
+  autofocus?: boolean | undefined;
+  /** A stable id: the probe's `#id`, and with no `value` its own text is checkpointed. */
+  id?: string | undefined;
+  /** Classes after the field group's own. */
+  class?: string | undefined;
 }
 
 export interface TextAreaProps extends Omit<TextFieldProps, "type" | "onSubmit"> {
@@ -32,90 +80,61 @@ export interface TextAreaProps extends Omit<TextFieldProps, "type" | "onSubmit">
   rows?: number | undefined;
 }
 
-function FieldShell(props: TextFieldProps & { children: any }) {
-  const invalid = () => props.invalid === true || (props.error ?? "") !== "";
-  const length = () => (props.value ?? "").length;
-  return (
-    <View class={`flex-col gap-1.5 w-full ${props.class ?? ""}`} data-invalid={invalid()} data-disabled={props.disabled === true}>
+function FieldShell(props: TextAreaProps & { type?: TextFieldProps["type"]; multiline?: boolean | undefined; onSubmit?: ((e: UiEvent) => void) | undefined }): UiChild {
+  const inst = FieldPrimitive.use(() => props);
+  const hasError = () => (props.error ?? "") !== "";
+  return inst.part("root", {
+    class: props.class,
+    disabled: undefined,
+    children: [
       <View class="flex-row items-baseline gap-1">
-        <Text class={packClass("Field", "label")}>{props.label}</Text>
+        {inst.part("label", { children: props.label })}
         <Show when={props.required}>
           <Text class="text-danger font-bold" hidden>*</Text>
         </Show>
-      </View>
-      {props.children}
-      <Show when={invalid() || props.description || props.maxLength}>
+      </View>,
+      inst.part(props.multiline ? "area" : "control", {
+        rows: props.multiline ? (props.rows ?? 3) : undefined,
+        label: props.label,
+        description: props.error || props.description,
+        placeholder: props.placeholder,
+        type: props.type,
+        maxLength: props.maxLength,
+        readOnly: props.readOnly,
+        disabled: props.disabled,
+        autofocus: props.autofocus,
+        onKey: (e: UiEvent) => {
+          if (e.key === "Enter" && !props.multiline) props.onSubmit?.(e);
+        },
+      }),
+      <Show when={inst.api.invalid() || props.description || props.maxLength}>
         <View class="flex-row items-start gap-2">
-          <Show
-            when={(props.error ?? "") !== ""}
-            fallback={<Text class={`grow shrink basis-0 ${packClass("Field", "hint")}`}>{props.description ?? ""}</Text>}
-          >
-            <Text class={`grow shrink basis-0 ${packClass("Field", "error")}`} role="alert">{props.error}</Text>
+          <Show when={hasError()} fallback={inst.part("description", { children: props.description ?? "" })}>
+            {inst.part("error", { children: props.error })}
           </Show>
           <Show when={props.maxLength}>
-            <Text class={`shrink-0 tabular-nums ${packClass("Field", "hint")} data-over:text-danger`} data-over={length() >= (props.maxLength ?? 0)}>
-              {`${formatNumber(length())} / ${formatNumber(props.maxLength ?? 0)}`}
-            </Text>
+            {inst.part("count", { max: props.maxLength ?? 0, children: () => `${formatNumber(inst.state().value.length)} / ${formatNumber(props.maxLength ?? 0)}` })}
           </Show>
         </View>
-      </Show>
-    </View>
-  );
+      </Show>,
+    ],
+  });
 }
 
 /**
- * A labelled single-line text field: the label (with a required mark), the
- * pack's field box (`Field.frame`, every state), and under it the
- * description, or the error while there is one, and a character count when
- * it has a `maxLength`. The game owns the value.
+ * A labelled single-line text field, the `FieldPrimitive` dressed by the
+ * pack: the label (`Field.label`, with a required mark), the field box
+ * (`Field.frame`, every state), and under it the description
+ * (`Field.hint`), or the error while there is one (`Field.error`), and a
+ * character count when it has a `maxLength`.
  */
-export function TextField(props: TextFieldProps) {
-  const invalid = () => props.invalid === true || (props.error ?? "") !== "";
-  return (
-    <FieldShell {...props}>
-      <Input
-        class={`w-full ${packClass("Field", "frame")}`}
-        label={props.label}
-        description={props.error || props.description}
-        value={props.value ?? ""}
-        placeholder={props.placeholder}
-        type={props.type}
-        maxLength={props.maxLength}
-        readOnly={props.readOnly}
-        disabled={props.disabled}
-        invalid={invalid()}
-        autofocus={props.autofocus}
-        onChange={(e) => props.onChange?.(e, props.maxLength ? e.value.slice(0, props.maxLength) : e.value)}
-        onKey={(e) => {
-          if (e.key === "Enter") props.onSubmit?.(e);
-        }}
-      />
-    </FieldShell>
-  );
+export function TextField(props: TextFieldProps): UiChild {
+  return <FieldShell {...props} />;
 }
 
 /** A labelled multi-line text field, as TextField, `rows` lines tall at least (`Field.area`). */
-export function TextArea(props: TextAreaProps) {
-  const invalid = () => props.invalid === true || (props.error ?? "") !== "";
-  return (
-    <FieldShell {...props}>
-      <Input
-        class={`w-full ${packClass("Field", "area")}`}
-        label={props.label}
-        description={props.error || props.description}
-        value={props.value ?? ""}
-        placeholder={props.placeholder}
-        multiline
-        rows={props.rows ?? 3}
-        maxLength={props.maxLength}
-        readOnly={props.readOnly}
-        disabled={props.disabled}
-        invalid={invalid()}
-        autofocus={props.autofocus}
-        onChange={(e) => props.onChange?.(e, props.maxLength ? e.value.slice(0, props.maxLength) : e.value)}
-      />
-    </FieldShell>
-  );
+export function TextArea(props: TextAreaProps): UiChild {
+  return <FieldShell {...props} multiline />;
 }
 
 const change = () => {};
@@ -123,8 +142,8 @@ const change = () => {};
 export const ground = "panel";
 
 export const fixtures: Record<string, Partial<TextFieldProps>> = {
-  default: { label: "Display name", placeholder: "Your name", value: "", onChange: change },
-  described: { label: "Clan tag", description: "2 to 5 letters.", value: "NYX", maxLength: 5, required: true, onChange: change },
-  error: { label: "Email", value: "nyx@", error: "Enter a full address.", type: "email", onChange: change },
+  default: { label: "Display name", placeholder: "Your name", value: "", onValueChange: change },
+  described: { label: "Clan tag", description: "2 to 5 letters.", value: "NYX", maxLength: 5, required: true, onValueChange: change },
+  error: { label: "Email", value: "nyx@", error: "Enter a full address.", type: "email", onValueChange: change },
   disabled: { label: "Server", value: "eu-west", disabled: true },
 };

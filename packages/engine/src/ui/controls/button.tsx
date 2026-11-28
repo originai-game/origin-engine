@@ -1,9 +1,21 @@
-import { Show, Text, View, packClass, type UiEvent } from "@origingame/engine/ui";
+import { Text, definePrimitive, type UiChild, type UiEvent } from "@origingame/engine/ui";
 
 /** rune-kit's button variants; `quiet` is the old name of `ghost-muted`. */
 export type ButtonVariant = "neutral" | "primary" | "danger" | "warning" | "outline" | "contrast" | "ghost" | "ghost-muted" | "ghost-faint" | "menu" | "menu-danger" | "quiet";
 
-export interface ButtonProps {
+/** Each size's padding, gap and type; every one at least a touch target tall. */
+const SIZE = {
+  sm: "min-h-11 px-3 gap-1.5 text-sm",
+  md: "min-h-11 px-4 gap-2 text-base",
+  lg: "min-h-14 px-6 gap-2 text-lg",
+};
+
+/** The pack variant of a look: `neutral` is the plate's base, `quiet` is `ghost-muted`. */
+export function buttonVariant(variant: ButtonVariant | undefined): string | undefined {
+  return variant === "quiet" ? "ghost-muted" : variant === "neutral" ? undefined : variant;
+}
+
+export interface ButtonOptions {
   /**
    * The look, rune-kit's matrix: `neutral` (the default), `primary` (the
    * main action), `danger`, `warning`, `contrast` (the inverse of the
@@ -19,12 +31,47 @@ export interface ButtonProps {
   size?: "sm" | "md" | "lg" | undefined;
   /** `size="sm"`, its old name. */
   small?: boolean | undefined;
+  /** Its action is running: screen readers say so, it shows the pack's spinner (`Button.spinner`) and `aria-busy:` styles apply. Presses still count; set `disabled` as well to refuse them. */
+  busy?: boolean | undefined;
+  /** Seconds a press or confirm must be held before it presses (hold-to-confirm); `onHold` hears the progress. */
+  hold?: number | undefined;
+  onPress?: ((e: UiEvent) => void) | undefined;
+  /** The hold's progress, 0 to 1, in `e.value` ("0" when let go early). */
+  onHold?: ((e: UiEvent) => void) | undefined;
+}
+
+/**
+ * The button's primitive (ui-sdk's `buttonPrimitive`): `Root` (the plate,
+ * role button, its size's padding and type) and `Spinner` (shown while
+ * `busy`). A press, Enter, Space, `confirm`, a screen reader and the
+ * probe's `activate` press it; with `hold`, og-ui-next presses it only
+ * once held that long and reports the progress to `onHold`.
+ */
+export const ButtonPrimitive = definePrimitive({
+  name: "Button",
+  options: { variant: "string", size: "string", small: "boolean", busy: "boolean" },
+  state: (o: ButtonOptions) => ({ busy: o.busy === true }),
+  sync: (o) => ({ busy: o.busy === true }),
+  api: () => ({}),
+  slots: (slot) => ({
+    root: slot<ButtonOptions>({
+      pack: "plate",
+      role: "button",
+      focus: "self",
+      class: (_s, p) => `flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press ${SIZE[p.props.size ?? (p.props.small ? "sm" : "md")]}`,
+      variant: (_s, p) => buttonVariant(p.props.variant),
+      attrs: (s) => ({ busy: s.busy || undefined }),
+      variants: ["primary", "danger", "warning", "outline", "contrast", "ghost", "ghost-muted", "ghost-faint", "menu", "menu-danger"],
+    }),
+    spinner: slot({ present: (s) => s.busy }),
+  }),
+});
+
+export interface ButtonProps extends ButtonOptions {
   /** A toggle that is on: screen readers say so, and `aria-pressed:` styles apply. */
   pressed?: boolean | undefined;
   /** The current one of a set (a tab, a page): screen readers say so, and `selected:` styles apply. */
   selected?: boolean | undefined;
-  /** Its action is running: screen readers say so, it shows the pack's spinner (`Button.spinner`) and `aria-busy:` styles apply. Presses still count; set `disabled` as well to refuse them. */
-  busy?: boolean | undefined;
   disabled?: boolean | undefined;
   /** What a screen reader calls it when its content is not words (an icon). */
   label?: string | undefined;
@@ -34,54 +81,34 @@ export interface ButtonProps {
   role?: string | undefined;
   /** Its node name, which tests and the probe find it by (Resume). */
   name?: string | undefined;
+  /** A stable id: the probe's `#id`. */
+  id?: string | undefined;
   /** Classes of the document that uses it; they come after its own, so they win. */
   class?: string | undefined;
   tabIndex?: number | undefined;
   /** It takes the focus once it shows (a menu's first choice, a dialog's safe one). */
   autofocus?: boolean | undefined;
-  /** Seconds a press or confirm must be held before it presses (hold-to-confirm). */
-  hold?: number | undefined;
-  onPress?: ((e: UiEvent) => void) | undefined;
   /** It took the focus (a menu entry takes its list's bar). */
   onFocus?: ((e: UiEvent) => void) | undefined;
   /** The pointer moved over it. */
   onPointerMove?: ((e: UiEvent) => void) | undefined;
-  /** The hold's progress, 0 to 1, in `e.value` ("0" when let go early). */
-  onHold?: ((e: UiEvent) => void) | undefined;
   onLongPress?: ((e: UiEvent) => void) | undefined;
   onAction?: Record<string, (e: UiEvent) => void> | undefined;
   children?: any;
   [data: `data-${string}`]: unknown;
 }
 
-/** Each size's padding, gap and type; every one at least a touch target tall. */
-const SIZE = {
-  sm: "min-h-11 px-3 gap-1.5 text-sm",
-  md: "min-h-11 px-4 gap-2 text-base",
-  lg: "min-h-14 px-6 gap-2 text-lg",
-};
-
 /**
- * A press target (NSH base's `Button`): it owns its presses, its pressed,
- * selected, busy and disabled states and its role for screen readers, and
- * leaves its look to the pack: `Button.plate` and `Button.plate.<variant>`
- * dress it, every state included. Its content is a row, centred.
+ * A press target (NSH base's `Button`), the `ButtonPrimitive` dressed by
+ * the pack: `Button.plate` and `Button.plate.<variant>` dress it, every
+ * state included. Its content is a row, centred.
  */
-export function Button(props: ButtonProps) {
-  const variant = () => (props.variant === "quiet" ? "ghost-muted" : props.variant === "neutral" ? undefined : props.variant);
-  const size = () => props.size ?? (props.small ? "sm" : "md");
+export function Button(props: ButtonProps): UiChild {
   return (
-    <View
-      {...props}
-      role={props.role ?? "button"}
-      data-pressed={props.pressed}
-      class={`flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press ${SIZE[size()]} ${packClass("Button", "plate", variant())} ${props.class ?? ""}`}
-    >
-      <Show when={props.busy}>
-        <View class={packClass("Button", "spinner")} />
-      </Show>
+    <ButtonPrimitive.Root {...props} data-pressed={props.pressed}>
+      <ButtonPrimitive.Spinner />
       {props.children}
-    </View>
+    </ButtonPrimitive.Root>
   );
 }
 

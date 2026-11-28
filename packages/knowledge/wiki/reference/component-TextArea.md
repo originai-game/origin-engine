@@ -11,8 +11,6 @@ A labelled multi-line text field, as TextField, `rows` lines tall at least (`Fie
 |---|---|---|
 | `rows?` | `number \| undefined` | Lines tall at least (default 3). |
 
-Pack slots: `Field.area`, `Field.error`, `Field.frame`, `Field.hint`, `Field.label`.
-
 A piece of a panel: drawn on a panel's ground.
 
 Fixtures: `default`, `described`, `error`, `disabled`.
