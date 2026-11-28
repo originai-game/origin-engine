@@ -388,7 +388,7 @@ impl Tree {
             // Its own mask replaces an ancestor's over its subtree.
             if let Some(g) = &r.mask {
                 let area = [x, y, b.w, b.h];
-                let gi = p.shaped_gradient(paint_gradient(g, area), g.stops().iter().copied());
+                let gi = p.shaped_gradient(paint_gradient(g, area), g.stops_in(own_ink));
                 self.masks[e] = gi + 1;
             }
             let (outer_mask, outer_filter, outer_blend) =
@@ -488,7 +488,23 @@ impl Tree {
             }
             if group {
                 let first = p.effects.len() as u32;
-                p.effects.extend_from_slice(r.effects());
+                p.effects
+                    .extend(r.effects().iter().enumerate().map(|(k, &e)| match e {
+                        PaintEffect::DropShadow {
+                            offset,
+                            sigma,
+                            color,
+                        } => PaintEffect::DropShadow {
+                            offset,
+                            sigma,
+                            color: r.skin.resolve_current(
+                                crate::record::Skin::CURRENT_EFFECT0 << k,
+                                color,
+                                own_ink,
+                            ),
+                        },
+                        e => e,
+                    }));
                 open.push(Open {
                     e: e as u32,
                     quad: p.quads.len(),
@@ -633,10 +649,8 @@ impl Tree {
                 ));
             }
             if let Some(g) = &s.gradient {
-                let gi = p.shaped_gradient(
-                    paint_gradient(g, [x, y, b.w, b.h]),
-                    g.stops().iter().copied(),
-                );
+                let gi =
+                    p.shaped_gradient(paint_gradient(g, [x, y, b.w, b.h]), g.stops_in(own_ink));
                 p.quads.push(quad(
                     PaintKind::Gradient,
                     rect,
@@ -1195,7 +1209,9 @@ impl Tree {
                     PaintKind::Solid,
                     rect,
                     clip,
-                    s.caret.map_or(ink, faded),
+                    s.caret
+                        .map(|c| s.resolve_current(crate::record::Skin::CURRENT_CARET, c, own_ink))
+                        .map_or(ink, faded),
                     [0.0; 4],
                     [0.0; 4],
                     0,

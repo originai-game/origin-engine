@@ -15,13 +15,14 @@ impl Tree {
         };
         let el = &self.els[e as usize];
         let r = &el.record;
+        let own_ink = if r.inked { r.skin.ink } else { from.ink };
         let eff = Inherit {
             size: r
                 .font_size_em
                 .map_or(if r.text.sized { r.font_size } else { from.size }, |em| {
                     em * from.size
                 }),
-            ink: if r.inked { r.skin.ink } else { from.ink },
+            ink: own_ink,
             text: r.text.over(&from.text),
             opacity: from.opacity * r.skin.opacity,
             text_shadows: if r.shadowed {
@@ -34,7 +35,6 @@ impl Tree {
                 if r.stroked {
                     st.width = r.skin.text_stroke.width;
                 }
-                let own_ink = if r.inked { r.skin.ink } else { from.ink };
                 if r.stroked_color || (r.stroked && st.color[3] == 0.0) {
                     st.color = r.skin.resolve_current(
                         crate::record::Skin::CURRENT_STROKE,
@@ -44,8 +44,15 @@ impl Tree {
                 }
                 st
             },
+            // A decoration is drawn in its decorating box's colour.
             decoration: if r.skin.decoration.line != 0 {
-                r.skin.decoration
+                let mut d = r.skin.decoration;
+                d.color = r.skin.resolve_current(
+                    crate::record::Skin::CURRENT_DECORATION,
+                    d.color,
+                    own_ink,
+                );
+                d
             } else {
                 from.decoration
             },

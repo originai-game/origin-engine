@@ -1,0 +1,5 @@
+{
+  "fixed": [
+    "A `currentColor` an element takes from its parent's text colour now paints in that colour everywhere Tailwind has `-current`: gradient stops (`from-current`, `via-current`, `to-current`, `bg-[linear-gradient(currentColor,…)]`), `drop-shadow-current`, `decoration-current`, `caret-current` and `text-shadow-current`. Before, these painted near-black unless the element set its own `text-*`."
+  ]
+}

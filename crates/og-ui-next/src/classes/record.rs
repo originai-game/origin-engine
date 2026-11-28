@@ -117,6 +117,7 @@ fn gradient_of(g: &nsh_tailwind::effects::Gradient) -> Gradient {
         count: n as u8,
         repeating: g.repeating,
         stops: [(0.0, [0.0; 4]); GRADIENT_STOPS],
+        current: 0,
     };
     let all = g.stops.len();
     for (k, slot) in out.stops.iter_mut().take(n).enumerate() {
@@ -135,9 +136,22 @@ fn gradient_of(g: &nsh_tailwind::effects::Gradient) -> Gradient {
             0.0
         };
         let at = s.position.as_ref().and_then(fraction).unwrap_or(even);
-        *slot = (at, linear(s.color));
+        *slot = (at, held(s.color).unwrap_or_else(|| linear(s.color)));
+        out.current |= u16::from(is_current(s.color)) << k;
     }
     out
+}
+
+/// NSH's colour is the inherited `currentColor` ([`super::CURRENT_SENTINEL`]):
+/// its own text sets none, so its ink is known only at paint.
+fn is_current(c: Color) -> bool {
+    c.0 >> 8 == CURRENT_RGB
+}
+
+/// An inherited `currentColor` as the record holds it until paint: white at
+/// its alpha (`from-current/45`), which the ink replaces.
+fn held(c: Color) -> Option<Rgba> {
+    is_current(c).then_some([1.0, 1.0, 1.0, (c.0 & 0xff) as f32 / 255.0])
 }
 
 pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Record {
@@ -185,12 +199,10 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
         .map(|p| p == nsh_tailwind::props::PointerEvents::Auto);
     let (view, text, skin) = (&style.view, &style.text, &mut r.skin);
     let mut take_color = |c: Color, bit: u16| -> Rgba {
-        if c.0 >> 8 == CURRENT_RGB {
+        if is_current(c) {
             skin.current |= bit;
-            [1.0, 1.0, 1.0, (c.0 & 0xff) as f32 / 255.0]
-        } else {
-            linear(c)
         }
+        held(c).unwrap_or_else(|| linear(c))
     };
     skin.fill = take_color(view.background_color, crate::record::Skin::CURRENT_FILL);
     skin.opacity = view.opacity;
@@ -266,11 +278,12 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
             .iter()
             .filter_map(color_matrix)
             .reduce(|m, next| og_draw::paint::color_then(&m, &next));
+        // A drop shadow's colour as NSH gave it, for `currentColor`.
         let effects = fx
             .filters
             .iter()
             .filter_map(|f| match *f {
-                Filter::Blur(p) if p.0 > 0.0 => Some(PaintEffect::Blur(p.0)),
+                Filter::Blur(p) if p.0 > 0.0 => Some((PaintEffect::Blur(p.0), None)),
                 Filter::DropShadow {
                     offset_x,
                     offset_y,
@@ -278,16 +291,22 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
                     color,
                     // Its blur is a radius, as a box shadow's is: a Gaussian
                     // of half its deviation, as browsers draw it.
-                } if color.0 & 0xff != 0 => Some(PaintEffect::DropShadow {
-                    offset: [offset_x.0, offset_y.0],
-                    sigma: 0.5 * blur.0.max(0.0),
-                    color: linear(color),
-                }),
+                } if color.0 & 0xff != 0 => Some((
+                    PaintEffect::DropShadow {
+                        offset: [offset_x.0, offset_y.0],
+                        sigma: 0.5 * blur.0.max(0.0),
+                        color: linear(color),
+                    },
+                    Some(color),
+                )),
                 _ => None,
             })
             .take(crate::record::EFFECTS);
         r.effect_count = 0;
-        for (k, e) in effects.enumerate() {
+        for (k, (mut e, raw)) in effects.enumerate() {
+            if let (PaintEffect::DropShadow { color, .. }, Some(raw)) = (&mut e, raw) {
+                *color = take_color(raw, crate::record::Skin::CURRENT_EFFECT0 << k);
+            }
             r.effects[k] = e;
             r.effect_count = k as u8 + 1;
         }
@@ -318,26 +337,38 @@ pub(super) fn record_of(style: &Style, props: &ClassProps, theme: &Theme) -> Rec
         let t = &mut skin.text_shadows;
         *t = TextShadows::default();
         for (k, l) in list.layers().iter().enumerate() {
+            // `text-shadow-current` with no text of its own: the ink of
+            // each text it reaches, as `ShadowInk::Current` reads it.
+            let current = l.ink == nsh_tailwind::ShadowInk::Color && is_current(l.color);
             t.layers[k] = Shadow {
                 offset: [l.offset_x.0, l.offset_y.0],
                 blur: l.radius.0.max(0.0),
                 spread: 0.0,
-                color: linear(l.color),
+                color: held(l.color).unwrap_or_else(|| linear(l.color)),
                 inset: false,
             };
-            t.ink[k] = l.ink;
+            t.ink[k] = if current {
+                nsh_tailwind::ShadowInk::Current
+            } else {
+                l.ink
+            };
         }
         t.count = list.layers().len() as u8;
         r.shadowed = true;
     }
     if let Some(d) = text.decoration {
         skin.decoration.line = u8::from(d.underline) | (u8::from(d.line_through) << 2);
-        skin.decoration.color = text.decoration_color.map_or([0.0; 4], linear);
+        skin.decoration.color = text.decoration_color.map_or([0.0; 4], |c| {
+            take_color(c, crate::record::Skin::CURRENT_DECORATION)
+        });
         skin.decoration.thickness = text.decoration_thickness.map_or(0.0, |p| p.0);
     }
     skin.decoration.style = text.decoration_style.unwrap_or_default();
     skin.decoration.offset = text.underline_offset.map(|p| p.0);
-    skin.caret = text.caret_color.or(props.caret_color).map(linear);
+    skin.caret = text
+        .caret_color
+        .or(props.caret_color)
+        .map(|c| take_color(c, crate::record::Skin::CURRENT_CARET));
     skin.placeholder = text
         .placeholder_color
         .or(props.placeholder_color)

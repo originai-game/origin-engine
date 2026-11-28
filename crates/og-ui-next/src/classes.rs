@@ -539,3 +539,50 @@ fn camel(name: &str) -> String {
 
 mod record;
 use record::record_of;
+
+#[cfg(test)]
+mod tests {
+    use super::{Classes, Env};
+    use crate::record::Skin;
+
+    /// Every `*-current` of an element with no `text-*` of its own takes
+    /// the ink it inherits at paint, at its own alpha; one with its own
+    /// text colour keeps it.
+    #[test]
+    fn current_colors_take_the_ink_they_inherit() {
+        let (mut c, _) = Classes::new(None).unwrap();
+        let ink = [0.2, 0.6, 0.1, 1.0];
+        let r = c.record(
+            "bg-linear-to-b from-current/40 via-current to-transparent drop-shadow-md drop-shadow-current underline decoration-current caret-current text-shadow-sm text-shadow-current",
+            &Env::default(),
+        );
+        let stops: Vec<_> = r.skin.gradient.unwrap().stops_in(ink).collect();
+        assert_eq!(stops[0].1, [0.2, 0.6, 0.1, 0.4]);
+        assert_eq!(stops[1].1, ink);
+        assert_eq!(stops[2].1[3], 0.0);
+        let og_draw::paint::PaintEffect::DropShadow { color, .. } = r.effects()[0] else {
+            panic!("a drop shadow");
+        };
+        let s = &r.skin;
+        assert_eq!(
+            s.resolve_current(Skin::CURRENT_EFFECT0, color, ink)[..3],
+            ink[..3]
+        );
+        assert_eq!(
+            s.resolve_current(Skin::CURRENT_DECORATION, s.decoration.color, ink),
+            ink
+        );
+        assert_eq!(
+            s.resolve_current(Skin::CURRENT_CARET, s.caret.unwrap(), ink),
+            ink
+        );
+        assert_eq!(s.text_shadows.ink[0], nsh_tailwind::ShadowInk::Current);
+
+        let own = c.record(
+            "text-[#ff0000] bg-linear-to-b from-current",
+            &Env::default(),
+        );
+        let first = own.skin.gradient.unwrap().stops_in(ink).next().unwrap().1;
+        assert_eq!(first, [1.0, 0.0, 0.0, 1.0]);
+    }
+}

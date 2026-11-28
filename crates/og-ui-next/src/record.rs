@@ -216,12 +216,27 @@ pub struct Gradient {
     pub repeating: bool,
     /// (offset 0..1, linear RGBA), `count` of them.
     pub stops: [(f32, Rgba); GRADIENT_STOPS],
+    /// Bits of the stops that are `currentColor` (`from-current`; bit k
+    /// stop k), each holding only its alpha until paint gives it the ink.
+    pub current: u16,
 }
 
 impl Gradient {
-    pub fn stops(&self) -> &[(f32, Rgba)] {
-        &self.stops[..usize::from(self.count)]
+    /// Its stops, those that are `currentColor` in `ink` at their alpha.
+    pub fn stops_in(&self, ink: Rgba) -> impl Iterator<Item = (f32, Rgba)> + '_ {
+        self.stops[..usize::from(self.count)]
+            .iter()
+            .enumerate()
+            .map(move |(k, &(at, c))| match self.current & 1 << k {
+                0 => (at, c),
+                _ => (at, in_ink(c, ink)),
+            })
     }
+}
+
+/// A `currentColor` held as its alpha (`c[3]`, `border-current/50`) in `ink`.
+fn in_ink(c: Rgba, ink: Rgba) -> Rgba {
+    [ink[0], ink[1], ink[2], ink[3] * c[3]]
 }
 
 /// The most box-shadow layers a record keeps.
@@ -478,12 +493,16 @@ impl Skin {
     pub const CURRENT_OUTLINE: u16 = 1 << 3;
     pub const CURRENT_SHADOW0: u16 = 1 << 4;
     pub const CURRENT_STROKE: u16 = 1 << 8;
+    pub const CURRENT_DECORATION: u16 = 1 << 9;
+    pub const CURRENT_CARET: u16 = 1 << 10;
+    /// The first of [`EFFECTS`] bits, one per `drop-shadow-*` step.
+    pub const CURRENT_EFFECT0: u16 = 1 << 11;
 
     /// Resolves `c` against `ink` when `bit` is set in `self.current`,
     /// preserving any alpha multiplier stored in `c[3]`.
     pub fn resolve_current(&self, bit: u16, c: Rgba, ink: Rgba) -> Rgba {
         if self.current & bit != 0 {
-            [ink[0], ink[1], ink[2], ink[3] * c[3]]
+            in_ink(c, ink)
         } else {
             c
         }
