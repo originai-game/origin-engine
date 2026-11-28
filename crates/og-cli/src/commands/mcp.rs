@@ -231,7 +231,7 @@ impl Server {
             "api_list" => {
                 let kind = a.get("kind").and_then(Value::as_str);
                 if let Some(k) = kind
-                    && !matches!(k, "module" | "component" | "file")
+                    && !matches!(k, "module" | "component" | "behavior" | "file")
                 {
                     return Err("api_list: kind must be `module`, `component` or `file`".into());
                 }
@@ -1184,9 +1184,9 @@ fn tools() -> Value {
         ),
         tool(
             "api_list",
-            "`og api list --json` (in-process cached index): list API modules, checked file inputs and components with summaries.",
+            "`og api list --json` (in-process cached index): list API modules, checked file inputs, components and UI behaviors with summaries.",
             json!({
-                "kind": { "type": "string", "enum": ["module", "component", "file"] },
+                "kind": { "type": "string", "enum": ["module", "component", "behavior", "file"] },
             }),
             &[],
         ),

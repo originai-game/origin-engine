@@ -444,3 +444,94 @@ pub fn entries(root: &Path) -> Result<Vec<(String, String)>, String> {
     }
     Ok(entries)
 }
+
+/// The behaviors' directory (`og.ui` behaviors and `definePrimitive`), which
+/// `@origingame/engine/ui` re-exports.
+const BEHAVIORS: &str = "packages/engine/src/ui/behaviors";
+
+/// One `(name, body)` per exported function of the behaviors: its doc, its
+/// import, its signature and the fields of the option and state interfaces
+/// it names, so `og api find`/`show` reach `createRovingFocus` and
+/// `definePrimitive` as they reach a component.
+pub fn behaviors(root: &Path) -> Result<Vec<(String, String)>, String> {
+    let dir = root.join(BEHAVIORS);
+    let mut files: Vec<_> = std::fs::read_dir(&dir)
+        .map_err(|e| format!("{BEHAVIORS}: {e}"))?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".ts") && n != "index.ts")
+        .collect();
+    files.sort();
+    let mut out = Vec::new();
+    for name in files {
+        let file = format!("{BEHAVIORS}/{name}");
+        let src = std::fs::read_to_string(root.join(&file)).map_err(|e| format!("{file}: {e}"))?;
+        let alloc = Allocator::default();
+        let parsed = Parser::new(&alloc, &src, SourceType::ts()).parse();
+        if parsed.diagnostics.has_errors() {
+            return Err(format!("{file}: does not parse"));
+        }
+        let program = &parsed.program;
+        let comments = &program.comments[..];
+        let mut types: Vec<(String, Vec<Field>)> = Vec::new();
+        for s in &program.body {
+            let decl = match s {
+                Statement::ExportDeclaration(e) => &e.declaration,
+                _ => continue,
+            };
+            match decl {
+                Declaration::TSInterfaceDeclaration(i) => {
+                    types.push((i.id.name.to_string(), fields(&i.body.body, comments, &src)));
+                }
+                Declaration::TSTypeAliasDeclaration(t) => {
+                    if let TSType::TSTypeLiteral(l) = &t.type_annotation {
+                        types.push((t.id.name.to_string(), fields(&l.members, comments, &src)));
+                    }
+                }
+                _ => {}
+            }
+        }
+        for s in &program.body {
+            let Statement::ExportDeclaration(e) = s else {
+                continue;
+            };
+            let Declaration::FunctionDeclaration(f) = &e.declaration else {
+                continue;
+            };
+            let Some(id) = f.id.as_ref() else {
+                continue;
+            };
+            let end = f.body.as_ref().map_or(f.span.end, |b| b.span.start);
+            let sig = squash(Span::new(id.span.end, end).source_text(&src));
+            let doc = doc_at(comments, &src, e.span.start);
+            if doc.is_empty() {
+                return Err(format!("{file}: {} has no doc comment", id.name));
+            }
+            let mut body = format!(
+                "{doc}\n\n`import {{ {n} }} from \"@origingame/engine/ui\"` (behavior, `{file}`).\n\n```ts\n{n}{sig}\n```\n",
+                n = id.name
+            );
+            for (t, fs) in &types {
+                let named = sig
+                    .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                    .any(|w| w == t);
+                if !named || fs.is_empty() {
+                    continue;
+                }
+                let _ = write!(body, "\n`{t}`:\n\n| Field | Type | What |\n|---|---|---|\n");
+                for f in fs {
+                    let _ = writeln!(
+                        body,
+                        "| `{}{}` | `{}` | {} |",
+                        f.name,
+                        if f.optional { "?" } else { "" },
+                        cell(&f.ty),
+                        cell(&f.doc)
+                    );
+                }
+            }
+            out.push((id.name.to_string(), body));
+        }
+    }
+    Ok(out)
+}

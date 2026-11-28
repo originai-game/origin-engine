@@ -1,0 +1,21 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "definePrimitive",
+      "summary": "`@origingame/engine/ui` exports `definePrimitive({ name, state, sync, api, slots, agent })`, ported from ui-sdk (vercel-labs/ui, Apache-2.0): a component composed from behaviors, with a `Root` and one PascalCase part per slot. A slot declares its `role`, `focus`, `keys`, `attrs`, `state` (as `data-*`), `present`, `press`, `on` (engine events and input actions), `bind`, its default `class` in theme tokens and its pack `variant`s; its look is those classes followed by the pack's `@Name.slot[.variant]`, then the author's `class`. The author's handler on a part runs first and returns `false` to stop the slot's. A Root with an `id` checkpoints its uncontrolled state in the presentation scope `og.primitive`, so snapshot, restore and replay carry it. Compose new components this way rather than `og ui eject` or hand-written focus and input."
+    },
+    {
+      "member": "og.ui behaviors",
+      "summary": "The behaviors primitives are built from, each documented for `og api find --kind behavior` and `og api show`: `createChange` (every change with a `reason`, a `source` of `input`, `agent` or `imperative`, and `cancel()`), `createController`, `createUndoStack`, `createCommit`; focus (`createRovingFocus`, `createGridFocus`, `createSpatialNav` for d-pad and stick across a free 2D layout, `createFocusTrap` for nested modals, `createFocusRecovery`, `focusKey`); selection and lists (`createSelection` with a `max`, `createListbox` with fuzzy filtering, `createTypeahead` on the world's clock, `createTree`, `visibleTreeRows`, `treeCheckedStates`, `toggleTreeChecked`, `createLasso`, `fuzzyScore`, `fuzzySort`); popups (`createPopup`, `createDisclosure`, `createSheet`, `createToastQueue`); direct manipulation (`createRange`, `createArea`, `createSpans`, `createResize`, `createReorder`, `createTransfer`, `createSwipeActions`, `createRepeat`, `createHoldConfirm`, `createRadial` by stick and pointer angle, `createScrub`, `createDragDrop` between containers with the game's `accept` and swap/stack rules); canvas and logs (`createViewport`, `createConnect`, `createVirtualizer`, `createStickToBottom`, `createInputHistory`, `createShortcuts` on input actions). None reads the wall clock."
+    },
+    {
+      "member": "og check",
+      "summary": "Reads the slots a game's `definePrimitive` calls declare (in `.ts` and `.tsx`): a slot's default classes resolve like any class (OG9105), and a pack `variants` key that names no slot, built-in or declared, or a variant its slot does not list, is warning OG9114."
+    },
+    {
+      "member": "og api find",
+      "summary": "`--kind behavior` finds the UI behaviors and `definePrimitive`; `og api list --kind behavior` lists them."
+    }
+  ]
+}

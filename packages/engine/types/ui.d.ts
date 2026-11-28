@@ -6,6 +6,7 @@ export { batch, createContext, createEffect, createMemo, createRenderEffect, cre
 export type { Accessor, Context, Signal } from "./ui/signals.js";
 import type { HostProps, UiChild, UiNode } from "./ui/types.js";
 export type { HostProps, UiChild, UiEvent, UiMaterialBinding, UiNode } from "./ui/types.js";
+export * from "./ui/behaviors/index.js";
 export declare const View: (props: HostProps) => UiNode;
 /**
  * A paragraph: its strings, the `<Text>` spans nested in it and the `<Icon>` and `<Image>` in it are laid out as one

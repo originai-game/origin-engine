@@ -31,6 +31,7 @@ mod trace;
 mod ui_components;
 mod ui_data;
 mod ui_grounds;
+mod ui_slots;
 mod ui_styles;
 mod ui_values;
 
@@ -367,7 +368,7 @@ commands:
                       move og-project.json's engine pin and package.json's dependency to the installed
                       engine (or --to), apply the changelog's codemods for the versions crossed and
                       list what needs a hand edit; exit 0 done, 3 hand edits listed, 1 failed
-  api find <words> [--kind module|fn|record|type|member|const|value|column|file|component] [--limit N] [--json]
+  api find <words> [--kind module|fn|record|type|member|const|value|column|file|component|behavior] [--limit N] [--json]
                       the API reference entries for the words (a name, a purpose, a
                       typo), ranked by BM25F over name, summary, members and body fused with
                       static word embeddings, one line each; --json adds the scores
@@ -375,7 +376,7 @@ commands:
                       one API entry in full: signature, fields, doc (og.CharacterController,
                       og.physics.castRay, MAX_RAYCAST_HITS, Button, file:terrain; og. may be left out);
                       a module shows its overview and its core members, --all every member
-  api list [--kind module|file|component] [--json]
+  api list [--kind module|file|component|behavior] [--json]
                       list API modules, file inputs or UI components with one-line summaries
   api gen [--wiki] [--root <dir>]
                       regenerate the IDL outputs (packages/engine/{types,schema}, the hosts' glue,

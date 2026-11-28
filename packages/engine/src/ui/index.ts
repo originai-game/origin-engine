@@ -14,6 +14,7 @@ export { batch, createContext, createEffect, createMemo, createRenderEffect, cre
 export type { Accessor, Context, Signal } from "./signals.ts";
 import type { HostProps, UiChild, UiNode } from "./types.ts";
 export type { HostProps, UiChild, UiEvent, UiMaterialBinding, UiNode } from "./types.ts";
+export * from "./behaviors/index.ts";
 
 
 /** The id the host calls take: the runtime's world (WorldImpl) carries it. */

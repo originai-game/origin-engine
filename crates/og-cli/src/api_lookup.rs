@@ -319,7 +319,7 @@ fn list_value(ix: &SearchIndex, kind: Option<&str>) -> serde_json::Value {
         .map(|d| serde_json::json!({"name": d.name, "page": format!("{}.md", d.page), "summary": d.summary}))
         .collect::<Vec<_>>()
     };
-    serde_json::json!({ "modules": rows("module"), "files": rows("file"), "components": rows("component") })
+    serde_json::json!({ "modules": rows("module"), "files": rows("file"), "components": rows("component"), "behaviors": rows("behavior") })
 }
 
 /// The wiki directory: `OG_WIKI_DIR`, the engine package's `knowledge/wiki`,
@@ -390,7 +390,7 @@ pub fn index(dir: &Path) -> std::io::Result<SearchIndex> {
 }
 
 /// The entry kinds `og api find --kind` takes.
-pub const KINDS: [&str; 10] = [
+pub const KINDS: [&str; 11] = [
     "module",
     "fn",
     "record",
@@ -400,12 +400,13 @@ pub const KINDS: [&str; 10] = [
     "value",
     "column",
     "component",
+    "behavior",
     "file",
 ];
 
 /// `og api find <words> [--kind K] [--limit N] [--json]`,
 /// `og api show <name> [--all] [--json]`, or
-/// `og api list [--kind module|file|component] [--json]`.
+/// `og api list [--kind module|file|component|behavior] [--json]`.
 pub fn run(cmd: &str, args: &[&str]) -> ExitCode {
     let Some(dir) = wiki_dir() else {
         eprintln!(
@@ -424,7 +425,8 @@ pub fn run(cmd: &str, args: &[&str]) -> ExitCode {
         match *a {
             "--kind" => match it.next() {
                 Some(k)
-                    if (cmd == "list" && matches!(*k, "module" | "component" | "file"))
+                    if (cmd == "list"
+                        && matches!(*k, "module" | "component" | "behavior" | "file"))
                         || (cmd != "list" && KINDS.contains(k)) =>
                 {
                     kind = Some(*k);

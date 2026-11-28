@@ -1,6 +1,6 @@
 //! UI checks run by `og check`: Tailwind class resolution (OG9105),
 //! missing companion declarations (OG9106), pack grounds (OG9107), and
-//! component ground/ink lints (OG9108–OG9110).
+//! component ground/ink lints (OG9108–OG9110), and pack slots no component declares (OG9114).
 
 use super::*;
 
@@ -117,7 +117,10 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
     let mut files = Vec::new();
     crate::lockstep_lint::sources(p.entry.parent().unwrap_or(&p.root), &mut files);
     crate::lockstep_lint::sources(&p.root.join("assets/ui"), &mut files);
-    files.retain(|f| f.extension().is_some_and(|e| e == "tsx" || e == "jsx"));
+    files.retain(|f| {
+        f.extension()
+            .is_some_and(|e| matches!(e.to_str(), Some("tsx" | "jsx" | "ts")))
+    });
     files.sort();
     files.dedup();
     if files.is_empty() {
@@ -136,6 +139,36 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
             continue;
         };
         let file = typescript_path(path.strip_prefix(&p.root).unwrap_or(&path));
+        // A `definePrimitive` slot's default classes resolve like any
+        // class (`crate::ui_slots`), in `.ts` files too.
+        for slot in crate::ui_slots::declared(&path, &text) {
+            let Some((class, at)) = slot.class else {
+                continue;
+            };
+            for u in classes.unknown(&class) {
+                let off = at as usize + class.find(&u).unwrap_or(0);
+                let before = &text[..off.min(text.len())];
+                let line = before.matches('\n').count() as u32 + 1;
+                let col = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) as u32 + 1;
+                let message = format!(
+                    "unknown class `{u}` in the default classes of slot `{}`",
+                    slot.key
+                );
+                report.raw.push_str(&format!(
+                    "{file}({line},{col}): error OG{UNKNOWN_CLASS}: {message}\n"
+                ));
+                report.diagnostics.push(Diagnostic {
+                    file: Some(file.clone()),
+                    line: Some(line),
+                    col: Some(col),
+                    code: UNKNOWN_CLASS,
+                    message,
+                });
+            }
+        }
+        if path.extension().is_some_and(|e| e == "ts") {
+            continue;
+        }
         for u in
             nsh_jsx::unknown_classes_with(&path.to_string_lossy(), &text, |s| classes.unknown(s))
         {
@@ -152,6 +185,62 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
                 message,
             });
         }
+    }
+}
+
+/// The project packs' `variants` keys that style no slot, built-in (the
+/// default pack's keys) or a game's `definePrimitive` one: warning OG9114
+/// (`crate::ui_slots`), or with `json` one `ui-slots` event. Never fails.
+pub(super) fn pack_slots(p: &Project, dirs: &[&Path], json: bool) {
+    use og_ui_next::pack::Layer;
+    let Ok(styles) = og_cook::cook::ui_packs::project_styles(&p.root) else {
+        return;
+    };
+    let mut files = Vec::new();
+    for d in dirs {
+        crate::lockstep_lint::sources(d, &mut files);
+    }
+    files.retain(|f| f.extension().is_some_and(|e| e == "ts" || e == "tsx"));
+    files.sort();
+    files.dedup();
+    let game: Vec<_> = files
+        .iter()
+        .filter_map(|f| {
+            Some(crate::ui_slots::declared(
+                f,
+                &std::fs::read_to_string(f).ok()?,
+            ))
+        })
+        .flatten()
+        .collect();
+    let builtin: std::collections::BTreeSet<String> =
+        Layer::default_pack().variants.keys().cloned().collect();
+    let mut found = Vec::new();
+    for (file, style) in &styles {
+        if file.starts_with('@') {
+            continue;
+        }
+        for (key, message) in
+            crate::ui_slots::unknown_keys(style.layer.variants.keys(), &builtin, &game)
+        {
+            found.push((file.clone(), key, message));
+        }
+    }
+    if found.is_empty() {
+        return;
+    }
+    if json {
+        let event = serde_json::json!({
+            "event": "ui-slots",
+            "warnings": found.iter().map(|(file, key, message)| serde_json::json!({
+                "file": file, "code": crate::ui_slots::CODE, "key": key, "message": message,
+            })).collect::<Vec<_>>(),
+        });
+        println!("{event}");
+        return;
+    }
+    for (file, _, message) in &found {
+        println!("{file}: warning OG{}: {message}", crate::ui_slots::CODE);
     }
 }
 

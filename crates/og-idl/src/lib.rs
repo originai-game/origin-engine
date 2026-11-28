@@ -548,10 +548,34 @@ pub fn ui_declarations(root: &Path, tsrs: &Path) -> Result<Vec<Generated>, Strin
                 body.push_str(before);
                 let end = after.find('"').unwrap_or(after.len());
                 let spec = &after[..end];
-                match spec.strip_prefix("./").and_then(|s| s.strip_suffix(".ts")) {
-                    Some(m) if !m.contains('/') && !m.contains(' ') => {
-                        todo.push(m.to_string());
-                        body.push_str(&format!("{dir}{m}.js"));
+                // A module of src/ui, its folders included (`./behaviors/index.ts`),
+                // named from src/ui; its declarations keep the same layout.
+                let module = (spec.starts_with("./") || spec.starts_with("../"))
+                    .then(|| spec.strip_suffix(".ts"))
+                    .flatten()
+                    .filter(|m| !m.contains(' '))
+                    .and_then(|m| {
+                        let mut parts: Vec<&str> = name.split('/').collect();
+                        parts.pop();
+                        for seg in m.split('/') {
+                            match seg {
+                                "." => {}
+                                ".." => {
+                                    parts.pop()?;
+                                }
+                                s => parts.push(s),
+                            }
+                        }
+                        Some(parts.join("/"))
+                    });
+                match module {
+                    Some(m) => {
+                        let written = spec.strip_suffix(".ts").unwrap_or(spec);
+                        let written = written
+                            .strip_prefix("./")
+                            .map_or(written.to_string(), |w| format!("{dir}{w}"));
+                        todo.push(m);
+                        body.push_str(&format!("{written}.js"));
                     }
                     _ if spec.starts_with('.') && !spec.contains(' ') => {
                         return Err(format!(

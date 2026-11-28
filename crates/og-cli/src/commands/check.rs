@@ -431,6 +431,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         ui_grounds_lint(&p.root, &dirs, true, json);
         crate::ui_data::lint(&p.root, &dirs, json);
         crate::ui_styles::lint(&p.root, &dirs, json);
+        ui::pack_slots(p, &dirs, json);
         screens::lint(p, json);
     } else {
         let target = &targets[0];

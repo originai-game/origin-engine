@@ -276,6 +276,7 @@ fn reference_pages(root: &Path) -> Result<Vec<og_idl::Generated>, String> {
     for (kind, entries) in [
         ("file", og_cook::cook::file_types::entries()?),
         ("component", crate::ui_components::entries(root)?),
+        ("behavior", crate::ui_components::behaviors(root)?),
     ] {
         for (name, body) in entries {
             let query = if kind == "file" {
