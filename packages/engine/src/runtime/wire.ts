@@ -117,19 +117,17 @@ class Writer {
       else if (v instanceof Float64Array) { sub = TA_F64; stride = 8; }
       if (sub >= 0) {
         const view = v as TypedView;
-        this.ensure(6 + stride + view.byteLength);
+        this.ensure(7 + stride + view.byteLength);
         this.buf[this.pos++] = TAG_TYPED_ARRAY;
         this.buf[this.pos++] = sub;
         this.dv.setUint32(this.pos, view.length, true);
         this.pos += 4;
-        if (stride > 1) {
-          const rem = this.pos % stride;
-          if (rem !== 0) {
-            const pad = stride - rem;
-            this.buf.fill(0, this.pos, this.pos + pad);
-            this.pos += pad;
-          }
-        }
+        // The pad byte records the alignment zeros, so readers never
+        // recompute it from where their slice starts.
+        const pad = (stride - ((this.pos + 1) % stride)) % stride;
+        this.buf[this.pos++] = pad;
+        this.buf.fill(0, this.pos, this.pos + pad);
+        this.pos += pad;
         if (IS_LE || stride === 1) {
           this.buf.set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength), this.pos);
           this.pos += view.byteLength;
@@ -291,10 +289,7 @@ export function decodeWire<T = unknown>(packet: Uint8Array): T {
         const n = dv.getUint32(pos, true);
         pos += 4;
         const stride = sub === TA_U8 ? 1 : sub === TA_F64 ? 8 : 4;
-        if (stride > 1) {
-          const rem = pos % stride;
-          if (rem !== 0) pos += stride - rem;
-        }
+        pos += 1 + packet[pos]!;
         const byteLen = n * stride;
         const start = pos;
         pos += byteLen;

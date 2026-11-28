@@ -221,17 +221,18 @@ impl WireWriter {
         self.write_key(reason);
     }
 
+    /// Tag, subtag, count, then a pad byte giving the zero bytes that follow
+    /// it. The writer aligns the data to its own buffer's start for zero-copy
+    /// views; readers skip the recorded pad, so a value decodes the same when
+    /// it is read from a slice that starts elsewhere (a procgen argument).
     fn begin_typed(&mut self, subtag: u8, count: usize, stride: usize) {
         let len = u32::try_from(count).expect("typed array count fits u32");
         self.buf.push(TAG_TYPED_ARRAY);
         self.buf.push(subtag);
         self.buf.extend_from_slice(&len.to_le_bytes());
-        if stride > 1 {
-            let rem = self.buf.len() % stride;
-            if rem != 0 {
-                self.buf.resize(self.buf.len() + (stride - rem), 0);
-            }
-        }
+        let pad = (stride - (self.buf.len() + 1) % stride) % stride;
+        self.buf.push(pad as u8);
+        self.buf.resize(self.buf.len() + pad, 0);
     }
 
     pub fn write_typed_u8(&mut self, data: &[u8]) {
@@ -451,13 +452,13 @@ impl<'a> WireReader<'a> {
         let count = self.read_u32_raw()? as usize;
         let stride =
             ta_stride(subtag).ok_or_else(|| format!("unknown wire TypedArray tag {subtag}"))?;
-        if stride > 1 {
-            let rem = self.pos % stride;
-            if rem != 0 {
-                let pad = stride - rem;
-                self.take(pad)?;
-            }
+        let pad = self.read_u8()? as usize;
+        if pad >= stride.max(1) {
+            return Err(format!(
+                "wire TypedArray pad {pad} is not below its stride {stride}"
+            ));
         }
+        self.take(pad)?;
         let byte_len = count
             .checked_mul(stride)
             .ok_or_else(|| "wire TypedArray length overflow".to_string())?;

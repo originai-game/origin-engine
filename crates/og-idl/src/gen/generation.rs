@@ -81,11 +81,11 @@ function writeVal(v) {
       if (sub >= 3) {
         for (let i = 0; i < v.length; i++) if (!Number.isFinite(v[i])) throw new Error('non-finite generator argument');
       }
-      grow(6 + stride + v.byteLength);
+      grow(7 + stride + v.byteLength);
       buf[pos++] = 0x09; buf[pos++] = sub;
       dv.setUint32(pos, v.length, true); pos += 4;
-      const rem = pos % stride;
-      if (rem !== 0) { const pad = stride - rem; buf.fill(0, pos, pos + pad); pos += pad; }
+      const pad = (stride - ((pos + 1) % stride)) % stride;
+      buf[pos++] = pad; buf.fill(0, pos, pos + pad); pos += pad;
       if (LE || stride === 1) {
         buf.set(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), pos);
         pos += v.byteLength;
@@ -155,8 +155,7 @@ function decodePacket(p) {
         const sub = p[at++];
         const n = view.getUint32(at, true); at += 4;
         const stride = sub === 0 ? 1 : sub === 4 ? 8 : 4;
-        const rem = at % stride;
-        if (rem !== 0) at += stride - rem;
+        at += 1 + p[at];
         const byteLen = n * stride;
         const absOff = p.byteOffset + at;
         at += byteLen;
