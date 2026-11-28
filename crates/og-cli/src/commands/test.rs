@@ -50,6 +50,24 @@ pub(crate) fn files(dir: &Path, suffix: &str, out: &mut Vec<PathBuf>) {
 }
 
 pub fn run(args: &[&str]) -> ExitCode {
+    // Web replays are TS tooling, use no GPU, and run the same Worker in
+    // JSC and V8. Dispatch before selecting the native hardware harness.
+    if args.contains(&"--host") {
+        let Some(package) = project::engine_package(None) else {
+            eprintln!("og test: {}", project::NO_ENGINE);
+            return ExitCode::FAILURE;
+        };
+        return match project::bun(&package, "src/node/web-test.ts")
+            .args(args)
+            .status()
+        {
+            Ok(status) => ExitCode::from(status.code().unwrap_or(1) as u8),
+            Err(error) => {
+                eprintln!("og test: cannot start web replay: {error}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     // Keep the harness and its resident host in the same environment, without
     // mutating this process's environment after threads may have started.
     if std::env::var_os(og_render::RENDERER_SWITCH).is_none() {

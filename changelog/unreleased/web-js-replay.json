@@ -1,0 +1,9 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "og test --host web",
+      "summary": "Replays the game's shipped Worker bundle and wasm under Bun/JavaScriptCore and Node/V8 without a browser or GPU; compares world hashes from tick zero through --ticks (default 600), with --seed and scripted --inputs JSON. JSON names the host, both JS engines and the first divergent tick. Use math from @origingame/engine for simulation transcendental functions; og check already warns on implementation-approximated Math calls."
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+// og test --host web: the shipped Worker and wasm, replayed in fresh JSC
+// and V8 processes. No renderer, browser, native addon or alternate runtime.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
+import { bundleGame } from "./build.ts";
+import { ogBin, readProject } from "./project.ts";
+import type { WebReplay } from "./web-headless.ts";
+
+declare const Bun: {
+  build(options: { entrypoints: string[]; target: "node"; format: "esm"; outdir: string; naming: string }): Promise<{ success: boolean; logs: unknown[] }>;
+};
+
+const args = process.argv.slice(2);
+const json = args.includes("--json");
+let project = ".", ticks = 600, seed: number | undefined, inputs: string | undefined;
+const here = dirname(fileURLToPath(import.meta.url));
+let scratch: string | undefined;
+try {
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i]!;
+    const value = () => {
+      const next = args[++i];
+      if (!next || next.startsWith("--")) throw new Error(`${arg} needs a value`);
+      return next;
+    };
+    switch (arg) {
+      case "--host": if (value() !== "web") throw new Error("--host must be web"); break;
+      case "--json": case "--no-check": break;
+      case "--ticks": ticks = Number(value()); break;
+      case "--seed": seed = Number(value()); break;
+      case "--inputs": inputs = value(); break;
+      default:
+        if (arg.startsWith("-")) throw new Error(`unsupported web replay option ${arg}`);
+        project = arg;
+    }
+  }
+  if (!Number.isSafeInteger(ticks) || ticks < 1) throw new Error("--ticks must be a positive integer");
+  if (seed !== undefined && (!Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)) throw new Error("--seed must be a u32");
+  const root = resolve(project);
+  const command = (argv: string[]) => {
+    const result = spawnSync(ogBin(), argv, { encoding: "utf8" });
+    if (result.stderr) process.stderr.write(result.stderr);
+    if (result.status !== 0) throw new Error(result.error?.message ?? result.stdout);
+    if (result.stdout) process.stderr.write(result.stdout);
+  };
+  if (!args.includes("--no-check")) command(["check", root]);
+  command(["cook", root]);
+  const checked = readProject(root);
+  if (!checked?.input.entry) throw new Error("no project entry");
+  scratch = mkdtempSync(join(tmpdir(), "og-web-test-"));
+  const bundle = join(scratch, "game.mjs");
+  const built = await bundleGame(join(root, checked.input.entry), bundle, "web");
+  if (!built.ok) throw new Error(JSON.stringify(built));
+  // Bundle the transport adapter too: both engines execute identical JS,
+  // rather than depending on either host's TypeScript stripping semantics.
+  const adapter = await Bun.build({ entrypoints: [join(here, "web-headless.ts")], target: "node", format: "esm", outdir: scratch, naming: "runner.mjs" });
+  if (!adapter.success) throw new Error(JSON.stringify(adapter.logs));
+  const url = (path: string) => pathToFileURL(path).href;
+  const replay: WebReplay = {
+    bundle, ticks,
+    ...(inputs ? { inputs: JSON.parse(readFileSync(resolve(inputs), "utf8")) as NonNullable<WebReplay["inputs"]> } : {}),
+    start: {
+      glue: url(resolve(here, "../../dist/web/origin-engine.js")),
+      wasm: url(resolve(here, "../../dist/web/origin-engine_bg.wasm")),
+      root: url(root), project: checked.startup, locale: "en",
+      ...(seed === undefined ? {} : { seed }),
+    },
+  };
+  const replayFile = join(scratch, "replay.json");
+  writeFileSync(replayFile, JSON.stringify(replay));
+  const results = ["bun", "node"].map((runtime) => {
+    const result = spawnSync(runtime, [join(scratch!, "runner.mjs"), replayFile], { encoding: "utf8", timeout: 120_000, maxBuffer: 32 * 1024 * 1024 });
+    if (result.stderr) process.stderr.write(result.stderr);
+    if (result.status !== 0) throw new Error(`${runtime}: ${result.error?.message ?? result.stdout ?? `exit ${result.status}`}`);
+    return JSON.parse(result.stdout.trim().split("\n").pop()!) as { host: "web"; jsEngine: string; hashes: string[] };
+  });
+  if (results.some((result) => result.hashes.length !== ticks + 1)) throw new Error("incomplete web replay");
+  const firstDivergentTick = results[0]!.hashes.findIndex((hash, tick) => hash !== results[1]!.hashes[tick]);
+  const ok = firstDivergentTick === -1;
+  const report = {
+    event: "test", host: "web", ok, ticks, ticksCompared: ticks + 1,
+    firstDivergentTick: ok ? null : firstDivergentTick,
+    engines: results.map(({ jsEngine, hashes }) => ({ jsEngine, hash: hashes.at(-1), hashAtLoad: hashes[0], ...(ok ? {} : { divergentHash: hashes[firstDivergentTick] }) })),
+  };
+  if (json) console.log(JSON.stringify(report));
+  else console.log(`web replay ${ok ? "passed" : `diverged at tick ${firstDivergentTick}`}: ${ticks} ticks, JavaScriptCore (Bun) vs V8 (Node)`);
+  process.exitCode = ok ? 0 : 1;
+} catch (error) {
+  const reason = error instanceof Error ? error.message : String(error);
+  if (json) console.log(JSON.stringify({ event: "test", host: "web", ok: false, reason }));
+  else console.error(`og test --host web: ${reason}`);
+  process.exitCode = 1;
+} finally {
+  if (scratch) rmSync(scratch, { recursive: true, force: true });
+}

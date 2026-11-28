@@ -175,6 +175,12 @@ commands:
                       --jobs N runs up to N playtest files at once, each one's output whole, in order
                       --json: stdout is JSON Lines only, the check, playtest and test events;
                       the prose goes to stderr
+  test [project] --host web [--ticks N] [--seed S] [--inputs FILE] [--json] [--no-check]
+                      replay the shipped Worker and wasm without a browser or GPU under both
+                      Bun (JavaScriptCore) and Node (V8); compare each tick's world hash
+                      --ticks defaults to 600; --inputs is a JSON array of {tick,event}
+                      Worker input messages (zero-based tick); JSON names host, JS engines
+                      and firstDivergentTick (null when every hash agrees, including tick zero)
   build [project] [--publish] [--out DIR] [--assets URL] [--content URL] [--modules cdn|local] [--json] [--no-check]
                       cook, type-check and export the game to dist/ (or publish.out): the player shell,
                       game.js, the web host, cooked/, og-build.json, _headers; --publish keeps

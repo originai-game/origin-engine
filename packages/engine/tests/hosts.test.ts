@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { expect, test } from "bun:test";
 import { dirname, join } from "node:path";
 import { ENGINE_BUILD } from "../src/build-identity.ts";
+import { ogBin } from "./support/og-bin.ts";
 
 // The functional lane may run with a web module older than the native addon
 // (scripts/check.sh bun-functional): the tests that compare the two hosts
@@ -17,6 +18,22 @@ declare const Bun: {
 };
 
 const pkg = join(dirname(fileURLToPath(import.meta.url)), "..");
+
+test.skipIf(STALE_WASM)("a scripted game replays deterministic math identically in JavaScriptCore and V8", () => {
+  const fixture = join(pkg, "tests/fixtures/js-math");
+  const result = Bun.spawnSync([ogBin(), "test", fixture, "--host", "web", "--ticks", "120", "--inputs", join(fixture, "inputs.json"), "--json", "--no-check"], { cwd: pkg });
+  const stdout = new TextDecoder().decode(result.stdout);
+  if (result.exitCode !== 0) throw new Error(new TextDecoder().decode(result.stderr) + stdout);
+  const report = JSON.parse(stdout.trim());
+  expect(report.host).toBe("web");
+  expect(report.ok).toBe(true);
+  expect(report.ticksCompared).toBe(121);
+  expect(report.firstDivergentTick).toBeNull();
+  expect(report.engines.map((engine: { jsEngine: string }) => engine.jsEngine)).toEqual(["JavaScriptCore", "V8"]);
+  expect(report.engines[0].hash).toMatch(/^[0-9a-f]{16}$/);
+  expect(report.engines[0].hash).toBe(report.engines[1].hash);
+  expect(report.engines[0].hash).not.toBe(report.engines[0].hashAtLoad);
+}, 120_000);
 
 test("development digests agree across hosts and native lanes actually execute in parallel", async () => {
   const run = async (host: string, lanes: string) => {

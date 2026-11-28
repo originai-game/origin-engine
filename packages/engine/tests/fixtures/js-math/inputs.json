@@ -1,0 +1,6 @@
+[
+  { "tick": 30, "event": { "kind": "key", "key": "KeyX", "action": "down" } },
+  { "tick": 31, "event": { "kind": "key", "key": "KeyX", "action": "up" } },
+  { "tick": 73, "event": { "kind": "key", "key": "KeyX", "action": "down" } },
+  { "tick": 75, "event": { "kind": "key", "key": "KeyX", "action": "up" } }
+]
