@@ -7419,7 +7419,7 @@
               "name": "path",
               "type": "String",
               "optional": false,
-              "doc": "The exact canonical pack ID, such as base/styles/main or @themes/tactical."
+              "doc": "The exact canonical pack ID, such as base/styles/main or @themes/candy."
             }
           ],
           "returns": "Result<Style>",

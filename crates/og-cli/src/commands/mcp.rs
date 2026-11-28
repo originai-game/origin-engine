@@ -966,7 +966,7 @@ fn tools() -> Value {
             json!({
                 "subcommand": s("`list`, `check-project`, `init`, `validate`, or `add`."),
                 "target": s("Style name for `init`, canonical pack content ID for `validate`, or package directory for `add`."),
-                "from": s("Base built-in theme recipe for `init` (default: `minimal`)."),
+                "from": s("Base built-in theme recipe for `init` (default: `candy`)."),
                 "project": project, "noFrames": b("Skip frame captures on `check-project`."),
                 "args": args,
             }),

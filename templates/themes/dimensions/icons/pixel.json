@@ -1,5 +1,5 @@
 {
-  "about": "No rim, gloss or drop: the flat tones alone, for pixel and minimal themes.",
+  "about": "No rim, gloss or drop: the flat tones alone, for pixel and flat themes.",
   "set": "@styles/shared/icons/game.ts",
   "colors": {
     "icon-outline": "#00000000",

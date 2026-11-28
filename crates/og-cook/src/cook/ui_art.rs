@@ -1421,7 +1421,7 @@ mod tests {
     /// material, shape and ornament draws through the generator.
     ///
     /// Ways this could fail: a family typed as it is spelt on a website
-    /// rather than in the file (tactical's display face never applied), a
+    /// rather than in the file (a stencil display face never applied), a
     /// clip or texture renamed or never pinned, a token or slot name the
     /// pack does not have, an art layer the generator does not know.
     #[test]

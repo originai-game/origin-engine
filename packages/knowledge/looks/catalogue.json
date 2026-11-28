@@ -8,7 +8,7 @@
     "pixel": "Pixel",
     "neon": "Neon"
   },
-  "ui": ["default", "anime", "candy", "cartoon", "comic", "fantasy", "ink", "minimal", "neon", "pixel", "scifi", "storybook", "tactical", "tactical-arctic"],
+  "ui": ["default", "anime", "candy", "cartoon", "fantasy", "neon", "pixel"],
   "artBibleTemplate": "Art bible for {title}. Premise: {premise}. Camera: {camera}; platform and display size: {platform}. Style: {name} ({descriptor}) Direction: {direction} Palette: {palette}. Asset specs: {assets}. UI: the {ui} style the preset names (a ui field in the game's look picks another, or the game's own theme), re-coloured to this palette. Avoid: {avoid}. Proof: og-project.json selects the game's look as {look}, extending \"{slug}\"; capture the title, play and results screens with og run in the selected view and check each against: {checks}. Every later asset is made inside this bible; a request for one asset never redesigns the style.",
   "styles": [
     {

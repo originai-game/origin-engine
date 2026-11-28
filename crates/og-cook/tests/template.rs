@@ -40,7 +40,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
     );
     write(
         "modules/north/content/parent.ts",
-        "import {file} from '@origingame/engine/author';import {gap} from '../lib/options.ts';export default file.theme({extends:'@themes/minimal',pack:{theme:{radius:{asym:gap}}}});",
+        "import {file} from '@origingame/engine/author';import {gap} from '../lib/options.ts';export default file.theme({extends:'@themes/candy',pack:{theme:{radius:{asym:gap}}}});",
     );
     write("modules/north/lib/options.ts", "export const gap=7;");
     let child = "import {file,ref} from '@origingame/engine/author';export default file.theme({extends:ref('north/parent'),pack:{images:{panel:{src:ref('north/paint'),slice:[1,0,2,0],width:[3,4,5,6]}},theme:{colors:{choice:{light:'#123456',dark:'#abcdef'}}}}});";

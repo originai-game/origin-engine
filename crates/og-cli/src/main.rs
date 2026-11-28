@@ -288,7 +288,7 @@ commands:
   style add <directory> [project]
                       install checked style declarations under content/styles/<name>
   style init <name> [project] [--from <theme>]
-                      write content/styles/<name>.ts extending an engine theme (default: minimal);
+                      write content/styles/<name>.ts extending an engine theme (default: candy);
                       never overwrites an existing style
   style validate <content-id> [project]
                       validate a checked theme/pack and report grounds without paired inks

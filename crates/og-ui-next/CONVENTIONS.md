@@ -821,7 +821,7 @@ is in those files; `og_ui_next::theme` only merges and maps.
 
 ```json
 {
-  "extends": "@themes/tactical",
+  "extends": "@themes/candy",
   "with": ["weathered"],
   "color": { "source": "#5cc8ff", "neutral": "#5d6b78" },
   "ornament": { "panel": "hairline" },

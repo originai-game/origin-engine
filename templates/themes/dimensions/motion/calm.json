@@ -1,5 +1,5 @@
 {
-  "about": "Slow, settled, no overshoot (storybook, minimal, ink).",
+  "about": "Slow, settled, no overshoot (quiet menus, ink and paper).",
   "variants": {
     "Press.feedback": "transition-transform ease-spring-[1600,80] active:scale-98 active:duration-120 active:ease-out",
     "Modal.frame": "transition ease-spring-[220,30] starting:opacity-0 starting:scale-98 exit:opacity-0 exit:duration-180 exit:ease-exit",

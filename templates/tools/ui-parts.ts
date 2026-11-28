@@ -581,148 +581,8 @@ function framed(w: number, h: number, shape: (c: Canvas) => Mask, face: Face, o:
   return c.image();
 }
 
-/** A parallelogram leaning right by `lean` px over its height. */
-const slab = (x0: number, y0: number, x1: number, y1: number, lean: number) => (c: Canvas) =>
-  c.poly([[x0 + lean, y0], [x1, y0], [x1 - lean, y1], [x0, y1]]);
-
 /** Points scaled by `s`. */
 const pts = (s: number, ...xy: number[]) => Array.from({ length: xy.length / 2 }, (_, i) => [xy[2 * i]! * s, xy[2 * i + 1]! * s] as [number, number]);
-
-// ---------------------------------------------------------------------------
-// comic: ink outlines, hard offset shadows, slanted slabs, a hand-drawn
-// arrow (Hi-Fi Rush's menus, Borderlands' item cards)
-
-const CO = {
-  ink: "#0d0c10",
-  char: "#25222c",
-  "char-lt": "#3b3745",
-  "char-dk": "#17151c",
-  paper: "#f7efdc",
-  "paper-dk": "#e2d4b4",
-  yellow: "#ffd21f",
-  "yellow-dk": "#e0a800",
-  red: "#d92631",
-  "red-dk": "#8f1018",
-  cyan: "#29b6e8",
-  white: "#ffffff",
-};
-
-function comic(): Pack {
-  const p = new Pack("comic");
-  const S = SCALE;
-  // panel: charcoal, a 3 pt ink rim, two cut corners and a hard ink drop
-  const w = 64 * S, h = 64 * S, cut = 10 * S;
-  const panelShape = (c: Canvas) => {
-    const inset = 3 * S, d = 5 * S;
-    const x0 = inset, y0 = inset, x1 = w - inset - d, y1 = h - inset - d;
-    return c.poly([[x0 + cut, y0], [x1, y0], [x1, y1 - cut], [x1 - cut, y1], [x0, y1], [x0, y0 + cut]]);
-  };
-  p.add("panel", framed(w, h, panelShape, CO.char, { ink: CO.ink, inkW: 3 * S, drop: CO.ink, dropDx: 5 * S, dropDy: 5 * S, inner: CO["char-lt"], innerW: 1.5 * S }), 22 * S);
-  // plate: a charcoal box (a tooltip, a toast, a HUD plate); caption: the same in cream
-  const w2 = 40 * S, h2 = 40 * S;
-  const box = (c: Canvas) => c.rrect(2.5 * S, 2.5 * S, w2 - 2.5 * S - 4 * S, h2 - 2.5 * S - 4 * S, 1.5 * S);
-  p.add("plate", framed(w2, h2, box, CO.char, { ink: CO.ink, inkW: 2.5 * S, drop: CO.ink, dropDx: 4 * S, dropDy: 4 * S, inner: CO["char-lt"], innerW: 1 * S }), 14 * S);
-  p.add("caption", framed(w2, h2, box, CO.paper, { ink: CO.ink, inkW: 2.5 * S, drop: CO.ink, dropDx: 4 * S, dropDy: 4 * S }), 14 * S);
-  // slot: a charcoal cell with an ink rim
-  p.add("slot", framed(w2, h2, (c) => c.rrect(2 * S, 2 * S, w2 - 2 * S, h2 - 2 * S, 1 * S), CO["char-dk"], { ink: CO.ink, inkW: 2 * S, inner: CO["char-lt"], innerW: 1 * S }), 10 * S);
-
-  // slanted slabs: buttons, the current entry, tabs and the header band
-  const bw = 48 * S, bh = 20 * S, lean = 5 * S;
-  const slabPiece = (face: string, { d = 4 * S, drop = CO.ink as string | null, top = undefined as string | undefined } = {}) => {
-    const inkW = 2.5 * S;
-    return framed(bw, bh, slab(inkW, inkW, bw - inkW - d, bh - inkW - d, lean), face, { ink: CO.ink, inkW, drop, dropDx: d, dropDy: d, topLight: top, topH: (bh - d) * 0.42 });
-  };
-  const sl = [8 * S, 14 * S, 8 * S, 14 * S];
-  p.add("button", slabPiece(CO.paper, { top: "#ffffff40" }), sl);
-  p.add("button-down", slabPiece(CO["paper-dk"], { drop: null }), sl);
-  p.add("button-primary", slabPiece(CO.yellow, { top: "#ffffff4d" }), sl);
-  p.add("button-primary-down", slabPiece(CO["yellow-dk"], { drop: null }), sl);
-  p.add("button-danger", slabPiece(CO.red, { top: "#ffffff26" }), sl);
-  p.add("button-danger-down", slabPiece(CO["red-dk"], { drop: null }), sl);
-  p.add("entry-on", slabPiece(CO.yellow, { d: 5 * S, drop: CO.red, top: "#ffffff40" }), sl);
-  p.add("header", slabPiece(CO.red), sl);
-  p.add("tab", slabPiece(CO["char-lt"], { drop: null }), sl);
-  p.add("tab-on", slabPiece(CO.yellow, { d: 3 * S }), sl);
-
-  // cursor: a hand-drawn arrow pointing right, white on an ink rim
-  const arrow = (c: Canvas) => c.poly(pts(S, 2, 7, 13, 6.2, 12, 1.5, 25, 9.5, 12.5, 18, 13.2, 13, 2.5, 12.6));
-  p.add("cursor", framed(28 * S, 20 * S, arrow, CO.white, { ink: CO.ink, inkW: 2 * S, drop: CO.ink, dropDx: 1.5 * S, dropDy: 2 * S }), 0);
-
-  // slider and bars: an ink trough, a yellow range, a white diamond thumb
-  const tw = 32 * S, th = 12 * S;
-  p.add("track", framed(tw, th, (c) => c.rrect(2 * S, 2 * S, tw - 2 * S, th - 2 * S, 1 * S), CO["char-dk"], { ink: CO.ink, inkW: 2 * S }), 5 * S);
-  p.add("range", framed(16 * S, 8 * S, (c) => c.rrect(0, 0, 16 * S, 8 * S, 0.5 * S), CO.yellow, { topLight: "#ffffff59", topH: 3 * S }), 3 * S);
-  p.add("thumb", framed(24 * S, 24 * S, (c) => c.poly(pts(S, 12, 2, 21, 11, 12, 20, 3, 11)), CO.white, { ink: CO.ink, inkW: 2.5 * S, drop: CO.ink, dropDx: 1.5 * S, dropDy: 2 * S }), 0);
-  p.add("bar", framed(tw, th + 2 * S, slab(2 * S, 2 * S, tw - 2 * S, th, 2 * S), CO["char-dk"], { ink: CO.ink, inkW: 2 * S, drop: CO.ink, dropDx: 2 * S, dropDy: 2 * S }), [6 * S, 7 * S, 6 * S, 7 * S]);
-
-  const check = (on: boolean) => {
-    const c = new Canvas(22 * S, 22 * S);
-    const m = c.rrect(3 * S, 3 * S, 18 * S, 18 * S, 1 * S);
-    c.paint(shift(c, grow(c, m, 2 * S), 2 * S, 2 * S), CO.ink);
-    c.paint(grow(c, m, 2 * S), CO.ink);
-    c.paint(m, CO.paper);
-    if (on) {
-      const tick = c.poly(pts(S, 5, 10, 8.5, 9, 10, 12.5, 17.5, 3, 20.5, 5, 10.5, 18.5));
-      c.paint(grow(c, tick, 1.5 * S), CO.ink);
-      c.paint(tick, CO.red);
-    }
-    return c.image();
-  };
-  p.add("check", check(false), 0);
-  p.add("check-on", check(true), 0);
-  return p;
-}
-
-// ---------------------------------------------------------------------------
-// minimal: matte cream plates with 45-degree facets, a hairline, a soft
-// shadow and gold for the current choice (Bad North's plates, Monument
-// Valley's quiet type, ABZU's small marker)
-
-const MI = {
-  cream: "#f3ede2", "cream-dk": "#e2d8c6", line: "#c8bba3", slate: "#2d3440", "slate-lt": "#4a5466",
-  gold: "#e3a63b", "gold-lt": "#f5c96d", red: "#9c3f34", shadow: "#1a2230", track: "#c8bba3",
-};
-
-function minimal(): Pack {
-  const p = new Pack("minimal");
-  const S = SCALE;
-  const facet = (w: number, h: number, inset: number, cut: number) => (c: Canvas) => c.rrect(inset, inset, w - inset, h - inset - 2 * S, 0, cut);
-  const w = 48 * S, h = 48 * S;
-  p.add("panel", framed(w, h, facet(w, h, 4 * S, 8 * S), MI.cream + "f0", { line: MI.line, lineW: 1 * S, soft: MI.shadow, softR: 4 * S, softDy: 2 * S, softA: 0.28 }), 16 * S);
-  const w2 = 32 * S, h2 = 32 * S;
-  p.add("plate", framed(w2, h2, facet(w2, h2, 3 * S, 5 * S), MI.cream + "f0", { line: MI.line, lineW: 1 * S, soft: MI.shadow, softR: 3 * S, softDy: 1.5 * S, softA: 0.25 }), 10 * S);
-  p.add("slot", framed(w2, h2, facet(w2, h2, 3 * S, 4 * S), MI["cream-dk"], { line: MI.line, lineW: 1 * S }), 10 * S);
-  const bw = 40 * S, bh = 20 * S;
-  const b = facet(bw, bh, 2.5 * S, 5 * S);
-  const sl = [8 * S, 9 * S, 9 * S, 9 * S];
-  const lifted = { soft: MI.shadow, softR: 2 * S, softDy: 1 * S };
-  p.add("button", framed(bw, bh, b, MI.cream, { line: MI.line, lineW: 1 * S, ...lifted, softA: 0.22 }), sl);
-  p.add("button-down", framed(bw, bh, b, MI["cream-dk"], { line: MI.line, lineW: 1 * S }), sl);
-  p.add("button-primary", framed(bw, bh, b, MI.slate, { line: MI["slate-lt"], lineW: 1 * S, ...lifted, softA: 0.25 }), sl);
-  p.add("button-primary-down", framed(bw, bh, b, MI["slate-lt"]), sl);
-  p.add("button-danger", framed(bw, bh, b, MI.red, { ...lifted, softA: 0.25 }), sl);
-  p.add("button-danger-down", framed(bw, bh, b, "#7d3128"), sl);
-  p.add("entry", framed(bw, bh, b, MI.cream + "e6", { line: MI.line, lineW: 1 * S }), sl);
-  p.add("entry-on", framed(bw, bh, b, MI.cream, { line: MI.gold, lineW: 2 * S, soft: MI.gold, softR: 3 * S, softA: 0.45 }), sl);
-  // cursor: a small gold diamond
-  p.add("cursor", framed(12 * S, 12 * S, (c) => c.poly(pts(S, 6, 1, 11, 6, 6, 11, 1, 6)), MI.gold), 0);
-  p.add("track", framed(24 * S, 6 * S, (c) => c.rrect(0, 2 * S, 24 * S, 4 * S, 1 * S), MI.track), [0, 3 * S, 0, 3 * S]);
-  p.add("range", framed(24 * S, 6 * S, (c) => c.rrect(0, 2 * S, 24 * S, 4 * S, 1 * S), MI.slate), [0, 3 * S, 0, 3 * S]);
-  p.add("thumb", framed(20 * S, 20 * S, (c) => c.poly(pts(S, 10, 2, 18, 10, 10, 18, 2, 10)), MI.cream, { ink: MI.slate, inkW: 1.5 * S, ...lifted, softA: 0.3 }), 0);
-  p.add("bar", framed(24 * S, 10 * S, (c) => c.rrect(1 * S, 1 * S, 23 * S, 9 * S, 0, 2 * S), MI.slate + "cc", { line: MI.line, lineW: 1 * S }), 4 * S);
-
-  const check = (on: boolean) => {
-    const c = new Canvas(20 * S, 20 * S);
-    const m = c.rrect(2 * S, 2 * S, 18 * S, 18 * S, 0, 3 * S);
-    c.paint(m, on ? MI.slate : MI.cream);
-    c.paint(edge(c, m, 1.2 * S), MI.slate);
-    if (on) c.paint(c.poly(pts(S, 6, 10, 8, 8.5, 9.5, 11, 14, 5.5, 15.5, 7, 9.5, 14)), MI.cream);
-    return c.image();
-  };
-  p.add("check", check(false), 0);
-  p.add("check-on", check(true), 0);
-  return p;
-}
 
 // ---------------------------------------------------------------------------
 // neon: glowing lines on black, chamfered corners, a lit underline for the
@@ -936,7 +796,7 @@ function cartoon(): Pack {
   return p;
 }
 
-const PACKS: Record<string, () => Pack> = { pixel, comic, minimal, neon, candy, cartoon };
+const PACKS: Record<string, () => Pack> = { pixel, neon, candy, cartoon };
 
 for (const name of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(PACKS)) {
   const make = PACKS[name];

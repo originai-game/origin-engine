@@ -400,7 +400,7 @@ export default og.game({
       if (!existsSync(join(styledGame, "content", "styles", "install-check.ts"))) step.fail("og style init install-check wrote no content/styles/install-check.ts");
       writeFileSync(join(styledGame, "content", "looks", "demo-style.ts"), 'import {file,ref} from "@origingame/engine/author";export default file.look({ui:ref("base/styles/install-check")});\n');
       const after = stylePacks(styledGame);
-      if (!after.has("shared") || !after.has("cjk")) step.fail("a generated minimal theme needs its shared assets and declared CJK fallback");
+      if (!after.has("shared") || !after.has("cjk")) step.fail("a generated theme needs its shared assets and declared CJK fallback");
       const others = [...after].filter((p) => p !== "shared" && p !== "cjk");
       if (others.length) step.fail(`a generated style cooked other packs: ${others.join(", ")}`);
       const styledUi = run(step, [...ogCmd, "ui", "check", ".", "--styles", "base/styles/install-check", "--breakpoints", "desktop", "--locales", "game", "--scales", "100", "--json"], styledGame, { allowFail: true });

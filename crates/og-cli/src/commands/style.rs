@@ -29,7 +29,7 @@ pub fn run(args: &[&str]) -> ExitCode {
 
 fn init(args: &[&str]) -> Result<(), String> {
     let mut words = Vec::new();
-    let mut from = "minimal";
+    let mut from = "candy";
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match *a {
