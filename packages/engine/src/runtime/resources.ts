@@ -141,7 +141,10 @@ export function recordHandle(world: World, r: RecordCopy): object {
       // Parameterized timing is serialized by the shared Rust parser/codec.
       // abi() flushes pending packed writes before reading the same record.
       if (field().kind === "ease") {
-        if (!checkAccess("read", name)) return lastValue;
+        if (!checkAccess("read", name)) {
+          void abi().og_world_resource(id, name);
+          return lastValue;
+        }
         const answer = parse<Result<Record<string, unknown>>>(abi().og_world_resource(id, name));
         if (!answer.ok) throw new Error(`${name}: ${answer.reason}`);
         return (lastValue = answer.value[key]);
@@ -149,7 +152,10 @@ export function recordHandle(world: World, r: RecordCopy): object {
       if (r.at !== rt.engineCalls && !r.dirty) {
         // Undeclared in a publish build: the engine refuses and logs it once;
         // the handle answers what it last read and the game keeps running.
-        if (!checkAccess("read", name)) return lastValue;
+        if (!checkAccess("read", name)) {
+          void abi().og_world_resource(id, name);
+          return lastValue;
+        }
         if (!refresh(r)) {
           const answer = parse<Result<Record<string, unknown>>>(rt.host!.abi.og_world_resource(id, name));
           if (!answer.ok) throw new Error(`${name}: ${answer.reason}`);

@@ -127,6 +127,8 @@ pub(super) struct Per {
     pub autocomplete: Box<str>,
     /// Password input: displays bullets and refuses copy/cut.
     pub secret: bool,
+    /// Explicit `secret` prop override when set; `None` lets `type="password"` govern `secret`.
+    pub secret_prop: Option<bool>,
     /// Multi-line text area: permits newlines.
     pub multiline: bool,
     /// Maximum Unicode scalar count (0 = unlimited).

@@ -25,6 +25,7 @@ pub(super) struct Stacking {
 impl Stacking {
     pub fn begin(&mut self, els: &[El], structural: &[u32]) {
         self.order.clear();
+        let has_layers = structural.iter().any(|&e| els[e as usize].layer > 0);
         if !structural
             .iter()
             .any(|&e| els[e as usize].record.z_index.is_some())
@@ -43,9 +44,16 @@ impl Stacking {
             } else {
                 self.context[el.arena_parent as usize]
             };
-            self.members
-                .push((owner, el.record.z_index.unwrap_or(0), position, e));
-            self.context[e as usize] = if el.record.z_index.is_some() || filters(el) {
+            let level = if has_layers && el.arena_parent == NONE {
+                i32::from(el.layer)
+            } else {
+                el.record.z_index.unwrap_or(0)
+            };
+            self.members.push((owner, level, position, e));
+            self.context[e as usize] = if (has_layers && el.arena_parent == NONE)
+                || el.record.z_index.is_some()
+                || filters(el)
+            {
                 e
             } else {
                 owner

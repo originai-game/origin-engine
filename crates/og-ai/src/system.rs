@@ -421,11 +421,18 @@ fn run(
     }
     let makers: Vec<Vec<u64>> = noises.iter().map(|n| lineage(ctx, n.source)).collect();
     if agents.is_empty() {
+        st.mems.clear();
+        st.forward.clear();
+        st.seen_tick.clear();
+        st.heard_tick.clear();
         return Ok(());
     }
     let alive: std::collections::BTreeSet<u64> =
         og_core::sort::set(agents.iter().map(|e| e.to_bits()));
     st.mems.retain(|k, _| alive.contains(k));
+    st.forward.retain(|k, _| alive.contains(k));
+    st.seen_tick.retain(|k, _| alive.contains(k));
+    st.heard_tick.retain(|k, _| alive.contains(k));
     let behaviours = lock(&sys.behaviours);
     for (n, &e) in agents.iter().enumerate() {
         let key = e.to_bits();

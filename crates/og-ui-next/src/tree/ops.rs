@@ -348,9 +348,7 @@ impl Tree {
                             let v = value.trim();
                             let p = &mut self.input.per[e as usize];
                             p.input_type = v.into();
-                            if v == "password" {
-                                p.secret = true;
-                            }
+                            p.secret = p.secret_prop.unwrap_or(v == "password");
                             self.show_value(e);
                         }
                         "inputMode" | "inputmode" if self.input.per[e as usize].input => {
@@ -360,8 +358,15 @@ impl Tree {
                             self.input.per[e as usize].autocomplete = value.trim().into();
                         }
                         "secret" if self.input.per[e as usize].input => {
-                            self.input.per[e as usize].secret =
-                                !matches!(value, "" | "false" | "0" | "null");
+                            let p = &mut self.input.per[e as usize];
+                            if value.is_empty() || value == "null" {
+                                p.secret_prop = None;
+                                p.secret = &*p.input_type == "password";
+                            } else {
+                                let on = !matches!(value, "false" | "0");
+                                p.secret_prop = Some(on);
+                                p.secret = on;
+                            }
                             self.show_value(e);
                         }
                         "multiline" if self.input.per[e as usize].input => {
@@ -762,6 +767,24 @@ impl Tree {
                                 _ => {}
                             }
                             self.data_dirty = true;
+                        }
+                        // Mount layer rank (`hud` .. `system`), read by `Tree::order` on root mounts.
+                        "layer" => {
+                            let rank = match value.trim() {
+                                "hud" | "" => 0,
+                                "menu" => 1,
+                                "modal" => 2,
+                                "popover" => 3,
+                                "toast" => 4,
+                                "tooltip" => 5,
+                                "system" => 6,
+                                _ => 0,
+                            };
+                            if self.els[e as usize].layer != rank {
+                                self.els[e as usize].layer = rank;
+                                self.ordered = false;
+                                self.paint = true;
+                            }
                         }
                         // The rest are read by their own heads: roles and
                         // labels by a11y.

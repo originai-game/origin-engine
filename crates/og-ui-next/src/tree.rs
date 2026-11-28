@@ -55,6 +55,8 @@ struct El {
     squash: bool,
     /// The renderer's id of the op node ([`ops`]).
     js: u32,
+    /// Mount layer rank (`hud`=0 .. `system`=6) for top-level roots.
+    layer: u8,
     /// An op node's events (bits by [`ops::Event`]) and its class entry.
     listens: u32,
     class: u32,

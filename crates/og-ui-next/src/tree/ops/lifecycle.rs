@@ -233,6 +233,7 @@ impl Tree {
             clickable: false,
             squash: false,
             js: id,
+            layer: 0,
             listens: 0,
             class,
             arena_parent: NONE,

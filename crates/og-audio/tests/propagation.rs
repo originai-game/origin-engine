@@ -90,7 +90,7 @@ fn walk(restore_at: Option<u64>) -> (u64, u64, u64) {
             .insert(
                 ear,
                 Transform {
-                    position: Vec3::new(3.0 * s.sin(), 0.0, -2.0 * s),
+                    position: Vec3::new(3.0 * og_core::math::sin(s), 0.0, -2.0 * s),
                     quaternion: quat_from_axis_angle(Vec3::Y, 0.4 * s),
                     scale: Vec3::ONE,
                 },
@@ -102,7 +102,11 @@ fn walk(restore_at: Option<u64>) -> (u64, u64, u64) {
                 .insert(
                     e,
                     Transform {
-                        position: Vec3::new(6.0 * a.cos(), 0.5 * k as f32, -6.0 + 6.0 * a.sin()),
+                        position: Vec3::new(
+                            6.0 * og_core::math::cos(a),
+                            0.5 * k as f32,
+                            -6.0 + 6.0 * og_core::math::sin(a),
+                        ),
                         quaternion: quat_from_axis_angle(Vec3::Y, a * 2.0),
                         scale: Vec3::ONE,
                     },

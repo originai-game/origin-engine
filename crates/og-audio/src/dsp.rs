@@ -1,6 +1,7 @@
 //! The mixer's signal processing: filters, dynamics and the reverb. Plain
 //! f32 arithmetic with coefficients computed when a parameter changes, so a
 //! given command stream renders the same samples every run on a host.
+#![allow(clippy::disallowed_methods)]
 
 use std::f32::consts::PI;
 

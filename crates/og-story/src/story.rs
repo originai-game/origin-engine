@@ -1254,6 +1254,7 @@ impl Story {
     /// the world. True when something counted.
     pub fn count_event(&mut self, lib: &Library, name: &str, read: Read<'_>) -> bool {
         let mut hits = Vec::new();
+        let mut rng = self.rng;
         for q in self.quests.iter().filter(|q| q.status == "active") {
             let Some(stage) = lib.quests.get(&q.id).and_then(|d| d.stage(&q.stage)) else {
                 continue;
@@ -1265,7 +1266,7 @@ impl Story {
             {
                 let scope = ConvScope {
                     story: self,
-                    rng: Cell::new(self.rng),
+                    rng: Cell::new(rng),
                     lib,
                     dialogue: None,
                     locals: None,
@@ -1277,8 +1278,10 @@ impl Story {
                 {
                     hits.push((q.id.clone(), o.id.clone()));
                 }
+                rng = scope.rng.get();
             }
         }
+        self.rng = rng;
         let mut any = false;
         for (q, o) in hits {
             any |= self.progress(lib, &q, &o, 1);

@@ -138,7 +138,11 @@ fn measure(v: Variant) -> (f64, f64) {
             world
                 .insert(
                     e,
-                    Transform::at(Vec3::new(8.0 * a.cos(), 0.0, 8.0 * a.sin())),
+                    Transform::at(Vec3::new(
+                        8.0 * og_core::math::cos(a),
+                        0.0,
+                        8.0 * og_core::math::sin(a),
+                    )),
                 )
                 .unwrap();
         }

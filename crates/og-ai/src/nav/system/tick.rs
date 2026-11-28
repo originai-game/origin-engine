@@ -643,7 +643,7 @@ pub(super) fn run(ctx: &mut SystemContext<'_>, sys: &NavSystem, desc: &NavDesc) 
             };
             let want = og_core::math::quat_from_axis_angle(axis, yaw);
             let have = t.quaternion.normalize();
-            let angle = have.angle_between(want);
+            let angle = 2.0 * og_core::math::acos(have.dot(want).abs().clamp(0.0, 1.0));
             let max = agent.turn_speed * dt;
             let q = if angle <= max || angle < 1e-5 {
                 want

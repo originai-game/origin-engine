@@ -1,5 +1,6 @@
 //! The mixer: consumes tick packets and renders interleaved stereo f32 PCM,
 //! outside the tick. Nothing here is read by the simulation.
+#![allow(clippy::disallowed_methods)]
 //!
 //! - **Time**: the first packet anchors its tick to the mixer's current
 //!   frame (plus the latency in `Clock::Free`); tick `t` then starts at

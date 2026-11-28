@@ -1,5 +1,5 @@
 //! A subset of ICU MessageFormat: literal text, `{name}`, `{n, number}`
-//! (styles `compact` and `currency/EUR`), `{d, date[, full|long|medium|
+//! (styles `compact`, `integer`, `percent` and `currency/EUR`), `{d, date[, full|long|medium|
 //! short]}` and `{t, time[, medium|short]}` (milliseconds since 1970-01-01
 //! UTC),
 //! `{n, plural, [offset:k] =N {..} zero|one|two|few|many|other {..}}` (with
@@ -9,7 +9,8 @@
 //! against named arguments.
 
 use crate::format::{
-    DateStyle, TimeStyle, format_compact, format_currency, format_date, format_time,
+    DateStyle, TimeStyle, format_compact, format_currency, format_date, format_integer,
+    format_percent, format_time,
 };
 use crate::locale::language;
 use crate::plural::plural_category;
@@ -49,6 +50,8 @@ impl std::fmt::Display for MessageError {
 enum NumberStyle {
     Plain,
     Compact,
+    Integer,
+    Percent,
     /// An ISO 4217 code.
     Currency(String),
 }
@@ -194,28 +197,35 @@ impl Parser<'_> {
                     "number" => {
                         let mut style = NumberStyle::Plain;
                         if self.peek() == Some(',') {
-                            // compact, currency/CODE; integer and percent
-                            // are accepted and written plain.
                             self.at += 1;
                             self.skip_ws();
                             let word = self.word();
-                            if word == "compact" {
-                                style = NumberStyle::Compact;
-                            } else if word == "currency" {
-                                if self.peek() != Some('/') {
+                            match word.as_str() {
+                                "compact" => style = NumberStyle::Compact,
+                                "integer" => style = NumberStyle::Integer,
+                                "percent" => style = NumberStyle::Percent,
+                                "currency" => {
+                                    if self.peek() != Some('/') {
+                                        return self.err(format!(
+                                            "'{{{name}, number, currency' needs its code: currency/EUR"
+                                        ));
+                                    }
+                                    self.at += 1;
+                                    let code = self.word();
+                                    if code.len() != 3
+                                        || !code.chars().all(|c| c.is_ascii_alphabetic())
+                                    {
+                                        return self.err(format!(
+                                            "'{code}' is not a currency code (ISO 4217, such as EUR)"
+                                        ));
+                                    }
+                                    style = NumberStyle::Currency(code.to_ascii_uppercase());
+                                }
+                                other => {
                                     return self.err(format!(
-                                        "'{{{name}, number, currency' needs its code: currency/EUR"
+                                        "'{other}' is not a number style: compact, integer, percent or currency/CODE"
                                     ));
                                 }
-                                self.at += 1;
-                                let code = self.word();
-                                if code.len() != 3 || !code.chars().all(|c| c.is_ascii_alphabetic())
-                                {
-                                    return self.err(format!(
-                                        "'{code}' is not a currency code (ISO 4217, such as EUR)"
-                                    ));
-                                }
-                                style = NumberStyle::Currency(code.to_ascii_uppercase());
                             }
                             self.skip_ws();
                         }
@@ -410,6 +420,8 @@ impl Message {
                     Some(v) => out.push_str(&match style {
                         NumberStyle::Plain => format_number(v, locale),
                         NumberStyle::Compact => format_compact(v, locale),
+                        NumberStyle::Integer => format_integer(v, locale),
+                        NumberStyle::Percent => format_percent(v, locale),
                         NumberStyle::Currency(code) => format_currency(v, code, locale),
                     }),
                     None => {

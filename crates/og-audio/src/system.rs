@@ -695,8 +695,11 @@ fn distance_cutoff(dist: f32, s: &AudioSource) -> f32 {
     if t <= 0.0 {
         return 0.0;
     }
-    let (lo, hi) = (s.distance_cutoff.clamp(20.0, 20_000.0).ln(), 20_000f32.ln());
-    (hi + (lo - hi) * t).exp()
+    let (lo, hi) = (
+        og_core::math::ln(s.distance_cutoff.clamp(20.0, 20_000.0)),
+        og_core::math::ln(20_000.0),
+    );
+    og_core::math::exp(hi + (lo - hi) * t)
 }
 
 /// Where a source is heard from this tick, beside its own record: its world
