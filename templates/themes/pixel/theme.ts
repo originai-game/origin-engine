@@ -10,7 +10,7 @@ export default file.theme({
   "color": { "source": "#e89a44", "accent": "#ffd23d", "neutral": "#6b3415", "variant": "fidelity", "scheme": "light" },
   "material": "pixel", "shape": "pixel", "type": "pixel", "motion": "stepped", "effects": "pixel-burst", "sound": "chiptune", "icons": "pixel",
   "frame": "flat", "selection": "cursor", "pattern": "scanlines", "heading": "outline",
-  "params": { "prompt-ink": "text-part-night", "chip": "bg-part-fg text-part-on" },
+  "params": { "prompt-ink": "text-part-night", "chip": "bg-part-fg text-part-on", "row-art": "nine-button-primary" },
   "pack": {
     "images": images,
     "theme": {

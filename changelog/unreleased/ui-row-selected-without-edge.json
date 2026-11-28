@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "Default pack: Row.frame.selected; the cursor selection's row-art",
+      "summary": "The selected row (a scoreboard's local player, a leaderboard's own entry, a chosen loadout) is a plate in the accent, strongest at its leading edge, with the accent's glow, not a start border: themes frame rows with nine-slice art, and the border drew a second edge beside that frame. The `cursor` selection dimension takes the selected row's plate as a hole, `row-art` (default `nine-entry-on`); the pixel theme fills it with its primary button plate, where its light entry plate barely differed from the other rows."
+    }
+  ]
+}
