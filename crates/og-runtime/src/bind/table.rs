@@ -138,7 +138,7 @@ pub fn og_table_load(world: u32, path: String, schema: String) -> Result<TableIn
 pub fn og_table_replace(
     world: u32,
     path: String,
-    data: String,
+    data: &[u8],
     schema: String,
 ) -> Result<TableInfo, String> {
     #[derive(serde::Deserialize)]
@@ -155,7 +155,8 @@ pub fn og_table_replace(
         id: String,
         values: Map<String, Value>,
     }
-    let input: Input = serde_json::from_str(&data).map_err(|e| e.to_string())?;
+    let val = crate::host::wire::decode_value(Some(data))?;
+    let input: Input = serde_json::from_value(val).map_err(|e| e.to_string())?;
     let eng = engine(world)?;
     let layout = component(&eng, &schema)?;
     let locale = input.locale.unwrap_or_else(|| "en".into());

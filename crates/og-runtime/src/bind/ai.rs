@@ -5,7 +5,6 @@
 
 use crate::engine::engine;
 use crate::host::wire::{AiDescription, BehaviourInfo, ToJson};
-use crate::parse;
 use og_ai::{AiSystem, Behaviour, Root, Value as AiValue};
 use og_core::glam::Vec3;
 use og_ecs::{Entity, World};
@@ -98,11 +97,12 @@ pub(crate) fn load(
 
 pub fn og_ai_create(
     world: u32,
-    definition: String,
+    definition: &[u8],
 ) -> Result<crate::host::wire::BehaviourInfo, String> {
     engine(world)?;
+    let val = crate::host::wire::decode_value(Some(definition))?;
     let input: og_ai::definition::Behaviour =
-        serde_json::from_str(&definition).map_err(|e| e.to_string())?;
+        serde_json::from_value(val).map_err(|e| e.to_string())?;
     let behaviour =
         Behaviour::from_definition(input, &mut |id| Ok((id.clone(), cooked(world, &id)?)))?;
     insert(world, behaviour, None)
@@ -149,14 +149,14 @@ pub fn og_ai_get(world: u32, entity: f64, key: String) -> Option<Value> {
         .map(to_json)
 }
 
-pub fn og_ai_set(world: u32, entity: f64, key: String, value: String) -> Result<(), String> {
+pub fn og_ai_set(world: u32, entity: f64, key: String, value: &[u8]) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
         if og_ai::BUILTIN_KEYS.contains(&key.as_str()) {
             return Err(format!(
                 "'{key}' is written by og.ai every think; set a key of your own"
             ));
         }
-        let v = from_json(&parse(Some(&value))?)
+        let v = from_json(&crate::host::wire::decode_value(Some(value))?)
             .ok_or("the value is a number, a boolean, a point {x, y, z} or an entity {entity}")?;
         let s = system(world).ok_or("this world has no og.ai")?;
         if s.set(Entity::from_bits(handle(entity)), &key, v) {
@@ -182,9 +182,9 @@ pub fn og_ai_restart(world: u32, entity: f64) -> Result<(), String> {
     }
 }
 
-pub fn og_ai_noise(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_ai_noise(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
-        let d: crate::host::wire::NoiseDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: crate::host::wire::NoiseDesc = crate::host::wire::decode(desc, "desc")?;
         let s = system(world).ok_or("this world has no og.ai")?;
         s.noise(og_ai::Noise {
             position: d.position,

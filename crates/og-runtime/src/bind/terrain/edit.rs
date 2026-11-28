@@ -159,21 +159,21 @@ fn edit(eng: &Engine, i: usize, b: &Value, log: bool) -> Result<TerrainEdit, Str
 pub fn og_terrain_edit(
     world: u32,
     data: f64,
-    brush: Option<String>,
+    brush: Option<&[u8]>,
 ) -> Result<crate::host::wire::TerrainEdit, String> {
     (|| {
         let eng = engine(world)?;
         replay_if_restored(&eng)?;
         let i = index_of(&eng, data)?;
-        let b = parse(brush.as_deref())?;
+        let b = crate::host::wire::decode_value(brush)?;
         edit(&eng, i, &b, true)
     })()
 }
 
-pub fn og_terrain_stamp(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_terrain_stamp(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     (|| {
         let eng = engine(world)?;
-        let given = parse(desc.as_deref())?;
+        let given = crate::host::wire::decode_value(desc)?;
         let d: TerrainStampDesc = wire::value(&given, "desc")?;
         // The transforms are read from the desc as given: a quaternion
         // without `w` (or a null member) reads as the stamp always read it.
@@ -232,12 +232,12 @@ pub fn og_terrain_set_layer(
     world: u32,
     data: f64,
     index: u32,
-    layer: Option<String>,
+    layer: Option<&[u8]>,
 ) -> Result<(), String> {
     match (|| -> Result<(), String> {
         let eng = engine(world)?;
         let i = index_of(&eng, data)?;
-        let v: TerrainLayerDesc = wire::arg(layer.as_deref(), "layer")?;
+        let v: TerrainLayerDesc = wire::decode(layer, "layer")?;
         let mut rs = eng.render.borrow_mut();
         let t = &mut rs.terrain.loaded[i];
         let count = t.layers.len();

@@ -67,7 +67,7 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
     assert!(cooked.ok(), "{:?}", cooked.errors());
     set_hooks(Rc::new(Assets));
     og_host_begin_bundle();
-    let game = og_game_game(Some(json!({"seed": 1}).to_string()));
+    let game = og_game_game(Some(&wire::encode_value(&json!({"seed": 1}))));
     let engine = value(og_engine_create(game, json!({"root": root}).to_string()))
         .as_u64()
         .unwrap() as u32;
@@ -77,7 +77,9 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
     let animation = og_load_animation(engine, "base/panel".into()).unwrap();
     let entity = og_world_spawn(
         engine,
-        Some(json!({"position":{"x":5,"y":2,"z":0}}).to_string()),
+        Some(&wire::encode_value(
+            &json!({"position":{"x":5,"y":2,"z":0}}),
+        )),
     )
     .unwrap()
     .as_f64()
@@ -90,7 +92,13 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
             json!({"clip": animation["clips"][0]["clip"], "loop":false,"fade":0}),
         ),
     ] {
-        og_world_insert(engine, entity, component.into(), Some(fields.to_string())).unwrap();
+        og_world_insert(
+            engine,
+            entity,
+            component.into(),
+            Some(&wire::encode_value(&fields)),
+        )
+        .unwrap();
     }
     value(og_engine_advance(engine, 35));
     value(og_engine_frame(engine, 0.0));

@@ -3,13 +3,14 @@
 
 import type { Custom } from "./generated/calls.ts";
 import { abi } from "./runtime/host.ts";
-import { fromBase64, parse } from "./runtime/result.ts";
+import { fromBase64 } from "./runtime/result.ts";
+import { decodeWire, encodeWire } from "./runtime/wire.ts";
 
 export const platformCustom: Custom["platform"] = {
   roomSend: (world, data, to) =>
-    parse(abi().og_platform_room_send(world.id, JSON.stringify(data instanceof Uint8Array ? { "$og.bytes": toBase64(data) } : (data ?? null)), to)),
+    decodeWire(abi().og_platform_room_send(world.id, encodeWire(data instanceof Uint8Array ? { "$og.bytes": toBase64(data) } : (data ?? null)), to)),
   roomMessage: (world, message) => {
-    const m = parse<{ bytes: string | null } | null>(abi().og_platform_room_message(world.id, message));
+    const m = decodeWire<{ bytes: string | null } | null>(abi().og_platform_room_message(world.id, message));
     return m && { ...m, bytes: typeof m.bytes === "string" ? fromBase64(m.bytes) : null };
   },
 };

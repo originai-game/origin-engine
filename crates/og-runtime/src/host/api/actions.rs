@@ -22,8 +22,8 @@ fn on_map<T>(world: u32, f: impl FnOnce(&mut ActionMap) -> T) -> Result<T, Strin
     Ok(f(&mut map))
 }
 
-fn desc_json(desc: Option<String>) -> Result<Value, String> {
-    let v = parse(desc.as_deref())?;
+fn desc_json(desc: Option<&[u8]>) -> Result<Value, String> {
+    let v = wire::decode_value(desc)?;
     Ok(if v.is_null() { json!({}) } else { v })
 }
 
@@ -110,7 +110,7 @@ fn state_of(world: u32, name: &str) -> Option<og_input::ActionState> {
     on_map(world, |m| m.state(name)).ok().flatten()
 }
 
-pub fn og_input_define_action(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_input_define_action(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     desc_json(desc)
         .and_then(|d| ActionDesc::from_json(&d))
         .and_then(|d| on_map(world, |m| m.define(d))?)
@@ -187,13 +187,13 @@ pub fn og_input_action_vector(world: u32, name: String) -> glam::Vec2 {
 }
 
 /// A two-axis action as a horizontal world vector seen from `camera`.
-pub fn og_input_move_relative(world: u32, name: String, camera: String) -> glam::Vec3 {
+pub fn og_input_move_relative(world: u32, name: String, camera: &[u8]) -> glam::Vec3 {
     let input = og_input_action_vector(world, name);
-    og_core::facing::move_relative(input, super::rotation_arg(&camera, "camera"))
+    og_core::facing::move_relative(input, super::rotation_arg(camera, "camera"))
 }
 
-pub fn og_input_set_action_maps(world: u32, contexts: String) {
-    let list: Vec<String> = wire::arg(Some(&contexts), "actionMaps").unwrap_or_default();
+pub fn og_input_set_action_maps(world: u32, contexts: &[u8]) {
+    let list: Vec<String> = wire::decode(Some(contexts), "actionMaps").unwrap_or_default();
     let _ = on_map(world, |m| m.set_contexts(list));
 }
 
@@ -203,7 +203,7 @@ pub fn og_input_action_maps(world: u32) -> Vec<String> {
 
 pub fn og_input_rebind(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<crate::host::wire::RebindAnswer, String> {
     let r = desc_json(desc)
         .and_then(|d| RebindDesc::from_json(&d))
@@ -213,7 +213,7 @@ pub fn og_input_rebind(
 
 pub fn og_input_conflicts(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<Vec<crate::host::wire::BindingConflict>, String> {
     let r = desc_json(desc)
         .and_then(|d| RebindDesc::from_json(&d))
@@ -251,7 +251,7 @@ pub fn og_input_load_bindings(world: u32, text: String) -> Result<serde_json::Va
         .map(|w| json!(w))
 }
 
-pub fn og_input_start_capture(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_input_start_capture(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     desc_json(desc)
         .and_then(|d| CaptureDesc::from_json(&d))
         .and_then(|d| on_map(world, |m| m.start_capture(d))?)
@@ -345,8 +345,8 @@ pub fn og_input_pad_device(world: u32, pad: u32) -> Option<String> {
     device.map(|d| d.name().to_string())
 }
 
-pub fn og_input_set_deadzones(world: u32, desc: Option<String>) -> Result<(), String> {
-    wire::arg::<wire::DeadzoneDesc>(desc.as_deref(), "desc").and_then(|d| {
+pub fn og_input_set_deadzones(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
+    wire::decode::<wire::DeadzoneDesc>(desc, "desc").and_then(|d| {
         let dz = PadDeadzone {
             stick: d.stick,
             trigger: d.trigger,
@@ -356,8 +356,8 @@ pub fn og_input_set_deadzones(world: u32, desc: Option<String>) -> Result<(), St
     })
 }
 
-pub fn og_input_set_sensitivity(world: u32, desc: Option<String>) -> Result<(), String> {
-    wire::arg::<wire::SensitivityDesc>(desc.as_deref(), "desc").and_then(|d| {
+pub fn og_input_set_sensitivity(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
+    wire::decode::<wire::SensitivityDesc>(desc, "desc").and_then(|d| {
         let device =
             device_of(Some(d.device.as_str().to_string()))?.unwrap_or(Device::KeyboardMouse);
         let sense = og_input::Sensitivity {
@@ -398,8 +398,8 @@ pub fn og_input_sensitivity(
     })
 }
 
-pub fn og_input_set_keyboard_layout(labels: String) {
-    let list: Vec<wire::KeyLabel> = wire::arg(Some(&labels), "labels").unwrap_or_default();
+pub fn og_input_set_keyboard_layout(labels: &[u8]) {
+    let list: Vec<wire::KeyLabel> = wire::decode(Some(labels), "labels").unwrap_or_default();
     og_input::set_key_labels(list.into_iter().map(|e| (e.code, e.label)));
 }
 
@@ -413,11 +413,11 @@ pub fn og_input_keyboard_layout() -> Vec<crate::host::wire::KeyLabel> {
         .collect::<Vec<_>>()
 }
 
-pub fn og_input_set_mouse(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_input_set_mouse(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| -> Result<(), String> {
         let eng = engine(world)?;
         // A patch: only the fields the desc names change.
-        let v = parse(desc.as_deref())?;
+        let v = crate::host::wire::decode_value(desc)?;
         let d: wire::MouseDesc = wire::value(&v, "desc")?;
         let given = |k: &str| v.get(k).is_some_and(|x| !x.is_null());
         let mut rs = eng
@@ -443,8 +443,8 @@ pub fn og_input_mouse(world: u32) -> crate::host::wire::MouseInfo {
     }
 }
 
-pub fn og_input_rumble(world: u32, desc: Option<String>) -> Result<(), String> {
-    wire::arg::<wire::RumbleDesc>(desc.as_deref(), "desc").and_then(|d| {
+pub fn og_input_rumble(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
+    wire::decode::<wire::RumbleDesc>(desc, "desc").and_then(|d| {
         let r = Rumble {
             pad: d.pad,
             low: d.low,

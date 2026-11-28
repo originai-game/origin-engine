@@ -94,6 +94,7 @@ import { decodePng } from "./png.ts";
 import { nativePlatform, readFake } from "./platform.ts";
 import { Trace, unixMs, type TraceDocument } from "../trace.ts";
 import { iteratedSystems } from "../runtime/declare.ts";
+import { decodeWire } from "../runtime/wire.ts";
 import { beginBundle, boundHost, createEngine, fixedClock, type Engine, type GameToken, type Result } from "../runtime.ts";
 
 const hostProcess = process;
@@ -477,7 +478,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       // The relay joins the room the URL names: wait for its answer before the first tick. A URL
       // without a room (ws://127.0.0.1:P/) only connects: the game joins, creates or quick-plays.
       const named = !/^ws:\/\/[^/]+\/?$/.test(room);
-      for (let i = 0; named && i < 2000 && (JSON.parse(abiRoomInfo()) as { state: string }).state !== "in"; i++) {
+      for (let i = 0; named && i < 2000 && (abiRoomInfo() as { state: string }).state !== "in"; i++) {
         extras.og_node_room_pump(engine.id);
         await new Promise((r) => setTimeout(r, 1));
       }
@@ -531,13 +532,13 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       });
     }
 
-    function abiRoomInfo(): string {
-      return boundHost()!.abi.og_platform_room_info(engine.id);
+    function abiRoomInfo(): unknown {
+      return decodeWire(boundHost()!.abi.og_platform_room_info(engine.id));
     }
 
     type NetStatus = { running: boolean; startTick: number | null; waits: number; desync: number | null; rollback: boolean; acknowledged: number | null };
-    const netStatus = (): NetStatus => JSON.parse(boundHost()!.abi.og_net_status(engine.id)) as NetStatus;
-    const finalHash = (t: number): string | null => JSON.parse(boundHost()!.abi.og_net_final_hash(engine.id, t)) as string | null;
+    const netStatus = (): NetStatus => decodeWire<NetStatus>(boundHost()!.abi.og_net_status(engine.id));
+    const finalHash = (t: number): string | null => decodeWire<string | null>(boundHost()!.abi.og_net_final_hash(engine.id, t));
     const rollbackDone = (t: number): boolean => {
       const s = netStatus();
       return !s.rollback || (finalHash(t) !== null && (s.acknowledged ?? t) >= t - 1);
@@ -1057,7 +1058,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       intervalMaxMs: r3(line("frame interval").max),
     };
     // The frame and GPU pass timings a playtest's budget is held to: absent with the reason, never 0.
-    const gpuTimestamps = (JSON.parse(boundHost()!.abi.og_render_capabilities(engine.id)) as { gpuTimestamps?: boolean }).gpuTimestamps ?? false;
+    const gpuTimestamps = (decodeWire<{ gpuTimestamps?: boolean }>(boundHost()!.abi.og_render_capabilities(engine.id))).gpuTimestamps ?? false;
     const noRenderer = tier === "none" ? `no renderer${adapterError ? ` (${adapterError})` : " (OG_RENDERER=none)"}` : null;
     const gpuLines = recorded.filter((l) => l.line.startsWith("gpu ") && !l.line.endsWith("(in flight)") && !["gpu frame", "gpu overlapped", "gpu idle"].includes(l.line));
     const timings = {
@@ -1089,9 +1090,9 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       netHash: boundHost()!.abi.og_net_hash(engine.id),
       // With --room: lockstep's state at the end (the tick it started, the waits, the first divergent tick),
       // and the shared hash of the final world at --ticks (in rollback the world may run past it).
-      ...(room !== undefined ? { room: JSON.parse(abiRoomInfo()) as unknown, lockstep: netStatus(), confirmedHash: finalHash(ticks ?? dump.tick) } : {}),
+      ...(room !== undefined ? { room: abiRoomInfo(), lockstep: netStatus(), confirmedHash: finalHash(ticks ?? dump.tick) } : {}),
       // With --shared: the session at the end (og.shared.status).
-      ...(shared !== undefined ? { shared: JSON.parse(boundHost()!.abi.og_shared_status(engine.id)) as unknown } : {}),
+      ...(shared !== undefined ? { shared: decodeWire(boundHost()!.abi.og_shared_status(engine.id)) } : {}),
       entities: dump.entities,
       // The game's facts (og.game's `facts`), as the probe prints them.
       facts: (engine.probe.state() as { facts?: unknown }).facts ?? null,

@@ -2,8 +2,9 @@ import { componentId, forgetComponents } from "./components.ts";
 import { iteratedSystems, type SystemEntry, type Token } from "./declare.ts";
 import { COLUMNS, type ColumnArray, type ColumnSpec, abi, words } from "./host.ts";
 import { FRAME_QUERY_WORD } from "../generated/abi.ts";
-import { type Result, parse, refused } from "./result.ts";
+import { type Result, refused } from "./result.ts";
 import { rt } from "./state.ts";
+import { decodeWire } from "./wire.ts";
 
 // ── views ─────────────────────────────────────────────────────────────────
 
@@ -182,7 +183,7 @@ class ArchetypeViewImpl {
     if (this.#system && !this.#system.writes.has(target.name)) {
       return refused(`system '${this.#system.name}' did not declare '${target.name}' in its writes`);
     }
-    const answer = parse<Result<void>>(abi().og_engine_view_add_scaled(this.#view, t.id, t.index, s.id, s.index, scale));
+    const answer = decodeWire<Result<void>>(abi().og_engine_view_add_scaled(this.#view, t.id, t.index, s.id, s.index, scale));
     // A host that copies views refreshes the target's copy when it is asked for again.
     if (answer.ok) this.#columns?.delete(target.name);
     return answer;
@@ -264,7 +265,7 @@ export function isPublishBuild(): boolean | null {
 }
 
 export function learnBuild(engine: number): void {
-  rt.publishBuild ??= (parse<{ build?: string } | null>(abi().og_engine_probe_hello(engine))?.build ?? "dev") === "publish";
+  rt.publishBuild ??= (decodeWire<{ build?: string } | null>(abi().og_engine_probe_hello(engine))?.build ?? "dev") === "publish";
 }
 
 /**

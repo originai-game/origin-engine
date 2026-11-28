@@ -4,11 +4,7 @@ use super::*;
 
 // ── commands ────────────────────────────────────────────────────────────────
 
-pub fn og_commands_register(
-    name: String,
-    handler: u32,
-    desc: Option<String>,
-) -> Result<(), String> {
+pub fn og_commands_register(name: String, handler: u32, desc: Option<&[u8]>) -> Result<(), String> {
     if let Some(why) = rprobe::reserved(&name) {
         return Err(why);
     }
@@ -19,7 +15,7 @@ pub fn og_commands_register(
             "'{name}' is not an action name (snake_case, such as `spawn_wave`)"
         ));
     }
-    let desc: wire::CommandDesc = wire::arg(desc.as_deref(), "desc")?;
+    let desc: wire::CommandDesc = wire::decode(desc, "desc")?;
     let decl = CommandDecl {
         handler,
         usage: desc.usage,
@@ -135,8 +131,8 @@ pub fn og_runtime_probe_tick(probe: u32) -> u32 {
     og_world_get_tick(probe)
 }
 
-pub fn og_runtime_probe_state(probe: u32) -> String {
-    member(probe, "state", json!({})).to_string()
+pub fn og_runtime_probe_state(probe: u32) -> Value {
+    member(probe, "state", json!({}))
 }
 
 pub fn og_runtime_probe_advance(probe: u32, steps: u32) -> u32 {
@@ -159,8 +155,8 @@ pub fn og_runtime_probe_resume(probe: u32) -> bool {
         .unwrap_or(false)
 }
 
-pub fn og_runtime_probe_input(probe: u32, event: String) -> bool {
-    let Ok(ev) = parse(Some(&event)) else {
+pub fn og_runtime_probe_input(probe: u32, event: &[u8]) -> bool {
+    let Ok(ev) = wire::decode_value(Some(event)) else {
         return false;
     };
     member(probe, "input", json!({ "event": ev }))
@@ -172,24 +168,24 @@ pub fn og_runtime_probe_accepted(probe: u32) -> u32 {
     member(probe, "accepted", json!({})).as_u64().unwrap_or(0) as u32
 }
 
-pub fn og_runtime_probe_pick(probe: u32, x: f64, y: f64) -> String {
-    member(probe, "pick", json!({ "x": x, "y": y })).to_string()
+pub fn og_runtime_probe_pick(probe: u32, x: f64, y: f64) -> Value {
+    member(probe, "pick", json!({ "x": x, "y": y }))
 }
 
-pub fn og_engine_probe_pick_ui(probe: u32, x: f64, y: f64) -> String {
-    member(probe, "pick_ui", json!({ "x": x, "y": y })).to_string()
+pub fn og_engine_probe_pick_ui(probe: u32, x: f64, y: f64) -> Value {
+    member(probe, "pick_ui", json!({ "x": x, "y": y }))
 }
 
-pub fn og_runtime_probe_entity(probe: u32, id: String) -> String {
-    member(probe, "entity", json!({ "id": id })).to_string()
+pub fn og_runtime_probe_entity(probe: u32, id: String) -> Value {
+    member(probe, "entity", json!({ "id": id }))
 }
 
-pub fn og_runtime_probe_bounds(probe: u32, id: String) -> String {
-    member(probe, "bounds", json!({ "id": id })).to_string()
+pub fn og_runtime_probe_bounds(probe: u32, id: String) -> Value {
+    member(probe, "bounds", json!({ "id": id }))
 }
 
-pub fn og_runtime_probe_patch(probe: u32, id: String, parameter: String, value: String) -> bool {
-    let Ok(value) = parse(Some(&value)) else {
+pub fn og_runtime_probe_patch(probe: u32, id: String, parameter: String, value: &[u8]) -> bool {
+    let Ok(value) = wire::decode_value(Some(value)) else {
         return false;
     };
     member(
@@ -201,18 +197,17 @@ pub fn og_runtime_probe_patch(probe: u32, id: String, parameter: String, value: 
     .unwrap_or(false)
 }
 
-pub fn og_runtime_probe_run(probe: u32, program: String) -> String {
-    let program = parse(Some(&program)).unwrap_or(json!([]));
-    member(probe, "run", json!({ "program": program })).to_string()
+pub fn og_runtime_probe_run(probe: u32, program: &[u8]) -> Value {
+    let program = wire::decode_value(Some(program)).unwrap_or(json!([]));
+    member(probe, "run", json!({ "program": program }))
 }
 
-pub fn og_engine_probe_hello(probe: u32) -> String {
+pub fn og_engine_probe_hello(probe: u32) -> Value {
     member(
         probe,
         "hello",
         json!({"engineBuild": og_core::build_identity::ENGINE}),
     )
-    .to_string()
 }
 
 pub fn og_engine_probe_capture(
@@ -220,58 +215,66 @@ pub fn og_engine_probe_capture(
     width: Option<u32>,
     height: Option<u32>,
     fit: Option<u32>,
-    region: Option<String>,
-) -> String {
+    region: Option<&[u8]>,
+) -> Value {
     let mut params = json!({ "width": width.unwrap_or(0), "height": height.unwrap_or(0) });
     if let Some(fit) = fit {
         params["fit"] = json!(fit);
     }
-    if let Some(region) = parse(region.as_deref()).ok().filter(|r| !r.is_null()) {
+    if let Some(region) = wire::decode_value(region).ok().filter(|r| !r.is_null()) {
         params["region"] = region;
     }
-    member(probe, "capture", params).to_string()
+    member(probe, "capture", params)
 }
 
-pub fn og_engine_probe_marks(probe: u32, desc: Option<String>) -> String {
-    member(probe, "marks", parse(desc.as_deref()).unwrap_or(json!({}))).to_string()
+pub fn og_engine_probe_marks(probe: u32, desc: Option<&[u8]>) -> Value {
+    member(
+        probe,
+        "marks",
+        wire::decode_value(desc).unwrap_or(json!({})),
+    )
 }
 
 pub fn og_engine_probe_capture_views(
     probe: u32,
-    views: String,
+    views: &[u8],
     width: Option<u32>,
     height: Option<u32>,
     fit: Option<u32>,
-) -> String {
+) -> Value {
     let mut params = json!({
-        "views": parse(Some(&views)).unwrap_or(json!(null)),
+        "views": wire::decode_value(Some(views)).unwrap_or(json!(null)),
         "width": width.unwrap_or(0),
         "height": height.unwrap_or(0),
     });
     if let Some(fit) = fit {
         params["fit"] = json!(fit);
     }
-    member(probe, "capture_views", params).to_string()
+    member(probe, "capture_views", params)
 }
 
-pub fn og_engine_probe_visible(probe: u32, id: String) -> String {
-    member(probe, "visible", json!({ "id": id })).to_string()
+pub fn og_engine_probe_visible(probe: u32, id: String) -> Value {
+    member(probe, "visible", json!({ "id": id }))
 }
 
-pub fn og_engine_probe_timeline(probe: u32) -> String {
-    member(probe, "timeline", json!({})).to_string()
+pub fn og_engine_probe_timeline(probe: u32) -> Value {
+    member(probe, "timeline", json!({}))
 }
 
-pub fn og_engine_probe_sweep(probe: u32, desc: Option<String>) -> String {
-    member(probe, "sweep", parse(desc.as_deref()).unwrap_or(json!({}))).to_string()
+pub fn og_engine_probe_sweep(probe: u32, desc: Option<&[u8]>) -> Value {
+    member(
+        probe,
+        "sweep",
+        wire::decode_value(desc).unwrap_or(json!({})),
+    )
 }
 
-pub fn og_engine_probe_reload(probe: u32) -> String {
-    member(probe, "reload", json!({})).to_string()
+pub fn og_engine_probe_reload(probe: u32) -> Value {
+    member(probe, "reload", json!({}))
 }
 
-pub fn og_engine_probe_snapshot(probe: u32) -> String {
-    member(probe, "snapshot", json!({})).to_string()
+pub fn og_engine_probe_snapshot(probe: u32) -> Value {
+    member(probe, "snapshot", json!({}))
 }
 
 pub fn og_engine_probe_restore(probe: u32, id: String) -> bool {
@@ -280,60 +283,58 @@ pub fn og_engine_probe_restore(probe: u32, id: String) -> bool {
         .unwrap_or(false)
 }
 
-pub fn og_engine_probe_dump(probe: u32, desc: Option<String>) -> String {
-    let mut d = parse(desc.as_deref()).unwrap_or(json!({}));
+pub fn og_engine_probe_dump(probe: u32, desc: Option<&[u8]>) -> Value {
+    let mut d = wire::decode_value(desc).unwrap_or(json!({}));
     if d["what"].is_null() {
         d["what"] = json!("world");
     }
-    member(probe, "dump", d).to_string()
+    member(probe, "dump", d)
 }
 
-pub fn og_engine_probe_commands(probe: u32, script: String) -> String {
-    member(probe, "commands", json!({ "script": script })).to_string()
+pub fn og_engine_probe_commands(probe: u32, script: String) -> Value {
+    member(probe, "commands", json!({ "script": script }))
 }
 
-pub fn og_engine_probe_listen(probe: u32, seconds: Option<f64>) -> String {
+pub fn og_engine_probe_listen(probe: u32, seconds: Option<f64>) -> Value {
     member(
         probe,
         "listen",
         json!({ "seconds": seconds.unwrap_or(1.0) }),
     )
-    .to_string()
 }
 
-pub fn og_engine_probe_memory(probe: u32) -> String {
-    member(probe, "memory", json!({})).to_string()
+pub fn og_engine_probe_memory(probe: u32) -> Value {
+    member(probe, "memory", json!({}))
 }
 
 /// `joints`: "all" (none given), "humanoid" or "none".
-pub fn og_engine_probe_describe(probe: u32, joints: Option<String>) -> String {
+pub fn og_engine_probe_describe(probe: u32, joints: Option<String>) -> Value {
     let params = match joints {
         Some(j) => json!({ "joints": j }),
         None => json!({}),
     };
-    member(probe, "describe", params).to_string()
+    member(probe, "describe", params)
 }
 
 /// A malformed expectation answers null (the call's error names why).
-pub fn og_engine_probe_expect(probe: u32, what: String) -> String {
-    member(probe, "expect", json!({ "what": what })).to_string()
+pub fn og_engine_probe_expect(probe: u32, what: String) -> Value {
+    member(probe, "expect", json!({ "what": what }))
 }
 
-pub fn og_engine_probe_expectations(probe: u32) -> String {
-    member(probe, "expectations", json!({})).to_string()
+pub fn og_engine_probe_expectations(probe: u32) -> Value {
+    member(probe, "expectations", json!({}))
 }
 
-pub fn og_engine_probe_assertions(probe: u32, take: Option<bool>) -> String {
+pub fn og_engine_probe_assertions(probe: u32, take: Option<bool>) -> Value {
     member(
         probe,
         "assertions",
         json!({ "take": take.unwrap_or(false) }),
     )
-    .to_string()
 }
 
-pub fn og_engine_probe_observe(probe: u32, records: Option<String>, types: Option<bool>) -> String {
-    let records = wire::arg::<Option<Vec<String>>>(records.as_deref(), "records")
+pub fn og_engine_probe_observe(probe: u32, records: Option<&[u8]>, types: Option<bool>) -> Value {
+    let records = wire::decode::<Option<Vec<String>>>(records, "records")
         .ok()
         .flatten()
         .filter(|a| !a.is_empty());
@@ -355,22 +356,22 @@ pub fn og_engine_probe_observe(probe: u32, records: Option<String>, types: Optio
             }
         }
     }
-    out.to_string()
+    out
 }
 
-pub fn og_engine_probe_assertion_events(probe: u32) -> String {
-    member(probe, "assertion_events", json!({})).to_string()
+pub fn og_engine_probe_assertion_events(probe: u32) -> Value {
+    member(probe, "assertion_events", json!({}))
 }
 
-pub fn og_engine_probe_logs(probe: u32, take: Option<bool>) -> String {
-    member(probe, "logs", json!({ "take": take.unwrap_or(false) })).to_string()
+pub fn og_engine_probe_logs(probe: u32, take: Option<bool>) -> Value {
+    member(probe, "logs", json!({ "take": take.unwrap_or(false) }))
 }
 
-pub fn og_engine_probe_set(probe: u32, target: String, value: String) -> String {
-    let val: Value = serde_json::from_str(&value).unwrap_or(Value::String(value));
-    member(probe, "set", json!({ "target": target, "value": val })).to_string()
+pub fn og_engine_probe_set(probe: u32, target: String, value: &[u8]) -> Value {
+    let val: Value = wire::decode_value(Some(value)).unwrap_or(Value::Null);
+    member(probe, "set", json!({ "target": target, "value": val }))
 }
 
-pub fn og_engine_probe_get(probe: u32, target: String) -> String {
-    member(probe, "get", json!({ "target": target })).to_string()
+pub fn og_engine_probe_get(probe: u32, target: String) -> Value {
+    member(probe, "get", json!({ "target": target }))
 }

@@ -66,8 +66,9 @@ fn cached_schema<M: RecordMarker + 'static>()
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
 
-    static CACHE: OnceLock<Mutex<HashMap<TypeId, Arc<InputSchema<Map<String, Value>>>>>> =
-        OnceLock::new();
+    type ReflectedSchema = Arc<InputSchema<Map<String, Value>>>;
+    type SchemaCache = Mutex<HashMap<TypeId, ReflectedSchema>>;
+    static CACHE: OnceLock<SchemaCache> = OnceLock::new();
     let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
     let id = TypeId::of::<M>();
     if let Some(schema) = cache.lock().expect("reflected schema cache").get(&id) {

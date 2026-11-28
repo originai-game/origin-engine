@@ -30,10 +30,10 @@ fn make(
 
 pub fn og_render_buffer_geometry(
     world: u32,
-    desc: Option<Vec<u8>>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     (|| {
-        let d: wire::BufferGeometryDesc = crate::host::bin::arg(desc, "desc")?;
+        let d: wire::BufferGeometryDesc = crate::host::wire::decode(desc, "desc")?;
         let mesh = mesh_of_desc(&d)?;
         make(world, mesh, d.physics, d.dynamic)
     })()
@@ -42,11 +42,11 @@ pub fn og_render_buffer_geometry(
 pub fn og_render_update_geometry(
     world: u32,
     geometry: f64,
-    desc: Option<Vec<u8>>,
+    desc: Option<&[u8]>,
 ) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let d: wire::BufferGeometryDesc = crate::host::bin::arg(desc, "desc")?;
+        let d: wire::BufferGeometryDesc = crate::host::wire::decode(desc, "desc")?;
         let index = index_of(geometry).ok_or_else(|| format!("{geometry} is not a geometry"))?;
         let mesh_data = mesh_of_desc(&d)?;
         let physics = {
@@ -145,13 +145,13 @@ primitive_desc!(
 );
 
 /// A three.js primitive, made with its desc's `uvRepeat`.
-fn primitive<D: wire::FromJson + Default + Primitive>(
+fn primitive<D: wire::FromWire + Default + Primitive>(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
     build: impl FnOnce(D) -> Result<og_render::MeshData, String>,
 ) -> Result<serde_json::Value, String> {
     (|| {
-        let d: D = wire::arg(desc.as_deref(), "desc")?;
+        let d: D = wire::decode(desc, "desc")?;
         let repeat = d.uv_repeat();
         let mut mesh = build(d)?;
         uv_repeat(repeat, &mut mesh)?;
@@ -161,7 +161,7 @@ fn primitive<D: wire::FromJson + Default + Primitive>(
 
 pub fn og_render_cylinder_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     primitive(world, desc, |d: wire::CylinderGeometryDesc| {
         Ok(geo::primitives::cylinder(&geo::primitives::Cylinder {
@@ -179,7 +179,7 @@ pub fn og_render_cylinder_geometry(
 
 pub fn og_render_cone_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     primitive(world, desc, |d: wire::ConeGeometryDesc| {
         Ok(geo::primitives::cone(
@@ -194,7 +194,7 @@ pub fn og_render_cone_geometry(
 
 pub fn og_render_capsule_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     primitive(world, desc, |d: wire::CapsuleGeometryDesc| {
         Ok(geo::primitives::capsule(
@@ -209,7 +209,7 @@ pub fn og_render_capsule_geometry(
 
 pub fn og_render_torus_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     primitive(world, desc, |d: wire::TorusGeometryDesc| {
         Ok(geo::primitives::torus(
@@ -224,7 +224,7 @@ pub fn og_render_torus_geometry(
 
 pub fn og_render_ring_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     primitive(world, desc, |d: wire::RingGeometryDesc| {
         Ok(geo::primitives::ring(
@@ -240,7 +240,7 @@ pub fn og_render_ring_geometry(
 
 pub fn og_render_circle_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     primitive(world, desc, |d: wire::CircleGeometryDesc| {
         Ok(geo::primitives::circle(
@@ -254,7 +254,7 @@ pub fn og_render_circle_geometry(
 
 pub fn og_render_tube_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     primitive(world, desc, |d: wire::TubeGeometryDesc| {
         if d.path != 0 {
@@ -366,13 +366,13 @@ made!(
 
 /// A procedural geometry: built from its desc, refused when it holds no
 /// triangle, made with the desc's `uvRepeat`, `physics` and `dynamic`.
-fn generated<D: wire::FromJson + Default + Made>(
+fn generated<D: wire::FromWire + Default + Made>(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
     build: impl FnOnce(&D) -> Result<og_shape::generators::Mesh, String>,
 ) -> Result<serde_json::Value, String> {
     (|| {
-        let d: D = wire::arg(desc.as_deref(), "desc")?;
+        let d: D = wire::decode(desc, "desc")?;
         let mesh = build(&d)?;
         if mesh.indices.is_empty() {
             return Err("the geometry made holds no triangle".into());
@@ -481,7 +481,7 @@ fn fnum(v: f64, k: &str) -> Result<f64, String> {
 
 pub fn og_render_shape_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     generated(world, desc, |d: &wire::ShapeGeometryDesc| {
         let shapes = shapes_of(&d.shapes, &[[0.0, 0.5], [-0.5, -0.5], [0.5, -0.5]])?;
@@ -491,7 +491,7 @@ pub fn og_render_shape_geometry(
 
 pub fn og_render_extrude_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     generated(world, desc, |d: &wire::ExtrudeGeometryDesc| {
         let shapes = shapes_of(
@@ -522,9 +522,9 @@ pub fn og_render_extrude_geometry(
 
 pub fn og_render_lathe_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
-    let given = parse(desc.as_deref()).is_ok_and(|v| !v["points"].is_null());
+    let given = crate::host::wire::decode_value(desc).is_ok_and(|v| !v["points"].is_null());
     generated(world, desc, |d: &wire::LatheGeometryDesc| {
         let mut l = og_shape::generators::Lathe::default();
         // Unset or null, three.js's default profile (the IDL's doc); an
@@ -550,7 +550,7 @@ pub fn og_render_lathe_geometry(
 
 pub fn og_render_polyhedron_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     generated(world, desc, |d: &wire::PolyhedronGeometryDesc| {
         if d.vertices.iter().any(|v| !v.is_finite()) {
@@ -570,7 +570,7 @@ pub fn og_render_polyhedron_geometry(
 
 fn solid(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
     make: fn(f64, u32) -> og_shape::generators::Mesh,
 ) -> Result<serde_json::Value, String> {
     generated(world, desc, |d: &wire::SolidGeometryDesc| {
@@ -580,28 +580,28 @@ fn solid(
 
 pub fn og_render_icosahedron_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     solid(world, desc, og_shape::generators::icosahedron)
 }
 
 pub fn og_render_dodecahedron_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     solid(world, desc, og_shape::generators::dodecahedron)
 }
 
 pub fn og_render_octahedron_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     solid(world, desc, og_shape::generators::octahedron)
 }
 
 pub fn og_render_tetrahedron_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     solid(world, desc, og_shape::generators::tetrahedron)
 }
@@ -617,7 +617,7 @@ fn keys(list: &[wire::SweepKey]) -> Vec<og_shape::generators::Key> {
 
 pub fn og_render_sweep_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     generated(world, desc, |d: &wire::SweepGeometryDesc| {
         use wire::OneOf::{A, B};
@@ -702,7 +702,7 @@ fn placed(
 
 pub fn og_render_csg_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     generated(world, desc, |d: &wire::CsgGeometryDesc| {
         let op = match d.op {
@@ -719,7 +719,7 @@ pub fn og_render_csg_geometry(
 
 pub fn og_render_merge_geometries(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     generated(world, desc, |d: &wire::MergeGeometriesDesc| {
         let list = &d.parts;

@@ -13,17 +13,17 @@ pub(super) fn bark_target(entity: u64, topic: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub fn og_story_bark(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_story_bark(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
-        let d: crate::host::wire::BarkDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: crate::host::wire::BarkDesc = crate::host::wire::decode(desc, "desc")?;
         bark_target(d.entity, &d.topic)?;
         story(world, |lib, s| s.bark(lib, d.entity, &d.topic, &d.dialogue))?
     })()
 }
 
-pub fn og_story_ambient(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_story_ambient(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
-        let d: crate::host::wire::AmbientDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: crate::host::wire::AmbientDesc = crate::host::wire::decode(desc, "desc")?;
         bark_target(d.entity, &d.topic)?;
         let (entity, topic, dialogue) = (d.entity, d.topic, d.dialogue);
         let every = d.every_ticks.min(1_000_000_000);

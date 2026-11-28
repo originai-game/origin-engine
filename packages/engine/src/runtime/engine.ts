@@ -11,6 +11,7 @@ import { type CursorImage, type Result, json, parse, refused } from "./result.ts
 import { rt } from "./state.ts";
 import { QueryImpl, learnBuild } from "./views.ts";
 import { rateOf, rates, uiReactor, uiReactors, worldFor, worlds } from "./world.ts";
+import { decodeWire, encodeWire } from "./wire.ts";
 import { disposeRenderer, mount, readLocale, renderers, runPresentationMounts } from "../ui/index.ts";
 import { flowScreen } from "../ui/rt.ts";
 import type { UiChild } from "../ui/types.ts";
@@ -334,7 +335,7 @@ export class Engine {
 
   /** og.platform's calls the world has no answer to yet: in flight at the host, or answered and applied at the next tick's start. */
   platformPending(): number {
-    return (parse<{ pending?: number }>(abi().og_platform_info(this.id)).pending ?? 0) as number;
+    return (decodeWire<{ pending?: number }>(abi().og_platform_info(this.id)).pending ?? 0) as number;
   }
 
   /** Answer one platform call; applied at the start of the next tick. */
@@ -415,7 +416,7 @@ export class Engine {
 
   /** The world hash, hex: equal hashes mean equal worlds. */
   hash(): string {
-    const dump = parse<{ hash?: string } | null>(abi().og_engine_probe_dump(this.id, JSON.stringify({ what: "world" })));
+    const dump = decodeWire<{ hash?: string } | null>(abi().og_engine_probe_dump(this.id, encodeWire({ what: "world" })));
     return dump?.hash ?? "";
   }
 
@@ -465,7 +466,7 @@ export const runtimeProbeCustom: Custom["RuntimeProbe"] = {
     return t;
   },
   run(probe, program) {
-    const r = parse(abi().og_runtime_probe_run(RuntimeProbe.handleOf(probe), JSON.stringify(program)));
+    const r = decodeWire(abi().og_runtime_probe_run(RuntimeProbe.handleOf(probe), encodeWire(program)));
     rt.epoch++;
     return r;
   },

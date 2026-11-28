@@ -165,9 +165,8 @@ pub fn og_story_mark_seen(world: u32, id: String) -> bool {
     })
 }
 
-pub fn og_story_mark(world: u32, id: String, desc: Option<String>) -> bool {
-    let Ok(d) = crate::host::wire::arg::<crate::host::wire::MarkerDesc>(desc.as_deref(), "desc")
-    else {
+pub fn og_story_mark(world: u32, id: String, desc: Option<&[u8]>) -> bool {
+    let Ok(d) = crate::host::wire::decode::<crate::host::wire::MarkerDesc>(desc, "desc") else {
         return false;
     };
     let (entity, pos) = (d.entity, d.position.to_array());

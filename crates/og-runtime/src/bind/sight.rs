@@ -252,8 +252,8 @@ fn with_map<T>(
     f(&mut state).map(Some)
 }
 
-fn point_of(point: &str) -> Result<Vec3, String> {
-    let p: Vec3 = wire::arg(Some(point), "point")?;
+fn point_of(point: &[u8]) -> Result<Vec3, String> {
+    let p: Vec3 = wire::decode(Some(point), "point")?;
     if p.is_finite() {
         Ok(p)
     } else {
@@ -272,22 +272,22 @@ fn team_of(team: u32) -> Result<u32, String> {
 const NO_MAP: &str = "the world has no og.SightMap with an og.Volume";
 
 /// `og.sight.visible`.
-pub fn og_sight_visible(world: u32, team: u32, point: String) -> Result<bool, String> {
-    let p = point_of(&point)?;
+pub fn og_sight_visible(world: u32, team: u32, point: &[u8]) -> Result<bool, String> {
+    let p = point_of(point)?;
     let seen = with_map(world, |s| Ok(s.map.visible(team, on_plane(s.flat, p))))?;
     Ok(seen.unwrap_or(false))
 }
 
 /// `og.sight.explored`.
-pub fn og_sight_explored(world: u32, team: u32, point: String) -> Result<bool, String> {
-    let p = point_of(&point)?;
+pub fn og_sight_explored(world: u32, team: u32, point: &[u8]) -> Result<bool, String> {
+    let p = point_of(point)?;
     let seen = with_map(world, |s| Ok(s.map.explored(team, on_plane(s.flat, p))))?;
     Ok(seen.unwrap_or(false))
 }
 
 /// `og.sight.reveal`.
-pub fn og_sight_reveal(world: u32, team: u32, point: String, radius: f64) -> Result<(), String> {
-    let (p, team) = (point_of(&point)?, team_of(team)?);
+pub fn og_sight_reveal(world: u32, team: u32, point: &[u8], radius: f64) -> Result<(), String> {
+    let (p, team) = (point_of(point)?, team_of(team)?);
     if !radius.is_finite() {
         return Err("radius is not finite".to_string());
     }

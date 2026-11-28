@@ -1,7 +1,8 @@
 import bindings from "../../types/bindings.json" with { type: "json" };
 import { declare } from "./host.ts";
-import { type Result, json, parse } from "./result.ts";
+import { type Result } from "./result.ts";
 import { rt } from "./state.ts";
+import { decodeWire, encodeWire, encodeWireOpt } from "./wire.ts";
 import type { SaveEdit } from "../generated/calls.ts";
 import type { FieldSpec, Token } from "../records.ts";
 export { defineRecord, fieldSpec, type FieldSpec, type Token } from "../records.ts";
@@ -93,7 +94,7 @@ export function defineHook(name: string, component: Token, desc: HookDescIn, run
   const writes = [...(desc.writes ?? [])];
   const id = callback(run);
   hookEntries.set(id, { name, reads: new Set(reads.map((t) => t.name)), writes: new Set(writes.map((t) => t.name)) });
-  const wire = JSON.stringify({ on: desc.on ?? "add", reads: reads.map(tokenRef), writes: writes.map(tokenRef) });
+  const wire = encodeWire({ on: desc.on ?? "add", reads: reads.map(tokenRef), writes: writes.map(tokenRef) });
   const token = Object.freeze({ name });
   declare((a) => hookHandles.set(token, a.og_system_define_hook(name, component.name, wire, id)));
   return token;
@@ -115,7 +116,7 @@ export function defineSystem(name: string, desc: SystemDescIn, run: Function): S
   systems.set(id, entry);
   const runIf = desc.runIf ? callback(desc.runIf) : null;
   if (runIf !== null) conditions.set(runIf, entry);
-  const wire = JSON.stringify({
+  const wire = encodeWire({
     reads: reads.map(tokenRef),
     writes: writes.map(tokenRef),
     without: (desc.without ?? []).map(tokenRef),
@@ -209,8 +210,8 @@ export function defineGame(desc: GameDescIn = {}): GameToken {
   // Built when the host takes it, so the systems' host handles are known.
   declare((a) => {
     // Unset tick, seed, scenes and scene stay null: the engine takes
-    // project.ogt's (CreateOptions.project), else 60, 0, none and "main".
-    const wire = JSON.stringify({
+    // project.ts's (CreateOptions.project), else 60, 0, none and "main".
+    const wire = encodeWire({
       tick: desc.tick ?? null,
       seed: desc.seed ?? null,
       scenes: desc.scenes ?? null,
@@ -238,8 +239,8 @@ export function defineGame(desc: GameDescIn = {}): GameToken {
 export function registerCommand(name: string, handler: Function, desc?: { usage?: string; doc?: string }): Result<void> {
   const id = callback(handler);
   if (!rt.host) {
-    declare((a) => void a.og_commands_register(name, id, json(desc)));
+    declare((a) => void a.og_commands_register(name, id, encodeWireOpt(desc)));
     return { ok: true, value: undefined };
   }
-  return parse(rt.host.abi.og_commands_register(name, id, json(desc)));
+  return decodeWire(rt.host.abi.og_commands_register(name, id, encodeWireOpt(desc)));
 }

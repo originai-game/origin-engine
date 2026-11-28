@@ -2,8 +2,8 @@
 
 use super::*;
 
-pub fn og_system_define_system(name: String, desc: String, run: u32) -> u32 {
-    let desc = parse(Some(&desc)).unwrap_or(Value::Null);
+pub fn og_system_define_system(name: String, desc: &[u8], run: u32) -> u32 {
+    let desc = crate::host::wire::decode_value(Some(desc)).unwrap_or(Value::Null);
     declare_system(name, &desc, run)
 }
 
@@ -35,8 +35,8 @@ pub fn og_system_get_writes(system: u32) -> Option<Vec<String>> {
     })
 }
 
-pub fn og_game_game(desc: Option<String>) -> u32 {
-    let desc = parse(desc.as_deref()).unwrap_or(Value::Null);
+pub fn og_game_game(desc: Option<&[u8]>) -> u32 {
+    let desc = crate::host::wire::decode_value(desc).unwrap_or(Value::Null);
     declare_game(&desc)
 }
 

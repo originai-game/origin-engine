@@ -90,19 +90,34 @@ macro_rules! host_bindings {
     };
 }
 
-/// The answer of a binding that returns `Result<T>`, as both hosts send
-/// it: `{ ok: true, value }`, `{ ok: true }` for `Result<void>`, or
-/// `{ ok: false, reason }`. Every such answer is written here.
-pub fn answer<T: crate::host::wire::ToJson>(r: Result<T, String>) -> String {
-    match r {
-        Ok(_) if T::VOID => crate::ok_void(),
-        Ok(v) => crate::ok(v.to_json()),
-        Err(e) => crate::refuse(e),
-    }
+/// The OGWire answer of a binding that returns `Result<T>`: `TAG_OK_VOID`,
+/// `TAG_OK_VALUE + T`, or `TAG_ERR + reason`. Every such answer is written here.
+pub fn answer<H: HostWire, T: crate::host::wire::ToWire>(r: Result<T, String>) -> H::Bytes {
+    H::bytes_out(crate::host::wire::encode_result(r))
+}
+
+/// The OGWire answer of a binding that returns a structured value outright.
+pub fn value<H: HostWire, T: crate::host::wire::ToWire>(v: T) -> H::Bytes {
+    H::bytes_out(crate::host::wire::encode_value(&v))
+}
+
+/// The OGWire answer of a binding that returns `Result<Float32Array>`.
+pub fn answer_f32s<H: HostWire>(r: Result<Vec<f32>, String>) -> H::Bytes {
+    H::bytes_out(crate::host::wire::encode_result_f32s(r))
+}
+
+/// The OGWire answer of a binding that returns `Result<Uint8Array>`.
+pub fn answer_bytes<H: HostWire>(r: Result<Vec<u8>, String>) -> H::Bytes {
+    H::bytes_out(crate::host::wire::encode_result_bytes(r))
+}
+
+/// The OGWire answer of a binding that returns `Result<Uint32Array>`.
+pub fn answer_u32s<H: HostWire>(r: Result<Vec<u32>, String>) -> H::Bytes {
+    H::bytes_out(crate::host::wire::encode_result_u32s(r))
 }
 
 /// `{ ok: false, reason }` from a host's own member (its audio output, its
-/// probe socket, its renderer), written as [`answer`] writes a refusal.
+/// probe socket, its renderer), written as JSON for the JS shell loaders.
 pub fn refuse(reason: &str) -> String {
     crate::refuse(reason)
 }
@@ -117,32 +132,4 @@ pub fn no_audio(engine: u32) -> String {
     refuse(&format!(
         "engine {engine} has no audio: the runtime did not install og-audio for it (og_audio::install + publish_link at engine creation)"
     ))
-}
-
-/// The answer of a binding that returns a structured value outright: its
-/// JSON text.
-pub fn json<T: crate::host::wire::ToJson>(value: T) -> String {
-    value.to_json().to_string()
-}
-
-/// The binary `OGBP` answer of a binding returning `Result<T>` where `T`
-/// contains TypedArrays.
-pub fn answer_bin<T: crate::host::wire::ToJson>(r: Result<T, String>) -> Vec<u8> {
-    crate::host::bin::answer(r)
-}
-
-/// The binary `OGBP` answer of a binding returning `Result<Float32Array>`.
-pub fn answer_bin_f32s(r: Result<Vec<f32>, String>) -> Vec<u8> {
-    crate::host::bin::answer_f32s(r)
-}
-
-/// The binary `OGBP` answer of a binding returning `Result<Bytes>` (`Uint8Array`).
-pub fn answer_bin_bytes(r: Result<Vec<u8>, String>) -> Vec<u8> {
-    crate::host::bin::answer_bytes(r)
-}
-
-/// The binary `OGBP` answer of a binding returning a structured value with
-/// TypedArrays directly.
-pub fn value_bin<T: crate::host::wire::ToJson>(value: T) -> Vec<u8> {
-    crate::host::bin::value(&value)
 }

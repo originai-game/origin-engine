@@ -24,9 +24,9 @@ pub fn og_story_get(world: u32, name: String) -> Option<Value> {
         .map(|v| val_json(&v))
 }
 
-pub fn og_story_set(world: u32, name: String, value: String) -> Result<(), String> {
+pub fn og_story_set(world: u32, name: String, value: &[u8]) -> Result<(), String> {
     (|| {
-        let v = parse(Some(&value))?;
+        let v = crate::host::wire::decode_value(Some(value))?;
         let v = val_of(&v).ok_or("a story variable is a number, a boolean or a string")?;
         story(world, |lib, s| s.set(lib, &name, v))
     })()

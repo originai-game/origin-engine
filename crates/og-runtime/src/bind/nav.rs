@@ -99,10 +99,10 @@ pub fn og_nav_carve(
     world: u32,
     mesh: f64,
     id: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<crate::host::wire::NavRebuild, String> {
     (|| {
-        let s = wire::arg::<Option<NavShape>>(desc.as_deref(), "shape")?
+        let s = wire::decode::<Option<NavShape>>(desc, "shape")?
             .map(shape)
             .transpose()?;
         edit_mesh(world, mesh, |m| m.carve(id, s))
@@ -113,10 +113,10 @@ pub fn og_nav_set_area(
     world: u32,
     mesh: f64,
     id: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<crate::host::wire::NavRebuild, String> {
     (|| {
-        let a = match wire::arg::<Option<NavAreaDesc>>(desc.as_deref(), "desc")? {
+        let a = match wire::decode::<Option<NavAreaDesc>>(desc, "desc")? {
             Some(d) => {
                 if d.area > 63 {
                     return Err(format!("an area id is 0 to 63, got {}", d.area));
@@ -175,10 +175,10 @@ fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-pub fn og_nav_grid(world: u32, desc: Option<Vec<u8>>) -> Result<serde_json::Value, String> {
+pub fn og_nav_grid(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     (|| {
         engine(world)?;
-        let d: NavGridDesc = crate::host::bin::arg(desc, "desc")?;
+        let d: NavGridDesc = crate::host::wire::decode(desc, "desc")?;
         let w = d.width.clamp(1, 4096);
         let h = d.height.clamp(1, 4096);
         let (cs, origin) = (d.cell_size, d.origin);
@@ -227,16 +227,16 @@ pub fn og_nav_grid(world: u32, desc: Option<Vec<u8>>) -> Result<serde_json::Valu
 
 pub fn og_nav_grid_from_tilemap(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     engine(world).and_then(|eng| grid_from_tilemap(&eng, world, desc))
 }
 
-fn grid_from_tilemap(eng: &Engine, world: u32, desc: Option<String>) -> Result<Value, String> {
+fn grid_from_tilemap(eng: &Engine, world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
     if crate::engine::running(world).is_some() {
         return Err("og.nav.gridFromTilemap reads the map's components: call it in GameDesc.start or a command, not inside a system".into());
     }
-    let d: TilemapGridDesc = wire::arg(desc.as_deref(), "desc")?;
+    let d: TilemapGridDesc = wire::decode(desc, "desc")?;
     let e = Entity::from_bits(d.entity);
     let (map, origin) = {
         let st = eng.state.borrow();
@@ -359,8 +359,8 @@ pub fn og_nav_set_cost(world: u32, grid: f64, x: u32, y: u32, cost: u32) -> Resu
     }
 }
 
-pub fn og_nav_cell_at(world: u32, grid: f64, point: String) -> crate::host::wire::NavCell {
-    let p: Vec3 = wire::arg(Some(&point), "point").unwrap_or_default();
+pub fn og_nav_cell_at(world: u32, grid: f64, point: &[u8]) -> crate::host::wire::NavCell {
+    let p: Vec3 = wire::decode(Some(point), "point").unwrap_or_default();
     let plane = plane_of(world);
     let cell = navs(world)
         .ok()
@@ -430,10 +430,10 @@ pub fn og_nav_set_link(
     world: u32,
     mesh: f64,
     id: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     (|| {
-        let l = wire::arg::<Option<NavLinkDesc>>(desc.as_deref(), "desc")?.map(link_desc);
+        let l = wire::decode::<Option<NavLinkDesc>>(desc, "desc")?.map(link_desc);
         if l.is_some() {
             links_used(world)?;
         }
@@ -481,9 +481,9 @@ pub fn og_nav_finish_link(world: u32, entity: f64) -> bool {
     .unwrap_or(false)
 }
 
-pub fn og_nav_find_path(world: u32, desc: Option<String>) -> Result<NavPath, String> {
+pub fn og_nav_find_path(world: u32, desc: Option<&[u8]>) -> Result<NavPath, String> {
     (|| {
-        let d: PathDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: PathDesc = wire::decode(desc, "desc")?;
         let plane = plane_of(world);
         let (from, to) = (d.from, d.to);
         let n = navs(world)?;
@@ -566,9 +566,9 @@ fn cells_of(g: &Grid, plane: Plane, targets: &[Vec3]) -> Vec<(u32, u32)> {
         .collect()
 }
 
-pub fn og_nav_flow_field(world: u32, desc: Option<String>) -> Result<Value, String> {
+pub fn og_nav_flow_field(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
     (|| {
-        let d: FlowDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: FlowDesc = wire::decode(desc, "desc")?;
         let plane = plane_of(world);
         let n = navs(world)?;
         let mut n = lock(&n);
@@ -586,10 +586,10 @@ pub fn og_nav_flow_field(world: u32, desc: Option<String>) -> Result<Value, Stri
     })()
 }
 
-pub fn og_nav_set_flow_targets(world: u32, field: f64, targets: String) -> Result<(), String> {
+pub fn og_nav_set_flow_targets(world: u32, field: f64, targets: &[u8]) -> Result<(), String> {
     match (|| -> Result<(), String> {
         let plane = plane_of(world);
-        let t: Vec<Vec3> = wire::arg(Some(&targets), "targets")?;
+        let t: Vec<Vec3> = wire::decode(Some(targets), "targets")?;
         let n = navs(world)?;
         let mut n = lock(&n);
         let gh = match n.get(handle(field)) {
@@ -611,8 +611,8 @@ pub fn og_nav_set_flow_targets(world: u32, field: f64, targets: String) -> Resul
     }
 }
 
-pub fn og_nav_flow_at(world: u32, field: f64, point: String) -> glam::Vec3 {
-    let p: Vec3 = wire::arg(Some(&point), "point").unwrap_or_default();
+pub fn og_nav_flow_at(world: u32, field: f64, point: &[u8]) -> glam::Vec3 {
+    let p: Vec3 = wire::decode(Some(point), "point").unwrap_or_default();
     let plane = plane_of(world);
     let d = navs(world)
         .ok()
@@ -707,11 +707,11 @@ pub fn og_nav_load(
 
 pub fn og_nav_build(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<crate::host::wire::NavMeshInfo, String> {
     (|| {
         engine(world)?;
-        let d: NavMeshDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: NavMeshDesc = wire::decode(desc, "desc")?;
         let (min, max) = (d.min, d.max);
         if max.x <= min.x || max.z <= min.z {
             return Err("the floor is empty: max must be beyond min on x and z".into());
@@ -762,10 +762,10 @@ pub fn og_nav_set_obstacle(
     world: u32,
     mesh: f64,
     id: u32,
-    obstacle: Option<String>,
+    obstacle: Option<&[u8]>,
 ) -> Result<crate::host::wire::NavRebuild, String> {
     (|| {
-        let o = wire::arg::<Option<NavBox>>(obstacle.as_deref(), "obstacle")?.map(|b| Obstacle {
+        let o = wire::decode::<Option<NavBox>>(obstacle, "obstacle")?.map(|b| Obstacle {
             min: b.min,
             max: b.max,
         });
@@ -786,11 +786,11 @@ pub fn og_nav_set_obstacle(
 pub fn og_nav_nearest(
     world: u32,
     mesh: f64,
-    point: String,
-    extent: Option<String>,
+    point: &[u8],
+    extent: Option<&[u8]>,
 ) -> Option<glam::Vec3> {
-    let p: Vec3 = wire::arg(Some(&point), "point").unwrap_or_default();
-    let e = wire::arg::<Vec3>(extent.as_deref(), "extent")
+    let p: Vec3 = wire::decode(Some(point), "point").unwrap_or_default();
+    let e = wire::decode::<Vec3>(extent, "extent")
         .ok()
         .filter(|e| *e != Vec3::ZERO)
         .unwrap_or(Vec3::splat(2.0));

@@ -12,7 +12,7 @@
 import type * as Api from "@origingame/engine";
 import type { Custom } from "./generated/calls.ts";
 import { abi } from "./runtime/host.ts";
-import { json, parse } from "./runtime/result.ts";
+import { decodeWire, encodeWire, encodeWireOpt } from "./runtime/wire.ts";
 import { sinCos64 } from "./math.ts";
 
 type V2 = { x: number; y: number };
@@ -217,28 +217,28 @@ function flat(s: Path2, divisions: number): Api.ShapePoints {
 }
 
 /** `shapes` (a Shape, a list of them, or the outline's points) as points. */
-function shapes(desc: unknown): string | undefined {
-  if (desc === undefined || desc === null || typeof desc !== "object") return json(desc);
+function shapes(desc: unknown): Uint8Array | undefined {
+  if (desc === undefined || desc === null || typeof desc !== "object") return encodeWireOpt(desc);
   const d: Desc = { ...(desc as Desc) };
   const divisions = typeof d.curveSegments === "number" ? d.curveSegments : 12;
   const v = d.shapes;
   if (v instanceof Path2) d.shapes = [flat(v, divisions)];
   else if (Array.isArray(v) && v.length > 0 && v[0] instanceof Path2) d.shapes = (v as Path2[]).map((s) => flat(s, divisions));
-  return JSON.stringify(d);
+  return encodeWire(d);
 }
 
 /** A sweep's `section`: a Shape or Path2 flattened, its holes dropped. */
-function section(desc: unknown): string | undefined {
-  if (desc === undefined || desc === null || typeof desc !== "object") return json(desc);
+function section(desc: unknown): Uint8Array | undefined {
+  if (desc === undefined || desc === null || typeof desc !== "object") return encodeWireOpt(desc);
   const d: Desc = { ...(desc as Desc) };
   const divisions = typeof d.curveSegments === "number" ? d.curveSegments : 12;
   if (d.section instanceof Path2) d.section = d.section.getPoints(divisions);
-  return JSON.stringify(d);
+  return encodeWire(d);
 }
 
 /** The `custom` render members that take shapes (IDL `render`): a Shape crosses as its points. */
 export const shapeCustom: Pick<Custom["render"], "shapeGeometry" | "extrudeGeometry" | "sweepGeometry"> = {
-  shapeGeometry: (world, desc) => parse(abi().og_render_shape_geometry(world.id, shapes(desc))),
-  extrudeGeometry: (world, desc) => parse(abi().og_render_extrude_geometry(world.id, shapes(desc))),
-  sweepGeometry: (world, desc) => parse(abi().og_render_sweep_geometry(world.id, section(desc))),
+  shapeGeometry: (world, desc) => decodeWire(abi().og_render_shape_geometry(world.id, shapes(desc))),
+  extrudeGeometry: (world, desc) => decodeWire(abi().og_render_extrude_geometry(world.id, shapes(desc))),
+  sweepGeometry: (world, desc) => decodeWire(abi().og_render_sweep_geometry(world.id, section(desc))),
 };

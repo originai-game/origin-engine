@@ -6,33 +6,51 @@
 macro_rules! __og_host_bindings_simulation {
     ($host:ty) => {
         impl $crate::host_impl::api::PhysicsApi for $host {
-            fn og_physics_rope_points(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_physics_rope_points(world, entity))
+            fn og_physics_rope_points(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_rope_points(world, entity))
             }
-            fn og_physics_cloth_points(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_physics_cloth_points(world, entity))
+            fn og_physics_cloth_points(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_cloth_points(world, entity))
             }
-            fn og_physics_soft_body_points(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_physics_soft_body_points(world, entity))
+            fn og_physics_soft_body_points(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_soft_body_points(
+                    world, entity,
+                ))
             }
 
-            fn og_physics_garment_points(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_physics_garment_points(world, entity))
+            fn og_physics_garment_points(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_garment_points(
+                    world, entity,
+                ))
             }
-            fn og_physics_fluid_particles(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_physics_fluid_particles(world, entity))
+            fn og_physics_fluid_particles(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_fluid_particles(
+                    world, entity,
+                ))
             }
-            fn og_physics_fluid3d_particles(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_physics_fluid3d_particles(world, entity))
+            fn og_physics_fluid3d_particles(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_fluid3d_particles(
+                    world, entity,
+                ))
             }
-            fn og_physics_water(&self, world: u32, point: String) -> String {
-                $crate::host_impl::answer($crate::og_physics_water(world, point))
+            fn og_physics_water(&self, world: u32, point: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_water(world, &point))
             }
-            fn og_physics_water_height(&self, world: u32, entity: f64, x: f64, z: f64) -> String {
-                $crate::host_impl::answer($crate::og_physics_water_height(world, entity, x, z))
+            fn og_physics_water_height(
+                &self,
+                world: u32,
+                entity: f64,
+                x: f64,
+                z: f64,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_water_height(
+                    world, entity, x, z,
+                ))
             }
-            fn og_physics_vehicle_wheels(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_physics_vehicle_wheels(world, entity))
+            fn og_physics_vehicle_wheels(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_vehicle_wheels(
+                    world, entity,
+                ))
             }
             fn og_physics_resize_character(
                 &self,
@@ -40,8 +58,8 @@ macro_rules! __og_host_bindings_simulation {
                 entity: f64,
                 height: f64,
                 radius: f64,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_physics_resize_character(
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_resize_character(
                     world, entity, height, radius,
                 ))
             }
@@ -49,45 +67,58 @@ macro_rules! __og_host_bindings_simulation {
                 &self,
                 world: u32,
                 entity: f64,
-                force: String,
-                point: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_physics_apply_force(
-                    world, entity, force, point,
+                force: Self::Bytes,
+                point: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_apply_force(
+                    world,
+                    entity,
+                    &force,
+                    point.as_deref(),
                 ))
             }
             fn og_physics_apply_impulse(
                 &self,
                 world: u32,
                 entity: f64,
-                impulse: String,
-                point: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_physics_apply_impulse(
-                    world, entity, impulse, point,
+                impulse: Self::Bytes,
+                point: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_apply_impulse(
+                    world,
+                    entity,
+                    &impulse,
+                    point.as_deref(),
                 ))
             }
-            fn og_physics_apply_torque(&self, world: u32, entity: f64, torque: String) -> String {
-                $crate::host_impl::answer($crate::og_physics_apply_torque(world, entity, torque))
+            fn og_physics_apply_torque(
+                &self,
+                world: u32,
+                entity: f64,
+                torque: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_apply_torque(
+                    world, entity, &torque,
+                ))
             }
             fn og_physics_apply_torque_impulse(
                 &self,
                 world: u32,
                 entity: f64,
-                torque: String,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_physics_apply_torque_impulse(
-                    world, entity, torque,
+                torque: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_apply_torque_impulse(
+                    world, entity, &torque,
                 ))
             }
             fn og_physics_ragdoll_rig_from_skeleton(
                 &self,
                 world: u32,
                 skeleton: f64,
-                bones: String,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_physics_ragdoll_rig_from_skeleton(
-                    world, skeleton, bones,
+                bones: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_ragdoll_rig_from_skeleton(
+                    world, skeleton, &bones,
                 ))
             }
             fn og_physics_apply_ragdoll_impulse(
@@ -95,74 +126,129 @@ macro_rules! __og_host_bindings_simulation {
                 world: u32,
                 entity: f64,
                 bone_index: u32,
-                impulse: String,
-                point: String,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_physics_apply_ragdoll_impulse(
-                    world, entity, bone_index, impulse, point,
+                impulse: Self::Bytes,
+                point: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_apply_ragdoll_impulse(
+                    world, entity, bone_index, &impulse, &point,
                 ))
             }
             fn og_physics_set_ragdoll_rig(
                 &self,
                 world: u32,
                 entity: f64,
-                desc: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_physics_set_ragdoll_rig(world, entity, desc))
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_set_ragdoll_rig(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
             }
-            fn og_physics_ragdoll_pose(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_physics_ragdoll_pose(world, entity))
+            fn og_physics_ragdoll_pose(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_ragdoll_pose(world, entity))
             }
-            fn og_physics_stats(&self, world: u32) -> String {
-                $crate::host_impl::answer($crate::og_physics_stats(world))
+            fn og_physics_stats(&self, world: u32) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_stats(world))
             }
-            fn og_physics_cast_ray(&self, world: u32, desc: Option<String>) -> String {
-                $crate::og_physics_raycast(world, desc)
+            fn og_physics_cast_ray(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_raycast(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_physics_cast_ray_all(&self, world: u32, desc: Option<String>) -> String {
-                $crate::og_physics_raycast_all(world, desc)
+            fn og_physics_cast_ray_all(
+                &self,
+                world: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_raycast_all(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_physics_project_point(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_physics_project_point(world, desc))
+            fn og_physics_project_point(
+                &self,
+                world: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_project_point(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_physics_cast_shape(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_physics_shape_cast(world, desc))
+            fn og_physics_cast_shape(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_shape_cast(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_physics_cast_shape_all(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_physics_shape_cast_all(world, desc))
+            fn og_physics_cast_shape_all(
+                &self,
+                world: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_shape_cast_all(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_physics_overlap(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_physics_overlap(world, desc))
+            fn og_physics_overlap(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_overlap(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_physics_overlap_point(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_physics_overlap_point(world, desc))
+            fn og_physics_overlap_point(
+                &self,
+                world: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_overlap_point(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_physics_mass_properties(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_physics_mass_properties(world, entity))
+            fn og_physics_mass_properties(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_mass_properties(
+                    world, entity,
+                ))
             }
             fn og_physics_velocity_at_point(
                 &self,
                 world: u32,
                 entity: f64,
-                point: String,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_physics_velocity_at_point(
-                    world, entity, point,
+                point: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_velocity_at_point(
+                    world, entity, &point,
                 ))
             }
-            fn og_physics_sensor_contents(&self, world: u32, sensor: f64) -> String {
-                $crate::host_impl::answer($crate::host_impl::og_physics_sensor_contents(
+            fn og_physics_sensor_contents(&self, world: u32, sensor: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::host_impl::og_physics_sensor_contents(
                     world, sensor,
                 ))
             }
-            fn og_physics_set_mesh(&self, world: u32, mesh: f64, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_physics_set_mesh(world, mesh, desc))
+            fn og_physics_set_mesh(
+                &self,
+                world: u32,
+                mesh: f64,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_physics_set_mesh(
+                    world,
+                    mesh,
+                    desc.as_deref(),
+                ))
             }
         }
 
         impl $crate::host_impl::api::PlayApi for $host {
-            fn og_play_candidates(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_play_candidates(world, desc))
+            fn og_play_candidates(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_play_candidates(
+                    world,
+                    desc.as_deref(),
+                ))
             }
         }
 
@@ -171,129 +257,221 @@ macro_rules! __og_host_bindings_simulation {
                 &self,
                 world: u32,
                 entity: f64,
-                desc: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_destruction_damage(world, entity, desc))
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_destruction_damage(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
             }
-            fn og_destruction_explode(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_destruction_explode(world, desc))
+            fn og_destruction_explode(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_destruction_explode(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_destruction_fracture(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_destruction_fracture(world, entity))
+            fn og_destruction_fracture(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_destruction_fracture(world, entity))
             }
-            fn og_destruction_info(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_destruction_info(world, entity))
+            fn og_destruction_info(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_destruction_info(world, entity))
             }
-            fn og_destruction_material(&self, world: u32, kind: u32) -> String {
-                $crate::host_impl::answer($crate::og_destruction_material(world, kind))
+            fn og_destruction_material(&self, world: u32, kind: u32) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_destruction_material(world, kind))
             }
-            fn og_destruction_capabilities(&self, world: u32) -> String {
-                $crate::host_impl::json($crate::og_destruction_capabilities(world))
+            fn og_destruction_capabilities(&self, world: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_destruction_capabilities(world))
             }
             fn og_destruction_carve2d(
                 &self,
                 world: u32,
                 entity: f64,
-                desc: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_destruction_carve2d(world, entity, desc))
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_destruction_carve2d(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
             }
             fn og_destruction_fill2d(
                 &self,
                 world: u32,
                 entity: f64,
-                desc: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_destruction_fill2d(world, entity, desc))
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_destruction_fill2d(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
             }
-            fn og_destruction_explode2d(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_destruction_explode2d(world, desc))
+            fn og_destruction_explode2d(
+                &self,
+                world: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_destruction_explode2d(
+                    world,
+                    desc.as_deref(),
+                ))
             }
             fn og_destruction_fracture2d(
                 &self,
                 world: u32,
                 entity: f64,
-                desc: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_destruction_fracture2d(world, entity, desc))
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_destruction_fracture2d(
+                    world,
+                    entity,
+                    desc.as_deref(),
+                ))
             }
-            fn og_destruction_cell2d(&self, world: u32, entity: f64, point: String) -> String {
-                $crate::host_impl::answer($crate::og_destruction_cell2d(world, entity, point))
+            fn og_destruction_cell2d(
+                &self,
+                world: u32,
+                entity: f64,
+                point: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_destruction_cell2d(
+                    world, entity, &point,
+                ))
             }
         }
 
         impl $crate::host_impl::api::NavApi for $host {
-            fn og_nav_grid(&self, world: u32, desc: Option<Self::Bytes>) -> String {
-                $crate::host_impl::answer($crate::og_nav_grid(
+            fn og_nav_grid(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_grid(world, desc.as_deref()))
+            }
+            fn og_nav_grid_from_tilemap(
+                &self,
+                world: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_grid_from_tilemap(
                     world,
-                    desc.map(<Self as $crate::host_impl::HostWire>::bytes_in),
+                    desc.as_deref(),
                 ))
             }
-            fn og_nav_grid_from_tilemap(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_nav_grid_from_tilemap(world, desc))
+            fn og_nav_set_cost(
+                &self,
+                world: u32,
+                grid: f64,
+                x: u32,
+                y: u32,
+                cost: u32,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_set_cost(
+                    world, grid, x, y, cost,
+                ))
             }
-            fn og_nav_set_cost(&self, world: u32, grid: f64, x: u32, y: u32, cost: u32) -> String {
-                $crate::host_impl::answer($crate::og_nav_set_cost(world, grid, x, y, cost))
+            fn og_nav_cell_at(&self, world: u32, grid: f64, point: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_nav_cell_at(world, grid, &point))
             }
-            fn og_nav_cell_at(&self, world: u32, grid: f64, point: String) -> String {
-                $crate::host_impl::json($crate::og_nav_cell_at(world, grid, point))
+            fn og_nav_find_path(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_find_path(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_nav_find_path(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_nav_find_path(world, desc))
+            fn og_nav_flow_field(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_flow_field(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_nav_flow_field(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_nav_flow_field(world, desc))
+            fn og_nav_set_flow_targets(
+                &self,
+                world: u32,
+                field: f64,
+                targets: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_set_flow_targets(
+                    world, field, &targets,
+                ))
             }
-            fn og_nav_set_flow_targets(&self, world: u32, field: f64, targets: String) -> String {
-                $crate::host_impl::answer($crate::og_nav_set_flow_targets(world, field, targets))
+            fn og_nav_flow_at(&self, world: u32, field: f64, point: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_nav_flow_at(world, field, &point))
             }
-            fn og_nav_flow_at(&self, world: u32, field: f64, point: String) -> String {
-                $crate::host_impl::json($crate::og_nav_flow_at(world, field, point))
+            fn og_nav_load(
+                &self,
+                world: u32,
+                path: String,
+                profile: Option<String>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_load(world, path, profile))
             }
-            fn og_nav_load(&self, world: u32, path: String, profile: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_nav_load(world, path, profile))
-            }
-            fn og_nav_build(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_nav_build(world, desc))
+            fn og_nav_build(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_build(world, desc.as_deref()))
             }
             fn og_nav_set_obstacle(
                 &self,
                 world: u32,
                 mesh: f64,
                 id: u32,
-                obstacle: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_nav_set_obstacle(world, mesh, id, obstacle))
+                obstacle: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_set_obstacle(
+                    world,
+                    mesh,
+                    id,
+                    obstacle.as_deref(),
+                ))
             }
             fn og_nav_carve(
                 &self,
                 world: u32,
                 mesh: f64,
                 id: u32,
-                shape: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_nav_carve(world, mesh, id, shape))
+                shape: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_carve(
+                    world,
+                    mesh,
+                    id,
+                    shape.as_deref(),
+                ))
             }
             fn og_nav_set_area(
                 &self,
                 world: u32,
                 mesh: f64,
                 id: u32,
-                desc: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_nav_set_area(world, mesh, id, desc))
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_set_area(
+                    world,
+                    mesh,
+                    id,
+                    desc.as_deref(),
+                ))
             }
             fn og_nav_set_link(
                 &self,
                 world: u32,
                 mesh: f64,
                 id: u32,
-                desc: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_nav_set_link(world, mesh, id, desc))
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_set_link(
+                    world,
+                    mesh,
+                    id,
+                    desc.as_deref(),
+                ))
             }
-            fn og_nav_set_link_open(&self, world: u32, mesh: f64, id: u32, open: bool) -> String {
-                $crate::host_impl::answer($crate::og_nav_set_link_open(world, mesh, id, open))
+            fn og_nav_set_link_open(
+                &self,
+                world: u32,
+                mesh: f64,
+                id: u32,
+                open: bool,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_nav_set_link_open(
+                    world, mesh, id, open,
+                ))
             }
             fn og_nav_finish_link(&self, world: u32, entity: f64) -> bool {
                 $crate::og_nav_finish_link(world, entity)
@@ -302,34 +480,45 @@ macro_rules! __og_host_bindings_simulation {
                 &self,
                 world: u32,
                 mesh: f64,
-                point: String,
-                extent: Option<String>,
-            ) -> String {
-                $crate::host_impl::json($crate::og_nav_nearest(world, mesh, point, extent))
+                point: Self::Bytes,
+                extent: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_nav_nearest(
+                    world,
+                    mesh,
+                    &point,
+                    extent.as_deref(),
+                ))
             }
-            fn og_nav_path_of(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::json($crate::og_nav_path_of(world, entity))
+            fn og_nav_path_of(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_nav_path_of(world, entity))
             }
         }
 
         impl $crate::host_impl::api::AiApi for $host {
-            fn og_ai_load(&self, world: u32, path: String) -> String {
-                $crate::host_impl::answer($crate::og_ai_load(world, path))
+            fn og_ai_load(&self, world: u32, path: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_ai_load(world, path))
             }
-            fn og_ai_create(&self, world: u32, definition: String) -> String {
-                $crate::host_impl::answer($crate::og_ai_create(world, definition))
+            fn og_ai_create(&self, world: u32, definition: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_ai_create(world, &definition))
             }
-            fn og_ai_get(&self, world: u32, entity: f64, key: String) -> String {
-                $crate::host_impl::json($crate::og_ai_get(world, entity, key))
+            fn og_ai_get(&self, world: u32, entity: f64, key: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_ai_get(world, entity, key))
             }
-            fn og_ai_set(&self, world: u32, entity: f64, key: String, value: String) -> String {
-                $crate::host_impl::answer($crate::og_ai_set(world, entity, key, value))
+            fn og_ai_set(
+                &self,
+                world: u32,
+                entity: f64,
+                key: String,
+                value: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_ai_set(world, entity, key, &value))
             }
-            fn og_ai_noise(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_ai_noise(world, desc))
+            fn og_ai_noise(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_ai_noise(world, desc.as_deref()))
             }
-            fn og_ai_restart(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::answer($crate::og_ai_restart(world, entity))
+            fn og_ai_restart(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_ai_restart(world, entity))
             }
 
             fn og_ai_finish(
@@ -341,29 +530,38 @@ macro_rules! __og_host_bindings_simulation {
             ) -> bool {
                 $crate::og_ai_finish(world, entity, success, action)
             }
-            fn og_ai_describe(&self, world: u32, entity: f64) -> String {
-                $crate::host_impl::json($crate::og_ai_describe(world, entity))
+            fn og_ai_describe(&self, world: u32, entity: f64) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_ai_describe(world, entity))
             }
         }
 
         impl $crate::host_impl::api::TilemapApi for $host {
-            fn og_tilemap_set_tile(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_tilemap_set_tile(world, desc))
-            }
-            fn og_tilemap_fill(&self, world: u32, desc: Option<Self::Bytes>) -> String {
-                $crate::host_impl::answer($crate::og_tilemap_fill(
+            fn og_tilemap_set_tile(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_tilemap_set_tile(
                     world,
-                    desc.map(<Self as $crate::host_impl::HostWire>::bytes_in),
+                    desc.as_deref(),
                 ))
             }
-            fn og_tilemap_create(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_tilemap_create(world, desc))
+            fn og_tilemap_fill(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_tilemap_fill(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_tilemap_resize(&self, world: u32, desc: Option<String>) -> String {
-                $crate::host_impl::answer($crate::og_tilemap_resize(world, desc))
+            fn og_tilemap_create(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_tilemap_create(
+                    world,
+                    desc.as_deref(),
+                ))
             }
-            fn og_tilemap_neighbours(&self, world: u32, map: f64, x: u32, y: u32) -> String {
-                $crate::host_impl::json($crate::og_tilemap_neighbours(world, map, x, y))
+            fn og_tilemap_resize(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_tilemap_resize(
+                    world,
+                    desc.as_deref(),
+                ))
+            }
+            fn og_tilemap_neighbours(&self, world: u32, map: f64, x: u32, y: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_tilemap_neighbours(world, map, x, y))
             }
             fn og_tilemap_get_tile(
                 &self,
@@ -375,11 +573,26 @@ macro_rules! __og_host_bindings_simulation {
             ) -> i32 {
                 $crate::og_tilemap_get_tile(world, entity, layer, x, y)
             }
-            fn og_tilemap_cell_at(&self, world: u32, entity: f64, point: String) -> String {
-                $crate::host_impl::json($crate::og_tilemap_cell_at(world, entity, point))
+            fn og_tilemap_cell_at(
+                &self,
+                world: u32,
+                entity: f64,
+                point: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_tilemap_cell_at(
+                    world, entity, &point,
+                ))
             }
-            fn og_tilemap_cell_center(&self, world: u32, entity: f64, x: u32, y: u32) -> String {
-                $crate::host_impl::json($crate::og_tilemap_cell_center(world, entity, x, y))
+            fn og_tilemap_cell_center(
+                &self,
+                world: u32,
+                entity: f64,
+                x: u32,
+                y: u32,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_tilemap_cell_center(
+                    world, entity, x, y,
+                ))
             }
         }
     };

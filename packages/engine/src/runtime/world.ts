@@ -7,9 +7,10 @@ import { message } from "./engine.ts";
 import { abi } from "./host.ts";
 import { plain } from "./record-bytes.ts";
 import { jsonResource, recordHandle, recordOf, refresh } from "./resources.ts";
-import { type Result, json, parse } from "./result.ts";
+import { type Result } from "./result.ts";
 import { rt } from "./state.ts";
 import { QueryImpl, checkAccess } from "./views.ts";
+import { decodeWire, encodeWire, encodeWireOpt } from "./wire.ts";
 
 // ── the world: its `custom` members over the generated class ──────────────
 
@@ -41,11 +42,11 @@ export const worldCustom: Custom["World"] = {
       const source = siteOf(world);
       if (source !== null) desc = { ...(desc as object | undefined), source };
     }
-    return structural(parse(abi().og_world_spawn(world.id, json(desc))));
+    return structural(decodeWire(abi().og_world_spawn(world.id, encodeWireOpt(desc))));
   },
-  despawn: (world, entity) => structural(parse(abi().og_world_despawn(world.id, entity))),
-  insert: (world, entity, component, value) => structural(parse(abi().og_world_insert(world.id, entity, component.name, json(value)))),
-  remove: (world, entity, component) => structural(parse(abi().og_world_remove(world.id, entity, component.name))),
+  despawn: (world, entity) => structural(decodeWire(abi().og_world_despawn(world.id, entity))),
+  insert: (world, entity, component, value) => structural(decodeWire(abi().og_world_insert(world.id, entity, component.name, encodeWireOpt(value)))),
+  remove: (world, entity, component) => structural(decodeWire(abi().og_world_remove(world.id, entity, component.name))),
   get(world, entity, component) {
     const c = typeof entity === "number" ? componentRecord(world.id, component.name) : null;
     if (c) {
@@ -60,8 +61,8 @@ export const worldCustom: Custom["World"] = {
         forgetComponents();
       }
     }
-    // Refused, or a value only JSON reads: the engine says which, as it always has.
-    return sited(world, parse(abi().og_world_get(world.id, entity, component.name)));
+    // Refused, or a value only the host codec reads: the engine says which, as it always has.
+    return sited(world, decodeWire(abi().og_world_get(world.id, entity, component.name)));
   },
   set(world, entity, component, value) {
     // GameDesc.ui's refusal of a write names og_world_set.
@@ -75,7 +76,7 @@ export const worldCustom: Custom["World"] = {
         if (epoch !== 0) forgetComponents();
       }
     }
-    return structural(sited<void>(world, parse(abi().og_world_set(world.id, entity, component.name, JSON.stringify(value ?? {})))));
+    return structural(sited<void>(world, decodeWire(abi().og_world_set(world.id, entity, component.name, encodeWire(value ?? {})))));
   },
   resource(world, resource) {
     if (resource.name !== "og.Time") checkAccess("read", resource.name);
@@ -83,17 +84,17 @@ export const worldCustom: Custom["World"] = {
     // read here is what refuses an unregistered or undeclared resource.
     const r = rt.host ? recordOf(world.id, resource.name) : null;
     if (r && (r.dirty || r.at === rt.engineCalls || refresh(r))) return { ok: true, value: recordHandle(world, r) };
-    const answer = parse<Result<Record<string, unknown>>>(abi().og_world_resource(world.id, resource.name));
+    const answer = decodeWire<Result<Record<string, unknown>>>(abi().og_world_resource(world.id, resource.name));
     if (!answer.ok) return answer;
     return { ok: true, value: r ? recordHandle(world, r) : jsonResource(world, resource as Token, answer.value) };
   },
   snapshot(world, desc) {
     const d = desc as { with?: readonly Token[]; resources?: readonly Token[] } | undefined;
     const wire = d && { with: (d.with ?? []).map((t) => t.name), resources: (d.resources ?? []).map((t) => t.name) };
-    return parse(abi().og_world_snapshot(world.id, json(wire)));
+    return decodeWire(abi().og_world_snapshot(world.id, encodeWireOpt(wire)));
   },
   openSave(world, save) {
-    const answer = parse<Result<number>>(abi().og_world_open_save(world.id, save));
+    const answer = decodeWire<Result<number>>(abi().og_world_open_save(world.id, save));
     if (!answer.ok) return answer;
     return { ok: true, value: new SaveEdit(answer.value) };
   },
@@ -124,19 +125,19 @@ export const worldCustom: Custom["World"] = {
         edit.close();
       }
     }
-    const restored = structural(parse<Result<void>>(abi().og_world_restore(world.id, save, json(desc))));
+    const restored = structural(decodeWire<Result<void>>(abi().og_world_restore(world.id, save, encodeWireOpt(desc))));
     // The stores' restored values reach their subscribers.
     if (restored.ok) uiReactors.get(world.id)?.flush();
     return restored;
   },
   removed(world, component) {
     checkAccess("read", component.name);
-    return parse(abi().og_world_removed(world.id, component.name));
+    return decodeWire(abi().og_world_removed(world.id, component.name));
   },
   spatial(world, desc) {
     const d = desc as { with?: readonly Token[]; without?: readonly Token[]; cell?: number } | undefined;
     const wire = d && { with: (d.with ?? []).map((t) => t.name), without: (d.without ?? []).map((t) => t.name), cell: d.cell ?? 0 };
-    const answer = parse<Result<number>>(abi().og_world_spatial(world.id, json(wire)));
+    const answer = decodeWire<Result<number>>(abi().og_world_spatial(world.id, encodeWireOpt(wire)));
     if (!answer.ok) return answer;
     return { ok: true, value: new SpatialIndex(answer.value) };
   },
@@ -144,19 +145,19 @@ export const worldCustom: Custom["World"] = {
     const d = desc as { with?: readonly Token[]; without?: readonly Token[]; changed?: readonly Token[]; added?: readonly Token[]; removed?: readonly Token[] } | undefined;
     const names = (l?: readonly Token[]) => (l ?? []).map((t) => t.name);
     const wire = d && { with: names(d.with), without: names(d.without), changed: names(d.changed), added: names(d.added), removed: names(d.removed) };
-    const answer = parse<Result<number>>(abi().og_world_query(world.id, json(wire)));
+    const answer = decodeWire<Result<number>>(abi().og_world_query(world.id, encodeWireOpt(wire)));
     if (!answer.ok) return answer;
     return { ok: true, value: new QueryImpl(answer.value, null, world.id, -1) };
   },
   events(world, event) {
     checkAccess("read", event.name);
-    return parse(abi().og_world_events(world.id, event.name));
+    return decodeWire(abi().og_world_events(world.id, event.name));
   },
   emit(world, event, payload) {
     checkAccess("write", event.name);
-    return parse(abi().og_world_emit(world.id, event.name, JSON.stringify(payload ?? {})));
+    return decodeWire(abi().og_world_emit(world.id, event.name, encodeWire(payload ?? {})));
   },
-  instantiate: (world, asset, desc) => structural(parse(abi().og_world_instantiate(world.id, asset, json(desc)))),
+  instantiate: (world, asset, desc) => structural(decodeWire(abi().og_world_instantiate(world.id, asset, encodeWireOpt(desc)))),
 };
 
 type Records = readonly { entity: number | null; value: Record<string, unknown> }[];
@@ -236,11 +237,11 @@ export function worldFor(id: number): World {
 
 export const rates = new Map<number, number>();
 
-/** An engine's tick rate, og.Time's `rate` (GameDesc.tick, else project.ogt's, else 60), read once: the one source every time here counts from. */
+/** An engine's tick rate, og.Time's `rate` (GameDesc.tick, else project.ts's, else 60), read once: the one source every time here counts from. */
 export function rateOf(engine: number): number {
   let rate = rates.get(engine);
   if (rate === undefined) {
-    const time = parse<Result<{ rate: number }>>(abi().og_world_resource(engine, "og.Time"));
+    const time = decodeWire<Result<{ rate: number }>>(abi().og_world_resource(engine, "og.Time"));
     if (!time.ok) throw new Error(`engine ${engine} has no clock: ${time.reason}`);
     rates.set(engine, (rate = time.value.rate));
   }

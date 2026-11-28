@@ -616,13 +616,22 @@ impl Program {
                 math.set("hypot", rquickjs::function::Func::from(|v: rquickjs::function::Rest<f64>| {
                     v.0.into_iter().fold(0.0, libm::hypot)
                 }))?;
-                ctx.globals().set("__procgen", Function::new(ctx.clone(), |ctx: rquickjs::Ctx<'_>, name: String, args: String| {
-                    let call = || -> Result<String, String> {
-                        let args: Vec<Json> = serde_json::from_str(&args).map_err(|e| e.to_string())?;
-                        Ok(og_generation::invoke(&name, &args)?.to_string())
+                fn procgen_invoke<'js>(
+                    ctx: rquickjs::Ctx<'js>,
+                    name: String,
+                    args: rquickjs::TypedArray<'js, u8>,
+                ) -> rquickjs::Result<rquickjs::TypedArray<'js, u8>> {
+                    // SAFETY: copy/read synchronously while no JS runs.
+                    let bytes = match unsafe { args.as_bytes() } {
+                        Some(b) => b,
+                        None => return Err(rquickjs::Exception::throw_message(&ctx, "detached __procgen buffer")),
                     };
-                    call().map_err(|e| rquickjs::Exception::throw_message(&ctx, &e))
-                })?)?;
+                    match og_generation::invoke(&name, bytes) {
+                        Ok(out) => rquickjs::TypedArray::new(ctx.clone(), out),
+                        Err(e) => Err(rquickjs::Exception::throw_message(&ctx, &e)),
+                    }
+                }
+                ctx.globals().set("__procgen", Function::new(ctx.clone(), procgen_invoke)?)?;
                 author::install(&ctx, Arc::clone(&self.author_inputs))?;
                 ctx.globals().set("__context", ctx.json_parse(self.context.as_bytes())?)?;
                 let encode: Function = ctx.eval(include_str!("generator_value.js"))?;

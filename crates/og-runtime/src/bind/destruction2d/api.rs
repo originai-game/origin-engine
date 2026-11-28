@@ -63,11 +63,11 @@ pub(super) fn queue(eng: &Engine, op: Op) {
     lock(&eng.modules.destruction2d.0).state.ops.push(op);
 }
 
-pub fn og_destruction_carve2d(world: u32, entity: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_destruction_carve2d(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         let entity = terrain_of(&eng, entity)?;
-        let d: Carve2dDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: Carve2dDesc = wire::decode(desc, "desc")?;
         queue(
             &eng,
             Op::Carve {
@@ -80,11 +80,11 @@ pub fn og_destruction_carve2d(world: u32, entity: f64, desc: Option<String>) -> 
     })()
 }
 
-pub fn og_destruction_fill2d(world: u32, entity: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_destruction_fill2d(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         let entity = terrain_of(&eng, entity)?;
-        let d: Fill2dDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: Fill2dDesc = wire::decode(desc, "desc")?;
         queue(
             &eng,
             Op::Fill {
@@ -98,10 +98,10 @@ pub fn og_destruction_fill2d(world: u32, entity: f64, desc: Option<String>) -> R
     })()
 }
 
-pub fn og_destruction_explode2d(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_destruction_explode2d(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let d: Explosion2dDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: Explosion2dDesc = wire::decode(desc, "desc")?;
         let op = Op::Explode {
             point: point2(d.point)?,
             radius: size(d.radius, "radius")?,
@@ -127,7 +127,7 @@ pub fn og_destruction_explode2d(world: u32, desc: Option<String>) -> Result<(), 
 pub fn og_destruction_fracture2d(
     world: u32,
     entity: f64,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
@@ -138,7 +138,7 @@ pub fn og_destruction_fracture2d(
                 e.to_bits()
             ));
         }
-        let d: Fracture2dDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: Fracture2dDesc = wire::decode(desc, "desc")?;
         queue(
             &eng,
             Op::Fracture {
@@ -153,12 +153,12 @@ pub fn og_destruction_fracture2d(
 pub fn og_destruction_cell2d(
     world: u32,
     entity: f64,
-    point: String,
+    point: &[u8],
 ) -> Result<serde_json::Value, String> {
     let r = (|| -> Result<u32, String> {
         let eng = engine(world)?;
         let key = terrain_of(&eng, entity)?;
-        let p = point2(wire::arg(Some(&point), "point")?)?;
+        let p = point2(wire::decode(Some(point), "point")?)?;
         let g = lock(&eng.modules.destruction2d.0);
         let t = g.state.terrains.get(&key).ok_or_else(|| {
             format!("entity {key}'s og.PixelTerrain is not filled yet (the tick after it is added)")

@@ -13,7 +13,7 @@
 
 use super::{MAX_VALUE, call, request, valid_key, with};
 use crate::engine::{engine, running};
-use crate::{host::wire, parse};
+use crate::host::wire;
 use og_core::Reflect;
 use serde_json::{Value, json};
 
@@ -75,12 +75,12 @@ fn ask(world: u32, method: &str, args: Result<Value, String>) -> Result<u32, Str
 
 // ── purchases ────────────────────────────────────────────────────────────
 
-pub fn og_platform_products(world: u32, desc: Option<String>) -> Result<u32, String> {
+pub fn og_platform_products(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     ask(
         world,
         "purchase.products",
         (|| {
-            let d: wire::ProductsDesc = wire::arg(desc.as_deref(), "desc")?;
+            let d: wire::ProductsDesc = wire::decode(desc, "desc")?;
             let ids = d.ids;
             if ids.len() > 100 {
                 return Err(format!(
@@ -96,12 +96,12 @@ pub fn og_platform_products(world: u32, desc: Option<String>) -> Result<u32, Str
     )
 }
 
-pub fn og_platform_purchase(world: u32, desc: Option<String>) -> Result<u32, String> {
+pub fn og_platform_purchase(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     ask(
         world,
         "purchase.buy",
         (|| {
-            let d: wire::PurchaseDesc = wire::arg(desc.as_deref(), "desc")?;
+            let d: wire::PurchaseDesc = wire::decode(desc, "desc")?;
             let product = d.product.as_str();
             named("a product id", product)?;
             let quantity = d.quantity.clamp(1, 99);
@@ -183,8 +183,8 @@ pub fn og_platform_granted(world: u32, purchase: String) -> bool {
 
 // ── ads ──────────────────────────────────────────────────────────────────
 
-fn ad_args(desc: Option<String>) -> Result<Value, String> {
-    let d: wire::AdDesc = wire::arg(desc.as_deref(), "desc")?;
+fn ad_args(desc: Option<&[u8]>) -> Result<Value, String> {
+    let d: wire::AdDesc = wire::decode(desc, "desc")?;
     let kind = d.kind.as_str();
     let placement = d.placement.as_str();
     let placement = if placement.is_empty() {
@@ -196,11 +196,11 @@ fn ad_args(desc: Option<String>) -> Result<Value, String> {
     Ok(json!({ "kind": kind, "placement": placement }))
 }
 
-pub fn og_platform_ad_ready(world: u32, desc: Option<String>) -> Result<u32, String> {
+pub fn og_platform_ad_ready(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     ask(world, "ad.ready", ad_args(desc))
 }
 
-pub fn og_platform_show_ad(world: u32, desc: Option<String>) -> Result<u32, String> {
+pub fn og_platform_show_ad(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     ask(world, "ad.show", ad_args(desc))
 }
 
@@ -214,12 +214,12 @@ pub fn og_platform_achievement_unlock(world: u32, id: String) -> Result<u32, Str
     )
 }
 
-pub fn og_platform_achievement_progress(world: u32, desc: Option<String>) -> Result<u32, String> {
+pub fn og_platform_achievement_progress(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     ask(
         world,
         "achievement.progress",
         (|| {
-            let raw = parse(desc.as_deref())?;
+            let raw = crate::host::wire::decode_value(desc)?;
             let d: wire::AchievementProgressDesc = wire::value(&raw, "desc")?;
             let id = d.id.as_str();
             named("an achievement id", id)?;
@@ -243,8 +243,8 @@ pub fn og_platform_player(world: u32) -> u32 {
     call(world, "player.get", json!({}), false).unwrap_or(0)
 }
 
-pub fn og_platform_friends(world: u32, desc: Option<String>) -> u32 {
-    let d: wire::FriendsDesc = wire::arg(desc.as_deref(), "desc").unwrap_or_default();
+pub fn og_platform_friends(world: u32, desc: Option<&[u8]>) -> u32 {
+    let d: wire::FriendsDesc = wire::decode(desc, "desc").unwrap_or_default();
     let count = d.count.clamp(1, 200);
     call(world, "friends.list", json!({ "count": count }), false).unwrap_or(0)
 }
@@ -252,12 +252,12 @@ pub fn og_platform_friends(world: u32, desc: Option<String>) -> u32 {
 /// An invite's payload, encoded, at most this.
 const MAX_PAYLOAD: usize = 1024;
 
-pub fn og_platform_invite_send(world: u32, desc: Option<String>) -> Result<u32, String> {
+pub fn og_platform_invite_send(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     ask(
         world,
         "invite.send",
         (|| {
-            let d: wire::InviteDesc = wire::arg(desc.as_deref(), "desc")?;
+            let d: wire::InviteDesc = wire::decode(desc, "desc")?;
             let to = d.to.as_str();
             if !to.is_empty() {
                 token("a friend's player id", to)?;
@@ -288,12 +288,12 @@ pub fn og_platform_invites(world: u32) -> u32 {
 
 // ── share ────────────────────────────────────────────────────────────────
 
-pub fn og_platform_share(world: u32, desc: Option<String>) -> Result<u32, String> {
+pub fn og_platform_share(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     ask(
         world,
         "share",
         (|| {
-            let d: wire::ShareDesc = wire::arg(desc.as_deref(), "desc")?;
+            let d: wire::ShareDesc = wire::decode(desc, "desc")?;
             let text = d.text.trim();
             let chars = text.chars().count();
             if chars == 0 || chars > 280 {

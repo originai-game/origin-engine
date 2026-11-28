@@ -492,7 +492,8 @@ pub(crate) fn start_project_flow(
 /// Starts the flow project.ogt's `flow` declares (dialogue `name`, loaded
 /// and prepared): og.flow.current's from now on.
 fn start_declared(world: u32, name: &str) -> Result<(), String> {
-    let flow = og_flow_start(world, Some(json!({ "dialogue": name }).to_string()))?;
+    let desc = crate::host::wire::encode_value(&json!({ "dialogue": name }));
+    let flow = og_flow_start(world, Some(&desc))?;
     let st = state(world)?;
     lock(&st).saved.declared = flow.as_f64().map(|f| f as u64);
     Ok(())
@@ -504,8 +505,8 @@ pub fn og_flow_current(world: u32) -> Option<u64> {
     rt.saved.declared.filter(|f| rt.views.contains_key(f))
 }
 
-pub fn og_flow_start(world: u32, desc: Option<String>) -> Result<Value, String> {
-    let d: FlowStartDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_flow_start(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
+    let d: FlowStartDesc = crate::host::wire::decode(desc, "desc")?;
     let eng = engine(world)?;
     let w = eng.world().map_err(|e| {
         format!("og.flow.start spawns a flow's decks: call it outside a system ({e})")
@@ -521,10 +522,12 @@ pub fn og_flow_start(world: u32, desc: Option<String>) -> Result<Value, String> 
     } else {
         d.decks.min(MAX_DECKS)
     };
-    let started = og_story_start(
-        world,
-        Some(json!({ "dialogue": d.dialogue, "node": d.node, "hold": HEADER }).to_string()),
-    )?;
+    let story_desc = crate::host::wire::encode_value(&json!({
+        "dialogue": d.dialogue,
+        "node": d.node,
+        "hold": HEADER
+    }));
+    let started = og_story_start(world, Some(&story_desc))?;
     let conversation = started
         .as_u64()
         .ok_or("og.story.start answered no conversation")? as u32;
@@ -983,8 +986,8 @@ pub fn og_flow_inspect(world: u32, flow: f64, hotspot: String) -> Result<(), Str
     queue(world, flow, Op::Inspect(hotspot))
 }
 
-pub fn og_flow_gesture(world: u32, flow: f64, desc: Option<String>) -> Result<(), String> {
-    let d: FlowGestureDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_flow_gesture(world: u32, flow: f64, desc: Option<&[u8]>) -> Result<(), String> {
+    let d: FlowGestureDesc = crate::host::wire::decode(desc, "desc")?;
     if !matches!(d.kind.as_str(), "swipe" | "drag") {
         return Err(format!(
             "FlowGestureDesc.kind '{}' must be 'swipe' or 'drag'",
@@ -1006,8 +1009,8 @@ pub fn og_flow_gesture(world: u32, flow: f64, desc: Option<String>) -> Result<()
     Ok(())
 }
 
-pub fn og_flow_set_music(world: u32, flow: f64, desc: Option<String>) -> Result<(), String> {
-    let d: FlowMusicDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_flow_set_music(world: u32, flow: f64, desc: Option<&[u8]>) -> Result<(), String> {
+    let d: FlowMusicDesc = crate::host::wire::decode(desc, "desc")?;
     queue(world, flow, Op::SetMusic(d))
 }
 
@@ -1044,8 +1047,8 @@ pub fn og_flow_checkpoint(world: u32, flow: f64) -> Result<FlowCheckpoint, Strin
     })
 }
 
-pub fn og_flow_jump(world: u32, flow: f64, desc: Option<String>) -> Result<(), String> {
-    let d: FlowJumpDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_flow_jump(world: u32, flow: f64, desc: Option<&[u8]>) -> Result<(), String> {
+    let d: FlowJumpDesc = crate::host::wire::decode(desc, "desc")?;
     queue(world, flow, Op::Jump(d))
 }
 

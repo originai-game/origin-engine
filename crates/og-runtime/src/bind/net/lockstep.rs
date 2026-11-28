@@ -2,8 +2,8 @@
 
 use super::*;
 
-pub fn og_net_submit(world: u32, input: Option<String>) -> Result<(), String> {
-    let d = parse(input.as_deref())?;
+pub fn og_net_submit(world: u32, input: Option<&[u8]>) -> Result<(), String> {
+    let d = crate::host::wire::decode_value(input)?;
     let i: crate::host::wire::InputDesc = crate::host::wire::value(&d, "input")?;
     // Only the fields given are written; the rest keep og.PlayerInput's defaults.
     let mut fields = serde_json::Map::new();
@@ -112,8 +112,8 @@ pub(super) fn fingerprint(parts: &[&crate::host::codec::Layout], max: u32) -> u6
     h.finish().max(1)
 }
 
-pub fn og_net_shape(world: u32, desc: Option<String>) -> Result<(), String> {
-    let d: crate::host::wire::NetShapeDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_net_shape(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
+    let d: crate::host::wire::NetShapeDesc = crate::host::wire::decode(desc, "desc")?;
     let eng = engine_of(world)?;
     let w = match eng.world() {
         Ok(w) => w,
@@ -197,7 +197,7 @@ pub fn og_net_shape(world: u32, desc: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
-pub fn og_net_submit_input(world: u32, component: String, value: String) -> Result<(), String> {
+pub fn og_net_submit_input(world: u32, component: String, value: &[u8]) -> Result<(), String> {
     let (shape, eng) = {
         let e = engine_of(world)?;
         (with(world, |n| n.shape.clone()), e)
@@ -214,7 +214,7 @@ pub fn og_net_submit_input(world: u32, component: String, value: String) -> Resu
             shape.input
         ));
     }
-    let v = parse(Some(&value))?;
+    let v = crate::host::wire::decode_value(Some(value))?;
     if v.get("player").is_some() || v.get("tick").is_some() {
         return Err("og.net.submitInput: `player` and `tick` are the engine's".into());
     }
@@ -230,7 +230,7 @@ pub fn og_net_submit_input(world: u32, component: String, value: String) -> Resu
     }
 }
 
-pub fn og_net_command(world: u32, component: String, value: String) -> Result<(), String> {
+pub fn og_net_command(world: u32, component: String, value: &[u8]) -> Result<(), String> {
     let eng = engine_of(world)?;
     let shape = with(world, |n| n.shape.clone());
     let name =
@@ -248,7 +248,7 @@ pub fn og_net_command(world: u32, component: String, value: String) -> Result<()
             shape.command
         ));
     }
-    let v = parse(Some(&value))?;
+    let v = crate::host::wire::decode_value(Some(value))?;
     if v.get("player").is_some() {
         return Err("og.net.command: `player` is the engine's (the seat that gave it)".into());
     }

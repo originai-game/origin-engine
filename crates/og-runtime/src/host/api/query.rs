@@ -2,13 +2,13 @@
 
 use super::*;
 
-pub fn og_world_query(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_world_query(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     if running(world).is_some() {
         return Err("a system receives its query as its first argument; world.query is for commands and callbacks".into());
     }
     (|| {
         let eng = engine(world)?;
-        let desc: wire::QueryDesc = wire::arg(desc.as_deref(), "desc")?;
+        let desc: wire::QueryDesc = wire::decode(desc, "desc")?;
         let names = |v: &[Value]| -> Vec<String> {
             v.iter()
                 .filter_map(|n| n.as_str().map(str::to_string))

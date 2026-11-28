@@ -13,39 +13,39 @@ fn quat_json(q: glam::Quat) -> Value {
     json!({ "x": f64::from(q.x), "y": f64::from(q.y), "z": f64::from(q.z), "w": f64::from(q.w) })
 }
 
-pub fn og_transform_compose(position: String, quaternion: String, scale: String) -> glam::Mat4 {
-    let p: glam::Vec3 = wire::arg(Some(&position), "position").unwrap_or_default();
-    let q: glam::Quat = wire::arg(Some(&quaternion), "quaternion").unwrap_or_default();
-    let s: glam::Vec3 = wire::arg(Some(&scale), "scale").unwrap_or_default();
+pub fn og_transform_compose(position: &[u8], quaternion: &[u8], scale: &[u8]) -> glam::Mat4 {
+    let p: glam::Vec3 = wire::decode(Some(position), "position").unwrap_or_default();
+    let q: glam::Quat = wire::decode(Some(quaternion), "quaternion").unwrap_or_default();
+    let s: glam::Vec3 = wire::decode(Some(scale), "scale").unwrap_or_default();
     glam::Mat4::from_scale_rotation_translation(s, q, p)
 }
 
-pub fn og_transform_decompose(matrix: String) -> Value {
-    let m: glam::Mat4 = wire::arg(Some(&matrix), "matrix").unwrap_or_default();
+pub fn og_transform_decompose(matrix: &[u8]) -> Value {
+    let m: glam::Mat4 = wire::decode(Some(matrix), "matrix").unwrap_or_default();
     let (s, q, p) = m.to_scale_rotation_translation();
     json!({ "position": vec3_json(p), "quaternion": quat_json(q), "scale": vec3_json(s) })
 }
 
 /// The rotation that points -Z from `eye` towards `target`, +Y up by default.
-pub fn og_transform_look_at(eye: String, target: String, up: Option<String>) -> glam::Quat {
-    let eye: glam::Vec3 = wire::arg(Some(&eye), "eye").unwrap_or_default();
-    let target: glam::Vec3 = wire::arg(Some(&target), "target").unwrap_or_default();
-    let up: glam::Vec3 = wire::arg(up.as_deref(), "up").unwrap_or_default();
+pub fn og_transform_look_at(eye: &[u8], target: &[u8], up: Option<&[u8]>) -> glam::Quat {
+    let eye: glam::Vec3 = wire::decode(Some(eye), "eye").unwrap_or_default();
+    let target: glam::Vec3 = wire::decode(Some(target), "target").unwrap_or_default();
+    let up: glam::Vec3 = wire::decode(up, "up").unwrap_or_default();
     og_core::facing::camera_look(eye, target, up)
 }
 
 /// The rotation that points an object's +Z from `position` towards `target`.
-pub fn og_transform_face(position: String, target: String, up: Option<String>) -> glam::Quat {
-    let position: glam::Vec3 = wire::arg(Some(&position), "position").unwrap_or_default();
-    let target: glam::Vec3 = wire::arg(Some(&target), "target").unwrap_or_default();
-    let up: glam::Vec3 = wire::arg(up.as_deref(), "up").unwrap_or_default();
+pub fn og_transform_face(position: &[u8], target: &[u8], up: Option<&[u8]>) -> glam::Quat {
+    let position: glam::Vec3 = wire::decode(Some(position), "position").unwrap_or_default();
+    let target: glam::Vec3 = wire::decode(Some(target), "target").unwrap_or_default();
+    let up: glam::Vec3 = wire::decode(up, "up").unwrap_or_default();
     og_core::facing::look(position, target, up)
 }
 
 /// A rotation argument as a unit quaternion (one that is not a rotation:
 /// the identity).
-pub(crate) fn rotation_arg(quaternion: &str, name: &str) -> glam::Quat {
-    let q: glam::Quat = wire::arg(Some(quaternion), name).unwrap_or_default();
+pub(crate) fn rotation_arg(quaternion: &[u8], name: &str) -> glam::Quat {
+    let q: glam::Quat = wire::decode(Some(quaternion), name).unwrap_or_default();
     if q.is_finite() && q.length_squared() > 0.0 {
         q.normalize()
     } else {
@@ -53,28 +53,28 @@ pub(crate) fn rotation_arg(quaternion: &str, name: &str) -> glam::Quat {
     }
 }
 
-pub fn og_transform_forward(quaternion: String) -> glam::Vec3 {
-    og_core::facing::forward(rotation_arg(&quaternion, "quaternion"))
+pub fn og_transform_forward(quaternion: &[u8]) -> glam::Vec3 {
+    og_core::facing::forward(rotation_arg(quaternion, "quaternion"))
 }
 
-pub fn og_transform_right(quaternion: String) -> glam::Vec3 {
-    og_core::facing::right(rotation_arg(&quaternion, "quaternion"))
+pub fn og_transform_right(quaternion: &[u8]) -> glam::Vec3 {
+    og_core::facing::right(rotation_arg(quaternion, "quaternion"))
 }
 
-pub fn og_transform_up(quaternion: String) -> glam::Vec3 {
-    og_core::facing::up(rotation_arg(&quaternion, "quaternion"))
+pub fn og_transform_up(quaternion: &[u8]) -> glam::Vec3 {
+    og_core::facing::up(rotation_arg(quaternion, "quaternion"))
 }
 
-pub fn og_transform_camera_forward(quaternion: String) -> glam::Vec3 {
-    og_core::facing::camera_forward(rotation_arg(&quaternion, "quaternion"))
+pub fn og_transform_camera_forward(quaternion: &[u8]) -> glam::Vec3 {
+    og_core::facing::camera_forward(rotation_arg(quaternion, "quaternion"))
 }
 
-pub fn og_transform_camera_right(quaternion: String) -> glam::Vec3 {
-    og_core::facing::camera_right(rotation_arg(&quaternion, "quaternion"))
+pub fn og_transform_camera_right(quaternion: &[u8]) -> glam::Vec3 {
+    og_core::facing::camera_right(rotation_arg(quaternion, "quaternion"))
 }
 
-pub fn og_transform_heading(quaternion: String) -> f64 {
-    og_core::facing::heading(rotation_arg(&quaternion, "quaternion")) as f64
+pub fn og_transform_heading(quaternion: &[u8]) -> f64 {
+    og_core::facing::heading(rotation_arg(quaternion, "quaternion")) as f64
 }
 
 pub fn og_transform_from_heading(heading: f64) -> glam::Quat {
@@ -83,18 +83,18 @@ pub fn og_transform_from_heading(heading: f64) -> glam::Quat {
 
 /// The rotation about +Z that points a 2D thing's +X from `position`
 /// towards `target` (their xy).
-pub fn og_transform_face2d(position: String, target: String) -> glam::Quat {
-    let position: glam::Vec3 = wire::arg(Some(&position), "position").unwrap_or_default();
-    let target: glam::Vec3 = wire::arg(Some(&target), "target").unwrap_or_default();
+pub fn og_transform_face2d(position: &[u8], target: &[u8]) -> glam::Quat {
+    let position: glam::Vec3 = wire::decode(Some(position), "position").unwrap_or_default();
+    let target: glam::Vec3 = wire::decode(Some(target), "target").unwrap_or_default();
     og_core::facing::look_2d(position.truncate(), target.truncate())
 }
 
-pub fn og_transform_forward2d(quaternion: String) -> glam::Vec3 {
-    og_core::facing::forward_2d(rotation_arg(&quaternion, "quaternion"))
+pub fn og_transform_forward2d(quaternion: &[u8]) -> glam::Vec3 {
+    og_core::facing::forward_2d(rotation_arg(quaternion, "quaternion"))
 }
 
-pub fn og_transform_heading2d(quaternion: String) -> f64 {
-    let forward = og_core::facing::forward_2d(rotation_arg(&quaternion, "quaternion"));
+pub fn og_transform_heading2d(quaternion: &[u8]) -> f64 {
+    let forward = og_core::facing::forward_2d(rotation_arg(quaternion, "quaternion"));
     og_core::facing::heading_2d(forward.truncate()) as f64
 }
 
@@ -102,8 +102,8 @@ pub fn og_transform_from_heading2d(heading: f64) -> glam::Quat {
     og_core::facing::from_heading_2d(heading as f32)
 }
 
-pub fn og_transform_from_axis_angle(axis: String, angle: f64) -> glam::Quat {
-    let axis: glam::Vec3 = wire::arg(Some(&axis), "axis").unwrap_or_default();
+pub fn og_transform_from_axis_angle(axis: &[u8], angle: f64) -> glam::Quat {
+    let axis: glam::Vec3 = wire::decode(Some(axis), "axis").unwrap_or_default();
     og_core::math::quat_from_axis_angle(axis, angle as f32)
 }
 
@@ -221,29 +221,29 @@ pub fn og_rng_stream_fork(stream: u32, label: String) -> u32 {
         None => 0,
     }
 }
-/// The weights a `weighted` call passes (a JSON list); none on bad JSON.
-fn weights(text: &str) -> Vec<f64> {
-    serde_json::from_str::<Vec<Option<f64>>>(text)
+/// The weights a `weighted` call passes; none on malformed wire bytes.
+fn weights(bytes: &[u8]) -> Vec<f64> {
+    wire::decode::<Vec<Option<f64>>>(Some(bytes), "weights")
         .map(|w| w.into_iter().map(|x| x.unwrap_or(f64::NAN)).collect())
         .unwrap_or_default()
 }
 
-fn weighted(r: &mut Rng, text: &str) -> i32 {
-    og_core::procgen::weighted(r, &weights(text)).map_or(-1, |i| i as i32)
+fn weighted(r: &mut Rng, bytes: &[u8]) -> i32 {
+    og_core::procgen::weighted(r, &weights(bytes)).map_or(-1, |i| i as i32)
 }
 
 fn permutation(r: &mut Rng, n: u32) -> Vec<u32> {
     og_core::procgen::permutation(r, n.min(1 << 24))
 }
 
-pub fn og_rng_stream_weighted(stream: u32, weights: String) -> i32 {
-    with_stream(stream, -1, |r| weighted(r, &weights))
+pub fn og_rng_stream_weighted(stream: u32, weights: &[u8]) -> i32 {
+    with_stream(stream, -1, |r| weighted(r, weights))
 }
 pub fn og_rng_stream_permutation(stream: u32, n: u32) -> Vec<u32> {
     with_stream(stream, Vec::new(), |r| permutation(r, n))
 }
-pub fn og_rng_weighted(world: u32, weights: String) -> i32 {
-    with_rng(world, -1, |r| weighted(r, &weights))
+pub fn og_rng_weighted(world: u32, weights: &[u8]) -> i32 {
+    with_rng(world, -1, |r| weighted(r, weights))
 }
 pub fn og_rng_permutation(world: u32, n: u32) -> Vec<u32> {
     with_rng(world, Vec::new(), |r| permutation(r, n))
@@ -275,7 +275,7 @@ pub fn og_rng_fork(world: u32, label: String) -> u32 {
 pub fn og_audio_play_feedback(
     world: u32,
     sound: f64,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<Value, String> {
     (|| {
         let eng = engine(world)?;
@@ -286,7 +286,7 @@ pub fn og_audio_play_feedback(
         } else {
             eng.world()?.time().tick
         };
-        let desc: wire::AudioFeedbackDesc = wire::arg(desc.as_deref(), "desc")?;
+        let desc: wire::AudioFeedbackDesc = wire::decode(desc, "desc")?;
         let link = og_audio::link(world).ok_or("world has no audio sink")?;
         link.play_feedback(tick, sound as u64, desc.volume, desc.playback_rate)?;
         Ok(Value::Null)
@@ -355,13 +355,10 @@ fn register_pcm_sound(
 }
 
 /// timelines and themes find it by handle.
-pub fn og_audio_create_sound(
-    world: u32,
-    desc: Option<Vec<u8>>,
-) -> Result<serde_json::Value, String> {
+pub fn og_audio_create_sound(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     (|| {
         let eng = engine(world)?;
-        let d: wire::SoundDesc = crate::host::bin::arg(desc, "desc")?;
+        let d: wire::SoundDesc = crate::host::wire::decode(desc, "desc")?;
         let (rate, channels) = (d.rate, d.channels);
         if !(8_000..=192_000).contains(&rate) {
             return Err(format!("rate {rate} is out of range: 8000 to 192000"));
@@ -501,8 +498,8 @@ fn synth_render(d: &wire::SfxDesc) -> Result<Vec<f32>, String> {
     Ok(render_layers_f32(&layers, v))
 }
 
-pub fn og_audio_synth(desc: Option<String>) -> Result<wire::SfxSamples, String> {
-    let d: wire::SfxDesc = wire::arg(desc.as_deref(), "desc")?;
+pub fn og_audio_synth(desc: Option<&[u8]>) -> Result<wire::SfxSamples, String> {
+    let d: wire::SfxDesc = wire::decode(desc, "desc")?;
     let samples = synth_render(&d)?;
     Ok(wire::SfxSamples {
         samples,
@@ -513,10 +510,10 @@ pub fn og_audio_synth(desc: Option<String>) -> Result<wire::SfxSamples, String> 
 
 pub fn og_audio_create_synth_sound(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     let eng = engine(world)?;
-    let d: wire::SfxDesc = wire::arg(desc.as_deref(), "desc")?;
+    let d: wire::SfxDesc = wire::decode(desc, "desc")?;
     let samples = synth_render(&d)?;
     let pcm: Vec<i16> = samples
         .into_iter()
@@ -722,20 +719,17 @@ fn surface_size(eng: &Engine) -> (f32, f32) {
     (v.width.max(1.0), v.height.max(1.0))
 }
 
-pub fn og_camera_look_at(world: u32, target: String) {
+pub fn og_camera_look_at(world: u32, target: &[u8]) {
     let _ = (|| -> Result<(), String> {
         let eng = engine(world)?;
         let cam = record::Camera::from_json(&resource_value(&eng, "og.Camera")?)?;
         let q = og_core::facing::camera_look(
             cam.position,
-            wire::arg(Some(&target), "target")?,
+            wire::decode(Some(target), "target")?,
             og_core::facing::UP,
         );
         let value = json!({ "quaternion": quat_json(q) });
-        let answer = super::engine::write_resource(world, "og.Camera", &value.to_string());
-        if answer.contains("\"ok\":false") {
-            return Err(answer);
-        }
+        super::engine::write_resource_value(world, "og.Camera", &value)?;
         Ok(())
     })();
 }
@@ -782,11 +776,11 @@ fn camera_view_proj(cam: &record::Camera, w: f32, h: f32) -> glam::Mat4 {
     proj * view
 }
 
-pub fn og_camera_world_to_screen(world: u32, point: String) -> Option<glam::Vec2> {
+pub fn og_camera_world_to_screen(world: u32, point: &[u8]) -> Option<glam::Vec2> {
     let answer = (|| -> Result<Option<glam::Vec2>, String> {
         let eng = engine(world)?;
         let (vp, _, w, h) = view_proj(&eng)?;
-        let p = vp * wire::arg::<glam::Vec3>(Some(&point), "point")?.extend(1.0);
+        let p = vp * wire::decode::<glam::Vec3>(Some(point), "point")?.extend(1.0);
         if p.w <= 0.0 {
             return Ok(None);
         }

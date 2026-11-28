@@ -1,11 +1,9 @@
 use super::*;
 
 /// `og_engine_write_resource`.
-pub fn write_resource(world: u32, resource: &str, value: &str) -> String {
-    match parse(Some(value)).and_then(|v| write_resource_value(world, resource, &v)) {
-        Ok(()) => super::ok_void(),
-        Err(e) => refuse(e),
-    }
+pub fn write_resource(world: u32, resource: &str, value: &[u8]) -> Result<(), String> {
+    let v = crate::host::wire::decode_value(Some(value))?;
+    write_resource_value(world, resource, &v)
 }
 
 /// Writes the fields `value` names into a resource (the others keep
@@ -249,80 +247,74 @@ pub fn read_resource(world: u32, resource: &str) -> Vec<u8> {
 }
 
 /// `og_engine_write_resource_bytes`.
-pub fn write_resource_bytes(world: u32, resource: &str, bytes: &[u8]) -> String {
-    let write = || -> Result<(), String> {
-        let Some((record, epoch)) = bytes.split_last_chunk::<4>() else {
-            return Err("the bytes carry no layout epoch".into());
-        };
-        if u32::from_le_bytes(*epoch) != layout_epoch() {
+pub fn write_resource_bytes(world: u32, resource: &str, bytes: &[u8]) -> Result<(), String> {
+    let Some((record, epoch)) = bytes.split_last_chunk::<4>() else {
+        return Err("the bytes carry no layout epoch".into());
+    };
+    if u32::from_le_bytes(*epoch) != layout_epoch() {
+        return Err(format!(
+            "'{resource}' was read with a layout that no longer holds (a reload or a new engine): take world.resource({resource}) again"
+        ));
+    }
+    let eng = engine(world)?;
+    let id = resource_id(&eng, resource)?;
+    // Read-only fields keep the engine's value whatever the bytes say.
+    let readonly: Vec<(usize, usize)> = {
+        let st = eng.state.borrow();
+        let layout = st
+            .layouts
+            .get(resource)
+            .filter(|l| l.kind == RecordKind::Resource && !computed_resource(resource))
+            .ok_or_else(|| format!("'{resource}' is not a registered resource"))?;
+        if layout.size() != record.len() {
             return Err(format!(
-                "'{resource}' was read with a layout that no longer holds (a reload or a new engine): take world.resource({resource}) again"
+                "'{resource}' is {} bytes packed, got {}",
+                layout.size(),
+                record.len()
             ));
         }
-        let eng = engine(world)?;
-        let id = resource_id(&eng, resource)?;
-        // Read-only fields keep the engine's value whatever the bytes say.
-        let readonly: Vec<(usize, usize)> = {
-            let st = eng.state.borrow();
-            let layout = st
-                .layouts
-                .get(resource)
-                .filter(|l| l.kind == RecordKind::Resource && !computed_resource(resource))
-                .ok_or_else(|| format!("'{resource}' is not a registered resource"))?;
-            if layout.size() != record.len() {
-                return Err(format!(
-                    "'{resource}' is {} bytes packed, got {}",
-                    layout.size(),
-                    record.len()
-                ));
+        let mut at = 0;
+        let mut out = Vec::new();
+        for f in layout.fields.iter() {
+            let n = f.ty.size();
+            if f.readonly {
+                out.push((at, n));
             }
-            let mut at = 0;
-            let mut out = Vec::new();
-            for f in layout.fields.iter() {
-                let n = f.ty.size();
-                if f.readonly {
-                    out.push((at, n));
-                }
-                at += n;
-            }
-            out
-        };
-        let patched = |current: Vec<u8>| -> Vec<u8> {
-            let mut b = record.to_vec();
-            for (at, n) in &readonly {
-                b[*at..at + n].copy_from_slice(&current[*at..at + n]);
-            }
-            b
-        };
-        if let Some(f) = running(world) {
-            let declared = eng.state.borrow().systems[f.system]
-                .writes
-                .iter()
-                .any(|w| w == resource);
-            if !declared {
-                return Err(super::api::undeclared(&eng, f.system, "write", resource));
-            }
-            // SAFETY: the frame is published while its system runs.
-            let ctx = unsafe { f.ctx() };
-            let b = if readonly.is_empty() {
-                record.to_vec()
-            } else {
-                patched(ctx.resource_bytes(id).map_err(err)?)
-            };
-            return ctx.set_resource_bytes(id, &b).map_err(err);
+            at += n;
         }
-        let w = eng.world()?;
+        out
+    };
+    let patched = |current: Vec<u8>| -> Vec<u8> {
+        let mut b = record.to_vec();
+        for (at, n) in &readonly {
+            b[*at..at + n].copy_from_slice(&current[*at..at + n]);
+        }
+        b
+    };
+    if let Some(f) = running(world) {
+        let declared = eng.state.borrow().systems[f.system]
+            .writes
+            .iter()
+            .any(|w| w == resource);
+        if !declared {
+            return Err(super::api::undeclared(&eng, f.system, "write", resource));
+        }
+        // SAFETY: the frame is published while its system runs.
+        let ctx = unsafe { f.ctx() };
         let b = if readonly.is_empty() {
             record.to_vec()
         } else {
-            patched(w.resource_bytes(id).map_err(err)?)
+            patched(ctx.resource_bytes(id).map_err(err)?)
         };
-        w.insert_resource_bytes(id, &b).map_err(err)
-    };
-    match write() {
-        Ok(()) => super::ok_void(),
-        Err(e) => refuse(e),
+        return ctx.set_resource_bytes(id, &b).map_err(err);
     }
+    let w = eng.world()?;
+    let b = if readonly.is_empty() {
+        record.to_vec()
+    } else {
+        patched(w.resource_bytes(id).map_err(err)?)
+    };
+    w.insert_resource_bytes(id, &b).map_err(err)
 }
 
 // ── views ───────────────────────────────────────────────────────────────────

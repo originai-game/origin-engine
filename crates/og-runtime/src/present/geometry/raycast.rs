@@ -185,13 +185,13 @@ pub(crate) fn before_tick(eng: &Engine, world: &mut World) {
 
 pub fn og_render_raycast(
     world: u32,
-    ray: String,
-    desc: Option<String>,
+    ray: &[u8],
+    desc: Option<&[u8]>,
 ) -> Result<Vec<crate::host::wire::GeometryHit>, String> {
     (|| {
         let eng = engine(world)?;
-        let r: wire::Ray = wire::arg(Some(&ray), "ray")?;
-        let d: wire::RaycastGeometryDesc = wire::arg(desc.as_deref(), "desc")?;
+        let r: wire::Ray = wire::decode(Some(ray), "ray")?;
+        let d: wire::RaycastGeometryDesc = wire::decode(desc, "desc")?;
         let (origin, dir) = (r.origin, r.direction);
         if !origin.is_finite() || !dir.is_finite() || dir.length_squared() < 1e-20 {
             return Err(

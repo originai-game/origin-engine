@@ -50,14 +50,14 @@ pub(super) fn given(raw: &Value, key: &str, value: f32) -> Option<f32> {
 pub(super) fn queue<T: wire::FromJson + Default>(
     world: u32,
     entity: f64,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
     make: impl FnOnce(T, &Value, &Settings) -> Result<Goal, String>,
 ) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         let e = Entity::from_bits(entity as u64);
         let s = agent_of(&eng, e)?;
-        let raw = parse(desc.as_deref())?;
+        let raw = wire::decode_value(desc)?;
         let goal = make(wire::value(&raw, "desc")?, &raw, &s)?;
         if !goal.heading.is_finite() || !goal.duration.is_finite() || goal.duration < 0.0 {
             return Err(
@@ -84,7 +84,7 @@ pub(super) fn need_drive(s: &Settings, what: &str) -> Result<(), String> {
     }
 }
 
-pub fn og_motion_pose(world: u32, entity: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_motion_pose(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(), String> {
     queue(world, entity, desc, |d: PoseGoalDesc, _, _| {
         Ok(Goal {
             kind: Kind::Pose,
@@ -102,7 +102,7 @@ pub fn og_motion_pose(world: u32, entity: f64, desc: Option<String>) -> Result<(
     })
 }
 
-pub fn og_motion_place(world: u32, entity: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_motion_place(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(), String> {
     queue(world, entity, desc, |d: PlaceGoalDesc, _, s| {
         need_drive(s, "place")?;
         Ok(Goal {
@@ -121,7 +121,7 @@ pub fn og_motion_place(world: u32, entity: f64, desc: Option<String>) -> Result<
     })
 }
 
-pub fn og_motion_face(world: u32, entity: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_motion_face(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(), String> {
     queue(world, entity, desc, |d: FaceGoalDesc, _, s| {
         need_drive(s, "face")?;
         Ok(Goal {
@@ -140,7 +140,7 @@ pub fn og_motion_face(world: u32, entity: f64, desc: Option<String>) -> Result<(
     })
 }
 
-pub fn og_motion_walk_to(world: u32, entity: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_motion_walk_to(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(), String> {
     queue(world, entity, desc, |d: WalkGoalDesc, raw, s| {
         need_drive(s, "walkTo")?;
         let speed = d.speed;
@@ -183,7 +183,7 @@ pub fn og_motion_walk_to(world: u32, entity: f64, desc: Option<String>) -> Resul
     })
 }
 
-pub fn og_motion_jump(world: u32, entity: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_motion_jump(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(), String> {
     queue(world, entity, desc, |d: JumpGoalDesc, raw, s| {
         need_drive(s, "jump")?;
         let (height, distance, prepare, recover) = (d.height, d.distance, d.prepare, d.recover);

@@ -2,9 +2,9 @@
 
 use super::*;
 
-pub fn og_render_floating_text(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_render_floating_text(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     engine(world).and_then(|eng| {
-        let d: crate::host::wire::FloatingTextDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: crate::host::wire::FloatingTextDesc = crate::host::wire::decode(desc, "desc")?;
         let text = d.text;
         let (family, named) = match d.font {
             None => {

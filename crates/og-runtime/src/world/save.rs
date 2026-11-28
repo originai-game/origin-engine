@@ -114,9 +114,9 @@ fn selection_ids(
 }
 
 /// `World.snapshot`.
-pub fn og_world_snapshot(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_world_snapshot(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     let eng = engine(world)?;
-    let desc: crate::host::wire::SnapshotDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+    let desc: crate::host::wire::SnapshotDesc = crate::host::wire::decode(desc, "desc")?;
     let version = eng.state.borrow().save_version;
     let taken = if let Some(f) = running(world) {
         // SAFETY: the frame is published while its system runs.
@@ -282,11 +282,10 @@ fn refusal(e: og_core::Error) -> String {
 pub fn og_world_restore(
     world: u32,
     save: String,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     let eng = engine(world)?;
-    let crate::host::wire::RestoreDesc { session } =
-        crate::host::wire::arg(desc.as_deref(), "desc")?;
+    let crate::host::wire::RestoreDesc { session } = crate::host::wire::decode(desc, "desc")?;
     let current = eng.state.borrow().save_version;
     let (snapshot, ui) = {
         let s = checked_save(&save, current)?;

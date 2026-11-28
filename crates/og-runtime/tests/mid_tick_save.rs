@@ -36,7 +36,7 @@ struct Script {
     saver: u32,
     loader: u32,
     saved: Option<String>,
-    pushes: Vec<String>,
+    pushes: Vec<Result<(), String>>,
 }
 
 struct Game(Rc<RefCell<Script>>);
@@ -47,6 +47,10 @@ fn value(text: String) -> Value {
     v["value"].clone()
 }
 
+fn wire(v: Value) -> Vec<u8> {
+    og_runtime::wire::encode_value(&v)
+}
+
 impl Hooks for Game {
     fn dispatch(&self, call: &Dispatch) -> Result<String, String> {
         if call.kind != 0 {
@@ -54,16 +58,8 @@ impl Hooks for Game {
         }
         let w = call.engine;
         let tick = og_world_get_tick(w);
-        let counter: f64 = serde_json::from_str(&og_runtime::host_impl::json(og_world_find(
-            w,
-            "counter".into(),
-        )))
-        .unwrap();
-        let mut c = value(og_runtime::host_impl::answer(og_world_get(
-            w,
-            counter,
-            "RpCount".into(),
-        )));
+        let counter = og_world_find(w, "counter".into()).unwrap() as f64;
+        let mut c = og_world_get(w, counter, "RpCount".into()).unwrap();
         let num = |c: &Value, k: &str| c[k].as_f64().unwrap();
         match call.id {
             COUNT => {
@@ -75,7 +71,8 @@ impl Hooks for Game {
                 let mut s = self.0.borrow_mut();
                 if w == s.saver && tick == SAVE_AT {
                     s.saved = Some(
-                        value(og_runtime::host_impl::answer(og_world_snapshot(w, None)))
+                        og_world_snapshot(w, None)
+                            .unwrap()
                             .as_str()
                             .unwrap()
                             .to_string(),
@@ -83,26 +80,14 @@ impl Hooks for Game {
                 }
                 if w == s.loader && tick == RESTORE_AT {
                     let saved = s.saved.clone().expect("saved first");
-                    value(og_runtime::host_impl::answer(og_world_restore(
-                        w, saved, None,
-                    )));
+                    og_world_restore(w, saved, None).unwrap();
                 }
                 if tick == PUSH_AT {
-                    let boxed: f64 = serde_json::from_str(&og_runtime::host_impl::json(
-                        og_world_find(w, "box".into()),
-                    ))
-                    .unwrap();
-                    let up = json!({ "x": 0.5, "y": 6.0, "z": 0.0 }).to_string();
-                    value(og_runtime::host_impl::answer(og_physics_apply_impulse(
-                        w,
-                        boxed,
-                        up.clone(),
-                        None,
-                    )));
+                    let boxed = og_world_find(w, "box".into()).unwrap() as f64;
+                    let up = wire(json!({ "x": 0.5, "y": 6.0, "z": 0.0 }));
+                    og_physics_apply_impulse(w, boxed, &up, None).unwrap();
                     s.pushes
-                        .push(og_runtime::host_impl::answer(og_physics_apply_impulse(
-                            w, counter, up, None,
-                        )));
+                        .push(og_physics_apply_impulse(w, counter, &up, None));
                 }
                 return Ok(String::new());
             }
@@ -111,12 +96,7 @@ impl Hooks for Game {
             }
             _ => return Ok(String::new()),
         }
-        value(og_runtime::host_impl::answer(og_world_set(
-            w,
-            counter,
-            "RpCount".into(),
-            c.to_string(),
-        )));
+        og_world_set(w, counter, "RpCount".into(), &wire(c)).unwrap();
         Ok(String::new())
     }
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
@@ -131,37 +111,27 @@ fn game() -> u32 {
         { "name": "x", "kind": "f64", "default": 1, "options": {} },
         { "name": "y", "kind": "f64", "default": 0, "options": {} },
     ]);
-    value(og_runtime::host_impl::answer(og_reflect_define_component(
-        "RpCount".into(),
-        fields.to_string(),
-    )));
+    og_reflect_define_component("RpCount".into(), &wire(fields)).unwrap();
     let count = json!({ "kind": "component", "name": "RpCount" });
-    let writes = json!({ "writes": [count] }).to_string();
-    let reads = json!({ "reads": [count], "writes": [] }).to_string();
+    let writes = wire(json!({ "writes": [count] }));
+    let reads = wire(json!({ "reads": [count], "writes": [] }));
     let systems = [
-        og_system_define_system("Count".into(), writes.clone(), COUNT),
-        og_system_define_system("Save".into(), reads, SAVE),
-        og_system_define_system("Mix".into(), writes, MIX),
+        og_system_define_system("Count".into(), &writes, COUNT),
+        og_system_define_system("Save".into(), &reads, SAVE),
+        og_system_define_system("Mix".into(), &writes, MIX),
     ];
-    og_game_game(Some(json!({ "seed": 3, "systems": systems }).to_string()))
+    og_game_game(Some(&wire(json!({ "seed": 3, "systems": systems }))))
 }
 
 fn engine(game: u32) -> u32 {
     let e = value(og_engine_create(game, "{}".into())).as_u64().unwrap() as u32;
     let spawn = |desc: Value, components: &[(&str, Value)]| {
-        let id = value(og_runtime::host_impl::answer(og_world_spawn(
-            e,
-            Some(desc.to_string()),
-        )))
-        .as_f64()
-        .unwrap();
+        let id = og_world_spawn(e, Some(&wire(desc)))
+            .unwrap()
+            .as_f64()
+            .unwrap();
         for (name, v) in components {
-            value(og_runtime::host_impl::answer(og_world_insert(
-                e,
-                id,
-                name.to_string(),
-                Some(v.to_string()),
-            )));
+            og_world_insert(e, id, name.to_string(), Some(&wire(v.clone()))).unwrap();
         }
     };
     spawn(json!({ "name": "counter" }), &[("RpCount", json!({}))]);
@@ -197,7 +167,7 @@ fn run_to(e: u32, tick: u32) -> Value {
         assert!(frames < 200, "stuck at tick {}", og_world_get_tick(e));
     }
     assert_eq!(og_world_get_tick(e), tick);
-    serde_json::from_str(&og_engine_probe_dump(e, None)).unwrap()
+    og_engine_probe_dump(e, None)
 }
 
 #[test]
@@ -223,17 +193,8 @@ fn a_replay_from_a_save_taken_inside_a_system_matches_the_run_that_saved() {
     let replayed = run_to(b, 30);
     assert_eq!(replayed["hash"], ran["hash"], "the replay diverged");
     let n = |e: u32| {
-        let counter: f64 = serde_json::from_str(&og_runtime::host_impl::json(og_world_find(
-            e,
-            "counter".into(),
-        )))
-        .unwrap();
-        value(og_runtime::host_impl::answer(og_world_get(
-            e,
-            counter,
-            "RpCount".into(),
-        )))["n"]
-            .clone()
+        let counter = og_world_find(e, "counter".into()).unwrap() as f64;
+        og_world_get(e, counter, "RpCount".into()).unwrap()["n"].clone()
     };
     assert_eq!(n(b), json!(30.0), "Count ran once a tick");
     assert_eq!(n(a), n(b));
@@ -242,14 +203,8 @@ fn a_replay_from_a_save_taken_inside_a_system_matches_the_run_that_saved() {
     // the box (at rest on the floor at y 0.25 by then) is in the air at
     // tick 30; the counter, without a body, was refused.
     for e in [a, b] {
-        let boxed: f64 =
-            serde_json::from_str(&og_runtime::host_impl::json(og_world_find(e, "box".into())))
-                .unwrap();
-        let y = value(og_runtime::host_impl::answer(og_world_get(
-            e,
-            boxed,
-            "og.Transform".into(),
-        )))["position"]["y"]
+        let boxed = og_world_find(e, "box".into()).unwrap() as f64;
+        let y = og_world_get(e, boxed, "og.Transform".into()).unwrap()["position"]["y"]
             .as_f64()
             .unwrap();
         assert!(y > 0.6, "the box is at {y}");
@@ -257,11 +212,7 @@ fn a_replay_from_a_save_taken_inside_a_system_matches_the_run_that_saved() {
     let pushes = script.borrow().pushes.clone();
     assert_eq!(pushes.len(), 2, "{pushes:?}");
     for p in &pushes {
-        let v: Value = serde_json::from_str(p).unwrap();
-        assert_eq!(v["ok"], json!(false), "{p}");
-        assert!(
-            v["reason"].as_str().unwrap().contains("no og.RigidBody"),
-            "{p}"
-        );
+        let reason = p.as_ref().expect_err("expected refusal without RigidBody");
+        assert!(reason.contains("no og.RigidBody"), "{reason}");
     }
 }

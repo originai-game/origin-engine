@@ -123,18 +123,18 @@ fn start(eng: &Engine, node: Node, unscaled: bool, tag: u32) -> Result<Value, St
     Ok(json!(h as f64))
 }
 
-pub fn og_tween_to(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_tween_to(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     engine(world).and_then(|eng| {
-        let d: TweenDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: TweenDesc = crate::host::wire::decode(desc, "desc")?;
         let (unscaled, tag) = (d.unscaled, d.tag);
         let leaf = leaf_of(&eng, d)?;
         start(&eng, Node::Leaf(leaf), unscaled, tag)
     })
 }
 
-pub fn og_tween_from(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_tween_from(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     engine(world).and_then(|eng| {
-        let f: TweenFromDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let f: TweenFromDesc = crate::host::wire::decode(desc, "desc")?;
         if f.from.is_none() {
             return Err(required("desc.from"));
         }
@@ -168,9 +168,9 @@ pub fn og_tween_from(world: u32, desc: Option<String>) -> Result<serde_json::Val
     })
 }
 
-pub fn og_tween_from_to(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_tween_from_to(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     engine(world).and_then(|eng| {
-        let d: TweenDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: TweenDesc = crate::host::wire::decode(desc, "desc")?;
         if d.from.is_none() {
             return Err(required("desc.from"));
         }
@@ -183,12 +183,12 @@ pub fn og_tween_from_to(world: u32, desc: Option<String>) -> Result<serde_json::
 fn group(
     world: u32,
     kind: GroupKind,
-    list: &str,
-    desc: Option<String>,
+    list: &[u8],
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     engine(world).and_then(|eng| {
-        let list: Vec<TweenDesc> = crate::host::wire::arg(Some(list), "tweens")?;
-        let d: TweenGroupDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let list: Vec<TweenDesc> = crate::host::wire::decode(Some(list), "tweens")?;
+        let d: TweenGroupDesc = crate::host::wire::decode(desc, "desc")?;
         let leaves = list
             .into_iter()
             .enumerate()
@@ -201,18 +201,18 @@ fn group(
 
 pub fn og_tween_sequence(
     world: u32,
-    steps: String,
-    desc: Option<String>,
+    steps: &[u8],
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
-    group(world, GroupKind::Sequence, &steps, desc)
+    group(world, GroupKind::Sequence, steps, desc)
 }
 
 pub fn og_tween_parallel(
     world: u32,
-    tweens: String,
-    desc: Option<String>,
+    tweens: &[u8],
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
-    group(world, GroupKind::Parallel, &tweens, desc)
+    group(world, GroupKind::Parallel, tweens, desc)
 }
 
 pub fn og_tween_cancel(world: u32, tween: f64) -> bool {
@@ -253,9 +253,9 @@ fn hold_first_tick(node: Node, tick: f32) -> Node {
     }
 }
 
-pub fn og_tween_squash(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_tween_squash(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     engine(world).and_then(|eng| {
-        let d: SquashDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: SquashDesc = crate::host::wire::decode(desc, "desc")?;
         let entity = entity_of(d.entity)?;
         let (index, schema) = component_schema(&eng, "og.Transform")?;
         if !has(&eng, entity, index)? {
@@ -293,9 +293,9 @@ pub fn og_tween_squash(world: u32, desc: Option<String>) -> Result<serde_json::V
     })
 }
 
-pub fn og_tween_flash(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_tween_flash(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     engine(world).and_then(|eng| {
-        let d: FlashDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: FlashDesc = crate::host::wire::decode(desc, "desc")?;
         let entity = entity_of(d.entity)?;
         let mut found = None;
         // A glTF instance flashes alone: og.Model's flash rides in its

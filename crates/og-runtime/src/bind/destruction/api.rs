@@ -48,11 +48,11 @@ pub(super) fn radius(r: f32, key: &str) -> Result<f32, String> {
     }
 }
 
-pub fn og_destruction_damage(world: u32, entity: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_destruction_damage(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         let target = destructible_of(world, Entity::from_bits(entity as u64), true)?;
-        let d: DamageDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: DamageDesc = wire::decode(desc, "desc")?;
         if d.inner_radius > d.radius {
             return Err("desc.innerRadius must not exceed desc.radius".into());
         }
@@ -69,10 +69,10 @@ pub fn og_destruction_damage(world: u32, entity: f64, desc: Option<String>) -> R
     })()
 }
 
-pub fn og_destruction_explode(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_destruction_explode(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let d: ExplosionDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: ExplosionDesc = wire::decode(desc, "desc")?;
         if d.inner_radius > d.radius {
             return Err("desc.innerRadius must not exceed desc.radius".into());
         }

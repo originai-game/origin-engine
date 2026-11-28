@@ -2,8 +2,8 @@ import type * as Api from "@origingame/engine";
 import { type Custom, TweenTimeline } from "../generated/calls.ts";
 import { registerCommand } from "./declare.ts";
 import { abi } from "./host.ts";
-import { json, parse } from "./result.ts";
 import { checkAccess } from "./views.ts";
+import { decodeWire, encodeWire, encodeWireOpt, wireBytesEqual } from "./wire.ts";
 import { uiReactor } from "./world.ts";
 import { math } from "../math.ts";
 
@@ -23,7 +23,7 @@ export const tweenTimelineCustom: Custom["TweenTimeline"] = {
   // A timeline object nests by its handle, as GSAP's tl.add(child) does.
   add: (tl, child, position) => {
     const c = typeof child === "object" && child !== null && "tween" in child ? (child as { tween: number }).tween : child;
-    abi().og_tween_timeline_add(TweenTimeline.handleOf(tl), JSON.stringify(c), json(position));
+    abi().og_tween_timeline_add(TweenTimeline.handleOf(tl), encodeWire(c), encodeWireOpt(position));
     return tl;
   },
 };
@@ -44,7 +44,7 @@ export const environmentSunRotation = (
   view: { x: number; y: number; z: number },
   azimuth: number,
 ): Api.Result<Api.EnvironmentSunTurn> => {
-  const answered = parse<Api.Result<Api.EnvironmentSun>>(abi().og_load_environment_sun(world.id, map, 0, 1));
+  const answered = decodeWire<Api.Result<Api.EnvironmentSun>>(abi().og_load_environment_sun(world.id, map, 0, 1));
   if (!answered.ok) return answered;
   const sun = answered.value;
   if (!(sun.intensity > 0)) {
@@ -70,21 +70,21 @@ export const environmentSunRotation = (
 };
 
 /**
- * The frame's theme and viewport, parsed only when their text changes: the
+ * The frame's theme and viewport, decoded only when their wire bytes change: the
  * same object while the frame's style and surface stay the same (components
  * read them many times a tick), and a fresh one the tick they change.
  */
-const lastParsed = new Map<string, { text: string; value: unknown }>();
-function parsedOnce<T>(key: string, text: string): T {
-  const last = lastParsed.get(key);
-  if (last && last.text === text) return last.value as T;
-  const value = parse<T>(text);
-  lastParsed.set(key, { text, value });
+const lastDecoded = new Map<string, { bytes: Uint8Array; value: unknown }>();
+function decodedOnce<T>(key: string, bytes: Uint8Array): T {
+  const last = lastDecoded.get(key);
+  if (last && wireBytesEqual(last.bytes, bytes)) return last.value as T;
+  const value = decodeWire<T>(bytes);
+  lastDecoded.set(key, { bytes: bytes.slice(), value });
   return value;
 }
 
 export const ui = Object.freeze({
   scope: (world: W, id: string): Api.UiScope => uiReactor(world).scope(id),
-  frameViewport: (): Api.Viewport => parsedOnce("viewport", abi().og_ui_frame_viewport()),
-  frameTheme: (): Api.UiTheme => parsedOnce("theme", abi().og_ui_frame_theme()),
+  frameViewport: (): Api.Viewport => decodedOnce("viewport", abi().og_ui_frame_viewport()),
+  frameTheme: (): Api.UiTheme => decodedOnce("theme", abi().og_ui_frame_theme()),
 });

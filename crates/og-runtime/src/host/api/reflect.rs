@@ -2,14 +2,18 @@
 
 use super::*;
 
-pub(super) fn define_record(name: String, fields: &str, kind: RecordKind) -> Result<Value, String> {
+pub(super) fn define_record(
+    name: String,
+    fields: &[u8],
+    kind: RecordKind,
+) -> Result<Value, String> {
     let declared = (|| {
         if name.starts_with("og.") {
             return Err(format!(
                 "'{name}': the og. prefix belongs to the engine's own records"
             ));
         }
-        let fields = parse(Some(fields))?;
+        let fields = wire::decode_value(Some(fields))?;
         let layout = Layout::from_fields(&name, kind, &fields)?;
         layout.schema().validate().map_err(err)?;
         Ok(layout)
@@ -39,14 +43,14 @@ pub(super) fn define_record(name: String, fields: &str, kind: RecordKind) -> Res
     })
 }
 
-pub fn og_reflect_define_component(name: String, fields: String) -> Result<Value, String> {
-    define_record(name, &fields, RecordKind::Component)
+pub fn og_reflect_define_component(name: String, fields: &[u8]) -> Result<Value, String> {
+    define_record(name, fields, RecordKind::Component)
 }
 
-pub fn og_reflect_define_resource(name: String, fields: String) -> Result<Value, String> {
-    define_record(name, &fields, RecordKind::Resource)
+pub fn og_reflect_define_resource(name: String, fields: &[u8]) -> Result<Value, String> {
+    define_record(name, fields, RecordKind::Resource)
 }
 
-pub fn og_reflect_define_event(name: String, fields: String) -> Result<Value, String> {
-    define_record(name, &fields, RecordKind::Event)
+pub fn og_reflect_define_event(name: String, fields: &[u8]) -> Result<Value, String> {
+    define_record(name, fields, RecordKind::Event)
 }

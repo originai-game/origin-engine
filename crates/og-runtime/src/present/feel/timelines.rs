@@ -57,12 +57,14 @@ fn on_timeline<T>(
         .ok_or_else(|| "the timeline was killed".to_string())
 }
 
-fn position(text: Option<&str>) -> Result<Option<Position>, String> {
+fn position(bytes: Option<&[u8]>) -> Result<Option<Position>, String> {
     Ok(
-        crate::host::wire::arg::<Option<OneOf<f64, String>>>(text, "position")?.map(|p| match p {
-            OneOf::A(t) => Position::At(t),
-            OneOf::B(s) => Position::Text(s),
-        }),
+        crate::host::wire::decode::<Option<OneOf<f64, String>>>(bytes, "position")?.map(
+            |p| match p {
+                OneOf::A(t) => Position::At(t),
+                OneOf::B(s) => Position::Text(s),
+            },
+        ),
     )
 }
 
@@ -106,10 +108,10 @@ fn repeat_of(n: i32) -> Result<i32, String> {
     }
 }
 
-pub fn og_tween_timeline(world: u32, desc: Option<String>) -> u32 {
+pub fn og_tween_timeline(world: u32, desc: Option<&[u8]>) -> u32 {
     let made = (|| -> Result<(u32, Option<String>), String> {
         let eng = engine(world)?;
-        let raw = parse(desc.as_deref())?;
+        let raw = crate::host::wire::decode_value(desc)?;
         let (d, read) = match crate::host::wire::value::<TimelineDesc>(&raw, "desc") {
             Ok(d) => (d, Ok(())),
             Err(e) => (TimelineDesc::default(), Err(e)),
@@ -172,9 +174,9 @@ enum Mode {
     Set,
 }
 
-fn entities(text: &str) -> Result<Vec<u64>, String> {
+fn entities(bytes: &[u8]) -> Result<Vec<u64>, String> {
     let targets =
-        match crate::host::wire::arg::<Option<OneOf<u64, Vec<u64>>>>(Some(text), "targets")? {
+        match crate::host::wire::decode::<Option<OneOf<u64, Vec<u64>>>>(Some(bytes), "targets")? {
             None => return Err("targets is an entity or a list of entities".into()),
             Some(OneOf::A(e)) => vec![e],
             Some(OneOf::B(list)) => list,
@@ -398,18 +400,12 @@ fn place(
     })?
 }
 
-fn add_tweens(
-    h: u32,
-    targets: String,
-    vars: Option<String>,
-    pos: Option<String>,
-    mode: Mode,
-) -> u32 {
+fn add_tweens(h: u32, targets: &[u8], vars: Option<&[u8]>, pos: Option<&[u8]>, mode: Mode) -> u32 {
     let world = with_ref(h, |r| r.world).unwrap_or(0);
     build(h, |eng, tween, defaults| {
-        let v: TimelineTweenVars = crate::host::wire::arg(vars.as_deref(), "vars")?;
-        let targets = entities(&targets)?;
-        let position = position(pos.as_deref())?;
+        let v: TimelineTweenVars = crate::host::wire::decode(vars, "vars")?;
+        let targets = entities(targets)?;
+        let position = position(pos)?;
         let children = tweens(eng, world, tween, &targets, v, defaults, mode)?;
         place(eng, tween, children, position)
     })
@@ -417,58 +413,58 @@ fn add_tweens(
 
 pub fn og_tween_timeline_to(
     h: u32,
-    targets: String,
-    vars: Option<String>,
-    position: Option<String>,
+    targets: &[u8],
+    vars: Option<&[u8]>,
+    position: Option<&[u8]>,
 ) -> u32 {
     add_tweens(h, targets, vars, position, Mode::To)
 }
 
 pub fn og_tween_timeline_from(
     h: u32,
-    targets: String,
-    vars: Option<String>,
-    position: Option<String>,
+    targets: &[u8],
+    vars: Option<&[u8]>,
+    position: Option<&[u8]>,
 ) -> u32 {
     add_tweens(h, targets, vars, position, Mode::From)
 }
 
 pub fn og_tween_timeline_from_to(
     h: u32,
-    targets: String,
-    vars: Option<String>,
-    position: Option<String>,
+    targets: &[u8],
+    vars: Option<&[u8]>,
+    position: Option<&[u8]>,
 ) -> u32 {
     add_tweens(h, targets, vars, position, Mode::FromTo)
 }
 
 pub fn og_tween_timeline_set(
     h: u32,
-    targets: String,
-    vars: Option<String>,
-    position: Option<String>,
+    targets: &[u8],
+    vars: Option<&[u8]>,
+    position: Option<&[u8]>,
 ) -> u32 {
     add_tweens(h, targets, vars, position, Mode::Set)
 }
 
-pub fn og_tween_timeline_call(h: u32, name: String, pos: Option<String>) -> u32 {
+pub fn og_tween_timeline_call(h: u32, name: String, pos: Option<&[u8]>) -> u32 {
     build(h, |eng, tween, _| {
         let name = name_of(&Some(name), "call")?.unwrap_or_default();
         place(
             eng,
             tween,
             vec![Child::new(0.0, Item::Call(name))],
-            position(pos.as_deref())?,
+            position(pos)?,
         )
     })
 }
 
-pub fn og_tween_timeline_add_label(h: u32, label: String, pos: Option<String>) -> u32 {
+pub fn og_tween_timeline_add_label(h: u32, label: String, pos: Option<&[u8]>) -> u32 {
     build(h, |eng, tween, _| {
         if label.is_empty() {
             return Err("a label has a name".into());
         }
-        let position = position(pos.as_deref())?;
+        let position = position(pos)?;
         on_timeline(eng, tween, |tl| {
             let at = tl.resolve(position.as_ref(), 0.0)?;
             tl.add_label(&label, at);
@@ -507,10 +503,10 @@ fn nest(node: Node) -> Child {
     }
 }
 
-pub fn og_tween_timeline_add(h: u32, child: String, pos: Option<String>) -> u32 {
+pub fn og_tween_timeline_add(h: u32, child: &[u8], pos: Option<&[u8]>) -> u32 {
     build(h, |eng, tween, _| {
-        let position = position(pos.as_deref())?;
-        match crate::host::wire::arg::<Option<OneOf<u64, String>>>(Some(&child), "child")? {
+        let position = position(pos)?;
+        match crate::host::wire::decode::<Option<OneOf<u64, String>>>(Some(child), "child")? {
             None => Err("add takes a tween handle or a label".into()),
             Some(OneOf::B(label)) => on_timeline(eng, tween, |tl| {
                 let at = tl.resolve(position.as_ref(), 0.0)?;
@@ -569,9 +565,9 @@ fn seek_time(tl: &Timeline, pos: &Position) -> Result<f64, String> {
 }
 
 /// A control: `f` on the timeline, after a seek to `pos` when given.
-fn control(h: u32, pos: Option<String>, f: impl FnOnce(&mut Timeline)) -> u32 {
+fn control(h: u32, pos: Option<&[u8]>, f: impl FnOnce(&mut Timeline)) -> u32 {
     build(h, |eng, tween, _| {
-        let pos = position(pos.as_deref())?;
+        let pos = position(pos)?;
         on_timeline(eng, tween, |tl| {
             if let Some(p) = &pos {
                 let t = seek_time(tl, p)?;
@@ -583,14 +579,14 @@ fn control(h: u32, pos: Option<String>, f: impl FnOnce(&mut Timeline)) -> u32 {
     })
 }
 
-pub fn og_tween_timeline_play(h: u32, from: Option<String>) -> u32 {
+pub fn og_tween_timeline_play(h: u32, from: Option<&[u8]>) -> u32 {
     control(h, from, |tl| {
         tl.paused = false;
         tl.reversed = false;
     })
 }
 
-pub fn og_tween_timeline_pause(h: u32, at: Option<String>) -> u32 {
+pub fn og_tween_timeline_pause(h: u32, at: Option<&[u8]>) -> u32 {
     control(h, at, |tl| tl.paused = true)
 }
 
@@ -598,7 +594,7 @@ pub fn og_tween_timeline_resume(h: u32) -> u32 {
     control(h, None, |tl| tl.paused = false)
 }
 
-pub fn og_tween_timeline_reverse(h: u32, from: Option<String>) -> u32 {
+pub fn og_tween_timeline_reverse(h: u32, from: Option<&[u8]>) -> u32 {
     control(h, from, |tl| {
         tl.paused = false;
         tl.reversed = true;
@@ -615,7 +611,7 @@ pub fn og_tween_timeline_restart(h: u32) -> u32 {
     })
 }
 
-pub fn og_tween_timeline_seek(h: u32, position: String) -> u32 {
+pub fn og_tween_timeline_seek(h: u32, position: &[u8]) -> u32 {
     control(h, Some(position), |_| {})
 }
 

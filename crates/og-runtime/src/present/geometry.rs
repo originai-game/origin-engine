@@ -14,7 +14,6 @@
 use crate::engine::{Engine, engine, running};
 use crate::host::api::{add_geometry, uv_repeat};
 use crate::host::wire::{self, FromJson};
-use crate::parse;
 use crate::present::extract::{Hierarchy, Parts, RenderState};
 use crate::world::assets::{self, index_of};
 use glam::{DVec2, DVec3, Mat4, Quat, Vec2, Vec3};

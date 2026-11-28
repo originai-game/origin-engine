@@ -537,10 +537,10 @@ fn gpu(rs: &RenderState) -> Option<crate::host::wire::GpuMemory> {
 }
 
 /// `og.render.setDisplay`.
-pub fn og_render_set_display(world: u32, settings: Option<String>) -> Result<(), String> {
+pub fn og_render_set_display(world: u32, settings: Option<&[u8]>) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
         let eng = engine(world)?;
-        let d = crate::parse(settings.as_deref())?;
+        let d = crate::host::wire::decode_value(settings)?;
         let mut rs = eng
             .render
             .try_borrow_mut()

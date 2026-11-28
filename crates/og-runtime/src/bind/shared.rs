@@ -315,8 +315,8 @@ fn grant_origin(w: &mut World) -> Result<(), String> {
     Ok(())
 }
 
-pub fn og_shared_shape(world: u32, desc: Option<String>) -> Result<(), String> {
-    let d: wire::SharedShapeDesc = wire::arg(desc.as_deref(), "desc")?;
+pub fn og_shared_shape(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
+    let d: wire::SharedShapeDesc = wire::decode(desc, "desc")?;
     let eng = engine_of(world)?;
     let w = eng.world().map_err(|_| {
         "og.shared.shape is called outside a system (setup or start), before og.shared.join"
@@ -386,8 +386,8 @@ pub fn og_shared_shape(world: u32, desc: Option<String>) -> Result<(), String> {
     Ok(())
 }
 
-pub fn og_shared_join(world: u32, desc: Option<String>) -> Result<(), String> {
-    let d: wire::SharedJoinDesc = wire::arg(desc.as_deref(), "desc")?;
+pub fn og_shared_join(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
+    let d: wire::SharedJoinDesc = wire::decode(desc, "desc")?;
     let name = if d.world.is_empty() {
         "main".to_string()
     } else {
@@ -459,8 +459,9 @@ pub fn og_shared_leave(world: u32) -> Result<(), String> {
     })
 }
 
-pub fn og_shared_teleport(world: u32, position: String) -> Result<(), String> {
-    let p: Value = serde_json::from_str(&position).map_err(|e| format!("position: {e}"))?;
+pub fn og_shared_teleport(world: u32, position: &[u8]) -> Result<(), String> {
+    let p: Value =
+        crate::host::wire::decode_value(Some(position)).map_err(|e| format!("position: {e}"))?;
     let at = [&p["x"], &p["y"], &p["z"]].map(|v| v.as_f64().unwrap_or(f64::NAN));
     if !at.iter().all(|v| v.is_finite()) {
         return Err(format!(
@@ -471,7 +472,7 @@ pub fn og_shared_teleport(world: u32, position: String) -> Result<(), String> {
     Ok(())
 }
 
-pub fn og_shared_send(world: u32, component: String, value: String) -> Result<(), String> {
+pub fn og_shared_send(world: u32, component: String, value: &[u8]) -> Result<(), String> {
     let eng = engine_of(world)?;
     let name = token_name(&component);
     let (event, joined) = with(world, |s| {
@@ -491,7 +492,8 @@ pub fn og_shared_send(world: u32, component: String, value: String) -> Result<()
     if !joined {
         return Err("og.shared.send: not joined (og.SharedJoined has not arrived)".into());
     }
-    let v: Value = serde_json::from_str(&value).map_err(|e| format!("value: {e}"))?;
+    let v: Value =
+        crate::host::wire::decode_value(Some(value)).map_err(|e| format!("value: {e}"))?;
     if v.get("from").is_some() {
         return Err("og.shared.send: `from` is the engine's (the sender)".into());
     }
@@ -585,8 +587,8 @@ pub fn og_shared_put(
     world: u32,
     key: String,
     component: String,
-    value: String,
-    desc: Option<String>,
+    value: &[u8],
+    desc: Option<&[u8]>,
 ) -> Result<u32, String> {
     let eng = engine_of(world)?;
     let name = token_name(&component);
@@ -604,10 +606,7 @@ pub fn og_shared_put(
     }
     op_ready(world, &key, "put")?;
     // Read as f64: a place is exact at any distance.
-    let d: Value = match desc.as_deref() {
-        None | Some("") | Some("null") => Value::Null,
-        Some(t) => serde_json::from_str(t).map_err(|e| format!("desc: {e}"))?,
-    };
+    let d: Value = crate::host::wire::decode_value(desc).map_err(|e| format!("desc: {e}"))?;
     let p = &d["position"];
     let at = [&p["x"], &p["y"], &p["z"]].map(|v| v.as_f64().unwrap_or(0.0));
     let yaw = d["yaw"].as_f64().unwrap_or(0.0);
@@ -622,7 +621,8 @@ pub fn og_shared_put(
                 .ok_or_else(|| format!("og.shared.put: expect is a version, got {v}"))?,
         ),
     };
-    let v: Value = serde_json::from_str(&value).map_err(|e| format!("value: {e}"))?;
+    let v: Value =
+        crate::host::wire::decode_value(Some(value)).map_err(|e| format!("value: {e}"))?;
     let Some(layout) = eng.state.borrow().layouts.get(&name).cloned() else {
         return Err(format!("'{name}' is not registered in this world"));
     };
@@ -631,9 +631,9 @@ pub fn og_shared_put(
     Ok(send_op(world, key, expect, Some((place, bytes))))
 }
 
-pub fn og_shared_remove(world: u32, key: String, expect: String) -> Result<u32, String> {
+pub fn og_shared_remove(world: u32, key: String, expect: &[u8]) -> Result<u32, String> {
     op_ready(world, &key, "remove")?;
-    let expect = match serde_json::from_str::<Value>(&expect).unwrap_or(Value::Null) {
+    let expect = match crate::host::wire::decode_value(Some(expect)).unwrap_or(Value::Null) {
         Value::Null => None,
         v => Some(
             v.as_u64()

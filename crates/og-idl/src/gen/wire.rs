@@ -422,8 +422,84 @@ impl<'a> Gen<'a, '_> {
             let _ = writeln!(out, "        }})\n    }}");
         }
         let _ = writeln!(out, "}}\n");
+        let _ = writeln!(out, "impl FromWire for {} {{", name);
+        let _ = writeln!(
+            out,
+            "    fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {{"
+        );
+        if fields.is_empty() {
+            let _ = writeln!(
+                out,
+                "        let count = r.read_map_len()?;\n        for _ in 0..count {{\n            let _ = r.read_key()?;\n            r.skip_value()?;\n        }}\n        Ok(Self {{}})"
+            );
+        } else {
+            let _ = writeln!(out, "        Self::from_wire_over(r, Self::default())");
+        }
+        let _ = writeln!(out, "    }}");
+        if !fields.is_empty() {
+            let _ = writeln!(
+                out,
+                "    fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {{"
+            );
+            let _ = writeln!(out, "        let count = r.read_map_len()?;");
+            let _ = writeln!(out, "        for _ in 0..count {{");
+            let _ = writeln!(out, "            match r.read_key()? {{");
+            for f in fields {
+                let n = field_name(&f.name);
+                let _ = writeln!(
+                    out,
+                    "                {:?} => out.{n} = wire_field_over(r, {:?}, out.{n})?,",
+                    f.name, f.name
+                );
+            }
+            let _ = writeln!(out, "                _ => r.skip_value()?,");
+            let _ = writeln!(out, "            }}");
+            let _ = writeln!(out, "        }}");
+            let _ = writeln!(out, "        Ok(out)\n    }}");
+        }
+        let _ = writeln!(out, "}}\n");
         if !writer {
             return;
+        }
+        let _ = writeln!(out, "impl {} {{", name);
+        let _ = writeln!(out, "    #[doc(hidden)]");
+        let _ = writeln!(
+            out,
+            "    pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {{"
+        );
+        if fields.is_empty() {
+            let _ = writeln!(out, "        let _ = w;\n        0\n    }}\n}}\n");
+        } else {
+            let _ = writeln!(out, "        let mut n = 0u32;");
+            for f in fields {
+                let n = field_name(&f.name);
+                if f.optional && f.ty.name() != "Option" {
+                    let stmt = Self::to_wire_stmt(&f.ty, "x");
+                    let _ = writeln!(
+                        out,
+                        "        if let Some(x) = &self.{n} {{\n            w.write_key({:?});\n            {stmt};\n            n += 1;\n        }}",
+                        f.name
+                    );
+                } else {
+                    let stmt = Self::to_wire_stmt(&f.ty, &format!("&self.{n}"));
+                    let _ = writeln!(
+                        out,
+                        "        w.write_key({:?});\n        {stmt};\n        n += 1;",
+                        f.name
+                    );
+                }
+            }
+            let _ = writeln!(out, "        n\n    }}\n}}\n");
+        }
+        let _ = writeln!(out, "impl ToWire for {} {{", name);
+        let _ = writeln!(out, "    fn to_wire(&self, w: &mut WireWriter) {{");
+        if fields.is_empty() {
+            let _ = writeln!(out, "        w.begin_map(0);\n    }}\n}}\n");
+        } else {
+            let _ = writeln!(
+                out,
+                "        let pos = w.begin_map_patch();\n        let n = self.write_wire_fields(w);\n        w.end_map_patch(pos, n);\n    }}\n}}\n"
+            );
         }
         let _ = writeln!(out, "impl ToJson for {} {{", name);
         let _ = writeln!(out, "    fn to_json(&self) -> Value {{");
@@ -435,51 +511,74 @@ impl<'a> Gen<'a, '_> {
         for f in fields {
             let n = field_name(&f.name);
             if f.optional && f.ty.name() != "Option" {
-                let expr = Self::to_json_expr(&f.ty, "x");
                 let _ = writeln!(
                     out,
-                    "        if let Some(x) = &self.{n} {{\n            o.insert({:?}.into(), {expr});\n        }}",
+                    "        if let Some(x) = &self.{n} {{\n            o.insert({:?}.into(), x.to_json());\n        }}",
                     f.name
                 );
             } else {
-                let expr = Self::to_json_expr(&f.ty, &format!("self.{n}"));
-                let _ = writeln!(out, "        o.insert({:?}.into(), {expr});", f.name);
+                let _ = writeln!(
+                    out,
+                    "        o.insert({:?}.into(), self.{n}.to_json());",
+                    f.name
+                );
             }
         }
         let _ = writeln!(out, "        Value::Object(o)\n    }}\n}}\n");
     }
 
-    fn bin_helper(name: &str) -> Option<&'static str> {
+    fn typed_writer(name: &str) -> Option<&'static str> {
         match name {
-            "Float32Array" => Some("to_bin_f32"),
-            "Float64Array" => Some("to_bin_f64"),
-            "Uint32Array" => Some("to_bin_u32"),
-            "Int32Array" => Some("to_bin_i32"),
-            "Uint8Array" => Some("to_bin_u8"),
+            "Float32Array" => Some("write_typed_f32"),
+            "Float64Array" => Some("write_typed_f64"),
+            "Uint32Array" => Some("write_typed_u32"),
+            "Int32Array" => Some("write_typed_i32"),
+            "Uint8Array" => Some("write_typed_u8"),
             _ => None,
         }
     }
 
-    fn to_json_expr(ty: &TypeRef, expr: &str) -> String {
+    fn needs_typed_writer(ty: &TypeRef) -> bool {
         let name = ty.name();
-        if let Some(helper) = Self::bin_helper(name) {
-            return format!("{helper}(&{expr})");
+        if Self::typed_writer(name).is_some() {
+            return true;
+        }
+        matches!(name, "Option" | "List" | "OneOf")
+            && ty.args().iter().any(Self::needs_typed_writer)
+    }
+
+    fn to_wire_stmt(ty: &TypeRef, expr: &str) -> String {
+        let name = ty.name();
+        if let Some(helper) = Self::typed_writer(name) {
+            return format!("{helper}(w, {expr})");
         }
         if name == "Option"
             && let Some(inner) = ty.args().first()
-            && let Some(helper) = Self::bin_helper(inner.name())
+            && Self::needs_typed_writer(inner)
         {
-            return format!("{expr}.as_deref().map_or(Value::Null, {helper})");
+            let inner_stmt = Self::to_wire_stmt(inner, "v");
+            return format!("match {expr} {{ Some(v) => {inner_stmt}, None => w.write_null() }}");
+        }
+        if name == "List"
+            && let Some(inner) = ty.args().first()
+            && Self::needs_typed_writer(inner)
+        {
+            let recv = expr.strip_prefix('&').unwrap_or(expr);
+            let inner_stmt = Self::to_wire_stmt(inner, "item");
+            return format!(
+                "{{ w.begin_array({recv}.len()); for item in {expr} {{ {inner_stmt}; }} }}"
+            );
         }
         if name == "OneOf"
             && let [a, b] = ty.args()
-            && (Self::bin_helper(a.name()).is_some() || Self::bin_helper(b.name()).is_some())
+            && (Self::needs_typed_writer(a) || Self::needs_typed_writer(b))
         {
-            let ea = Self::to_json_expr(a, "a");
-            let eb = Self::to_json_expr(b, "b");
-            return format!("match &{expr} {{ OneOf::A(a) => {ea}, OneOf::B(b) => {eb} }}");
+            let ea = Self::to_wire_stmt(a, "a");
+            let eb = Self::to_wire_stmt(b, "b");
+            return format!("match {expr} {{ OneOf::A(a) => {ea}, OneOf::B(b) => {eb} }}");
         }
-        format!("{expr}.to_json()")
+        let recv = expr.strip_prefix('&').unwrap_or(expr);
+        format!("{recv}.to_wire(w)")
     }
 
     fn enumeration(&self, out: &mut String, module: &str, e: &Enum) {
@@ -537,6 +636,17 @@ impl<'a> Gen<'a, '_> {
         let _ = writeln!(
             out,
             "    fn from_json(v: &Value) -> Result<Self, String> {{\n        Self::parse(variant(v, {:?}, Self::NAMES)?)\n    }}\n}}\n",
+            e.name
+        );
+        let _ = writeln!(out, "impl FromWire for {} {{", e.name);
+        let _ = writeln!(
+            out,
+            "    fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {{\n        Self::parse(wire_variant(r, {:?}, Self::NAMES)?)\n    }}\n}}\n",
+            e.name
+        );
+        let _ = writeln!(
+            out,
+            "impl ToWire for {} {{\n    fn to_wire(&self, w: &mut WireWriter) {{\n        w.write_str(self.as_str());\n    }}\n}}\n",
             e.name
         );
         let _ = writeln!(
@@ -636,6 +746,62 @@ impl<'a> Gen<'a, '_> {
             u.name
         );
         let _ = writeln!(out, "        }})\n    }}\n}}\n");
+        let _ = writeln!(out, "impl FromWire for {} {{", u.name);
+        let _ = writeln!(
+            out,
+            "    fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {{"
+        );
+        let _ = writeln!(
+            out,
+            "        let tag = wire_union_tag(r, Self::TAG, Self::TAGS)?;"
+        );
+        let _ = writeln!(out, "        Ok(match tag {{");
+        for c in &u.cases {
+            match &c.payload {
+                Some(p) => {
+                    let _ = writeln!(
+                        out,
+                        "            {:?} => Self::{}({p}::from_wire(r)?),",
+                        c.name,
+                        variant_name(&c.name)
+                    );
+                }
+                None => {
+                    let _ = writeln!(
+                        out,
+                        "            {:?} => {{\n                r.skip_value()?;\n                Self::{}\n            }}",
+                        c.name,
+                        variant_name(&c.name)
+                    );
+                }
+            }
+        }
+        let _ = writeln!(
+            out,
+            "            t => return Err(at(Self::TAG, wire_unknown_variant({:?}, t, Self::TAGS))),",
+            u.name
+        );
+        let _ = writeln!(out, "        }})\n    }}\n}}\n");
+        let _ = writeln!(out, "impl ToWire for {} {{", u.name);
+        let _ = writeln!(out, "    fn to_wire(&self, w: &mut WireWriter) {{");
+        let _ = writeln!(out, "        let pos = w.begin_map_patch();");
+        let _ = writeln!(out, "        let extra = match self {{");
+        for c in &u.cases {
+            let name = variant_name(&c.name);
+            if c.payload.is_some() {
+                let _ = writeln!(
+                    out,
+                    "            Self::{name}(p) => p.write_wire_fields(w),"
+                );
+            } else {
+                let _ = writeln!(out, "            Self::{name} => 0,");
+            }
+        }
+        let _ = writeln!(out, "        }};");
+        let _ = writeln!(
+            out,
+            "        w.write_key(Self::TAG);\n        w.write_str(self.tag());\n        w.end_map_patch(pos, extra + 1);\n    }}\n}}\n"
+        );
         let _ = writeln!(out, "impl ToJson for {} {{", u.name);
         let _ = writeln!(out, "    fn to_json(&self) -> Value {{");
         let _ = writeln!(out, "        let mut v = match self {{");
@@ -682,7 +848,7 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
     let _ = writeln!(out, "// {GENERATED_BY}");
     let _ = writeln!(
         out,
-        "//! The typed wire types, generated from the IDL: every struct, enum and\n//! union a binding takes or answers, with the IDL's defaults, a reader\n//! (`FromJson`, src/wire.rs) that refuses a value of the wrong type and a\n//! writer (`ToJson`) of the IDL's fields. See\n//! og-idl's `gen/wire.rs` for the rules. The IDL's prose is not repeated:\n//! each type names its wiki page.\n"
+        "//! The typed wire types, generated from the IDL: every struct, enum and\n//! union a binding takes or answers, with the IDL's defaults, binary\n//! `OGWire` readers/writers (`FromWire`/`ToWire`) and JSON readers/writers\n//! (`FromJson`/`ToJson`, for ECS layout reflection and probe JSON). See\n//! og-idl's `gen/wire.rs` for the rules. The IDL's prose is not repeated:\n//! each type names its wiki page.\n"
     );
     let _ = writeln!(
         out,
@@ -690,7 +856,7 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
     );
     let _ = writeln!(
         out,
-        "use super::{{FromJson, OneOf, ToJson, at, field, object, text, to_bin_f32, to_bin_f64, to_bin_i32, to_bin_u8, to_bin_u32, unknown_variant, variant}};"
+        "use super::{{FromJson, FromWire, OneOf, ToJson, ToWire, WireReader, WireWriter, at, field, object, text, unknown_variant, variant, wire_field_over, wire_union_tag, wire_unknown_variant, wire_variant, write_typed_f32, write_typed_f64, write_typed_i32, write_typed_u8, write_typed_u32}};"
     );
     let _ = writeln!(out, "use glam::{{Mat4, Quat, Vec2, Vec3, Vec4}};");
     let _ = writeln!(out, "use serde_json::{{Map, Value}};");

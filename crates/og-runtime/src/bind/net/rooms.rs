@@ -13,8 +13,8 @@ pub(super) fn can_join(n: &Net) -> Result<(), String> {
     }
 }
 
-pub fn og_platform_room_create(world: u32, desc: Option<String>) -> Result<(), String> {
-    let d: crate::host::wire::RoomDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_platform_room_create(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
+    let d: crate::host::wire::RoomDesc = crate::host::wire::decode(desc, "desc")?;
     let name = d.name;
     if !name.is_empty() && !protocol::valid_room(&name) {
         return Err(format!(
@@ -32,8 +32,8 @@ pub fn og_platform_room_create(world: u32, desc: Option<String>) -> Result<(), S
     })
 }
 
-pub fn og_platform_quick_play(world: u32, desc: Option<String>) -> Result<(), String> {
-    let d: crate::host::wire::QuickPlayDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_platform_quick_play(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
+    let d: crate::host::wire::QuickPlayDesc = crate::host::wire::decode(desc, "desc")?;
     let (mode, name) = (d.mode, d.name);
     if !mode.is_empty() && (!protocol::valid_room(&mode) || mode.len() > 32) {
         return Err(format!(
@@ -84,8 +84,8 @@ pub fn og_platform_room_leave(world: u32) -> Result<(), String> {
     })
 }
 
-pub fn og_platform_room_send(world: u32, data: String, to: Option<u32>) -> Result<(), String> {
-    let v = parse(Some(&data))?;
+pub fn og_platform_room_send(world: u32, data: &[u8], to: Option<u32>) -> Result<(), String> {
+    let v = crate::host::wire::decode_value(Some(data))?;
     let payload = match v.get(BYTES_KEY).and_then(Value::as_str) {
         Some(b) => match og_core::base64::decode(b) {
             Some(bytes) => Payload::Bytes(bytes),

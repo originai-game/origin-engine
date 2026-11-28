@@ -9,4 +9,4 @@ pub mod host_impl;
 pub(crate) mod platform;
 pub mod shared;
 pub mod ui_cursor;
-pub use og_api::{bin, wire};
+pub use og_api::wire;

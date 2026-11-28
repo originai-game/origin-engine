@@ -32,7 +32,7 @@ fn tune_discovers_authored_targets_from_live_scene_placements() {
     assert!(report.ok(), "{:?}", report.errors());
     set_hooks(Rc::new(Files));
     og_host_begin_bundle();
-    let game = og_game_game(Some(json!({"seed":1}).to_string()));
+    let game = og_game_game(Some(&wire::encode_value(&json!({"seed":1}))));
     let created: Value = serde_json::from_str(&og_engine_create(
         game,
         json!({"root":root.to_str().unwrap()}).to_string(),
@@ -45,8 +45,7 @@ fn tune_discovers_authored_targets_from_live_scene_placements() {
         .as_f64()
         .unwrap();
     og_world_instantiate(engine, scene, None).unwrap();
-    let bounds: Value =
-        serde_json::from_str(&og_runtime_probe_bounds(engine, "placed/lens".into())).unwrap();
+    let bounds = og_runtime_probe_bounds(engine, "placed/lens".into());
     for field in ["distance", "azimuth"] {
         assert_eq!(
             bounds[format!("og.OrbitCamera.{field}")]["authoredTarget"],
@@ -71,7 +70,7 @@ fn tune_discovers_authored_targets_from_live_scene_placements() {
         let lens = og_world_children(engine, rig)[0].as_f64().unwrap();
         let entity = og_ecs::Entity::from_bits(lens as u64);
         let id = format!("#{}.{}", entity.index(), entity.generation());
-        let bounds: Value = serde_json::from_str(&og_runtime_probe_bounds(engine, id)).unwrap();
+        let bounds = og_runtime_probe_bounds(engine, id);
         assert_eq!(
             bounds["og.OrbitCamera.distance"]["authoredTarget"],
             json!({"scene":"base/rig","entity":"rig/lens","component":"og.OrbitCamera","field":"distance"})
@@ -95,8 +94,7 @@ fn tune_discovers_authored_targets_from_live_scene_placements() {
     assert!(published.ok(), "{:?}", published.errors());
     let refreshed = dev_refresh(engine).unwrap();
     assert_eq!(refreshed["warnings"], json!([]));
-    let bounds: Value =
-        serde_json::from_str(&og_runtime_probe_bounds(engine, "placed/lens".into())).unwrap();
+    let bounds = og_runtime_probe_bounds(engine, "placed/lens".into());
     assert!(bounds.as_object().is_some_and(|rows| !rows.is_empty()));
     assert!(
         bounds
@@ -142,7 +140,7 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
     let delayed = Rc::new(Cell::new(true));
     set_hooks(Rc::new(Files(delayed.clone())));
     og_host_begin_bundle();
-    let game = og_game_game(Some(json!({"seed":1}).to_string()));
+    let game = og_game_game(Some(&wire::encode_value(&json!({"seed":1}))));
     let created: Value = serde_json::from_str(&og_engine_create(
         game,
         json!({"root":root.to_str().unwrap()}).to_string(),
@@ -173,7 +171,7 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
         engine,
         entity,
         "og.Transform".into(),
-        Some(json!({"scale":{"x":4,"y":5,"z":6}}).to_string()),
+        Some(&wire::encode_value(&json!({"scale":{"x":4,"y":5,"z":6}}))),
     )
     .unwrap();
     std::fs::write(root.join("content/shared.ts"), "import {file} from '@origingame/engine/author';export default file.scene({entities:[{name:'shared',components:{'og.Transform':{position:[7,4,1],quaternion:[0,0,0,1],scale:[1,1,1]}}}]});").unwrap();
@@ -231,11 +229,15 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
 
 #[test]
 fn a_system_desc_the_idl_refuses_refuses_the_engine() {
-    use og_runtime::{og_engine_create, og_game_game, og_host_begin_bundle};
+    use og_runtime::{og_engine_create, og_game_game, og_host_begin_bundle, wire};
     og_host_begin_bundle();
     // Read by hand, a `when` the IDL does not name ran as `during`.
-    og_runtime::og_system_define_system("late".into(), r#"{"when":"after"}"#.into(), 0);
-    let game = og_game_game(Some(r#"{"seed":1}"#.into()));
+    og_runtime::og_system_define_system(
+        "late".into(),
+        &wire::encode_value(&serde_json::json!({"when":"after"})),
+        0,
+    );
+    let game = og_game_game(Some(&wire::encode_value(&serde_json::json!({"seed":1}))));
     let answer = og_engine_create(game, r#"{}"#.into());
     assert!(
         answer.contains("og.system 'late': desc.when: 'after' is not a StateWhen"),

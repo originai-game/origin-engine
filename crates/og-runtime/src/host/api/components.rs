@@ -27,7 +27,7 @@ pub fn og_world_insert(
     world: u32,
     entity_id: f64,
     comp: String,
-    value: Option<String>,
+    value: Option<&[u8]>,
 ) -> Result<(), String> {
     if let Some(f) = running(world) {
         return (|| {
@@ -37,7 +37,7 @@ pub fn og_world_insert(
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
             let (layout, id) = running_record(&eng, &comp, RecordKind::Component)?;
-            let value = parse(value.as_deref())?;
+            let value = crate::host::wire::decode_value(value)?;
             let bytes = layout.encode(None, Some(&value))?;
             layout.check_ranges(&value)?;
             queued_structural();
@@ -51,7 +51,7 @@ pub fn og_world_insert(
             Ok(eng.world()?.is_alive(e))
         })?;
         let (layout, id) = component(&eng, &comp)?;
-        let value = parse(value.as_deref())?;
+        let value = crate::host::wire::decode_value(value)?;
         let bytes = layout.encode(None, Some(&value))?;
         layout.check_ranges(&value)?;
         crate::bind::anim::validate_attachment_edit(&eng, eng.world()?, e, &comp, &bytes)?;
@@ -167,7 +167,7 @@ fn conflict_names(
     (entity, system)
 }
 
-pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: String) -> Result<(), String> {
+pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: &[u8]) -> Result<(), String> {
     if let Some(f) = running(world) {
         return (|| {
             let eng = engine(world)?;
@@ -176,7 +176,7 @@ pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: String) -> 
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
             let (layout, id) = running_record(&eng, &comp, RecordKind::Component)?;
-            let value = parse(Some(&value))?;
+            let value = crate::host::wire::decode_value(Some(value))?;
             // SAFETY: the frame is published while its system runs.
             let ctx = unsafe { f.ctx() };
             let (entity, system) = conflict_names(&eng, f, e);
@@ -192,7 +192,7 @@ pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: String) -> 
             Ok(eng.world()?.is_alive(e))
         })?;
         let (layout, id) = component(&eng, &comp)?;
-        let value = parse(Some(&value))?;
+        let value = crate::host::wire::decode_value(Some(value))?;
         let w = eng.world()?;
         let current = w.get_bytes(e, id).map_err(err)?;
         let bytes = layout.encode(Some(&current), Some(&value))?;

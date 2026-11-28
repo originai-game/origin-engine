@@ -825,7 +825,8 @@ pub extern "C" fn og_c_window_pump() -> bool {
         }
     }
     for event in input {
-        og_runtime::og_runtime_probe_input(engine, event.to_string());
+        let bytes = og_runtime::wire::encode_value(&event);
+        og_runtime::og_runtime_probe_input(engine, &bytes);
     }
     !closed
 }

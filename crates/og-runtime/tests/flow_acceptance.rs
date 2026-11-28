@@ -201,15 +201,7 @@ struct TestHost(Rc<RefCell<Events>>);
 impl Hooks for TestHost {
     fn dispatch(&self, call: &Dispatch) -> Result<String, String> {
         if call.kind == 0 && call.id == WATCH {
-            let read_ev = |name: &str| -> Vec<Value> {
-                serde_json::from_str::<Value>(&og_runtime::host_impl::json(og_world_events(
-                    call.engine,
-                    name.into(),
-                )))
-                .ok()
-                .and_then(|v| v.as_array().cloned())
-                .unwrap_or_default()
-            };
+            let read_ev = |name: &str| og_world_events(call.engine, name.into());
             let mut ev = self.0.borrow_mut();
             for e in read_ev("og.FlowSegment") {
                 ev.segments
@@ -254,6 +246,10 @@ fn value(text: String) -> Value {
     v["value"].clone()
 }
 
+fn wire(v: Value) -> Vec<u8> {
+    og_runtime::wire::encode_value(&v)
+}
+
 fn ticks(engine: u32, n: u32) {
     let goal = og_world_get_tick(engine) + n;
     while og_world_get_tick(engine) < goal {
@@ -266,7 +262,7 @@ fn setup_engine(events: Rc<RefCell<Events>>) -> u32 {
     og_host_begin_bundle();
     let watch = og_system_define_system(
         "WatchFlow".into(),
-        json!({
+        &wire(json!({
             "reads": [
                 { "kind": "event", "name": "og.FlowSegment" },
                 { "kind": "event", "name": "og.FlowChapter" },
@@ -275,11 +271,10 @@ fn setup_engine(events: Rc<RefCell<Events>>) -> u32 {
                 { "kind": "event", "name": "og.FlowEnded" }
             ],
             "writes": []
-        })
-        .to_string(),
+        })),
         WATCH,
     );
-    let game = og_game_game(Some(json!({ "seed": 17, "systems": [watch] }).to_string()));
+    let game = og_game_game(Some(&wire(json!({ "seed": 17, "systems": [watch] }))));
     let options = json!({ "root": project().to_str().unwrap() }).to_string();
     let engine = value(og_engine_create(game, options)).as_u64().unwrap() as u32;
     og_story_load(engine, "base/story/film".into()).unwrap();
@@ -288,15 +283,17 @@ fn setup_engine(events: Rc<RefCell<Events>>) -> u32 {
 }
 
 fn world_hash(engine: u32) -> String {
-    let dump: Value = serde_json::from_str(&og_engine_probe_dump(engine, None)).unwrap();
-    dump["hash"].as_str().expect("world hash").to_string()
+    og_engine_probe_dump(engine, None)["hash"]
+        .as_str()
+        .expect("world hash")
+        .to_string()
 }
 
 #[test]
 fn flow_snapshot_restore_determinism() {
     let ev_a = Rc::new(RefCell::new(Events::default()));
     let a = setup_engine(ev_a);
-    let flow = og_flow_start(a, Some(json!({ "dialogue": "film" }).to_string()))
+    let flow = og_flow_start(a, Some(&wire(json!({ "dialogue": "film" }))))
         .unwrap()
         .as_f64()
         .unwrap();
@@ -318,11 +315,7 @@ fn flow_snapshot_restore_determinism() {
     );
     let source = project().join("content/scenes/room.ts");
     let before = std::fs::read(&source).unwrap();
-    let info: Value = serde_json::from_str(&og_engine_probe_dump(
-        a,
-        Some(json!({"what":"entity","id":"stage"}).to_string()),
-    ))
-    .unwrap();
+    let info = og_engine_probe_dump(a, Some(&wire(json!({"what":"entity","id":"stage"}))));
     assert_eq!(info["prefab"]["prefab"], "base/prefabs/stage", "{info}");
     let commands = og_runtime::og_commands_help(a);
     for removed in ["save_scene", "apply_prefab"] {
@@ -334,12 +327,11 @@ fn flow_snapshot_restore_determinism() {
         og_world_get(a, stage, "og.AudioSource".into()).unwrap()["volume"],
         0.25
     );
-    let set: Value = serde_json::from_str(&og_runtime::og_engine_probe_set(
+    let set = og_runtime::og_engine_probe_set(
         a,
         "stage.og.AudioSource.playbackRate".into(),
-        "1.75".into(),
-    ))
-    .unwrap();
+        &wire(json!(1.75)),
+    );
     assert_eq!(set["ok"], true, "{set}");
     assert_eq!(
         og_world_get(a, stage, "og.AudioSource".into()).unwrap()["playbackRate"],
@@ -351,12 +343,11 @@ fn flow_snapshot_restore_determinism() {
         og_world_get(a, stage, "og.AudioSource".into()).unwrap()["playbackRate"],
         1.0
     );
-    let set: Value = serde_json::from_str(&og_runtime::og_engine_probe_set(
+    let set = og_runtime::og_engine_probe_set(
         a,
         "stage.og.AudioSource.volume".into(),
-        "0.375".into(),
-    ))
-    .unwrap();
+        &wire(json!(0.375)),
+    );
     assert_eq!(set["ok"], true, "{set}");
     assert_eq!(std::fs::read(&source).unwrap(), before);
     og_flow_inspect(a, flow, "clue_letter".into()).unwrap();
@@ -364,17 +355,17 @@ fn flow_snapshot_restore_determinism() {
     og_flow_set_music(
         a,
         flow,
-        Some(
-            json!({ "sound": "base/bgm/theme", "volume": 0.6, "fade": 0.2, "duck": 0.5 })
-                .to_string(),
-        ),
+        Some(&wire(
+            json!({ "sound": "base/bgm/theme", "volume": 0.6, "fade": 0.2, "duck": 0.5 }),
+        )),
     )
     .unwrap();
     ticks(a, 2);
     og_flow_choose(a, flow, 0).unwrap();
 
     // Snapshot mid-window with queued op, inspected clue, history, and persistent BGM!
-    let snap = value(og_runtime::host_impl::answer(og_world_snapshot(a, None)))
+    let snap = og_world_snapshot(a, None)
+        .unwrap()
         .as_str()
         .unwrap()
         .to_string();
@@ -390,9 +381,7 @@ fn flow_snapshot_restore_determinism() {
     // Restore snapshot into fresh engine B and advance the exact same 110 ticks.
     let ev_b = Rc::new(RefCell::new(Events::default()));
     let b = setup_engine(ev_b);
-    value(og_runtime::host_impl::answer(og_world_restore(
-        b, snap, None,
-    )));
+    og_world_restore(b, snap, None).unwrap();
     // Immediate post-restore view must already be valid before the next tick.
     assert!(og_flow_view(b, flow).is_some());
     ticks(b, 110);

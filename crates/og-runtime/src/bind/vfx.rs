@@ -324,9 +324,9 @@ pub fn og_vfx_info(world: u32, asset: f64) -> Result<crate::host::wire::VfxInfo,
     })()
 }
 
-pub fn og_vfx_spawn(world: u32, desc: Option<String>) -> Result<Value, String> {
+pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
     (|| {
-        let raw = crate::parse(desc.as_deref())?;
+        let raw = crate::host::wire::decode_value(desc)?;
         let d: crate::host::wire::VfxSpawnDesc = crate::host::wire::value(&raw, "desc")?;
         let given = |k: &str| raw.get(k).is_some_and(|v| !v.is_null());
         let asset = d.asset as f64;
@@ -353,7 +353,8 @@ pub fn og_vfx_spawn(world: u32, desc: Option<String>) -> Result<Value, String> {
         if let Some(parent) = d.parent {
             spawn.insert("parent".into(), json!(parent));
         }
-        let e = crate::host::api::og_world_spawn(world, Some(Value::Object(spawn).to_string()))?;
+        let spawn_bytes = crate::host::wire::encode_value(&Value::Object(spawn));
+        let e = crate::host::api::og_world_spawn(world, Some(&spawn_bytes))?;
         let bits = u64::from_json(&e).map_err(|_| "world.spawn answered no entity")?;
         let seed = match d.seed {
             0 => (og_core::hash::splitmix64(bits) as u32).max(1),
@@ -380,12 +381,8 @@ pub fn og_vfx_spawn(world: u32, desc: Option<String>) -> Result<Value, String> {
         if given("params") {
             v["params"] = json!(d.params);
         }
-        crate::host::api::og_world_insert(
-            world,
-            bits as f64,
-            COMPONENT.into(),
-            Some(v.to_string()),
-        )?;
+        let v_bytes = crate::host::wire::encode_value(&v);
+        crate::host::api::og_world_insert(world, bits as f64, COMPONENT.into(), Some(&v_bytes))?;
         Ok(e)
     })()
 }

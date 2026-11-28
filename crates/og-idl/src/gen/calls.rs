@@ -21,11 +21,10 @@ use std::fmt::Write;
 /// language's and the file's own names.
 const RESERVED: &[&str] = &[
     "abi",
-    "bin",
-    "binDecode",
-    "binOpt",
     "custom",
-    "json",
+    "decodeWire",
+    "encodeWire",
+    "encodeWireOpt",
     "self",
     "r",
     "break",
@@ -123,7 +122,7 @@ fn param_ts(w: Wire) -> &'static str {
         Wire::Bool => "boolean",
         Wire::I32 | Wire::U32 | Wire::F64 => "number",
         Wire::Text => "string",
-        Wire::Json | Wire::Binary | Wire::Views => "unknown",
+        Wire::Binary | Wire::Views => "unknown",
         Wire::Token => "{ readonly name: string }",
         Wire::Object => "{ readonly id: number }",
         Wire::Callback => "Function",
@@ -145,8 +144,8 @@ fn args(ix: &Index<'_>, f: Option<&Function>) -> Vec<Arg> {
             let name = ident(&p.name);
             let w = wire(ix, Some(f), &p.ty);
             let convert = match (w, optional) {
-                (Wire::Json, true) => format!("json({name})"),
-                (Wire::Json, false) => {
+                (Wire::Binary, true) => format!("encodeWireOpt({name})"),
+                (Wire::Binary, false) => {
                     // An omitted value is the type's empty one (null, {} or
                     // []) when it has one, so the host's reader names the
                     // field instead of the binding failing on undefined.
@@ -154,18 +153,8 @@ fn args(ix: &Index<'_>, f: Option<&Function>) -> Vec<Arg> {
                         .map(|d| d.compact())
                         .filter(|d| matches!(d.as_str(), "null" | "{}" | "[]"));
                     match empty {
-                        Some(d) => format!("JSON.stringify({name} ?? {d})"),
-                        None => format!("JSON.stringify({name})"),
-                    }
-                }
-                (Wire::Binary, true) => format!("binOpt({name})"),
-                (Wire::Binary, false) => {
-                    let empty = default_json(ix, &p.ty, None)
-                        .map(|d| d.compact())
-                        .filter(|d| matches!(d.as_str(), "null" | "{}" | "[]"));
-                    match empty {
-                        Some(d) => format!("bin({name} ?? {d})"),
-                        None => format!("bin({name})"),
+                        Some(d) => format!("encodeWire({name} ?? {d})"),
+                        None => format!("encodeWire({name})"),
                     }
                 }
                 (Wire::Token, true) => format!("{name}?.name"),
@@ -203,8 +192,7 @@ fn declare(args: &[Arg]) -> String {
 fn answer(ix: &Index<'_>, b: &Binding<'_>, call: &str, receiver: Option<&str>) -> (String, String) {
     let (_, ret) = signature(ix, b);
     match ret {
-        Wire::Json => ("unknown".into(), format!("JSON.parse({call}) as unknown")),
-        Wire::Binary => ("unknown".into(), format!("binDecode({call})")),
+        Wire::Binary => ("unknown".into(), format!("decodeWire({call})")),
         Wire::Object => {
             let ty = b
                 .function
@@ -370,9 +358,8 @@ pub fn calls_ts(ix: &Index<'_>) -> String {
          // binding symbol's call (src/generated/abi.ts) with the wire's conversions;\n\
          // a member the IDL marks `custom` calls src/runtime/custom.ts instead.\n\n\
          import { abi } from \"../runtime/host.ts\";\n\
-         import { bin, binDecode, binOpt } from \"../runtime/binary.ts\";\n\
          import { custom } from \"../runtime/custom.ts\";\n\
-         import { json } from \"../runtime/result.ts\";\n",
+         import { decodeWire, encodeWire, encodeWireOpt } from \"../runtime/wire.ts\";\n",
     );
 
     // ── interfaces ──

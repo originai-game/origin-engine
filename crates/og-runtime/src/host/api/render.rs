@@ -298,10 +298,10 @@ pub(crate) fn material_handle(index: usize) -> f64 {
     assets::handle(index) as f64
 }
 
-pub fn og_render_standard_material(world: u32, desc: Option<String>) -> Result<Value, String> {
+pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
     (|| {
         let eng = engine(world)?;
-        let desc = parse(desc.as_deref())?;
+        let desc = crate::host::wire::decode_value(desc)?;
         // three.js MeshStandardMaterial defaults: white, metalness 0, roughness 1.
         let mut rs = eng.render.borrow_mut();
         let m = material(
@@ -320,11 +320,11 @@ pub fn og_render_standard_material(world: u32, desc: Option<String>) -> Result<V
 pub fn og_render_update_material(
     world: u32,
     handle: f64,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let desc = parse(desc.as_deref())?;
+        let desc = crate::host::wire::decode_value(desc)?;
         let mut rs = eng.render.borrow_mut();
         let h = index_of(handle)
             .and_then(|i| rs.materials.get(i).copied())
@@ -468,10 +468,10 @@ pub fn og_render_snap_camera(world: u32) {
     }
 }
 
-pub fn og_render_text(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_render_text(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let d: wire::TextDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::TextDesc = wire::decode(desc, "desc")?;
         let Some(font) = d.font else {
             return Ok(());
         };
@@ -567,10 +567,10 @@ fn size_of(key: &str, v: f32) -> Result<f32, String> {
 
 pub fn og_render_box_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     (|| {
-        let d: wire::BoxGeometryDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::BoxGeometryDesc = wire::decode(desc, "desc")?;
         let size = glam::Vec3::new(
             size_of("width", d.width)?,
             size_of("height", d.height)?,
@@ -584,10 +584,10 @@ pub fn og_render_box_geometry(
 
 pub fn og_render_plane_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     (|| {
-        let d: wire::PlaneGeometryDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::PlaneGeometryDesc = wire::decode(desc, "desc")?;
         let mut mesh =
             og_render::shapes::plane_xy(size_of("width", d.width)?, size_of("height", d.height)?);
         uv_repeat(d.uv_repeat, &mut mesh)?;
@@ -597,10 +597,10 @@ pub fn og_render_plane_geometry(
 
 pub fn og_render_sphere_geometry(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     (|| {
-        let d: wire::SphereGeometryDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::SphereGeometryDesc = wire::decode(desc, "desc")?;
         let radius = size_of("radius", d.radius)?;
         let seg = d.width_segments.clamp(3, 512);
         let rings = d.height_segments.clamp(2, 512);
@@ -625,10 +625,10 @@ fn new_frame(rs: &mut super::extract::RenderState, tick: u64) {
     }
 }
 
-pub fn og_render_sprite(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_render_sprite(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let d: wire::SpriteDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::SpriteDesc = wire::decode(desc, "desc")?;
         let tick = og_world_get_tick(world) as u64;
         let mut rs = eng.render.borrow_mut();
         let texture = match d.texture {
@@ -737,10 +737,10 @@ pub fn og_render_sprite(world: u32, desc: Option<String>) -> Result<(), String> 
     })()
 }
 
-pub fn og_render_ribbon(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_render_ribbon(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let d: wire::RibbonDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::RibbonDesc = wire::decode(desc, "desc")?;
         let points: Vec<og_render::RibbonPoint> = d
             .points
             .iter()
@@ -789,11 +789,11 @@ pub fn og_render_ribbon(world: u32, desc: Option<String>) -> Result<(), String> 
 
 pub fn og_render_measure_text(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<crate::host::wire::TextMetrics, String> {
     (|| -> Result<crate::host::wire::TextMetrics, String> {
         let eng = engine(world)?;
-        let d: wire::TextMeasureDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::TextMeasureDesc = wire::decode(desc, "desc")?;
         let font = d
             .font
             .ok_or("TextMeasureDesc.font is null: load one with og.load.font")?;

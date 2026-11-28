@@ -26,7 +26,6 @@ use crate::host::wire::{
     self, Animation, ClipInfo, GraphDesc, HumanBone, Humanoid, HumanoidDesc, MirrorDesc,
     RetargetDesc, ToJson,
 };
-use crate::parse;
 use og_anim::cooked::BundleAnim;
 use og_anim::{AnimationSystem, ClipAsset, GraphAsset, HumanoidMap, RigAsset, SkeletonAsset};
 use og_core::IdMap;
@@ -635,9 +634,9 @@ fn humanoid(eng: &Engine, desc: &HumanoidDesc) -> Result<Humanoid, String> {
 
 pub fn og_anim_humanoid(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<crate::host::wire::Humanoid, String> {
-    engine(world).and_then(|eng| humanoid(&eng, &wire::arg(desc.as_deref(), "desc")?))
+    engine(world).and_then(|eng| humanoid(&eng, &wire::decode(desc, "desc")?))
 }
 
 pub(crate) fn retarget(eng: &Engine, desc: &Value) -> Result<Value, String> {
@@ -676,9 +675,9 @@ pub(crate) fn retarget(eng: &Engine, desc: &Value) -> Result<Value, String> {
     Ok(answer)
 }
 
-pub fn og_anim_retarget(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_anim_retarget(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     engine(world).and_then(|eng| {
-        let desc = parse(desc.as_deref())?;
+        let desc = crate::host::wire::decode_value(desc)?;
         retarget(&eng, &desc)
     })
 }
@@ -709,10 +708,10 @@ fn mirror(eng: &Engine, desc: &MirrorDesc) -> Result<Value, String> {
     Ok(answer)
 }
 
-pub fn og_anim_mirror(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
-    engine(world).and_then(|eng| mirror(&eng, &wire::arg(desc.as_deref(), "desc")?))
+pub fn og_anim_mirror(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+    engine(world).and_then(|eng| mirror(&eng, &wire::decode(desc, "desc")?))
 }
 
-pub fn og_anim_graph(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
-    engine(world).and_then(|eng| graph(&eng, &wire::arg(desc.as_deref(), "desc")?))
+pub fn og_anim_graph(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
+    engine(world).and_then(|eng| graph(&eng, &wire::decode(desc, "desc")?))
 }

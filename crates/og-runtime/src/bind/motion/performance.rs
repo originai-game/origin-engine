@@ -344,12 +344,12 @@ fn bounded(v: f32, key: &str, max: f32) -> Result<f32, String> {
     }
 }
 
-pub fn og_motion_look_at(world: u32, entity: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_motion_look_at(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         let e = Entity::from_bits(entity as u64);
         let s = agent_of(&eng, e)?;
-        let raw = parse(desc.as_deref())?;
+        let raw = crate::host::wire::decode_value(desc)?;
         let d: wire::LookAtDesc = wire::value(&raw, "desc")?;
         let blend = bounded(d.blend, "blend", f32::MAX)?;
         // No target ends the look.
@@ -383,12 +383,12 @@ pub fn og_motion_look_at(world: u32, entity: f64, desc: Option<String>) -> Resul
     })()
 }
 
-pub fn og_motion_react(world: u32, entity: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_motion_react(world: u32, entity: f64, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         let e = Entity::from_bits(entity as u64);
         let s = agent_of(&eng, e)?;
-        let d: wire::ReactionDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::ReactionDesc = wire::decode(desc, "desc")?;
         let blend = bounded(d.blend, "blend", f32::MAX)?;
         let path = d.action.as_str();
         let reaction = if path.is_empty() {
