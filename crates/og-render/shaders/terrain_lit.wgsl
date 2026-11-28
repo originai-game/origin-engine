@@ -622,7 +622,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, gr
   n = made.n;
   if (frame.light_color.w > 1.5 && frame.light_color.w < 2.5) {
     // Debug (DebugView::AmbientOcclusion): the screen occlusion here.
-    let ao = textureSampleLevel(ssao_tex, fx_sampler, clip * fx.screen.zw, 0.0).r;
+    let ao = textureSampleLevel(ssao_tex, fx_sampler, clip * fx.screen.zw, 0, 0.0).r;
     return vec4<f32>(vec3<f32>(select(1.0, ao, fx.ao.x > 0.5)), 1.0);
   }
   if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) {

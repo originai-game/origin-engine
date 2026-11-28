@@ -63,7 +63,7 @@ impl PostPasses {
         untonemapped: bool,
         taa: bool,
         tick: u64,
-        width: u32,
+        size: (u32, u32),
         flare: Option<(&crate::LensFlare, f32)>,
         hdr: [f32; 4],
     ) {
@@ -91,7 +91,16 @@ impl PostPasses {
                         compensation,
                     ]
                 }
-                None => [b.threshold, b.knee, b.intensity, compensation],
+                // Every normalized blur level contributes the same DC
+                // energy to the additive pyramid. Divide that sum once:
+                // intensity 0.3 means 30%, not 150% at five levels and
+                // 180% at six. The authored Unreal chain has its own weights.
+                None => [
+                    b.threshold,
+                    b.knee,
+                    b.intensity / super::super::bloom_levels(size.0, size.1) as f32,
+                    compensation,
+                ],
             },
             (None, Some(g)) => [1.0, 0.5, g.intensity.max(0.0), compensation],
             // The lens flare alone reads the chain's first level: the lit
@@ -165,7 +174,7 @@ impl PostPasses {
                 (Some(_), Some(r)) => [
                     1.0,
                     r,
-                    (width / 2).max(1) as f32,
+                    (size.0 / 2).max(1) as f32,
                     if post.bloom_contrast > 0.0 {
                         post.bloom_contrast
                     } else {

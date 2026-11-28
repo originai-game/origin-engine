@@ -321,7 +321,7 @@ readonly "shadowFocus"?: (number);
 readonly "shadowFocusDrop"?: (number);
 /** With shadowBox: how far a receiver is pushed along its normal before it reads the map (three.js shadow.normalBias). 0 is one texel. */
 readonly "shadowNormalBias"?: (number);
-/** Soft shadows (PCSS): the penumbra's width per metre between caster and receiver, the tangent of the sun's apparent radius (the real sun's is 0.005). 0 keeps the hard one-texel edge; 0.01 to 0.05 is a soft sun, sharp at contact and blurring with distance. */
+/** Soft shadows (PCSS): the penumbra's width per metre between caster and receiver. The default 0.005 approximates the tangent of the real sun's 0.27 degree angular radius; 0 keeps a hard one-texel edge. Larger values describe a wider source, not higher graphics quality. */
 readonly "shadowSoftness"?: (number);
 });
 readonly "Reflected_og_cook::cook::source_schemas::media::timeline::Light2D": ({
@@ -499,7 +499,7 @@ readonly "shakeSeed"?: (number);
 readonly "shakeTrauma"?: (number);
 /** Contrast-adaptive sharpening (CAS) of the final image, as a three.js CAS pass after the output pass: each pixel pushed away from its four neighbours by a weight that falls where the neighbourhood is already near black or white. 0 is the mildest, 1 the strongest; below 0 is off. */
 readonly "sharpen"?: (number);
-/** Stochastic, denoised screen-space reflections (after FidelityFX SSSR and Frostbite): a GGX-lobe ray a pixel up to ssrMaxRoughness through a depth pyramid, reflecting the previous frame's lit image; on a miss, the probes', probe GI's and environment's. Opaque, perspective 3D; turns on the prepass. */
+/** Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On initially in no-look 3D; an authored false or a look overrides it. */
 readonly "ssr"?: (boolean);
 /** The fraction of the screen's edge over which a reflection fades into the probes' (the last fifth of ssrMaxDistance fades too). */
 readonly "ssrFade"?: (number);

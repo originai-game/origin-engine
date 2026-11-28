@@ -25,4 +25,4 @@ enum SpriteFacing {
 }
 ```
 
-<sub>Module `render` line 1118</sub>
+<sub>Module `render` line 1124</sub>

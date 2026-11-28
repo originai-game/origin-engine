@@ -277,6 +277,12 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
             max_vfx: s.max_vfx,
             max_vfx_particles: s.max_vfx_particles,
             ssr: s.screen_space_reflections,
+            contact_shadows: s.contact_shadows,
+            ssr_resolution: match s.ssr_resolution {
+                crate::host::wire::AoResolutionSetting::PostEffects => None,
+                crate::host::wire::AoResolutionSetting::Full => Some(og_render::AoResolution::Full),
+                crate::host::wire::AoResolutionSetting::Half => Some(og_render::AoResolution::Half),
+            },
             ambient_occlusion: s.ambient_occlusion,
             // On the lazy og.GlobalIllumination's `allowed` (crate::present::fx).
             global_illumination: crate::present::fx::gi_allowed(

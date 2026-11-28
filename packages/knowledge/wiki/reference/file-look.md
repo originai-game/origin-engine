@@ -178,7 +178,7 @@ readonly "rotation"?: (number);
 readonly "Reflected_og_cook::cook::source_schemas::procedural::Fog": ({
 /** Which way the fog scatters (Henyey–Greenstein g): 0 evenly, towards 1 forward (bright looking into the light: shafts against the sun), below 0 back towards the light. */
 readonly "anisotropy"?: (number);
-/** The colour the fog tends to (linear, before exposure). */
+/** Plain fog's target colour; lit fog's scattering albedo, illuminated by the environment, sun and local lights (linear, before exposure). */
 readonly "color"?: (((ReadonlyArray<(number)> & { readonly length: 3 })) | ((string)));
 /** Exponential distance fog per metre past start, with or without end's ramp (0: none). */
 readonly "density"?: (number);
@@ -194,7 +194,7 @@ readonly "height"?: (number);
 readonly "heightDensity"?: (number);
 /** The most the global distance and height fog together hide, also with volumetric on. Does not limit independent FogVolume media. */
 readonly "maxOpacity"?: (number);
-/** How much of the sun's and the lamps' light the fog scatters (its albedo, tinted by color): 0 leaves the plain fog's haze without shafts or glow, 1 sends all of that light on, above 1 brightens the shafts for effect. */
+/** How much environment, sun and lamp light the lit fog scatters (albedo tinted by color): 0 only absorbs, 1 scatters all incoming light, above 1 brightens for effect. Plain fog ignores this. */
 readonly "scattering"?: (number);
 /** How much fog covers the sky and clouds (0: clear). Below a cumulus base, or without cumulus, the lower sky stands for distant land and takes land fog. Above a cumulus base it is cloud sea and keeps this share. */
 readonly "sky"?: (number);
@@ -204,7 +204,7 @@ readonly "start"?: (number);
 readonly "sunColor"?: (((ReadonlyArray<(number)> & { readonly length: 3 })) | ((string)));
 /** How tight plain fog's sun-colour glow is (higher: smaller). Ignored by volumetric fog: use anisotropy for its Henyey-Greenstein angular spread. */
 readonly "sunPower"?: (number);
-/** Light the fog as a medium: unlit, it tends to color as the plain fog does; over that it (density, thickened below height) scatters the sun through its cascades and the point, spot and rect lights (up to RenderCapabilities.volumetricLights a sample). Blended surfaces and sprites take the plain fog. */
+/** Light the fog as a medium: color is scattering albedo for environment/probe light, the sun through its cascades and point, spot and rect lights (up to RenderCapabilities.volumetricLights a sample). Unlit fog does not emit light. Blended surfaces and sprites take the plain fog. */
 readonly "volumetric"?: (boolean);
 /** How far from the camera the fog shows shafts and the local lights; past it the fog goes on in its colour, with the sun's light in it unshadowed. */
 readonly "volumetricDistance"?: (number);
@@ -386,7 +386,7 @@ readonly "shakeMaxRoll"?: (number);
 readonly "shakeSeed"?: (number);
 /** Contrast-adaptive sharpening (CAS) of the final image, as a three.js CAS pass after the output pass: each pixel pushed away from its four neighbours by a weight that falls where the neighbourhood is already near black or white. 0 is the mildest, 1 the strongest; below 0 is off. */
 readonly "sharpen"?: (number);
-/** Stochastic, denoised screen-space reflections (after FidelityFX SSSR and Frostbite): a GGX-lobe ray a pixel up to ssrMaxRoughness through a depth pyramid, reflecting the previous frame's lit image; on a miss, the probes', probe GI's and environment's. Opaque, perspective 3D; turns on the prepass. */
+/** Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On initially in no-look 3D; an authored false or a look overrides it. */
 readonly "ssr"?: (boolean);
 /** The fraction of the screen's edge over which a reflection fades into the probes' (the last fifth of ssrMaxDistance fades too). */
 readonly "ssrFade"?: (number);
@@ -444,7 +444,7 @@ readonly "bloom"?: (boolean);
 readonly "bloomContrast"?: (number);
 /** Allow RenderSettings.bloom to draw. Low disables the HDR bloom chain; medium and high allow it. The scene's bloom switch and settings are kept, and authored 2D glow is independent. */
 readonly "bloomEnabled"?: (boolean);
-/** How much of the blurred light is added back. */
+/** How much blurred light is added back. Origin's bloom normalizes the pyramid by its level count: 0.3 adds 30% of a broad constant filtered highlight at every target size. UnrealBloomPass (bloomRadius 0 or more) keeps its own weights. */
 readonly "bloomIntensity"?: (number);
 /** Softens the threshold over threshold plus or minus knee; 0 is a hard cut. */
 readonly "bloomKnee"?: (number);
@@ -452,6 +452,8 @@ readonly "bloomKnee"?: (number);
 readonly "bloomRadius"?: (number);
 /** Brightness after exposure where bloom starts; 1 is display white. */
 readonly "bloomThreshold"?: (number);
+/** Screen-space contact shadows for the three nearest shadowed point and spot lights, including while screen-space GI runs. High and medium enable them; low disables them. No extra shadows are invented for lights with castShadow false. */
+readonly "contactShadows"?: (boolean);
 /** The strength of the image-based ambient light from the sky on surfaces; og.Environment.intensity takes its place while an environment map is set. The sky and its clouds are drawn as they are whatever it is. */
 readonly "environmentIntensity"?: (number);
 /** A multiplier on every camera's Camera.exposure, as three.js renderer.toneMappingExposure is one for the whole frame: a look's brightness without touching the cameras; 1 leaves them as they are. */
@@ -488,6 +490,8 @@ readonly "skyCaptureSliced"?: (boolean);
 readonly "snapDistance"?: (number);
 /** Particles with a softDistance fade against the scene behind them; false draws them hard-edged and asks no depth prepass for them. */
 readonly "softParticles"?: (boolean);
+/** Reflection ray resolution: postEffects keeps PostEffects.ssrResolution (medium), full traces every pixel (high), half a quarter of them. Low disables SSR but keeps half for an explicit re-enable. The game's SSR switch and roughness limit are unchanged. */
+readonly "ssrResolution"?: ("postEffects" | "full" | "half") & (string);
 /** PostEffects.ssrSteps times this (within the 4 to 128 steps the pass takes): 2 is 128 steps for the default 64, finer contact with thin and distant reflected surfaces at a higher GPU time. PostEffects keeps its steps. */
 readonly "ssrStepScale"?: (number);
 /** How far from itself a stationary or static light (LightMobility) has its diffuse light shaded per pixel; past it, that light comes from a grid of probes round the camera and such a rect light skips rough surfaces. Glossy surfaces keep the highlights. 0 shades every light whole. */

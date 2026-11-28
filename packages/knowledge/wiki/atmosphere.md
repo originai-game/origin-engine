@@ -73,7 +73,7 @@ column CloudKind {
 }
 ```
 
-<sub>Module `atmosphere` line 344</sub>
+<sub>Module `atmosphere` line 345</sub>
 
 ```ogt
 column WindMotorKind {
@@ -84,7 +84,7 @@ column WindMotorKind {
 }
 ```
 
-<sub>Module `atmosphere` line 735</sub>
+<sub>Module `atmosphere` line 736</sub>
 
 ## Constants
 

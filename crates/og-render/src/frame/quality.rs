@@ -75,6 +75,10 @@ pub struct RenderQuality {
     /// `PostEffects::ssr` draws; false leaves smooth surfaces the
     /// reflection probes' and the environment's reflection.
     pub ssr: bool,
+    /// Screen-space contact shadows for shadowed point and spot lights.
+    pub contact_shadows: bool,
+    /// Reflection ray resolution; `None` keeps the scene's choice.
+    pub ssr_resolution: Option<AoResolution>,
     /// `PostEffects::ao` darkens creases; false draws none.
     pub ambient_occlusion: bool,
     /// `PostEffects::gi` bounces light; false draws none.
@@ -84,7 +88,7 @@ pub struct RenderQuality {
     /// `Some` replaces it, the scene's kept for when it is `None` again.
     pub ao_resolution: Option<AoResolution>,
     /// `PostEffects::ssr`'s steps along each ray times this (within the
-    /// 4 to 128 the pass takes): 2 is 64 steps for the default 32, finer
+    /// 4 to 128 the pass takes): 2 is 128 steps for the default 64, finer
     /// contact with thin and distant reflected surfaces.
     pub ssr_step_scale: f32,
     /// Volumetric fog's samples along each view ray times this: the
@@ -126,6 +130,8 @@ impl Default for RenderQuality {
             max_vfx: 64,
             max_vfx_particles: 65_536,
             ssr: true,
+            contact_shadows: true,
+            ssr_resolution: None,
             ambient_occlusion: true,
             global_illumination: true,
             ao_resolution: None,
@@ -176,6 +182,8 @@ impl RenderQuality {
                 max_vfx: 32,
                 max_vfx_particles: 32_768,
                 ssr: false,
+                contact_shadows: false,
+                ssr_resolution: Some(AoResolution::Half),
                 ambient_occlusion: false,
                 global_illumination: false,
                 ao_resolution: Some(AoResolution::Half),
@@ -190,6 +198,7 @@ impl RenderQuality {
                 shadow_cascades: crate::MAX_CASCADES,
                 shadow_map_scale: 2.0,
                 ao_resolution: Some(AoResolution::Full),
+                ssr_resolution: Some(AoResolution::Full),
                 ssr_step_scale: 2.0,
                 volumetric_step_scale: 2.0,
                 max_vfx: 128,
@@ -224,6 +233,12 @@ impl RenderQuality {
             max_vfx: self.max_vfx.min(row.max_vfx),
             max_vfx_particles: self.max_vfx_particles.min(row.max_vfx_particles),
             ssr: self.ssr && row.ssr,
+            contact_shadows: self.contact_shadows && row.contact_shadows,
+            ssr_resolution: if ao(row.ssr_resolution) < ao(self.ssr_resolution) {
+                row.ssr_resolution
+            } else {
+                self.ssr_resolution
+            },
             ambient_occlusion: self.ambient_occlusion && row.ambient_occlusion,
             global_illumination: self.global_illumination && row.global_illumination,
             ao_resolution: if ao(row.ao_resolution) < ao(self.ao_resolution) {

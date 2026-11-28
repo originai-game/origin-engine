@@ -329,7 +329,7 @@ impl PhysicalPipelines {
             label: Some("physical fx"),
             entries: &[
                 uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                tex2d(1),
+                texture_entry(1, true, wgpu::TextureViewDimension::D2Array),
                 tex2d(2),
                 sampler_entry(3, wgpu::SamplerBindingType::Filtering),
                 tex2d(4),

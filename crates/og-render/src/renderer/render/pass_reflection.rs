@@ -395,7 +395,7 @@ impl Pass for ReflectionPass {
                     &r.fx_layout,
                     &[
                         r.reflections.reflection_fx_buffer[k].as_entire_binding(),
-                        wgpu::BindingResource::TextureView(&r.post.white),
+                        wgpu::BindingResource::TextureView(&r.post.white_ao),
                         wgpu::BindingResource::TextureView(atlas_view),
                         wgpu::BindingResource::Sampler(&r.trilinear_sampler),
                         // Not the reflection itself: this pass draws it.
@@ -412,7 +412,7 @@ impl Pass for ReflectionPass {
                 let atlas_view = r.decal_atlas_view();
                 r.fx_lean_group(
                     &r.reflections.reflection_fx_buffer[k],
-                    &r.post.white,
+                    &r.post.white_ao,
                     atlas_view,
                 )
             })

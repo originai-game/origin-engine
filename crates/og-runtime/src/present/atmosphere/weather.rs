@@ -56,13 +56,11 @@ pub(super) fn extract(
                 fog.sun_color = sun;
             }
         }
-        // Fog.volumetric: the same medium lit (og-render's volumetric.rs),
-        // which replaces the plain fog where the renderer draws it. Where
-        // no sun or lamp lights it, it tends to the plain fog's colour.
+        // Fog.volumetric: its colour is the scattering albedo, lit by
+        // the sun, lamps and environment, not a self-emitting haze.
         if v.volumetric {
             scene.atmosphere.volumetric_fog = Some(og_render::VolumetricFog {
                 color: fog.color,
-                ambient: fog.color,
                 density: fog.density,
                 start: fog.start,
                 end: fog.end,

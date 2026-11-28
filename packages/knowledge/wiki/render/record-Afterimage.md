@@ -48,4 +48,4 @@ component Afterimage {
 }
 ```
 
-<sub>Module `render` line 2767</sub>
+<sub>Module `render` line 2773</sub>

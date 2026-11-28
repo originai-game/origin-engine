@@ -257,7 +257,11 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
     motion = v;
   }
   let depth_valid = taa.previous_jitter.z > 0.5;
-  if (!smaa && !own_motion && depth_valid && was_occluded(here - motion, reprojected.z)) {
+  // Visibility compares the actual raster sample, not this output pixel's
+  // unjittered centre. Otherwise a static sloping floor can reject valid
+  // history every few jitter phases and leave dotted edges and seams.
+  let sample_uv = (vec2<f32>(at) + 0.5 - jitter) * inv_size;
+  if (!smaa && !own_motion && depth_valid && was_occluded(sample_uv - motion, reprojected.z)) {
     return fallback;
   }
   if (any(motion_at != at)) {
@@ -388,4 +392,3 @@ fn was_occluded(uv: vec2<f32>, expected: f32) -> bool {
   }
   return expected < farthest - DEPTH_ROUNDOFF;
 }
-

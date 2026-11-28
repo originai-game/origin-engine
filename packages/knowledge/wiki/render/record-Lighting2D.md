@@ -45,4 +45,4 @@ resource Lighting2D {
 }
 ```
 
-<sub>Module `render` line 2130</sub>
+<sub>Module `render` line 2136</sub>

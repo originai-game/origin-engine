@@ -2,12 +2,6 @@
 
 use super::*;
 
-/// The target the AO passes end in: `ao`, or with contact shadows
-/// `ao.pre`, which the contact pass reads.
-pub(in crate::post) fn ao_target_name(contact: bool) -> &'static str {
-    if contact { "ao.pre" } else { "ao" }
-}
-
 /// The metaball field targets, by field.
 pub(crate) const FIELD_NAMES: [&str; crate::FIELDS] =
     ["metaballs", "metaballs.1", "metaballs.2", "metaballs.3"];

@@ -2,11 +2,8 @@
 // lighting.wgsl and area.wgsl. The medium: `density` per metre plus height
 // fog (`height density` below `height`, thinning above it by `falloff`),
 // scattering `colour × scattering` of the sun's and the local lights' light
-// with a Henyey-Greenstein phase of `anisotropy`. The light that reaches it
-// from every side is what the plain fog's colour stands for: a depth of the
-// scene's fog nothing else lights tends to it (`own`), so the air of a night
-// scene is the plain fog's haze, not black. A fog
-// volume's colour is an albedo alone, so it takes that light from the
+// with a Henyey-Greenstein phase of `anisotropy`. Both the global fog and a fog
+// volume use colour as albedo, and take light from every side from the
 // environment (`ambient_in`: the environment's, the probe GI's where it
 // reaches, the hemisphere light's), evenly.
 //
@@ -47,7 +44,7 @@ struct Vol {
   extent: vec4<f32>,   // x: distance, y: raymarch steps, zw: the target's size in pixels
   grid: vec4<f32>,     // xyz: froxels across, down and deep, w: the frame's noise seed
   local: vec4<f32>,    // x: how many of `volumes` are set, y: far-air sky coverage, zw: distance fog start/end
-  own: vec4<f32>,      // rgb: the scene fog's ambient (VolumetricFog::ambient), w: its maximum opacity
+  own: vec4<f32>,      // rgb: global fog's isotropic scattering albedo, w: maximum opacity
   prev_view_proj: mat4x4<f32>, // previous frame unjittered view-projection (relative to current frame origin)
   temporal: vec4<f32>, // x: history EMA weight (0 when invalid), y: prev distance, z: >0.5 when spots present
   volumes: array<FogVolume, FOG_VOLUMES>,
@@ -72,7 +69,7 @@ fn fog_volume_weight(v: FogVolume, p: vec3<f32>) -> f32 {
 struct MediumAt {
   scatter: vec3<f32>,  // what it scatters of the sun's and the local lights' light (colour × scattering × extinction)
   sigma: f32,          // its extinction
-  own: vec3<f32>,      // the scene fog's own light: the light from every side in it, as its colour holds it
+  own: vec3<f32>,      // global fog's environment scattering albedo × extinction
   local: vec3<f32>,    // the fog volumes' share of `scatter`, which scatters the environment's light (`ambient_in`) too
 };
 
@@ -253,7 +250,9 @@ fn far_air(dir: vec3<f32>, depth: f32) -> vec4<f32> {
   if (hidden <= 0.0) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
   let l = normalize(frame.light_dir.xyz);
   let sun = vol.scatter.rgb * frame.light_color.rgb * hg_phase(dot(dir, l), vol.scatter.w);
-  return vec4<f32>((sun + vol.own.rgb) * hidden, 1.0 - hidden);
+  let middle = frame.view_pos.xyz + dir * (0.5 * (t0 + t1));
+  let ambient = vol.own.rgb * ambient_in(middle, env_in(middle));
+  return vec4<f32>((sun + ambient) * hidden, 1.0 - hidden);
 }
 
 // Intersect a step p + t*dir with the spot's finite cone. A spot can be much

@@ -13,11 +13,8 @@ pub(super) struct PlanCx<'a> {
     /// is no TAA history.
     pub(super) gi_copy: bool,
     pub(super) prepass: bool,
-    /// With contact shadows the AO passes end in `ao.pre`, which the
-    /// contact pass copies into `ao`'s r beside the lights' masks.
+    /// Contact shadows write layer one of the screen-effects array.
     pub(super) contact: bool,
-    /// The target the AO passes end in ([`ao_target_name`]).
-    pub(super) ao_out: &'static str,
     /// The prepass depth with the water's surfaces in front (`front-depth`;
     /// water.rs `draw_ao_depth`), which the prepass pass writes after its
     /// own targets: the AO reads it when the water darkens
@@ -60,7 +57,6 @@ impl<'a> PlanCx<'a> {
             gi_copy: (cfg.gi || cfg.ssr) && !cfg.taa,
             prepass,
             contact,
-            ao_out: ao_target_name(contact),
             front_depth: prepass && ((cfg.water_ao && has(FramePass::Ao)) || cfg.water_fog),
             chain: chain_passes(passes),
             aa: names.aa.unwrap_or("history-write"),

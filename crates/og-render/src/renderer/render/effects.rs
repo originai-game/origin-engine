@@ -103,9 +103,9 @@ impl Renderer {
         // lights (contact.wgsl, `post/contact.rs`): they resolve the centimetres
         // where a caster meets its receiver, which a local shadow map's
         // texels (a few centimetres at a few metres) cannot. Their masks
-        // share the AO texture (gba), which the GI's bounce fills instead.
+        // use their own array layer, so GI never displaces the shadows.
         let contact = self.runs(FramePass::Contact)
-            && gi.is_none()
+            && scene.frame.quality.contact_shadows
             && scene
                 .frame
                 .quality
@@ -118,10 +118,9 @@ impl Renderer {
                 .iter()
                 .any(|l| l.cast_shadows && !matches!(l.kind, LightKind::Rect { .. }));
         // GTAO's bent normals for the probe GI (fxpost.wgsl `fs_gtao_bent`):
-        // the AO targets hold them in gba, where the screen GI's bounce or
-        // the contact shadows' masks would be, so either takes the place.
+        // the AO layer holds them in gba, where screen GI's bounce would
+        // be, so screen GI takes their place. Contact shadows are separate.
         let bent = gi.is_none()
-            && !contact
             && ao.is_some_and(|a| a.method == AoMethod::Gtao)
             && post_fx.gi_probes.is_some()
             && scene.frame.quality.global_illumination

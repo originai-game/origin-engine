@@ -49,7 +49,7 @@
 //! channel); terrain and scattered copies write theirs too.
 
 use bytemuck::{Pod, Zeroable};
-use glam::Mat4;
+use glam::{Mat4, Vec2};
 
 use crate::AoResolution;
 use crate::gpu::copy::GpuCopy;
@@ -136,14 +136,20 @@ struct SsrUniform {
     flags: [f32; 4],
     ray: [f32; 4],
     chain: [f32; 4],
+    jitter: [f32; 4],
+    lit_offset: [f32; 4],
 }
 
 /// The camera of the frame the reflections are traced for.
 pub(crate) struct SsrCamera {
     /// World to view.
     pub view: Mat4,
-    /// World to clip, unjittered (the prepass's velocity is too).
+    /// World to clip, including the prepass's raster jitter.
     pub view_proj: Mat4,
+    /// Raster jitter in UV units; velocity itself excludes jitter.
+    pub jitter: Vec2,
+    /// TAA's lit history is unjittered; the opaque copy is not.
+    pub unjittered_lit: bool,
     pub near: f32,
     pub far: f32,
 }
@@ -411,7 +417,7 @@ pub(crate) struct SsrSave {
     size: (u32, u32),
     divisor: u32,
     copy: GpuCopy,
-    history: Option<(u64, Mat4)>,
+    history: Option<(u64, Mat4, Vec2)>,
 }
 
 impl SsrSave {
@@ -435,7 +441,7 @@ pub(crate) struct SsrRenderer {
     /// texel of nothing.
     off: wgpu::TextureView,
     /// The frame whose temporal pass wrote the history, and its camera.
-    history: Option<(u64, Mat4)>,
+    history: Option<(u64, Mat4, Vec2)>,
     /// Bumped when the view the lit shaders read changes.
     pub generation: u64,
 }
@@ -579,7 +585,14 @@ impl SsrRenderer {
         let t = self.targets.as_mut().expect("ensure_targets");
         t.ensure_groups(device, p);
         // The history is the previous frame's, or none.
-        let previous = self.history.filter(|(f, _)| f + 1 == frame);
+        let previous = self.history.filter(|(f, ..)| f + 1 == frame);
+        let previous_jitter = previous.map_or(camera.jitter, |(_, _, j)| j);
+        let lit_offset = -camera.jitter
+            + if camera.unjittered_lit {
+                Vec2::ZERO
+            } else {
+                previous_jitter
+            };
         let proj = camera.view_proj * camera.view.inverse();
         let u = SsrUniform {
             proj: proj.to_cols_array_2d(),
@@ -587,7 +600,7 @@ impl SsrRenderer {
             view: camera.view.to_cols_array_2d(),
             inv_view: camera.view.inverse().to_cols_array_2d(),
             prev_view_proj: previous
-                .map_or(camera.view_proj, |(_, m)| m)
+                .map_or(camera.view_proj, |(_, m, _)| m)
                 .to_cols_array_2d(),
             screen: [
                 size.0 as f32,
@@ -624,9 +637,16 @@ impl SsrRenderer {
                 1.0 / t.ray_size.0 as f32,
                 1.0 / t.ray_size.1 as f32,
             ],
+            jitter: [
+                camera.jitter.x,
+                camera.jitter.y,
+                previous_jitter.x,
+                previous_jitter.y,
+            ],
+            lit_offset: [lit_offset.x, lit_offset.y, 0.0, 0.0],
         };
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
-        self.history = Some((frame, camera.view_proj));
+        self.history = Some((frame, camera.view_proj, camera.jitter));
     }
 
     /// Records the passes of `frame` (after [`SsrRenderer::prepare`]):

@@ -260,7 +260,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
     unlit = look_flash(unlit, in.look);
     if (frame.light_color.w > 1.5 && frame.light_color.w < 2.5) {
       // Debug (DebugView::AmbientOcclusion): the ambient occlusion here, as on lit surfaces.
-      let ssao = textureSampleLevel(ssao_tex, fx_sampler, in.clip.xy * fx.screen.zw, 0.0).r;
+      let ssao = textureSampleLevel(ssao_tex, fx_sampler, in.clip.xy * fx.screen.zw, 0, 0.0).r;
       return vec4<f32>(vec3<f32>(select(1.0, ssao, fx.ao.x > 0.5)), 1.0);
     }
     if (frame.light_color.w > 2.5 && frame.light_color.w < 3.5) { return vec4<f32>(base.rgb, alpha); }
@@ -601,7 +601,7 @@ fn lit_fragment(in: VertexOut) -> vec4<f32> {
   }
   if (frame.light_color.w > 1.5) {
     // Debug: the ambient occlusion term.
-    let ssao = textureSampleLevel(ssao_tex, fx_sampler, in.clip.xy * fx.screen.zw, 0.0).r;
+    let ssao = textureSampleLevel(ssao_tex, fx_sampler, in.clip.xy * fx.screen.zw, 0, 0.0).r;
     return vec4<f32>(vec3<f32>(select(1.0, ssao, fx.ao.x > 0.5)), 1.0);
   }
   if (frame.light_color.w > 0.5) {

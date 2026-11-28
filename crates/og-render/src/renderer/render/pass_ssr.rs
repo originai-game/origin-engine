@@ -82,6 +82,7 @@ impl Renderer {
             })
             .map(|s| ssr::ScreenSpaceReflections {
                 steps: scene.frame.quality.ssr_steps(s.steps),
+                resolution: scene.frame.quality.ssr_resolution.unwrap_or(s.resolution),
                 ..s
             })
     }
@@ -101,7 +102,13 @@ impl Renderer {
             (self.width, self.height),
             &ssr::SsrCamera {
                 view: cam.view,
-                view_proj: cam.view_proj,
+                view_proj: cam.jittered_view_proj,
+                jitter: if self.info.antialias.temporal() {
+                    self.taa_jitter() / Vec2::new(self.width as f32, self.height as f32)
+                } else {
+                    Vec2::ZERO
+                },
+                unjittered_lit: self.info.antialias == Antialias::Taa,
                 near: camera.near,
                 far: camera.far,
             },

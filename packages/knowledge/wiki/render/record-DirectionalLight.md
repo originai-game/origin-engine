@@ -8,7 +8,7 @@ Module [`render`](../render.md) · [index](../index.md)
 
 The sun, as three.js DirectionalLight: parallel light along the entity's local -Z (aim it with transform.lookAt, as a camera). One is drawn, the brightest, with RenderSettings.shadowCascades shadow cascades (3 by default); the sky's sun, clouds and weather follow it. Two within 1.5x of each other hand over smoothly, so a sun can rise as a moon fades.
 
-Without one, the renderer's default sun (from above and to the side, intensity 3) lights the scene.
+Without one, the renderer's default sun (40 degrees above the horizon and to the side, intensity 3) lights the scene.
 
 Also known as: sun, directional light, Godot DirectionalLight3D
 
@@ -21,18 +21,18 @@ Token `og.DirectionalLight`, registered under the schema name `og.DirectionalLig
 | `mobility` | `LightMobility` | `"stationary"` | — | — | — | How the light may change while the game runs: what og bake lightmaps bakes of it and what is drawn every frame (stationary, the default; movable; static). |
 | `castShadow` | `boolean` | `true` | — | — | — | Cast shadows through the cascades (RenderSettings.shadowCascades), as three.js Light.castShadow. |
 | `shadowDistance` | `number` | `200` | ≥ 1 | `m` | — | How far from the camera shadows reach; they fade over the last tenth. Smaller is sharper. |
-| `shadowSoftness` | `number` | `0` | 0 … 0.2 | — | tunable | Soft shadows (PCSS): the penumbra's width per metre between caster and receiver, the tangent of the sun's apparent radius (the real sun's is 0.005). 0 keeps the hard one-texel edge; 0.01 to 0.05 is a soft sun, sharp at contact and blurring with distance. |
+| `shadowSoftness` | `number` | `0.005` | 0 … 0.2 | — | tunable | Soft shadows (PCSS): the penumbra's width per metre between caster and receiver. The default 0.005 approximates the tangent of the real sun's 0.27 degree angular radius; 0 keeps a hard one-texel edge. Larger values describe a wider source, not higher graphics quality. |
 | `shadowBox` | `number` | `0` | ≥ 0 | `m` | tunable | One shadow map over a fixed box instead of the cascades: its half size across the light. 0 keeps the cascades. Everything outside the box is lit; the casters are drawn once, not once per cascade (three.js games that fit the light's orthographic shadow camera around the player draw this way). |
 | `shadowFocus` | `number` | `0` | — | `m` | tunable | With shadowBox: how far ahead of the camera (along its level forward) the box is centred. |
 | `shadowFocusDrop` | `number` | `0` | — | `m` | tunable | With shadowBox: how far below the camera the box's centre sits (the ground under a first-person eye). |
 | `shadowBias` | `number` | `0` | ≥ 0 | `m` | tunable | With shadowBox: the depth bias toward the light (three.js shadow.bias times its camera's depth range). 0 is one texel. Leaf cards need a few centimetres or they shadow each other dark. |
 | `shadowNormalBias` | `number` | `0` | ≥ 0 | `m` | tunable | With shadowBox: how far a receiver is pushed along its normal before it reads the map (three.js shadow.normalBias). 0 is one texel. |
-| `cascadeBlend` | `number` | `0` | 0 … 0.5 | `ratio` | tunable | The fraction of each shadow cascade's depth over which it fades into the next, hiding the seam where the shadow's resolution changes. 0 is none; 0.1 to 0.2 is typical (those pixels read two cascades). |
+| `cascadeBlend` | `number` | `0.1` | 0 … 0.5 | `ratio` | tunable | The fraction of each shadow cascade's depth over which it fades into the next, hiding the seam where the shadow's resolution changes. 0 is none; 0.1 to 0.2 is typical (those pixels read two cascades). |
 
 ```ogt
 component DirectionalLight {
   doc "The sun, as three.js DirectionalLight: parallel light along the entity's local -Z (aim it with transform.lookAt, as a camera). One is drawn, the brightest, with RenderSettings.shadowCascades shadow cascades (3 by default); the sky's sun, clouds and weather follow it. Two within 1.5x of each other hand over smoothly, so a sun can rise as a moon fades."
-  doc "Without one, the renderer's default sun (from above and to the side, intensity 3) lights the scene."
+  doc "Without one, the renderer's default sun (40 degrees above the horizon and to the side, intensity 3) lights the scene."
   aliases "sun, directional light, Godot DirectionalLight3D"
   field color Color "The light's linear colour." {
     default 1 1 1
@@ -53,7 +53,8 @@ component DirectionalLight {
     min 1
     unit m
   }
-  field shadowSoftness f32 "Soft shadows (PCSS): the penumbra's width per metre between caster and receiver, the tangent of the sun's apparent radius (the real sun's is 0.005). 0 keeps the hard one-texel edge; 0.01 to 0.05 is a soft sun, sharp at contact and blurring with distance." {
+  field shadowSoftness f32 "Soft shadows (PCSS): the penumbra's width per metre between caster and receiver. The default 0.005 approximates the tangent of the real sun's 0.27 degree angular radius; 0 keeps a hard one-texel edge. Larger values describe a wider source, not higher graphics quality." {
+    default 0.005
     min 0
     max 0.2
     tunable true
@@ -82,6 +83,7 @@ component DirectionalLight {
     tunable true
   }
   field cascadeBlend f32 "The fraction of each shadow cascade's depth over which it fades into the next, hiding the seam where the shadow's resolution changes. 0 is none; 0.1 to 0.2 is typical (those pixels read two cascades)." {
+    default 0.1
     min 0
     max 0.5
     unit ratio

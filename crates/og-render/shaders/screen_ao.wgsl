@@ -1,5 +1,5 @@
 // The screen-space AO on lit surfaces (the effect group's `ssao_tex`,
-// fx.wgsl) and the local lights' contact shadows in the same texture.
+// fx.wgsl) and the local lights' independent contact-shadow array layer.
 // A module without the effect group has `SCREEN_AO_STUB` instead
 // (og-render-data's shader_capability.rs).
 
@@ -11,7 +11,7 @@
 // probe GI's code, OG_GI: the bent normals are made only for it).
 fn ambient_normal(clip: vec2<f32>, n: vec3<f32>) -> vec3<f32> {
   if (!OG_GI || fx.ao.x < 0.5 || fx.ao.w < 1.5) { return n; }
-  let b = textureSampleLevel(ssao_tex, fx_sampler, clip * fx.screen.zw, 0.0).gba;
+  let b = textureSampleLevel(ssao_tex, fx_sampler, clip * fx.screen.zw, 0, 0.0).gba;
   let l = length(b);
   if (l < 0.25) { return n; }
   // Never past the surface's horizon: a bent normal blurred across a
@@ -28,7 +28,7 @@ fn screen_ao(p: vec3<f32>) -> f32 {
   if (fx.ao.x < 0.5 || oit_pass) { return 1.0; }
   let c = fx.view_proj_unjittered * vec4<f32>(p, 1.0);
   let ndc = c.xy / max(c.w, 1e-4);
-  return textureSampleLevel(ssao_tex, fx_sampler, vec2<f32>(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y), 0.0).r;
+  return textureSampleLevel(ssao_tex, fx_sampler, vec2<f32>(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y), 0, 0.0).r;
 }
 
 // What the screen's occlusion keeps of a lit fragment's light.
@@ -51,7 +51,7 @@ struct ScreenOcclusion {
 fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion {
   var o = ScreenOcclusion(1.0, 1.0, vec3<f32>(0.0));
   if (fx.ao.x < 0.5 || oit_pass) { return o; }
-  let texel = textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 0.0);
+  let texel = textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 0, 0.0);
   if (fx.ao.w > 0.5 && fx.ao.w < 1.5) { o.bounce = texel.gba; }
   o.ambient = mix(mix(1.0, texel.r, fx.ao.y), mix(0.35, 1.0, texel.r), fx.ao.z);
   o.all = mix(1.0, mix(0.35, 1.0, texel.r), fx.ao.z);
@@ -59,8 +59,8 @@ fn screen_occlusion(frag: vec2<f32>) -> ScreenOcclusion {
 }
 
 // A local light's screen-space contact shadow at fragment coordinate `frag`
-// (contact.wgsl `cs_contact`, its mask in the effect group's AO texture's
-// g, b or a): a contact light's shadow slot carries a quarter, a half or
+// (contact.wgsl `cs_contact`, its mask in ssao_tex layer one's g, b or a):
+// a contact light's shadow slot carries a quarter, a half or
 // three quarters past its layer (render.rs). Sampling at `frag * fx.screen.zw`
 // matches the jittered prepass depth that `cs_contact` traced and avoids a
 // per-light matrix multiply. 1 for every other light, in a reflection probe's
@@ -72,6 +72,6 @@ fn contact_shadow(light: LocalLight, frag: vec2<f32>) -> f32 {
   let w = light.direction_slot.w;
   let c = i32(round(fract(max(w, 0.0)) * 4.0)) - 1;
   if (c < 0 || frame.cluster.x <= 0.0 || oit_pass) { return 1.0; }
-  let m = textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 0.0);
+  let m = textureSampleLevel(ssao_tex, fx_sampler, frag * fx.screen.zw, 1, 0.0);
   return select(select(m.a, m.b, c == 1), m.g, c == 0);
 }

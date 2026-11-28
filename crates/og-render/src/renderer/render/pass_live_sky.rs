@@ -24,7 +24,10 @@ impl Pass for LiveSkyPass {
 
     /// The pass runs while the scene's sky is live.
     fn bind<'f>(r: &'f Renderer, _: &'f mut (), _: ()) -> Option<()> {
-        Self::state(r).is_some().then_some(())
+        Self::state(r)
+            .as_ref()
+            .is_some_and(|c| c.active())
+            .then_some(())
     }
 
     fn encode<'f>(st: &Self::State, _: &(), _: FramePass, cx: &mut EncodeCx<'_, 'f>) {

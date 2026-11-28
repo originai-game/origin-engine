@@ -549,7 +549,7 @@ module render {
 
   component DirectionalLight {
     doc "The sun, as three.js DirectionalLight: parallel light along the entity's local -Z (aim it with transform.lookAt, as a camera). One is drawn, the brightest, with RenderSettings.shadowCascades shadow cascades (3 by default); the sky's sun, clouds and weather follow it. Two within 1.5x of each other hand over smoothly, so a sun can rise as a moon fades."
-    doc "Without one, the renderer's default sun (from above and to the side, intensity 3) lights the scene."
+    doc "Without one, the renderer's default sun (40 degrees above the horizon and to the side, intensity 3) lights the scene."
     aliases "sun, directional light, Godot DirectionalLight3D"
     field color Color "The light's linear colour." {
       default 1 1 1
@@ -570,7 +570,8 @@ module render {
       min 1
       unit m
     }
-    field shadowSoftness f32 "Soft shadows (PCSS): the penumbra's width per metre between caster and receiver, the tangent of the sun's apparent radius (the real sun's is 0.005). 0 keeps the hard one-texel edge; 0.01 to 0.05 is a soft sun, sharp at contact and blurring with distance." {
+    field shadowSoftness f32 "Soft shadows (PCSS): the penumbra's width per metre between caster and receiver. The default 0.005 approximates the tangent of the real sun's 0.27 degree angular radius; 0 keeps a hard one-texel edge. Larger values describe a wider source, not higher graphics quality." {
+      default 0.005
       min 0
       max 0.2
       tunable true
@@ -599,6 +600,7 @@ module render {
       tunable true
     }
     field cascadeBlend f32 "The fraction of each shadow cascade's depth over which it fades into the next, hiding the seam where the shadow's resolution changes. 0 is none; 0.1 to 0.2 is typical (those pixels read two cascades)." {
+      default 0.1
       min 0
       max 0.5
       unit ratio
@@ -755,7 +757,7 @@ module render {
       default 0.5
       min 0
     }
-    field bloomIntensity f32 "How much of the blurred light is added back." {
+    field bloomIntensity f32 "How much blurred light is added back. Origin's bloom normalizes the pyramid by its level count: 0.3 adds 30% of a broad constant filtered highlight at every target size. UnrealBloomPass (bloomRadius 0 or more) keeps its own weights." {
       default 0.3
       min 0
       tunable true
@@ -872,6 +874,10 @@ module render {
     field screenSpaceReflections bool "PostEffects.ssr draws; false leaves smooth surfaces the reflection probes' and the environment's reflection. PostEffects keeps its settings either way." {
       default true
     }
+    field contactShadows bool "Screen-space contact shadows for the three nearest shadowed point and spot lights, including while screen-space GI runs. High and medium enable them; low disables them. No extra shadows are invented for lights with castShadow false." {
+      default true
+    }
+    field ssrResolution AoResolutionSetting "Reflection ray resolution: postEffects keeps PostEffects.ssrResolution (medium), full traces every pixel (high), half a quarter of them. Low disables SSR but keeps half for an explicit re-enable. The game's SSR switch and roughness limit are unchanged."
     field ambientOcclusion bool "PostEffects.ao darkens creases; false draws none. PostEffects keeps its settings either way." {
       default true
     }

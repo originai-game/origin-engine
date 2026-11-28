@@ -252,10 +252,20 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     {
         q.palette = art.frame.palette;
     }
-    if let Some(v) = resource(world, layouts.global_illumination.as_ref())
-        && let Ok(g) = record::GlobalIllumination::from_json(&v)
+    let gi = resource(world, layouts.global_illumination.as_ref());
+    let gi = gi
+        .as_deref()
+        .and_then(|v| record::GlobalIllumination::from_json(v).ok())
+        .or_else(|| {
+            (fx.realistic && fx.look.applied.is_none()).then(|| record::GlobalIllumination {
+                enabled: true,
+                method: wire::GiMethod::Both,
+                ..Default::default()
+            })
+        });
+    if let Some(g) = gi
         && g.enabled
-        && gi_allowed(Some(&v), fx.gi_preset)
+        && g.allowed
     {
         if g.method != wire::GiMethod::Screen {
             post.gi_probes = Some(og_render::ProbeGlobalIllumination {

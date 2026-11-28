@@ -160,6 +160,17 @@ pub(super) fn extract(
     // No twilight adaptation unless the day-night cycle sets one below.
     scene.atmosphere.adaptation = 1.0;
     scene.atmosphere.leaves = leaf_calendar(world, layouts.season.as_ref());
+    // Draw the default atmosphere per pixel too. A 0.27-degree solar disc
+    // is smaller than a cubemap texel; the cube remains the IBL source,
+    // not a low-resolution plate behind the camera. An authored map is
+    // installed later by environment::extract and keeps its own path.
+    if matches!(scene.lighting.environment.background, Background::Sky) {
+        let sky = scene.lighting.environment.sky;
+        scene.lighting.environment.background = Background::Procedural {
+            sun_direction: sky.sun_direction,
+            sun_color: sky.sun_color,
+        };
+    }
     // The physical sky: alone, towards the directional light drawn.
     let air = physical_air(world, layouts.physical_sky.as_ref());
     if let Some(air) = air {

@@ -164,7 +164,7 @@ impl Renderer {
                         let ao_view = if ao_target || contact {
                             self.graph.view("ao")
                         } else {
-                            &self.post.white
+                            &self.post.white_ao
                         };
                         let copy = transmission_view.map_or(&self.post.white, |(v, _)| v);
                         let exits = exits.unwrap_or(&p.empty_exits);

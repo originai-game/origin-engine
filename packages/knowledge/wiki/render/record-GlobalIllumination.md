@@ -6,9 +6,9 @@ Module [`render`](../render.md) · [index](../index.md)
 
 ### `og.GlobalIllumination` (resource)
 
-Global illumination: light bounces between surfaces, so shade is lit by what stands around it, traced in screen space, with probes, or both (method). The bounce adds to the diffuse ambient light, and the rays that hit something take their share of the ambient light away, as ambient occlusion does (with PostEffects.ao on, its term does that).
+Bounced diffuse light from screen-space rays, probes, or both. Hits occlude ambient light (PostEffects.ao supplies that term when on). Read after each tick; never affects simulation.
 
-Off by default. Read after each tick; it never feeds back into the simulation, and a world that never names this resource keeps the type table, saves and hash it had without it.
+No-look 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look or this resource replaces that choice; an explicit resource defaults disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
 
 Token `og.GlobalIllumination`, registered under the schema name `og.GlobalIllumination`; its value type is `GlobalIllumination`.
 
@@ -30,8 +30,8 @@ Token `og.GlobalIllumination`, registered under the schema name `og.GlobalIllumi
 
 ```ogt
 resource GlobalIllumination {
-  doc "Global illumination: light bounces between surfaces, so shade is lit by what stands around it, traced in screen space, with probes, or both (method). The bounce adds to the diffuse ambient light, and the rays that hit something take their share of the ambient light away, as ambient occlusion does (with PostEffects.ao on, its term does that)."
-  doc "Off by default. Read after each tick; it never feeds back into the simulation, and a world that never names this resource keeps the type table, saves and hash it had without it."
+  doc "Bounced diffuse light from screen-space rays, probes, or both. Hits occlude ambient light (PostEffects.ao supplies that term when on). Read after each tick; never affects simulation."
+  doc "No-look 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look or this resource replaces that choice; an explicit resource defaults disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full."
   split render3d
   field enabled bool "Bounce the light."
   field method GiMethod "In screen space, with probes, or both."
@@ -92,4 +92,4 @@ resource GlobalIllumination {
 }
 ```
 
-<sub>Module `render` line 1559</sub>
+<sub>Module `render` line 1565</sub>

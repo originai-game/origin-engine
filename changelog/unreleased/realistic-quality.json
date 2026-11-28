@@ -1,0 +1,19 @@
+{
+  "breaking": [
+    {
+      "member": "og.render.applyQuality",
+      "change": "A no-look 3D world now requests physically weighted SSR (roughness up to 0.6), screen-space GI and probe GI. High draws full-resolution AO/GI and SSR, 128 SSR steps, four doubled-size shadow cascades, up to 16 shadowed local lights, contact shadows, lit volumetric fog when fog is enabled, and doubled volumetric samples. Medium keeps half-resolution AO/GI and SSR, 64 SSR steps, three cascades and up to eight shadowed local lights. Low omits AO, GI, SSR, contact shadows, lit fog and HDR bloom and retains its reduced shadow and particle budgets. Contact shadows and screen-space GI now coexist instead of replacing one another.",
+      "fix": "Use an authored look or set PostEffects.ssr false and GlobalIllumination.enabled false to opt out of the no-look realistic defaults. Set RenderSettings.contactShadows false to omit local contact shadows and RenderSettings.ssrResolution to choose a ray resolution. Material lobes and scene content remain authored; a tier does not invent fog, clouds, lights, glass, skin or hair. Depth of field, motion blur, film grain, chromatic aberration, vignette and lens flare remain the game's choice and off by default. Explicit feature switches and authored looks still override the tier."
+    },
+    {
+      "member": "og.DirectionalLight",
+      "change": "The default shadowSoftness is 0.005, approximating tan(0.27 degrees), the real sun's angular radius, instead of a hard shadow; cascadeBlend defaults to 0.1 to blend cascade seams. The renderer's unauthored sun is a 40-degree side light for readable cast shadows. Fog.volumetric defaults true, so an enabled fog scatters real light where the quality tier permits it.",
+      "fix": "Set DirectionalLight.shadowSoftness to 0 for a point-like hard sun, cascadeBlend to 0 for unblended cascades, or Fog.volumetric false for authored plain fog. Authored values remain authoritative at every tier."
+    },
+    {
+      "member": "og.RenderSettings",
+      "change": "The unauthored sky now uses the existing Earth physical atmosphere and a per-pixel solar disc, also feeding IBL. Sky radiance uses the sun's above-atmosphere illuminance scale without the former extra camera multiplier. A static clear sky reuses its completed filtered IBL; sky, fog or viewer changes invalidate it, while clouds and aurora retain live capture. Default bloom intensity is normalized by the additive pyramid's level count instead of multiplying broad highlight energy at each level. Lit Fog.color is scattering albedo illuminated by the actual environment/probe light, not independent emitted radiance. AO, GI and SSR reconstruct the jittered depth grid they sample; reflection history accounts for raster jitter, and TAA checks visibility at the actual depth sample instead of the output-pixel center.",
+      "fix": "Author Sky or an environment map to replace the physical default. Retune default-chain bloomIntensity for the normalized response; authored UnrealBloomPass and independent 2D glow retain their weights. Use emissive FogVolume content for emission, or Fog.volumetric false when Fog.color should be a plain-fog target color."
+    }
+  ]
+}

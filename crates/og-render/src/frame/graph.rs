@@ -37,6 +37,8 @@ use std::fmt;
 pub struct TargetDesc {
     pub width: u32,
     pub height: u32,
+    /// Array layers; one for an ordinary 2D target.
+    pub layers: u32,
     pub format: wgpu::TextureFormat,
     /// 1, or the MSAA sample count.
     pub samples: u32,
@@ -53,6 +55,7 @@ impl TargetDesc {
     pub(crate) fn compatible_with(self, other: TargetDesc) -> bool {
         self.width == other.width
             && self.height == other.height
+            && self.layers == other.layers
             && self.format == other.format
             && self.samples == other.samples
             && self.usage.contains(wgpu::TextureUsages::STORAGE_BINDING)
@@ -577,6 +580,7 @@ mod tests {
         TargetDesc {
             width: 64,
             height: 64,
+            layers: 1,
             format: wgpu::TextureFormat::Rgba16Float,
             samples: 1,
             usage,

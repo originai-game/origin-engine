@@ -8633,7 +8633,7 @@ export declare function LightMobility(value?: LightMobility, options?: FieldOpti
 
 /**
  * The sun, as three.js DirectionalLight: parallel light along the entity's local -Z (aim it with transform.lookAt, as a camera). One is drawn, the brightest, with RenderSettings.shadowCascades shadow cascades (3 by default); the sky's sun, clouds and weather follow it. Two within 1.5x of each other hand over smoothly, so a sun can rise as a moon fades.
- * Without one, the renderer's default sun (from above and to the side, intensity 3) lights the scene.
+ * Without one, the renderer's default sun (40 degrees above the horizon and to the side, intensity 3) lights the scene.
  *
  * The value of the `DirectionalLight` component (token `og.DirectionalLight`).
  */
@@ -8673,8 +8673,9 @@ export interface DirectionalLight {
    */
   shadowDistance: number;
   /**
-   * Soft shadows (PCSS): the penumbra's width per metre between caster and receiver, the tangent of the sun's apparent radius (the real sun's is 0.005). 0 keeps the hard one-texel edge; 0.01 to 0.05 is a soft sun, sharp at contact and blurring with distance.
+   * Soft shadows (PCSS): the penumbra's width per metre between caster and receiver. The default 0.005 approximates the tangent of the real sun's 0.27 degree angular radius; 0 keeps a hard one-texel edge. Larger values describe a wider source, not higher graphics quality.
    *
+   * @default 0.005
    * @range 0..0.2
    * @tunable
    */
@@ -8720,6 +8721,7 @@ export interface DirectionalLight {
   /**
    * The fraction of each shadow cascade's depth over which it fades into the next, hiding the seam where the shadow's resolution changes. 0 is none; 0.1 to 0.2 is typical (those pixels read two cascades).
    *
+   * @default 0.1
    * @range 0..0.5
    * @unit ratio (a fraction between 0 and 1)
    * @tunable
@@ -8955,7 +8957,7 @@ export interface RenderSettings {
    */
   bloomKnee: number;
   /**
-   * How much of the blurred light is added back.
+   * How much blurred light is added back. Origin's bloom normalizes the pyramid by its level count: 0.3 adds 30% of a broad constant filtered highlight at every target size. UnrealBloomPass (bloomRadius 0 or more) keeps its own weights.
    *
    * @default 0.3
    * @range 0..
@@ -9141,6 +9143,16 @@ export interface RenderSettings {
    * @default true
    */
   screenSpaceReflections: boolean;
+  /**
+   * Screen-space contact shadows for the three nearest shadowed point and spot lights, including while screen-space GI runs. High and medium enable them; low disables them. No extra shadows are invented for lights with castShadow false.
+   *
+   * @default true
+   */
+  contactShadows: boolean;
+  /**
+   * Reflection ray resolution: postEffects keeps PostEffects.ssrResolution (medium), full traces every pixel (high), half a quarter of them. Low disables SSR but keeps half for an explicit re-enable. The game's SSR switch and roughness limit are unchanged.
+   */
+  ssrResolution: AoResolutionSetting;
   /**
    * PostEffects.ao darkens creases; false draws none. PostEffects keeps its settings either way.
    *
@@ -9977,7 +9989,7 @@ export interface PostEffects {
   shakeSeed: number;
   // ── Screen-space reflections ──
   /**
-   * Stochastic, denoised screen-space reflections (after FidelityFX SSSR and Frostbite): a GGX-lobe ray a pixel up to ssrMaxRoughness through a depth pyramid, reflecting the previous frame's lit image; on a miss, the probes', probe GI's and environment's. Opaque, perspective 3D; turns on the prepass.
+   * Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On initially in no-look 3D; an authored false or a look overrides it.
    */
   ssr: boolean;
   /**
@@ -10159,8 +10171,8 @@ export type GiMethod = "screen" | "probes" | "both";
 export declare function GiMethod(value?: GiMethod, options?: FieldOptions): FieldSpec<"GiMethod">;
 
 /**
- * Global illumination: light bounces between surfaces, so shade is lit by what stands around it, traced in screen space, with probes, or both (method). The bounce adds to the diffuse ambient light, and the rays that hit something take their share of the ambient light away, as ambient occlusion does (with PostEffects.ao on, its term does that).
- * Off by default. Read after each tick; it never feeds back into the simulation, and a world that never names this resource keeps the type table, saves and hash it had without it.
+ * Bounced diffuse light from screen-space rays, probes, or both. Hits occlude ambient light (PostEffects.ao supplies that term when on). Read after each tick; never affects simulation.
+ * No-look 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look or this resource replaces that choice; an explicit resource defaults disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
  *
  * The `GlobalIllumination` resource (token `og.GlobalIllumination`).
  */
@@ -19742,7 +19754,7 @@ export interface Fog {
   /** Draw the fog. */
   enabled: boolean;
   /**
-   * The colour the fog tends to (linear, before exposure).
+   * Plain fog's target colour; lit fog's scattering albedo, illuminated by the environment, sun and local lights (linear, before exposure).
    *
    * @default { r: 0.62, g: 0.68, b: 0.76 }
    */
@@ -19827,11 +19839,13 @@ export interface Fog {
    */
   sky: number;
   /**
-   * Light the fog as a medium: unlit, it tends to color as the plain fog does; over that it (density, thickened below height) scatters the sun through its cascades and the point, spot and rect lights (up to RenderCapabilities.volumetricLights a sample). Blended surfaces and sprites take the plain fog.
+   * Light the fog as a medium: color is scattering albedo for environment/probe light, the sun through its cascades and point, spot and rect lights (up to RenderCapabilities.volumetricLights a sample). Unlit fog does not emit light. Blended surfaces and sprites take the plain fog.
+   *
+   * @default true
    */
   volumetric: boolean;
   /**
-   * How much of the sun's and the lamps' light the fog scatters (its albedo, tinted by color): 0 leaves the plain fog's haze without shafts or glow, 1 sends all of that light on, above 1 brightens the shafts for effect.
+   * How much environment, sun and lamp light the lit fog scatters (albedo tinted by color): 0 only absorbs, 1 scatters all incoming light, above 1 brightens for effect. Plain fog ignores this.
    *
    * @default 0.8
    * @range 0..4
@@ -38741,7 +38755,7 @@ export declare namespace og {
   const Mesh: ComponentType<{ readonly geometry: FieldSpec<"Geometry">; readonly material: FieldSpec<"Material">; readonly castShadow: FieldSpec<"bool">; readonly receiveShadow: FieldSpec<"bool">; readonly visible: FieldSpec<"bool">; readonly flash: FieldSpec<"f32">; readonly flashColor: FieldSpec<"Color">; readonly materialLayer: FieldSpec<"i32">; readonly layers: FieldSpec<"u32"> }, Mesh>;
   /**
    * The sun, as three.js DirectionalLight: parallel light along the entity's local -Z (aim it with transform.lookAt, as a camera). One is drawn, the brightest, with RenderSettings.shadowCascades shadow cascades (3 by default); the sky's sun, clouds and weather follow it. Two within 1.5x of each other hand over smoothly, so a sun can rise as a moon fades.
-   * Without one, the renderer's default sun (from above and to the side, intensity 3) lights the scene.
+   * Without one, the renderer's default sun (40 degrees above the horizon and to the side, intensity 3) lights the scene.
    */
   const DirectionalLight: ComponentType<{ readonly color: FieldSpec<"Color">; readonly intensity: FieldSpec<"f32">; readonly mobility: FieldSpec<"LightMobility">; readonly castShadow: FieldSpec<"bool">; readonly shadowDistance: FieldSpec<"f32">; readonly shadowSoftness: FieldSpec<"f32">; readonly shadowBox: FieldSpec<"f32">; readonly shadowFocus: FieldSpec<"f32">; readonly shadowFocusDrop: FieldSpec<"f32">; readonly shadowBias: FieldSpec<"f32">; readonly shadowNormalBias: FieldSpec<"f32">; readonly cascadeBlend: FieldSpec<"f32"> }, DirectionalLight>;
   /**
@@ -38754,7 +38768,7 @@ export declare namespace og {
   /**
    * The frame's look after lighting: environment light, sky, bloom, exposure metering and tone mapping, and what the frame may cost: the quality fields (rectShadows to upscaler) that og.render.applyQuality sets from a graphics preset. Read after each tick; it never feeds back into the simulation. Camera.exposure is the manual exposure.
    */
-  const RenderSettings: ResourceType<{ readonly environmentIntensity: FieldSpec<"f32">; readonly sky: FieldSpec<"bool">; readonly bloom: FieldSpec<"bool">; readonly bloomThreshold: FieldSpec<"f32">; readonly bloomKnee: FieldSpec<"f32">; readonly bloomIntensity: FieldSpec<"f32">; readonly bloomRadius: FieldSpec<"f32">; readonly bloomContrast: FieldSpec<"f32">; readonly autoExposure: FieldSpec<"bool">; readonly autoExposureMin: FieldSpec<"f32">; readonly autoExposureMax: FieldSpec<"f32">; readonly adaptSpeedUp: FieldSpec<"f32">; readonly adaptSpeedDown: FieldSpec<"f32">; readonly toneMapped: FieldSpec<"bool">; readonly toneMapping: FieldSpec<"ToneMapping">; readonly exposure: FieldSpec<"f32">; readonly lodBias: FieldSpec<"f32">; readonly bakedLighting: FieldSpec<"bool">; readonly staticLightReach: FieldSpec<"f32">; readonly quality: FieldSpec<"QualityPreset">; readonly rectShadows: FieldSpec<"bool">; readonly bloomEnabled: FieldSpec<"bool">; readonly shadowedLights: FieldSpec<"u32">; readonly shadowCascades: FieldSpec<"u32">; readonly shadowMapScale: FieldSpec<"f32">; readonly volumetricFog: FieldSpec<"bool">; readonly skyCaptureSliced: FieldSpec<"bool">; readonly softParticles: FieldSpec<"bool">; readonly particleEmission: FieldSpec<"f32">; readonly maxVfx: FieldSpec<"u32">; readonly maxVfxParticles: FieldSpec<"u32">; readonly screenSpaceReflections: FieldSpec<"bool">; readonly ambientOcclusion: FieldSpec<"bool">; readonly aoResolution: FieldSpec<"AoResolutionSetting">; readonly ssrStepScale: FieldSpec<"f32">; readonly volumetricStepScale: FieldSpec<"f32">; readonly msaaSamples: FieldSpec<"u32">; readonly upscaler: FieldSpec<"Upscaler">; readonly interpolate: FieldSpec<"bool">; readonly snapDistance: FieldSpec<"f32"> }, RenderSettings>;
+  const RenderSettings: ResourceType<{ readonly environmentIntensity: FieldSpec<"f32">; readonly sky: FieldSpec<"bool">; readonly bloom: FieldSpec<"bool">; readonly bloomThreshold: FieldSpec<"f32">; readonly bloomKnee: FieldSpec<"f32">; readonly bloomIntensity: FieldSpec<"f32">; readonly bloomRadius: FieldSpec<"f32">; readonly bloomContrast: FieldSpec<"f32">; readonly autoExposure: FieldSpec<"bool">; readonly autoExposureMin: FieldSpec<"f32">; readonly autoExposureMax: FieldSpec<"f32">; readonly adaptSpeedUp: FieldSpec<"f32">; readonly adaptSpeedDown: FieldSpec<"f32">; readonly toneMapped: FieldSpec<"bool">; readonly toneMapping: FieldSpec<"ToneMapping">; readonly exposure: FieldSpec<"f32">; readonly lodBias: FieldSpec<"f32">; readonly bakedLighting: FieldSpec<"bool">; readonly staticLightReach: FieldSpec<"f32">; readonly quality: FieldSpec<"QualityPreset">; readonly rectShadows: FieldSpec<"bool">; readonly bloomEnabled: FieldSpec<"bool">; readonly shadowedLights: FieldSpec<"u32">; readonly shadowCascades: FieldSpec<"u32">; readonly shadowMapScale: FieldSpec<"f32">; readonly volumetricFog: FieldSpec<"bool">; readonly skyCaptureSliced: FieldSpec<"bool">; readonly softParticles: FieldSpec<"bool">; readonly particleEmission: FieldSpec<"f32">; readonly maxVfx: FieldSpec<"u32">; readonly maxVfxParticles: FieldSpec<"u32">; readonly screenSpaceReflections: FieldSpec<"bool">; readonly contactShadows: FieldSpec<"bool">; readonly ssrResolution: FieldSpec<"AoResolutionSetting">; readonly ambientOcclusion: FieldSpec<"bool">; readonly aoResolution: FieldSpec<"AoResolutionSetting">; readonly ssrStepScale: FieldSpec<"f32">; readonly volumetricStepScale: FieldSpec<"f32">; readonly msaaSamples: FieldSpec<"u32">; readonly upscaler: FieldSpec<"Upscaler">; readonly interpolate: FieldSpec<"bool">; readonly snapDistance: FieldSpec<"f32"> }, RenderSettings>;
   /**
    * How the renderer draws this entity between ticks while RenderSettings.interpolate is on; an entity without it is blended. Presentation only: the renderer reads it, the simulation never does.
    */
@@ -38774,8 +38788,8 @@ export declare namespace og {
    */
   const LensFlare: ResourceType<{ readonly enabled: FieldSpec<"bool">; readonly intensity: FieldSpec<"f32">; readonly ghosts: FieldSpec<"u32">; readonly ghostSpacing: FieldSpec<"f32">; readonly ghostThreshold: FieldSpec<"f32">; readonly haloRadius: FieldSpec<"f32">; readonly haloThickness: FieldSpec<"f32">; readonly haloThreshold: FieldSpec<"f32">; readonly chromaticAberration: FieldSpec<"f32">; readonly starburst: FieldSpec<"bool">; readonly sun: FieldSpec<"f32">; readonly lights: FieldSpec<"f32"> }, LensFlare>;
   /**
-   * Global illumination: light bounces between surfaces, so shade is lit by what stands around it, traced in screen space, with probes, or both (method). The bounce adds to the diffuse ambient light, and the rays that hit something take their share of the ambient light away, as ambient occlusion does (with PostEffects.ao on, its term does that).
-   * Off by default. Read after each tick; it never feeds back into the simulation, and a world that never names this resource keeps the type table, saves and hash it had without it.
+   * Bounced diffuse light from screen-space rays, probes, or both. Hits occlude ambient light (PostEffects.ao supplies that term when on). Read after each tick; never affects simulation.
+   * No-look 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look or this resource replaces that choice; an explicit resource defaults disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
    */
   const GlobalIllumination: ResourceType<{ readonly enabled: FieldSpec<"bool">; readonly method: FieldSpec<"GiMethod">; readonly intensity: FieldSpec<"f32">; readonly maxDistance: FieldSpec<"f32">; readonly thickness: FieldSpec<"f32">; readonly steps: FieldSpec<"u32">; readonly rays: FieldSpec<"u32">; readonly occlusion: FieldSpec<"f32">; readonly resolution: FieldSpec<"AoResolution">; readonly probeSpacing: FieldSpec<"f32">; readonly probeCascades: FieldSpec<"u32">; readonly probeRays: FieldSpec<"u32">; readonly allowed: FieldSpec<"bool"> }, GlobalIllumination>;
   /**

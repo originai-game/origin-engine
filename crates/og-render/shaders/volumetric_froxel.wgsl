@@ -50,17 +50,10 @@ fn inject(@builtin(global_invocation_id) id: vec3<u32>) {
   }
   let mid_depth = slice_depth((f32(id.z) + 0.5) / vol.grid.z);
   let middle = frame.view_pos.xyz + dir * (mid_depth * stretch);
-  // Modulate global fog ambient (`own`) by Probe GI sky visibility when active
-  // so indoor / under-canopy volumetric fog does not self-glow.
+  // Both global and local media scatter actual environment/probe light.
+  // Fog colour is albedo, never an independent source of white radiance.
   if (own_sum.x + own_sum.y + own_sum.z > 0.0) {
-    if (!VOL_WATER && OG_GI && probe_data.v[GI_HEADER_AT].x >= 0.5) {
-      let env = env_in(middle);
-      let amb = ambient_in(middle, env);
-      let sky_vis = clamp(luma(amb) / max(luma(env), 1e-4), 0.15, 1.0);
-      light_sum += own_sum * sky_vis;
-    } else {
-      light_sum += own_sum;
-    }
+    light_sum += own_sum * ambient_in(middle, env_in(middle));
   }
   if (local_sum.x + local_sum.y + local_sum.z > 0.0) {
     light_sum += local_sum * ambient_in(middle, env_in(middle));

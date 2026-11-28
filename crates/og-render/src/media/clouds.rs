@@ -397,7 +397,9 @@ impl Clouds {
     /// light by its second only where that light is not the live sky's
     /// capture ([`RenderScene::sky_captured`]), which holds the clouds
     /// already (dimmed twice, an overcast noon drew as night).
-    /// Tint existing fog under the same cover. Call once after constructing
+    /// Tint existing plain fog under the same cover. Lit fog scatters the
+    /// dimmed lights directly; its albedo does not change with the weather.
+    /// Call once after constructing
     /// the scene's light and fog, before adding weather's own atmosphere.
     pub fn light_scene(&self, scene: &mut crate::RenderScene) {
         let (sun, sky) = self.light();
@@ -407,10 +409,6 @@ impl Clouds {
         }
         if let Some(fog) = &mut scene.atmosphere.fog {
             (fog.color, fog.sun_color) = self.fog_under(fog.color, fog.sun_color);
-        }
-        if let Some(fog) = &mut scene.atmosphere.volumetric_fog {
-            fog.color = self.fog_under(fog.color, fog.color).0;
-            fog.ambient = self.fog_under(fog.ambient, fog.ambient).0;
         }
     }
 

@@ -145,6 +145,8 @@ pub fn og_render_apply_quality(world: u32, preset: String) -> Result<(), String>
         "maxVfx": q.max_vfx,
         "maxVfxParticles": q.max_vfx_particles,
         "screenSpaceReflections": q.ssr,
+        "contactShadows": q.contact_shadows,
+        "ssrResolution": crate::present::extract::ao_resolution_setting(q.ssr_resolution),
         "ambientOcclusion": q.ambient_occlusion,
         "aoResolution": crate::present::extract::ao_resolution_setting(q.ao_resolution),
         "ssrStepScale": q.ssr_step_scale,

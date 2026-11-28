@@ -58,4 +58,4 @@ component PointLight {
 }
 ```
 
-<sub>Module `render` line 609</sub>
+<sub>Module `render` line 611</sub>

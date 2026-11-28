@@ -68,14 +68,14 @@ pub struct DirectionalLight {
     pub max_shadow_distance: f32,
     /// Soft shadows (PCSS): the penumbra's width per metre between caster
     /// and receiver, the tangent of the sun's apparent radius (the real
-    /// sun's is 0.005). 0, the default, is the hard 1-texel PCF edge;
-    /// 0.01 to 0.05 is a soft sun. Each shadowed pixel then searches the
+    /// sun's is 0.005, the default, from its 0.27 degree angular radius).
+    /// 0 is the hard 1-texel PCF edge. Each shadowed pixel then searches the
     /// cascade for blockers and filters over the penumbra they give
     /// (16 + 64 texel reads instead of 4).
     pub shadow_softness: f32,
     /// The fraction of each cascade's depth over which it fades into the
-    /// next one, hiding the seam where the shadow's resolution changes (0,
-    /// the default: none; 0.1 to 0.2 typical). The next cascade then also
+    /// next one, hiding the seam where the shadow's resolution changes
+    /// (0.1 by default; 0 disables blending). The next cascade then also
     /// covers that band, and its pixels read two cascades.
     pub cascade_blend: f32,
     /// One shadow map over a fixed box instead of the cascades (0, the
@@ -130,15 +130,18 @@ impl DirectionalLight {
 impl Default for DirectionalLight {
     fn default() -> Self {
         DirectionalLight {
-            direction_to_light: Vec3::new(0.45, 0.8, 0.35),
+            // 40° elevation, side-lit: the L4 no-look cottage review's
+            // cast shadows and vertical relief stay readable, unlike the
+            // former high, near-camera key (Stream U round 3).
+            direction_to_light: Vec3::new(0.8, 0.84, -0.6),
             color: Vec3::ONE,
             intensity: 3.0,
             mobility: LightMobility::Stationary,
             cast_shadows: true,
             shadow_bounds: ShadowBounds::Auto,
             max_shadow_distance: 200.0,
-            shadow_softness: 0.0,
-            cascade_blend: 0.0,
+            shadow_softness: 0.005,
+            cascade_blend: 0.1,
             shadow_box: 0.0,
             shadow_focus: 0.0,
             shadow_focus_drop: 0.0,

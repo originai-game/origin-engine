@@ -27,4 +27,4 @@ enum ScreenBlur {
 }
 ```
 
-<sub>Module `render` line 1090</sub>
+<sub>Module `render` line 1096</sub>

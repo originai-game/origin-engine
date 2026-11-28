@@ -27,13 +27,12 @@ pub(crate) const MS_HEIGHTS: [f32; 2] = [0.0, 8.0];
 pub(crate) const SCATTER_VEC4S: usize = 6 + 2 * MS_ENTRIES;
 /// Radiance per unit of the sun's illuminance times this is the engine's
 /// sky brightness: the sun's illuminance above the air in the day-night
-/// light's units (3 at noon through the air, about 3.5 above it), with a
-/// camera's allowance for a sky that reads blue (about twice that): a
-/// clear noon zenith about half as bright as sunlit grey ground and a
-/// horizon a few times the zenith, and the sky's light (the image-based
-/// ambient) under a third of the sun's, as outdoors. (20 drew the sky and
-/// its ambient two and a half times too bright: a washed-out noon.)
-const SKY_SCALE: f32 = 8.0;
+/// light's units (3 at noon through the air, about 3.5 above it).
+/// No extra camera multiplier: AgX and automatic exposure now handle the
+/// display response. The former scale of 8 included a second camera
+/// allowance, also multiplied IBL, and washed out the sun/sky contrast in
+/// the no-look L4 daylight and textured-cottage review (Stream U round 2).
+const SKY_SCALE: f32 = 3.5;
 /// The ozone layer: a tent from 10 to 40 km peaking at 25 km (15 km of
 /// column at peak density).
 const OZONE_CENTER: f32 = 25.0;

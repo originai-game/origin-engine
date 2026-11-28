@@ -1,12 +1,11 @@
 //! The ambient occlusion (or the screen-space GI in its place) and the
-//! contact shadows that share its target.
+//! contact shadows in a separate layer of its final array.
 
 use super::*;
 use crate::post::depth_mips::DEPTH_MIPS_TARGET;
 
 pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
     let has = |p| cx.has(p);
-    let ao_out = cx.ao_out;
     let water = cx.cfg.water_ao && cx.front_depth;
     let depth = if water { "front-depth" } else { "lindepth" };
     let mut ao_reads = vec![depth, "gbuffer"];
@@ -29,11 +28,8 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
         FramePass::AoBlur if has(FramePass::AoUpsample) => {
             g.pass(name, &["ao.raw", "lindepth", "gbuffer"], &["ao.blur"])
         }
-        FramePass::AoBlur => g.pass(name, &["ao.raw", "lindepth", "gbuffer"], &[ao_out]),
-        FramePass::AoUpsample => g.pass(name, &["ao.blur", "lindepth"], &[ao_out]),
-        FramePass::Contact if has(FramePass::AoBlur) => {
-            g.pass(name, &["ao.pre", "lindepth", "gbuffer"], &["ao"])
-        }
+        FramePass::AoBlur => g.pass(name, &["ao.raw", "lindepth", "gbuffer"], &["ao"]),
+        FramePass::AoUpsample => g.pass(name, &["ao.blur", "lindepth"], &["ao"]),
         FramePass::Contact => g.pass(name, &["lindepth", "gbuffer"], &["ao"]),
         _ => unreachable!("{p:?} is not an AO pass"),
     };

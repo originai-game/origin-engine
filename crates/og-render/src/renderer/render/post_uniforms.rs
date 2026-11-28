@@ -111,7 +111,16 @@ impl Renderer {
         } else {
             gi_copy && self.gi_history.is_some_and(|f| f + 1 == self.frame_index)
         };
-        let proj = cam.view_proj * cam.view.inverse();
+        // AO/GI and contacts read the rasterized prepass, not TAA's
+        // unjittered output. Reconstruct the same subpixel rays it drew.
+        let proj = cam.jittered_view_proj * cam.view.inverse();
+        let lit_offset = if taa {
+            -self.taa_jitter()
+        } else if self.info.antialias == Antialias::SmaaT2x {
+            frame::smaa_sample(self.phase().saturating_sub(1)).0 - self.taa_jitter()
+        } else {
+            Vec2::ZERO
+        } / Vec2::new(self.width as f32, self.height as f32);
         let global_outline = post_fx.outline;
         let fxp = post::FxPostUniform {
             proj: proj.to_cols_array_2d(),
@@ -247,20 +256,25 @@ impl Renderer {
             }),
             // The noise moves per frame only under TAA, which averages it;
             // without TAA a still frame keeps one pattern.
-            gi: ScreenSpaceGlobalIllumination::rows(
-                gi.as_ref(),
-                if self.persistent.history.is_some() {
-                    self.phase()
-                } else {
-                    0
-                },
-                gi_history,
-                match ao.map(|a| a.method) {
-                    None => GiOcclusion::Rays,
-                    Some(AoMethod::Ssao | AoMethod::Screen) => GiOcclusion::Ssao,
-                    Some(_) => GiOcclusion::Gtao,
-                },
-            ),
+            gi: {
+                let mut rows = ScreenSpaceGlobalIllumination::rows(
+                    gi.as_ref(),
+                    if self.persistent.history.is_some() {
+                        self.phase()
+                    } else {
+                        0
+                    },
+                    gi_history,
+                    match ao.map(|a| a.method) {
+                        None => GiOcclusion::Rays,
+                        Some(AoMethod::Ssao | AoMethod::Screen) => GiOcclusion::Ssao,
+                        Some(_) => GiOcclusion::Gtao,
+                    },
+                );
+                rows[2][1] = lit_offset.x;
+                rows[2][2] = lit_offset.y;
+                rows
+            },
             contact,
         };
         crate::traffic::write_buffer(
@@ -273,6 +287,8 @@ impl Renderer {
         // size under TAAU (`FramePass::after_taa`), the scene's otherwise.
         let (pw, ph) = self.history_size();
         let mut after = fxp;
+        after.proj = cam.proj.to_cols_array_2d();
+        after.inv_proj = cam.proj.inverse().to_cols_array_2d();
         after.screen = [pw as f32, ph as f32, 1.0 / pw as f32, 1.0 / ph as f32];
         if let Some(d) = dof {
             after.dof[2] = (d.max_blur * ph as f32).max(0.0);

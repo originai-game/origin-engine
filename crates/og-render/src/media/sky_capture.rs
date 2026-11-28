@@ -91,6 +91,10 @@ pub(crate) struct SkyCapture {
     /// The next step (`None`: all at once, the next frame); a cell, as the
     /// frame's passes record with the renderer shared.
     next: std::cell::Cell<Option<usize>>,
+    /// A clear sky depends on its atmosphere and viewer, not the clock.
+    clear_key: std::cell::RefCell<Vec<u8>>,
+    complete: std::cell::Cell<bool>,
+    active: std::cell::Cell<bool>,
     _textures: [wgpu::Texture; 2],
 }
 
@@ -213,6 +217,9 @@ impl SkyCapture {
             uniforms,
             stride,
             next: std::cell::Cell::new(None),
+            clear_key: std::cell::RefCell::new(Vec::new()),
+            complete: std::cell::Cell::new(false),
+            active: std::cell::Cell::new(true),
             _textures: [capture, radiance],
         }
     }
@@ -231,6 +238,12 @@ impl SkyCapture {
     /// cubes regenerated under it).
     pub fn restart(&mut self) {
         self.next.set(None);
+        self.complete.set(false);
+        self.active.set(true);
+    }
+
+    pub fn active(&self) -> bool {
+        self.active.get()
     }
 
     /// Whether its pipeline and `ibl`'s filter's are ready: until they
@@ -253,6 +266,22 @@ impl SkyCapture {
         if !matches!(self.next.get(), None | Some(0)) {
             return;
         }
+        // Clouds and aurora evolve with time even when the camera and sun
+        // do not. Clear skies can reuse the completed filtered cube. Keep
+        // the atmosphere/fog and viewer in the key so edits, sun movement,
+        // altitude changes and rebases refresh it, without temporal latency.
+        let mut atmosphere = base.atmosphere;
+        let dynamic = atmosphere.clouds[3][3] > 0.5 || atmosphere.aurora[0][1] > 0.5;
+        atmosphere.time = [0.0; 4];
+        let mut key = bytemuck::bytes_of(&atmosphere).to_vec();
+        key.extend_from_slice(bytemuck::bytes_of(&base.view_pos));
+        key.extend_from_slice(bytemuck::bytes_of(&base.origin));
+        let changed = *self.clear_key.borrow() != key;
+        self.active.set(dynamic || changed || !self.complete.get());
+        if !self.active.get() {
+            return;
+        }
+        *self.clear_key.borrow_mut() = key;
         let frames = crate::probes::face_frames(camera, camera.position, camera.far);
         let mut bytes = vec![0u8; (self.stride * 6) as usize];
         let size = std::mem::size_of::<FrameUniform>();
@@ -313,6 +342,7 @@ impl SkyCapture {
         }
         ibl.record_filter_range(encoder, &self.filter, filter);
         if copy {
+            self.complete.set(true);
             let (irradiance, prefiltered) = ibl.bound();
             for (from, to) in [
                 (&self.irradiance, irradiance),

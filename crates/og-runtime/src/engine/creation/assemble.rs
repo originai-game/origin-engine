@@ -196,6 +196,8 @@ pub(crate) fn assemble(
                             "og.PostEffects" => Some(json!({ "ao": false })),
                             _ => None,
                         }
+                    } else if layout.schema == "og.PostEffects" && game.look.is_empty() {
+                        Some(json!({ "ssr": true }))
                     } else {
                         None
                     };

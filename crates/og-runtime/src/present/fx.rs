@@ -230,6 +230,9 @@ pub(crate) struct FxState {
     pub pose_issues: IdMap<u64, Value>,
     /// Looks and palettes (`crate::present::look`).
     pub look: crate::present::look::LookState,
+    /// The 3D profile's unauthored GI, only while no look or GI resource
+    /// supplies it. Explicit settings always replace these defaults.
+    pub realistic: bool,
     /// The GI switch of the last quality preset applied while the world
     /// had no og.GlobalIllumination to write it to (og.render.applyQuality;
     /// `None` once a preset is written there): presentation state, never

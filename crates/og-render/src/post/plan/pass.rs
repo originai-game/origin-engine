@@ -52,8 +52,8 @@ pub(crate) enum FramePass {
     AoUpsample,
     /// Screen-space contact shadows for the shadowed local lights
     /// (contact.wgsl, compute): writes the lights' masks (its own buffer,
-    /// contact.rs `mask_buffer`), then `ao`, the AO (from `ao.pre`, the AO
-    /// passes' target with it) in r and the masks in gba.
+    /// contact.rs `mask_buffer`), then their masks into layer one of `ao`.
+    /// Layer zero keeps AO and bounce lighting independently.
     Contact,
     /// The particle simulation (compute).
     Particles,

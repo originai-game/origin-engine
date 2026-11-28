@@ -29,14 +29,14 @@ impl Renderer {
             let ao_view = if ao {
                 self.graph.view("ao")
             } else {
-                &self.post.white
+                &self.post.white_ao
             };
             self.world.terrain_fx.bind(
                 &self.device,
                 crate::terrain::fx::TerrainFxBinds {
                     fx: &self.lights.fx_buffer,
                     ao: ao_view,
-                    white: &self.post.white,
+                    white: &self.post.white_ao,
                     atlas: atlas_view,
                     sampler: &self.trilinear_sampler,
                     records: &self.lights.decal_buffers,

@@ -455,8 +455,7 @@ pub fn volumetric_fog_scene() -> RenderScene {
     scene.atmosphere.volumetric_fog = Some(VolumetricFog {
         color: Vec3::new(0.9, 0.92, 0.96),
         // Morning mist in the wood: the fog shows the sun's and the
-        // lantern's light, a little of the sky's.
-        ambient: Vec3::new(0.02, 0.025, 0.03),
+        // lantern's light, with ambient scatter from the scene's sky.
         density: 0.035,
         height: 0.0,
         height_density: 0.03,

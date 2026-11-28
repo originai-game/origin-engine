@@ -16,6 +16,7 @@ fn desc(
     TargetDesc {
         width,
         height,
+        layers: 1,
         format,
         samples,
         usage,
@@ -185,11 +186,10 @@ fn frame(g: &mut RenderGraph, cx: &PlanCx) {
     }
 }
 
-/// The AO's targets, and the contact shadows' in their place.
+/// AO/GI in layer zero and independent contact shadows in layer one.
 fn ao(g: &mut RenderGraph, cx: &PlanCx) {
     let cfg = cx.cfg;
     let has = |p| cx.has(p);
-    let (contact, ao_out) = (cx.contact, cx.ao_out);
     let (w, h) = (cfg.width, cfg.height);
     let ao_format = if cfg.gi || cfg.bent {
         crate::ssgi::GI_FORMAT
@@ -201,18 +201,17 @@ fn ao(g: &mut RenderGraph, cx: &PlanCx) {
         // at twice its coordinate), then upsampled to `ao`.
         let (hw, hh) = (w.div_ceil(2), h.div_ceil(2));
         g.transient("ao.raw", desc(hw, hh, ao_format, 1, ATTACH_BIND))
-            .transient("ao.blur", desc(hw, hh, ao_format, 1, ATTACH_BIND))
-            .transient(ao_out, desc(w, h, ao_format, 1, ATTACH_BIND));
+            .transient("ao.blur", desc(hw, hh, ao_format, 1, ATTACH_BIND));
     } else if has(FramePass::Ao) {
-        g.transient("ao.raw", desc(w, h, ao_format, 1, ATTACH_BIND))
-            .transient(ao_out, desc(w, h, ao_format, 1, ATTACH_BIND));
+        g.transient("ao.raw", desc(w, h, ao_format, 1, ATTACH_BIND));
     }
-    if contact {
-        // The contact pass computes the masks (one per light, in its own
-        // buffer: contact.rs `mask_buffer`) and composes them with the AO
-        // into `ao`.
-        let storage = wgpu::TextureUsages::STORAGE_BINDING | wgpu::TextureUsages::TEXTURE_BINDING;
-        g.transient("ao", desc(w, h, CONTACT_FORMAT, 1, ATTACH_BIND | storage));
+    if has(FramePass::Ao) || cx.contact {
+        let mut target = desc(w, h, crate::ssgi::GI_FORMAT, 1, ATTACH_BIND);
+        target.layers = 2;
+        if cx.contact {
+            target.usage |= wgpu::TextureUsages::STORAGE_BINDING;
+        }
+        g.transient("ao", target);
     }
 }
 

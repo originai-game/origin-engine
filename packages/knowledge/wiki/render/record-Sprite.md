@@ -242,4 +242,4 @@ component Sprite {
 }
 ```
 
-<sub>Module `render` line 2643</sub>
+<sub>Module `render` line 2649</sub>

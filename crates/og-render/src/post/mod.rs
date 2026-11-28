@@ -89,10 +89,8 @@ pub(crate) const MOTION_DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat:
 pub(crate) const JFA_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Float;
 /// Motion blur's TileMax / NeighborMax velocity targets (xy screen-space sweep).
 pub(crate) const MOTION_TILE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rg16Float;
-pub(crate) const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R8Unorm;
-/// The AO texture with contact shadows (contact.wgsl `cs_contact_compose`):
-/// the AO in r, the contact lights' masks in gba.
-pub(crate) const CONTACT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// Shared format of the AO/GI and contact layers.
+pub(crate) const AO_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 /// The object pass's target: xyz the position's bits, w the packed normal
 /// with bit 0 set (0: no instance).
 pub(crate) const OBJECT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba32Uint;
@@ -510,6 +508,8 @@ pub(crate) struct PostPasses {
     /// The object pass's "no instance" texel, bound where a frame has none.
     pub no_object: wgpu::TextureView,
     pub white: wgpu::TextureView,
+    /// Neutral AO/contact array for views without screen-space effects.
+    pub white_ao: wgpu::TextureView,
     /// TAA's reactive mask without OIT: both revealages 1 (`oit.reveal`
     /// is two channels, tail and front; the one-channel `white` reads 0
     /// in the second and would drop the history).

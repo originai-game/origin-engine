@@ -1596,7 +1596,7 @@
         {
           "name": "shadowSoftness",
           "column": "f32",
-          "default": 0,
+          "default": 0.005,
           "tunable": true
         },
         {
@@ -1632,7 +1632,7 @@
         {
           "name": "cascadeBlend",
           "column": "f32",
-          "default": 0,
+          "default": 0.1,
           "tunable": true
         }
       ]
@@ -12049,6 +12049,16 @@
           "default": true
         },
         {
+          "name": "contactShadows",
+          "column": "bool",
+          "default": true
+        },
+        {
+          "name": "ssrResolution",
+          "column": "AoResolutionSetting",
+          "default": "postEffects"
+        },
+        {
           "name": "ambientOcclusion",
           "column": "bool",
           "default": true
@@ -13538,7 +13548,7 @@
         {
           "name": "volumetric",
           "column": "bool",
-          "default": false
+          "default": true
         },
         {
           "name": "scattering",

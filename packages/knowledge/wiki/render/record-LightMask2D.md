@@ -23,4 +23,4 @@ component LightMask2D {
 }
 ```
 
-<sub>Module `render` line 2237</sub>
+<sub>Module `render` line 2243</sub>

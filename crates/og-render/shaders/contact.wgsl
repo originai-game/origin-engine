@@ -46,11 +46,9 @@ struct ContactDispatch {
 // `mask_buffer`): the frame's tag in the top byte, then how near the
 // writing line passes to the pixel's centre (16 bits), then the mask.
 @group(0) @binding(4) var<storage, read_write> masks: array<atomic<u32>>;
-// The compose (`cs_contact_compose`): the AO and the lights' masks into
-// the AO texture (post.rs `CONTACT_FORMAT`).
-@group(0) @binding(5) var tex_ao: texture_2d<f32>;
+// The compose writes the independent contact layer of the screen effects.
 @group(0) @binding(6) var<storage, read> mask_keys: array<u32>;
-@group(0) @binding(9) var composed: texture_storage_2d<rgba8unorm, write>;
+@group(0) @binding(9) var composed: texture_storage_2d<rgba16float, write>;
 
 const WAVE_SIZE: i32 = 64;
 // Bend's READ_COUNT for up to 126 samples (SAMPLE_COUNT / WAVE_SIZE + 2).
@@ -240,15 +238,12 @@ fn cs_contact(@builtin(workgroup_id) group_id: vec3<u32>, @builtin(local_invocat
   put(write_xy, size, near, min(hard, dot(shadow, vec4<f32>(0.25))));
 }
 
-// The AO texture with the contact shadows: the AO (`tex_ao`, white
-// without the AO passes) in r, the drawn lights' masks in gba.
+// The drawn lights' masks in gba; layer zero keeps AO and bounce light.
 @compute @workgroup_size(8, 8)
 fn cs_contact_compose(@builtin(global_invocation_id) id: vec3<u32>) {
   let size = textureDimensions(composed);
   if (any(id.xy >= size)) { return; }
   let px = vec2<i32>(id.xy);
-  let ao_size = vec2<i32>(textureDimensions(tex_ao));
-  let ao = textureLoad(tex_ao, min(px, ao_size - 1), 0).r;
   var lit = vec3<f32>(1.0);
   let screen = size.x * size.y;
   let at = id.y * size.x + id.x;
@@ -259,5 +254,5 @@ fn cs_contact_compose(@builtin(global_invocation_id) id: vec3<u32>) {
     let tag = u32(fxp.contact[i].w);
     if (tag != 0u && key >> 24u == tag) { lit[i] = f32(key & 255u) / 255.0; }
   }
-  textureStore(composed, px, vec4<f32>(ao, lit));
+  textureStore(composed, px, vec4<f32>(1.0, lit));
 }

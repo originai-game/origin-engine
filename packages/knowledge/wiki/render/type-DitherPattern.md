@@ -31,4 +31,4 @@ enum DitherPattern {
 }
 ```
 
-<sub>Module `render` line 1639</sub>
+<sub>Module `render` line 1645</sub>

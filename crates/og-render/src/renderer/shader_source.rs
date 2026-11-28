@@ -11,7 +11,7 @@ pub use og_render_data::{WEATHER_SURFACE_STUB, assemble};
 pub(crate) fn fx_layout_entries(planar: bool) -> Vec<wgpu::BindGroupLayoutEntry> {
     let mut entries = vec![
         uniform_entry(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-        tex2d(1),
+        texture_entry(1, true, wgpu::TextureViewDimension::D2Array),
         tex2d(2),
         sampler_entry(3, wgpu::SamplerBindingType::Filtering),
     ];

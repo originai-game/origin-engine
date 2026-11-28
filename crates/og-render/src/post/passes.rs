@@ -478,7 +478,30 @@ impl PostPasses {
             LINDEPTH_FORMAT,
             bytemuck::bytes_of(&[FAR_DEPTH, 0.0]),
         );
-        let white = one_texel(device, queue, AO_FORMAT, &[255]);
+        let white = one_texel(device, queue, wgpu::TextureFormat::R8Unorm, &[255]);
+        use wgpu::util::DeviceExt;
+        let white_ao = device
+            .create_texture_with_data(
+                queue,
+                &wgpu::TextureDescriptor {
+                    label: Some("neutral screen effects"),
+                    size: wgpu::Extent3d {
+                        width: 1,
+                        height: 1,
+                        depth_or_array_layers: 2,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: wgpu::TextureFormat::Rgba8Unorm,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                    view_formats: &[],
+                    texture_binding_view_dimension: Some(wgpu::TextureViewDimension::D2Array),
+                },
+                wgpu::util::TextureDataOrder::LayerMajor,
+                &[255; 8],
+            )
+            .create_view(&Default::default());
         let no_reactive = one_texel(device, queue, wgpu::TextureFormat::Rg8Unorm, &[255, 255]);
         let no_object = one_texel(device, queue, crate::post::OBJECT_FORMAT, &[0; 16]);
         let blue_noise = texture_with_data(
@@ -505,6 +528,7 @@ impl PostPasses {
             adjusted_lut: None,
             far_depth,
             white,
+            white_ao,
             no_reactive,
             no_object,
             fx_layout,

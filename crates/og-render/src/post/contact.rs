@@ -2,7 +2,7 @@
 //! shadows (Days Gone; Graham Aldridge, SIGGRAPH 2023;
 //! `third_party/bend-sss`, Apache-2.0) as a compute pass, one dispatch list
 //! per contact light (`frame::contact_lights`, up to [`CONTACT_LIGHTS`]),
-//! then a compose of the AO and the lights' masks into the AO texture.
+//! then a compose into the contact layer of the screen-effects array.
 //!
 //! Bend's `BuildDispatchList` (bend_sss_cpu.h) tiles the screen around the
 //! light's pixel in up to eight dispatches of 64-pixel runs of the lines
@@ -11,7 +11,7 @@
 //! walks them for every pixel of the run. The pass writes one screen of
 //! keys per light into one buffer ([`mask_buffer`]), each thread's
 //! `atomicMax` keeping the line nearest a pixel's centre where several
-//! cross it; the compose reads them with the AO passes' target into `ao`.
+//! cross it; the compose writes them without touching the AO/GI layer.
 
 use super::fsr::{self, B};
 use crate::deferred::Deferred;
@@ -322,9 +322,8 @@ impl ContactPasses {
             "contact compose",
             &[
                 (0, B::Uniform),
-                (5, B::Tex(false)),
                 (6, B::Ro),
-                (9, B::Storage(super::CONTACT_FORMAT)),
+                (9, B::Storage(super::AO_FORMAT)),
             ],
             None,
         );

@@ -392,8 +392,8 @@ pub fn key_light(lights: &[DirectionalLight]) -> Option<KeyLight> {
 pub use crate::shadows::MAX_SHADOWED_LIGHTS;
 pub use og_render_data::clusters::MAX_LIGHTS;
 
-/// The procedural sky the environment lighting is generated from: a zenith
-/// to horizon gradient, dark ground, and a sun disc with a glow. A change
+/// The procedural sky the environment lighting is generated from: Earth's
+/// clear atmosphere by default, or an authored gradient. A change
 /// regenerates the image-based light (a few passes; a day-night cycle
 /// changes it in steps).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -401,16 +401,21 @@ pub struct ProceduralSky {
     /// Where the sun sits on the sky (from the origin towards the sun).
     pub sun_direction: Vec3,
     pub sun_color: Vec3,
-    /// The sky's colours, disc, glow and stars (`None`: the built-in sky).
+    /// The sky's colours, disc, glow and stars (`None`: the analytic gradient).
     pub look: Option<crate::SkyLook>,
 }
 
 impl Default for ProceduralSky {
     fn default() -> Self {
         ProceduralSky {
-            sun_direction: Vec3::new(0.45, 0.8, 0.35),
+            sun_direction: DirectionalLight::default().direction_to_light,
             sun_color: Vec3::new(1.0, 0.95, 0.85),
-            look: None,
+            look: Some(crate::SkyLook {
+                physical: Some(crate::PhysicalAtmosphere::EARTH),
+                sun_size: crate::SkyLook::PHYSICAL_SUN_SIZE,
+                sun_intensity: crate::SkyLook::PHYSICAL_SUN_INTENSITY,
+                ..crate::SkyLook::DEFAULT
+            }),
         }
     }
 }

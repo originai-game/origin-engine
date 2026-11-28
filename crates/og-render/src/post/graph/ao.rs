@@ -43,8 +43,7 @@ pub(super) fn draw(cx: &PostCx, pass: FramePass) -> Option<fx::Draw> {
     // GTAO with its bent normals: four channels blurred as the GI's.
     let bent = cx.graph.cfg.is_some_and(|c| c.bent);
     let half = cx.graph.try_view("ao.blur").is_some();
-    // With contact shadows the AO passes end in `ao.pre` (plan.rs).
-    let ao = ao_target_name(cx.graph.try_view("ao.pre").is_some());
+    let ao = "ao.layer.0";
     Some(match pass {
         FramePass::Ao if gi => ("fs_ssgi", "ao.raw"),
         FramePass::Ao if bent => ("fs_gtao_bent", "ao.raw"),

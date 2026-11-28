@@ -38,6 +38,8 @@ struct Ssr {
   flags: vec4<f32>,            // x: 1 with the previous lit image, y: 1 with the history, z: the ray divisor (1 or 2), w: pyramid levels
   ray: vec4<f32>,              // xy: the ray textures' size, zw: the half-resolution ray's pixel in its 2x2 block
   chain: vec4<f32>,            // the denoiser's grid (the rays'): w, h, 1/w, 1/h
+  jitter: vec4<f32>,           // xy: current raster jitter (UV), zw: previous raster jitter
+  lit_offset: vec4<f32>,       // xy: current raster UV -> previous lit UV, apart from velocity
 };
 
 @group(0) @binding(0) var<uniform> ssr: Ssr;
@@ -527,7 +529,9 @@ fn trace(@builtin(global_invocation_id) gid: vec3<u32>) {
       // pixel it enters by and a filtered read there is half the pixel the
       // ray came over (a bright rim where that was a lamp).
       let at = (vec2<f32>(hit_px) + 0.5) * ssr.screen.zw;
-      let prev = at - hit_gb.zw;
+      // Velocity excludes jitter. TAA radiance is unjittered, while the
+      // opaque-copy fallback and the SSR denoiser retain their raster grid.
+      let prev = at - hit_gb.zw + ssr.lit_offset.xy;
       if (any(prev < vec2<f32>(0.0)) || any(prev > vec2<f32>(1.0))) {
         confidence = 0.0;
       }
@@ -785,7 +789,7 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
     // The surface's own motion, and for a mirror the reflected point's:
     // a ray of the reflection's length straight through the surface
     // (FidelityFX's hit position reprojection).
-    let surface_uv = uv_c - gb.zw;
+    let surface_uv = uv_c - gb.zw - ssr.jitter.xy + ssr.jitter.zw;
     var history_uv = surface_uv;
     let hit = textureLoad(ray_hit, px, 0);
     if (roughness < 0.25 && hit.w > 0.0) {
@@ -806,7 +810,8 @@ fn temporal(@builtin(global_invocation_id) gid: vec3<u32>) {
       if (kept > SSR_DISOCCLUSION_THRESHOLD && m.x > 0.0) {
         // How still the history is on screen: 1 for a still camera over a
         // still surface.
-        let still = 1.0 - smoothstep(0.05, 0.5, length((history_uv - uv_c) * ssr.screen.xy));
+        let movement = history_uv - uv_c + ssr.jitter.xy - ssr.jitter.zw;
+        let still = 1.0 - smoothstep(0.05, 0.5, length(movement * ssr.screen.xy));
         // A still history accumulates up to 64 frames on rough surfaces.
         let most = max(8.0, mix(32.0, 64.0, still) * (1.0 - exp(-roughness * 100.0)));
         samples = min(most, m.x * kept + 1.0);

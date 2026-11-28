@@ -319,8 +319,9 @@ fn fs_ssgi(in: VsOut) -> @location(0) vec4<f32> {
               // light.
               let hit_n = (fxp.view * vec4<f32>(oct_decode(g.xy), 0.0)).xyz;
               // Where the tap's surface was on the previous frame
-              // (gbuffer zw: its screen-space velocity, uv per frame).
-              let prev = c_uv - g.zw;
+              // (velocity excludes jitter; gi2.yz maps the raster sample
+              // into TAA's unjittered radiance or the opaque copy's grid).
+              let prev = c_uv - g.zw + fxp.gi2.yz;
               if (dot(hit_n, f) <= 0.1 * dist && all(prev >= vec2<f32>(0.0)) && all(prev <= vec2<f32>(1.0))) {
                 let color_lod = clamp(log2(max(c_off * 0.25, 1.0)), 0.0, color_top);
                 var l = max(textureSampleLevel(tex_a, fx_linear, prev, color_lod).rgb, vec3<f32>(0.0));

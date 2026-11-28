@@ -231,7 +231,7 @@ impl crate::Renderer {
                     &self.fx_layout,
                     &[
                         slot.fx_buffer.as_entire_binding(),
-                        wgpu::BindingResource::TextureView(&self.post.white),
+                        wgpu::BindingResource::TextureView(&self.post.white_ao),
                         wgpu::BindingResource::TextureView(atlas_view),
                         wgpu::BindingResource::Sampler(&self.trilinear_sampler),
                         // No planar reflection in a view (the main camera's).
@@ -239,7 +239,7 @@ impl crate::Renderer {
                     ][..if self.planar_slot() { 5 } else { 4 }],
                     &self.lights.decal_buffers,
                 );
-                let lean = self.fx_lean_group(&slot.fx_buffer, &self.post.white, atlas_view);
+                let lean = self.fx_lean_group(&slot.fx_buffer, &self.post.white_ao, atlas_view);
                 (frame, fx, lean)
             })
             .collect()

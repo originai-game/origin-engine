@@ -14,7 +14,8 @@ struct Fx {
   motion: vec4<f32>,      // x: 1 when the frame's motion vectors are read (TAA, motion blur, SSR, SSGI, a custom post), 0 when nothing reads them
 };
 @group(FX_GROUP) @binding(0) var<uniform> fx: Fx;
-@group(FX_GROUP) @binding(1) var ssao_tex: texture_2d<f32>;
+// Layer 0: AO and bounce/bent normals; layer 1: local contact masks.
+@group(FX_GROUP) @binding(1) var ssao_tex: texture_2d_array<f32>;
 @group(FX_GROUP) @binding(2) var decal_atlas: texture_2d<f32>;
 @group(FX_GROUP) @binding(3) var fx_sampler: sampler;
 // The decals' clusters and records in one buffer (decals.rs `DecalBuffers`,

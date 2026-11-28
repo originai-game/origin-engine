@@ -27421,7 +27421,7 @@
     "DirectionalLight": {
       "x-og-kind": "component",
       "x-og-module": "render",
-      "description": "The sun, as three.js DirectionalLight: parallel light along the entity's local -Z (aim it with transform.lookAt, as a camera). One is drawn, the brightest, with RenderSettings.shadowCascades shadow cascades (3 by default); the sky's sun, clouds and weather follow it. Two within 1.5x of each other hand over smoothly, so a sun can rise as a moon fades.\nWithout one, the renderer's default sun (from above and to the side, intensity 3) lights the scene.",
+      "description": "The sun, as three.js DirectionalLight: parallel light along the entity's local -Z (aim it with transform.lookAt, as a camera). One is drawn, the brightest, with RenderSettings.shadowCascades shadow cascades (3 by default); the sky's sun, clouds and weather follow it. Two within 1.5x of each other hand over smoothly, so a sun can rise as a moon fades.\nWithout one, the renderer's default sun (40 degrees above the horizon and to the side, intensity 3) lights the scene.",
       "type": "object",
       "properties": {
         "color": {
@@ -27459,8 +27459,8 @@
         },
         "shadowSoftness": {
           "type": "number",
-          "description": "Soft shadows (PCSS): the penumbra's width per metre between caster and receiver, the tangent of the sun's apparent radius (the real sun's is 0.005). 0 keeps the hard one-texel edge; 0.01 to 0.05 is a soft sun, sharp at contact and blurring with distance.",
-          "default": 0,
+          "description": "Soft shadows (PCSS): the penumbra's width per metre between caster and receiver. The default 0.005 approximates the tangent of the real sun's 0.27 degree angular radius; 0 keeps a hard one-texel edge. Larger values describe a wider source, not higher graphics quality.",
+          "default": 0.005,
           "minimum": 0,
           "maximum": 0.2,
           "x-og-tunable": true
@@ -27506,7 +27506,7 @@
         "cascadeBlend": {
           "type": "number",
           "description": "The fraction of each shadow cascade's depth over which it fades into the next, hiding the seam where the shadow's resolution changes. 0 is none; 0.1 to 0.2 is typical (those pixels read two cascades).",
-          "default": 0,
+          "default": 0.1,
           "minimum": 0,
           "maximum": 0.5,
           "x-og-unit": "ratio",
@@ -27750,7 +27750,7 @@
         },
         "bloomIntensity": {
           "type": "number",
-          "description": "How much of the blurred light is added back.",
+          "description": "How much blurred light is added back. Origin's bloom normalizes the pyramid by its level count: 0.3 adds 30% of a broad constant filtered highlight at every target size. UnrealBloomPass (bloomRadius 0 or more) keeps its own weights.",
           "default": 0.3,
           "minimum": 0,
           "x-og-tunable": true
@@ -27927,6 +27927,16 @@
           "type": "boolean",
           "description": "PostEffects.ssr draws; false leaves smooth surfaces the reflection probes' and the environment's reflection. PostEffects keeps its settings either way.",
           "default": true
+        },
+        "contactShadows": {
+          "type": "boolean",
+          "description": "Screen-space contact shadows for the three nearest shadowed point and spot lights, including while screen-space GI runs. High and medium enable them; low disables them. No extra shadows are invented for lights with castShadow false.",
+          "default": true
+        },
+        "ssrResolution": {
+          "$ref": "#/$defs/AoResolutionSetting",
+          "description": "Reflection ray resolution: postEffects keeps PostEffects.ssrResolution (medium), full traces every pixel (high), half a quarter of them. Low disables SSR but keeps half for an explicit re-enable. The game's SSR switch and roughness limit are unchanged.",
+          "default": "postEffects"
         },
         "ambientOcclusion": {
           "type": "boolean",
@@ -28764,7 +28774,7 @@
         },
         "ssr": {
           "type": "boolean",
-          "description": "Stochastic, denoised screen-space reflections (after FidelityFX SSSR and Frostbite): a GGX-lobe ray a pixel up to ssrMaxRoughness through a depth pyramid, reflecting the previous frame's lit image; on a miss, the probes', probe GI's and environment's. Opaque, perspective 3D; turns on the prepass.",
+          "description": "Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On initially in no-look 3D; an authored false or a look overrides it.",
           "default": false
         },
         "ssrMaxDistance": {
@@ -28946,7 +28956,7 @@
     "GlobalIllumination": {
       "x-og-kind": "resource",
       "x-og-module": "render",
-      "description": "Global illumination: light bounces between surfaces, so shade is lit by what stands around it, traced in screen space, with probes, or both (method). The bounce adds to the diffuse ambient light, and the rays that hit something take their share of the ambient light away, as ambient occlusion does (with PostEffects.ao on, its term does that).\nOff by default. Read after each tick; it never feeds back into the simulation, and a world that never names this resource keeps the type table, saves and hash it had without it.",
+      "description": "Bounced diffuse light from screen-space rays, probes, or both. Hits occlude ambient light (PostEffects.ao supplies that term when on). Read after each tick; never affects simulation.\nNo-look 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look or this resource replaces that choice; an explicit resource defaults disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.",
       "type": "object",
       "properties": {
         "enabled": {
@@ -40018,7 +40028,7 @@
         },
         "color": {
           "$ref": "#/$defs/Color",
-          "description": "The colour the fog tends to (linear, before exposure).",
+          "description": "Plain fog's target colour; lit fog's scattering albedo, illuminated by the environment, sun and local lights (linear, before exposure).",
           "default": {
             "r": 0.62,
             "g": 0.68,
@@ -40110,12 +40120,12 @@
         },
         "volumetric": {
           "type": "boolean",
-          "description": "Light the fog as a medium: unlit, it tends to color as the plain fog does; over that it (density, thickened below height) scatters the sun through its cascades and the point, spot and rect lights (up to RenderCapabilities.volumetricLights a sample). Blended surfaces and sprites take the plain fog.",
-          "default": false
+          "description": "Light the fog as a medium: color is scattering albedo for environment/probe light, the sun through its cascades and point, spot and rect lights (up to RenderCapabilities.volumetricLights a sample). Unlit fog does not emit light. Blended surfaces and sprites take the plain fog.",
+          "default": true
         },
         "scattering": {
           "type": "number",
-          "description": "How much of the sun's and the lamps' light the fog scatters (its albedo, tinted by color): 0 leaves the plain fog's haze without shafts or glow, 1 sends all of that light on, above 1 brightens the shafts for effect.",
+          "description": "How much environment, sun and lamp light the lit fog scatters (albedo tinted by color): 0 only absorbs, 1 scatters all incoming light, above 1 brightens for effect. Plain fog ignores this.",
           "default": 0.8,
           "minimum": 0,
           "maximum": 4,

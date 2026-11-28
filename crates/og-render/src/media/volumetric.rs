@@ -5,11 +5,9 @@
 //! water. The medium (volumetric.wgsl): a density per metre plus height
 //! fog, scattering its colour times `scattering` of the sun's and the local
 //! lights' light with a Henyey-Greenstein phase, out to `distance` metres of
-//! view depth. The light that reaches the air from every side is what the
-//! plain fog's colour stands for, and the medium carries it as `ambient`:
-//! a depth of it that nothing else lights tends to that, so a scene that
-//! turns the volume on (og.Fog.volumetric) adds shafts and the lamps' glow
-//! to the plain fog's haze and never blackens it. Past `distance` the fog
+//! view depth. Its colour is an albedo, not emitted radiance: light from
+//! every side comes from the environment and, where present, probe GI.
+//! Unlit air does not glow. Past `distance` the fog
 //! goes on to what the pixel shows without the grid (volumetric.wgsl
 //! `far_air`), its ambient light and the unshadowed sun's light in it, and
 //! over the sky as far as the scene's fog covers it ([`crate::Fog::sky`]).
@@ -58,10 +56,6 @@ use glam::Vec3;
 pub struct VolumetricFog {
     /// The medium's colour (its albedo's tint).
     pub color: Vec3,
-    /// The light from every side in it, as the plain fog's colour holds
-    /// it ([`crate::Fog::color`]): what a depth of it that the sun and the
-    /// local lights do not reach tends to. Black: it is lit by them alone.
-    pub ambient: Vec3,
     /// Distance extinction per metre past `start`.
     pub density: f32,
     /// Distance from the eye at which distance fog starts; height fog and
@@ -90,7 +84,6 @@ impl Default for VolumetricFog {
     fn default() -> Self {
         VolumetricFog {
             color: Vec3::ONE,
-            ambient: Vec3::ZERO,
             density: 0.02,
             start: 0.0,
             end: 0.0,
@@ -278,8 +271,8 @@ impl Medium {
         }
     }
 
-    /// Its scattering and anisotropy, its densities, its reach, and what
-    /// a depth of it lit by nothing else tends to (volumetric.wgsl `Vol`).
+    /// Its scattering and anisotropy, its densities, its reach, and its
+    /// isotropic scattering albedo and opacity cap (volumetric.wgsl `Vol`).
     fn uniform(&self) -> ([f32; 4], [f32; 4], f32, [f32; 4]) {
         match *self {
             Medium::Fog(fog) => (
@@ -293,8 +286,7 @@ impl Medium {
                     fog.falloff.max(1e-4),
                 ],
                 fog.distance.max(1.0),
-                fog.ambient
-                    .max(Vec3::ZERO)
+                (fog.color.max(Vec3::ZERO) * fog.scattering.max(0.0))
                     .extend(fog.max_opacity.clamp(0.0, 1.0))
                     .to_array(),
             ),
@@ -330,8 +322,8 @@ struct VolUniform {
     /// x: how many of `volumes` are set, y: how much of the far air
     /// covers the sky, zw: the global distance fog's start and end.
     local: [f32; 4],
-    /// rgb: what a depth of the scene's fog lit by nothing else tends to
-    /// ([`VolumetricFog::ambient`]); w: the global fog's maximum opacity.
+    /// rgb: global fog's isotropic scattering albedo;
+    /// w: the global fog's maximum opacity.
     own: [f32; 4],
     /// Previous frame unjittered view-projection relative to current origin.
     prev_view_proj: [[f32; 4]; 4],

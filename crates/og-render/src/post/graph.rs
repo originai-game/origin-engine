@@ -333,7 +333,7 @@ impl FrameGraph {
                         size: wgpu::Extent3d {
                             width: desc.width,
                             height: desc.height,
-                            depth_or_array_layers: 1,
+                            depth_or_array_layers: desc.layers,
                         },
                         mip_level_count: 1,
                         sample_count: desc.samples,
@@ -341,7 +341,8 @@ impl FrameGraph {
                         format: desc.format,
                         usage: desc.usage,
                         view_formats: &[],
-                        texture_binding_view_dimension: None,
+                        texture_binding_view_dimension: (desc.layers > 1)
+                            .then_some(wgpu::TextureViewDimension::D2Array),
                     });
                     self.pool
                         .push((*desc, epoch, texture.create_view(&Default::default())));
@@ -388,8 +389,25 @@ impl FrameGraph {
             });
         self.views.clear();
         for (name, slot) in plan.transients() {
-            self.views
-                .insert(name.to_string(), slot_views[slot].clone());
+            let view = &slot_views[slot];
+            let layers = plan.physical()[slot].layers;
+            if layers > 1 {
+                for layer in 0..layers {
+                    self.views.insert(
+                        format!("{name}.layer.{layer}"),
+                        view.texture().create_view(&wgpu::TextureViewDescriptor {
+                            dimension: Some(wgpu::TextureViewDimension::D2),
+                            base_array_layer: layer,
+                            array_layer_count: Some(1),
+                            usage: Some(
+                                view.texture().usage() & !wgpu::TextureUsages::TEXTURE_BINDING,
+                            ),
+                            ..Default::default()
+                        }),
+                    );
+                }
+            }
+            self.views.insert(name.to_string(), view.clone());
         }
         self.bindings = Some(Bindings::new(&BindCx {
             device,

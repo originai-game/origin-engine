@@ -133,7 +133,7 @@ impl Renderer {
                 || self.authored_environment(scene),
             taa,
             scene.frame.tick,
-            self.history_size().0,
+            self.history_size(),
             lens_flare.as_ref().map(|f| (f, flare_turn)),
             self.display
                 .as_ref()

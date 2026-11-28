@@ -25,4 +25,4 @@ enum Light2DKind {
 }
 ```
 
-<sub>Module `render` line 2154</sub>
+<sub>Module `render` line 2160</sub>

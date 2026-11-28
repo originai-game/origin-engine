@@ -1,6 +1,5 @@
 //! The contact shadows (`contact.rs`): the lights' masks, then the
-//! compose of the masks with the AO it passes through (white without the
-//! AO passes) into `ao`.
+//! compose of the masks into layer one, independent of the AO/GI layer.
 
 use super::*;
 
@@ -42,9 +41,8 @@ impl ContactShadows {
             &c.compose_layout,
             &[
                 (0, passes.fx_buffer.as_entire_binding()),
-                (5, tex(cx.graph.try_view("ao.pre").unwrap_or(&passes.white))),
                 (6, masks.as_entire_binding()),
-                (9, tex(cx.view("ao"))),
+                (9, tex(cx.view("ao.layer.1"))),
             ],
         );
         Some(ContactShadows {

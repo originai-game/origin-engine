@@ -77,4 +77,4 @@ component Light2D {
 }
 ```
 
-<sub>Module `render` line 2168</sub>
+<sub>Module `render` line 2174</sub>
