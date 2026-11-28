@@ -108,6 +108,9 @@ pub struct NineSlice {
     /// Whether the image is a shape the element's fill colours (its alpha
     /// kept, its colour the fill's), rather than a picture drawn as it is.
     pub tint: bool,
+    /// The image's size in pixels the slice is measured in, when the pack
+    /// declares it: a replacement image keeps it (`og style validate`).
+    pub size: Option<[u32; 2]>,
 }
 
 /// The haptic preset names a pack or element prop accepts.
@@ -329,9 +332,33 @@ pub fn grounds_without_ink(base: &[Layer], layer: &Layer) -> Vec<String> {
                 let r = classes.record(&class, &env);
                 let fill = r.skin.fill[3] > 0.0 || r.skin.gradient.is_some();
                 if (art || fill) && !r.inked {
+                    // The ink to write: a fill role's own `-fg` pair, else
+                    // the theme's text ink; art keeps its colours in both
+                    // schemes, so its ink is one colour the pack writes.
+                    let theme = pack.theme(scheme);
+                    let has = |c: &str| theme.get("colors").and_then(|m| m.get(c)).is_some();
+                    let ink = match (art, images.first()) {
+                        (true, Some(image)) => format!(
+                            "`text-{image}-fg`, with `colors.{image}-fg` one colour for both schemes"
+                        ),
+                        _ => {
+                            let role = class.split_ascii_whitespace().find_map(|c| {
+                                let c = c.rsplit(':').next()?.strip_prefix("bg-")?;
+                                Some(c.split('/').next()?.to_owned())
+                            });
+                            match role.map(|r| format!("{r}-fg")).filter(|r| has(r)) {
+                                Some(pair) => format!("`text-{pair}`"),
+                                None => "`text-fg`".to_owned(),
+                            }
+                        }
+                    };
                     out.push(format!(
-                        "variants.{key}: paints {} but sets no ink (a `text-*` colour for that ground) ({})",
-                        if art { "art in its own colours" } else { "a fill" },
+                        "variants.{key}: paints {} but sets no ink for that ground ({}): use {ink}",
+                        if art {
+                            "art in its own colours"
+                        } else {
+                            "a fill"
+                        },
                         scheme.name()
                     ));
                     break;

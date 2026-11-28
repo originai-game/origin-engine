@@ -13,12 +13,25 @@ files give, keys are ones the default pack declares, and the art draws.
 | `material` (glass, metal, paper, plastic, flat, matte, wood, cloth, stone, pixel, ink) | `panel` (optional: a header band, `{"header": {height, color, rule, lift}}`), `art` (the generator's material layers, `templates/tools/theme-art.ts`), `scheme` (the scheme it is drawn for), `faces` (per surface: OKLCH lightness `[top, bottom]`, chroma, and hue `n` neutral or `a` accent), `primary` (the primary button's lightness band), `text` (the lightness band a face under text keeps) | the art spec's `material`; the faces' palette |
 | `shape` | `art` (the generator's shape: `family`, `radius`, `cut`, `step`, `wobble`), `radius` (the eight radius tokens) | the art spec's `shape`; `theme.radius` |
 | `type` | `fonts` (files), `families` (each role's family, as the file names it), `cjk` (the CJK fallback family), `fontFamily` (the pack's four lists), `tracking` (fixes per step, merged over the default's) | `fonts`, `theme.fontFamily`, `theme.tracking` |
-| `motion` | `variants` (every motion slot's classes) | `variants` |
+| `motion` | `variants` (every motion slot's classes), `theme` (the HUD's `duration`, `scale`, `opacity` and `stroke` steps), `params` (`switch-motion`, the switch's transition a frame takes) | `variants`, `theme` |
+| `frame` (lipped, flat, line) | `variants` (the controls' slots on the pack's drawn parts: panels, buttons, tabs, ranges, checks, bars, tooltips, toasts, rows, the prompt), `params` | `variants` |
+| `selection` (sticker, ribbon, cursor, underline) | `variants` (the menu's current entry and a selected row), `params` | `variants` |
+| `pattern` (stripes, sunburst, speed-lines, scanlines, grid, grain) | `variants` (the screen's backdrop, glow and texture), `params` | `variants` |
+| `heading` (drop, outline, glow, slant, engraved) | `variants` (the screen heading, the title wordmark and the note), `params` | `variants` |
 | `ornament` | `art` (one ornament: `kind`, `size`, `alpha`, `inset`); a recipe names one per slot | the art spec's `ornament` |
 | `effects` | `textures` (particle textures), `textGlow`, `shadow` (`glow`, `drop`, `soft`, `none`), optional `ink` and `pixel` | the effect presets' textures, glow and shadow tokens |
 | `icons` | `set` (the icon set), `colors` (the `icon-*` tokens; a bare name is a colour role) | `iconSet`, `theme.colors` |
 | `sound` | `sounds` (per event: `clips`, `volume`, `pitch`), in pack format | `sounds` |
 | `density` | `density` (`compact`, `comfortable` or `touch`) | the root's `data-density` |
+
+The four slot dimensions (`frame`, `selection`, `pattern`, `heading`)
+write classes with holes: `{scheme}` is the recipe's scheme and `{name}`
+a param. A value's `params` give each hole a default (a param may hold
+holes itself); the type, motion and density values may refine one, and the
+recipe's `params` win. A param no picked value has is an error, and two
+dimensions may not write the same slot. The type values carry the
+display `fontSize` steps in `theme`. A pack is then its colours, one pick
+per dimension, a few params and only the overrides no value has.
 
 Colour refs inside `art` are palette roles, `top` and `bottom` (the piece's
 face), hex, or `{"mix": [a, b, t]}`; a material's grain and rim tones mix

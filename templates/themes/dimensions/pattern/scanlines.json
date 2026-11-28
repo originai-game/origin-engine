@@ -1,0 +1,11 @@
+{
+  "about": "Dark scanlines every other line over the stage's vertical gradient and a glow (retro pixel screens). Hole: pattern-ink (`r_g_b/alpha`).",
+  "variants": {
+    "Screen.backdrop": "bg-linear-to-b from-stage-hi to-stage-lo",
+    "Screen.glow": "bg-radial from-stage-glow to-transparent to-60% opacity-dim",
+    "Screen.texture": "bg-[repeating-linear-gradient(0deg,rgb({pattern-ink})_0%,rgb({pattern-ink})_0.3%,transparent_0.3%,transparent_0.6%)]"
+  },
+  "params": {
+    "pattern-ink": "0_0_0/0.28"
+  }
+}

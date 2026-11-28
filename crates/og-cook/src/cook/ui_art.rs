@@ -1547,6 +1547,33 @@ mod tests {
                 bad.push(format!("{at}: sets other motion slots than {slots:?}"));
             }
         }
+        // the slot dimensions: slots the default pack has, and every hole
+        // filled by the value's own params (or a motion's, which refines a
+        // frame's transitions)
+        let motion_params: Vec<String> = keys(&values("motion")[0].1["params"]);
+        for dim in og_ui_next::theme::SLOT_DIMENSIONS {
+            for (name, v) in values(dim) {
+                let at = format!("{dim}/{name}");
+                unknown(&mut bad, &at, &v["variants"], &pack["variants"]);
+                let own = |k: &str| {
+                    k == "scheme"
+                        || v["params"].get(k).is_some()
+                        || motion_params.iter().any(|m| m == k)
+                };
+                let texts = v["variants"]
+                    .as_object()
+                    .into_iter()
+                    .chain(v["params"].as_object())
+                    .flat_map(|o| o.values().filter_map(Value::as_str));
+                for text in texts {
+                    for hole in text.split('{').skip(1).filter_map(|h| h.split_once('}')) {
+                        if !own(hole.0) {
+                            bad.push(format!("{at}: nothing fills `{{{}}}`", hole.0));
+                        }
+                    }
+                }
+            }
+        }
         for (name, v) in values("shape") {
             if keys(&v["radius"]) != keys(&pack["theme"]["radius"]) {
                 bad.push(format!(

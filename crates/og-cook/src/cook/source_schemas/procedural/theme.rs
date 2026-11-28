@@ -25,6 +25,17 @@ pub struct ThemeInput {
     pub sound: Option<String>,
     pub icons: Option<String>,
     pub density: Option<String>,
+    /// How the controls stand on the pack's drawn parts (`lipped`, `flat`).
+    pub frame: Option<String>,
+    /// How the current choice is shown (`sticker`, `ribbon`, `cursor`, `underline`).
+    pub selection: Option<String>,
+    /// The stage's ground behind the screens (`stripes`, `sunburst`, `grid`…).
+    pub pattern: Option<String>,
+    /// The display lettering of headings and the wordmark (`drop`, `outline`, `glow`, `slant`).
+    pub heading: Option<String>,
+    /// Values for the holes (`{panel-pad}`) the picked dimensions' slot
+    /// classes leave, over the dimensions' own defaults.
+    pub params: Option<std::collections::BTreeMap<String, String>>,
     pub pack: Option<PackInput>,
 }
 

@@ -1,0 +1,11 @@
+{
+  "about": "Faint horizontal grain over the stage's vertical gradient under a warm glow (planed boards, tavern walls, CRPG inventories). Hole: pattern-ink (`r_g_b/alpha`).",
+  "variants": {
+    "Screen.backdrop": "bg-linear-to-b from-stage-hi to-stage-lo",
+    "Screen.glow": "bg-radial from-stage-glow to-transparent to-60% opacity-dim",
+    "Screen.texture": "bg-[repeating-linear-gradient(0deg,rgb({pattern-ink})_0%,rgb({pattern-ink})_0.2%,transparent_0.2%,transparent_0.9%,rgb({pattern-ink})_0.9%,rgb({pattern-ink})_1%,transparent_1%,transparent_2.3%)]"
+  },
+  "params": {
+    "pattern-ink": "0_0_0/0.16"
+  }
+}

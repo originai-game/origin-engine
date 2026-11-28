@@ -13,5 +13,33 @@
     "Bar.trail": "transition-layout duration-trail delay-trail-hold ease-out",
     "Attention.cue": "animate-nudge",
     "Modal.scrim": "absolute inset-0 bg-scrim transition-opacity duration-180 ease-out starting:opacity-0 exit:opacity-0 exit:duration-120 exit:ease-exit"
+  },
+  "theme": {
+    "duration": {
+      "ready-pulse": 1600,
+      "flash": 260,
+      "damage": 1000,
+      "damage-stagger": 60,
+      "trail-hold": 300,
+      "trail": 600,
+      "hit": 450,
+      "arc": 700
+    },
+    "scale": {
+      "ready-pulse": 1.04,
+      "damage-pop": 1.5,
+      "combo-pop": 1.25,
+      "press": 0.94
+    },
+    "opacity": {
+      "sweep": 0.6,
+      "flash": 0.8
+    },
+    "stroke": {
+      "arc": 10
+    }
+  },
+  "params": {
+    "switch-motion": "transition-transform duration-200 ease-out"
   }
 }

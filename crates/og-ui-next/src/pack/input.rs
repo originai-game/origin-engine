@@ -256,6 +256,31 @@ pub struct NineSlice<R = String> {
     pub fill: Option<Adaptive<bool>>,
     pub repeat: Option<Adaptive<Repeat>>,
     pub tint: Option<Adaptive<bool>>,
+    /// The image's size in pixels, `[width, height]`, that `slice` is
+    /// measured in: an image put in its place (a generated one of the same
+    /// name) is drawn at this size, so the slice stays (`og style validate`
+    /// checks it).
+    #[cfg_attr(feature = "source", schemars(extend("x-og-unit" = "px")))]
+    pub size: Option<[u32; 2]>,
+    /// The art-brief kind a replacement is drawn to (`styleFrame`,
+    /// `styleButton`, `ornament`), as the shell's key art and logo name
+    /// theirs.
+    pub brief: Option<PartBrief>,
+}
+
+/// The art-brief kinds a pack's drawn part is (packages/knowledge's
+/// `UI_KINDS`).
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[cfg_attr(feature = "source", derive(JsonSchema))]
+#[cfg_attr(
+    feature = "source",
+    schemars(crate = "og_core::reflect::source::schemars")
+)]
+#[serde(rename_all = "camelCase")]
+pub enum PartBrief {
+    StyleFrame,
+    StyleButton,
+    Ornament,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -472,6 +497,7 @@ impl super::Layer {
                             .as_ref()
                             .is_some_and(|v| matches!(v.at(scheme), Repeat::Tile)),
                         tint: image.tint.as_ref().is_some_and(|v| *v.at(scheme)),
+                        size: image.size,
                     },
                 );
             }

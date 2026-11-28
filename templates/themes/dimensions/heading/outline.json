@@ -1,0 +1,12 @@
+{
+  "about": "Display letters in a fill under a thick outline, upright, no drop: a note over the stage outlined too (pixel titles, arcade marquees). Holes: heading-ink, heading-stroke.",
+  "variants": {
+    "Screen.heading": "font-display text-display-xl leading-none {heading-ink} text-stroke-4 {heading-stroke}",
+    "Title.wordmark": "font-display text-display-3xl leading-none {heading-ink} text-stroke-4 {heading-stroke}",
+    "Screen.note": "text-sm text-fg text-stroke-2 {heading-stroke}"
+  },
+  "params": {
+    "heading-ink": "text-part-gold",
+    "heading-stroke": "text-stroke-part-fg"
+  }
+}

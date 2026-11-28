@@ -228,4 +228,4 @@ mod color;
 mod compile;
 pub use color::{INKS, Lch, contrast, hex, lch, solve};
 use compile::ART_SLOTS;
-pub use compile::compile;
+pub use compile::{SLOT_DIMENSIONS, compile};

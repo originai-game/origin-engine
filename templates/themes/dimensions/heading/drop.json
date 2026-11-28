@@ -1,0 +1,14 @@
+{
+  "about": "Fat display capitals in a fill under a thick stroke and a hard drop, tilted a degree or two (Brawl Stars, Fall Guys). Holes: heading-ink, heading-stroke, wordmark-stroke (a width), small (a note's weight).",
+  "variants": {
+    "Screen.heading": "font-display text-display-2xl leading-none {heading-ink} text-stroke-4 {heading-stroke} text-shadow-wordmark -rotate-1",
+    "Title.wordmark": "font-display text-display-4xl leading-none {heading-ink} text-stroke-{wordmark-stroke} {heading-stroke} text-shadow-wordmark -rotate-2",
+    "Screen.note": "text-sm {small} text-fg"
+  },
+  "params": {
+    "heading-ink": "text-part-gold",
+    "heading-stroke": "text-stroke-part-fg",
+    "wordmark-stroke": "6",
+    "small": "font-semibold"
+  }
+}

@@ -3488,20 +3488,20 @@
     },
     {
       "path": "styles/shared/ui/candy/button-danger-down.png",
-      "sha256": "b8f4eac4a27d7802443253bc624021cf272226dd841fbaadcbdcc63e2b76e2c9",
-      "size": 3667,
+      "sha256": "04437a3411caedd1080420a259d51358721112d39d59ef8a093cfbd8a3147b20",
+      "size": 3596,
       "visibility": "public"
     },
     {
       "path": "styles/shared/ui/candy/button-danger.png",
-      "sha256": "370902b59fcc71c2eeac15e79d311a89cd7c11b7a4fe214d4a23e6a21a37fa9b",
-      "size": 14414,
+      "sha256": "521d9f329cc414030aa49d21bf2d0f266ff173c4d540ac6ed1c5cdffac337104",
+      "size": 14263,
       "visibility": "public"
     },
     {
       "path": "styles/shared/ui/candy/button-down.png",
-      "sha256": "3e42b42b2640eeeba82c2dec0d84bfd80b7d1abf9b66182bcc1f4f351be57dde",
-      "size": 3261,
+      "sha256": "3de5af129fac299b7b9061db4a9bbf44ffb9d2f2f7d20c817baebe08bde65ec0",
+      "size": 4643,
       "visibility": "public"
     },
     {
@@ -3517,9 +3517,21 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/ui/candy/button-warning-down.png",
+      "sha256": "76e0cb63c3737dbc0bfbebd215f8098c3134982e28a57116de278d5071b462a6",
+      "size": 3469,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/candy/button-warning.png",
+      "sha256": "26991162dce58da6e748772151eae02509b1a6645edaa9dca2d2da20058eb3eb",
+      "size": 14583,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/ui/candy/button.png",
-      "sha256": "922ed0fc9939d5dc456bb42638b2fcddd41c1bd0eefb1d16db075ff4d8ecb67e",
-      "size": 14006,
+      "sha256": "dc400fc47ba4fa855cdc123ef4ce361c3cd0a0cad0d0effe9d3aa6c4333bccf0",
+      "size": 15472,
       "visibility": "public"
     },
     {
@@ -3530,8 +3542,8 @@
     },
     {
       "path": "styles/shared/ui/candy/check.png",
-      "sha256": "d5987e0c76b733c2c2842c7bef86db1561e192462c6ed59e2eb7112ffcbe5d44",
-      "size": 2328,
+      "sha256": "120380a45bf7581e71c1f7acf5d1777a0133e178859dc8dc5cf66c9d7042ef83",
+      "size": 2562,
       "visibility": "public"
     },
     {
@@ -3566,8 +3578,8 @@
     },
     {
       "path": "styles/shared/ui/candy/slot.png",
-      "sha256": "c87573105db526af95a62fdf93e73b54e3db3a5e6698f261040453c761759bcc",
-      "size": 1848,
+      "sha256": "9cbc85a9f924cb8c6165b3a0759d133a0b565d3d765686232c06637fcb6281d2",
+      "size": 1879,
       "visibility": "public"
     },
     {
@@ -3590,8 +3602,8 @@
     },
     {
       "path": "styles/shared/ui/candy/track.png",
-      "sha256": "beef5c932b2f41f81f84202445c9e9eb0b0e954736537e2c0cc7839da2687814",
-      "size": 1361,
+      "sha256": "c17f44ffb29d188c240631a60b761b489c096acd656ad838ba26ba156d5b0928",
+      "size": 1397,
       "visibility": "public"
     },
     {
@@ -3602,14 +3614,14 @@
     },
     {
       "path": "styles/shared/ui/cartoon/button-danger-down.png",
-      "sha256": "95b2c1ca91c617be91a4f84ad07491d223a56cfc1e6fd8f3bf028af8b77a7d52",
-      "size": 4134,
+      "sha256": "936c0283da1c2f6631647ed59c329ca3453f159206ad1bb9741c7ad8b79ef402",
+      "size": 3982,
       "visibility": "public"
     },
     {
       "path": "styles/shared/ui/cartoon/button-danger.png",
-      "sha256": "16d2870000d5a6a5b66f176c74a583fcd2f6bea0c975958686bca2ba7e04b139",
-      "size": 5717,
+      "sha256": "0401faf4b3e42aea7fd99895a5ba44d191ace4deee87d6d62c38299e05ec42a6",
+      "size": 5544,
       "visibility": "public"
     },
     {
@@ -3628,6 +3640,18 @@
       "path": "styles/shared/ui/cartoon/button-primary.png",
       "sha256": "6ce054bc1fcce3ba1b34468f0b5c111855375aa31255d99fd6e51a91d299e499",
       "size": 5872,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/cartoon/button-warning-down.png",
+      "sha256": "900a98c52780efabcb9c78a3f82c29e998eafa9c1c328b5376a8f2ef5f5bf46e",
+      "size": 4200,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/cartoon/button-warning.png",
+      "sha256": "6debdee19ec90d99eef09fc23ed212b01124c68238b072d7b1a20affd326e80c",
+      "size": 5841,
       "visibility": "public"
     },
     {
@@ -3662,8 +3686,8 @@
     },
     {
       "path": "styles/shared/ui/cartoon/header.png",
-      "sha256": "638644e684f0e2e3aee01ff6799af19108cc42decd1c8cbb7b7c209ed2d36380",
-      "size": 4957,
+      "sha256": "c90ad80e0931356cb681809afa9913c0450e8d835376f0c88c51007d166ecd69",
+      "size": 4885,
       "visibility": "public"
     },
     {
@@ -3715,6 +3739,138 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/ui/fantasy/bar.png",
+      "sha256": "953e808500f07cdaf000bfcbbf048261bed7f5be0cf84d8e1e68e5e363e12bc4",
+      "size": 4158,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/button-danger-down.png",
+      "sha256": "31f4604e9bd9d93c8677bed749ef30acdc23f57b8c3cf3158f3d641a1890af30",
+      "size": 9701,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/button-danger.png",
+      "sha256": "37e057d966efc01cedeb5e3b0d3bb54b4206e9a852f95b2bd9b16ea1df3700ab",
+      "size": 9835,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/button-down.png",
+      "sha256": "81d96e2bedbe3c7358f3ea7a5c54921cf5cb1b0dad6cc3f575763d172eff5eaf",
+      "size": 9976,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/button-primary-down.png",
+      "sha256": "4f92f304e41766106ff516a068b1578fff7e36c0b06f835025d0beed2496431c",
+      "size": 9177,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/button-primary.png",
+      "sha256": "37e140fec6d89ed99b8369e53771b863e2bca447667f12975173419463d0aa90",
+      "size": 9820,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/button-warning-down.png",
+      "sha256": "1283c1ec0856598a5250a5a226d37190993462af49f5fb3dd28d8f227eaad7f2",
+      "size": 11255,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/button-warning.png",
+      "sha256": "0cedc87c304d939a3320a269f06a7f0dd90ade24ebeb0411ee792f92b90f8a1e",
+      "size": 11397,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/button.png",
+      "sha256": "eda4067655ccb86a6907e532748cdff5d4cfe066d9aa9e8292af670c0b3b44ff",
+      "size": 10747,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/check-on.png",
+      "sha256": "b1d07c9ac44fbd11911ec4eb03adcdf560ba48f4824399efe289797a34b58c51",
+      "size": 7185,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/check.png",
+      "sha256": "924a7dc9350ae236f023e4f0af47c0c24548044c4786c946dca7f33ec27ba991",
+      "size": 3494,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/cursor.png",
+      "sha256": "832c6d54d214c128b62c2205a9109729316586015c30660d8ae04a58ff08fa6c",
+      "size": 1679,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/entry-on.png",
+      "sha256": "cd5f87f9d2a6673cb25224ff3eb893f0bd2f51df3f4f4db88ab8e8bc2670083e",
+      "size": 14282,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/header.png",
+      "sha256": "565f461734494b7a25213453913d79a1a0dd504cd38328c96dec329d6bf9ca86",
+      "size": 9880,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/panel.png",
+      "sha256": "a1fcc241cf954c4f2817a24fa8a49f4301874219d645b6a9897e06782bc95543",
+      "size": 25446,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/plate.png",
+      "sha256": "83488dc0ffea23b10c2caea419eb159dff6c62d1ccc9db6b6cb3db247dc77e3d",
+      "size": 10917,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/range.png",
+      "sha256": "2cdf85e616bb2546535a12ce559af65417d9921921cf26413c410d76a81993a9",
+      "size": 4133,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/slot.png",
+      "sha256": "08f09f420c649fcdb013be481cb69674240f1641af718a4d30de68cb426c7cb8",
+      "size": 3520,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/tab-on.png",
+      "sha256": "37e140fec6d89ed99b8369e53771b863e2bca447667f12975173419463d0aa90",
+      "size": 9820,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/tab.png",
+      "sha256": "37806e852bc6c4670ff0f146fddb2bcef88eebb34fac5481d3679c1c804c107d",
+      "size": 10199,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/thumb.png",
+      "sha256": "c02c2d2d947b1d4a521386d572df95d8016b99eead1e4144816ddf10c66c846b",
+      "size": 7601,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/fantasy/track.png",
+      "sha256": "6a6c387b7a158882eefa1bec4692adf2c34026d3326ced7f9912d73bdcddfa2e",
+      "size": 4093,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/ui/neon/bar.png",
       "sha256": "a48096b3730e7876f1840c8e16027890e66fb321621fda502329c4a95147fc9e",
       "size": 6444,
@@ -3751,6 +3907,18 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/ui/neon/button-warning-down.png",
+      "sha256": "24a5b9f5e139e1dd94d859ce801d133c95464a147b07e194664ba1d9306d1c46",
+      "size": 12532,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/neon/button-warning.png",
+      "sha256": "f100b462811ce821fcf0c82e09a303c1df2b5829560c8832bca62556e0e3cd4c",
+      "size": 12936,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/ui/neon/button.png",
       "sha256": "e4cbd4d34d9edd111e7d05e6ed7f26e30a038346294651a20619d3faba3f6af1",
       "size": 12368,
@@ -3758,14 +3926,14 @@
     },
     {
       "path": "styles/shared/ui/neon/check-on.png",
-      "sha256": "cebbe42d77d8a6dfe35046a0ad7a57237137b76aff14a0c61ed9503e89a790b9",
-      "size": 6931,
+      "sha256": "360014142349fc02ce40dd36fb6def3d68d80f024ede01a4361fada13388b700",
+      "size": 5621,
       "visibility": "public"
     },
     {
       "path": "styles/shared/ui/neon/check.png",
-      "sha256": "e37ff004d0a90f60de0102a5afb9c2da0e75566c2799fe0120ef8ee5e0532174",
-      "size": 6257,
+      "sha256": "066232fd38e75988452d72bc49e7aea33fe8e7e550efbf7ffda2235091eb6cc9",
+      "size": 4387,
       "visibility": "public"
     },
     {
@@ -3794,8 +3962,8 @@
     },
     {
       "path": "styles/shared/ui/neon/range.png",
-      "sha256": "af080a934399e29bba3eff77b32a1d45098e724ca05283507b1c1f3a8657217a",
-      "size": 317,
+      "sha256": "b3184585daea05336723726faa866a68d00d829d4e92fe21c03db50a76a664af",
+      "size": 320,
       "visibility": "public"
     },
     {
@@ -3812,14 +3980,14 @@
     },
     {
       "path": "styles/shared/ui/neon/thumb.png",
-      "sha256": "7a7d2d7789973a47dd45be7913a908ebe6c3dc8527823d43ae280e307c55a196",
-      "size": 7480,
+      "sha256": "b50731d6e35abf5b1a343a423dc17218f45b79cc17b93866d4645823d052cfb4",
+      "size": 6744,
       "visibility": "public"
     },
     {
       "path": "styles/shared/ui/neon/track.png",
-      "sha256": "dab5a0a404b5cca99d9f1e413d54745d229813c0a5b4db1e6d9333edf1a1114f",
-      "size": 315,
+      "sha256": "95dc99b6b89b0193b5b146b5dcb3fa17c57b3ff193a703f6c5d0b482f2ffa7bd",
+      "size": 388,
       "visibility": "public"
     },
     {
@@ -3856,6 +4024,18 @@
       "path": "styles/shared/ui/pixel/button-primary.png",
       "sha256": "f43a676463d0e149574b40b57f3700f4f1240103fce2b621fe230e19ee0676e9",
       "size": 384,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/pixel/button-warning-down.png",
+      "sha256": "ceb74b7ac81bd790ff361c50119e3341fbcc439e944b5fee63e66f2f7c48d1ec",
+      "size": 368,
+      "visibility": "public"
+    },
+    {
+      "path": "styles/shared/ui/pixel/button-warning.png",
+      "sha256": "795eaaaf447be7f78c3ed832cb7148100e58f22f45dd9419fda6c8b7905d684b",
+      "size": 386,
       "visibility": "public"
     },
     {

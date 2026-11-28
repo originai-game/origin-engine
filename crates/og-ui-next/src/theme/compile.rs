@@ -19,6 +19,44 @@ pub(super) const ART_SLOTS: [(&str, &str); 9] = [
     ("Field.area", "field"),
 ];
 
+/// The dimensions that carry only slot classes, their holes' defaults and
+/// theme values, in the order their params resolve.
+pub const SLOT_DIMENSIONS: [&str; 4] = ["frame", "selection", "pattern", "heading"];
+
+/// `classes` with each `{name}` hole replaced by its param (a param may
+/// itself hold holes) and `{scheme}` by the recipe's scheme, its spaces
+/// collapsed. A hole no dimension or recipe fills is an error.
+fn fill(classes: &str, params: &Map<String, Value>, scheme: &str) -> Result<String, String> {
+    let mut s = classes.to_owned();
+    for _ in 0..8 {
+        if !s.contains('{') {
+            return Ok(s.split_ascii_whitespace().collect::<Vec<_>>().join(" "));
+        }
+        let mut out = String::with_capacity(s.len());
+        let mut rest = s.as_str();
+        while let Some(at) = rest.find('{') {
+            out.push_str(&rest[..at]);
+            let end = rest[at..]
+                .find('}')
+                .map(|e| at + e)
+                .ok_or_else(|| format!("an unclosed `{{` in `{classes}`"))?;
+            let name = &rest[at + 1..end];
+            out.push_str(if name == "scheme" {
+                scheme
+            } else {
+                params
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| format!("no param fills `{{{name}}}`"))?
+            });
+            rest = &rest[end + 1..];
+        }
+        out.push_str(rest);
+        s = out;
+    }
+    Err(format!("`{classes}`: params nest more than 8 deep"))
+}
+
 /// Compiles a resolved recipe ([`resolve`]): each dimension value read
 /// through `read`, mapped into the pack (seeds, radius, fonts, tracking,
 /// the motion and art slots, the icon set and sounds) and the art spec.
@@ -41,6 +79,16 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
     let sound = dim("sound")?;
     let icons = dim("icons")?;
     let density = dim("density")?;
+    // The slot dimensions: how the controls stand on the pack's art
+    // (`frame`), how the current choice is shown (`selection`), the stage's
+    // ground (`pattern`) and the display lettering (`heading`). Each is
+    // only `variants`, `params` and `theme`.
+    let mut slotted = Vec::new();
+    for name in SLOT_DIMENSIONS {
+        if let Some(v) = dim(name)? {
+            slotted.push((name, v));
+        }
+    }
     let mut ornaments = Map::new();
     if let Some(Value::Object(o)) = recipe.get("ornament") {
         for (slot, v) in o {
@@ -107,14 +155,51 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
             pack.insert("fonts".into(), f.clone());
         }
     }
-    if let Some(Value::Object(v)) = motion.as_ref().and_then(|m| m.get("variants")) {
-        variants.extend(v.clone());
+    // The slot classes and the theme values each dimension carries: a
+    // motion's transitions and its steps (how far a press scales, how long
+    // a damage number stays), a type's size scale, the slot dimensions'
+    // classes. Two dimensions never set one slot.
+    let mut params = Map::new();
+    let mut owner: BTreeMap<String, &str> = BTreeMap::new();
+    let carriers = [("type", &ty), ("motion", &motion), ("density", &density)];
+    // A param is the last dimension's to name it: the slot dimensions
+    // first, so a motion refines a frame's transitions.
+    let carried = slotted
+        .iter()
+        .map(|(n, d)| (*n, d))
+        .chain(carriers.iter().filter_map(|(n, d)| Some((*n, d.as_ref()?))));
+    for (name, d) in carried {
+        if let Some(Value::Object(v)) = d.get("variants") {
+            for (slot, classes) in v {
+                if let Some(other) = owner.insert(slot.clone(), name) {
+                    return Err(format!("{name} and {other} both set {slot}"));
+                }
+                variants.insert(slot.clone(), classes.clone());
+            }
+        }
+        if let Some(Value::Object(t)) = d.get("theme") {
+            for (k, v) in t {
+                deep(theme.entry(k.clone()).or_insert(json!({})), v);
+            }
+        }
+        if let Some(Value::Object(p)) = d.get("params") {
+            params.extend(p.clone());
+        }
     }
-    // A motion's own steps (how far a press, a hover or an arrival
-    // scales), under what the recipe's pack sets.
-    if let Some(Value::Object(t)) = motion.as_ref().and_then(|m| m.get("theme")) {
-        for (k, v) in t {
-            deep(theme.entry(k.clone()).or_insert(json!({})), v);
+    if let Some(Value::Object(own)) = recipe.get("params") {
+        for (k, v) in own {
+            if !params.contains_key(k) {
+                return Err(format!(
+                    "params.{k}: no dimension the recipe picks has a `{{{k}}}`"
+                ));
+            }
+            params.insert(k.clone(), v.clone());
+        }
+    }
+    let scheme_word = scheme.as_deref().unwrap_or("dark");
+    for (slot, classes) in variants.iter_mut() {
+        if let Value::String(s) = classes {
+            *s = fill(s, &params, scheme_word).map_err(|e| format!("{slot}: {e}"))?;
         }
     }
     if let Some(s) = sound.as_ref().and_then(|s| s.get("sounds")) {
@@ -410,7 +495,9 @@ pub fn compile(recipe: &Map<String, Value>, read: &mut Read) -> Result<Theme, St
             ],
             _ => &[],
         };
-        for &(slot, add) in extra {
+        // A slot a dimension sets is sized by it (a frame's pads fit its
+        // art); the density sizes the default pack's.
+        for &(slot, add) in extra.iter().filter(|(s, _)| !owner.contains_key(*s)) {
             let base = variants
                 .get(slot)
                 .and_then(Value::as_str)

@@ -242,6 +242,11 @@ interface Part {
   tile: boolean;
 }
 
+/** The artBrief kind a part is drawn to (packages/knowledge's UI_KINDS): a button's states, a cursor or a thumb, or a frame. */
+export function brief(part: string): "styleButton" | "ornament" | "styleFrame" {
+  return part.startsWith("button") ? "styleButton" : part === "cursor" || part === "thumb" ? "ornament" : "styleFrame";
+}
+
 class Pack {
   readonly parts = new Map<string, Part>();
   constructor(readonly name: string) {}
@@ -258,7 +263,9 @@ class Pack {
     mkdirSync(d, { recursive: true });
     for (const f of readdirSync(d)) rmSync(join(d, f));
     const lines = [
-      "// Written by templates/tools/ui-parts.ts: the pack's drawn parts as nine-slice images.",
+      "// Written by templates/tools/ui-parts.ts: the pack's drawn parts as nine-slice images. Each is a",
+      "// named image of a size and an artBrief kind: a generated image of the same name and size put in",
+      "// its file keeps the slice.",
       "import { ref } from '@origingame/engine/author';",
       "",
       "export const images = {",
@@ -271,7 +278,7 @@ class Pack {
         `import {file} from '@origingame/engine/author';\n\nexport default file.import({\n  "kind": "texture",\n  "source": "shared/ui/${this.name}/${part}.png"\n});\n`,
       );
       const list = (v: number | number[]) => (Array.isArray(v) ? `[${v.join(", ")}]` : `${v}`);
-      const fields = [`"src": ref("@styles/shared/ui/${this.name}/${part}.png")`, `"slice": ${list(m.slice)}`, `"width": ${list(m.width)}`];
+      const fields = [`"src": ref("@styles/shared/ui/${this.name}/${part}.png")`, `"size": [${m.im.width}, ${m.im.height}]`, `"brief": "${brief(part)}"`, `"slice": ${list(m.slice)}`, `"width": ${list(m.width)}`];
       if (!m.fill) fields.push('"fill": false');
       if (m.tile) fields.push('"repeat": "tile"');
       lines.push(`  "${part}": { ${fields.join(", ")} },`);
@@ -406,6 +413,8 @@ function pixel(): Pack {
   p.add("button-primary-down", plateButton(PX.gold, PX["gold-dk"], PX["gold-hi"], PX["gold-dk"], true), 5 * k);
   p.add("button-danger", plateButton(PX.red, PX["red-dk"], PX["red-hi"], PX["red-dk"]), 5 * k);
   p.add("button-danger-down", plateButton(PX.red, PX["red-dk"], PX["red-hi"], PX["red-dk"], true), 5 * k);
+  p.add("button-warning", plateButton("#ff9e1b", "#c46a00", "#ffc66a", "#c46a00"), 5 * k);
+  p.add("button-warning-down", plateButton("#ff9e1b", "#c46a00", "#ffc66a", "#c46a00", true), 5 * k);
 
   // menu entry, current: a parchment ribbon lit under the words
   g = new Grid(12, 12);
@@ -615,6 +624,8 @@ function neon(): Pack {
   p.add("button-primary-down", linePiece(bw, bh, 6 * S, 6 * S, NE.cyan, { face: "#8ff8ff", glowA: 1 }), sl);
   p.add("button-danger", linePiece(bw, bh, 6 * S, 6 * S, NE.magenta), sl);
   p.add("button-danger-down", linePiece(bw, bh, 6 * S, 6 * S, NE.magenta, { fill: NE.magenta + "40" }), sl);
+  p.add("button-warning", linePiece(bw, bh, 6 * S, 6 * S, NE.yellow), sl);
+  p.add("button-warning-down", linePiece(bw, bh, 6 * S, 6 * S, NE.yellow, { fill: NE.yellow + "40" }), sl);
 
   // the current entry: a magenta wash fading right over a lit underline
   const ew = 64 * S, eh = 24 * S;
@@ -624,7 +635,8 @@ function neon(): Pack {
   c.paint(c.blur(under, 3 * S), NE.magenta, 0.9);
   c.paint(under, NE.magenta);
   c.paint(under, "#ffffff", 0.4);
-  p.add("entry-on", c.image(), [0, 16 * S, 0, 16 * S]);
+  // The underline sits in the fixed bottom slice, so a taller entry (a label over a line) keeps it under its last line.
+  p.add("entry-on", c.image(), [0, 16 * S, 7 * S, 16 * S]);
   // cursor: a lit chevron
   c = new Canvas(16 * S, 20 * S);
   const chev = c.poly(pts(S, 3, 3, 7, 3, 13, 10, 7, 17, 3, 17, 9, 10));
@@ -640,27 +652,36 @@ function neon(): Pack {
     return c.image();
   };
   p.add("tab-on", glowBar(24 * S, 24 * S, 19 * S, 21 * S, NE.cyan), [0, 4 * S, 6 * S, 4 * S]);
-  p.add("track", glowBar(24 * S, 16 * S, 7.25 * S, 8.75 * S, NE["cyan-dk"]), [0, 4 * S, 0, 4 * S]);
-  p.add("range", glowBar(24 * S, 16 * S, 6.75 * S, 9.25 * S, NE.cyan), [0, 4 * S, 0, 4 * S]);
+  // The empty track: a dark channel in a dim line, so an empty bar or an off switch still shows its extent.
+  c = new Canvas(24 * S, 16 * S);
+  const chan = c.rrect(1.5 * S, 3 * S, 22.5 * S, 13 * S, 0, 2 * S);
+  c.paint(chan, NE.black);
+  c.paint(chan, NE["cyan-dk"], 0.35);
+  c.paint(edge(c, chan, 1 * S), NE["cyan-dk"]);
+  c.paint(edge(c, chan, 1 * S), NE.cyan, 0.35);
+  p.add("track", c.image(), [0, 4 * S, 0, 4 * S]);
+  p.add("range", glowBar(24 * S, 16 * S, 5.5 * S, 10.5 * S, NE.cyan), [0, 4 * S, 0, 4 * S]);
+  // The thumb: a solid lit diamond with a dark core line, read against both the channel and the lit range.
   c = new Canvas(24 * S, 24 * S);
-  const ring = c.poly(pts(S, 12, 4, 20, 12, 12, 20, 4, 12));
-  const hole = c.poly(pts(S, 12, 7, 17, 12, 12, 17, 7, 12));
-  c.paint(c.blur(ring, 3 * S), NE.cyan, 0.9);
-  c.paint(sub(ring, hole), NE.cyan);
-  c.paint(hole, NE.black);
+  const gem = c.poly(pts(S, 12, 2.5, 21.5, 12, 12, 21.5, 2.5, 12));
+  const core = c.poly(pts(S, 12, 8.5, 15.5, 12, 12, 15.5, 8.5, 12));
+  c.paint(c.blur(gem, 3 * S), NE.cyan, 0.9);
+  c.paint(grow(c, gem, 1.25 * S), NE.ink);
+  c.paint(gem, NE.cyan);
+  c.paint(gem, "#ffffff", 0.3);
+  c.paint(core, NE.ink);
   p.add("thumb", c.image(), 0);
   p.add("bar", linePiece(32 * S, 18 * S, 4 * S, 3 * S, NE.cyan, { lw: 1 * S, glowR: 3 * S, glowA: 0.5 }), 7 * S);
 
   const check = (on: boolean) => {
     const c = new Canvas(24 * S, 24 * S);
-    const e = edge(c, c.rrect(5 * S, 5 * S, 19 * S, 19 * S, 0, 2 * S), 1.5 * S);
-    c.paint(c.blur(e, 3 * S), NE.cyan, 0.7);
+    // Off: an empty lit box. On: the box filled cyan with a dark tick, as the primary plate is lit.
+    const box = c.rrect(3 * S, 3 * S, 21 * S, 21 * S, 0, 3 * S);
+    const e = edge(c, box, 1.75 * S);
+    c.paint(c.blur(on ? box : e, 3 * S), NE.cyan, 0.7);
+    c.paint(box, on ? NE.cyan : NE.glass);
     c.paint(e, NE.cyan);
-    if (on) {
-      const inner = c.rrect(8.5 * S, 8.5 * S, 15.5 * S, 15.5 * S, 0);
-      c.paint(c.blur(inner, 2 * S), NE.cyan, 0.9);
-      c.paint(inner, NE.cyan);
-    }
+    if (on) c.paint(c.poly(pts(S, 6.5, 12.5, 9, 10, 10.75, 13.5, 16.5, 6.5, 19, 9, 10.75, 17.75)), NE.ink);
     return c.image();
   };
   p.add("check", check(false), 0);
@@ -675,8 +696,8 @@ function neon(): Pack {
 
 const CA = {
   white: "#ffffff", lip: "#c3cae8", navy: "#2a1f5c", shadow: "#2a1f5c", pink: "#c80f50", "pink-lip": "#860632",
-  yellow: "#ffd23a", "yellow-lip": "#d68a00", red: "#d93a2c", "red-lip": "#8f1c12", lav: "#e4e7fb", "lav-lip": "#b9bfe6",
-  groove: "#cdd2f0", "groove-dk": "#aab1e0",
+  yellow: "#ffd23a", "yellow-lip": "#d68a00", red: "#c42a1e", "red-lip": "#8f1c12", lav: "#e4e7fb", "lav-lip": "#b9bfe6",
+  groove: "#b4bae6", "groove-dk": "#8c94cc", rim: "#a1a8dc",
 };
 
 function candy(): Pack {
@@ -691,16 +712,19 @@ function candy(): Pack {
   p.add("slot", framed(w2, h2, (c) => c.rrect(4 * S, 4 * S, w2 - 4 * S, h2 - 4 * S, 10 * S), [CA["groove-dk"], CA.groove]), 16 * S);
   const bw = 64 * S, bh = 36 * S;
   const sl = [16 * S, 18 * S, 20 * S, 18 * S];
-  const btn = (face: Face, lipc: string, down = false, halo?: string) =>
+  const btn = (face: Face, lipc: string, down = false, halo?: string, line?: string) =>
     down
-      ? framed(bw, bh, (c) => c.rrect(4 * S, 7 * S, bw - 4 * S, bh - 6 * S, 13 * S), face, { lip: lipc, lipH: 2 * S, gloss: "#ffffff40" })
-      : framed(bw, bh, pill(bw, bh, 13 * S), face, { lip: lipc, lipH: lip, gloss: "#ffffff55", soft: CA.shadow, softR: 3 * S, softDy: 2 * S, softA: 0.25, halo, haloW: 3 * S });
-  p.add("button", btn([CA.white, "#eef0fd"], CA.lip), sl);
-  p.add("button-down", btn("#eef0fd", CA.lip, true), sl);
+      ? framed(bw, bh, (c) => c.rrect(4 * S, 7 * S, bw - 4 * S, bh - 6 * S, 13 * S), face, { lip: lipc, lipH: 2 * S, gloss: "#ffffff40", line, lineW: 1.5 * S })
+      : framed(bw, bh, pill(bw, bh, 13 * S), face, { lip: lipc, lipH: lip, gloss: "#ffffff55", soft: CA.shadow, softR: 3 * S, softDy: 2 * S, softA: 0.25, halo, haloW: 3 * S, line, lineW: 1.5 * S });
+  // The secondary pill is tinted lavender in a lavender rim, so it keeps its edge on the white panel.
+  p.add("button", btn(["#ffffff", "#e8ebfb"], CA["lav-lip"], false, undefined, CA.rim), sl);
+  p.add("button-down", btn("#e8ebfb", CA["lav-lip"], true, undefined, CA.rim), sl);
   p.add("button-primary", btn(["#d8216a", CA.pink], CA["pink-lip"]), sl);
   p.add("button-primary-down", btn(CA.pink, CA["pink-lip"], true), sl);
-  p.add("button-danger", btn(["#e85440", CA.red], CA["red-lip"]), sl);
+  p.add("button-danger", btn(["#d4382a", CA.red], CA["red-lip"]), sl);
   p.add("button-danger-down", btn(CA.red, CA["red-lip"], true), sl);
+  p.add("button-warning", btn(["#ffd04a", "#ffb81a"], "#c77a00"), sl);
+  p.add("button-warning-down", btn("#ffb81a", "#c77a00", true), sl);
   p.add("entry", btn([CA.white, "#eef0fd"], CA.lip), sl);
   p.add("entry-on", btn(["#ffe066", CA.yellow], CA["yellow-lip"], false, CA.white), sl);
   p.add("tab", btn([CA.lav, "#d9ddf8"], CA["lav-lip"]), sl);
@@ -714,7 +738,7 @@ function candy(): Pack {
 
   const check = (on: boolean) => {
     const sh = (c: Canvas) => c.rrect(4 * S, 3 * S, 26 * S, 24 * S, 7 * S);
-    if (!on) return framed(30 * S, 30 * S, sh, CA.white, { lip: CA.lip, lipH: 3 * S, line: CA.lip, lineW: 1.5 * S });
+    if (!on) return framed(30 * S, 30 * S, sh, ["#f6f7ff", "#dde1f8"], { lip: CA["lav-lip"], lipH: 3 * S, line: CA.rim, lineW: 1.75 * S });
     const c = new Canvas(30 * S, 30 * S);
     const m = sh(c);
     c.paint(shift(c, m, 0, 3 * S), CA["pink-lip"]);
@@ -736,8 +760,10 @@ const CT: Record<string, string> = {
   ink: "#22142e", cream: "#fff6e3", "cream-dk": "#f1dfbd", "cream-lip": "#d9bd8c",
   blue: "#1f5bc8", "blue-hi": "#3f86ec", "blue-lip": "#123382",
   yellow: "#ffc61a", "yellow-hi": "#ffe86a", "yellow-lip": "#c47b00",
-  red: "#d42c24", "red-hi": "#ff6f5c", "red-lip": "#8c130f",
+  red: "#b01f18", "red-hi": "#c8342a", "red-lip": "#8c130f",
   orange: "#ff7a1a", "orange-hi": "#ffb04a", "orange-lip": "#b84a00",
+  amber: "#f59a12", "amber-hi": "#ffc24a", "amber-lip": "#a85c00",
+  header: "#c64a08", "header-hi": "#e2600e", "header-lip": "#7a2c00",
   green: "#2fae45", "green-hi": "#7ee36a", "green-lip": "#1b7230",
   slate: "#a8b6d6", "slate-hi": "#c9d4ec", "slate-lip": "#6f7fa6", groove: "#3a2f52",
 };
@@ -767,9 +793,11 @@ function cartoon(): Pack {
   p.add("button-primary-down", btn("yellow", { down: true }), sl);
   p.add("button-danger", btn("red"), sl);
   p.add("button-danger-down", btn("red", { down: true }), sl);
+  p.add("button-warning", btn("amber"), sl);
+  p.add("button-warning-down", btn("amber", { down: true }), sl);
   p.add("entry", btn("blue"), sl);
   p.add("entry-on", btn("orange", { halo: "#ffffff" }), sl);
-  p.add("header", btn("orange", { r: 9 * S }), sl);
+  p.add("header", btn("header", { r: 9 * S }), sl);
   p.add("tab", btn("slate", { r: 9 * S }), sl);
   p.add("tab-on", btn("yellow", { r: 9 * S }), sl);
   const tw = 40 * S, th = 20 * S;
@@ -796,7 +824,157 @@ function cartoon(): Pack {
   return p;
 }
 
-const PACKS: Record<string, () => Pack> = { pixel, neon, candy, cartoon };
+// ---------------------------------------------------------------------------
+// fantasy: planed walnut boards with a carved bevel and grain, set in a
+// burnished gold rim, an oxblood banner for titles, a gilded spearhead for
+// the current choice (Divinity: Original Sin 2, Pillars of Eternity,
+// Baldur's Gate 3)
+
+const FA = {
+  ink: "#100804", wood: "#5e3c22", "wood-hi": "#7d5432", "wood-dk": "#3b2414", "wood-lit": "#8f6036",
+  gold: "#d9a74a", "gold-hi": "#ffe39a", "gold-dk": "#7d5418", bronze: "#8a5f24",
+  ox: "#6e1a16", "ox-hi": "#9c3026", groove: "#1a0f08", "groove-hi": "#2c1b10", ruby: "#b3203a", glow: "#ffc861",
+};
+
+/** Smooth value noise at (x, y), from the integer hash. */
+function vnoise(x: number, y: number, seed: number): number {
+  const xi = Math.floor(x), yi = Math.floor(y), u = x - xi, v = y - yi;
+  const sm = (t: number) => t * t * (3 - 2 * t);
+  const a = hash01(xi, yi, seed), b = hash01(xi + 1, yi, seed), c = hash01(xi, yi + 1, seed), d = hash01(xi + 1, yi + 1, seed);
+  const U = sm(u), V = sm(v);
+  return a + (b - a) * U + (c - a) * V + (a - b - c + d) * U * V;
+}
+
+interface Plank {
+  face: [string, string];
+  inset: number;
+  r?: number;
+  rim?: [string, string];
+  rimW?: number;
+  grain?: number;
+  pressed?: boolean;
+  glow?: string;
+  seed?: number;
+}
+
+function fantasy(): Pack {
+  const p = new Pack("fantasy");
+  const S = SCALE;
+  // Long streaks across the board, wavering with a slow noise, over a fine fleck.
+  const grain = (c: Canvas, m: Mask, seed: number, a: number) => {
+    const g = c.mask((x, y) => {
+      const w = y + 5 * S * vnoise(x / (28 * S), y / (5 * S), seed);
+      const streak = Math.pow(0.5 + 0.5 * Math.sin(w * 0.5), 5);
+      return clamp01(streak * 0.85 + 0.5 * (vnoise(x / (3 * S), y / (0.5 * S), seed + 7) - 0.45));
+    });
+    c.paint(mul(m, g), FA.ink, a);
+  };
+  // A carved bevel: light on the edges that face up and left, dark on the rest (or the reverse when pressed).
+  const bevel = (c: Canvas, m: Mask, w: number, pressed = false) => {
+    const [hi, lo] = pressed ? [FA.ink, "#ffe9c0"] : ["#ffe9c0", FA.ink];
+    c.paint(sub(m, shift(c, m, 0, w)), hi, pressed ? 0.55 : 0.32);
+    c.paint(sub(m, shift(c, m, w, 0)), hi, pressed ? 0.35 : 0.18);
+    c.paint(sub(m, shift(c, m, 0, -w)), lo, pressed ? 0.25 : 0.6);
+    c.paint(sub(m, shift(c, m, -w, 0)), lo, pressed ? 0.15 : 0.4);
+  };
+  const plank = (w: number, h: number, o: Plank) => {
+    const c = new Canvas(w, h);
+    const m = c.rrect(o.inset, o.inset, w - o.inset, h - o.inset, o.r ?? 2 * S);
+    const rimW = o.rimW ?? 1.5 * S;
+    const rim = o.rim ? grow(c, m, rimW) : m;
+    const outer = grow(c, rim, 0.75 * S);
+    if (o.glow) c.paint(c.blur(outer, 2.5 * S), o.glow, 0.9);
+    else c.paint(shift(c, c.blur(outer, 1.5 * S), 0, 1 * S), FA.ink, 0.55);
+    c.paint(outer, FA.ink);
+    if (o.rim) {
+      const sp = rowSpan(c, rim)!;
+      c.paint(rim, c.vgrad(o.rim[0], o.rim[1], sp[0], sp[1]));
+      c.paint(sub(rim, shift(c, rim, 0, 0.75 * S)), "#fff6d8", 0.7);
+    }
+    const sp = rowSpan(c, m)!;
+    c.paint(m, c.vgrad(o.face[0], o.face[1], sp[0], sp[1]));
+    if (o.grain) grain(c, m, o.seed ?? 1, o.grain);
+    if (o.rim) c.paint(edge(c, m, 0.75 * S), FA.ink, 0.75);
+    bevel(c, inv(grow(c, inv(m), 0.75 * S)), 1.25 * S, o.pressed);
+    return c.image();
+  };
+  const goldRim: [string, string] = [FA["gold-hi"], FA["gold-dk"]];
+  const bronzeRim: [string, string] = [FA.gold, FA["gold-dk"]];
+
+  p.add("panel", plank(64 * S, 64 * S, { face: [FA.wood, FA["wood-dk"]], inset: 4 * S, r: 3 * S, rim: goldRim, rimW: 1.75 * S, grain: 0.32, seed: 3 }), 14 * S);
+  p.add("plate", plank(40 * S, 40 * S, { face: [FA.wood, FA["wood-dk"]], inset: 3 * S, rim: bronzeRim, rimW: 1.25 * S, grain: 0.28, seed: 5 }), 10 * S);
+  // A slot is cut into the board: a dark groove under a fine gold line, its bevel reversed.
+  p.add("slot", plank(40 * S, 40 * S, { face: [FA.groove, FA["groove-hi"]], inset: 3 * S, rim: [FA["gold-dk"], FA.bronze], rimW: 0.75 * S, pressed: true }), 9 * S);
+  const bw = 64 * S, bh = 28 * S, sl = [10 * S, 12 * S, 10 * S, 12 * S];
+  const btn = (face: [string, string], rim: [string, string], o: Partial<Plank> = {}) => plank(bw, bh, { face, rim, inset: 3 * S, grain: 0.22, seed: 11, ...o });
+  p.add("button", btn([FA["wood-hi"], FA["wood-dk"]], goldRim), sl);
+  p.add("button-down", btn([FA["wood-dk"], FA.wood], goldRim, { pressed: true }), sl);
+  p.add("button-primary", btn([FA["gold-hi"], FA.bronze], [FA.gold, FA["gold-dk"]], { grain: 0.06 }), sl);
+  p.add("button-primary-down", btn([FA.bronze, FA.gold], [FA.gold, FA["gold-dk"]], { grain: 0.06, pressed: true }), sl);
+  p.add("button-danger", btn([FA["ox-hi"], FA.ox], goldRim, { grain: 0.15 }), sl);
+  p.add("button-danger-down", btn([FA.ox, FA["ox-hi"]], goldRim, { grain: 0.15, pressed: true }), sl);
+  p.add("button-warning", btn(["#eda040", "#c87420"], goldRim, { grain: 0.12, seed: 23 }), sl);
+  p.add("button-warning-down", btn(["#c87420", "#eda040"], goldRim, { grain: 0.12, seed: 23, pressed: true }), sl);
+  // The current entry: a lit board in a bright rim under a warm glow; its label stays the cream ink.
+  p.add("entry-on", plank(bw, bh, { face: [FA["wood-lit"], FA.wood], rim: goldRim, rimW: 1.5 * S, inset: 6 * S, glow: FA.glow, grain: 0.22, seed: 13 }), [13 * S, 15 * S, 13 * S, 15 * S]);
+  p.add("header", btn([FA["ox-hi"], FA.ox], goldRim, { grain: 0.15, seed: 17 }), sl);
+  p.add("tab", btn([FA.wood, FA["wood-dk"]], bronzeRim, { seed: 19 }), sl);
+  p.add("tab-on", btn([FA["gold-hi"], FA.bronze], [FA.gold, FA["gold-dk"]], { grain: 0.06 }), sl);
+
+  // A groove's gold rim is drawn bright and full, so an empty bar or an off switch keeps its edge on the wood.
+  const groove = (face: [string, string], o: Partial<Plank> = {}) => (w: number, h: number) =>
+    plank(w, h, { face, inset: 3 * S, r: 3 * S, rim: bronzeRim, rimW: 1.25 * S, ...o });
+  p.add("track", groove([FA.groove, FA["groove-hi"]], { pressed: true })(40 * S, 20 * S), [0, 10 * S, 0, 10 * S]);
+  p.add("range", groove([FA["gold-hi"], FA.gold], { rim: undefined })(40 * S, 20 * S), [0, 10 * S, 0, 10 * S]);
+  p.add("bar", groove([FA.groove, FA["groove-hi"]], { pressed: true })(40 * S, 24 * S), [0, 11 * S, 0, 11 * S]);
+
+  // The thumb: a gold boss round a ruby.
+  let c = new Canvas(28 * S, 28 * S);
+  const disc = c.ellipse(4 * S, 3.5 * S, 24 * S, 23.5 * S);
+  c.paint(shift(c, c.blur(grow(c, disc, 1 * S), 1.5 * S), 0, 1 * S), FA.ink, 0.6);
+  c.paint(grow(c, disc, 1 * S), FA.ink);
+  c.paint(disc, c.vgrad(FA["gold-hi"], FA["gold-dk"], 3.5 * S, 23.5 * S));
+  const gem = c.ellipse(9 * S, 8.5 * S, 19 * S, 18.5 * S);
+  c.paint(grow(c, gem, 0.75 * S), FA["gold-dk"]);
+  c.paint(gem, c.vgrad("#e8566a", FA.ruby, 8.5 * S, 18.5 * S));
+  c.paint(c.ellipse(11 * S, 10 * S, 14 * S, 12.5 * S), "#ffffff", 0.7);
+  p.add("thumb", c.image(), 0);
+
+  // The cursor: a gilded spearhead pointing at the entry.
+  c = new Canvas(24 * S, 18 * S);
+  const spear = c.poly(pts(S, 2, 3, 22, 9, 2, 15, 7, 9));
+  c.paint(grow(c, spear, 1.25 * S), FA.ink);
+  c.paint(spear, c.vgrad(FA["gold-hi"], FA["gold-dk"], 3 * S, 15 * S));
+  c.paint(mul(spear, c.mask((_x, y) => (y < 9 * S ? 1 : 0))), "#fff6d8", 0.45);
+  p.add("cursor", c.image(), 0);
+
+  // Off: a dark box sunk in a bright gold rim. On: the box filled with gold under a dark tick, as the primary plate.
+  const check = (on: boolean) => {
+    const im = on
+      ? plank(28 * S, 28 * S, { face: [FA["gold-hi"], FA.bronze], inset: 3.5 * S, r: 2 * S, rim: goldRim, rimW: 1.5 * S, grain: 0.06 })
+      : plank(28 * S, 28 * S, { face: [FA["groove-hi"], FA.groove], inset: 3.5 * S, r: 2 * S, rim: goldRim, rimW: 1.5 * S, pressed: true });
+    return on ? { ...im, rgba: tick(im) } : im;
+  };
+  // The tick drawn over the gold box in the dark ink.
+  const tick = (im: Image) => {
+    const c = new Canvas(28 * S, 28 * S);
+    const t = c.poly(pts(S, 7.5, 14, 10.5, 11, 13, 14.5, 19.5, 7, 22.5, 10, 13, 20));
+    c.paint(t, FA.ink);
+    const top = c.image();
+    const out = Uint8Array.from(im.rgba);
+    for (let i = 0; i < out.length; i += 4) {
+      const a = top.rgba[i + 3]! / 255;
+      for (let k = 0; k < 3; k++) out[i + k] = Math.round(top.rgba[i + k]! * a + out[i + k]! * (1 - a));
+      out[i + 3] = Math.round(255 * (a + (out[i + 3]! / 255) * (1 - a)));
+    }
+    return out;
+  };
+  p.add("check", check(false), 0);
+  p.add("check-on", check(true), 0);
+  return p;
+}
+
+const PACKS: Record<string, () => Pack> = { pixel, neon, candy, cartoon, fantasy };
 
 for (const name of process.argv.length > 2 ? process.argv.slice(2) : Object.keys(PACKS)) {
   const make = PACKS[name];

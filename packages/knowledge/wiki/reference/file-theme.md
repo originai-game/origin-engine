@@ -14,11 +14,22 @@ readonly "color"?: (((InputDefinitions["ThemeColor"])) | ((null)));
 readonly "density"?: ((string) | (null));
 readonly "effects"?: ((string) | (null));
 readonly "extends"?: (((InputDefinitions["ThemeBase"])) | ((null)));
+/** How the controls stand on the pack's drawn parts (`lipped`, `flat`). */
+readonly "frame"?: ((string) | (null));
+/** The display lettering of headings and the wordmark (`drop`, `outline`, `glow`, `slant`). */
+readonly "heading"?: ((string) | (null));
 readonly "icons"?: ((string) | (null));
 readonly "material"?: ((string) | (null));
 readonly "motion"?: ((string) | (null));
 readonly "ornament"?: (((InputDefinitions["OrnamentInput"])) | ((null)));
 readonly "pack"?: (((InputDefinitions["PackInput"])) | ((null)));
+/** Values for the holes (`{panel-pad}`) the picked dimensions' slot
+classes leave, over the dimensions' own defaults. */
+readonly "params"?: ((Readonly<Record<string, (string)>>) | (null));
+/** The stage's ground behind the screens (`stripes`, `sunburst`, `grid`…). */
+readonly "pattern"?: ((string) | (null));
+/** How the current choice is shown (`sticker`, `ribbon`, `cursor`, `underline`). */
+readonly "selection"?: ((string) | (null));
 readonly "shape"?: ((string) | (null));
 readonly "sound"?: ((string) | (null));
 readonly "type"?: ((string) | (null));
@@ -31,7 +42,7 @@ readonly "Adaptive": (((InputDefinitions["Schemes"])) | ((string)));
 /** A shared value or an explicit complete light/dark pair. */
 readonly "Adaptive10": (((InputDefinitions["Schemes10"])) | ((ReadonlyArray<(number)> & { readonly length: 4 })));
 /** A shared value or an explicit complete light/dark pair. */
-readonly "Adaptive11": ((((InputDefinitions["Schemes11"])) & { readonly "fill"?: never; readonly "repeat"?: never; readonly "slice"?: never; readonly "src"?: never; readonly "tint"?: never; readonly "width"?: never; }) | (((InputDefinitions["NineSlice"])) & { readonly "dark"?: never; readonly "light"?: never; }));
+readonly "Adaptive11": ((((InputDefinitions["Schemes11"])) & { readonly "brief"?: never; readonly "fill"?: never; readonly "repeat"?: never; readonly "size"?: never; readonly "slice"?: never; readonly "src"?: never; readonly "tint"?: never; readonly "width"?: never; }) | (((InputDefinitions["NineSlice"])) & { readonly "dark"?: never; readonly "light"?: never; }));
 /** A shared value or an explicit complete light/dark pair. */
 readonly "Adaptive12": ((((InputDefinitions["Schemes12"])) & { readonly "$ogRef"?: never; }) | (((InputDefinitions["ContentRef"])) & { readonly "dark"?: never; readonly "light"?: never; }));
 /** A shared value or an explicit complete light/dark pair. */
@@ -116,9 +127,18 @@ readonly "Haptic": ("tick" | "tap" | "thud" | "double" | "buzz" | "success" | "w
 readonly "HapticBinding": (((InputDefinitions["Haptic"])) | ((InputDefinitions["Events2"])));
 readonly "Insets": (((InputDefinitions["Nonnegative"])) | ((ReadonlyArray<(InputDefinitions["Nonnegative"])> & { readonly length: 4 })));
 readonly "NineSlice": ({
+/** The art-brief kind a replacement is drawn to (`styleFrame`,
+`styleButton`, `ornament`), as the shell's key art and logo name
+theirs. */
+readonly "brief"?: (((InputDefinitions["PartBrief"])) | ((null)));
 /** Unset paints the centre. */
 readonly "fill"?: (((InputDefinitions["Adaptive14"])) | ((null)));
 readonly "repeat"?: (((InputDefinitions["Adaptive15"])) | ((null)));
+/** The image's size in pixels, `[width, height]`, that `slice` is
+measured in: an image put in its place (a generated one of the same
+name) is drawn at this size, so the slice stays (`og style validate`
+checks it). */
+readonly "size"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 readonly "slice": (InputDefinitions["Adaptive13"]);
 readonly "src": (InputDefinitions["Adaptive12"]);
 readonly "tint"?: (((InputDefinitions["Adaptive14"])) | ((null)));
@@ -157,6 +177,9 @@ readonly "theme"?: (((InputDefinitions["Theme"])) | ((null)));
 readonly "variants"?: (Readonly<Record<string, (string)>>);
 });
 readonly "Palette": (((string)) | ((Readonly<Record<string, (InputDefinitions["Adaptive"])>>)));
+/** The art-brief kinds a pack's drawn part is (packages/knowledge's
+`UI_KINDS`). */
+readonly "PartBrief": ("styleFrame" | "styleButton" | "ornament") & (string);
 readonly "Range": (((number)) | ((ReadonlyArray<(number)> & { readonly length: 2 })));
 readonly "Repeat": ("stretch" | "tile") & (string);
 readonly "Scheme": ("light" | "dark") & (string);

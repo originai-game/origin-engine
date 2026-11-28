@@ -729,7 +729,13 @@ is an error naming where it is, never ignored):
   `no_engine_component_edges_a_framed_element_twice`); an edge that
   carries a state (a rarity, a selection) is a strip inside the frame.
 - **`images`**: nine-slice art by name (lower-case words joined by `-`):
-  `{ src, slice, width?, fill?, repeat? }`. `slice` is the insets into the
+  `{ src, size?, brief?, slice, width?, fill?, repeat? }`. `size` is the
+  image's `[width, height]` in pixels and `brief` the artBrief kind it is
+  drawn to (`styleFrame`, `styleButton`, `ornament`): a part is a named
+  image of a size, drawn procedurally by default
+  (`templates/tools/ui-parts.ts`) and replaceable by a generated image of
+  the same name and size, its slice unchanged; `og style validate` reports
+  a file of another size. `slice` is the insets into the
   image in its pixels (one number, or `[top, right, bottom, left]`);
   `width` the insets as drawn, in points (the slice's when unset); `fill`
   whether the centre is drawn (default true); `repeat` `stretch` (default)
@@ -814,10 +820,13 @@ There are no document `@keyframes` or Svelte transition directives.
 
 A theme is a checked `file.theme` recipe, not a hand-written pack: it picks one
 value per dimension (`material`, `shape`, `type`, `motion`, `ornament`,
-`effects`, `sound`, `icons`, `density`, each a file in
+`effects`, `sound`, `icons`, `density`, and the slot dimensions `frame`,
+`selection`, `pattern` and `heading`, each a file in
 `templates/themes/dimensions/<dimension>/<value>.json`) and a `color`
-(`source`, `accent`, `neutral`, `danger`, `variant`, `scheme`). The taste
-is in those files; `og_ui_next::theme` only merges and maps.
+(`source`, `accent`, `neutral`, `danger`, `variant`, `scheme`), plus
+`params` that fill the slot dimensions' holes
+(`templates/themes/dimensions/README.md`). The taste is in those files;
+`og_ui_next::theme` only merges and maps.
 
 ```json
 {
@@ -865,6 +874,11 @@ is in those files; `og_ui_next::theme` only merges and maps.
 - `pack`, written as structured PackInput, lies over the compiled layer and the
   generated art: a hand-drawn image replaces its generated one by name.
   The runtime layers are the default pack and the explicitly selected pack.
+- `og style init NAME --from THEME --parts` copies a theme's drawn parts
+  into the game to redraw; `og style review` captures every component's
+  fixtures on its ground and every shell screen under each style (the
+  game's styles and its components that export `fixtures` included) into
+  `og-out/style-review/`.
 
 ### The default pack's names
 

@@ -16,13 +16,33 @@
   },
   "theme": {
     "duration": {
-      "trail": 280,
-      "trail-hold": 240
+      "trail": 380,
+      "trail-hold": 240,
+      "ready-pulse": 500,
+      "flash": 120,
+      "damage": 700,
+      "damage-stagger": 40,
+      "hit": 260,
+      "arc": 480
     },
     "scale": {
       "nudge": 0.98,
       "lift": 1.04,
-      "enter": 0.9
+      "enter": 0.9,
+      "ready-pulse": 1.06,
+      "damage-pop": 1.45,
+      "combo-pop": 1.3,
+      "press": 0.95
+    },
+    "opacity": {
+      "sweep": 0.6,
+      "flash": 0.85
+    },
+    "stroke": {
+      "arc": 10
     }
+  },
+  "params": {
+    "switch-motion": "transition-transform duration-120"
   }
 }

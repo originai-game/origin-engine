@@ -655,25 +655,10 @@ mod tests {
             }
         };
         let mut twice = Vec::new();
-        // The pack slots a theme frames with nine-slice art (plus any slot a
-        // component still puts beside `nine-*`).
-        let mut framed_slots: std::collections::BTreeSet<String> = [
-            "Button.plate",
-            "Button.plate.primary",
-            "Button.plate.danger",
-            "Panel.frame",
-            "Plate.frame",
-            "Chip.frame",
-            "Slot.frame",
-            "Field.frame",
-            "Field.area",
-            "Row.frame",
-            "Row.frame.selected",
-            "Row.frame.muted",
-        ]
-        .into_iter()
-        .map(str::to_owned)
-        .collect();
+        // The slots a component puts beside `nine-*`. A theme's value replaces
+        // the default's, so a slot is otherwise framed only when its own
+        // value draws a frame.
+        let mut framed_slots = std::collections::BTreeSet::<String>::new();
         for path in files {
             let text = std::fs::read_to_string(&path).unwrap();
             for line in text.lines().filter(|l| l.contains("nine-")) {

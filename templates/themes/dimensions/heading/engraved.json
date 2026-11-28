@@ -1,0 +1,12 @@
+{
+  "about": "A classic serif in burnished gold, cut into the stage by a dark stroke and a deep soft drop; the wordmark wider and larger (Pillars of Eternity, Baldur's Gate 3). Holes: heading-ink, heading-stroke.",
+  "variants": {
+    "Screen.heading": "font-display text-display-xl leading-tight {heading-ink} text-stroke-2 {heading-stroke} text-shadow-wordmark",
+    "Title.wordmark": "font-display text-display-3xl leading-none {heading-ink} text-stroke-3 {heading-stroke} text-shadow-wordmark",
+    "Screen.note": "text-sm text-fg text-shadow-sm text-shadow-bg"
+  },
+  "params": {
+    "heading-ink": "text-part-gold",
+    "heading-stroke": "text-stroke-part-night"
+  }
+}

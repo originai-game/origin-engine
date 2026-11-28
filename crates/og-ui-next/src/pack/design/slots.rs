@@ -162,7 +162,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "MenuList.line",
         "the line under a menu entry's words (where the last save stands)",
-        "text-start text-base font-medium opacity-quiet group-data-current/entry:opacity-100 whitespace-nowrap overflow-hidden",
+        "text-start text-base font-medium text-fg-muted group-data-current/entry:text-fg text-shadow-xs text-shadow-bg whitespace-nowrap overflow-hidden",
     ),
     (
         "MenuList.chevron",

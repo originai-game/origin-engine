@@ -1,0 +1,21 @@
+{
+  "about": "A drawn cursor (a sword, a hand, an arrow) at the current entry over a lit entry plate, the entries bare on one panel (Stardew Valley, Blasphemous). Holes: menu-pad, menu-ink, row-on.",
+  "variants": {
+    "MenuList.frame": "flex-col nine-panel scheme-{scheme} text-part-fg {menu-pad}",
+    "MenuList.indicator": "absolute inset-0 nine-entry-on pointer-events-none glide-menu",
+    "MenuList.indicator.danger": "",
+    "MenuList.cursor": "absolute left-1 top-1/2 w-6 h-4.5 -translate-y-1/2 nine-cursor",
+    "MenuList.chevron": "hidden",
+    "MenuList.label": "text-start text-3xl leading-tight font-display",
+    "MenuList.label.md": "text-2xl",
+    "MenuList.line": "text-start text-base text-fg-muted whitespace-nowrap overflow-hidden",
+    "Button.plate.menu": "relative w-full justify-start py-1 pl-10 pr-4 nine-none bg-transparent {menu-ink} data-current:text-part-fg disabled:text-fg-subtle",
+    "Button.plate.menu-danger": "relative w-full justify-start py-1 pl-10 pr-4 nine-none bg-transparent text-fg-muted data-current:text-part-fg disabled:text-fg-subtle",
+    "Row.frame.selected": "nine-entry-on {row-on}"
+  },
+  "params": {
+    "menu-pad": "p-4",
+    "menu-ink": "text-part-fg",
+    "row-on": "text-part-fg"
+  }
+}

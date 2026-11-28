@@ -1524,7 +1524,7 @@
     "MenuList.indicator.danger": "from-danger/40 border-danger",
     "MenuList.label": "text-start text-4xl leading-tight font-semibold text-shadow-xs text-shadow-bg portrait:text-5xl",
     "MenuList.label.md": "text-3xl portrait:text-4xl compact:text-2xl",
-    "MenuList.line": "text-start text-base font-medium opacity-quiet group-data-current/entry:opacity-100 whitespace-nowrap overflow-hidden",
+    "MenuList.line": "text-start text-base font-medium text-fg-muted group-data-current/entry:text-fg text-shadow-xs text-shadow-bg whitespace-nowrap overflow-hidden",
     "Modal.frame": "transition ease-spring-[342,16.6] starting:opacity-0 starting:scale-90 exit:opacity-0 exit:scale-98 exit:duration-120 exit:ease-exit",
     "Modal.scrim": "absolute inset-0 bg-scrim transition-opacity duration-180 ease-out starting:opacity-0 exit:opacity-0 exit:duration-120 exit:ease-exit",
     "NumberInput.field": "grow min-w-0 px-2 text-center text-base font-semibold tabular-nums text-fg",
