@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -16,15 +16,20 @@ A message another peer sent: what og.RoomMessage announced.
 | `data` | `unknown` | `null` | — | — | — | What it carries, when it was sent as a JSON value; null when it was sent as bytes. |
 | `bytes` | `Uint8Array \| null` | `null` | — | — | — | What it carries, when it was sent as bytes. |
 
-```ogt
-struct RoomMessageData {
-  doc "A message another peer sent: what og.RoomMessage announced."
-  field message u32 "Its number (og.RoomMessage.message): 1 for the first message this engine received, counting up."
-  field from u32 "The sender's peer number."
-  field tick u32 "The tick it was delivered at."
-  field data Json "What it carries, when it was sent as a JSON value; null when it was sent as bytes."
-  field bytes Option.Bytes "What it carries, when it was sent as bytes."
+```rust
+/// A message another peer sent: what og.RoomMessage announced.
+pub struct RoomMessageData {
+    /// Its number (og.RoomMessage.message): 1 for the first message this engine received, counting up.
+    pub message: u32,
+    /// The sender's peer number.
+    pub from: u32,
+    /// The tick it was delivered at.
+    pub tick: u32,
+    /// What it carries, when it was sent as a JSON value; null when it was sent as bytes.
+    pub data: Json,
+    /// What it carries, when it was sent as bytes.
+    pub bytes: Option<Bytes>,
 }
 ```
 
-<sub>Module `platform` line 543</sub>
+<sub>Module `platform` line 767</sub>

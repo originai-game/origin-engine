@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `game` module
 
@@ -9,11 +9,10 @@ The game entry: what the bundle's default export declares.
 - **Core** (what most games use): `GameDesc`, `og.game`; 10 more are advanced (`og api show game --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module game {
-  doc "The game entry: what the bundle's default export declares."
-  place root
-  # declarations follow, each on its own page
+```rust
+//! The game entry: what the bundle's default export declares.
+#![og::module(game, place = root, core(game, GameDesc))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `game` line 1</sub>

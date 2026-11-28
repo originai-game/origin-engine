@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `input` module
 
@@ -13,12 +13,12 @@ Mouse-look (pointer lock, mouse delta, relative mouse movement): set og.PointerL
 - **Core** (what most games use): `og.Input`; 90 more are advanced (`og api show input --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module input {
-  doc "Input as the game sees it: the Input resource for polling, events for edges, og.Pointers for several pointers at once (multi-touch) and og.Gamepad for up to eight pads. All of it is world state, so it replays."
-  doc "Gameplay actions (og.input.defineAction) name what the player does instead of the keys that do it, in action maps the player rebinds; prompts read each action's glyph (og.input.glyph)."
-  doc "Mouse-look (pointer lock, mouse delta, relative mouse movement): set og.PointerLock.wanted and turn the camera by og.Pointers.movement each tick."
-  # declarations follow, each on its own page
+```rust
+//! Input as the game sees it: the Input resource for polling, events for edges, og.Pointers for several pointers at once (multi-touch) and og.Gamepad for up to eight pads. All of it is world state, so it replays.
+//! Gameplay actions (og.input.defineAction) name what the player does instead of the keys that do it, in action maps the player rebinds; prompts read each action's glyph (og.input.glyph).
+//! Mouse-look (pointer lock, mouse delta, relative mouse movement): set og.PointerLock.wanted and turn the camera by og.Pointers.movement each tick.
+#![og::module(input, core(Input))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `input` line 1</sub>
@@ -126,14 +126,16 @@ module input {
 | <a id="const-MAX_POINTERS"></a>`MAX_POINTERS` | `number` | `5` | The most pointers og.Pointers tracks at once: ids 0 (the primary pointer) to 4. |
 | <a id="const-MAX_GAMEPADS"></a>`MAX_GAMEPADS` | `number` | `8` | The most gamepads og.Gamepad reads: pads 0 to 7. |
 
-```ogt
-const MAX_POINTERS u32 5 "The most pointers og.Pointers tracks at once: ids 0 (the primary pointer) to 4."
+```rust
+/// The most pointers og.Pointers tracks at once: ids 0 (the primary pointer) to 4.
+pub const MAX_POINTERS: u32 = 5;
 ```
 
-<sub>Module `input` line 7</sub>
+<sub>Module `input` line 6</sub>
 
-```ogt
-const MAX_GAMEPADS u32 8 "The most gamepads og.Gamepad reads: pads 0 to 7."
+```rust
+/// The most gamepads og.Gamepad reads: pads 0 to 7.
+pub const MAX_GAMEPADS: u32 = 8;
 ```
 
-<sub>Module `input` line 8</sub>
+<sub>Module `input` line 9</sub>

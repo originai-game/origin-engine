@@ -2,7 +2,7 @@
 //! `docs/design.md` §3.4): what each cooked asset holds — triangles and
 //! vertices per LOD, textures with their sizes and encodings, bones and
 //! clips, bytes cooked — read back from `cooked/` through the runtime's own
-//! loaders, and the project's budgets (`budgets { }` in `project.ogt`)
+//! loaders, and the project's budgets (`budgets { }` in `project.ts`)
 //! checked against it. The report is JSON, deterministic for the same
 //! `cooked/` (no times but the cook's own, kept apart in `cookMs`).
 //!
@@ -50,7 +50,7 @@ use serde_json::{Value, json};
 use std::path::Path;
 
 /// The limits a project's assets are held to. Every field has a default
-/// (`Budgets::default`); `budgets { }` in project.ogt moves any of them.
+/// (`Budgets::default`); `budgets { }` in project.ts moves any of them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Budgets {
     /// LOD 0 triangles of one model.

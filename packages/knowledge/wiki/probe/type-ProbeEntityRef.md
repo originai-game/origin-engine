@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -13,14 +13,15 @@ One entity the probe publishes in state().
 | `id` | `string` | `""` | — | — | — | Its probe id. |
 | `label` | `string` | `""` | — | — | optional | A person-facing name. |
 
-```ogt
-struct ProbeEntityRef {
-  doc "One entity the probe publishes in state()."
-  field id String "Its probe id."
-  field label String "A person-facing name." {
-    optional true
-  }
+```rust
+/// One entity the probe publishes in state().
+pub struct ProbeEntityRef {
+    /// Its probe id.
+    pub id: String,
+    /// A person-facing name.
+    #[og::optional]
+    pub label: String,
 }
 ```
 
-<sub>Module `probe` line 70</sub>
+<sub>Module `probe` line 97</sub>

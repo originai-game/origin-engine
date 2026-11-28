@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -19,16 +19,22 @@ A string: one of the variants below. The zero value is `"leftX"`.
 | `"leftTrigger"` | The left trigger, 0 to 1. |
 | `"rightTrigger"` | The right trigger, 0 to 1. |
 
-```ogt
-enum GamepadAxis {
-  doc "An analog input of a gamepad."
-  variant leftX "The left stick's x, -1 (left) to 1 (right)."
-  variant leftY "The left stick's y, -1 (up) to 1 (down), as the Gamepad API reports it."
-  variant rightX "The right stick's x."
-  variant rightY "The right stick's y, down positive."
-  variant leftTrigger "The left trigger, 0 to 1."
-  variant rightTrigger "The right trigger, 0 to 1."
+```rust
+/// An analog input of a gamepad.
+pub enum GamepadAxis {
+    /// The left stick's x, -1 (left) to 1 (right).
+    leftX,
+    /// The left stick's y, -1 (up) to 1 (down), as the Gamepad API reports it.
+    leftY,
+    /// The right stick's x.
+    rightX,
+    /// The right stick's y, down positive.
+    rightY,
+    /// The left trigger, 0 to 1.
+    leftTrigger,
+    /// The right trigger, 0 to 1.
+    rightTrigger,
 }
 ```
 
-<sub>Module `input` line 591</sub>
+<sub>Module `input` line 784</sub>

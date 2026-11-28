@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -23,14 +23,17 @@ og.story.startQuest(world: World, id: string): Result<boolean>
 
 Binding symbol `og_story_start_quest` · publish builds: kept
 
-```ogt
-fn startQuest {
-  doc "Start a loaded quest at its first stage."
-  aliases "begin quest, accept quest, quest start"
-  param world World "The world."
-  param id String "The quest's id."
-  returns Result.bool "False when it had started before. Refused for a quest not loaded."
+```rust
+/// Start a loaded quest at its first stage.
+#[og::aliases("begin quest, accept quest, quest start")]
+#[og::returns("False when it had started before. Refused for a quest not loaded.")]
+pub fn startQuest(
+    /// The world.
+    world: World,
+    /// The quest's id.
+    id: String,
+) -> Result<bool> {
 }
 ```
 
-<sub>Module `story` line 408</sub>
+<sub>Module `story` line 612</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`system`](../system.md) · [index](../index.md)
 
@@ -24,16 +24,19 @@ defineSystem(name: string, desc: SystemDesc, run: SystemRun): System
 
 Binding symbol `og_system_define_system` · publish builds: kept
 
-```ogt
-fn defineSystem {
-  custom true
-  doc "Declare a system: the game's code that runs every tick (movement, AI, scoring), with the components it reads and writes and its order among the other systems. List it in GameDesc.systems."
-  aliases "update loop, Update, _process, per-tick logic, ECS system, game loop"
-  param name String "The system's unique name, PascalCase."
-  param desc SystemDesc "Reads, writes and order."
-  param run SystemRun "The body."
-  returns System
+```rust
+/// Declare a system: the game's code that runs every tick (movement, AI, scoring), with the components it reads and writes and its order among the other systems. List it in GameDesc.systems.
+#[og::aliases("update loop, Update, _process, per-tick logic, ECS system, game loop")]
+#[og::custom]
+pub fn defineSystem(
+    /// The system's unique name, PascalCase.
+    name: String,
+    /// Reads, writes and order.
+    desc: SystemDesc,
+    /// The body.
+    run: SystemRun,
+) -> System {
 }
 ```
 
-<sub>Module `system` line 98</sub>
+<sub>Module `system` line 140</sub>

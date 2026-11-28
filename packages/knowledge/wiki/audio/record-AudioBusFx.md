@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`audio`](../audio.md) · [index](../index.md)
 
@@ -82,182 +82,186 @@ Token `og.AudioBusFx`, registered under the schema name `og.AudioBusFx`; its val
 | `distortion` | `number` | `0` | 0 … 1 | — | tunable | A tanh waveshaper after the equaliser: its drive, 0 (off) to 1 (heavy: 20x into the curve), scaled so a full-scale input stays at full scale. |
 | `distortionMix` | `number` | `1` | 0 … 1 | — | tunable | How much of the distorted signal replaces the clean one. |
 
-```ogt
-component AudioBusFx {
-  doc "A bus's insert effects: a high- and low-pass (12 dB/octave), a compressor, side-chain ducking by another bus, and a send to the shared reverb, whose return joins master. One entity per bus (the first in query order counts); without one a bus passes straight through."
-  doc "Changes reach the mixer through the command stream, so they are deterministic and in the world hash; the PCM is the mixer's."
-  aliases "ducking, side-chain, compressor, low-pass, mixer effects, Unity AudioMixer, Godot AudioEffect"
-  group "Bus"
-  field bus AudioBus "The bus these effects are on." {
-    default music
-  }
-  group "Filters and reverb send"
-  field lowpass f32 "Low-pass cutoff; 0 is off." {
-    min 0
-    max 20000
-    unit hz
-    tunable true
-  }
-  field highpass f32 "High-pass cutoff; 0 is off." {
-    min 0
-    max 20000
-    unit hz
-    tunable true
-  }
-  field reverb f32 "How much of the bus goes to the reverb." {
-    min 0
-    max 1
-    tunable true
-  }
-  group "Compressor"
-  field threshold f32 "The compressor's threshold; 0 dB is off." {
-    min -60
-    max 0
-    unit db
-    tunable true
-  }
-  field ratio f32 "The compressor's ratio: dB in over the threshold per dB out." {
-    default 4
-    min 1
-    max 30
-    tunable true
-  }
-  field attack f32 "The compressor's attack." {
-    default 0.005
-    min 0
-    max 1
-    unit s
-    tunable true
-  }
-  field release f32 "The compressor's release." {
-    default 0.15
-    min 0
-    max 3
-    unit s
-    tunable true
-  }
-  field makeup f32 "Gain after the compressor." {
-    min -24
-    max 24
-    unit db
-    tunable true
-  }
-  group "Ducking"
-  field duck bool "Turns this bus down while duckBus is loud: music under effects or dialogue."
-  field duckBus AudioBus "The bus that ducks this one." {
-    default sfx
-  }
-  field duckDepth f32 "How far it is turned down." {
-    default 9
-    min 0
-    max 60
-    unit db
-    tunable true
-  }
-  field duckThreshold f32 "How loud the key bus must be." {
-    default -36
-    min -80
-    max 0
-    unit db
-    tunable true
-  }
-  field duckAttack f32 "How fast it goes down." {
-    default 0.02
-    min 0
-    max 2
-    unit s
-    tunable true
-  }
-  field duckRelease f32 "How fast it comes back." {
-    default 0.4
-    min 0
-    max 5
-    unit s
-    tunable true
-  }
-  group "Routing"
-  field userBus u32 "A user bus (4 to 15, an og.AudioBusNode) these effects are on instead of `bus`; 0 uses `bus`." {
-    min 0
-    max 15
-  }
-  group "Equaliser"
-  field eqLow f32 "The equaliser's low shelf (RBJ, 12 dB/octave): its gain below eqLowFreq; 0 dB is flat." {
-    min -24
-    max 24
-    unit db
-    tunable true
-  }
-  field eqLowFreq f32 "The low shelf's corner frequency." {
-    default 200
-    min 20
-    max 2000
-    unit hz
-    tunable true
-  }
-  field eqMid f32 "The equaliser's mid band (a peak, or a notch below 0 dB): its gain at eqMidFreq; 0 dB is flat." {
-    min -24
-    max 24
-    unit db
-    tunable true
-  }
-  field eqMidFreq f32 "The mid band's centre frequency." {
-    default 1000
-    min 40
-    max 16000
-    unit hz
-    tunable true
-  }
-  field eqMidQ f32 "The mid band's Q: higher is narrower." {
-    default 0.7
-    min 0.1
-    max 10
-    tunable true
-  }
-  field eqHigh f32 "The equaliser's high shelf: its gain above eqHighFreq; 0 dB is flat." {
-    min -24
-    max 24
-    unit db
-    tunable true
-  }
-  field eqHighFreq f32 "The high shelf's corner frequency." {
-    default 5000
-    min 1000
-    max 20000
-    unit hz
-    tunable true
-  }
-  group "Delay"
-  field delay f32 "An echo after the compressor: the delay's time, to the sample; 0 is off." {
-    min 0
-    max 2
-    unit s
-    tunable true
-  }
-  field delayFeedback f32 "How much of each echo feeds the next." {
-    default 0.35
-    min 0
-    max 0.95
-    tunable true
-  }
-  field delayMix f32 "How loud the echoes are, added to the dry bus." {
-    default 0.35
-    min 0
-    max 1
-    tunable true
-  }
-  group "Distortion"
-  field distortion f32 "A tanh waveshaper after the equaliser: its drive, 0 (off) to 1 (heavy: 20x into the curve), scaled so a full-scale input stays at full scale." {
-    min 0
-    max 1
-    tunable true
-  }
-  field distortionMix f32 "How much of the distorted signal replaces the clean one." {
-    default 1
-    min 0
-    max 1
-    tunable true
-  }
+```rust
+/// A bus's insert effects: a high- and low-pass (12 dB/octave), a compressor, side-chain ducking by another bus, and a send to the shared reverb, whose return joins master. One entity per bus (the first in query order counts); without one a bus passes straight through.
+/// Changes reach the mixer through the command stream, so they are deterministic and in the world hash; the PCM is the mixer's.
+#[og::aliases(
+    "ducking, side-chain, compressor, low-pass, mixer effects, Unity AudioMixer, Godot AudioEffect"
+)]
+#[og::component]
+pub struct AudioBusFx {
+    #[og::group("Bus")]
+    /// The bus these effects are on.
+    #[og::default(music)]
+    pub bus: AudioBus,
+    #[og::group("Filters and reverb send")]
+    /// Low-pass cutoff; 0 is off.
+    #[og::min(0)]
+    #[og::max(20000)]
+    #[og::unit(hz)]
+    #[og::tunable]
+    pub lowpass: f32,
+    /// High-pass cutoff; 0 is off.
+    #[og::min(0)]
+    #[og::max(20000)]
+    #[og::unit(hz)]
+    #[og::tunable]
+    pub highpass: f32,
+    /// How much of the bus goes to the reverb.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub reverb: f32,
+    #[og::group("Compressor")]
+    /// The compressor's threshold; 0 dB is off.
+    #[og::min(-60)]
+    #[og::max(0)]
+    #[og::unit(db)]
+    #[og::tunable]
+    pub threshold: f32,
+    /// The compressor's ratio: dB in over the threshold per dB out.
+    #[og::default(4)]
+    #[og::min(1)]
+    #[og::max(30)]
+    #[og::tunable]
+    pub ratio: f32,
+    /// The compressor's attack.
+    #[og::default(0.005)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub attack: f32,
+    /// The compressor's release.
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::max(3)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub release: f32,
+    /// Gain after the compressor.
+    #[og::min(-24)]
+    #[og::max(24)]
+    #[og::unit(db)]
+    #[og::tunable]
+    pub makeup: f32,
+    #[og::group("Ducking")]
+    /// Turns this bus down while duckBus is loud: music under effects or dialogue.
+    pub duck: bool,
+    /// The bus that ducks this one.
+    #[og::default(sfx)]
+    pub duckBus: AudioBus,
+    /// How far it is turned down.
+    #[og::default(9)]
+    #[og::min(0)]
+    #[og::max(60)]
+    #[og::unit(db)]
+    #[og::tunable]
+    pub duckDepth: f32,
+    /// How loud the key bus must be.
+    #[og::default(-36)]
+    #[og::min(-80)]
+    #[og::max(0)]
+    #[og::unit(db)]
+    #[og::tunable]
+    pub duckThreshold: f32,
+    /// How fast it goes down.
+    #[og::default(0.02)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub duckAttack: f32,
+    /// How fast it comes back.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(5)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub duckRelease: f32,
+    #[og::group("Routing")]
+    /// A user bus (4 to 15, an og.AudioBusNode) these effects are on instead of `bus`; 0 uses `bus`.
+    #[og::min(0)]
+    #[og::max(15)]
+    pub userBus: u32,
+    #[og::group("Equaliser")]
+    /// The equaliser's low shelf (RBJ, 12 dB/octave): its gain below eqLowFreq; 0 dB is flat.
+    #[og::min(-24)]
+    #[og::max(24)]
+    #[og::unit(db)]
+    #[og::tunable]
+    pub eqLow: f32,
+    /// The low shelf's corner frequency.
+    #[og::default(200)]
+    #[og::min(20)]
+    #[og::max(2000)]
+    #[og::unit(hz)]
+    #[og::tunable]
+    pub eqLowFreq: f32,
+    /// The equaliser's mid band (a peak, or a notch below 0 dB): its gain at eqMidFreq; 0 dB is flat.
+    #[og::min(-24)]
+    #[og::max(24)]
+    #[og::unit(db)]
+    #[og::tunable]
+    pub eqMid: f32,
+    /// The mid band's centre frequency.
+    #[og::default(1000)]
+    #[og::min(40)]
+    #[og::max(16000)]
+    #[og::unit(hz)]
+    #[og::tunable]
+    pub eqMidFreq: f32,
+    /// The mid band's Q: higher is narrower.
+    #[og::default(0.7)]
+    #[og::min(0.1)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub eqMidQ: f32,
+    /// The equaliser's high shelf: its gain above eqHighFreq; 0 dB is flat.
+    #[og::min(-24)]
+    #[og::max(24)]
+    #[og::unit(db)]
+    #[og::tunable]
+    pub eqHigh: f32,
+    /// The high shelf's corner frequency.
+    #[og::default(5000)]
+    #[og::min(1000)]
+    #[og::max(20000)]
+    #[og::unit(hz)]
+    #[og::tunable]
+    pub eqHighFreq: f32,
+    #[og::group("Delay")]
+    /// An echo after the compressor: the delay's time, to the sample; 0 is off.
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub delay: f32,
+    /// How much of each echo feeds the next.
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::max(0.95)]
+    #[og::tunable]
+    pub delayFeedback: f32,
+    /// How loud the echoes are, added to the dry bus.
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub delayMix: f32,
+    #[og::group("Distortion")]
+    /// A tanh waveshaper after the equaliser: its drive, 0 (off) to 1 (heavy: 20x into the curve), scaled so a full-scale input stays at full scale.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub distortion: f32,
+    /// How much of the distorted signal replaces the clean one.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub distortionMix: f32,
 }
 ```
 
-<sub>Module `audio` line 273</sub>
+<sub>Module `audio` line 291</sub>

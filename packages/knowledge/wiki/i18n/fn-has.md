@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`i18n`](../i18n.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.i18n.has(world: World, key: string): boolean
 
 Binding symbol `og_i18n_has` · publish builds: kept
 
-```ogt
-fn has {
-  doc "Whether the active locale's own table has the key (not a fallback)."
-  param world World "The world."
-  param key String "The key."
-  returns bool
+```rust
+/// Whether the active locale's own table has the key (not a fallback).
+pub fn has(
+    /// The world.
+    world: World,
+    /// The key.
+    key: String,
+) -> bool {
 }
 ```
 
-<sub>Module `i18n` line 78</sub>
+<sub>Module `i18n` line 111</sub>

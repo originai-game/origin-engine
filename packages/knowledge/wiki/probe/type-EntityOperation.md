@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -12,11 +12,12 @@ The entity operation's payload.
 |---|---|---|---|---|---|---|
 | `id` | `string` | `""` | — | — | — | The probe id. |
 
-```ogt
-struct EntityOperation {
-  doc "The entity operation's payload."
-  field id String "The probe id."
+```rust
+/// The entity operation's payload.
+pub struct EntityOperation {
+    /// The probe id.
+    pub id: String,
 }
 ```
 
-<sub>Module `probe` line 129</sub>
+<sub>Module `probe` line 172</sub>

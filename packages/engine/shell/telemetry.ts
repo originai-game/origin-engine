@@ -5,7 +5,7 @@
 // architecture and limits (never its driver description), the engine's
 // memory figures, stack frames cut to file names (never a URL, a path or an
 // error's message), frame-time counts. Nothing names a person, a page's
-// address or what a player typed. A build whose project.ogt says
+// address or what a player typed. A build whose project.ts says
 // `publish { telemetry off }` measures and sends none of it.
 
 /**

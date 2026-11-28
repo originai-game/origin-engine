@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`debug`](../debug.md) · [index](../index.md)
 
@@ -23,13 +23,18 @@ og.debug.line(world: World, from: Vector3, to: Vector3, desc?: DebugDrawDesc): v
 
 Binding symbol `og_debug_line` · publish builds: dropped
 
-```ogt
-fn line {
-  doc "A line from one point to another."
-  param world World "The world drawn in."
-  param from Vector3 "Where it starts."
-  param to Vector3 "Where it ends."
-  param desc DebugDrawDesc "Colour, width, duration."
+```rust
+/// A line from one point to another.
+pub fn line(
+    /// The world drawn in.
+    world: World,
+    /// Where it starts.
+    from: Vector3,
+    /// Where it ends.
+    to: Vector3,
+    /// Colour, width, duration.
+    desc: DebugDrawDesc,
+) {
 }
 ```
 

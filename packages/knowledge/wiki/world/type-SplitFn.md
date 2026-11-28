@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`world`](../world.md) · [index](../index.md)
 
@@ -19,13 +19,16 @@ type SplitFn = (value: unknown, entity: Entity | null) => unknown
 | `value` | `unknown` | no | The old record. |
 | `entity` | `Entity \| null` | no | Its entity, or null for the resource. |
 
-```ogt
-callback SplitFn {
-  doc "Where one saved value goes when its type splits."
-  param value Json "The old record."
-  param entity Option.Entity "Its entity, or null for the resource."
-  returns Json "An object of the new types' names to their records: `{ Health: { hp: v.hp }, Mana: { mp: v.mp } }`; a type left out or null, and the entity does not get it."
+```rust
+/// Where one saved value goes when its type splits.
+#[og::callback]
+pub fn SplitFn(
+    /// The old record.
+    value: Json,
+    /// Its entity, or null for the resource.
+    entity: Option<Entity>,
+) -> Json {
 }
 ```
 
-<sub>Module `world` line 87</sub>
+<sub>Module `world` line 102</sub>

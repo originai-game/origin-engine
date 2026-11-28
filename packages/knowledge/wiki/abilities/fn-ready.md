@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`abilities`](../abilities.md) · [index](../index.md)
 
@@ -21,14 +21,16 @@ og.abilities.ready(world: World, ability: Entity): boolean
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn ready {
-  doc "Whether an ability can be used now: a charge, no lock, and its pool's value at least its cost."
-  host false
-  param world World "The world."
-  param ability Entity "The og.Ability."
-  returns bool
+```rust
+/// Whether an ability can be used now: a charge, no lock, and its pool's value at least its cost.
+#[og::host(false)]
+pub fn ready(
+    /// The world.
+    world: World,
+    /// The og.Ability.
+    ability: Entity,
+) -> bool {
 }
 ```
 
-<sub>Module `abilities` line 120</sub>
+<sub>Module `abilities` line 152</sub>

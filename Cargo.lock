@@ -3701,7 +3701,9 @@ name = "og-idl"
 version = "0.9.0"
 dependencies = [
  "og-core",
+ "proc-macro2",
  "pulldown-cmark",
+ "syn 2.0.119",
 ]
 
 [[package]]

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -20,39 +20,39 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `thetaLength` | `number` | `6.283185307179586` | — | `rad` | — | How far around it goes. |
 | `uvRepeat` | `Vector2` | `{ x: 1, y: 1 }` | — | — | — | How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). |
 
-```ogt
-struct RingGeometryDesc {
-  doc "A flat ring in the xy plane facing +Z, as three.js RingGeometry(innerRadius, outerRadius, thetaSegments, phiSegments, thetaStart, thetaLength)."
-  desc true
-  field innerRadius f32 "The hole's radius." {
-    default 0.5
-    min 0
-    unit m
-  }
-  field outerRadius f32 "The ring's radius." {
-    default 1
-    min 0
-    unit m
-  }
-  field thetaSegments u32 "Segments around." {
-    default 32
-    min 3
-  }
-  field phiSegments u32 "Rings from the inside out." {
-    default 1
-    min 1
-  }
-  field thetaStart f32 "Where it starts, from +X towards +Y." {
-    unit rad
-  }
-  field thetaLength f32 "How far around it goes." {
-    default 6.283185307179586
-    unit rad
-  }
-  field uvRepeat Vector2 "How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping)." {
-    default 1 1
-  }
+```rust
+/// A flat ring in the xy plane facing +Z, as three.js RingGeometry(innerRadius, outerRadius, thetaSegments, phiSegments, thetaStart, thetaLength).
+#[og::desc]
+pub struct RingGeometryDesc {
+    /// The hole's radius.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub innerRadius: f32,
+    /// The ring's radius.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub outerRadius: f32,
+    /// Segments around.
+    #[og::default(32)]
+    #[og::min(3)]
+    pub thetaSegments: u32,
+    /// Rings from the inside out.
+    #[og::default(1)]
+    #[og::min(1)]
+    pub phiSegments: u32,
+    /// Where it starts, from +X towards +Y.
+    #[og::unit(rad)]
+    pub thetaStart: f32,
+    /// How far around it goes.
+    #[og::default(6.283185307179586)]
+    #[og::unit(rad)]
+    pub thetaLength: f32,
+    /// How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping).
+    #[og::default(1, 1)]
+    pub uvRepeat: Vector2,
 }
 ```
 
-<sub>Module `render` line 3437</sub>
+<sub>Module `render` line 3910</sub>

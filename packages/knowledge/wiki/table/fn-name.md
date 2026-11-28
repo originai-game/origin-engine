@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`table`](../table.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.table.name(world: World, row: TableRow): Result<TableRowName>
 
 Binding symbol `og_table_name` · publish builds: kept
 
-```ogt
-fn name {
-  doc "Which table and id a row's handle names."
-  param world World "The world."
-  param row TableRow "The row."
-  returns Result.TableRowName "Refused for a row no loaded table has."
+```rust
+/// Which table and id a row's handle names.
+#[og::returns("Refused for a row no loaded table has.")]
+pub fn name(
+    /// The world.
+    world: World,
+    /// The row.
+    row: TableRow,
+) -> Result<TableRowName> {
 }
 ```
 
-<sub>Module `table` line 80</sub>
+<sub>Module `table` line 111</sub>

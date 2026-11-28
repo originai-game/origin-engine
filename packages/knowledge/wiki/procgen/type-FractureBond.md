@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -16,17 +16,21 @@ A shared contact face between two touching fracture pieces.
 | `normal` | `Vector3` | `{ x: 0, y: 0, z: 0 }` | — | — | — | Unit contact normal from piece `a` towards piece `b`. |
 | `area` | `number` | `0` | — | — | — | Contact surface area. |
 
-```ogt
-struct FractureBond {
-  doc "A shared contact face between two touching fracture pieces."
-  field a u32 "First piece index (`a < b`)."
-  field b u32 "Second piece index."
-  field centroid Vector3 "Area-weighted contact centroid." {
-    unit m
-  }
-  field normal Vector3 "Unit contact normal from piece `a` towards piece `b`."
-  field area f32 "Contact surface area."
+```rust
+/// A shared contact face between two touching fracture pieces.
+pub struct FractureBond {
+    /// First piece index (`a < b`).
+    pub a: u32,
+    /// Second piece index.
+    pub b: u32,
+    /// Area-weighted contact centroid.
+    #[og::unit(m)]
+    pub centroid: Vector3,
+    /// Unit contact normal from piece `a` towards piece `b`.
+    pub normal: Vector3,
+    /// Contact surface area.
+    pub area: f32,
 }
 ```
 
-<sub>Module `procgen` line 912</sub>
+<sub>Module `procgen` line 1056</sub>

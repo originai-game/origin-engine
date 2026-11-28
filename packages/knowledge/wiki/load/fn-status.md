@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.load.status(world: World, asset: Asset): LoadStatus
 
 Binding symbol `og_load_status` · publish builds: kept
 
-```ogt
-fn status {
-  doc "Where a load is."
-  param world World "The world that owns the asset."
-  param asset Asset "The handle."
-  returns LoadStatus
+```rust
+/// Where a load is.
+pub fn status(
+    /// The world that owns the asset.
+    world: World,
+    /// The handle.
+    asset: Asset,
+) -> LoadStatus {
 }
 ```
 
-<sub>Module `load` line 452</sub>
+<sub>Module `load` line 611</sub>

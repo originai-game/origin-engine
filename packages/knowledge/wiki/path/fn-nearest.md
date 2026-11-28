@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`path`](../path.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.path.nearest(world: World, path: Path, point: Vector3): Result<PathNearest>
 
 Binding symbol `og_path_nearest` · publish builds: kept
 
-```ogt
-fn nearest {
-  doc "The point of the path nearest a point, with its parameter: snapping to a track, projecting a pointer onto a rail."
-  param world World "The world."
-  param path Path "The path."
-  param point Vector3 "The point."
-  returns Result.PathNearest "Refused for a dead path."
+```rust
+/// The point of the path nearest a point, with its parameter: snapping to a track, projecting a pointer onto a rail.
+#[og::returns("Refused for a dead path.")]
+pub fn nearest(
+    /// The world.
+    world: World,
+    /// The path.
+    path: Path,
+    /// The point.
+    point: Vector3,
+) -> Result<PathNearest> {
 }
 ```
 
-<sub>Module `path` line 118</sub>
+<sub>Module `path` line 140</sub>

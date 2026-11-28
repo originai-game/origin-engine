@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.input.isActionDown(world: World, name: string): boolean
 
 Binding symbol `og_input_is_action_down` · publish builds: kept
 
-```ogt
-fn isActionDown {
-  doc "Whether an action is down this tick (false for an unknown one)."
-  param world World "The world."
-  param name String "The action."
-  returns bool
+```rust
+/// Whether an action is down this tick (false for an unknown one).
+pub fn isActionDown(
+    /// The world.
+    world: World,
+    /// The action.
+    name: String,
+) -> bool {
 }
 ```
 
-<sub>Module `input` line 331</sub>
+<sub>Module `input` line 437</sub>

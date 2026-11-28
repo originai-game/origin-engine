@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`inventory`](../inventory.md) · [index](../index.md)
 
@@ -16,12 +16,14 @@ Token `og.Collector`, registered under the schema name `og.Collector`; its value
 |---|---|---|---|---|---|---|
 | `container` | `Entity` | `0` | — | — | — | The og.Container what it picks up goes into; 0 picks up nothing. |
 
-```ogt
-component Collector {
-  aliases "picker, auto loot, magnet, player pickup, vacuum items"
-  doc "What takes an og.Pickup whose sensor it is inside (its entity's collider): into `container`."
-  field container Entity "The og.Container what it picks up goes into; 0 picks up nothing."
+```rust
+/// What takes an og.Pickup whose sensor it is inside (its entity's collider): into `container`.
+#[og::aliases("picker, auto loot, magnet, player pickup, vacuum items")]
+#[og::component]
+pub struct Collector {
+    /// The og.Container what it picks up goes into; 0 picks up nothing.
+    pub container: Entity,
 }
 ```
 
-<sub>Module `inventory` line 34</sub>
+<sub>Module `inventory` line 43</sub>

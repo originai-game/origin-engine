@@ -1,0 +1,174 @@
+//! The records og.systems.abilities carries out: an og.Ability is used on a press of its action or by og.abilities.use when it has a charge, its lock has run out and its pool holds its cost; its charges return one by one. An og.Status on a target merges with one of the same kind by its stacking rule and runs out after its ticks; an og.Stat's value is its base with the og.Modifier entities naming it applied in a fixed order. Every number is the game's: an ability of 0 charges is never used.
+#![og::module(abilities)]
+
+/// What a second og.Status of the same kind on the same target does to the first.
+pub enum StatusStacking {
+    /// The first stays and takes the second's ticks; the second goes.
+    refresh,
+    /// The first stays, adds the second's stacks up to maxStacks and takes its ticks; the second goes.
+    stack,
+    /// The stronger stays (a tie keeps the first, with the second's ticks); the other goes.
+    strongest,
+}
+
+/// A StatusStacking field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = StatusStacking)]
+pub struct StatusStacking;
+
+/// How an og.Modifier changes its og.Stat: all adds, then the percents summed, then each multiply.
+pub enum ModifierOp {
+    /// Adds its amount to the base.
+    add,
+    /// Its amount joins one sum: the value is times 1 + the sum (0.1 and 0.2 make 1.3).
+    percent,
+    /// Times 1 + its amount, one by one (0.1 and 0.2 make 1.32).
+    multiply,
+}
+
+/// A ModifierOp field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ModifierOp)]
+pub struct ModifierOp;
+
+/// Something its owner uses: on a press of `action` (og.input.consume, taken only when it can be used, so an early press waits in the buffer) or by og.abilities.use, it spends a charge and its cost and starts its lock, and og.AbilityUsed is sent. Below maxCharges a charge returns every rechargeTicks. Charges and locks count the ticks time moves (none in a hit stop).
+#[og::aliases(
+    "skill, spell, cooldown, charges, ability slot, mana cost, Unreal GAS ability, special move"
+)]
+#[og::component]
+pub struct Ability {
+    /// Who uses it, as og.AbilityUsed reports.
+    pub owner: Entity,
+    /// The input action that uses it; empty: only og.abilities.use.
+    pub action: str<32>,
+    /// The charges it holds at most; 0 is never used.
+    #[og::min(0)]
+    #[og::tunable]
+    pub maxCharges: u32,
+    /// The charges it has: give its first ones when it is inserted; written as it is used and recharged.
+    pub charges: u32,
+    /// Ticks for one charge to return while below maxCharges; 0 returns none.
+    #[og::min(0)]
+    #[og::unit(ticks)]
+    #[og::tunable]
+    pub rechargeTicks: u32,
+    /// Written: ticks the next charge has recharged so far (0 when full).
+    #[og::unit(ticks)]
+    #[og::readonly]
+    pub rechargedTicks: u32,
+    /// Ticks after a use before it can be used again, whatever its charges; 0 locks nothing.
+    #[og::min(0)]
+    #[og::unit(ticks)]
+    #[og::tunable]
+    pub lockTicks: u32,
+    /// Written: ticks of its lock left.
+    #[og::unit(ticks)]
+    #[og::readonly]
+    pub lockLeftTicks: u32,
+    /// The og.Stat a use takes `cost` from (its base: mana, stamina, ammo); 0 costs nothing.
+    pub pool: Entity,
+    /// What a use takes from the pool's base; a pool whose value is under it refuses the use.
+    #[og::min(0)]
+    #[og::tunable]
+    pub cost: f32,
+}
+
+/// An og.Ability was used: sent the tick it was.
+#[og::aliases("on cast, ability cast, skill used, spell cast")]
+#[og::event]
+pub struct AbilityUsed {
+    /// The og.Ability.
+    pub ability: Entity,
+    /// Its owner.
+    pub owner: Entity,
+}
+
+/// A number something has, on an entity of its own: `value` is `base` with every og.Modifier whose stat it is applied: adds, then percents, then multiplies, each kind in ascending order of what it adds, so the order modifiers came in never changes it. Written by og.systems.abilities each tick.
+#[og::aliases(
+    "attribute, stat, character stats, speed stat, strength, armor value, mana pool, stamina, Unreal attribute set"
+)]
+#[og::component]
+pub struct Stat {
+    /// Its own number: a pool's amount (og.Ability.cost takes from it), a level's strength.
+    pub base: f32,
+    /// Written: the base with its modifiers applied, each tick.
+    #[og::readonly]
+    pub value: f32,
+}
+
+/// A change to an og.Stat, on an entity of its own: a child of an og.Status counts its amount once per stack and goes with it; one without counts once until it is despawned.
+#[og::aliases(
+    "stat modifier, buff value, debuff value, bonus, multiplier, flat bonus, percent bonus"
+)]
+#[og::component]
+pub struct Modifier {
+    /// The og.Stat it changes.
+    pub stat: Entity,
+    /// How it changes it.
+    pub op: ModifierOp,
+    /// What it adds (add), joins to the percent sum (percent) or multiplies by 1 + (multiply); 0 changes nothing.
+    pub amount: f32,
+}
+
+/// An effect on a target, its parent (og.Parent): spawned there to apply it. og.systems.abilities merges it with the target's status of the same kind by that status's `stacking`, counts down `ticks` each tick time moves (its first tick counting) and despawns it, and its modifiers, when they run out.
+#[og::aliases(
+    "status effect, buff, debuff, poison, burn, slow, haste, stun, shield, damage over time, aura"
+)]
+#[og::component]
+pub struct Status {
+    /// Which statuses on one target are one effect; empty never merges.
+    pub kind: str<32>,
+    /// What one of the same kind applied after it does.
+    pub stacking: StatusStacking,
+    /// Ticks left; 0 lasts until it is despawned.
+    #[og::min(0)]
+    #[og::unit(ticks)]
+    #[og::tunable]
+    pub ticks: u32,
+    /// How many stacks it holds: each of its modifiers counts this many times; 0 changes nothing.
+    pub stacks: u32,
+    /// The most stacks `stack` adds up to; 0 adds none.
+    #[og::min(0)]
+    #[og::tunable]
+    pub maxStacks: u32,
+    /// What `strongest` compares.
+    pub strength: f32,
+    /// Written: it has been merged (or found alone) on its target.
+    #[og::readonly]
+    pub applied: bool,
+}
+
+/// Every og.Ability, og.Stat, og.Status and og.Modifier in entity order, written by og.systems.abilities' first systems each tick for its last.
+#[og::resource]
+pub struct AbilityEntities {
+    /// The abilities (at most 1,024).
+    pub abilities: List<Entity, 1024>,
+    /// The stats (at most 1,024).
+    pub stats: List<Entity, 1024>,
+    /// The statuses (at most 1,024).
+    pub statuses: List<Entity, 1024>,
+    /// The modifiers (at most 1,024).
+    pub modifiers: List<Entity, 1024>,
+}
+
+/// Whether an ability can be used now: a charge, no lock, and its pool's value at least its cost.
+#[og::host(false)]
+pub fn ready(
+    /// The world.
+    world: World,
+    /// The og.Ability.
+    ability: Entity,
+) -> bool {
+}
+
+/// Use an ability now: a charge, its lock and its cost, then og.AbilityUsed. A system that calls this lists og.Ability, og.Stat and og.AbilityUsed in its writes.
+#[og::aliases("cast, activate ability, trigger skill")]
+#[og::host(false)]
+#[og::returns(
+    "Refused, changing nothing, without a charge, while locked or when its pool holds less than its cost, naming which."
+)]
+pub fn r#use(
+    /// The world.
+    world: World,
+    /// The og.Ability.
+    ability: Entity,
+) -> Result<Void> {
+}

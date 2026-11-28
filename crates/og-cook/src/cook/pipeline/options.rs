@@ -26,7 +26,7 @@ pub struct MeshOptions {
     pub raycast: bool,
     /// Cut each level into meshlet clusters (the blob's `clusters` and
     /// `cluster_indices`, og-render's `meshlet`), which the meshlet path
-    /// draws in a frame culled on the GPU. project.ogt's `cook { clusters
+    /// draws in a frame culled on the GPU. project.ts's `cook { clusters
     /// false }` cooks none, for a game whose frames are not culled on the
     /// GPU (`Culling.auto` below `GPU_CULLING_MIN_INSTANCES` instances),
     /// saving their bytes (a garden of 1072 cells: 36 MB of 307 brotli'd);
@@ -41,7 +41,7 @@ pub struct MeshOptions {
     pub collider: bool,
     pub collider_kind: og_physics_data::trimesh::BakeKind,
     /// The project's art contract as models are held to it (docs/art.md
-    /// §2.3, `conform::mesh`): set by the cook from project.ogt's `look`
+    /// §2.3, `conform::mesh`): set by the cook from project.ts's `look`
     /// for every asset that does not opt out; `None` conforms nothing.
     pub conform: Option<conform::mesh::Conform>,
     /// Bake the model's octahedral impostor (`model { impostor true
@@ -187,7 +187,7 @@ pub struct TextureOptions {
     /// Encode with `toktx` even when the basis-universal crate is built in.
     pub force_toktx: bool,
     /// Encode colour textures as UASTC too (about 4x the size of ETC1S, without its 4x4 block colour loss on foliage,
-    /// bark and stone detail). Off by default; project.ogt's `cook { color_textures uastc }` turns it on and
+    /// bark and stone detail). Off by default; project.ts's `cook { color_textures uastc }` turns it on and
     /// `publish { color_textures etc1s }` off again for the web export (og-cli's `cook::texture_options`).
     pub color_uastc: bool,
     /// ETC1S for derived material and normal maps. Source maps stay UASTC.
@@ -251,7 +251,7 @@ impl TextureOptions {
     }
 }
 
-/// A font's import settings (`<font>.ogt`'s `font { … }` block).
+/// A font's import settings (from `file.import({ kind: "font", ... })`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct FontSettings {
     /// A pixel font's grid, its pixels to the em (`pixel 12`; 0: an
@@ -324,7 +324,7 @@ pub(crate) fn own_conform_off(s: &Source) -> Option<String> {
 }
 
 /// Whether the 3D pass keeps `s` as made: its own `conform off` or
-/// project.ogt's `conform { off ... }` (`conform::mesh::Conform::off`).
+/// project.ts's `conform { off ... }` (`conform::mesh::Conform::off`).
 pub(crate) fn conform_off(s: &Source, options: &CookOptions) -> bool {
     options
         .mesh

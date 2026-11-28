@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -17,18 +17,23 @@ One clip of a loaded flipbook sheet.
 | `mode` | `FlipMode` | `"loop"` | — | — | — | How it runs past its end. |
 | `events` | `readonly string[]` | `[]` | — | — | — | Its events' names, in frame order. |
 
-```ogt
-struct FlipbookClipInfo {
-  doc "One clip of a loaded flipbook sheet."
-  field clip u32 "Its index, what Flipbook.clip takes."
-  field name String "Its name in the sheet."
-  field frames u32 "How many frames."
-  field duration f32 "Seconds of one cycle (a ping-pong cycle goes there and back)." {
-    unit s
-  }
-  field mode FlipMode "How it runs past its end."
-  field events List.String "Its events' names, in frame order."
+```rust
+/// One clip of a loaded flipbook sheet.
+pub struct FlipbookClipInfo {
+    /// Its index, what Flipbook.clip takes.
+    pub clip: u32,
+    /// Its name in the sheet.
+    pub name: String,
+    /// How many frames.
+    pub frames: u32,
+    /// Seconds of one cycle (a ping-pong cycle goes there and back).
+    #[og::unit(s)]
+    pub duration: f32,
+    /// How it runs past its end.
+    pub mode: FlipMode,
+    /// Its events' names, in frame order.
+    pub events: List<String>,
 }
 ```
 
-<sub>Module `anim` line 931</sub>
+<sub>Module `anim` line 1099</sub>

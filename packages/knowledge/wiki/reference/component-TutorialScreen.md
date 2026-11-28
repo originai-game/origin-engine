@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt and checked input/component declarations by og api gen. -->
+<!-- Generated from crates/og-api/api/ and checked input/component declarations by og api gen. -->
 
 <a id="component-TutorialScreen"></a>
 ### `TutorialScreen`

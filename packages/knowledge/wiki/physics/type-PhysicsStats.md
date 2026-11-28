@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -17,18 +17,23 @@ What the last physics step cost, phase by phase, and where it ran: for finding w
 | `ms` | `number` | `0` | — | `ms` | — | Wall-clock time of the whole og.physics system, gather to write-back. |
 | `phases` | `readonly PhysicsPhase[]` | `[]` | — | — | — | Every phase, in the order they run. |
 
-```ogt
-struct PhysicsStats {
-  doc "What the last physics step cost, phase by phase, and where it ran: for finding where physics time goes. Timings are wall clock and vary run to run; the simulation never reads them."
-  field tick f64 "The tick the step ran (0 before the first)."
-  field bodies u32 "The rapier bodies it stepped (with ragdoll bones and vehicle wheels)."
-  field threads u32 "The lanes pool's threads at the time (1: lanes off or single-threaded)."
-  field pool bool "Whether the whole step ran on the lanes pool (from a number of bodies per thread count), where rapier splits its broad phase, narrow phase and solver."
-  field ms f64 "Wall-clock time of the whole og.physics system, gather to write-back." {
-    unit ms
-  }
-  field phases List.PhysicsPhase "Every phase, in the order they run."
+```rust
+/// What the last physics step cost, phase by phase, and where it ran: for finding where physics time goes. Timings are wall clock and vary run to run; the simulation never reads them.
+pub struct PhysicsStats {
+    /// The tick the step ran (0 before the first).
+    pub tick: f64,
+    /// The rapier bodies it stepped (with ragdoll bones and vehicle wheels).
+    pub bodies: u32,
+    /// The lanes pool's threads at the time (1: lanes off or single-threaded).
+    pub threads: u32,
+    /// Whether the whole step ran on the lanes pool (from a number of bodies per thread count), where rapier splits its broad phase, narrow phase and solver.
+    pub pool: bool,
+    /// Wall-clock time of the whole og.physics system, gather to write-back.
+    #[og::unit(ms)]
+    pub ms: f64,
+    /// Every phase, in the order they run.
+    pub phases: List<PhysicsPhase>,
 }
 ```
 
-<sub>Module `physics` line 2676</sub>
+<sub>Module `physics` line 3038</sub>

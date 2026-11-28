@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.load.completions(world: World): readonly LoadCompletion[]
 
 Binding symbol `og_load_completions` · publish builds: kept
 
-```ogt
-fn completions {
-  doc "The world's journal of host-timed loads, oldest first: uncooked loads put in place and runtime bundles opened, each with its tick. What a replay hands og.load.replayCompletions to finish each at the same tick. og replay --record keeps it in the trace."
-  param world World "The world."
-  returns List.LoadCompletion
+```rust
+/// The world's journal of host-timed loads, oldest first: uncooked loads put in place and runtime bundles opened, each with its tick. What a replay hands og.load.replayCompletions to finish each at the same tick. og replay --record keeps it in the trace.
+pub fn completions(
+    /// The world.
+    world: World,
+) -> List<LoadCompletion> {
 }
 ```
 
-<sub>Module `load` line 731</sub>
+<sub>Module `load` line 1021</sub>

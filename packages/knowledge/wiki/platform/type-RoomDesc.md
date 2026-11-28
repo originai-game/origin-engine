@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -15,17 +15,18 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `name` | `string` | `""` | — | — | — | What the room is called (at most 64 of letters, digits, `.`, `_` and `-`); empty for none. The host gives the room its id. |
 | `capacity` | `number` | `2` | 1 … 16 | — | — | The most peers it takes. |
 
-```ogt
-struct RoomDesc {
-  doc "A room to create."
-  desc true
-  field name String "What the room is called (at most 64 of letters, digits, `.`, `_` and `-`); empty for none. The host gives the room its id."
-  field capacity u32 "The most peers it takes." {
-    default 2
-    min 1
-    max 16
-  }
+```rust
+/// A room to create.
+#[og::desc]
+pub struct RoomDesc {
+    /// What the room is called (at most 64 of letters, digits, `.`, `_` and `-`); empty for none. The host gives the room its id.
+    pub name: String,
+    /// The most peers it takes.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(16)]
+    pub capacity: u32,
 }
 ```
 
-<sub>Module `platform` line 497</sub>
+<sub>Module `platform` line 709</sub>

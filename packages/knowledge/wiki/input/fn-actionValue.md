@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.input.actionValue(world: World, name: string): number
 
 Binding symbol `og_input_action_value` · publish builds: kept
 
-```ogt
-fn actionValue {
-  doc "An action's value: a button's strength (0 to 1), an axis's value, a two-axis value's length. 0 for an unknown action."
-  param world World "The world."
-  param name String "The action."
-  returns f32
+```rust
+/// An action's value: a button's strength (0 to 1), an axis's value, a two-axis value's length. 0 for an unknown action.
+pub fn actionValue(
+    /// The world.
+    world: World,
+    /// The action.
+    name: String,
+) -> f32 {
 }
 ```
 
-<sub>Module `input` line 361</sub>
+<sub>Module `input` line 475</sub>

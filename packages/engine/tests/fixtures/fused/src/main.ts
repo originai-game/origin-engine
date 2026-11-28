@@ -1,5 +1,5 @@
 // Gameplay only: the engine loads, starts and draws the flow
-// (project.ogt `flow`). Two games run while their segments hold:
+// (project.ts `flow`). Two games run while their segments hold:
 // - the level: `push` (D) rolls the ball; off the set's edge it is won,
 //   and `give-up` (Q) loses it;
 // - the arcade: the puck falls in 2D; once it rests on the floor it has

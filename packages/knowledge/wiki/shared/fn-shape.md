@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.shared.shape(world: World, desc?: SharedShapeDesc): Result<void>
 
 Binding symbol `og_shared_shape` · publish builds: kept
 
-```ogt
-fn shape {
-  doc "Set what the game shares besides the transform: its avatar component and its event component. Call it outside a system before og.shared.join; its fingerprint is checked when joining, so every client of a world needs the same shape. Without a call, the transform alone and no events."
-  param world World "The world."
-  param desc SharedShapeDesc "The avatar component and the event component."
-  returns Result.Void "Refused inside a system, during a session, or for a component whose packed bytes are too many."
+```rust
+/// Set what the game shares besides the transform: its avatar component and its event component. Call it outside a system before og.shared.join; its fingerprint is checked when joining, so every client of a world needs the same shape. Without a call, the transform alone and no events.
+#[og::returns(
+    "Refused inside a system, during a session, or for a component whose packed bytes are too many."
+)]
+pub fn shape(
+    /// The world.
+    world: World,
+    /// The avatar component and the event component.
+    desc: SharedShapeDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `shared` line 202</sub>
+<sub>Module `shared` line 262</sub>

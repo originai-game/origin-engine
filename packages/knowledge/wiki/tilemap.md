@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `tilemap` module
 
@@ -11,11 +11,15 @@ Layers draw through the sprite batch; solid tiles become static colliders. Edits
 - **Core** (what most games use): `og.Tilemap`, `TilemapInfo`, `SetTileDesc`, `og.tilemap.setTile`, `og.tilemap.getTile`; 16 more are advanced (`og api show tilemap --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module tilemap {
-  doc "Tilemaps: layers from a checked file.tileset TS atlas, loaded from a cooked map (checked file.tilemap TS, Tiled .tmj or LDtk .ldtk) with og.load.tilemap and placed by og.Tilemap; og.tilemap.create and resize make and change maps in game code."
-  doc "Layers draw through the sprite batch; solid tiles become static colliders. Edits and run-time maps are world state (the og.tilemap state block). Cells count from the top-left corner, x right and y down (Tiled's), at the entity's position."
-  # declarations follow, each on its own page
+```rust
+//! Tilemaps: layers from a checked file.tileset TS atlas, loaded from a cooked map (checked file.tilemap TS, Tiled .tmj or LDtk .ldtk) with og.load.tilemap and placed by og.Tilemap; og.tilemap.create and resize make and change maps in game code.
+//! Layers draw through the sprite batch; solid tiles become static colliders. Edits and run-time maps are world state (the og.tilemap state block). Cells count from the top-left corner, x right and y down (Tiled's), at the entity's position.
+#![og::module(
+    tilemap,
+    split(tilemap),
+    core(Tilemap, setTile, getTile, TilemapInfo, SetTileDesc)
+)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `tilemap` line 1</sub>
@@ -54,13 +58,10 @@ Each is a factory, `TilemapAsset(value?, options?)`, that makes one field of a c
 |---|---|---|---|---|
 | <a id="column-TilemapAsset"></a>`TilemapAsset` | `TilemapAsset` | `Uint32Array` | 2 | A TilemapAsset handle field. |
 
-```ogt
-column TilemapAsset {
-  doc "A TilemapAsset handle field."
-  array Uint32Array
-  stride 2
-  value TilemapAsset
-}
+```rust
+/// A TilemapAsset handle field.
+#[og::column(array = Uint32Array, stride = 2, value = TilemapAsset)]
+pub struct TilemapAsset;
 ```
 
-<sub>Module `tilemap` line 9</sub>
+<sub>Module `tilemap` line 13</sub>

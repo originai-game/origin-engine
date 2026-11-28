@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `video` module
 
@@ -10,11 +10,11 @@ Playback is simulation, decoding is presentation: og.video advances VideoPlayer.
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module video {
-  doc "Footage authored with file.video in TypeScript, cooked by ffmpeg, loaded with og.load.video and played by og.VideoPlayer. A clip (the default: at most 256 frames) is cooked into a texture array; a stream (`stream: true`: any length) is cooked to AV1 and decoded as it plays. The frame is a Texture; the sound plays on the entity's og.AudioSource in step with it."
-  doc "Playback is simulation, decoding is presentation: og.video advances VideoPlayer.time each tick, so a player's frame on a tick is the same on both hosts and after a restore; nothing the decoder has finished reaches the world."
-  # declarations follow, each on its own page
+```rust
+//! Footage authored with file.video in TypeScript, cooked by ffmpeg, loaded with og.load.video and played by og.VideoPlayer. A clip (the default: at most 256 frames) is cooked into a texture array; a stream (`stream: true`: any length) is cooked to AV1 and decoded as it plays. The frame is a Texture; the sound plays on the entity's og.AudioSource in step with it.
+//! Playback is simulation, decoding is presentation: og.video advances VideoPlayer.time each tick, so a player's frame on a tick is the same on both hosts and after a restore; nothing the decoder has finished reaches the world.
+#![og::module(video, split(video))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `video` line 1</sub>
@@ -43,13 +43,10 @@ Each is a factory, `Video(value?, options?)`, that makes one field of a componen
 |---|---|---|---|---|
 | <a id="column-Video"></a>`Video` | `Video` | `Uint32Array` | 2 | A Video handle field (0 is none). |
 
-```ogt
-column Video {
-  doc "A Video handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value Video
-}
+```rust
+/// A Video handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = Video)]
+pub struct Video;
 ```
 
-<sub>Module `video` line 8</sub>
+<sub>Module `video` line 9</sub>

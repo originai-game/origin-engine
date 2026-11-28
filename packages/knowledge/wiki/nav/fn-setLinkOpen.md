@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -25,16 +25,23 @@ og.nav.setLinkOpen(world: World, mesh: Navigation, id: number, open: boolean): R
 
 Binding symbol `og_nav_set_link_open` · publish builds: kept
 
-```ogt
-fn setLinkOpen {
-  doc "Open or close an off-mesh link (a door): a closed one is never planned across, and agents on the mesh re-plan. World state."
-  aliases "door, gate, open or close a passage, off-mesh link, Unity NavMeshLink, Godot NavigationLink"
-  param world World "The world."
-  param mesh Navigation "The navmesh."
-  param id u32 "The link's id."
-  param open bool "Open."
-  returns Result.Void "Refused for an unknown navmesh or link."
+```rust
+/// Open or close an off-mesh link (a door): a closed one is never planned across, and agents on the mesh re-plan. World state.
+#[og::aliases(
+    "door, gate, open or close a passage, off-mesh link, Unity NavMeshLink, Godot NavigationLink"
+)]
+#[og::returns("Refused for an unknown navmesh or link.")]
+pub fn setLinkOpen(
+    /// The world.
+    world: World,
+    /// The navmesh.
+    mesh: Navigation,
+    /// The link's id.
+    id: u32,
+    /// Open.
+    open: bool,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `nav` line 628</sub>
+<sub>Module `nav` line 756</sub>

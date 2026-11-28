@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ A style rule that dresses a picked element's part.
 | `selector` | `string` | `""` | — | — | — | Its selector, as the style writes it (`Button.base[primary]`). |
 | `source` | `string` | `""` | — | — | — | Its file and line (`styles/mine/pack.json:210`); empty for the engine's default style. |
 
-```ogt
-struct UiPickRule {
-  doc "A style rule that dresses a picked element's part."
-  field selector String "Its selector, as the style writes it (`Button.base[primary]`)."
-  field source String "Its file and line (`styles/mine/pack.json:210`); empty for the engine's default style."
+```rust
+/// A style rule that dresses a picked element's part.
+pub struct UiPickRule {
+    /// Its selector, as the style writes it (`Button.base[primary]`).
+    pub selector: String,
+    /// Its file and line (`styles/mine/pack.json:210`); empty for the engine's default style.
+    pub source: String,
 }
 ```
 
-<sub>Module `probe` line 22</sub>
+<sub>Module `probe` line 32</sub>

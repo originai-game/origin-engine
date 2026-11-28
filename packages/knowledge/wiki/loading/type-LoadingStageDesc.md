@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`loading`](../loading.md) · [index](../index.md)
 
@@ -16,17 +16,19 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `fraction` | `number` | `0` | 0 … 1 | — | — | How far the stage is, 0 to 1. |
 | `label` | `string` | `""` | — | — | — | Text for a loader to show, in the player's language (empty: the page's own words). |
 
-```ogt
-struct LoadingStageDesc {
-  doc "A stage of the game's own loading (og.loading.stage)."
-  desc true
-  field id String "The stage's id, such as `assets` or `level`; `done` is og.loading.done."
-  field fraction f32 "How far the stage is, 0 to 1." {
-    min 0
-    max 1
-  }
-  field label String "Text for a loader to show, in the player's language (empty: the page's own words)."
+```rust
+/// A stage of the game's own loading (og.loading.stage).
+#[og::desc]
+pub struct LoadingStageDesc {
+    /// The stage's id, such as `assets` or `level`; `done` is og.loading.done.
+    pub id: String,
+    /// How far the stage is, 0 to 1.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub fraction: f32,
+    /// Text for a loader to show, in the player's language (empty: the page's own words).
+    pub label: String,
 }
 ```
 
-<sub>Module `loading` line 12</sub>
+<sub>Module `loading` line 14</sub>

@@ -322,7 +322,7 @@ fn content_base(eng: &Engine) -> Result<Option<String>, String> {
     }
     if a.content.is_empty() {
         return Err(
-            "unavailable: no content base (og run --content <dir>, og build --content <url> or project.ogt publish { content })".into(),
+            "unavailable: no content base (og run --content <dir>, og build --content <url> or project.ts publish { content })".into(),
         );
     }
     Ok(Some(a.content.clone()))

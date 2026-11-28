@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ One archetype table.
 | `components` | `readonly string[]` | `[]` | — | — | — | Its components, by name. |
 | `count` | `number` | `0` | — | — | — | Entities in it. |
 
-```ogt
-struct ArchetypeDump {
-  doc "One archetype table."
-  field components List.String "Its components, by name."
-  field count u32 "Entities in it."
+```rust
+/// One archetype table.
+pub struct ArchetypeDump {
+    /// Its components, by name.
+    pub components: List<String>,
+    /// Entities in it.
+    pub count: u32,
 }
 ```
 
-<sub>Module `probe` line 433</sub>
+<sub>Module `probe` line 581</sub>

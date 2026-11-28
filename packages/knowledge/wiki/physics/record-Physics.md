@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -20,52 +20,53 @@ Token `og.Physics`, registered under the schema name `og.Physics`; its value typ
 | `sleepTicks` | `number` | `0` | 0 … 3600 | — | tunable | Ticks in a row a dynamic body must stay slower than sleepSpeed before it sleeps, together with every dynamic body it touches (contacts and joints, transitively), and stays asleep until woken. BodySlept and BodyWoke report it. Counted in ticks and saved with the world; 0, the default, never sleeps. |
 | `sleepSpeed` | `number` | `0.1` | 0 … 10 | `mps` | tunable | The speed under which a body counts towards sleepTicks, before and after each step (the same number in m/s and rad/s). |
 
-```ogt
-resource Physics {
-  doc "The physics settings of the world. The profile is the project's; the same components serve both profiles."
-  field profile u32 "PROFILE_2D (2: rapier2d, the xy plane, rotation about z) or PROFILE_3D (3: rapier3d), from project.ts. Setting the other one at run time makes the next step build that profile's simulation from the components; contacts, joints' warm starts, ropes, cloth, fluids and ragdoll bodies start again." {
-    default 3
-    min 2
-    max 3
-    label "Profile"
-  }
-  field gravity Vector3 "The acceleration of every dynamic body, times its gravityScale; 2D uses x and y." {
-    default 0 -9.81 0
-    unit mps2
-    tunable true
-  }
-  field substeps u32 "Physics steps per tick, each of dt / substeps: more is stiffer stacks and less tunnelling, at more cost." {
-    default 1
-    min 1
-    max 16
-    tunable true
-  }
-  field solverIterations u32 "Solver iterations per step." {
-    default 4
-    min 1
-    max 32
-    tunable true
-  }
-  field restSpeed f32 "A dynamic body touching something, supported with at most 2 mm of overlap and slower than this before and after a step, loses its residual velocity (the same number in m/s and rad/s); 0 disables it." {
-    default 0.02
-    min 0
-    max 1
-    unit mps
-    tunable true
-  }
-  field sleepTicks u32 "Ticks in a row a dynamic body must stay slower than sleepSpeed before it sleeps, together with every dynamic body it touches (contacts and joints, transitively), and stays asleep until woken. BodySlept and BodyWoke report it. Counted in ticks and saved with the world; 0, the default, never sleeps." {
-    min 0
-    max 3600
-    tunable true
-  }
-  field sleepSpeed f32 "The speed under which a body counts towards sleepTicks, before and after each step (the same number in m/s and rad/s)." {
-    default 0.1
-    min 0
-    max 10
-    unit mps
-    tunable true
-  }
+```rust
+/// The physics settings of the world. The profile is the project's; the same components serve both profiles.
+#[og::resource]
+pub struct Physics {
+    /// PROFILE_2D (2: rapier2d, the xy plane, rotation about z) or PROFILE_3D (3: rapier3d), from project.ts. Setting the other one at run time makes the next step build that profile's simulation from the components; contacts, joints' warm starts, ropes, cloth, fluids and ragdoll bodies start again.
+    #[og::default(3)]
+    #[og::min(2)]
+    #[og::max(3)]
+    #[og::label("Profile")]
+    pub profile: u32,
+    /// The acceleration of every dynamic body, times its gravityScale; 2D uses x and y.
+    #[og::default(0, -9.81, 0)]
+    #[og::unit(mps2)]
+    #[og::tunable]
+    pub gravity: Vector3,
+    /// Physics steps per tick, each of dt / substeps: more is stiffer stacks and less tunnelling, at more cost.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(16)]
+    #[og::tunable]
+    pub substeps: u32,
+    /// Solver iterations per step.
+    #[og::default(4)]
+    #[og::min(1)]
+    #[og::max(32)]
+    #[og::tunable]
+    pub solverIterations: u32,
+    /// A dynamic body touching something, supported with at most 2 mm of overlap and slower than this before and after a step, loses its residual velocity (the same number in m/s and rad/s); 0 disables it.
+    #[og::default(0.02)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub restSpeed: f32,
+    /// Ticks in a row a dynamic body must stay slower than sleepSpeed before it sleeps, together with every dynamic body it touches (contacts and joints, transitively), and stays asleep until woken. BodySlept and BodyWoke report it. Counted in ticks and saved with the world; 0, the default, never sleeps.
+    #[og::min(0)]
+    #[og::max(3600)]
+    #[og::tunable]
+    pub sleepTicks: u32,
+    /// The speed under which a body counts towards sleepTicks, before and after each step (the same number in m/s and rad/s).
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub sleepSpeed: f32,
 }
 ```
 
-<sub>Module `physics` line 246</sub>
+<sub>Module `physics` line 299</sub>

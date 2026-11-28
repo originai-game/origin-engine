@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -34,41 +34,60 @@ What a flow shows now.
 | `ending` | `string` | `""` | — | — | — | The ending reached, once ended. |
 | `ended` | `boolean` | `false` | — | — | — | It played to its end. |
 
-```ogt
-struct FlowView {
-  doc "What a flow shows now."
-  field flow Entity "The flow."
-  field node String "The flow node playing."
-  field segment String "Its segment's asset id."
-  field texture Texture "The current deck's picture (its og.VideoPlayer.texture): put it on a full-screen sprite or image. 0 while its footage plays under the scene (a video track's `layer under`), which og.Camera.backgroundTexture shows."
-  field time f32 "Seconds into the segment." {
-    unit s
-  }
-  field cut f32 "When it cuts to the next: its flow.cut marker, else its duration." {
-    unit s
-  }
-  field speed f32 "Current playback speed (og.flow.setSpeed)."
-  field videoWidth u32 "Current segment's video frame width in texels (0 for a live-only segment), for aspect-exact hotspot mapping."
-  field videoHeight u32 "Current segment's video frame height in texels (0 for a live-only segment)."
-  field choices List.ChoiceView "The node's choices while its window is open or locked (og.story's), without its `#outcome` choices, which the game takes."
-  field window Option.WindowView "The window, while it is open or locked."
-  field hotspots List.FlowHotspot "The hotspots active now: enabled choices' hotspots while the window is open, plus active `inspect` hotspots."
-  field qtes List.QteView "The quick-time events of its enabled choices while the window is open or locked."
-  field previous Texture "The picture dissolving out (`og-flow-dissolve`); 0: none. Draw it under `texture`, which shows at `mix`."
-  field mix f32 "How far the dissolve is: `texture`'s opacity over `previous`, 1 without one." {
-    unit ratio
-  }
-  field paused bool "Held by og.flow.pause."
-  field held bool "Stopped at its flow.hold, waiting for og.flow.advance (og.Flow.held)."
-  field looping bool "Looping inside the segment's `flow.loopStart`..`flow.loopEnd` idle loop."
-  field buffering bool "Presentation-only: whether the current deck is waiting on stream download or decode."
-  field bufferProgress f32 "Presentation-only: 0 to 1 download progress for the current stream's next needed chunk." {
-    unit ratio
-  }
-  field chapter String "The last chapter entered."
-  field ending String "The ending reached, once ended."
-  field ended bool "It played to its end."
+```rust
+/// What a flow shows now.
+pub struct FlowView {
+    /// The flow.
+    pub flow: Entity,
+    /// The flow node playing.
+    pub node: String,
+    /// Its segment's asset id.
+    pub segment: String,
+    /// The current deck's picture (its og.VideoPlayer.texture): put it on a full-screen sprite or image. 0 while its footage plays under the scene (a video track's `layer under`), which og.Camera.backgroundTexture shows.
+    pub texture: Texture,
+    /// Seconds into the segment.
+    #[og::unit(s)]
+    pub time: f32,
+    /// When it cuts to the next: its flow.cut marker, else its duration.
+    #[og::unit(s)]
+    pub cut: f32,
+    /// Current playback speed (og.flow.setSpeed).
+    pub speed: f32,
+    /// Current segment's video frame width in texels (0 for a live-only segment), for aspect-exact hotspot mapping.
+    pub videoWidth: u32,
+    /// Current segment's video frame height in texels (0 for a live-only segment).
+    pub videoHeight: u32,
+    /// The node's choices while its window is open or locked (og.story's), without its `#outcome` choices, which the game takes.
+    pub choices: List<ChoiceView>,
+    /// The window, while it is open or locked.
+    pub window: Option<WindowView>,
+    /// The hotspots active now: enabled choices' hotspots while the window is open, plus active `inspect` hotspots.
+    pub hotspots: List<FlowHotspot>,
+    /// The quick-time events of its enabled choices while the window is open or locked.
+    pub qtes: List<QteView>,
+    /// The picture dissolving out (`og-flow-dissolve`); 0: none. Draw it under `texture`, which shows at `mix`.
+    pub previous: Texture,
+    /// How far the dissolve is: `texture`'s opacity over `previous`, 1 without one.
+    #[og::unit(ratio)]
+    pub mix: f32,
+    /// Held by og.flow.pause.
+    pub paused: bool,
+    /// Stopped at its flow.hold, waiting for og.flow.advance (og.Flow.held).
+    pub held: bool,
+    /// Looping inside the segment's `flow.loopStart`..`flow.loopEnd` idle loop.
+    pub looping: bool,
+    /// Presentation-only: whether the current deck is waiting on stream download or decode.
+    pub buffering: bool,
+    /// Presentation-only: 0 to 1 download progress for the current stream's next needed chunk.
+    #[og::unit(ratio)]
+    pub bufferProgress: f32,
+    /// The last chapter entered.
+    pub chapter: String,
+    /// The ending reached, once ended.
+    pub ending: String,
+    /// It played to its end.
+    pub ended: bool,
 }
 ```
 
-<sub>Module `flow` line 145</sub>
+<sub>Module `flow` line 171</sub>

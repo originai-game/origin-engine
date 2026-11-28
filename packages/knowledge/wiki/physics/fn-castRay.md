@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -23,14 +23,19 @@ og.physics.castRay(world: World, desc?: RaycastDesc): Result<RaycastHit | null>
 
 Binding symbol `og_physics_cast_ray` · publish builds: kept
 
-```ogt
-fn castRay {
-  doc "The nearest collider along a ray in the live Rapier simulation. Before og.physics a system sees tick-start colliders; after it, this tick's stepped colliders. Between ticks it sees the last simulation state, not pending ECS edits. Before the first step queries initialize the simulation without advancing time; a restore immediately replaces it."
-  aliases "ray, line trace, hit test, mouse picking, Unity Physics.Raycast, Godot intersect_ray, Unreal LineTraceSingle"
-  param world World "The world."
-  param desc RaycastDesc "The ray and the filter."
-  returns Result.Option.RaycastHit "The hit, or null when nothing is hit; refused for a zero direction."
+```rust
+/// The nearest collider along a ray in the live Rapier simulation. Before og.physics a system sees tick-start colliders; after it, this tick's stepped colliders. Between ticks it sees the last simulation state, not pending ECS edits. Before the first step queries initialize the simulation without advancing time; a restore immediately replaces it.
+#[og::aliases(
+    "ray, line trace, hit test, mouse picking, Unity Physics.Raycast, Godot intersect_ray, Unreal LineTraceSingle"
+)]
+#[og::returns("The hit, or null when nothing is hit; refused for a zero direction.")]
+pub fn castRay(
+    /// The world.
+    world: World,
+    /// The ray and the filter.
+    desc: RaycastDesc,
+) -> Result<Option<RaycastHit>> {
 }
 ```
 
-<sub>Module `physics` line 2364</sub>
+<sub>Module `physics` line 2600</sub>

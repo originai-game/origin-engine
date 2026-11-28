@@ -172,7 +172,7 @@ fn tree(dir: &Path, out: &mut BTreeMap<PathBuf, Stat>) -> std::io::Result<()> {
     Ok(())
 }
 
-/// The cook's inputs: the project's assets and project.ogt, the game's
+/// The cook's inputs: the project's assets and project.ts, the game's
 /// code its bundle holds (`code`, the graph's files), and what is read
 /// from outside the project.
 fn inputs(root: &Path, code: &[PathBuf]) -> std::io::Result<BTreeMap<PathBuf, Stat>> {

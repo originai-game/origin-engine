@@ -5,7 +5,6 @@ use crate::Diagnostic;
 use crate::index::{ARRAYS, GENERICS, Index, META, PRIMITIVES, TypeDecl};
 use crate::model::*;
 use crate::values::{as_f64, is_number, show as show_value};
-use og_core::ogt::Value;
 use std::collections::BTreeSet;
 
 pub(crate) fn validate(api: &Api) -> Vec<Diagnostic> {
@@ -396,11 +395,12 @@ impl<'a> Validator<'a, '_> {
         if c.ty.is_string_list() {
             // The members are the value string's whitespace-separated words; each is arbitrary text.
             match &c.value {
-                Value::String(s) if !s.split_whitespace().next().unwrap_or_default().is_empty() => {}
+                Literal::String(s)
+                    if !s.split_whitespace().next().unwrap_or_default().is_empty() => {}
                 _ => self.error(
                     c.line,
                     format!(
-                        "const `{}`: a List.String const's value is one string of its members, whitespace-separated",
+                        "const `{}`: a List<String> const's value is one string of its members, whitespace-separated",
                         c.name
                     ),
                 ),
@@ -1055,9 +1055,9 @@ impl<'a> Validator<'a, '_> {
     }
 
     /// A literal default against its type.
-    fn value(&self, ty: &TypeRef, values: &[Value]) -> Result<(), String> {
+    fn value(&self, ty: &TypeRef, values: &[Literal]) -> Result<(), String> {
         let name = ty.name();
-        if let [Value::Word(w)] = values
+        if let [Literal::Word(w)] = values
             && w == "null"
         {
             return match name {
@@ -1068,8 +1068,8 @@ impl<'a> Validator<'a, '_> {
         }
         if let Some(capacity) = self.ix.capacity(ty) {
             return match values {
-                [Value::String(t)] if t.len() <= capacity as usize => Ok(()),
-                [Value::String(t)] => Err(format!(
+                [Literal::String(t)] if t.len() <= capacity as usize => Ok(()),
+                [Literal::String(t)] => Err(format!(
                     "'{t}' is {} bytes of UTF-8 and `{ty}` holds {capacity}",
                     t.len()
                 )),
@@ -1090,7 +1090,7 @@ impl<'a> Validator<'a, '_> {
             }
             "String" => {
                 return match values {
-                    [Value::String(_)] => Ok(()),
+                    [Literal::String(_)] => Ok(()),
                     _ => Err(format!(
                         "a String default is one quoted string, got {}",
                         show(values)
@@ -1101,7 +1101,7 @@ impl<'a> Validator<'a, '_> {
         }
         if let Some(TypeDecl::Enum(e)) = self.ix.decl(name) {
             return match values {
-                [Value::Word(w)] if e.variants.iter().any(|v| &v.name == w) => Ok(()),
+                [Literal::Word(w)] if e.variants.iter().any(|v| &v.name == w) => Ok(()),
                 _ => Err(format!(
                     "an `{name}` default is one of its variants, got {}",
                     show(values)
@@ -1156,7 +1156,7 @@ impl<'a> Validator<'a, '_> {
     }
 }
 
-fn show(values: &[Value]) -> String {
+fn show(values: &[Literal]) -> String {
     if values.is_empty() {
         return "nothing".into();
     }

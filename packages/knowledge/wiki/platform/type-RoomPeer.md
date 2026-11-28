@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ One peer in the room.
 | `name` | `string` | `""` | — | — | — | Its name, as its host gave it; empty for none. |
 | `local` | `boolean` | `false` | — | — | — | Whether it is this engine. |
 
-```ogt
-struct RoomPeer {
-  doc "One peer in the room."
-  field peer u32 "Its number: the room numbers peers in join order from 0 and never gives one twice."
-  field name String "Its name, as its host gave it; empty for none."
-  field local bool "Whether it is this engine."
+```rust
+/// One peer in the room.
+pub struct RoomPeer {
+    /// Its number: the room numbers peers in join order from 0 and never gives one twice.
+    pub peer: u32,
+    /// Its name, as its host gave it; empty for none.
+    pub name: String,
+    /// Whether it is this engine.
+    pub local: bool,
 }
 ```
 
-<sub>Module `platform` line 526</sub>
+<sub>Module `platform` line 741</sub>

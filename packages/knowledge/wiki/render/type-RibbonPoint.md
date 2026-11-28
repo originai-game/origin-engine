@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -17,27 +17,27 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `color` | `Color` | `{ r: 1, g: 1, b: 1 }` | — | — | — | The linear colour there. |
 | `opacity` | `number` | `1` | 0 … 1 | — | — | The alpha there. |
 
-```ogt
-struct RibbonPoint {
-  doc "One point of a ribbon."
-  desc true
-  field position Vector3 "Where it is." {
-    unit m
-  }
-  field width f32 "The width there." {
-    default 0.1
-    min 0
-    unit m
-  }
-  field color Color "The linear colour there." {
-    default 1 1 1
-  }
-  field opacity f32 "The alpha there." {
-    default 1
-    min 0
-    max 1
-  }
+```rust
+/// One point of a ribbon.
+#[og::desc]
+pub struct RibbonPoint {
+    /// Where it is.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// The width there.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub width: f32,
+    /// The linear colour there.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// The alpha there.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub opacity: f32,
 }
 ```
 
-<sub>Module `render` line 2465</sub>
+<sub>Module `render` line 2738</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -20,11 +20,13 @@ og.story.reset(world: World): void
 
 Binding symbol `og_story_reset` · publish builds: kept
 
-```ogt
-fn reset {
-  doc "A new playthrough: the story's variables, seen nodes, conversations and quests are cleared. Lines read stay read (DialogueView.seen), so a second playthrough can skip them."
-  param world World "The world."
+```rust
+/// A new playthrough: the story's variables, seen nodes, conversations and quests are cleared. Lines read stay read (DialogueView.seen), so a second playthrough can skip them.
+pub fn reset(
+    /// The world.
+    world: World,
+) {
 }
 ```
 
-<sub>Module `story` line 403</sub>
+<sub>Module `story` line 605</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`commands`](../commands.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.commands.help(world: World): readonly CommandInfo[]
 
 Binding symbol `og_commands_help` · publish builds: dropped
 
-```ogt
-fn help {
-  doc "Every action the channel knows: core actions in CoreAction order, then registered ones by name."
-  param world World "The world whose channel is asked."
-  returns List.CommandInfo
+```rust
+/// Every action the channel knows: core actions in CoreAction order, then registered ones by name.
+pub fn help(
+    /// The world whose channel is asked.
+    world: World,
+) -> List<CommandInfo> {
 }
 ```
 
-<sub>Module `commands` line 101</sub>
+<sub>Module `commands` line 156</sub>

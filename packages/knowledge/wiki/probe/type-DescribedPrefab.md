@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ The instances of one prefab in the world.
 | `prefab` | `string` | `""` | — | — | — | The prefab's asset id. |
 | `instances` | `readonly string[]` | `[]` | — | — | — | Each instance root's probe id, in entity order. |
 
-```ogt
-struct DescribedPrefab {
-  doc "The instances of one prefab in the world."
-  field prefab String "The prefab's asset id."
-  field instances List.String "Each instance root's probe id, in entity order."
+```rust
+/// The instances of one prefab in the world.
+pub struct DescribedPrefab {
+    /// The prefab's asset id.
+    pub prefab: String,
+    /// Each instance root's probe id, in entity order.
+    pub instances: List<String>,
 }
 ```
 
-<sub>Module `probe` line 540</sub>
+<sub>Module `probe` line 731</sub>

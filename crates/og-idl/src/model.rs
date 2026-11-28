@@ -1,9 +1,37 @@
-//! The IDL model: what `api/<module>.ogt` declares, after the `.ogt` tree is read.
+//! The IDL model: what `crates/og-api/api/<module>.rs` declares.
 //!
 //! Every declaration keeps its source line so diagnostics name it.
 
-use og_core::ogt::Value;
 use std::fmt;
+
+/// A literal value in an IDL default or constant.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Literal {
+    String(String),
+    Number { text: String, value: f64 },
+    Word(String),
+}
+
+impl Literal {
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            Literal::Word(w) if w == "true" => Some(true),
+            Literal::Word(w) if w == "false" => Some(false),
+            _ => None,
+        }
+    }
+
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            Literal::Number { value, .. } => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn is_number(&self) -> bool {
+        matches!(self, Literal::Number { .. })
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct Api {
@@ -25,7 +53,7 @@ impl Api {
     pub fn locate(&self, line: usize) -> (&str, usize) {
         match self.parts.iter().rev().find(|(n, _)| *n < line) {
             Some((n, name)) => (name, line - n),
-            None => ("api.ogt", line),
+            None => ("mod.rs", line),
         }
     }
 }
@@ -170,56 +198,6 @@ impl TypeRef {
             TypeRef::Int(_) => &[],
         }
     }
-
-    /// Parse the IDL's dotted prefix form: `Map.List.Option.Entity` is
-    /// `Map<List<Option<Entity>>>`, `Array.f32.16` is `Array<f32,16>`.
-    /// Built-in generics have fixed arities, so the form is unambiguous;
-    /// every other name takes no arguments, except that a whole type may
-    /// end in one number: a text column's byte capacity (`str.48` is
-    /// `str<48>`) or a list column's capacity in elements (`List.Post.8` is
-    /// `List<Post,8>`), which the validator allows only in a record field.
-    pub fn parse(text: &str) -> Option<TypeRef> {
-        let mut parts = text.split('.');
-        let mut ty = Self::parse_parts(&mut parts)?;
-        if let Some(n) = parts.next() {
-            match &mut ty {
-                TypeRef::Named { name, args }
-                    if (args.is_empty() || (name == "List" && args.len() == 1))
-                        && !n.is_empty()
-                        && n.bytes().all(|b| b.is_ascii_digit()) =>
-                {
-                    args.push(TypeRef::Int(n.parse().ok()?));
-                }
-                _ => return None,
-            }
-        }
-        parts.next().is_none().then_some(ty)
-    }
-
-    fn parse_parts<'t>(parts: &mut impl Iterator<Item = &'t str>) -> Option<TypeRef> {
-        let head = parts.next()?;
-        if head.is_empty() {
-            return None;
-        }
-        if head.bytes().all(|b| b.is_ascii_digit()) {
-            return Some(TypeRef::Int(head.parse().ok()?));
-        }
-        if !head.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-            return None;
-        }
-        let arity = crate::index::GENERICS
-            .iter()
-            .find(|(n, _)| *n == head)
-            .map_or(0, |(_, a)| *a);
-        let mut args = Vec::with_capacity(arity);
-        for _ in 0..arity {
-            args.push(Self::parse_parts(parts)?);
-        }
-        Some(TypeRef::Named {
-            name: head.to_string(),
-            args,
-        })
-    }
 }
 
 impl fmt::Display for TypeRef {
@@ -256,7 +234,7 @@ pub struct Param {
     pub name: String,
     pub ty: TypeRef,
     pub doc: Vec<String>,
-    pub default: Option<Vec<Value>>,
+    pub default: Option<Vec<Literal>>,
     pub optional: bool,
     pub flatten: bool,
     pub line: usize,
@@ -311,7 +289,7 @@ pub struct Function {
 pub struct Const {
     pub name: String,
     pub ty: TypeRef,
-    pub value: Value,
+    pub value: Literal,
     pub doc: Vec<String>,
     pub line: usize,
 }
@@ -338,7 +316,7 @@ pub struct Field {
     pub name: String,
     pub ty: TypeRef,
     pub doc: Vec<String>,
-    pub default: Option<Vec<Value>>,
+    pub default: Option<Vec<Literal>>,
     pub min: Option<f64>,
     pub max: Option<f64>,
     pub step: Option<f64>,

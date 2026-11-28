@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -24,64 +24,64 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `moistureMax` | `number` | `1` | 0 … 1 | — | — | Maximum moisture (0 to 1). |
 | `moistureFade` | `number` | `0.1` | 0 … 1 | — | — | Fade band outside moisture range. |
 
-```ogt
-struct BiomeRuleDesc {
-  doc "One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index."
-  desc true
-  field layer u32 "Target terrain layer index (0 to 15)." {
-    max 15
-  }
-  field weight f32 "Relative rule weight." {
-    default 1
-    min 0
-    max 1
-  }
-  field altitudeMin f32 "Minimum altitude." {
-    default -1000000
-    unit m
-  }
-  field altitudeMax f32 "Maximum altitude." {
-    default 1000000
-    unit m
-  }
-  field altitudeFade f32 "Fade band outside altitude range." {
-    default 2
-    min 0
-    max 1000000
-    unit m
-  }
-  field slopeMin f32 "Minimum slope." {
-    min 0
-    max 90
-    unit deg
-  }
-  field slopeMax f32 "Maximum slope." {
-    default 90
-    min 0
-    max 90
-    unit deg
-  }
-  field slopeFade f32 "Fade band outside slope range." {
-    default 4
-    min 0
-    max 90
-    unit deg
-  }
-  field moistureMin f32 "Minimum moisture (0 to 1)." {
-    min 0
-    max 1
-  }
-  field moistureMax f32 "Maximum moisture (0 to 1)." {
-    default 1
-    min 0
-    max 1
-  }
-  field moistureFade f32 "Fade band outside moisture range." {
-    default 0.1
-    min 0
-    max 1
-  }
+```rust
+/// One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index.
+#[og::desc]
+pub struct BiomeRuleDesc {
+    /// Target terrain layer index (0 to 15).
+    #[og::max(15)]
+    pub layer: u32,
+    /// Relative rule weight.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub weight: f32,
+    /// Minimum altitude.
+    #[og::default(-1000000)]
+    #[og::unit(m)]
+    pub altitudeMin: f32,
+    /// Maximum altitude.
+    #[og::default(1000000)]
+    #[og::unit(m)]
+    pub altitudeMax: f32,
+    /// Fade band outside altitude range.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub altitudeFade: f32,
+    /// Minimum slope.
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub slopeMin: f32,
+    /// Maximum slope.
+    #[og::default(90)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub slopeMax: f32,
+    /// Fade band outside slope range.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub slopeFade: f32,
+    /// Minimum moisture (0 to 1).
+    #[og::min(0)]
+    #[og::max(1)]
+    pub moistureMin: f32,
+    /// Maximum moisture (0 to 1).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub moistureMax: f32,
+    /// Fade band outside moisture range.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub moistureFade: f32,
 }
 ```
 
-<sub>Module `procgen` line 425</sub>
+<sub>Module `procgen` line 512</sub>

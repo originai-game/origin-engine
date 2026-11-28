@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -24,31 +24,39 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `unscaled` | `boolean` | `false` | — | — | — | Ignore Time.scale and hit stop. |
 | `tag` | `number` | `0` | — | — | — | Carried by TweenCompleted. |
 
-```ogt
-struct TweenFromDesc {
-  doc "Tween from an explicit value to the field captured when og.tween.from is called, before any delay. The start value is written on the first og.tween tick, not synchronously during the call."
-  desc true
-  field entity Entity "The entity whose component is tweened."
-  field component Option.AnyComponent "The component token; null is og.Transform."
-  field field String "The numeric field or lane, as in TweenDesc."
-  field from Option.OneOf.f32.List.f32 "The explicit start value: one number for all lanes, or a list, one per lane. Held through the delay. Required: a desc without one is refused."
-  field duration f32 "Seconds per cycle." {
-    default 0.3
-    min 0
-    unit s
-  }
-  field delay f32 "Seconds to hold the start value before interpolating." {
-    min 0
-    unit s
-  }
-  field ease Ease "The GSAP-named curve."
-  field repeat i32 "Extra cycles: 0 once, n more, -1 forever." {
-    min -1
-  }
-  field yoyo bool "Alternate cycles play backwards."
-  field unscaled bool "Ignore Time.scale and hit stop."
-  field tag u32 "Carried by TweenCompleted."
+```rust
+/// Tween from an explicit value to the field captured when og.tween.from is called, before any delay. The start value is written on the first og.tween tick, not synchronously during the call.
+#[og::desc]
+pub struct TweenFromDesc {
+    /// The entity whose component is tweened.
+    pub entity: Entity,
+    /// The component token; null is og.Transform.
+    pub component: Option<AnyComponent>,
+    /// The numeric field or lane, as in TweenDesc.
+    pub field: String,
+    /// The explicit start value: one number for all lanes, or a list, one per lane. Held through the delay. Required: a desc without one is refused.
+    pub from: Option<OneOf<f32, List<f32>>>,
+    /// Seconds per cycle.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub duration: f32,
+    /// Seconds to hold the start value before interpolating.
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub delay: f32,
+    /// The GSAP-named curve.
+    pub ease: Ease,
+    /// Extra cycles: 0 once, n more, -1 forever.
+    #[og::min(-1)]
+    pub repeat: i32,
+    /// Alternate cycles play backwards.
+    pub yoyo: bool,
+    /// Ignore Time.scale and hit stop.
+    pub unscaled: bool,
+    /// Carried by TweenCompleted.
+    pub tag: u32,
 }
 ```
 
-<sub>Module `tween` line 77</sub>
+<sub>Module `tween` line 130</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -23,14 +23,18 @@ og.render.standardMaterial(world: World, desc?: StandardMaterialDesc): Result<Ma
 
 Binding symbol `og_render_standard_material` · publish builds: kept
 
-```ogt
-fn standardMaterial {
-  doc "Create a standard material."
-  aliases "PBR material, MeshStandardMaterial, Unity Standard shader, Godot StandardMaterial3D"
-  param world World "The world whose renderer owns the material."
-  param desc StandardMaterialDesc "The parameters; omitted ones take three.js defaults."
-  returns Result.Material
+```rust
+/// Create a standard material.
+#[og::aliases(
+    "PBR material, MeshStandardMaterial, Unity Standard shader, Godot StandardMaterial3D"
+)]
+pub fn standardMaterial(
+    /// The world whose renderer owns the material.
+    world: World,
+    /// The parameters; omitted ones take three.js defaults.
+    desc: StandardMaterialDesc,
+) -> Result<Material> {
 }
 ```
 
-<sub>Module `render` line 3064</sub>
+<sub>Module `render` line 3437</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -21,31 +21,36 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `wrap` | `boolean` | `false` | — | — | — | The edges wrap round (a tiling texture). |
 | `attempts` | `number` | `10` | 1 … 1000 | — | — | Tries before refusing. |
 
-```ogt
-struct WfcDesc {
-  doc "Wave function collapse, the simple tiled model with AC-4 constraint propagation and Shannon entropy cell selection: a grid filled with tiles whose edges all fit; a dead end restarts on a fork of the seed."
-  desc true
-  field seed u32 "The stream's seed: `world.resource(og.Rng)`'s value `.fork(\"village\").seed`."
-  field width u32 "Columns." {
-    default 16
-    min 1
-    max 1024
-  }
-  field height u32 "Rows." {
-    default 16
-    min 1
-    max 1024
-  }
-  field tiles List.WfcTile "The tiles (with rotations, at most 1,024 variants)."
-  field fixed List.WfcCell "Cells decided before the first draw."
-  field allowed List.List.u32 "Optional width × height row-major domains of allowed tile indices. Every supplied domain must be nonempty; rotations remain available. Use an authored empty tile to constrain excluded regions, not an implicit wall preset. Fixed cells must also satisfy their domain."
-  field wrap bool "The edges wrap round (a tiling texture)."
-  field attempts u32 "Tries before refusing." {
-    default 10
-    min 1
-    max 1000
-  }
+```rust
+/// Wave function collapse, the simple tiled model with AC-4 constraint propagation and Shannon entropy cell selection: a grid filled with tiles whose edges all fit; a dead end restarts on a fork of the seed.
+#[og::desc]
+pub struct WfcDesc {
+    /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("village").seed`.
+    pub seed: u32,
+    /// Columns.
+    #[og::default(16)]
+    #[og::min(1)]
+    #[og::max(1024)]
+    pub width: u32,
+    /// Rows.
+    #[og::default(16)]
+    #[og::min(1)]
+    #[og::max(1024)]
+    pub height: u32,
+    /// The tiles (with rotations, at most 1,024 variants).
+    pub tiles: List<WfcTile>,
+    /// Cells decided before the first draw.
+    pub fixed: List<WfcCell>,
+    /// Optional width × height row-major domains of allowed tile indices. Every supplied domain must be nonempty; rotations remain available. Use an authored empty tile to constrain excluded regions, not an implicit wall preset. Fixed cells must also satisfy their domain.
+    pub allowed: List<List<u32>>,
+    /// The edges wrap round (a tiling texture).
+    pub wrap: bool,
+    /// Tries before refusing.
+    #[og::default(10)]
+    #[og::min(1)]
+    #[og::max(1000)]
+    pub attempts: u32,
 }
 ```
 
-<sub>Module `procgen` line 260</sub>
+<sub>Module `procgen` line 332</sub>

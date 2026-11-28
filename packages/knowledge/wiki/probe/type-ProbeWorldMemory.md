@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -12,11 +12,12 @@ The world's size.
 |---|---|---|---|---|---|---|
 | `entities` | `number` | `0` | — | — | — | Entities alive. |
 
-```ogt
-struct ProbeWorldMemory {
-  doc "The world's size."
-  field entities u32 "Entities alive."
+```rust
+/// The world's size.
+pub struct ProbeWorldMemory {
+    /// Entities alive.
+    pub entities: u32,
 }
 ```
 
-<sub>Module `probe` line 335</sub>
+<sub>Module `probe` line 451</sub>

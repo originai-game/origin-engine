@@ -104,7 +104,7 @@ pub(crate) struct ArtState {
     pub warned: BTreeSet<TextureHandle>,
 }
 
-/// Whether the engine's project names its look (project.ogt's `look`).
+/// Whether the engine's project names its look (project.ts's `look`).
 pub(crate) fn contract(eng: &Engine) -> bool {
     eng.state
         .borrow()

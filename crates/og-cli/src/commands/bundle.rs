@@ -1,7 +1,7 @@
 //! `og build [project] [--publish] [--out DIR] [--assets URL] [--content URL] [--modules cdn|local] [--json] [--no-check]`: cook,
 //! type-check (crate::check; a type error builds nothing, and a publish
 //! build is always checked: `--publish` refuses `--no-check`), then export
-//! the game into `<project>/dist` (or `publish.out` of project.ogt): the
+//! the game into `<project>/dist` (or `publish.out` of project.ts): the
 //! player shell (`index.html`, `play.js`), the engine Worker bundle
 //! `game.js`, the web host (`origin-engine.js`, `origin-engine_bg.wasm`),
 //! the Basis transcoder, `cooked/`, the icons, `og-build.json`, `_headers`
@@ -11,7 +11,7 @@
 //! capture), minifies, and adds the PWA (`manifest.webmanifest`, `sw.js`),
 //! and prints the asset part of `og style check-project` as warnings (it never
 //! refuses a build for them).
-//! project.ogt's `publish` block is checked here (`publish.rs`) and handed
+//! project.ts's `publish` block is checked here (`publish.rs`) and handed
 //! over as JSON; `packages/engine/src/node/web-build.ts` writes the files
 //! and prints the size table. Layout and contract: docs/web-export.md.
 
@@ -62,10 +62,10 @@ pub fn run(args: &[&str]) -> ExitCode {
                 out = Some(o.to_string());
                 i += 1;
             }
-            // The asset base, over project.ogt's `publish { assets }`: where
+            // The asset base, over project.ts's `publish { assets }`: where
             // the platform serves this build's cooked/ (docs/web-export.md
             // §Asset base).
-            // The content base, over project.ogt's `publish { content }`:
+            // The content base, over project.ts's `publish { content }`:
             // where og.load.data reads catalogs.
             flag @ ("--assets" | "--content") => {
                 let Some(a) = args.get(i + 1) else {
@@ -193,7 +193,7 @@ pub fn run(args: &[&str]) -> ExitCode {
 }
 
 /// `web-build.ts` writing the export of `p` (cooked already) into `out`,
-/// with project.ogt's checked `settings` (`og build`, `og run --device`).
+/// with project.ts's checked `settings` (`og build`, `og run --device`).
 pub fn web_build(
     p: &Project,
     package: &Path,

@@ -1,4 +1,4 @@
-//! Structured procedural inputs. These schemas do not replace the OGT frontends.
+//! Structured procedural author inputs.
 //! Relationships (sample counts, ordered curves, inheritance and graph cycles)
 //! remain domain validation, not independent field constraints.
 use super::{ContentRef, Kind};

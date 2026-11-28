@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -17,14 +17,18 @@ A string: one of the variants below. The zero value is `"any"`.
 | `"source"` | Only transitions from the state being left. |
 | `"next"` | Only transitions from the new state itself. |
 
-```ogt
-enum GraphInterrupt {
-  doc "Which transitions may interrupt a cross-fade."
-  variant any "Any eligible transition from the new state, including any-state transitions."
-  variant none "Complete this fade first."
-  variant source "Only transitions from the state being left."
-  variant next "Only transitions from the new state itself."
+```rust
+/// Which transitions may interrupt a cross-fade.
+pub enum GraphInterrupt {
+    /// Any eligible transition from the new state, including any-state transitions.
+    any,
+    /// Complete this fade first.
+    none,
+    /// Only transitions from the state being left.
+    source,
+    /// Only transitions from the new state itself.
+    next,
 }
 ```
 
-<sub>Module `anim` line 692</sub>
+<sub>Module `anim` line 783</sub>

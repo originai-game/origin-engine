@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`stream`](../stream.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.stream.request(world: World, group: string): Result<void>
 
 Binding symbol `og_stream_request` · publish builds: kept
 
-```ogt
-fn request {
-  doc "Ask for a group (any trigger) until og.stream.release: it loads from the next tick boundary, within the budget by its priority."
-  param world World "The world."
-  param group String "The group's name."
-  returns Result.Void "Refused for a group no scene declares."
+```rust
+/// Ask for a group (any trigger) until og.stream.release: it loads from the next tick boundary, within the budget by its priority.
+#[og::returns("Refused for a group no scene declares.")]
+pub fn request(
+    /// The world.
+    world: World,
+    /// The group's name.
+    group: String,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `stream` line 130</sub>
+<sub>Module `stream` line 174</sub>

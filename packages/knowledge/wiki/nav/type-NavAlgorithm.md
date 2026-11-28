@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -15,12 +15,14 @@ A string: one of the variants below. The zero value is `"jps"`.
 | `"jps"` | Jump point search: the same optimal paths as A* with fewer nodes; on a grid with weighted cells it runs A*. |
 | `"astar"` | A* over every cell. |
 
-```ogt
-enum NavAlgorithm {
-  doc "The grid search a path query runs."
-  variant jps "Jump point search: the same optimal paths as A* with fewer nodes; on a grid with weighted cells it runs A*."
-  variant astar "A* over every cell."
+```rust
+/// The grid search a path query runs.
+pub enum NavAlgorithm {
+    /// Jump point search: the same optimal paths as A* with fewer nodes; on a grid with weighted cells it runs A*.
+    jps,
+    /// A* over every cell.
+    astar,
 }
 ```
 
-<sub>Module `nav` line 22</sub>
+<sub>Module `nav` line 31</sub>

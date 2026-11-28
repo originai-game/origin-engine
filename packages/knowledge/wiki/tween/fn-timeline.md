@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -23,16 +23,20 @@ og.tween.timeline(world: World, desc?: TimelineDesc): TweenTimeline
 
 Binding symbol `og_tween_timeline` · publish builds: kept
 
-```ogt
-fn timeline {
-  doc "A GSAP timeline: tweens, calls, labels and nested timelines placed on its own clock, played, paused, reversed and sought as one. It starts playing in this tick's og.tween run unless paused."
-  aliases "gsap.timeline, GSAP timeline, tween sequence, stagger, keyframes, choreography, DOTween Sequence"
-  param world World "The world."
-  param desc TimelineDesc "Defaults, repeat, yoyo, paused, callbacks." {
-    optional true
-  }
-  returns TweenTimeline "Refused settings are reported in its `error`; it still answers the timeline."
+```rust
+/// A GSAP timeline: tweens, calls, labels and nested timelines placed on its own clock, played, paused, reversed and sought as one. It starts playing in this tick's og.tween run unless paused.
+#[og::aliases(
+    "gsap.timeline, GSAP timeline, tween sequence, stagger, keyframes, choreography, DOTween Sequence"
+)]
+#[og::returns("Refused settings are reported in its `error`; it still answers the timeline.")]
+pub fn timeline(
+    /// The world.
+    world: World,
+    /// Defaults, repeat, yoyo, paused, callbacks.
+    #[og::optional]
+    desc: TimelineDesc,
+) -> TweenTimeline {
 }
 ```
 
-<sub>Module `tween` line 443</sub>
+<sub>Module `tween` line 553</sub>

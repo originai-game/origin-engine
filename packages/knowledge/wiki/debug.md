@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `debug` module
 
@@ -10,12 +10,11 @@ Development only: in publish builds every member does nothing and answers its de
 - **Publish builds**: dropped (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module debug {
-  doc "Debug draw: lines, boxes, spheres, arrows, axes and labels in the world, each for a number of ticks, drawn over the finished frame (after every post effect, before the UI); and the debug views the command channel's `debug:` actions switch."
-  doc "Development only: in publish builds every member does nothing and answers its default. Debug draw is rendering: it never feeds back into the simulation and is not world state."
-  publish false
-  # declarations follow, each on its own page
+```rust
+//! Debug draw: lines, boxes, spheres, arrows, axes and labels in the world, each for a number of ticks, drawn over the finished frame (after every post effect, before the UI); and the debug views the command channel's `debug:` actions switch.
+//! Development only: in publish builds every member does nothing and answers its default. Debug draw is rendering: it never feeds back into the simulation and is not world state.
+#![og::module(debug, publish = false)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `debug` line 1</sub>

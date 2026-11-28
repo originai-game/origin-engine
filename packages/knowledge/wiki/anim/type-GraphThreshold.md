@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ One child of a threshold blend.
 | `motion` | `string` | `""` | — | — | — | A key in GraphDesc.motions. |
 | `threshold` | `number` | `0` | — | — | — | Parameter value at this child. Children sort by threshold. |
 
-```ogt
-struct GraphThreshold {
-  doc "One child of a threshold blend."
-  field motion String "A key in GraphDesc.motions."
-  field threshold f32 "Parameter value at this child. Children sort by threshold."
+```rust
+/// One child of a threshold blend.
+pub struct GraphThreshold {
+    /// A key in GraphDesc.motions.
+    pub motion: String,
+    /// Parameter value at this child. Children sort by threshold.
+    pub threshold: f32,
 }
 ```
 
-<sub>Module `anim` line 712</sub>
+<sub>Module `anim` line 810</sub>

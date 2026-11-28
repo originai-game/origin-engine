@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.platform.adReady(world: World, desc?: AdDesc): Result<number>
 
 Binding symbol `og_platform_ad_ready` · publish builds: kept
 
-```ogt
-fn adReady {
-  doc "Ask whether an ad can be shown now, to offer a rewarded one only when there is one."
-  param world World "The world."
-  param desc AdDesc "The kind and placement."
-  returns Result.u32 "Refused for a malformed placement. The answer's data is `{ kind, placement, ready }`."
+```rust
+/// Ask whether an ad can be shown now, to offer a rewarded one only when there is one.
+#[og::returns(
+    "Refused for a malformed placement. The answer's data is `{ kind, placement, ready }`."
+)]
+pub fn adReady(
+    /// The world.
+    world: World,
+    /// The kind and placement.
+    desc: AdDesc,
+) -> Result<u32> {
 }
 ```
 
-<sub>Module `platform` line 372</sub>
+<sub>Module `platform` line 522</sub>

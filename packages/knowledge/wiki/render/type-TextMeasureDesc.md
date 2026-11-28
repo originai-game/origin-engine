@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -16,17 +16,19 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `text` | `string` | `""` | — | — | — | The text; `\n` starts a new line. |
 | `size` | `number` | `1` | ≥ 0 | — | — | The em size in world units. |
 
-```ogt
-struct TextMeasureDesc {
-  doc "Text to measure with og.render.measureText, laid out as og.render.text lays it out."
-  desc true
-  field font Option.Font "The font from og.load.font."
-  field text String "The text; `\\n` starts a new line."
-  field size f32 "The em size in world units." {
-    default 1
-    min 0
-  }
+```rust
+/// Text to measure with og.render.measureText, laid out as og.render.text lays it out.
+#[og::desc]
+pub struct TextMeasureDesc {
+    /// The font from og.load.font.
+    pub font: Option<Font>,
+    /// The text; `\n` starts a new line.
+    pub text: String,
+    /// The em size in world units.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub size: f32,
 }
 ```
 
-<sub>Module `render` line 2542</sub>
+<sub>Module `render` line 2828</sub>

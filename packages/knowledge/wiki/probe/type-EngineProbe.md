@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -10,15 +10,14 @@ The engine's current probe shape and wire members of the loopback WebSocket and 
 
 Extends [`RuntimeProbe`](../probe/type-RuntimeProbe.md#type-RuntimeProbe): every member of it is a member here.
 
-```ogt
-interface EngineProbe {
-  doc "The engine's current probe shape and wire members of the loopback WebSocket and the in-page request ring; peers must share the exact engine build identity."
-  extends RuntimeProbe
-  publish false
-  # members follow, each quoted below
+```rust
+/// The engine's current probe shape and wire members of the loopback WebSocket and the in-page request ring; peers must share the exact engine build identity.
+#[og::publish(false)]
+pub trait EngineProbe: RuntimeProbe {
+  // members follow, each quoted below
 ```
 
-<sub>Module `probe` line 894</sub>
+<sub>Module `probe` line 1179</sub>
 
 <a id="member-EngineProbe-hello"></a>
 
@@ -34,15 +33,13 @@ EngineProbe.hello(): Hello
 
 Binding symbol `og_engine_probe_hello` · publish builds: kept
 
-```ogt
-fn hello {
-  doc "Who is speaking: exact engine build identity, engine release, tick rate, renderer tier and build kind."
-  publish true
-  returns Hello
-}
+```rust
+/// Who is speaking: exact engine build identity, engine release, tick rate, renderer tier and build kind.
+#[og::publish(true)]
+fn hello() -> Hello;
 ```
 
-<sub>Module `probe` line 899</sub>
+<sub>Module `probe` line 1182</sub>
 
 <a id="member-EngineProbe-capture"></a>
 
@@ -71,30 +68,30 @@ EngineProbe.capture(width?: number, height?: number, fit?: number, region?: Scre
 
 Binding symbol `og_engine_probe_capture` · publish builds: kept
 
-```ogt
-fn capture {
-  doc "The frame of the current tick, rendered offscreen and read back as a PNG; null without a renderer (hello's tier `none`)."
-  doc "Size: width and height both 0 (or absent) is the render target's size; both 1 to 4096 renders that size with the same camera; one zero and one not is malformed. On the web the readback is asynchronous: requested on tick N, answered on N + 1."
-  doc "Fit: a long side past `fit` (CAPTURE_FIT, 1280, by default; 0 keeps the size) is downscaled by area mean. Region: a box of the surface (CSS px) cut before fitting."
-  aliases "screenshot, take a screenshot, grab the screen, frame capture, crop, zoom"
-  publish true
-  param width u32 "Width in pixels; 0 is the render target's." {
-    default 0
-  }
-  param height u32 "Height in pixels; 0 is the render target's." {
-    default 0
-  }
-  param fit u32 "The longest side the PNG may have; 0 keeps the rendered size." {
-    default 1280
-  }
-  param region Option.ScreenBox "A box of the play surface to cut out (CSS px); null is the whole frame." {
-    optional true
-  }
-  returns Option.Capture "Null without a renderer, or for a region outside the surface."
-}
+```rust
+/// The frame of the current tick, rendered offscreen and read back as a PNG; null without a renderer (hello's tier `none`).
+/// Size: width and height both 0 (or absent) is the render target's size; both 1 to 4096 renders that size with the same camera; one zero and one not is malformed. On the web the readback is asynchronous: requested on tick N, answered on N + 1.
+/// Fit: a long side past `fit` (CAPTURE_FIT, 1280, by default; 0 keeps the size) is downscaled by area mean. Region: a box of the surface (CSS px) cut before fitting.
+#[og::aliases("screenshot, take a screenshot, grab the screen, frame capture, crop, zoom")]
+#[og::publish(true)]
+#[og::returns("Null without a renderer, or for a region outside the surface.")]
+fn capture(
+    /// Width in pixels; 0 is the render target's.
+    #[og::default(0)]
+    width: u32,
+    /// Height in pixels; 0 is the render target's.
+    #[og::default(0)]
+    height: u32,
+    /// The longest side the PNG may have; 0 keeps the rendered size.
+    #[og::default(1280)]
+    fit: u32,
+    /// A box of the play surface to cut out (CSS px); null is the whole frame.
+    #[og::optional]
+    region: Option<ScreenBox>,
+) -> Option<Capture>;
 ```
 
-<sub>Module `probe` line 904</sub>
+<sub>Module `probe` line 1185</sub>
 
 <a id="member-EngineProbe-captureViews"></a>
 
@@ -119,25 +116,28 @@ EngineProbe.captureViews(views: readonly Viewpoint[], width?: number, height?: n
 
 Binding symbol `og_engine_probe_capture_views` · publish builds: dropped
 
-```ogt
-fn captureViews {
-  doc "The frame of the current tick from each of several viewpoints (1 to 16), all of the same tick, in one call; og.Camera is never written. What each frame extracts (levels of detail, streaming) is the main camera's. Size and fit as capture's; on the web it waits for each readback as capture does."
-  aliases "multiple viewpoints, several cameras, views, angles, front side top, multi-view capture"
-  param views List.Viewpoint "The cameras."
-  param width u32 "Width in pixels; 0 is the render target's." {
-    default 0
-  }
-  param height u32 "Height in pixels; 0 is the render target's." {
-    default 0
-  }
-  param fit u32 "The longest side a PNG may have; 0 keeps the rendered size." {
-    default 1280
-  }
-  returns Option.ViewFrames "Null without a renderer."
-}
+```rust
+/// The frame of the current tick from each of several viewpoints (1 to 16), all of the same tick, in one call; og.Camera is never written. What each frame extracts (levels of detail, streaming) is the main camera's. Size and fit as capture's; on the web it waits for each readback as capture does.
+#[og::aliases(
+    "multiple viewpoints, several cameras, views, angles, front side top, multi-view capture"
+)]
+#[og::returns("Null without a renderer.")]
+fn captureViews(
+    /// The cameras.
+    views: List<Viewpoint>,
+    /// Width in pixels; 0 is the render target's.
+    #[og::default(0)]
+    width: u32,
+    /// Height in pixels; 0 is the render target's.
+    #[og::default(0)]
+    height: u32,
+    /// The longest side a PNG may have; 0 keeps the rendered size.
+    #[og::default(1280)]
+    fit: u32,
+) -> Option<ViewFrames>;
 ```
 
-<sub>Module `probe` line 924</sub>
+<sub>Module `probe` line 1205</sub>
 
 <a id="member-EngineProbe-visible"></a>
 
@@ -159,16 +159,17 @@ EngineProbe.visible(id: string): Visibility | null
 
 Binding symbol `og_engine_probe_visible` · publish builds: dropped
 
-```ogt
-fn visible {
-  doc "Whether the main camera drew an entity in the last frame drawn and why: a reason code (DrawReason) with what it names, and its drawables drawn and culled, as the frame's own culls decided (occlusion included). Without a renderer nothing is culled: drawables answer untracked."
-  aliases "why is it not drawn, invisible, not showing, culled, frustum, hidden"
-  param id String "The probe id."
-  returns Option.Visibility "Null for an unknown entity, or a host without a scene view."
-}
+```rust
+/// Whether the main camera drew an entity in the last frame drawn and why: a reason code (DrawReason) with what it names, and its drawables drawn and culled, as the frame's own culls decided (occlusion included). Without a renderer nothing is culled: drawables answer untracked.
+#[og::aliases("why is it not drawn, invisible, not showing, culled, frustum, hidden")]
+#[og::returns("Null for an unknown entity, or a host without a scene view.")]
+fn visible(
+    /// The probe id.
+    id: String,
+) -> Option<Visibility>;
 ```
 
-<sub>Module `probe` line 939</sub>
+<sub>Module `probe` line 1223</sub>
 
 <a id="member-EngineProbe-marks"></a>
 
@@ -192,19 +193,21 @@ EngineProbe.marks(desc?: MarksDesc): MarkedCapture | null
 
 Binding symbol `og_engine_probe_marks` · publish builds: dropped
 
-```ogt
-fn marks {
-  doc "The frame of the current tick with a numbered box over each UI element and each scene entity it shows (Set-of-Mark), and what each number is: its path, kind, text, box, a point to pick it at, and the document or scene line that made it."
-  doc "The elements are those pickUi answers inside the surface, an element and a same-box ancestor marked once (the one that takes input, else the topmost); the entities are describe's, nearest first. Size and fit as capture's, the marks drawn at the fitted size; on the web it waits for its readback as capture does."
-  aliases "set of mark, set-of-mark, som, annotated screenshot, labelled screenshot, numbered boxes"
-  param desc MarksDesc "The size, the fit, what to mark and how many." {
-    flatten true
-  }
-  returns Option.MarkedCapture "Null without a renderer."
-}
+```rust
+/// The frame of the current tick with a numbered box over each UI element and each scene entity it shows (Set-of-Mark), and what each number is: its path, kind, text, box, a point to pick it at, and the document or scene line that made it.
+/// The elements are those pickUi answers inside the surface, an element and a same-box ancestor marked once (the one that takes input, else the topmost); the entities are describe's, nearest first. Size and fit as capture's, the marks drawn at the fitted size; on the web it waits for its readback as capture does.
+#[og::aliases(
+    "set of mark, set-of-mark, som, annotated screenshot, labelled screenshot, numbered boxes"
+)]
+#[og::returns("Null without a renderer.")]
+fn marks(
+    /// The size, the fit, what to mark and how many.
+    #[og::flatten]
+    desc: MarksDesc,
+) -> Option<MarkedCapture>;
 ```
 
-<sub>Module `probe` line 945</sub>
+<sub>Module `probe` line 1230</sub>
 
 <a id="member-EngineProbe-timeline"></a>
 
@@ -220,14 +223,12 @@ EngineProbe.timeline(): RunTimeline
 
 Binding symbol `og_engine_probe_timeline` · publish builds: dropped
 
-```ogt
-fn timeline {
-  doc "What happened in the run since the last call, each with its tick: inputs, command steps, screen changes, assertion firings and expectations. A tool that records or steps a run reads it to pick the frames where something happened (og render --keyframes) and to sync them to ticks."
-  returns RunTimeline
-}
+```rust
+/// What happened in the run since the last call, each with its tick: inputs, command steps, screen changes, assertion firings and expectations. A tool that records or steps a run reads it to pick the frames where something happened (og render --keyframes) and to sync them to ticks.
+fn timeline() -> RunTimeline;
 ```
 
-<sub>Module `probe` line 954</sub>
+<sub>Module `probe` line 1241</sub>
 
 <a id="member-EngineProbe-sweep"></a>
 
@@ -247,17 +248,17 @@ EngineProbe.sweep(desc?: SweepDesc): SweepResult | null
 
 Binding symbol `og_engine_probe_sweep` · publish builds: dropped
 
-```ogt
-fn sweep {
-  doc "A filmstrip over one tunable: per value, restore, patch, advance, capture."
-  param desc SweepDesc "The parameter, values, steps and size." {
-    flatten true
-  }
-  returns Option.SweepResult "Null for an unknown entity or parameter, or without a renderer."
-}
+```rust
+/// A filmstrip over one tunable: per value, restore, patch, advance, capture.
+#[og::returns("Null for an unknown entity or parameter, or without a renderer.")]
+fn sweep(
+    /// The parameter, values, steps and size.
+    #[og::flatten]
+    desc: SweepDesc,
+) -> Option<SweepResult>;
 ```
 
-<sub>Module `probe` line 958</sub>
+<sub>Module `probe` line 1243</sub>
 
 <a id="member-EngineProbe-reload"></a>
 
@@ -273,14 +274,13 @@ EngineProbe.reload(): ReloadReport | null
 
 Binding symbol `og_engine_probe_reload` · publish builds: dropped
 
-```ogt
-fn reload {
-  doc "Hot reload: snapshot, swap the game bundle, re-register components by name, restore."
-  returns Option.ReloadReport "Null when the new bundle fails to load; the old one keeps running."
-}
+```rust
+/// Hot reload: snapshot, swap the game bundle, re-register components by name, restore.
+#[og::returns("Null when the new bundle fails to load; the old one keeps running.")]
+fn reload() -> Option<ReloadReport>;
 ```
 
-<sub>Module `probe` line 965</sub>
+<sub>Module `probe` line 1250</sub>
 
 <a id="member-EngineProbe-snapshot"></a>
 
@@ -296,14 +296,12 @@ EngineProbe.snapshot(): SnapshotInfo | null
 
 Binding symbol `og_engine_probe_snapshot` · publish builds: dropped
 
-```ogt
-fn snapshot {
-  doc "Snapshot the whole world in the running process."
-  returns Option.SnapshotInfo
-}
+```rust
+/// Snapshot the whole world in the running process.
+fn snapshot() -> Option<SnapshotInfo>;
 ```
 
-<sub>Module `probe` line 969</sub>
+<sub>Module `probe` line 1253</sub>
 
 <a id="member-EngineProbe-restore"></a>
 
@@ -323,16 +321,17 @@ EngineProbe.restore(id: string): boolean
 
 Binding symbol `og_engine_probe_restore` · publish builds: dropped
 
-```ogt
-fn restore {
-  custom true
-  doc "Restore a snapshot taken by this process."
-  param id String "The snapshot id."
-  returns bool "False for an unknown id."
-}
+```rust
+/// Restore a snapshot taken by this process.
+#[og::custom]
+#[og::returns("False for an unknown id.")]
+fn restore(
+    /// The snapshot id.
+    id: String,
+) -> bool;
 ```
 
-<sub>Module `probe` line 973</sub>
+<sub>Module `probe` line 1255</sub>
 
 <a id="member-EngineProbe-dump"></a>
 
@@ -352,17 +351,19 @@ EngineProbe.dump(desc?: DumpDesc): DumpResult | null
 
 Binding symbol `og_engine_probe_dump` · publish builds: dropped
 
-```ogt
-fn dump {
-  doc "A world, entity, UI (`ui`, `ui:layers`, `ui:motion`), drawn, desync, or registered subsystem dump (`physics`, `render`, `audio`, `ai`, `nav`, `flow`, `story`, `motion`, `stream`, `platform`, `pulse`, `lanes`, `room`, `memory`, `determinism`, `inspector`)."
-  param desc DumpDesc "What to dump." {
-    flatten true
-  }
-  returns Option.DumpResult "Null for an unknown entity, or a desync dump without a lockstep session. An unknown name, or a subsystem dump that fails, is an error naming why."
-}
+```rust
+/// A world, entity, UI (`ui`, `ui:layers`, `ui:motion`), drawn, desync, or registered subsystem dump (`physics`, `render`, `audio`, `ai`, `nav`, `flow`, `story`, `motion`, `stream`, `platform`, `pulse`, `lanes`, `room`, `memory`, `determinism`, `inspector`).
+#[og::returns(
+    "Null for an unknown entity, or a desync dump without a lockstep session. An unknown name, or a subsystem dump that fails, is an error naming why."
+)]
+fn dump(
+    /// What to dump.
+    #[og::flatten]
+    desc: DumpDesc,
+) -> Option<DumpResult>;
 ```
 
-<sub>Module `probe` line 979</sub>
+<sub>Module `probe` line 1262</sub>
 
 <a id="member-EngineProbe-commands"></a>
 
@@ -382,15 +383,16 @@ EngineProbe.commands(script: string): CommandsReport | null
 
 Binding symbol `og_engine_probe_commands` · publish builds: dropped
 
-```ogt
-fn commands {
-  doc "Schedule a command script on simulation time, as `og run --commands`."
-  param script String "`t:action[:args];...`."
-  returns Option.CommandsReport "Null for a malformed script."
-}
+```rust
+/// Schedule a command script on simulation time, as `og run --commands`.
+#[og::returns("Null for a malformed script.")]
+fn commands(
+    /// `t:action[:args];...`.
+    script: String,
+) -> Option<CommandsReport>;
 ```
 
-<sub>Module `probe` line 986</sub>
+<sub>Module `probe` line 1271</sub>
 
 <a id="member-EngineProbe-listen"></a>
 
@@ -410,17 +412,17 @@ EngineProbe.listen(seconds?: number): Heard | null
 
 Binding symbol `og_engine_probe_listen` · publish builds: dropped
 
-```ogt
-fn listen {
-  doc "The last seconds of audio the host's mixer rendered (a null sink renders too, into a two-second ring), as a WAV with its peak and RMS: what a person would have heard."
-  param seconds f32 "How many seconds, 0 to 2." {
-    default 1
-  }
-  returns Option.Heard "Null without audio, or before anything was rendered."
-}
+```rust
+/// The last seconds of audio the host's mixer rendered (a null sink renders too, into a two-second ring), as a WAV with its peak and RMS: what a person would have heard.
+#[og::returns("Null without audio, or before anything was rendered.")]
+fn listen(
+    /// How many seconds, 0 to 2.
+    #[og::default(1)]
+    seconds: f32,
+) -> Option<Heard>;
 ```
 
-<sub>Module `probe` line 991</sub>
+<sub>Module `probe` line 1277</sub>
 
 <a id="member-EngineProbe-memory"></a>
 
@@ -436,14 +438,13 @@ EngineProbe.memory(): ProbeMemory | null
 
 Binding symbol `og_engine_probe_memory` · publish builds: dropped
 
-```ogt
-fn memory {
-  doc "What the engine holds: the wasm linear memory on the web or the process's resident memory natively, the engine's counted heap, the world's entities, the streaming budget and the audio bank, in the same shape on both hosts."
-  returns Option.ProbeMemory "Null from a host that gives no figures."
-}
+```rust
+/// What the engine holds: the wasm linear memory on the web or the process's resident memory natively, the engine's counted heap, the world's entities, the streaming budget and the audio bank, in the same shape on both hosts.
+#[og::returns("Null from a host that gives no figures.")]
+fn memory() -> Option<ProbeMemory>;
 ```
 
-<sub>Module `probe` line 998</sub>
+<sub>Module `probe` line 1284</sub>
 
 <a id="member-EngineProbe-describe"></a>
 
@@ -463,17 +464,16 @@ EngineProbe.describe(joints?: string): Description
 
 Binding symbol `og_engine_probe_describe` · publish builds: dropped
 
-```ogt
-fn describe {
-  doc "The frame of the current tick as data: the visible entities with screen boxes, depth order and occlusion from the entity-id pass, their names, archetypes and labels, and a skeleton's joints; the UI elements with rects and text; the camera. Answers without a renderer too (the pass runs on the CPU)."
-  param joints String "Which joints a skeleton lists: `all`, `humanoid` (only those with a humanoid role) or `none`." {
-    default "all"
-  }
-  returns Description
-}
+```rust
+/// The frame of the current tick as data: the visible entities with screen boxes, depth order and occlusion from the entity-id pass, their names, archetypes and labels, and a skeleton's joints; the UI elements with rects and text; the camera. Answers without a renderer too (the pass runs on the CPU).
+fn describe(
+    /// Which joints a skeleton lists: `all`, `humanoid` (only those with a humanoid role) or `none`.
+    #[og::default("all")]
+    joints: String,
+) -> Description;
 ```
 
-<sub>Module `probe` line 1002</sub>
+<sub>Module `probe` line 1287</sub>
 
 <a id="member-EngineProbe-expect"></a>
 
@@ -493,15 +493,16 @@ EngineProbe.expect(what: string): ExpectResult
 
 Binding symbol `og_engine_probe_expect` · publish builds: dropped
 
-```ogt
-fn expect {
-  doc "Evaluate one expectation now (the forms of the command channel's `expect:`); the result is also kept for expectations()."
-  param what String "The expectation, such as `entity:crate:within:0,0.4,-1,1,0.6,1`."
-  returns ExpectResult "A malformed expectation is a malformed call."
-}
+```rust
+/// Evaluate one expectation now (the forms of the command channel's `expect:`); the result is also kept for expectations().
+#[og::returns("A malformed expectation is a malformed call.")]
+fn expect(
+    /// The expectation, such as `entity:crate:within:0,0.4,-1,1,0.6,1`.
+    what: String,
+) -> ExpectResult;
 ```
 
-<sub>Module `probe` line 1009</sub>
+<sub>Module `probe` line 1293</sub>
 
 <a id="member-EngineProbe-expectations"></a>
 
@@ -517,14 +518,12 @@ EngineProbe.expectations(): ExpectReport
 
 Binding symbol `og_engine_probe_expectations` · publish builds: dropped
 
-```ogt
-fn expectations {
-  doc "Every expectation evaluated since the last call (scripts' `expect:` steps, programs, expect()), and the counts."
-  returns ExpectReport
-}
+```rust
+/// Every expectation evaluated since the last call (scripts' `expect:` steps, programs, expect()), and the counts.
+fn expectations() -> ExpectReport;
 ```
 
-<sub>Module `probe` line 1014</sub>
+<sub>Module `probe` line 1299</sub>
 
 <a id="member-EngineProbe-assertions"></a>
 
@@ -544,17 +543,16 @@ EngineProbe.assertions(take?: boolean): AssertReport
 
 Binding symbol `og_engine_probe_assertions` · publish builds: dropped
 
-```ogt
-fn assertions {
-  doc "The run's assertions (og.assert, the default invariants, `invariant:` steps): every site with whether it fired, each violated one's first violation with its tick, entity, record, field and value, each's buckets, and what never fired. With take, the report is answered and a new one starts: the sites stay listed, unfired, so an independent run (another playtest, a sibling fork) inherits none of this one's violations or coverage."
-  param take bool "Start a new report after answering this one." {
-    default false
-  }
-  returns AssertReport
-}
+```rust
+/// The run's assertions (og.assert, the default invariants, `invariant:` steps): every site with whether it fired, each violated one's first violation with its tick, entity, record, field and value, each's buckets, and what never fired. With take, the report is answered and a new one starts: the sites stay listed, unfired, so an independent run (another playtest, a sibling fork) inherits none of this one's violations or coverage.
+fn assertions(
+    /// Start a new report after answering this one.
+    #[og::default(false)]
+    take: bool,
+) -> AssertReport;
 ```
 
-<sub>Module `probe` line 1018</sub>
+<sub>Module `probe` line 1301</sub>
 
 <a id="member-EngineProbe-assertionEvents"></a>
 
@@ -570,14 +568,12 @@ EngineProbe.assertionEvents(): AssertEvents
 
 Binding symbol `og_engine_probe_assertion_events` · publish builds: dropped
 
-```ogt
-fn assertionEvents {
-  doc "The assertions' stream since the last call: each site's first firing, each each-bucket's first holding and each site's first violation, with its tick, in the order they happened (at most 4,096 between calls; more are counted in dropped). A tool that steps a run reads it after each advance and stops at the first violation, instead of reading the whole report."
-  returns AssertEvents
-}
+```rust
+/// The assertions' stream since the last call: each site's first firing, each each-bucket's first holding and each site's first violation, with its tick, in the order they happened (at most 4,096 between calls; more are counted in dropped). A tool that steps a run reads it after each advance and stops at the first violation, instead of reading the whole report.
+fn assertionEvents() -> AssertEvents;
 ```
 
-<sub>Module `probe` line 1025</sub>
+<sub>Module `probe` line 1307</sub>
 
 <a id="member-EngineProbe-observe"></a>
 
@@ -598,20 +594,19 @@ EngineProbe.observe(records?: readonly string[] | null, types?: boolean): unknow
 
 Binding symbol `og_engine_probe_observe` · publish builds: dropped
 
-```ogt
-fn observe {
-  doc "The game's reflected state as values: each of its resources' fields, and each of its components' fields on up to 256 entities by probe id (`{ tick, resources: { Score: { value } }, components: { Health: { hero: { hp } } } }`). Records names which (engine records too, `og.Transform`); empty is every record the game declared. What a search of the game's states abstracts its cells from (og explore)."
-  param records Option.List.String "The records to read; null or empty: the game's own." {
-    optional true
-  }
-  param types bool "Also answer `types`: each of those records' kind (component, resource or event) and fields with their type, min, max and variants, the events among them." {
-    default false
-  }
-  returns Json
-}
+```rust
+/// The game's reflected state as values: each of its resources' fields, and each of its components' fields on up to 256 entities by probe id (`{ tick, resources: { Score: { value } }, components: { Health: { hero: { hp } } } }`). Records names which (engine records too, `og.Transform`); empty is every record the game declared. What a search of the game's states abstracts its cells from (og explore).
+fn observe(
+    /// The records to read; null or empty: the game's own.
+    #[og::optional]
+    records: Option<List<String>>,
+    /// Also answer `types`: each of those records' kind (component, resource or event) and fields with their type, min, max and variants, the events among them.
+    #[og::default(false)]
+    types: bool,
+) -> Json;
 ```
 
-<sub>Module `probe` line 1029</sub>
+<sub>Module `probe` line 1309</sub>
 
 <a id="member-EngineProbe-pickUi"></a>
 
@@ -632,16 +627,20 @@ EngineProbe.pickUi(x: number, y: number): UiPickElement | null
 
 Binding symbol `og_engine_probe_pick_ui` · publish builds: dropped
 
-```ogt
-fn pickUi {
-  doc "The UI element under a point of the play surface: what pick names in the UI, with the document line that built it and the style rules that dress it. A tool asks it first, then pick for the scene."
-  param x f32 "Horizontal position in CSS pixels."
-  param y f32 "Vertical position in CSS pixels."
-  returns Option.UiPickElement "Null when no UI element that shows something or takes input is under the point."
-}
+```rust
+/// The UI element under a point of the play surface: what pick names in the UI, with the document line that built it and the style rules that dress it. A tool asks it first, then pick for the scene.
+#[og::returns(
+    "Null when no UI element that shows something or takes input is under the point."
+)]
+fn pickUi(
+    /// Horizontal position in CSS pixels.
+    x: f32,
+    /// Vertical position in CSS pixels.
+    y: f32,
+) -> Option<UiPickElement>;
 ```
 
-<sub>Module `probe` line 1039</sub>
+<sub>Module `probe` line 1318</sub>
 
 <a id="member-EngineProbe-logs"></a>
 
@@ -661,17 +660,16 @@ EngineProbe.logs(take?: boolean): ProbeLogs
 
 Binding symbol `og_engine_probe_logs` · publish builds: dropped
 
-```ogt
-fn logs {
-  doc "Recent probe log and warning entries (including refusal reasons from patch, reload and commands)."
-  param take bool "Clear the log ring after answering." {
-    default false
-  }
-  returns ProbeLogs
-}
+```rust
+/// Recent probe log and warning entries (including refusal reasons from patch, reload and commands).
+fn logs(
+    /// Clear the log ring after answering.
+    #[og::default(false)]
+    take: bool,
+) -> ProbeLogs;
 ```
 
-<sub>Module `probe` line 1045</sub>
+<sub>Module `probe` line 1328</sub>
 
 <a id="member-EngineProbe-set"></a>
 
@@ -692,16 +690,17 @@ EngineProbe.set(target: string, value: unknown): ProbeSetResult
 
 Binding symbol `og_engine_probe_set` · publish builds: dropped
 
-```ogt
-fn set {
-  doc "Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using a JSON value. No source files change; use og set for explicit checked TS literal edits."
-  param target String "Target path (`<entity>.<Component>.<field>` or `<Resource>.<field>`)."
-  param value Json "New JSON value."
-  returns ProbeSetResult
-}
+```rust
+/// Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using a JSON value. No source files change; use og set for explicit checked TS literal edits.
+fn set(
+    /// Target path (`<entity>.<Component>.<field>` or `<Resource>.<field>`).
+    target: String,
+    /// New JSON value.
+    value: Json,
+) -> ProbeSetResult;
 ```
 
-<sub>Module `probe` line 1052</sub>
+<sub>Module `probe` line 1334</sub>
 
 <a id="member-EngineProbe-get"></a>
 
@@ -721,12 +720,12 @@ EngineProbe.get(target: string): ProbeGetResult
 
 Binding symbol `og_engine_probe_get` · publish builds: dropped
 
-```ogt
-fn get {
-  doc "Synchronously read any reflected resource, resource field, entity, component, or component field."
-  param target String "Target path (`<Resource>[.<field>]` or `<entity>[.<Component>[.<field>]]`)."
-  returns ProbeGetResult
-}
+```rust
+/// Synchronously read any reflected resource, resource field, entity, component, or component field.
+fn get(
+    /// Target path (`<Resource>[.<field>]` or `<entity>[.<Component>[.<field>]]`).
+    target: String,
+) -> ProbeGetResult;
 ```
 
-<sub>Module `probe` line 1058</sub>
+<sub>Module `probe` line 1341</sub>

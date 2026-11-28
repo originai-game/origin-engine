@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.render.points(world: World, desc?: PointsDesc): Result<void>
 
 Binding symbol `og_render_points` · publish builds: kept
 
-```ogt
-fn points {
-  doc "Draw a point cloud this frame. Systems and commands may call it; the list is cleared at every tick."
-  param world World "The world whose renderer draws it."
-  param desc PointsDesc "The positions and the look."
-  returns Result.Void "Refused for a colours list whose length is not the points'."
+```rust
+/// Draw a point cloud this frame. Systems and commands may call it; the list is cleared at every tick.
+#[og::returns("Refused for a colours list whose length is not the points'.")]
+pub fn points(
+    /// The world whose renderer draws it.
+    world: World,
+    /// The positions and the look.
+    desc: PointsDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `render` line 3965</sub>
+<sub>Module `render` line 4539</sub>

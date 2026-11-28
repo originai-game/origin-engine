@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -24,17 +24,24 @@ og.shared.put<C extends AnyComponent>(world: World, key: string, component: C, v
 
 Binding symbol `og_shared_put` · publish builds: kept
 
-```ogt
-fn put {
-  doc "Create or change a shared object near this visitor: the server applies it in the order ops arrive, and every visitor near it (this one too) sees its og.SharedObject entity change; og.SharedOpAnswered says whether it was taken. Kept across server restarts when the server keeps a store."
-  generic C AnyComponent
-  param world World "The world."
-  param key String "The object's key in this world: 1 to 64 of letters, digits, `.`, `_`, `-`, `:` and `/` (`door/12`)."
-  param component C "The object component og.shared.shape named."
-  param value Partial.Value.C "Its fields; omitted ones take their defaults."
-  param desc SharedPutDesc "Where it is, and the version it expects."
-  returns Result.u32 "The op's number (og.SharedOpAnswered.op). Refused without a joined session, without an object shape, for another component, or a key that is not one."
+```rust
+/// Create or change a shared object near this visitor: the server applies it in the order ops arrive, and every visitor near it (this one too) sees its og.SharedObject entity change; og.SharedOpAnswered says whether it was taken. Kept across server restarts when the server keeps a store.
+#[og::returns(
+    "The op's number (og.SharedOpAnswered.op). Refused without a joined session, without an object shape, for another component, or a key that is not one."
+)]
+pub fn put<C: AnyComponent>(
+    /// The world.
+    world: World,
+    /// The object's key in this world: 1 to 64 of letters, digits, `.`, `_`, `-`, `:` and `/` (`door/12`).
+    key: String,
+    /// The object component og.shared.shape named.
+    component: C,
+    /// Its fields; omitted ones take their defaults.
+    value: Partial<Value<C>>,
+    /// Where it is, and the version it expects.
+    desc: SharedPutDesc,
+) -> Result<u32> {
 }
 ```
 
-<sub>Module `shared` line 247</sub>
+<sub>Module `shared` line 329</sub>

@@ -57,7 +57,7 @@ fn check<T: Reflect>(failures: &mut Vec<String>) {
     let module = T::schema();
     let Some(decl) = RECORDS.iter().find(|r| r.schema == module.name) else {
         failures.push(format!(
-            "{} is not declared in api/<module>.ogt",
+            "{} is not declared in api/<module>.rs",
             module.name
         ));
         return;
@@ -128,7 +128,7 @@ fn check<T: Reflect>(failures: &mut Vec<String>) {
                 .join(", ")
         };
         failures.push(format!(
-            "{}: api/<module>.ogt has fields [{}], the module registers [{}]",
+            "{}: api/<module>.rs has fields [{}], the module registers [{}]",
             module.name,
             show(&idl),
             show(&module)

@@ -1,6 +1,6 @@
 //! A checked scene snapshot shared by flattening, packing, HLOD and streaming.
 //! References are bound once, before consumers run. This is native data, not an
-//! OGT AST or a second author parser.
+//! intermediate text AST or a second author parser.
 use crate::cook::{source_content, source_schemas};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};

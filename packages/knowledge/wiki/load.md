@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `load` module
 
@@ -13,12 +13,15 @@ The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be 
 - **Core** (what most games use): `og.load.gltf`, `og.load.font`, `og.load.emitter`, `og.load.texture`, `og.load.animation`, `og.load.rig`, `og.load.flipbook`, `og.load.tilemap`, `og.load.vfx`; 82 more are advanced (`og api show load --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module load {
-  doc "Load cooked output: `og cook` turns content/**/*.ts and imported assets into cooked/ (.ogb blobs and the binary manifest cooked/bundle.ogb). The runtime reads only cooked/."
-  doc "Paths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`models/ship.glb`). Every blob is checked against the manifest's type, type hash and cook stamp."
-  doc "The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be fetching: keep pending handles and query status before instantiating. Pending loads complete at tick boundaries."
-  # declarations follow, each on its own page
+```rust
+//! Load cooked output: `og cook` turns content/**/*.ts and imported assets into cooked/ (.ogb blobs and the binary manifest cooked/bundle.ogb). The runtime reads only cooked/.
+//! Paths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`models/ship.glb`). Every blob is checked against the manifest's type, type hash and cook stamp.
+//! The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be fetching: keep pending handles and query status before instantiating. Pending loads complete at tick boundaries.
+#![og::module(
+    load,
+    core(gltf, font, emitter, texture, animation, rig, flipbook, tilemap, vfx)
+)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `load` line 1</sub>
@@ -67,8 +70,8 @@ module load {
 | [`og.load.environmentSun`](load/fn-environmentSun.md) | function | `(world: World, map: EnvironmentMap, rotation?: number, intensity?: number): Result<EnvironmentSun>` | The sun a cooked environment map holds apart from its image (sun: 'extract' in file.environment): the direction, colour and intensity to give a DirectionalLight, so the sun is counted once, casts sha… |
 | [`EnvironmentSunTurn`](load/type-EnvironmentSunTurn.md) | struct |  | The Environment.rotation og.load.environmentSunRotation answered, and where the map's sun stands after it. |
 | [`og.load.environmentSunRotation`](load/fn-environmentSunRotation.md) | function | `(world: World, map: EnvironmentMap, view: Vector3, azimuth: number): Result<EnvironmentSunTurn>` | The Environment.rotation that puts a cooked map's sun at `azimuth` around a view direction, so a sky is turned by where its sun should be ("light from behind the camera's left") instead of by a hand-… |
-| [`og.load.emitter`](load/fn-emitter.md) | function | `(world: World, path: string): Result<ParticleEmitter>` | A particle emitter asset for ParticleSystem.emitter, from a cooked `.ogt` of `type particles`: its shape, emission, motion, look, rendering (billboards, meshes or 2D sprites), collision, sub-emitters… |
-| [`og.load.effect`](load/fn-effect.md) | function | `(world: World, path: string): Result<EffectMaterial>` | An effect material for og.Trail.effect and og.Beam.effect, from a cooked `.ogt` of `type effect` (the file emitters and composed effects name with `effect`): its textures, UV motion, erosion, fresnel… |
+| [`og.load.emitter`](load/fn-emitter.md) | function | `(world: World, path: string): Result<ParticleEmitter>` | A particle emitter asset for ParticleSystem.emitter, from a cooked `file.particles` declaration: its shape, emission, motion, look, rendering (billboards, meshes or 2D sprites), collision, sub-emitte… |
+| [`og.load.effect`](load/fn-effect.md) | function | `(world: World, path: string): Result<EffectMaterial>` | An effect material for og.Trail.effect and og.Beam.effect, from a cooked `file.effect` declaration (referenced by emitters and composed effects): its textures, UV motion, erosion, fresnel and hook sh… |
 | [`og.load.shader`](load/fn-shader.md) | function | `(world: World, path: string): Result<Shader>` | A material shader for og.render.shaderMaterial, from a cooked TS file.shader declaration (its WGSL compiled by the cook for every back end): mode {kind:'hooks'} (the default) defines hooks of the lit… |
 | [`og.load.post`](load/fn-post.md) | function | `(world: World, path: string): Result<Post>` | A custom post pass for PostEffects.custom, from a cooked TS file.post declaration: code (inline WGSL or input.text of a module-relative source) defining fn post(f: PostInput, p: Params) -> vec4<f32>,… |
 | [`og.load.vector`](load/fn-vector.md) | function | `(world: World, path: string): Result<VectorArt>` | A cooked vector from a TS file.vector declaration: source is a module-relative SVG path, or svg supplies inline XML, with optional positive tolerance in view-box units. |
@@ -87,11 +90,11 @@ module load {
 | [`og.load.animgraph`](load/fn-animgraph.md) | function | `(world: World, path: string): Result<GraphAsset>` | Load a cooked file.animgraph TS asset. |
 | [`og.load.rig`](load/fn-rig.md) | function | `(world: World, path: string): Result<Rig>` | Load a checked file.rig humanoid map for og.anim.retarget and og.anim.humanoid. |
 | [`og.load.flipbook`](load/fn-flipbook.md) | function | `(world: World, path: string): Result<FlipbookInfo>` | Load a cooked file.flipbook by canonical content ID and register its native sheet with og.flipbook. |
-| [`og.load.tilemap`](load/fn-tilemap.md) | function | `(world: World, path: string): Result<TilemapInfo>` | Load a cooked map (a tilemap `.ogt`, a Tiled `.tmj` or an LDtk `.ldtk`), its tilesets and their textures. |
+| [`og.load.tilemap`](load/fn-tilemap.md) | function | `(world: World, path: string): Result<TilemapInfo>` | Load a cooked map (a `file.tilemap`, a Tiled `.tmj` or an LDtk `.ldtk`), its tilesets and their textures. |
 | [`og.load.video`](load/fn-video.md) | function | `(world: World, path: string): Result<VideoInfo>` | Load cooked footage authored with file.video in content/**/*.ts, which og cook turns with ffmpeg into a clip (a texture array of its frames) or a stream (AV1, decoded as it plays) and its sound track. |
 | [`og.load.videoInfo`](load/fn-videoInfo.md) | function | `(world: World, video: Video): Result<VideoInfo>` | A loaded video's size, frames, rate, length, texture and sound. |
-| [`og.load.timeline`](load/fn-timeline.md) | function | `(world: World, path: string): Result<TimelineAsset>` | Load a timeline: an `.ogt` of `type timeline` (the og.timeline module's file: duration, paths and tracks of keys), cooked with its caption files imported. |
-| [`og.load.vfx`](load/fn-vfx.md) | function | `(world: World, path: string): Result<VfxAsset>` | Load a composed effect: an `.ogt` of `type vfx` (the og.vfx module's file) or an Effekseer effect (`.efkproj`, `.efkefc`) the cook converts, with every emitter, effect material, model, flipbook sheet… |
+| [`og.load.timeline`](load/fn-timeline.md) | function | `(world: World, path: string): Result<TimelineAsset>` | Load a timeline: a `file.timeline` declaration (the og.timeline module's file: duration, paths and tracks of keys), cooked with its caption files imported. |
+| [`og.load.vfx`](load/fn-vfx.md) | function | `(world: World, path: string): Result<VfxAsset>` | Load a composed effect: a `file.vfx` declaration (the og.vfx module's file) or an Effekseer effect (`.efkproj`, `.efkefc`) the cook converts, with every emitter, effect material, model, flipbook shee… |
 | [`og.load.rig2d`](load/fn-rig2d.md) | function | `(world: World, path: string): Result<Rig2DInfo>` | Load a cooked file.rig2d TS declaration by canonical content ID and its texture, and register it with og.skeleton2d. |
 | [`LoadBudget`](load/type-LoadBudget.md) | desc struct |  | The limits an uncooked load (og.load.imageData, og.load.gltfData, og.load.environmentData) is held to: content a player or a generator made is untrusted, so each limit is checked from the file's head… |
 | [`ImageKind`](load/type-ImageKind.md) | enum |  | How an uncooked image's texels are read, as a cooked texture's `kind`. |
@@ -131,57 +134,42 @@ Each is a factory, `TextureArray(value?, options?)`, that makes one field of a c
 | <a id="column-Font"></a>`Font` | `Font` | `Uint32Array` | 2 | A Font handle field (0 is none): a font og.load.font answered, kept for og.render.text or og.ui.configure. |
 | <a id="column-Style"></a>`Style` | `Style` | `Uint32Array` | 2 | A Style handle field (0 is none): a UI style og.load.style answered, kept for og.ui.configure. |
 
-```ogt
-column TextureArray {
-  doc "A TextureArray handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value TextureArray
-}
+```rust
+/// A TextureArray handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = TextureArray)]
+pub struct TextureArray;
 ```
 
-<sub>Module `load` line 29</sub>
+<sub>Module `load` line 53</sub>
 
-```ogt
-column Asset {
-  doc "An Asset handle field."
-  array Uint32Array
-  stride 2
-  value Asset
-}
-```
-
-<sub>Module `load` line 36</sub>
-
-```ogt
-column Sound {
-  doc "A Sound handle field."
-  array Uint32Array
-  stride 2
-  value Sound
-}
-```
-
-<sub>Module `load` line 43</sub>
-
-```ogt
-column Font {
-  doc "A Font handle field (0 is none): a font og.load.font answered, kept for og.render.text or og.ui.configure."
-  array Uint32Array
-  stride 2
-  value Font
-}
-```
-
-<sub>Module `load` line 50</sub>
-
-```ogt
-column Style {
-  doc "A Style handle field (0 is none): a UI style og.load.style answered, kept for og.ui.configure."
-  array Uint32Array
-  stride 2
-  value Style
-}
+```rust
+/// An Asset handle field.
+#[og::column(array = Uint32Array, stride = 2, value = Asset)]
+pub struct Asset;
 ```
 
 <sub>Module `load` line 57</sub>
+
+```rust
+/// A Sound handle field.
+#[og::column(array = Uint32Array, stride = 2, value = Sound)]
+pub struct Sound;
+```
+
+<sub>Module `load` line 61</sub>
+
+```rust
+/// A Font handle field (0 is none): a font og.load.font answered, kept for og.render.text or og.ui.configure.
+#[og::column(array = Uint32Array, stride = 2, value = Font)]
+pub struct Font;
+```
+
+<sub>Module `load` line 65</sub>
+
+```rust
+/// A Style handle field (0 is none): a UI style og.load.style answered, kept for og.ui.configure.
+#[og::column(array = Uint32Array, stride = 2, value = Style)]
+pub struct Style;
+```
+
+<sub>Module `load` line 69</sub>

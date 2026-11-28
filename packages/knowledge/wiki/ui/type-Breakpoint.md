@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -17,14 +17,18 @@ A string: one of the variants below. The zero value is `"desktop"`.
 | `"phoneLandscape"` | The shorter side under 600, wider than tall. |
 | `"phonePortrait"` | The shorter side under 600, taller than wide. |
 
-```ogt
-enum Breakpoint {
-  doc "The play surface's size class."
-  variant desktop "1024 CSS px wide or more, the shorter side 600 or more."
-  variant tablet "The shorter side 600 or more, under 1024 wide."
-  variant phoneLandscape "The shorter side under 600, wider than tall."
-  variant phonePortrait "The shorter side under 600, taller than wide."
+```rust
+/// The play surface's size class.
+pub enum Breakpoint {
+    /// 1024 CSS px wide or more, the shorter side 600 or more.
+    desktop,
+    /// The shorter side 600 or more, under 1024 wide.
+    tablet,
+    /// The shorter side under 600, wider than tall.
+    phoneLandscape,
+    /// The shorter side under 600, taller than wide.
+    phonePortrait,
 }
 ```
 
-<sub>Module `ui` line 194</sub>
+<sub>Module `ui` line 259</sub>

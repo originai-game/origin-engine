@@ -912,7 +912,7 @@ pub(crate) type StartFn = fn(&Engine) -> Result<(), String>;
 /// Run before GameDesc.start, after GameDesc.look: a failure is the
 /// engine's start failure, in the words returned.
 pub(crate) const BEFORE_START: &[StartFn] = &[
-    // project.ogt's `flow`, which start may read (og.flow.current) or
+    // project.ts's `flow`, which start may read (og.flow.current) or
     // pause behind a title screen. Taken here, so a game without one never
     // calls into the story module (wasm-modules.json).
     |e| {

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `play` module
 
@@ -8,10 +8,10 @@ Mechanisms that span domains, as facts. An og.HitVolume (on a bone through og.Bo
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module play {
-  doc "Mechanisms that span domains, as facts. An og.HitVolume (on a bone through og.BoneAttachment, or on any entity) is swept from where it was at the last tick to where it is, so a fast swing meets what it passed through, and strikes each og.HurtVolume of another team, and the colliders on its layers, once a swing: og.HitEvent. og.play.candidates lists what is in range, in a cone and in sight. Damage, prompts and choices are the game's rules."
-  # declarations follow, each on its own page
+```rust
+//! Mechanisms that span domains, as facts. An og.HitVolume (on a bone through og.BoneAttachment, or on any entity) is swept from where it was at the last tick to where it is, so a fast swing meets what it passed through, and strikes each og.HurtVolume of another team, and the colliders on its layers, once a swing: og.HitEvent. og.play.candidates lists what is in range, in a cone and in sight. Damage, prompts and choices are the game's rules.
+#![og::module(play)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `play` line 1</sub>
@@ -37,13 +37,10 @@ Each is a factory, `VolumeShape(value?, options?)`, that makes one field of a co
 |---|---|---|---|---|
 | <a id="column-VolumeShape"></a>`VolumeShape` | `VolumeShape` | `Uint32Array` | 1 | A VolumeShape field: the variant's index. |
 
-```ogt
-column VolumeShape {
-  doc "A VolumeShape field: the variant's index."
-  array Uint32Array
-  stride 1
-  value VolumeShape
-}
+```rust
+/// A VolumeShape field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = VolumeShape)]
+pub struct VolumeShape;
 ```
 
-<sub>Module `play` line 11</sub>
+<sub>Module `play` line 14</sub>

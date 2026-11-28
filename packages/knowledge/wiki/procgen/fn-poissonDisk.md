@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -22,13 +22,19 @@ og.procgen.poissonDisk(desc?: PoissonDesc): Result<readonly Vector2[]>
 
 Binding symbol `og_procgen_poisson_disk` · publish builds: kept
 
-```ogt
-fn poissonDisk {
-  doc "Poisson-disk points in [0, width) × [0, height), in the order they were placed."
-  aliases "blue noise, scatter points, even distribution, object placement, minimum distance sampling"
-  param desc PoissonDesc "The area, the radius and the seed."
-  returns Result.List.Vector2 "Refused for a size or radius that is not finite and above 0, or a radius so small the area needs more than 16,777,216 grid cells."
+```rust
+/// Poisson-disk points in [0, width) × [0, height), in the order they were placed.
+#[og::aliases(
+    "blue noise, scatter points, even distribution, object placement, minimum distance sampling"
+)]
+#[og::returns(
+    "Refused for a size or radius that is not finite and above 0, or a radius so small the area needs more than 16,777,216 grid cells."
+)]
+pub fn poissonDisk(
+    /// The area, the radius and the seed.
+    desc: PoissonDesc,
+) -> Result<List<Vector2>> {
 }
 ```
 
-<sub>Module `procgen` line 168</sub>
+<sub>Module `procgen` line 212</sub>

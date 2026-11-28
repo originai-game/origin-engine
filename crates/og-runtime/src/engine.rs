@@ -488,7 +488,7 @@ pub(crate) struct GameDecl {
     /// themselves run in TypeScript, before world.restore reaches the host).
     pub migrations: Vec<u32>,
     /// Which of tick, seed, scenes, scene, look and saveVersion GameDesc set: the others
-    /// take project.ogt's ([`with_project`]), else their defaults.
+    /// take project.ts's ([`with_project`]), else their defaults.
     pub given: Given,
 }
 
@@ -564,7 +564,7 @@ pub(crate) fn check_migrations(game: &GameDecl) -> Result<(), String> {
     Ok(())
 }
 
-/// GameDesc with project.ogt's values for the fields it left unset. A field
+/// GameDesc with project.ts's values for the fields it left unset. A field
 /// set in both places to different values is refused: one value has one
 /// home, and the two would drift apart silently.
 pub(crate) fn with_project(mut game: GameDecl, p: &ProjectStartup) -> Result<GameDecl, String> {

@@ -232,7 +232,7 @@ impl StreamView {
 /// A stream: its index, read from its cooked file once a player wants its
 /// frames, and its chunks, which land and go as players need them.
 pub(crate) struct StreamSource {
-    /// Base cooked video asset id (e.g. `videos/intro.ogt`).
+    /// Base cooked video asset id (e.g. `base/videos/intro`).
     base_id: String,
     /// Full source resolution (width, height) for quality selection.
     base_size: (u32, u32),

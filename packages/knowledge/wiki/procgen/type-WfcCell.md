@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ A cell fixed before generation starts (an entrance, a river's source).
 | `tile` | `number` | `0` | — | — | — | The tile's index in WfcDesc.tiles. |
 | `quarterTurns` | `number` | `0` | — | — | — | Quarter turns clockwise, 0 to 3. |
 
-```ogt
-struct WfcCell {
-  doc "A cell fixed before generation starts (an entrance, a river's source)."
-  field x u32 "The column."
-  field y u32 "The row."
-  field tile u32 "The tile's index in WfcDesc.tiles."
-  field quarterTurns u32 "Quarter turns clockwise, 0 to 3."
+```rust
+/// A cell fixed before generation starts (an entrance, a river's source).
+pub struct WfcCell {
+    /// The column.
+    pub x: u32,
+    /// The row.
+    pub y: u32,
+    /// The tile's index in WfcDesc.tiles.
+    pub tile: u32,
+    /// Quarter turns clockwise, 0 to 3.
+    pub quarterTurns: u32,
 }
 ```
 
-<sub>Module `procgen` line 252</sub>
+<sub>Module `procgen` line 320</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.load.imageInfo(world: World, asset: Asset): Result<ImageInfo>
 
 Binding symbol `og_load_image_info` · publish builds: kept
 
-```ogt
-fn imageInfo {
-  doc "A ready uncooked image's texture and size."
-  param world World "The world that owns the asset."
-  param asset Asset "A handle og.load.imageData answered."
-  returns Result.ImageInfo "Refused while it is pending (say so), when it failed (with its reason) or for another kind of asset."
+```rust
+/// A ready uncooked image's texture and size.
+#[og::returns(
+    "Refused while it is pending (say so), when it failed (with its reason) or for another kind of asset."
+)]
+pub fn imageInfo(
+    /// The world that owns the asset.
+    world: World,
+    /// A handle og.load.imageData answered.
+    asset: Asset,
+) -> Result<ImageInfo> {
 }
 ```
 
-<sub>Module `load` line 724</sub>
+<sub>Module `load` line 1009</sub>

@@ -1,4 +1,4 @@
-// Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate.
+// Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate.
 // The column factories and constants the IDL declares, re-exported by src/index.ts.
 // A factory's default is its kind's zero value: an enum's first variant, a null handle.
 

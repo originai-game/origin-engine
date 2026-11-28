@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -17,16 +17,22 @@ Who speaks a line.
 | `expression` | `string` | `""` | — | — | — | The portrait's variant: the line's `expression`, else the speaker's. |
 | `side` | `string` | `""` | — | — | — | left, right or center (VN staging). |
 
-```ogt
-struct SpeakerView {
-  doc "Who speaks a line."
-  field id String "The speaker's id (`narrator` for the narrator)."
-  field name String "Its name, resolved in the active locale (empty for the narrator)."
-  field entity Entity "The entity playing it (StartDesc.cast; 0: none)."
-  field portrait String "A portrait image's asset path (empty: none)."
-  field expression String "The portrait's variant: the line's `expression`, else the speaker's."
-  field side String "left, right or center (VN staging)."
+```rust
+/// Who speaks a line.
+pub struct SpeakerView {
+    /// The speaker's id (`narrator` for the narrator).
+    pub id: String,
+    /// Its name, resolved in the active locale (empty for the narrator).
+    pub name: String,
+    /// The entity playing it (StartDesc.cast; 0: none).
+    pub entity: Entity,
+    /// A portrait image's asset path (empty: none).
+    pub portrait: String,
+    /// The portrait's variant: the line's `expression`, else the speaker's.
+    pub expression: String,
+    /// left, right or center (VN staging).
+    pub side: String,
 }
 ```
 
-<sub>Module `story` line 96</sub>
+<sub>Module `story` line 136</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -23,14 +23,19 @@ og.load.animation(world: World, path: string): Result<Animation>
 
 Binding symbol `og_load_animation` · publish builds: kept
 
-```ogt
-fn animation {
-  doc "Load a cooked glTF's animation (its `<model>#anim` blob: the rig, the clips, the skin and morph streams) and register its skeleton and clips with og.anim. Loading the same model again answers the same handles."
-  doc "Clips are cooked as f32 samples or, with `animation { compress true }` in the model's import settings, as quantised keys within a tolerance; either way every frame is rebuilt here and the clip plays as f32. Morph targets are cooked sparse."
-  param world World "The world whose animation owns the assets."
-  param path String "The model's asset id, such as `models/walker.glb` (a `#anim` suffix is accepted)."
-  returns Result.Animation "Refused for an uncooked path, a model the cook wrote no `#anim` blob for (no skins, clips or morph targets), a cook stamp mismatch or an invalid rig."
+```rust
+/// Load a cooked glTF's animation (its `<model>#anim` blob: the rig, the clips, the skin and morph streams) and register its skeleton and clips with og.anim. Loading the same model again answers the same handles.
+/// Clips are cooked as f32 samples or, with `animation { compress true }` in the model's import settings, as quantised keys within a tolerance; either way every frame is rebuilt here and the clip plays as f32. Morph targets are cooked sparse.
+#[og::returns(
+    "Refused for an uncooked path, a model the cook wrote no `#anim` blob for (no skins, clips or morph targets), a cook stamp mismatch or an invalid rig."
+)]
+pub fn animation(
+    /// The world whose animation owns the assets.
+    world: World,
+    /// The model's asset id, such as `models/walker.glb` (a `#anim` suffix is accepted).
+    path: String,
+) -> Result<Animation> {
 }
 ```
 
-<sub>Module `load` line 473</sub>
+<sub>Module `load` line 640</sub>

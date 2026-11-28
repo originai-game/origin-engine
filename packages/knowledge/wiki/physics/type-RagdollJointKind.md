@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -15,12 +15,14 @@ A string: one of the variants below. The zero value is `"coneTwist"`.
 | `"coneTwist"` | Swing cone and twist about the bone axis. |
 | `"hinge"` | One angular degree of freedom about hingeAxis. |
 
-```ogt
-enum RagdollJointKind {
-  doc "A ragdoll joint's angular degrees of freedom."
-  variant coneTwist "Swing cone and twist about the bone axis."
-  variant hinge "One angular degree of freedom about hingeAxis."
+```rust
+/// A ragdoll joint's angular degrees of freedom.
+pub enum RagdollJointKind {
+    /// Swing cone and twist about the bone axis.
+    coneTwist,
+    /// One angular degree of freedom about hingeAxis.
+    hinge,
 }
 ```
 
-<sub>Module `physics` line 2518</sub>
+<sub>Module `physics` line 2828</sub>

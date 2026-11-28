@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`net`](../net.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.net.status(world: World): LockstepStatus
 
 Binding symbol `og_net_status` · publish builds: kept
 
-```ogt
-fn status {
-  doc "Lockstep on this peer: running, the seats and who it waits for."
-  param world World "The world."
-  returns LockstepStatus
+```rust
+/// Lockstep on this peer: running, the seats and who it waits for.
+pub fn status(
+    /// The world.
+    world: World,
+) -> LockstepStatus {
 }
 ```
 
-<sub>Module `net` line 232</sub>
+<sub>Module `net` line 300</sub>

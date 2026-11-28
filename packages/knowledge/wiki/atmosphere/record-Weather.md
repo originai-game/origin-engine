@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`atmosphere`](../atmosphere.md) · [index](../index.md)
 
@@ -26,69 +26,70 @@ Token `og.Weather`, registered under the schema name `og.Weather`; its value typ
 | `dim` | `number` | `1` | 0 … 1 | `ratio` | tunable | How much of the preset's cloud cover and dimming of the sunlight applies. |
 | `layer` | `number` | `50` | — | — | — | With an orthographic camera (2D), the sprite layer the particles draw in. |
 
-```ogt
-resource Weather {
-  doc "A weather preset around the camera: particles (rain, snow, dust), its fog (unless og.Fog is enabled, which takes precedence), the cloud cover rain and snow fall from (og.Clouds closed to it, or a deck of the weather's own under a procedural sky) and the light under it, dimmed once. Particles are simulated by the renderer from the tick, so they look the same on every run; they never touch the simulation."
-  field kind u32 "WEATHER_NONE 0, WEATHER_RAIN 1, WEATHER_SNOW 2, WEATHER_DUST 3, WEATHER_MIST 4." {
-    min 0
-    max 4
-    label "Kind"
-  }
-  field intensity f32 "How heavy: the share of the particles born, the fog, the cover and the dimming. The weather drawn follows it over `change`, keeping the particles in the air." {
-    default 1
-    min 0
-    max 2
-    tunable true
-  }
-  field change f32 "How long the weather takes to follow a change of kind or intensity: the drawn intensity moves by 1 in this many seconds, a new kind building as the one before thins out. The first tick takes the weather as it is; 0 switches at once." {
-    default 20
-    min 0
-    max 600
-    unit s
-    tunable true
-  }
-  field drawnKind u32 "The kind drawn now, which follows `kind` (written by the tick)." {
-    readonly true
-  }
-  field drawnIntensity f32 "The intensity drawn now, which follows `intensity` over `change`; -1 before the first tick (written by the tick)." {
-    default -1
-    readonly true
-  }
-  field fadingKind u32 "The kind thinning out after a switch, 0 when none is (written by the tick)." {
-    readonly true
-  }
-  field fadingIntensity f32 "How much of fadingKind is still drawn (written by the tick)." {
-    readonly true
-  }
-  field settling f32 "Seconds the faded kind's last particles still fall once fadingIntensity reaches 0 (written by the tick)." {
-    readonly true
-    unit s
-  }
-  field wind Vector3 "A wind of the weather's own on the particles, added to og.Wind's." {
-    unit mps
-    tunable true
-  }
-  field radius f32 "The size of the region around the camera the particles fill. Rain's streaks fill at most its nearest 10 m: farther drops are thinner than a pixel, and its fog draws them." {
-    default 18
-    min 1
-    max 200
-    unit m
-    tunable true
-  }
-  field tint Color "Multiplies the particles' colour." {
-    default 1 1 1
-  }
-  field dim f32 "How much of the preset's cloud cover and dimming of the sunlight applies." {
-    default 1
-    min 0
-    max 1
-    unit ratio
-    tunable true
-  }
-  field layer i32 "With an orthographic camera (2D), the sprite layer the particles draw in." {
-    default 50
-  }
+```rust
+/// A weather preset around the camera: particles (rain, snow, dust), its fog (unless og.Fog is enabled, which takes precedence), the cloud cover rain and snow fall from (og.Clouds closed to it, or a deck of the weather's own under a procedural sky) and the light under it, dimmed once. Particles are simulated by the renderer from the tick, so they look the same on every run; they never touch the simulation.
+#[og::resource]
+pub struct Weather {
+    /// WEATHER_NONE 0, WEATHER_RAIN 1, WEATHER_SNOW 2, WEATHER_DUST 3, WEATHER_MIST 4.
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::label("Kind")]
+    pub kind: u32,
+    /// How heavy: the share of the particles born, the fog, the cover and the dimming. The weather drawn follows it over `change`, keeping the particles in the air.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub intensity: f32,
+    /// How long the weather takes to follow a change of kind or intensity: the drawn intensity moves by 1 in this many seconds, a new kind building as the one before thins out. The first tick takes the weather as it is; 0 switches at once.
+    #[og::default(20)]
+    #[og::min(0)]
+    #[og::max(600)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub change: f32,
+    /// The kind drawn now, which follows `kind` (written by the tick).
+    #[og::readonly]
+    pub drawnKind: u32,
+    /// The intensity drawn now, which follows `intensity` over `change`; -1 before the first tick (written by the tick).
+    #[og::default(-1)]
+    #[og::readonly]
+    pub drawnIntensity: f32,
+    /// The kind thinning out after a switch, 0 when none is (written by the tick).
+    #[og::readonly]
+    pub fadingKind: u32,
+    /// How much of fadingKind is still drawn (written by the tick).
+    #[og::readonly]
+    pub fadingIntensity: f32,
+    /// Seconds the faded kind's last particles still fall once fadingIntensity reaches 0 (written by the tick).
+    #[og::unit(s)]
+    #[og::readonly]
+    pub settling: f32,
+    /// A wind of the weather's own on the particles, added to og.Wind's.
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub wind: Vector3,
+    /// The size of the region around the camera the particles fill. Rain's streaks fill at most its nearest 10 m: farther drops are thinner than a pixel, and its fog draws them.
+    #[og::default(18)]
+    #[og::min(1)]
+    #[og::max(200)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub radius: f32,
+    /// Multiplies the particles' colour.
+    #[og::default(1, 1, 1)]
+    pub tint: Color,
+    /// How much of the preset's cloud cover and dimming of the sunlight applies.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub dim: f32,
+    /// With an orthographic camera (2D), the sprite layer the particles draw in.
+    #[og::default(50)]
+    pub layer: i32,
 }
 ```
 
-<sub>Module `atmosphere` line 630</sub>
+<sub>Module `atmosphere` line 672</sub>

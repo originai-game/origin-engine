@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -97,210 +97,172 @@ Token `og.Gamepad`, registered under the schema name `og.Gamepad`; its value typ
 | `triggers6` | `Vector2` | `{ x: 0, y: 0 }` | — | — | read only | The left (x) and right (y) triggers of pad 6, 0 to 1. |
 | `triggers7` | `Vector2` | `{ x: 0, y: 0 }` | — | — | read only | The left (x) and right (y) triggers of pad 7, 0 to 1. |
 
-```ogt
-resource Gamepad {
-  doc "Up to eight gamepads at the start of this tick (og-input's og.Gamepad), in the W3C standard layout. A pad is world state and replays."
-  doc "Button masks are bit `GamepadButton` index per pad; edges last exactly one tick, and a press and a release between two ticks leave both edges set. Read them through the methods. Pads are in the W3C standard layout, mapped from what the host sent; sticks and triggers are past no dead zone: dead zones are the actions' (og.input.setDeadzones). `devices` holds each pad's family (og.input.padDevice)."
-  group "Pads"
-  field connectedMask u32 "Connected pads: bit `pad`." {
-    readonly true
-  }
-  field devices u32 "Each pad's family, four bits per pad (pad p at bit 4p): an InputDevice index (1 xbox, 2 playstation, 3 switch, 4 gamepad), 0 for a pad not connected." {
-    readonly true
-  }
-  group "Buttons held"
-  field buttons0 u32 "Held buttons of pad 0." {
-    readonly true
-  }
-  field buttons1 u32 "Held buttons of pad 1." {
-    readonly true
-  }
-  field buttons2 u32 "Held buttons of pad 2." {
-    readonly true
-  }
-  field buttons3 u32 "Held buttons of pad 3." {
-    readonly true
-  }
-  field buttons4 u32 "Held buttons of pad 4." {
-    readonly true
-  }
-  field buttons5 u32 "Held buttons of pad 5." {
-    readonly true
-  }
-  field buttons6 u32 "Held buttons of pad 6." {
-    readonly true
-  }
-  field buttons7 u32 "Held buttons of pad 7." {
-    readonly true
-  }
-  group "Went down this tick"
-  field justPressed0 u32 "Buttons of pad 0 that went down this tick." {
-    readonly true
-  }
-  field justPressed1 u32 "Buttons of pad 1 that went down this tick." {
-    readonly true
-  }
-  field justPressed2 u32 "Buttons of pad 2 that went down this tick." {
-    readonly true
-  }
-  field justPressed3 u32 "Buttons of pad 3 that went down this tick." {
-    readonly true
-  }
-  field justPressed4 u32 "Buttons of pad 4 that went down this tick." {
-    readonly true
-  }
-  field justPressed5 u32 "Buttons of pad 5 that went down this tick." {
-    readonly true
-  }
-  field justPressed6 u32 "Buttons of pad 6 that went down this tick." {
-    readonly true
-  }
-  field justPressed7 u32 "Buttons of pad 7 that went down this tick." {
-    readonly true
-  }
-  group "Went up this tick"
-  field justReleased0 u32 "Buttons of pad 0 that went up this tick." {
-    readonly true
-  }
-  field justReleased1 u32 "Buttons of pad 1 that went up this tick." {
-    readonly true
-  }
-  field justReleased2 u32 "Buttons of pad 2 that went up this tick." {
-    readonly true
-  }
-  field justReleased3 u32 "Buttons of pad 3 that went up this tick." {
-    readonly true
-  }
-  field justReleased4 u32 "Buttons of pad 4 that went up this tick." {
-    readonly true
-  }
-  field justReleased5 u32 "Buttons of pad 5 that went up this tick." {
-    readonly true
-  }
-  field justReleased6 u32 "Buttons of pad 6 that went up this tick." {
-    readonly true
-  }
-  field justReleased7 u32 "Buttons of pad 7 that went up this tick." {
-    readonly true
-  }
-  group "Left sticks"
-  field leftStick0 Vector2 "The left stick of pad 0, -1 to 1, y down." {
-    readonly true
-  }
-  field leftStick1 Vector2 "The left stick of pad 1, -1 to 1, y down." {
-    readonly true
-  }
-  field leftStick2 Vector2 "The left stick of pad 2, -1 to 1, y down." {
-    readonly true
-  }
-  field leftStick3 Vector2 "The left stick of pad 3, -1 to 1, y down." {
-    readonly true
-  }
-  field leftStick4 Vector2 "The left stick of pad 4, -1 to 1, y down." {
-    readonly true
-  }
-  field leftStick5 Vector2 "The left stick of pad 5, -1 to 1, y down." {
-    readonly true
-  }
-  field leftStick6 Vector2 "The left stick of pad 6, -1 to 1, y down." {
-    readonly true
-  }
-  field leftStick7 Vector2 "The left stick of pad 7, -1 to 1, y down." {
-    readonly true
-  }
-  group "Right sticks"
-  field rightStick0 Vector2 "The right stick of pad 0, -1 to 1, y down." {
-    readonly true
-  }
-  field rightStick1 Vector2 "The right stick of pad 1, -1 to 1, y down." {
-    readonly true
-  }
-  field rightStick2 Vector2 "The right stick of pad 2, -1 to 1, y down." {
-    readonly true
-  }
-  field rightStick3 Vector2 "The right stick of pad 3, -1 to 1, y down." {
-    readonly true
-  }
-  field rightStick4 Vector2 "The right stick of pad 4, -1 to 1, y down." {
-    readonly true
-  }
-  field rightStick5 Vector2 "The right stick of pad 5, -1 to 1, y down." {
-    readonly true
-  }
-  field rightStick6 Vector2 "The right stick of pad 6, -1 to 1, y down." {
-    readonly true
-  }
-  field rightStick7 Vector2 "The right stick of pad 7, -1 to 1, y down." {
-    readonly true
-  }
-  group "Triggers"
-  field triggers0 Vector2 "The left (x) and right (y) triggers of pad 0, 0 to 1." {
-    readonly true
-  }
-  field triggers1 Vector2 "The left (x) and right (y) triggers of pad 1, 0 to 1." {
-    readonly true
-  }
-  field triggers2 Vector2 "The left (x) and right (y) triggers of pad 2, 0 to 1." {
-    readonly true
-  }
-  field triggers3 Vector2 "The left (x) and right (y) triggers of pad 3, 0 to 1." {
-    readonly true
-  }
-  field triggers4 Vector2 "The left (x) and right (y) triggers of pad 4, 0 to 1." {
-    readonly true
-  }
-  field triggers5 Vector2 "The left (x) and right (y) triggers of pad 5, 0 to 1." {
-    readonly true
-  }
-  field triggers6 Vector2 "The left (x) and right (y) triggers of pad 6, 0 to 1." {
-    readonly true
-  }
-  field triggers7 Vector2 "The left (x) and right (y) triggers of pad 7, 0 to 1." {
-    readonly true
-  }
-  fn connected {
-    doc "Whether a pad is connected."
-    param pad u32 "The pad, 0 to 7; omitted is 0." {
-      optional true
-    }
-    returns bool
-  }
-  fn down {
-    doc "Whether a button is down."
-    param button GamepadButton "The button."
-    param pad u32 "The pad, 0 to 7; omitted is 0." {
-      optional true
-    }
-    returns bool
-  }
-  fn justPressed {
-    doc "Whether a button went down this tick."
-    param button GamepadButton "The button."
-    param pad u32 "The pad, 0 to 7; omitted is 0." {
-      optional true
-    }
-    returns bool
-  }
-  fn justReleased {
-    doc "Whether a button went up this tick."
-    param button GamepadButton "The button."
-    param pad u32 "The pad, 0 to 7; omitted is 0." {
-      optional true
-    }
-    returns bool
-  }
-  fn axis {
-    doc "An analog input, raw: a stick's x or y (-1 to 1, y down) or a trigger (0 to 1). Actions read sticks past their dead zones and y up (og.input.defineAction)."
-    param axis GamepadAxis "Which input."
-    param pad u32 "The pad, 0 to 7; omitted is 0." {
-      optional true
-    }
-    returns f32
-  }
+```rust
+/// Up to eight gamepads at the start of this tick (og-input's og.Gamepad), in the W3C standard layout. A pad is world state and replays.
+/// Button masks are bit `GamepadButton` index per pad; edges last exactly one tick, and a press and a release between two ticks leave both edges set. Read them through the methods. Pads are in the W3C standard layout, mapped from what the host sent; sticks and triggers are past no dead zone: dead zones are the actions' (og.input.setDeadzones). `devices` holds each pad's family (og.input.padDevice).
+#[og::resource]
+pub struct Gamepad {
+    #[og::group("Pads")]
+    /// Connected pads: bit `pad`.
+    #[og::readonly]
+    pub connectedMask: u32,
+    /// Each pad's family, four bits per pad (pad p at bit 4p): an InputDevice index (1 xbox, 2 playstation, 3 switch, 4 gamepad), 0 for a pad not connected.
+    #[og::readonly]
+    pub devices: u32,
+    #[og::group("Buttons held")]
+    /// Held buttons of pad 0.
+    #[og::readonly]
+    pub buttons0: u32,
+    /// Held buttons of pad 1.
+    #[og::readonly]
+    pub buttons1: u32,
+    /// Held buttons of pad 2.
+    #[og::readonly]
+    pub buttons2: u32,
+    /// Held buttons of pad 3.
+    #[og::readonly]
+    pub buttons3: u32,
+    /// Held buttons of pad 4.
+    #[og::readonly]
+    pub buttons4: u32,
+    /// Held buttons of pad 5.
+    #[og::readonly]
+    pub buttons5: u32,
+    /// Held buttons of pad 6.
+    #[og::readonly]
+    pub buttons6: u32,
+    /// Held buttons of pad 7.
+    #[og::readonly]
+    pub buttons7: u32,
+    #[og::group("Went down this tick")]
+    /// Buttons of pad 0 that went down this tick.
+    #[og::readonly]
+    pub justPressed0: u32,
+    /// Buttons of pad 1 that went down this tick.
+    #[og::readonly]
+    pub justPressed1: u32,
+    /// Buttons of pad 2 that went down this tick.
+    #[og::readonly]
+    pub justPressed2: u32,
+    /// Buttons of pad 3 that went down this tick.
+    #[og::readonly]
+    pub justPressed3: u32,
+    /// Buttons of pad 4 that went down this tick.
+    #[og::readonly]
+    pub justPressed4: u32,
+    /// Buttons of pad 5 that went down this tick.
+    #[og::readonly]
+    pub justPressed5: u32,
+    /// Buttons of pad 6 that went down this tick.
+    #[og::readonly]
+    pub justPressed6: u32,
+    /// Buttons of pad 7 that went down this tick.
+    #[og::readonly]
+    pub justPressed7: u32,
+    #[og::group("Went up this tick")]
+    /// Buttons of pad 0 that went up this tick.
+    #[og::readonly]
+    pub justReleased0: u32,
+    /// Buttons of pad 1 that went up this tick.
+    #[og::readonly]
+    pub justReleased1: u32,
+    /// Buttons of pad 2 that went up this tick.
+    #[og::readonly]
+    pub justReleased2: u32,
+    /// Buttons of pad 3 that went up this tick.
+    #[og::readonly]
+    pub justReleased3: u32,
+    /// Buttons of pad 4 that went up this tick.
+    #[og::readonly]
+    pub justReleased4: u32,
+    /// Buttons of pad 5 that went up this tick.
+    #[og::readonly]
+    pub justReleased5: u32,
+    /// Buttons of pad 6 that went up this tick.
+    #[og::readonly]
+    pub justReleased6: u32,
+    /// Buttons of pad 7 that went up this tick.
+    #[og::readonly]
+    pub justReleased7: u32,
+    #[og::group("Left sticks")]
+    /// The left stick of pad 0, -1 to 1, y down.
+    #[og::readonly]
+    pub leftStick0: Vector2,
+    /// The left stick of pad 1, -1 to 1, y down.
+    #[og::readonly]
+    pub leftStick1: Vector2,
+    /// The left stick of pad 2, -1 to 1, y down.
+    #[og::readonly]
+    pub leftStick2: Vector2,
+    /// The left stick of pad 3, -1 to 1, y down.
+    #[og::readonly]
+    pub leftStick3: Vector2,
+    /// The left stick of pad 4, -1 to 1, y down.
+    #[og::readonly]
+    pub leftStick4: Vector2,
+    /// The left stick of pad 5, -1 to 1, y down.
+    #[og::readonly]
+    pub leftStick5: Vector2,
+    /// The left stick of pad 6, -1 to 1, y down.
+    #[og::readonly]
+    pub leftStick6: Vector2,
+    /// The left stick of pad 7, -1 to 1, y down.
+    #[og::readonly]
+    pub leftStick7: Vector2,
+    #[og::group("Right sticks")]
+    /// The right stick of pad 0, -1 to 1, y down.
+    #[og::readonly]
+    pub rightStick0: Vector2,
+    /// The right stick of pad 1, -1 to 1, y down.
+    #[og::readonly]
+    pub rightStick1: Vector2,
+    /// The right stick of pad 2, -1 to 1, y down.
+    #[og::readonly]
+    pub rightStick2: Vector2,
+    /// The right stick of pad 3, -1 to 1, y down.
+    #[og::readonly]
+    pub rightStick3: Vector2,
+    /// The right stick of pad 4, -1 to 1, y down.
+    #[og::readonly]
+    pub rightStick4: Vector2,
+    /// The right stick of pad 5, -1 to 1, y down.
+    #[og::readonly]
+    pub rightStick5: Vector2,
+    /// The right stick of pad 6, -1 to 1, y down.
+    #[og::readonly]
+    pub rightStick6: Vector2,
+    /// The right stick of pad 7, -1 to 1, y down.
+    #[og::readonly]
+    pub rightStick7: Vector2,
+    #[og::group("Triggers")]
+    /// The left (x) and right (y) triggers of pad 0, 0 to 1.
+    #[og::readonly]
+    pub triggers0: Vector2,
+    /// The left (x) and right (y) triggers of pad 1, 0 to 1.
+    #[og::readonly]
+    pub triggers1: Vector2,
+    /// The left (x) and right (y) triggers of pad 2, 0 to 1.
+    #[og::readonly]
+    pub triggers2: Vector2,
+    /// The left (x) and right (y) triggers of pad 3, 0 to 1.
+    #[og::readonly]
+    pub triggers3: Vector2,
+    /// The left (x) and right (y) triggers of pad 4, 0 to 1.
+    #[og::readonly]
+    pub triggers4: Vector2,
+    /// The left (x) and right (y) triggers of pad 5, 0 to 1.
+    #[og::readonly]
+    pub triggers5: Vector2,
+    /// The left (x) and right (y) triggers of pad 6, 0 to 1.
+    #[og::readonly]
+    pub triggers6: Vector2,
+    /// The left (x) and right (y) triggers of pad 7, 0 to 1.
+    #[og::readonly]
+    pub triggers7: Vector2,
 }
 ```
 
-<sub>Module `input` line 1002</sub>
+<sub>Module `input` line 1266</sub>
 
 <a id="member-Gamepad-connected"></a>
 
@@ -320,17 +282,17 @@ Gamepad.connected(pad?: number): boolean
 
 Binding symbol `og_gamepad_connected` · publish builds: kept
 
-```ogt
-fn connected {
-  doc "Whether a pad is connected."
-  param pad u32 "The pad, 0 to 7; omitted is 0." {
-    optional true
-  }
-  returns bool
+```rust
+/// Whether a pad is connected.
+pub fn connected(
+    /// The pad, 0 to 7; omitted is 0.
+    #[og::optional]
+    pad: u32,
+) -> bool {
 }
 ```
 
-<sub>Module `input` line 1162</sub>
+<sub>Module `input` line 1430</sub>
 
 <a id="member-Gamepad-down"></a>
 
@@ -351,18 +313,19 @@ Gamepad.down(button: GamepadButton, pad?: number): boolean
 
 Binding symbol `og_gamepad_down` · publish builds: kept
 
-```ogt
-fn down {
-  doc "Whether a button is down."
-  param button GamepadButton "The button."
-  param pad u32 "The pad, 0 to 7; omitted is 0." {
-    optional true
-  }
-  returns bool
+```rust
+/// Whether a button is down.
+pub fn down(
+    /// The button.
+    button: GamepadButton,
+    /// The pad, 0 to 7; omitted is 0.
+    #[og::optional]
+    pad: u32,
+) -> bool {
 }
 ```
 
-<sub>Module `input` line 1169</sub>
+<sub>Module `input` line 1437</sub>
 
 <a id="member-Gamepad-justPressed"></a>
 
@@ -383,18 +346,19 @@ Gamepad.justPressed(button: GamepadButton, pad?: number): boolean
 
 Binding symbol `og_gamepad_just_pressed` · publish builds: kept
 
-```ogt
-fn justPressed {
-  doc "Whether a button went down this tick."
-  param button GamepadButton "The button."
-  param pad u32 "The pad, 0 to 7; omitted is 0." {
-    optional true
-  }
-  returns bool
+```rust
+/// Whether a button went down this tick.
+pub fn justPressed(
+    /// The button.
+    button: GamepadButton,
+    /// The pad, 0 to 7; omitted is 0.
+    #[og::optional]
+    pad: u32,
+) -> bool {
 }
 ```
 
-<sub>Module `input` line 1177</sub>
+<sub>Module `input` line 1446</sub>
 
 <a id="member-Gamepad-justReleased"></a>
 
@@ -415,18 +379,19 @@ Gamepad.justReleased(button: GamepadButton, pad?: number): boolean
 
 Binding symbol `og_gamepad_just_released` · publish builds: kept
 
-```ogt
-fn justReleased {
-  doc "Whether a button went up this tick."
-  param button GamepadButton "The button."
-  param pad u32 "The pad, 0 to 7; omitted is 0." {
-    optional true
-  }
-  returns bool
+```rust
+/// Whether a button went up this tick.
+pub fn justReleased(
+    /// The button.
+    button: GamepadButton,
+    /// The pad, 0 to 7; omitted is 0.
+    #[og::optional]
+    pad: u32,
+) -> bool {
 }
 ```
 
-<sub>Module `input` line 1185</sub>
+<sub>Module `input` line 1455</sub>
 
 <a id="member-Gamepad-axis"></a>
 
@@ -447,15 +412,16 @@ Gamepad.axis(axis: GamepadAxis, pad?: number): number
 
 Binding symbol `og_gamepad_axis` · publish builds: kept
 
-```ogt
-fn axis {
-  doc "An analog input, raw: a stick's x or y (-1 to 1, y down) or a trigger (0 to 1). Actions read sticks past their dead zones and y up (og.input.defineAction)."
-  param axis GamepadAxis "Which input."
-  param pad u32 "The pad, 0 to 7; omitted is 0." {
-    optional true
-  }
-  returns f32
+```rust
+/// An analog input, raw: a stick's x or y (-1 to 1, y down) or a trigger (0 to 1). Actions read sticks past their dead zones and y up (og.input.defineAction).
+pub fn axis(
+    /// Which input.
+    axis: GamepadAxis,
+    /// The pad, 0 to 7; omitted is 0.
+    #[og::optional]
+    pad: u32,
+) -> f32 {
 }
 ```
 
-<sub>Module `input` line 1193</sub>
+<sub>Module `input` line 1464</sub>

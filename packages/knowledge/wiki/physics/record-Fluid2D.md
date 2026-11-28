@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -35,106 +35,110 @@ Token `og.Fluid2D`, registered under the schema name `og.Fluid2D`; its value typ
 | `layer` | `number` | `0` | — | — | — | The sprite layer it is drawn on. |
 | `visible` | `boolean` | `true` | — | — | — | Whether the renderer draws it. |
 
-```ogt
-component Fluid2D {
-  doc "Deterministic 2D Position Based Fluids in the xy plane: predicted-position neighbour hashing, symmetric mass-weighted density projection, artificial pressure, stable XSPH viscosity and optional vorticity confinement. Groups interpolate material properties by mix; solid contacts exchange impulses with dynamic bodies. Count, seed or size changes rebuild the spawn lattice. Particles and mix are world state; drawn as metaballs on layer."
-  field count u32 "How many particles (spawned when the component appears or count changes)." {
-    default 1000
-    min 0
-    max 8192
-  }
-  field size Vector2 "The spawn box, centred on the entity." {
-    default 4 3
-    unit m
-  }
-  field bounds Vector2 "The container around the entity (0 0: none; colliders still hold it)." {
-    worldspace none
-    unit m
-  }
-  field radius f32 "The interaction radius: particles closer than this push and drag each other." {
-    default 0.18
-    min 0.01
-    unit m
-    tunable true
-  }
-  field restDensity f32 "Target poly6 count including self, multiplied by material density (0: pressure off)." {
-    default 2
-    min 0
-    tunable true
-  }
-  field stiffness f32 "PBF density relaxation fraction per iteration (0: off)." {
-    default 1
-    min 0
-    max 1
-    tunable true
-  }
-  field nearStiffness f32 "Dimensionless PBF artificial pressure s_corr coefficient (0: off)." {
-    default 0.001
-    min 0
-    tunable true
-  }
-  field viscosity f32 "Stable, mass-conserving XSPH velocity smoothing rate." {
-    default 0.15
-    min 0
-    max 4
-    tunable true
-  }
-  field group u32 "Fluids sharing a group above 0 push, drag and (by `mixing`) mix with each other as one fluid, at most four to a group (in entity order; a fifth is simulated alone), and are drawn as one surface whose colour follows the mix; 0 keeps the fluid to itself."
-  field density f32 "How heavy its particles are against the group's other fluids: a heavier fluid sinks under a lighter one." {
-    default 1
-    min 0.05
-    max 20
-    tunable true
-  }
-  field mixing f32 "How readily it mixes with the group's other fluids: 0 keeps them apart in layers (the boundary held), 1 blends them where they touch (their mix, colour and weight even out)." {
-    min 0
-    max 1
-    tunable true
-  }
-  field gravityScale f32 "Multiplies og.Physics.gravity." {
-    default 1
-    min -10
-    max 10
-    tunable true
-  }
-  field substeps u32 "Simulation steps per tick." {
-    default 2
-    min 1
-    max 8
-  }
-  field solverIterations u32 "PBF density projection passes per substep (0: pressure off)." {
-    default 3
-    min 0
-    max 64
-  }
-  field vorticity f32 "Vorticity confinement acceleration coefficient (0: off)." {
-    min 0
-    tunable true
-  }
-  field seed u32 "The seed of the spawn jitter."
-  field color Color "The surface's colour." {
-    default 0.15 0.45 0.95
-  }
-  field opacity f32 "The surface's opacity." {
-    default 0.9
-    min 0
-    max 1
-  }
-  field blobScale f32 "The drawn size of each particle's blob (times radius)." {
-    default 1.6
-    min 0.1
-    max 4
-  }
-  field threshold f32 "The field value where the surface starts (higher: thinner, separate drops)." {
-    default 0.45
-    min 0.01
-    max 4
-  }
-  field layer i32 "The sprite layer it is drawn on."
-  field visible bool "Whether the renderer draws it." {
-    default true
-  }
+```rust
+/// Deterministic 2D Position Based Fluids in the xy plane: predicted-position neighbour hashing, symmetric mass-weighted density projection, artificial pressure, stable XSPH viscosity and optional vorticity confinement. Groups interpolate material properties by mix; solid contacts exchange impulses with dynamic bodies. Count, seed or size changes rebuild the spawn lattice. Particles and mix are world state; drawn as metaballs on layer.
+#[og::component]
+pub struct Fluid2D {
+    /// How many particles (spawned when the component appears or count changes).
+    #[og::default(1000)]
+    #[og::min(0)]
+    #[og::max(8192)]
+    pub count: u32,
+    /// The spawn box, centred on the entity.
+    #[og::default(4, 3)]
+    #[og::unit(m)]
+    pub size: Vector2,
+    /// The container around the entity (0 0: none; colliders still hold it).
+    #[og::unit(m)]
+    #[og::worldspace(none)]
+    pub bounds: Vector2,
+    /// The interaction radius: particles closer than this push and drag each other.
+    #[og::default(0.18)]
+    #[og::min(0.01)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub radius: f32,
+    /// Target poly6 count including self, multiplied by material density (0: pressure off).
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub restDensity: f32,
+    /// PBF density relaxation fraction per iteration (0: off).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub stiffness: f32,
+    /// Dimensionless PBF artificial pressure s_corr coefficient (0: off).
+    #[og::default(0.001)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub nearStiffness: f32,
+    /// Stable, mass-conserving XSPH velocity smoothing rate.
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::tunable]
+    pub viscosity: f32,
+    /// Fluids sharing a group above 0 push, drag and (by `mixing`) mix with each other as one fluid, at most four to a group (in entity order; a fifth is simulated alone), and are drawn as one surface whose colour follows the mix; 0 keeps the fluid to itself.
+    pub group: u32,
+    /// How heavy its particles are against the group's other fluids: a heavier fluid sinks under a lighter one.
+    #[og::default(1)]
+    #[og::min(0.05)]
+    #[og::max(20)]
+    #[og::tunable]
+    pub density: f32,
+    /// How readily it mixes with the group's other fluids: 0 keeps them apart in layers (the boundary held), 1 blends them where they touch (their mix, colour and weight even out).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub mixing: f32,
+    /// Multiplies og.Physics.gravity.
+    #[og::default(1)]
+    #[og::min(-10)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub gravityScale: f32,
+    /// Simulation steps per tick.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub substeps: u32,
+    /// PBF density projection passes per substep (0: pressure off).
+    #[og::default(3)]
+    #[og::min(0)]
+    #[og::max(64)]
+    pub solverIterations: u32,
+    /// Vorticity confinement acceleration coefficient (0: off).
+    #[og::min(0)]
+    #[og::tunable]
+    pub vorticity: f32,
+    /// The seed of the spawn jitter.
+    pub seed: u32,
+    /// The surface's colour.
+    #[og::default(0.15, 0.45, 0.95)]
+    pub color: Color,
+    /// The surface's opacity.
+    #[og::default(0.9)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub opacity: f32,
+    /// The drawn size of each particle's blob (times radius).
+    #[og::default(1.6)]
+    #[og::min(0.1)]
+    #[og::max(4)]
+    pub blobScale: f32,
+    /// The field value where the surface starts (higher: thinner, separate drops).
+    #[og::default(0.45)]
+    #[og::min(0.01)]
+    #[og::max(4)]
+    pub threshold: f32,
+    /// The sprite layer it is drawn on.
+    pub layer: i32,
+    /// Whether the renderer draws it.
+    #[og::default(true)]
+    pub visible: bool,
 }
 ```
 
-<sub>Module `physics` line 1679</sub>
+<sub>Module `physics` line 1837</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -19,20 +19,27 @@ One evaluated expectation.
 | `observed` | `unknown` | `null` | — | — | — | What was there. |
 | `reason` | `string` | `""` | — | — | — | Why it failed or was unchecked; empty on a pass. |
 
-```ogt
-struct ExpectResult {
-  doc "One evaluated expectation."
-  field tick u32 "The tick it was evaluated at."
-  field at Option.f32 "The script step's time, when a script ran it." {
-    unit s
-  }
-  field expect String "As written after `expect:`."
-  field kind String "`entity`, `event`, `ui`, `region`, `frame` or `state`."
-  field status ExpectStatus "The outcome."
-  field expected Json "What was expected."
-  field observed Json "What was there."
-  field reason String "Why it failed or was unchecked; empty on a pass."
+```rust
+/// One evaluated expectation.
+pub struct ExpectResult {
+    /// The tick it was evaluated at.
+    pub tick: u32,
+    /// The script step's time, when a script ran it.
+    #[og::unit(s)]
+    pub at: Option<f32>,
+    /// As written after `expect:`.
+    pub expect: String,
+    /// `entity`, `event`, `ui`, `region`, `frame` or `state`.
+    pub kind: String,
+    /// The outcome.
+    pub status: ExpectStatus,
+    /// What was expected.
+    pub expected: Json,
+    /// What was there.
+    pub observed: Json,
+    /// Why it failed or was unchecked; empty on a pass.
+    pub reason: String,
 }
 ```
 
-<sub>Module `probe` line 766</sub>
+<sub>Module `probe` line 1034</sub>

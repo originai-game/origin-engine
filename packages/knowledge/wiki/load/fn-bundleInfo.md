@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.load.bundleInfo(world: World, asset: Asset): Result<BundleInfo>
 
 Binding symbol `og_load_bundle_info` · publish builds: kept
 
-```ogt
-fn bundleInfo {
-  doc "What an open bundle holds."
-  param world World "The world that owns the asset."
-  param asset Asset "A bundle handle; the game's own bundle is og.load.bundle's first answer, also given by `defaultBundle`."
-  returns Result.BundleInfo "Refused for a pending, failed or non-bundle asset."
+```rust
+/// What an open bundle holds.
+#[og::returns("Refused for a pending, failed or non-bundle asset.")]
+pub fn bundleInfo(
+    /// The world that owns the asset.
+    world: World,
+    /// A bundle handle; the game's own bundle is og.load.bundle's first answer, also given by `defaultBundle`.
+    asset: Asset,
+) -> Result<BundleInfo> {
 }
 ```
 
-<sub>Module `load` line 212</sub>
+<sub>Module `load` line 265</sub>

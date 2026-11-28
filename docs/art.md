@@ -31,7 +31,7 @@ measures the style. The engine supplies the facts; the agent judges them.
 
 ### 2.1 The contract: seven art resources in the look
 
-The IDL module `art` (`crates/og-api/api/art.ogt`) declares seven
+The IDL module `art` (`crates/og-api/api/art.rs`) declares seven
 resources a look sets like the render ones (by reflected name,
 `og-bundle/src/look.rs` `LOOK_RESOURCES`). The IDL holds their fields.
 Each field's zero value is "no constraint", so a look without them cooks
@@ -55,7 +55,7 @@ and overrides it field by field.
 **The project names its look.** The cook needs the contract before game
 code runs, so `og-project.json` has `look: {"$ogRef":"base/looks/<id>"}`.
 That is also the canonical ID `GameDesc.look` takes and its fallback.
-`og new` writes the look reference and `content/looks/<id>.ts` only when a look is selected. Without `--look` or explicit style words in the premise it writes neither; `--look none` explicitly selects the engine default. A project without a look conforms nothing. Author OGT and same-slug project fallback are removed.
+`og new` writes the look reference and `content/looks/<id>.ts` only when a look is selected. Without `--look` or explicit style words in the premise it writes neither; `--look none` explicitly selects the engine default. A project without a look conforms nothing.
 
 **Creation choices precede the art contract.** `og new` records
 `form`, `genre`, `view`, optional `look` and `variant`, `ui`, `platform`, `input`, `players`,
@@ -73,7 +73,7 @@ hold equal) compiles the flattened look and its catalogue entry into the
 request for one asset: the prompt (direction, palette as named colours and
 hex, sizes, line, shape language, avoid list), the style's reference images
 and the generator's parameters. It is a pure function, so the platform and
-an agent in a sandbox read the same. `readLook(projectDir)` first reads the checked bootstrap. Without a look it returns an empty art contract, no style, palette or mood, and the game's actual profile; it needs no cook report. `artBrief` then requests realistic art without inventing face budgets, palette restrictions or outlines. With a look, it reads the last successful cook's `.og/cook/look.json` and checks its input hashes, never parsing TS or OGT. Platforms run `og cook` after `og new` with a look before the first
+an agent in a sandbox read the same. `readLook(projectDir)` first reads the checked bootstrap. Without a look it returns an empty art contract, no style, palette or mood, and the game's actual profile; it needs no cook report. `artBrief` then requests realistic art without inventing face budgets, palette restrictions or outlines. With a look, it reads the last successful cook's `.og/cook/look.json` and checks its input hashes, never evaluating TS. Platforms run `og cook` after `og new` with a look before the first
 brief, and after any source/dependency/palette edit. A missing or stale
 report throws with that instruction. `presetLook(slug)` reads a preset
 alone. Their signatures, the kinds and what each kind decides are the
@@ -101,11 +101,11 @@ The cook reads the project's look and conforms each asset as it cooks it.
 The source is never written; the cooked blob conforms, and the cook report
 says what changed per asset. Conformance is deterministic (same input,
 same bytes) and cached by the look's hash with the asset's. An asset opts
-out with `conform off` in its `.ogt` (or a `conform` block in
-`project.ogt` naming paths), and every opt-out is listed by
+out with `conform: { kind: "off" }` in its TS declaration (or `conform.off`
+in `project.ts` naming paths), and every opt-out is listed by
 `og cook --report` and `og style check-project`. A model declares its role
-with `conform character` (held to `characterFaces`, as a skinned model is)
-or `conform effect` (an effect's mesh, which no face budget simplifies;
+with `conform: { kind: "character" }` (held to `characterFaces`, as a skinned model is)
+or `conform: { kind: "effect" }` (an effect's mesh, which no face budget simplifies;
 `og vfx import` writes it).
 
 | Asset | Conformed by | What it does |

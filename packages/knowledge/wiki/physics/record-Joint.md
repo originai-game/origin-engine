@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -38,90 +38,99 @@ Token `og.Joint`, registered under the schema name `og.Joint`; its value type is
 | `lockAxes` | `number` | `0` | 0 … 63 | — | — | Locked axes for a `generic` joint, using the same LOCK_* bits as RigidBody.lock. |
 | `motorModel` | `JointMotorModel` | `"acceleration"` | — | — | — | How motor stiffness and damping are interpreted: acceleration (mass-independent) or force. |
 
-```ogt
-component Joint {
-  doc "A joint between two bodies (or a body and a point of the world). The component may sit on one of the bodies (`body` 0) or on an entity of its own, so one body can have several joints. Anchors are in each body's frame (rotated and moved with it, not scaled); without `other` the second anchor is a world point. A joint whose bodies are not both `og.RigidBody` entities does nothing until they are."
-  field kind JointType "fixed, revolute (a hinge), prismatic (a slider), spring, rope, ball or generic (6-DOF)." {
-    label "Kind"
-  }
-  field body Entity "The first body; 0 is this entity."
-  field other Entity "The second body; 0 joins the first one to the world at `otherAnchor`."
-  field anchor Vector3 "Where the joint sits on the first body, in its frame." {
-    worldspace none
-    unit m
-  }
-  field otherAnchor Vector3 "Where it sits on the second body, in its frame (a world point without `other`)." {
-    worldspace hook
-    unit m
-  }
-  field axis Vector3 "The hinge or slide axis in the first body's frame (a hinge in 2D turns about z)." {
-    default 1 0 0
-  }
-  field limits bool "Whether `min`..`max` bound the hinge angle (rad), the slide (m) or a ball joint's swing/twist."
-  field min f32 "The lower limit: radians for a hinge, metres for a slider."
-  field max f32 "The upper limit."
-  field motor JointMotor "none, velocity (drive at motorTarget speed) or position (spring to motorTarget)." {
-  }
-  field motorTarget f32 "The motor's target speed (rad/s, m/s) or angle or position (rad, m)." {
-    tunable true
-  }
-  field motorStiffness f32 "A position motor's stiffness; a velocity motor's strength." {
-    default 50
-    min 0
-    tunable true
-  }
-  field motorDamping f32 "A position motor's damping." {
-    default 5
-    min 0
-    tunable true
-  }
-  field motorMaxForce f32 "The most force (or torque) the motor applies; 0 is unbounded." {
-    min 0
-    tunable true
-  }
-  field restLength f32 "A spring's rest length." {
-    default 1
-    min 0
-    unit m
-    tunable true
-  }
-  field stiffness f32 "A spring's stiffness (N/m)." {
-    default 40
-    min 0
-    tunable true
-  }
-  field damping f32 "A spring's damping (N·s/m)." {
-    default 2
-    min 0
-    tunable true
-  }
-  field length f32 "A rope's longest distance between the anchors." {
-    default 2
-    min 0
-    unit m
-    tunable true
-  }
-  field collide bool "Whether the two bodies still collide with each other."
-  field value f32 "Written: the hinge angle (rad) or the slide (m) after the step; the anchors' distance for springs and ropes." {
-    readonly true
-  }
-  field breakForce f32 "The force the joint holds before it breaks (JointBroken, `broken`): the solver's load on it through the step. 0 never breaks." {
-    min 0
-    unit newton
-    tunable true
-  }
-  field breakTorque f32 "The torque about its anchor it holds before it breaks, as breakForce (a shelf bracket, a cantilevered beam); 0 never breaks." {
-    min 0
-    unit newtonMetre
-    tunable true
-  }
-  field broken bool "Written: true once the joint broke; a broken joint holds nothing. Write false to mend it, rebuilt where its bodies are now."
-  field lockAxes u32 "Locked axes for a `generic` joint, using the same LOCK_* bits as RigidBody.lock." {
-    min 0
-    max 63
-  }
-  field motorModel JointMotorModel "How motor stiffness and damping are interpreted: acceleration (mass-independent) or force."
+```rust
+/// A joint between two bodies (or a body and a point of the world). The component may sit on one of the bodies (`body` 0) or on an entity of its own, so one body can have several joints. Anchors are in each body's frame (rotated and moved with it, not scaled); without `other` the second anchor is a world point. A joint whose bodies are not both `og.RigidBody` entities does nothing until they are.
+#[og::component]
+pub struct Joint {
+    /// fixed, revolute (a hinge), prismatic (a slider), spring, rope, ball or generic (6-DOF).
+    #[og::label("Kind")]
+    pub kind: JointType,
+    /// The first body; 0 is this entity.
+    pub body: Entity,
+    /// The second body; 0 joins the first one to the world at `otherAnchor`.
+    pub other: Entity,
+    /// Where the joint sits on the first body, in its frame.
+    #[og::unit(m)]
+    #[og::worldspace(none)]
+    pub anchor: Vector3,
+    /// Where it sits on the second body, in its frame (a world point without `other`).
+    #[og::unit(m)]
+    #[og::worldspace(hook)]
+    pub otherAnchor: Vector3,
+    /// The hinge or slide axis in the first body's frame (a hinge in 2D turns about z).
+    #[og::default(1, 0, 0)]
+    pub axis: Vector3,
+    /// Whether `min`..`max` bound the hinge angle (rad), the slide (m) or a ball joint's swing/twist.
+    pub limits: bool,
+    /// The lower limit: radians for a hinge, metres for a slider.
+    pub min: f32,
+    /// The upper limit.
+    pub max: f32,
+    /// none, velocity (drive at motorTarget speed) or position (spring to motorTarget).
+    pub motor: JointMotor,
+    /// The motor's target speed (rad/s, m/s) or angle or position (rad, m).
+    #[og::tunable]
+    pub motorTarget: f32,
+    /// A position motor's stiffness; a velocity motor's strength.
+    #[og::default(50)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub motorStiffness: f32,
+    /// A position motor's damping.
+    #[og::default(5)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub motorDamping: f32,
+    /// The most force (or torque) the motor applies; 0 is unbounded.
+    #[og::min(0)]
+    #[og::tunable]
+    pub motorMaxForce: f32,
+    /// A spring's rest length.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub restLength: f32,
+    /// A spring's stiffness (N/m).
+    #[og::default(40)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub stiffness: f32,
+    /// A spring's damping (N·s/m).
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub damping: f32,
+    /// A rope's longest distance between the anchors.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub length: f32,
+    /// Whether the two bodies still collide with each other.
+    pub collide: bool,
+    /// Written: the hinge angle (rad) or the slide (m) after the step; the anchors' distance for springs and ropes.
+    #[og::readonly]
+    pub value: f32,
+    /// The force the joint holds before it breaks (JointBroken, `broken`): the solver's load on it through the step. 0 never breaks.
+    #[og::min(0)]
+    #[og::unit(newton)]
+    #[og::tunable]
+    pub breakForce: f32,
+    /// The torque about its anchor it holds before it breaks, as breakForce (a shelf bracket, a cantilevered beam); 0 never breaks.
+    #[og::min(0)]
+    #[og::unit(newtonMetre)]
+    #[og::tunable]
+    pub breakTorque: f32,
+    /// Written: true once the joint broke; a broken joint holds nothing. Write false to mend it, rebuilt where its bodies are now.
+    pub broken: bool,
+    /// Locked axes for a `generic` joint, using the same LOCK_* bits as RigidBody.lock.
+    #[og::min(0)]
+    #[og::max(63)]
+    pub lockAxes: u32,
+    /// How motor stiffness and damping are interpreted: acceleration (mass-independent) or force.
+    pub motorModel: JointMotorModel,
 }
 ```
 
-<sub>Module `physics` line 426</sub>
+<sub>Module `physics` line 513</sub>

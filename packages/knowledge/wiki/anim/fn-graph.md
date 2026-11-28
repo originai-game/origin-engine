@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.anim.graph(world: World, desc?: GraphDesc): Result<GraphAsset>
 
 Binding symbol `og_anim_graph` · publish builds: kept
 
-```ogt
-fn graph {
-  doc "Register a typed blend-tree graph for AnimationGraph.asset. Clip motions resolve by name against clips."
-  param world World "The world whose animation owns the graph."
-  param desc GraphDesc "Named motions, layers, parameters and the clips they may name."
-  returns Result.GraphAsset "Refused for unknown names, cycles, invalid numbers or clip names clips lacks."
+```rust
+/// Register a typed blend-tree graph for AnimationGraph.asset. Clip motions resolve by name against clips.
+#[og::returns("Refused for unknown names, cycles, invalid numbers or clip names clips lacks.")]
+pub fn graph(
+    /// The world whose animation owns the graph.
+    world: World,
+    /// Named motions, layers, parameters and the clips they may name.
+    desc: GraphDesc,
+) -> Result<GraphAsset> {
 }
 ```
 
-<sub>Module `anim` line 800</sub>
+<sub>Module `anim` line 929</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `ai` module
 
@@ -10,11 +10,11 @@ An entity with an og.AiAgent (and an og.Transform) thinks in the og.ai system be
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module ai {
-  doc "Enemy and NPC AI as checked data: file.behaviour TypeScript declarations compile trees and tick state machines to native fields. Perception checks sight cones against physics occlusion and hears spatial sounds and game noises; each agent has a blackboard."
-  doc "An entity with an og.AiAgent (and an og.Transform) thinks in the og.ai system before the game's systems: perception first, then its tree or machine, whose running action moves it through its og.NavAgent or runs one of the game's commands before the next tick. Deterministic; memories and blackboards are in snapshots."
-  # declarations follow, each on its own page
+```rust
+//! Enemy and NPC AI as checked data: file.behaviour TypeScript declarations compile trees and tick state machines to native fields. Perception checks sight cones against physics occlusion and hears spatial sounds and game noises; each agent has a blackboard.
+//! An entity with an og.AiAgent (and an og.Transform) thinks in the og.ai system before the game's systems: perception first, then its tree or machine, whose running action moves it through its og.NavAgent or runs one of the game's commands before the next tick. Deterministic; memories and blackboards are in snapshots.
+#![og::module(ai, split(nav))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `ai` line 1</sub>
@@ -55,16 +55,13 @@ Each is a factory, `Behaviour(value?, options?)`, that makes one field of a comp
 |---|---|---|---|---|
 | <a id="column-Behaviour"></a>`Behaviour` | `Behaviour` | `Uint32Array` | 2 | A Behaviour handle field. |
 
-```ogt
-column Behaviour {
-  doc "A Behaviour handle field."
-  array Uint32Array
-  stride 2
-  value Behaviour
-}
+```rust
+/// A Behaviour handle field.
+#[og::column(array = Uint32Array, stride = 2, value = Behaviour)]
+pub struct Behaviour;
 ```
 
-<sub>Module `ai` line 8</sub>
+<sub>Module `ai` line 9</sub>
 
 ## Constants
 
@@ -75,26 +72,30 @@ column Behaviour {
 | <a id="const-AI_FAILURE"></a>`AI_FAILURE` | `number` | `3` | AiAgent.status: the tree failed on the last think. |
 | <a id="const-AI_INTERRUPTED"></a>`AI_INTERRUPTED` | `number` | `4` | AiActionStopped.result: the action stopped before the game finished it (another branch won, the state changed, the agent restarted). |
 
-```ogt
-const AI_RUNNING u32 1 "AiAgent.status: the tree or state is still running."
+```rust
+/// AiAgent.status: the tree or state is still running.
+pub const AI_RUNNING: u32 = 1;
 ```
 
-<sub>Module `ai` line 15</sub>
+<sub>Module `ai` line 13</sub>
 
-```ogt
-const AI_SUCCESS u32 2 "AiAgent.status: the tree succeeded on the last think."
+```rust
+/// AiAgent.status: the tree succeeded on the last think.
+pub const AI_SUCCESS: u32 = 2;
 ```
 
 <sub>Module `ai` line 16</sub>
 
-```ogt
-const AI_FAILURE u32 3 "AiAgent.status: the tree failed on the last think."
+```rust
+/// AiAgent.status: the tree failed on the last think.
+pub const AI_FAILURE: u32 = 3;
 ```
 
-<sub>Module `ai` line 17</sub>
+<sub>Module `ai` line 19</sub>
 
-```ogt
-const AI_INTERRUPTED u32 4 "AiActionStopped.result: the action stopped before the game finished it (another branch won, the state changed, the agent restarted)."
+```rust
+/// AiActionStopped.result: the action stopped before the game finished it (another branch won, the state changed, the agent restarted).
+pub const AI_INTERRUPTED: u32 = 4;
 ```
 
-<sub>Module `ai` line 18</sub>
+<sub>Module `ai` line 22</sub>

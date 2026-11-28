@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`assert`](../assert.md) · [index](../index.md)
 
@@ -24,35 +24,42 @@ One event of the assertions' stream (probe.assertionEvents): a first firing or a
 | `value` | `unknown` | `null` | — | — | optional | A violation's value. |
 | `message` | `string` | `""` | — | — | optional | A violation in words. |
 
-```ogt
-struct AssertEvent {
-  doc "One event of the assertions' stream (probe.assertionEvents): a first firing or a first violation."
-  field outcome String "`fired` (a sometimes held, a reachable ran, an each's bucket held) or `violated` (an always failed, an unreachable ran), each once per site or bucket in a report."
-  field tick u32 "The tick it happened at, numbered as AssertViolation.tick."
-  field kind AssertKind "The site's kind."
-  field origin AssertOrigin "Who declared it."
-  field name String "Its name."
-  field location String "Its place."
-  field key String "An each's bucket." {
-    optional true
-  }
-  field details Json "What the call passed as details."
-  field entity Option.String "A violation's entity (a default invariant)." {
-    optional true
-  }
-  field component Option.String "A violation's record." {
-    optional true
-  }
-  field field Option.String "A violation's field." {
-    optional true
-  }
-  field value Json "A violation's value." {
-    optional true
-  }
-  field message String "A violation in words." {
-    optional true
-  }
+```rust
+/// One event of the assertions' stream (probe.assertionEvents): a first firing or a first violation.
+pub struct AssertEvent {
+    /// `fired` (a sometimes held, a reachable ran, an each's bucket held) or `violated` (an always failed, an unreachable ran), each once per site or bucket in a report.
+    pub outcome: String,
+    /// The tick it happened at, numbered as AssertViolation.tick.
+    pub tick: u32,
+    /// The site's kind.
+    pub kind: AssertKind,
+    /// Who declared it.
+    pub origin: AssertOrigin,
+    /// Its name.
+    pub name: String,
+    /// Its place.
+    pub location: String,
+    /// An each's bucket.
+    #[og::optional]
+    pub key: String,
+    /// What the call passed as details.
+    pub details: Json,
+    /// A violation's entity (a default invariant).
+    #[og::optional]
+    pub entity: Option<String>,
+    /// A violation's record.
+    #[og::optional]
+    pub component: Option<String>,
+    /// A violation's field.
+    #[og::optional]
+    pub field: Option<String>,
+    /// A violation's value.
+    #[og::optional]
+    pub value: Json,
+    /// A violation in words.
+    #[og::optional]
+    pub message: String,
 }
 ```
 
-<sub>Module `assert` line 103</sub>
+<sub>Module `assert` line 150</sub>

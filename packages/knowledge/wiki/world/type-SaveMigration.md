@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`world`](../world.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ A game's explicit save edit (GameDesc.migrations): run on a current-engine save 
 | `from` | `number` | `0` | — | — | — | The save version it migrates from, to from + 1; from 1 to GameDesc.saveVersion - 1, each at most once. |
 | `migrate` | `MigrateFn` | — | — | — | — | The step. |
 
-```ogt
-struct SaveMigration {
-  doc "A game's explicit save edit (GameDesc.migrations): run on a current-engine save of version `from` on its way to GameDesc.saveVersion. Engine records and state are never upgraded."
-  field from u32 "The save version it migrates from, to from + 1; from 1 to GameDesc.saveVersion - 1, each at most once."
-  field migrate MigrateFn "The step."
+```rust
+/// A game's explicit save edit (GameDesc.migrations): run on a current-engine save of version `from` on its way to GameDesc.saveVersion. Engine records and state are never upgraded.
+pub struct SaveMigration {
+    /// The save version it migrates from, to from + 1; from 1 to GameDesc.saveVersion - 1, each at most once.
+    pub from: u32,
+    /// The step.
+    pub migrate: MigrateFn,
 }
 ```
 
-<sub>Module `world` line 100</sub>
+<sub>Module `world` line 120</sub>

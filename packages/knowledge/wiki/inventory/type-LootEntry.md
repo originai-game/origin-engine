@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`inventory`](../inventory.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ One line of a loot table.
 | `min` | `number` | `0` | — | — | — | The fewest it gives when drawn. |
 | `max` | `number` | `0` | — | — | — | The most it gives when drawn; under min gives min. |
 
-```ogt
-struct LootEntry {
-  doc "One line of a loot table."
-  field item TableRow "The row it gives."
-  field weight f64 "Its share of the draws; 0 is never drawn."
-  field min u32 "The fewest it gives when drawn."
-  field max u32 "The most it gives when drawn; under min gives min."
+```rust
+/// One line of a loot table.
+pub struct LootEntry {
+    /// The row it gives.
+    pub item: TableRow,
+    /// Its share of the draws; 0 is never drawn.
+    pub weight: f64,
+    /// The fewest it gives when drawn.
+    pub min: u32,
+    /// The most it gives when drawn; under min gives min.
+    pub max: u32,
 }
 ```
 
-<sub>Module `inventory` line 61</sub>
+<sub>Module `inventory` line 82</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `system` module
 
@@ -11,12 +11,11 @@ A system declares what it reads and writes; a write to an undeclared component i
 - **Core** (what most games use): `SystemDesc`, `defineSystem`; 10 more are advanced (`og api show system --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module system {
-  doc "Systems: functions the engine calls once per tick with their matched archetypes."
-  doc "A system declares what it reads and writes; a write to an undeclared component is refused at registration with the field name. Its query is every component of its reads and writes (none of `without`). world.query is refused inside one: another archetype is a system of its own, and what crosses between systems goes in a resource. Resources and events it reaches through the world must be declared too: undeclared, they throw in a dev or release build and fail the tick; publish refuses them, logged once per system."
-  place top
-  # declarations follow, each on its own page
+```rust
+//! Systems: functions the engine calls once per tick with their matched archetypes.
+//! A system declares what it reads and writes; a write to an undeclared component is refused at registration with the field name. Its query is every component of its reads and writes (none of `without`). world.query is refused inside one: another archetype is a system of its own, and what crosses between systems goes in a resource. Resources and events it reaches through the world must be declared too: undeclared, they throw in a dev or release build and fail the tick; publish refuses them, logged once per system.
+#![og::module(system, place = top, core(SystemDesc, defineSystem))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `system` line 1</sub>

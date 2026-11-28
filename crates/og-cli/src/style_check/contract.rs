@@ -6,7 +6,7 @@ use super::*;
 /// cooked look (flattened by the cook) and the palette it names.
 #[derive(Clone, Debug, Default)]
 pub struct Contract {
-    /// The look's asset id (project.ogt's `look`).
+    /// The look's asset id (project.ts's `look`).
     pub look: String,
     /// The look's chain of bases, nearest first (a preset's slug last).
     pub extends: Vec<String>,

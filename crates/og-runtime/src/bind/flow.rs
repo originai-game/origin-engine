@@ -474,7 +474,7 @@ fn insert(eng: &Engine, world: &mut World, e: Entity, name: &str, v: Value) -> R
         .map_err(|e| e.reason().to_string())
 }
 
-/// project.ogt's `flow` (its dialogue's asset id), before GameDesc.start:
+/// project.ts's `flow` (its dialogue's asset id), before GameDesc.start:
 /// loaded, prepared and started as a game's og.story.load, og.flow.load
 /// and og.flow.start would.
 pub(crate) fn start_project_flow(
@@ -486,10 +486,10 @@ pub(crate) fn start_project_flow(
         og_flow_load(eng.id, story.name.clone())?;
         start_declared(eng.id, &story.name)
     };
-    start().map_err(|e| format!("project.ogt's `flow`: {e}"))
+    start().map_err(|e| format!("project.ts's `flow`: {e}"))
 }
 
-/// Starts the flow project.ogt's `flow` declares (dialogue `name`, loaded
+/// Starts the flow project.ts's `flow` declares (dialogue `name`, loaded
 /// and prepared): og.flow.current's from now on.
 fn start_declared(world: u32, name: &str) -> Result<(), String> {
     let desc = crate::host::wire::encode_value(&json!({ "dialogue": name }));

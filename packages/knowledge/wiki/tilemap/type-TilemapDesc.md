@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -18,36 +18,39 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `tilePixelHeight` | `number` | `16` | ≥ 1 | — | — | A tile's height in pixels (its cell's; half the width for the usual isometric diamond). |
 | `tileSize` | `number` | `1` | — | — | — | World units per tile width. |
 | `orientation` | `TileOrientation` | `"orthogonal"` | — | — | — | How the cells are laid out. |
-| `tilesets` | `readonly string[]` | `[]` | — | — | — | The tilesets' asset ids (tileset `.ogt` files, such as `tiles/dungeon.ogt`). |
+| `tilesets` | `readonly string[]` | `[]` | — | — | — | The tilesets' asset ids (such as `base/tiles/dungeon`). |
 | `layers` | `readonly TileLayerDesc[]` | `[]` | — | — | — | The layers, drawing order. |
 
-```ogt
-struct TilemapDesc {
-  doc "A map to make at run time: empty layers on tilesets the bundle cooked."
-  desc true
-  field width u32 "Cells across." {
-    default 16
-    min 1
-  }
-  field height u32 "Cells down." {
-    default 16
-    min 1
-  }
-  field tilePixelWidth u32 "A tile's width in pixels (its cell's)." {
-    default 16
-    min 1
-  }
-  field tilePixelHeight u32 "A tile's height in pixels (its cell's; half the width for the usual isometric diamond)." {
-    default 16
-    min 1
-  }
-  field tileSize f32 "World units per tile width." {
-    default 1
-  }
-  field orientation TileOrientation "How the cells are laid out."
-  field tilesets List.String "The tilesets' asset ids (tileset `.ogt` files, such as `tiles/dungeon.ogt`)."
-  field layers List.TileLayerDesc "The layers, drawing order."
+```rust
+/// A map to make at run time: empty layers on tilesets the bundle cooked.
+#[og::desc]
+pub struct TilemapDesc {
+    /// Cells across.
+    #[og::default(16)]
+    #[og::min(1)]
+    pub width: u32,
+    /// Cells down.
+    #[og::default(16)]
+    #[og::min(1)]
+    pub height: u32,
+    /// A tile's width in pixels (its cell's).
+    #[og::default(16)]
+    #[og::min(1)]
+    pub tilePixelWidth: u32,
+    /// A tile's height in pixels (its cell's; half the width for the usual isometric diamond).
+    #[og::default(16)]
+    #[og::min(1)]
+    pub tilePixelHeight: u32,
+    /// World units per tile width.
+    #[og::default(1)]
+    pub tileSize: f32,
+    /// How the cells are laid out.
+    pub orientation: TileOrientation,
+    /// The tilesets' asset ids (such as `base/tiles/dungeon`).
+    pub tilesets: List<String>,
+    /// The layers, drawing order.
+    pub layers: List<TileLayerDesc>,
 }
 ```
 
-<sub>Module `tilemap` line 120</sub>
+<sub>Module `tilemap` line 158</sub>

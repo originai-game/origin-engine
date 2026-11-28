@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -22,20 +22,29 @@ Tagged by `op`.
 | `op: "expect"` | [`ExpectOperation`](../probe/type-ExpectOperation.md#type-ExpectOperation) | Evaluate an expectation; answers its ExpectResult, failed or not (a malformed one is a refusal). |
 | `op: "describe"` | — | Describe the frame; answers its Description. |
 
-```ogt
-union ProbeOperation {
-  doc "One operation of a probe program, which runs in one evaluation so a scripted segment costs one round trip."
-  tag op
-  case advance AdvanceOperation "Take fixed steps; answers the tick."
-  case input InputOperation "Inject an event; answers true."
-  case pause "Hold the clock; answers true."
-  case resume "Release the clock; answers true."
-  case read "Read the state; answers `{ tick, state }`."
-  case pick PickOperation "Pick a point; answers its result or null."
-  case entity EntityOperation "Read an entity's parameters; null is a refusal."
-  case expect ExpectOperation "Evaluate an expectation; answers its ExpectResult, failed or not (a malformed one is a refusal)."
-  case describe "Describe the frame; answers its Description."
+```rust
+/// One operation of a probe program, which runs in one evaluation so a scripted segment costs one round trip.
+#[og::union(tag = "op")]
+pub enum ProbeOperation {
+    /// Take fixed steps; answers the tick.
+    advance(AdvanceOperation),
+    /// Inject an event; answers true.
+    input(InputOperation),
+    /// Hold the clock; answers true.
+    pause,
+    /// Release the clock; answers true.
+    resume,
+    /// Read the state; answers `{ tick, state }`.
+    read,
+    /// Pick a point; answers its result or null.
+    pick(PickOperation),
+    /// Read an entity's parameters; null is a refusal.
+    entity(EntityOperation),
+    /// Evaluate an expectation; answers its ExpectResult, failed or not (a malformed one is a refusal).
+    expect(ExpectOperation),
+    /// Describe the frame; answers its Description.
+    describe,
 }
 ```
 
-<sub>Module `probe` line 139</sub>
+<sub>Module `probe` line 184</sub>

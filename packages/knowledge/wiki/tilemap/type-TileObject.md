@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -17,22 +17,25 @@ An object of a map (a Tiled object, an LDtk entity, an `object` block): spawn po
 | `center` | `Vector2` | `{ x: 0, y: 0 }` | — | `m` | — | Its centre, relative to the map's corner. |
 | `properties` | `Readonly<Record<string, string>>` | `{}` | — | — | — | Its custom properties, as text. |
 
-```ogt
-struct TileObject {
-  doc "An object of a map (a Tiled object, an LDtk entity, an `object` block): spawn points, doors, triggers."
-  field name String "Its name."
-  field kind String "Its type or class."
-  field position Vector2 "Its top-left corner, in world units relative to the map's top-left corner (y up, so below the corner is negative)." {
-    unit m
-  }
-  field size Vector2 "Its width and height (0 0 for a point)." {
-    unit m
-  }
-  field center Vector2 "Its centre, relative to the map's corner." {
-    unit m
-  }
-  field properties Map.String "Its custom properties, as text."
+```rust
+/// An object of a map (a Tiled object, an LDtk entity, an `object` block): spawn points, doors, triggers.
+pub struct TileObject {
+    /// Its name.
+    pub name: String,
+    /// Its type or class.
+    pub kind: String,
+    /// Its top-left corner, in world units relative to the map's top-left corner (y up, so below the corner is negative).
+    #[og::unit(m)]
+    pub position: Vector2,
+    /// Its width and height (0 0 for a point).
+    #[og::unit(m)]
+    pub size: Vector2,
+    /// Its centre, relative to the map's corner.
+    #[og::unit(m)]
+    pub center: Vector2,
+    /// Its custom properties, as text.
+    pub properties: Map<String>,
 }
 ```
 
-<sub>Module `tilemap` line 72</sub>
+<sub>Module `tilemap` line 93</sub>

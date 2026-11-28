@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -18,15 +18,20 @@ A string: one of the variants below. The zero value is `"first"`.
 | `"randomBestLeastRecentlyViewed"` | Least viewed, then most specific, with random ties. |
 | `"conditionalFirstWeighted"` | Prefer conditional content over fallback content; draw ties by #weight (the engine default). |
 
-```ogt
-enum StorySaliency {
-  doc "How Yarn node and line groups choose eligible content. All random draws use the checkpointed story RNG fork."
-  variant first "First eligible content in source order."
-  variant best "Most specific eligible condition, with source order breaking ties."
-  variant bestLeastRecentlyViewed "Least viewed eligible content, then most specific, with source order breaking ties."
-  variant randomBestLeastRecentlyViewed "Least viewed, then most specific, with random ties."
-  variant conditionalFirstWeighted "Prefer conditional content over fallback content; draw ties by #weight (the engine default)."
+```rust
+/// How Yarn node and line groups choose eligible content. All random draws use the checkpointed story RNG fork.
+pub enum StorySaliency {
+    /// First eligible content in source order.
+    first,
+    /// Most specific eligible condition, with source order breaking ties.
+    best,
+    /// Least viewed eligible content, then most specific, with source order breaking ties.
+    bestLeastRecentlyViewed,
+    /// Least viewed, then most specific, with random ties.
+    randomBestLeastRecentlyViewed,
+    /// Prefer conditional content over fallback content; draw ties by #weight (the engine default).
+    conditionalFirstWeighted,
 }
 ```
 
-<sub>Module `story` line 6</sub>
+<sub>Module `story` line 5</sub>

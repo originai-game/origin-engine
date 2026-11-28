@@ -57,7 +57,7 @@ pub struct Link {
 }
 
 /// One flattened entity. Model/subscene bindings and record patches retain
-/// their own types; there is no conversion to an OGT entry tree.
+/// their own types directly.
 #[derive(Clone, Debug)]
 pub struct Node {
     pub name: String,

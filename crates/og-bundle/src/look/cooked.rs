@@ -1,4 +1,4 @@
-//! Cooked look values encoded with `og_core::bytes`, independent of OGT text
+//! Cooked look values encoded natively with `og_core::bytes`
 //! and bincode.
 use super::{LookBlock, LookFile, LookValue};
 use og_core::bytes::{ByteReader, ByteWriter};

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.render.tetrahedronGeometry(world: World, desc?: SolidGeometryDesc): Result<Ge
 
 Binding symbol `og_render_tetrahedron_geometry` · publish builds: kept
 
-```ogt
-fn tetrahedronGeometry {
-  doc "Make a tetrahedron (four faces) for og.Mesh."
-  param world World "The world whose renderer owns the geometry."
-  param desc SolidGeometryDesc "Its radius and detail."
-  returns Result.Geometry
+```rust
+/// Make a tetrahedron (four faces) for og.Mesh.
+pub fn tetrahedronGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// Its radius and detail.
+    desc: SolidGeometryDesc,
+) -> Result<Geometry> {
 }
 ```
 
-<sub>Module `render` line 3850</sub>
+<sub>Module `render` line 4397</sub>

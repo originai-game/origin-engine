@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -44,146 +44,149 @@ Token `og.Fluid3D`, registered under the schema name `og.Fluid3D`; its value typ
 | `visible` | `boolean` | `true` | — | — | — | Whether the renderer draws it. |
 | `simulation` | `Simulation` | `"gameplay"` | — | — | — | gameplay (in the tick, world state) or visual (MLS-MPM on the GPU, for looks only): the tick holds none of its particles, so og.physics.fluid3dParticles answers none and buoyancy and groups ignore it. Without RenderCapabilities.visualSimulation it draws the spawn box still. |
 
-```ogt
-component Fluid3D {
-  doc "Deterministic 3D Position Based Fluids with predicted-position neighbour hashing, symmetric mass-weighted density projection, artificial pressure, stable XSPH viscosity and optional vorticity confinement. Groups interpolate material properties by mix. Contacts exchange impulses with dynamic bodies. The emitter and sink use entity-local axes. Count, seed or size changes rebuild the lattice; lowering maxCount truncates in particle order even with emission off. World state; rendered as a refracting and reflecting surface."
-  split physics world3d
-  field count u32 "How many particles to spawn in the box (when the component appears or count or seed changes; 0: none, the emitter fills it). The tick simulates at most 32768; a visual fluid (simulation visual) up to 262144." {
-    default 2000
-    max 262144
-  }
-  field size Vector3 "The spawn box, centred on the entity." {
-    default 2 1 2
-    unit m
-  }
-  field bounds Vector3 "The container around the entity (0 on an axis: open on that axis; colliders and the terrain still hold it)." {
-    worldspace none
-    unit m
-  }
-  field radius f32 "The interaction radius: particles closer than this push and drag each other." {
-    default 0.2
-    min 0.02
-    unit m
-    tunable true
-  }
-  field restDensity f32 "Target poly6 count including self, multiplied by material density (0: pressure off)." {
-    default 2
-    min 0
-    tunable true
-  }
-  field stiffness f32 "PBF density relaxation fraction per iteration (0: off)." {
-    default 1
-    min 0
-    max 1
-    tunable true
-  }
-  field nearStiffness f32 "Dimensionless PBF artificial pressure s_corr coefficient (0: off)." {
-    default 0.001
-    min 0
-    tunable true
-  }
-  field viscosity f32 "Stable, mass-conserving XSPH velocity smoothing rate." {
-    default 0.4
-    min 0
-    max 4
-    tunable true
-  }
-  field group u32 "Fluids sharing a group above 0 push, drag and (by `mixing`) mix with each other as one fluid, at most four to a group (in entity order; a fifth is simulated alone); 0 keeps the fluid to itself."
-  field density f32 "How heavy its particles are against the group's other fluids: a heavier fluid sinks under a lighter one." {
-    default 1
-    min 0.05
-    max 20
-    tunable true
-  }
-  field mixing f32 "How readily it mixes with the group's other fluids: 0 keeps them apart in layers (the boundary held), 1 blends them where they touch (their mix, colour and weight even out)." {
-    min 0
-    max 1
-    tunable true
-  }
-  field gravityScale f32 "Multiplies og.Physics.gravity." {
-    default 1
-    min -10
-    max 10
-    tunable true
-  }
-  field substeps u32 "Simulation steps per tick (each costs a full pass over the particles)." {
-    default 2
-    min 1
-    max 8
-  }
-  field solverIterations u32 "PBF density projection passes per substep (0: pressure off)." {
-    default 3
-    min 0
-    max 64
-  }
-  field vorticity f32 "Vorticity confinement acceleration coefficient (0: off)." {
-    min 0
-    tunable true
-  }
-  field seed u32 "The seed of the spawn and emitter jitter."
-  field maxCount u32 "The most particles alive at once (the emitter stops there)." {
-    default 8192
-    min 0
-    max 262144
-  }
-  field emitRate f32 "Particles the emitter adds per second (0: no emitter)." {
-    min 0
-    max 20000
-    tunable true
-  }
-  field emitOffset Vector3 "The emitter's offset in entity-local axes." {
-    unit m
-  }
-  field emitVelocity Vector3 "Emitted velocity in entity-local axes, rotated into the world." {
-    unit mps
-    tunable true
-  }
-  field emitRadius f32 "The half-size of the cube new particles appear in around the emitter." {
-    default 0.1
-    min 0
-    unit m
-    tunable true
-  }
-  field sinkOffset Vector3 "The sink's centre in entity-local axes; the box rotates with it." {
-    unit m
-  }
-  field sinkSize Vector3 "The sink box: particles that enter it are removed (0 0 0: no sink)." {
-    unit m
-  }
-  field color Color "The fluid's colour (what light passing through it keeps)." {
-    default 0.2 0.55 0.9
-  }
-  field opacity f32 "How opaque a metre of it is (0: clear as glass, 1: opaque)." {
-    default 0.6
-    min 0
-    max 1
-  }
-  field reflectivity f32 "How much it reflects (scales the Fresnel term)." {
-    default 1
-    min 0
-    max 2
-  }
-  field refraction f32 "How far refraction bends what is seen through it." {
-    default 1
-    min 0
-    max 4
-  }
-  field drawScale f32 "The drawn size of each particle (times radius)." {
-    default 0.6
-    min 0.1
-    max 2
-  }
-  field smoothing f32 "How much the surface is smoothed (0: beads, 1: one surface)." {
-    default 1
-    min 0
-    max 2
-  }
-  field visible bool "Whether the renderer draws it." {
-    default true
-  }
-  field simulation Simulation "gameplay (in the tick, world state) or visual (MLS-MPM on the GPU, for looks only): the tick holds none of its particles, so og.physics.fluid3dParticles answers none and buoyancy and groups ignore it. Without RenderCapabilities.visualSimulation it draws the spawn box still." {
-  }
+```rust
+/// Deterministic 3D Position Based Fluids with predicted-position neighbour hashing, symmetric mass-weighted density projection, artificial pressure, stable XSPH viscosity and optional vorticity confinement. Groups interpolate material properties by mix. Contacts exchange impulses with dynamic bodies. The emitter and sink use entity-local axes. Count, seed or size changes rebuild the lattice; lowering maxCount truncates in particle order even with emission off. World state; rendered as a refracting and reflecting surface.
+#[og::component]
+#[og::split(physics, world3d)]
+pub struct Fluid3D {
+    /// How many particles to spawn in the box (when the component appears or count or seed changes; 0: none, the emitter fills it). The tick simulates at most 32768; a visual fluid (simulation visual) up to 262144.
+    #[og::default(2000)]
+    #[og::max(262144)]
+    pub count: u32,
+    /// The spawn box, centred on the entity.
+    #[og::default(2, 1, 2)]
+    #[og::unit(m)]
+    pub size: Vector3,
+    /// The container around the entity (0 on an axis: open on that axis; colliders and the terrain still hold it).
+    #[og::unit(m)]
+    #[og::worldspace(none)]
+    pub bounds: Vector3,
+    /// The interaction radius: particles closer than this push and drag each other.
+    #[og::default(0.2)]
+    #[og::min(0.02)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub radius: f32,
+    /// Target poly6 count including self, multiplied by material density (0: pressure off).
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub restDensity: f32,
+    /// PBF density relaxation fraction per iteration (0: off).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub stiffness: f32,
+    /// Dimensionless PBF artificial pressure s_corr coefficient (0: off).
+    #[og::default(0.001)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub nearStiffness: f32,
+    /// Stable, mass-conserving XSPH velocity smoothing rate.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::tunable]
+    pub viscosity: f32,
+    /// Fluids sharing a group above 0 push, drag and (by `mixing`) mix with each other as one fluid, at most four to a group (in entity order; a fifth is simulated alone); 0 keeps the fluid to itself.
+    pub group: u32,
+    /// How heavy its particles are against the group's other fluids: a heavier fluid sinks under a lighter one.
+    #[og::default(1)]
+    #[og::min(0.05)]
+    #[og::max(20)]
+    #[og::tunable]
+    pub density: f32,
+    /// How readily it mixes with the group's other fluids: 0 keeps them apart in layers (the boundary held), 1 blends them where they touch (their mix, colour and weight even out).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub mixing: f32,
+    /// Multiplies og.Physics.gravity.
+    #[og::default(1)]
+    #[og::min(-10)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub gravityScale: f32,
+    /// Simulation steps per tick (each costs a full pass over the particles).
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub substeps: u32,
+    /// PBF density projection passes per substep (0: pressure off).
+    #[og::default(3)]
+    #[og::min(0)]
+    #[og::max(64)]
+    pub solverIterations: u32,
+    /// Vorticity confinement acceleration coefficient (0: off).
+    #[og::min(0)]
+    #[og::tunable]
+    pub vorticity: f32,
+    /// The seed of the spawn and emitter jitter.
+    pub seed: u32,
+    /// The most particles alive at once (the emitter stops there).
+    #[og::default(8192)]
+    #[og::min(0)]
+    #[og::max(262144)]
+    pub maxCount: u32,
+    /// Particles the emitter adds per second (0: no emitter).
+    #[og::min(0)]
+    #[og::max(20000)]
+    #[og::tunable]
+    pub emitRate: f32,
+    /// The emitter's offset in entity-local axes.
+    #[og::unit(m)]
+    pub emitOffset: Vector3,
+    /// Emitted velocity in entity-local axes, rotated into the world.
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub emitVelocity: Vector3,
+    /// The half-size of the cube new particles appear in around the emitter.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub emitRadius: f32,
+    /// The sink's centre in entity-local axes; the box rotates with it.
+    #[og::unit(m)]
+    pub sinkOffset: Vector3,
+    /// The sink box: particles that enter it are removed (0 0 0: no sink).
+    #[og::unit(m)]
+    pub sinkSize: Vector3,
+    /// The fluid's colour (what light passing through it keeps).
+    #[og::default(0.2, 0.55, 0.9)]
+    pub color: Color,
+    /// How opaque a metre of it is (0: clear as glass, 1: opaque).
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub opacity: f32,
+    /// How much it reflects (scales the Fresnel term).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    pub reflectivity: f32,
+    /// How far refraction bends what is seen through it.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    pub refraction: f32,
+    /// The drawn size of each particle (times radius).
+    #[og::default(0.6)]
+    #[og::min(0.1)]
+    #[og::max(2)]
+    pub drawScale: f32,
+    /// How much the surface is smoothed (0: beads, 1: one surface).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    pub smoothing: f32,
+    /// Whether the renderer draws it.
+    #[og::default(true)]
+    pub visible: bool,
+    /// gameplay (in the tick, world state) or visual (MLS-MPM on the GPU, for looks only): the tick holds none of its particles, so og.physics.fluid3dParticles answers none and buoyancy and groups ignore it. Without RenderCapabilities.visualSimulation it draws the spawn box still.
+    pub simulation: Simulation,
 }
 ```
 
-<sub>Module `physics` line 1779</sub>
+<sub>Module `physics` line 1941</sub>

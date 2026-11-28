@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.load.dataBytes(world: World, asset: Asset): Result<Uint8Array>
 
 Binding symbol `og_load_data_bytes` · publish builds: kept
 
-```ogt
-fn dataBytes {
-  doc "The bytes of a ready og.load.data file read as `bytes`."
-  param world World "The world that owns the asset."
-  param asset Asset "A handle og.load.data answered."
-  returns Result.Bytes "Refused while it is pending, when it failed (with its reason), when read as `json`, or for another kind of asset."
+```rust
+/// The bytes of a ready og.load.data file read as `bytes`.
+#[og::returns(
+    "Refused while it is pending, when it failed (with its reason), when read as `json`, or for another kind of asset."
+)]
+pub fn dataBytes(
+    /// The world that owns the asset.
+    world: World,
+    /// A handle og.load.data answered.
+    asset: Asset,
+) -> Result<Bytes> {
 }
 ```
 
-<sub>Module `load` line 695</sub>
+<sub>Module `load` line 960</sub>

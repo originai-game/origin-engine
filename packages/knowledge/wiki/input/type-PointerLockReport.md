@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -12,11 +12,12 @@ The host reports whether the pointer is locked to the play surface now: the web 
 |---|---|---|---|---|---|---|
 | `locked` | `boolean` | `false` | — | — | — | Locked now (true) or unlocked (false). |
 
-```ogt
-struct PointerLockReport {
-  doc "The host reports whether the pointer is locked to the play surface now: the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it."
-  field locked bool "Locked now (true) or unlocked (false)."
+```rust
+/// The host reports whether the pointer is locked to the play surface now: the web shell sends one from the page's pointerlockchange, and a playtest can send its own; og.PointerLock.locked follows it.
+pub struct PointerLockReport {
+    /// Locked now (true) or unlocked (false).
+    pub locked: bool,
 }
 ```
 
-<sub>Module `input` line 675</sub>
+<sub>Module `input` line 893</sub>

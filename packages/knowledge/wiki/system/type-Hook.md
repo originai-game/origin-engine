@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`system`](../system.md) · [index](../index.md)
 
@@ -8,12 +8,14 @@ Module [`system`](../system.md) · [index](../index.md)
 
 A declared hook.
 
-```ogt
-interface Hook {
-  # members follow, each quoted below
+```rust
+/// A declared hook.
+#[og::custom]
+pub trait Hook {
+  // members follow, each quoted below
 ```
 
-<sub>Module `system` line 66</sub>
+<sub>Module `system` line 92</sub>
 
 <a id="member-Hook-name"></a>
 
@@ -27,8 +29,10 @@ readonly name: string
 
 Binding symbol `og_hook_get_name` · publish builds: kept
 
-```ogt
-prop name String "The hook's unique name."
+```rust
+/// The hook's unique name.
+#[og::prop]
+const name: String;
 ```
 
-<sub>Module `system` line 69</sub>
+<sub>Module `system` line 95</sub>

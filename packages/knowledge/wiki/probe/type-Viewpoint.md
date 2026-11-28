@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -18,28 +18,30 @@ A camera to capture from (captureViews), in world units.
 | `near` | `number \| null` | `null` | — | — | optional | The near plane; null keeps og.Camera's. |
 | `far` | `number \| null` | `null` | — | — | optional | The far plane; null keeps og.Camera's. |
 
-```ogt
-struct Viewpoint {
-  doc "A camera to capture from (captureViews), in world units."
-  field position Vector3 "Where the eye is."
-  field target Vector3 "The point it looks at."
-  field up Vector3 "Up; `[0, 1, 0]` when absent." {
-    optional true
-  }
-  field fov f32 "Vertical field of view in degrees, for a perspective view." {
-    default 50
-    unit deg
-  }
-  field height Option.f32 "An orthographic view's height in world units; null is perspective." {
-    optional true
-  }
-  field near Option.f32 "The near plane; null keeps og.Camera's." {
-    optional true
-  }
-  field far Option.f32 "The far plane; null keeps og.Camera's." {
-    optional true
-  }
+```rust
+/// A camera to capture from (captureViews), in world units.
+pub struct Viewpoint {
+    /// Where the eye is.
+    pub position: Vector3,
+    /// The point it looks at.
+    pub target: Vector3,
+    /// Up; `[0, 1, 0]` when absent.
+    #[og::optional]
+    pub up: Vector3,
+    /// Vertical field of view in degrees, for a perspective view.
+    #[og::default(50)]
+    #[og::unit(deg)]
+    pub fov: f32,
+    /// An orthographic view's height in world units; null is perspective.
+    #[og::optional]
+    pub height: Option<f32>,
+    /// The near plane; null keeps og.Camera's.
+    #[og::optional]
+    pub near: Option<f32>,
+    /// The far plane; null keeps og.Camera's.
+    #[og::optional]
+    pub far: Option<f32>,
 }
 ```
 
-<sub>Module `probe` line 195</sub>
+<sub>Module `probe` line 268</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -22,15 +22,17 @@ og.input.intent<E extends AnyEvent>(world: World, event: E, payload: Value<E>): 
 
 Binding symbol `og_input_intent` · publish builds: kept
 
-```ogt
-fn intent {
-  doc "Send a reflected gameplay intent for the next tick and record its name, packed payload and layout hash. UI controls use this boundary instead of writing gameplay state. Inside a system, declare the event among its writes."
-  generic E AnyEvent
-  param world World "The game world."
-  param event E "The reflected event type supplies the stable name and schema."
-  param payload Value.E "The event's fields."
-  returns Result.Void
+```rust
+/// Send a reflected gameplay intent for the next tick and record its name, packed payload and layout hash. UI controls use this boundary instead of writing gameplay state. Inside a system, declare the event among its writes.
+pub fn intent<E: AnyEvent>(
+    /// The game world.
+    world: World,
+    /// The reflected event type supplies the stable name and schema.
+    event: E,
+    /// The event's fields.
+    payload: Value<E>,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `input` line 10</sub>
+<sub>Module `input` line 12</sub>

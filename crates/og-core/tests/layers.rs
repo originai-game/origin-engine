@@ -25,7 +25,7 @@ const DOMAIN: &str = "domain";
 /// `(layer, its crates)`, lowest first.
 const LAYERS: &[(&str, &[&str])] = &[
     (
-        // Math, hashes, noise, easing, reflection, `.ogt`; the ECS; lanes.
+        // Math, hashes, noise, easing, reflection; the ECS; lanes.
         "foundation",
         &["og-core", "og-core-derive", "og-ecs", "og-lanes"],
     ),

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -16,13 +16,17 @@ Token `og.FlowChapter`, registered under the schema name `og.FlowChapter`; its v
 | `node` | `string` | `""` | — | — | — | The node (at most 63 bytes). |
 | `chapter` | `string` | `""` | — | — | — | The chapter's i18n key (at most 63 bytes). |
 
-```ogt
-event FlowChapter {
-  doc "A flow entered a chapter's node (`og-flow-chapter`): a place to save."
-  field flow Entity "The flow."
-  field node String "The node (at most 63 bytes)."
-  field chapter String "The chapter's i18n key (at most 63 bytes)."
+```rust
+/// A flow entered a chapter's node (`og-flow-chapter`): a place to save.
+#[og::event]
+pub struct FlowChapter {
+    /// The flow.
+    pub flow: Entity,
+    /// The node (at most 63 bytes).
+    pub node: String,
+    /// The chapter's i18n key (at most 63 bytes).
+    pub chapter: String,
 }
 ```
 
-<sub>Module `flow` line 283</sub>
+<sub>Module `flow` line 372</sub>

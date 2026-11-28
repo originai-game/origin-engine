@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"none"`.
 | `"island"` | Radial coastal falloff pushing edges down to sea level. |
 | `"ridge"` | Ridged mountain shaping blending sharp crests into the base FBM. |
 
-```ogt
-enum HeightmapMask {
-  doc "Macro shaping mask applied to generated terrain heights."
-  variant none "No mask (raw domain-warped FBM)."
-  variant island "Radial coastal falloff pushing edges down to sea level."
-  variant ridge "Ridged mountain shaping blending sharp crests into the base FBM."
+```rust
+/// Macro shaping mask applied to generated terrain heights.
+pub enum HeightmapMask {
+    /// No mask (raw domain-warped FBM).
+    none,
+    /// Radial coastal falloff pushing edges down to sea level.
+    island,
+    /// Ridged mountain shaping blending sharp crests into the base FBM.
+    ridge,
 }
 ```
 
-<sub>Module `procgen` line 301</sub>
+<sub>Module `procgen` line 385</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ai`](../ai.md) · [index](../index.md)
 
@@ -20,19 +20,28 @@ What an agent is doing.
 | `sees` | `boolean` | `false` | — | — | — | It sees its target. |
 | `target` | `Entity` | `0` | — | — | — | Its target (0: none). |
 
-```ogt
-struct AiDescription {
-  doc "What an agent is doing."
-  field behaviour String "Its behaviour's name."
-  field kind String "tree or machine."
-  field state String "A machine's state (empty for a tree)."
-  field node String "The node it ran last, such as `chase`."
-  field path String "The path to it from the root, such as `ReactiveFallback > ReactiveSequence chase > chase`."
-  field status String "running, success or failure."
-  field blackboard Json "Its blackboard, keys to numbers, booleans, points and entity handles."
-  field sees bool "It sees its target."
-  field target Entity "Its target (0: none)."
+```rust
+/// What an agent is doing.
+pub struct AiDescription {
+    /// Its behaviour's name.
+    pub behaviour: String,
+    /// tree or machine.
+    pub kind: String,
+    /// A machine's state (empty for a tree).
+    pub state: String,
+    /// The node it ran last, such as `chase`.
+    pub node: String,
+    /// The path to it from the root, such as `ReactiveFallback > ReactiveSequence chase > chase`.
+    pub path: String,
+    /// running, success or failure.
+    pub status: String,
+    /// Its blackboard, keys to numbers, booleans, points and entity handles.
+    pub blackboard: Json,
+    /// It sees its target.
+    pub sees: bool,
+    /// Its target (0: none).
+    pub target: Entity,
 }
 ```
 
-<sub>Module `ai` line 180</sub>
+<sub>Module `ai` line 217</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shapes`](../shapes.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`shapes`](../shapes.md) · [index](../index.md)
 
 A shape's holes, as three.js Shape.holes: an array; push a path to add a hole.
 
-```ogt
-interface PathList {
-  doc "A shape's holes, as three.js Shape.holes: an array; push a path to add a hole."
-  # members follow, each quoted below
+```rust
+/// A shape's holes, as three.js Shape.holes: an array; push a path to add a hole.
+pub trait PathList {
+  // members follow, each quoted below
 ```
 
-<sub>Module `shapes` line 6</sub>
+<sub>Module `shapes` line 5</sub>
 
 <a id="member-PathList-length"></a>
 
@@ -26,13 +26,14 @@ How many holes.
 readonly length: number
 ```
 
-```ogt
-prop length u32 "How many holes." {
-  host false
-}
+```rust
+/// How many holes.
+#[og::prop]
+#[og::host(false)]
+const length: u32;
 ```
 
-<sub>Module `shapes` line 8</sub>
+<sub>Module `shapes` line 7</sub>
 
 <a id="member-PathList-push"></a>
 
@@ -52,13 +53,13 @@ PathList.push(path: Path2): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn push {
-  doc "Add a hole (Array.push)."
-  host false
-  param path Path2 "The hole's outline, either winding."
-  returns u32
-}
+```rust
+/// Add a hole (Array.push).
+#[og::host(false)]
+fn push(
+    /// The hole's outline, either winding.
+    path: Path2,
+) -> u32;
 ```
 
 <sub>Module `shapes` line 11</sub>

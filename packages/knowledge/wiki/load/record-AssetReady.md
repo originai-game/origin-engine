@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -15,12 +15,15 @@ Token `og.AssetReady`, registered under the schema name `og.AssetReady`; its val
 | `asset` | `Asset` | `0` | — | — | — | The handle. |
 | `path` | `string` | `""` | — | — | — | The path it was loaded from. |
 
-```ogt
-event AssetReady {
-  doc "A load completed."
-  field asset Asset "The handle."
-  field path String "The path it was loaded from."
+```rust
+/// A load completed.
+#[og::event]
+pub struct AssetReady {
+    /// The handle.
+    pub asset: Asset,
+    /// The path it was loaded from.
+    pub path: String,
 }
 ```
 
-<sub>Module `load` line 744</sub>
+<sub>Module `load` line 1038</sub>

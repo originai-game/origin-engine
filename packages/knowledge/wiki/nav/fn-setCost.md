@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -24,16 +24,22 @@ og.nav.setCost(world: World, grid: Navigation, x: number, y: number, cost: numbe
 
 Binding symbol `og_nav_set_cost` · publish builds: kept
 
-```ogt
-fn setCost {
-  doc "Change a grid cell's cost (0 blocks it): agents on the grid re-plan, flow fields over it rebuild."
-  param world World "The world."
-  param grid Navigation "The grid."
-  param x u32 "The column."
-  param y u32 "The row, as NavCell.y: 0 is the bottom on a grid from og.nav.grid, the top on a grid from og.nav.gridFromTilemap (a tile's row)."
-  param cost u32 "0 blocked, 1 normal, up to 255."
-  returns Result.Void "Refused for an unknown grid or a cell outside it."
+```rust
+/// Change a grid cell's cost (0 blocks it): agents on the grid re-plan, flow fields over it rebuild.
+#[og::returns("Refused for an unknown grid or a cell outside it.")]
+pub fn setCost(
+    /// The world.
+    world: World,
+    /// The grid.
+    grid: Navigation,
+    /// The column.
+    x: u32,
+    /// The row, as NavCell.y: 0 is the bottom on a grid from og.nav.grid, the top on a grid from og.nav.gridFromTilemap (a tile's row).
+    y: u32,
+    /// 0 blocked, 1 normal, up to 255.
+    cost: u32,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `nav` line 517</sub>
+<sub>Module `nav` line 593</sub>

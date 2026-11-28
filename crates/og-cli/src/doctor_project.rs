@@ -1,6 +1,6 @@
 //! `og doctor --project <dir> [--json]`: a project's diagnostics as data.
 //! Reads the cook's report (`og-out/cook-report.json`, written by `og cook
-//! --report`) and checks it against the project's budgets (project.ogt's
+//! --report`) and checks it against the project's budgets (project.ts's
 //! `budgets { }`, read now, so a budget moved since the cook applies), then
 //! prints one finding per problem — each with its severity, a code, the
 //! asset, the budget, the limit and the value where they apply, and the fix

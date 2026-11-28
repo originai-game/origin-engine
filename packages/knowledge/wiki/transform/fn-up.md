@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`transform`](../transform.md) · [index](../index.md)
 
@@ -22,13 +22,14 @@ og.transform.up(quaternion: Quaternion): Vector3
 
 Binding symbol `og_transform_up` · publish builds: kept
 
-```ogt
-fn up {
-  doc "An object's, a camera's or a light's up: its local +Y, as a unit vector."
-  aliases "up vector, Unity transform.up"
-  param quaternion Quaternion "The rotation."
-  returns Vector3
+```rust
+/// An object's, a camera's or a light's up: its local +Y, as a unit vector.
+#[og::aliases("up vector, Unity transform.up")]
+pub fn up(
+    /// The rotation.
+    quaternion: Quaternion,
+) -> Vector3 {
 }
 ```
 
-<sub>Module `transform` line 165</sub>
+<sub>Module `transform` line 201</sub>

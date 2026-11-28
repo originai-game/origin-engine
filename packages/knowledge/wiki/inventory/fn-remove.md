@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`inventory`](../inventory.md) · [index](../index.md)
 
@@ -25,17 +25,22 @@ og.inventory.remove(world: World, container: Entity, item: TableRow, count: numb
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn remove {
-  doc "Take `count` of a row from a container: from its stacks of that row from the last slot back, so the first slots stay full. All or nothing."
-  aliases "consume item, take item, spend item"
-  host false
-  param world World "The world."
-  param container Entity "The og.Container."
-  param item TableRow "The row."
-  param count u32 "How many; 0 takes nothing."
-  returns Result.Void "Refused, changing nothing, when the container holds fewer."
+```rust
+/// Take `count` of a row from a container: from its stacks of that row from the last slot back, so the first slots stay full. All or nothing.
+#[og::aliases("consume item, take item, spend item")]
+#[og::host(false)]
+#[og::returns("Refused, changing nothing, when the container holds fewer.")]
+pub fn remove(
+    /// The world.
+    world: World,
+    /// The og.Container.
+    container: Entity,
+    /// The row.
+    item: TableRow,
+    /// How many; 0 takes nothing.
+    count: u32,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `inventory` line 119</sub>
+<sub>Module `inventory` line 165</sub>

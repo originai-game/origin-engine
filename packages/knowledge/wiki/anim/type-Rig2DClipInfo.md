@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -16,17 +16,21 @@ One clip of a loaded 2D rig.
 | `loop` | `boolean` | `false` | — | — | — | Whether the rig's author meant it to loop (its `loop` line): copy it into Skeleton2D.loop. |
 | `events` | `readonly string[]` | `[]` | — | — | — | Its events' names, in time order. |
 
-```ogt
-struct Rig2DClipInfo {
-  doc "One clip of a loaded 2D rig."
-  field clip u32 "Its index, what Skeleton2D.clip takes."
-  field name String "Its name in the rig."
-  field duration f32 "Its length." {
-    unit s
-  }
-  field loop bool "Whether the rig's author meant it to loop (its `loop` line): copy it into Skeleton2D.loop."
-  field events List.String "Its events' names, in time order."
+```rust
+/// One clip of a loaded 2D rig.
+pub struct Rig2DClipInfo {
+    /// Its index, what Skeleton2D.clip takes.
+    pub clip: u32,
+    /// Its name in the rig.
+    pub name: String,
+    /// Its length.
+    #[og::unit(s)]
+    pub duration: f32,
+    /// Whether the rig's author meant it to loop (its `loop` line): copy it into Skeleton2D.loop.
+    pub r#loop: bool,
+    /// Its events' names, in time order.
+    pub events: List<String>,
 }
 ```
 
-<sub>Module `anim` line 1070</sub>
+<sub>Module `anim` line 1266</sub>

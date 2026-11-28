@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ The frames of one tick from several viewpoints.
 | `tick` | `number` | `0` | — | — | — | The tick every frame shows. |
 | `frames` | `readonly ViewFrame[]` | `[]` | — | — | — | One per viewpoint, in order. |
 
-```ogt
-struct ViewFrames {
-  doc "The frames of one tick from several viewpoints."
-  field tick u32 "The tick every frame shows."
-  field frames List.ViewFrame "One per viewpoint, in order."
+```rust
+/// The frames of one tick from several viewpoints.
+pub struct ViewFrames {
+    /// The tick every frame shows.
+    pub tick: u32,
+    /// One per viewpoint, in order.
+    pub frames: List<ViewFrame>,
 }
 ```
 
-<sub>Module `probe` line 226</sub>
+<sub>Module `probe` line 306</sub>

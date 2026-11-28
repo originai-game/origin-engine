@@ -171,8 +171,7 @@ field or pin-to-format mapping is added to the public release manifest.
 
 The sole project marker is `og-project.json`, found at the target directory
 or an ancestor. Without one the directory is not a project and `og new`
-can create a game. Neither `project.ts` nor `project.ogt` is a marker;
-`project.ogt` is ignored even beside new files. A found JSON file with
+can create a game; `project.ts` alone is not a marker. A found JSON file with
 malformed content or missing fields reports an error, never latest. Missing
 TS source is diagnosed only when the engine needs that source; selecting
 or installing the JSON pin does not require executing or reading TS.

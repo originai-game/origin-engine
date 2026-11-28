@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -21,28 +21,34 @@ A place on the picture: either a choice (`#hotspot:<id>` on the choice, a `track
 | `label` | `string` | `""` | — | — | — | Its localized label (from the hotspot key's `label` i18n key, or the choice's text). |
 | `inspected` | `boolean` | `false` | — | — | — | Whether this `inspect` hotspot has already been triggered in this segment. |
 
-```ogt
-struct FlowHotspot {
-  doc "A place on the picture: either a choice (`#hotspot:<id>` on the choice, a `track hotspot` key in its segment) while the window is open, or a non-cutting `inspect` hotspot (triggered with og.flow.inspect)."
-  field choice Option.u32 "The ChoiceView.index it takes; null for an `inspect` hotspot, which does not cut."
-  field id String "The hotspot's id."
-  field kind String "`choice` (takes a choice) or `inspect` (non-cutting investigation point, fires og.FlowInspected)."
-  field shape String "`rect` or `circle`."
-  field x f32 "Its left edge, a fraction of the video frame from its left." {
-    unit ratio
-  }
-  field y f32 "Its top edge, from the frame's top." {
-    unit ratio
-  }
-  field width f32 "Its width, a fraction of the frame's." {
-    unit ratio
-  }
-  field height f32 "Its height." {
-    unit ratio
-  }
-  field label String "Its localized label (from the hotspot key's `label` i18n key, or the choice's text)."
-  field inspected bool "Whether this `inspect` hotspot has already been triggered in this segment."
+```rust
+/// A place on the picture: either a choice (`#hotspot:<id>` on the choice, a `track hotspot` key in its segment) while the window is open, or a non-cutting `inspect` hotspot (triggered with og.flow.inspect).
+pub struct FlowHotspot {
+    /// The ChoiceView.index it takes; null for an `inspect` hotspot, which does not cut.
+    pub choice: Option<u32>,
+    /// The hotspot's id.
+    pub id: String,
+    /// `choice` (takes a choice) or `inspect` (non-cutting investigation point, fires og.FlowInspected).
+    pub kind: String,
+    /// `rect` or `circle`.
+    pub shape: String,
+    /// Its left edge, a fraction of the video frame from its left.
+    #[og::unit(ratio)]
+    pub x: f32,
+    /// Its top edge, from the frame's top.
+    #[og::unit(ratio)]
+    pub y: f32,
+    /// Its width, a fraction of the frame's.
+    #[og::unit(ratio)]
+    pub width: f32,
+    /// Its height.
+    #[og::unit(ratio)]
+    pub height: f32,
+    /// Its localized label (from the hotspot key's `label` i18n key, or the choice's text).
+    pub label: String,
+    /// Whether this `inspect` hotspot has already been triggered in this segment.
+    pub inspected: bool,
 }
 ```
 
-<sub>Module `flow` line 104</sub>
+<sub>Module `flow` line 118</sub>

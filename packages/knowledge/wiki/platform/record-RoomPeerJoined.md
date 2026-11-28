@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -15,12 +15,15 @@ Token `og.RoomPeerJoined`, registered under the schema name `og.RoomPeerJoined`;
 | `peer` | `number` | `0` | — | — | — | Its peer number. |
 | `peers` | `number` | `0` | — | — | — | How many peers are in the room now. |
 
-```ogt
-event RoomPeerJoined {
-  doc "Another peer joined this engine's room."
-  field peer u32 "Its peer number."
-  field peers u32 "How many peers are in the room now."
+```rust
+/// Another peer joined this engine's room.
+#[og::event]
+pub struct RoomPeerJoined {
+    /// Its peer number.
+    pub peer: u32,
+    /// How many peers are in the room now.
+    pub peers: u32,
 }
 ```
 
-<sub>Module `platform` line 561</sub>
+<sub>Module `platform` line 796</sub>

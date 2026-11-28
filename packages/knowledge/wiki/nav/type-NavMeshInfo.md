@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -18,23 +18,27 @@ A navmesh's shape.
 | `cellSize` | `number` | `0` | — | `m` | — | Its voxel width. |
 | `profile` | `string` | `""` | — | — | — | The agent profile it was baked for (og.nav.load's profile); empty for a navmesh of one unnamed agent and for og.nav.build. |
 
-```ogt
-struct NavMeshInfo {
-  doc "A navmesh's shape."
-  field mesh Navigation "What NavAgent.nav and the queries take."
-  field polygons u32 "Its convex polygons."
-  field tiles u32 "Its tiles."
-  field min Vector3 "The lowest corner of the box around its polygons." {
-    unit m
-  }
-  field max Vector3 "The highest corner of the box around its polygons (its highest walkable floor's y)." {
-    unit m
-  }
-  field cellSize f32 "Its voxel width." {
-    unit m
-  }
-  field profile String "The agent profile it was baked for (og.nav.load's profile); empty for a navmesh of one unnamed agent and for og.nav.build."
+```rust
+/// A navmesh's shape.
+pub struct NavMeshInfo {
+    /// What NavAgent.nav and the queries take.
+    pub mesh: Navigation,
+    /// Its convex polygons.
+    pub polygons: u32,
+    /// Its tiles.
+    pub tiles: u32,
+    /// The lowest corner of the box around its polygons.
+    #[og::unit(m)]
+    pub min: Vector3,
+    /// The highest corner of the box around its polygons (its highest walkable floor's y).
+    #[og::unit(m)]
+    pub max: Vector3,
+    /// Its voxel width.
+    #[og::unit(m)]
+    pub cellSize: f32,
+    /// The agent profile it was baked for (og.nav.load's profile); empty for a navmesh of one unnamed agent and for og.nav.build.
+    pub profile: String,
 }
 ```
 
-<sub>Module `nav` line 479</sub>
+<sub>Module `nav` line 543</sub>

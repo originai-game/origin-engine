@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`motion`](../motion.md) · [index](../index.md)
 
@@ -24,15 +24,21 @@ og.motion.pose(world: World, entity: Entity, desc?: PoseGoalDesc): Result<void>
 
 Binding symbol `og_motion_pose` · publish builds: kept
 
-```ogt
-fn pose {
-  doc "Queue a library pose where the character stands, after its other goals."
-  aliases "emote, gesture, wave, wave hello, humanoid gesture, idle pose, play a pose"
-  param world World "The world."
-  param entity Entity "An entity with an og.MotionAgent."
-  param desc PoseGoalDesc "The pose and how long it is current."
-  returns Result.Void "Refused for an entity without og.MotionAgent or a pose the library lacks (og.motion.poses)."
+```rust
+/// Queue a library pose where the character stands, after its other goals.
+#[og::aliases("emote, gesture, wave, wave hello, humanoid gesture, idle pose, play a pose")]
+#[og::returns(
+    "Refused for an entity without og.MotionAgent or a pose the library lacks (og.motion.poses)."
+)]
+pub fn pose(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+    /// The pose and how long it is current.
+    desc: PoseGoalDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `motion` line 250</sub>
+<sub>Module `motion` line 292</sub>

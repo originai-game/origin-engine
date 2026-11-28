@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`audio`](../audio.md) · [index](../index.md)
 
@@ -18,15 +18,20 @@ A string: one of the variants below. The zero value is `"square"`.
 | `"triangle"` | Triangle wave. |
 | `"noise"` | Deterministic white or sample-and-hold noise (SplitMix64). |
 
-```ogt
-enum SfxWave {
-  doc "Oscillator waveform for procedural SFX synthesis."
-  variant square "PolyBLEP band-limited pulse/square wave (controlled by duty)."
-  variant saw "PolyBLEP band-limited sawtooth wave."
-  variant sine "Pure sine wave."
-  variant triangle "Triangle wave."
-  variant noise "Deterministic white or sample-and-hold noise (SplitMix64)."
+```rust
+/// Oscillator waveform for procedural SFX synthesis.
+pub enum SfxWave {
+    /// PolyBLEP band-limited pulse/square wave (controlled by duty).
+    square,
+    /// PolyBLEP band-limited sawtooth wave.
+    saw,
+    /// Pure sine wave.
+    sine,
+    /// Triangle wave.
+    triangle,
+    /// Deterministic white or sample-and-hold noise (SplitMix64).
+    noise,
 }
 ```
 
-<sub>Module `audio` line 731</sub>
+<sub>Module `audio` line 789</sub>

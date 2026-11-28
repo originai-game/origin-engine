@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ One frame of a sweep.
 | `tick` | `number` | `0` | — | — | — | The tick captured. |
 | `png` | `string` | `""` | — | — | — | The PNG, base64. |
 
-```ogt
-struct SweepFrame {
-  doc "One frame of a sweep."
-  field value Json "The value patched in."
-  field tick u32 "The tick captured."
-  field png String "The PNG, base64."
+```rust
+/// One frame of a sweep.
+pub struct SweepFrame {
+    /// The value patched in.
+    pub value: Json,
+    /// The tick captured.
+    pub tick: u32,
+    /// The PNG, base64.
+    pub png: String,
 }
 ```
 
-<sub>Module `probe` line 383</sub>
+<sub>Module `probe` line 512</sub>

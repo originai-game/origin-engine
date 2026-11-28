@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -27,41 +27,49 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `screen` | `boolean` | `false` | — | — | — | Draw in screen space over the finished frame: position is the first baseline's origin in CSS pixels from the top left, y down, size in CSS pixels, rotation clockwise. With og.ui: under every UI element at a layer up to UI_LAYER (1000), over every one above it. |
 | `clip` | `[number, number, number, number] \| null` | `null` | — | — | — | Screen text: cut to [x, y, width, height] in CSS pixels, per pixel; null draws it whole. |
 
-```ogt
-struct TextDesc {
-  doc "A line or block of text, drawn from the frame's glyph atlas, in the world's xy plane facing +z, drawn this frame only (immediate mode: submit it every tick it should show)."
-  desc true
-  field font Option.Font "The font from og.load.font; null draws nothing."
-  field text String "The text; `\\n` starts a new line."
-  field position Vector3 "The baseline origin of the first line." {
-    unit m
-  }
-  field size f32 "The em size in world units." {
-    default 1
-    min 0
-  }
-  field rotation f32 "Rotation about +z." {
-    unit rad
-  }
-  field color Color "The linear colour." {
-    default 1 1 1
-  }
-  field opacity f32 "The alpha." {
-    default 1
-    min 0
-    max 1
-  }
-  field layer i32 "Draw order among sprites and text; higher draws on top."
-  field align TextAlign "How each line sits on `position`: start puts its left end there, center its middle, end its right end."
-  field outline f32 "World text: an outline around the glyphs, as a fraction (0 to 1) of the widest the font's distance range allows (a font cooked with a larger px_range takes thicker outlines)." {
-    min 0
-    max 1
-  }
-  field outlineColor Color "The outline's linear colour."
-  field facing SpriteFacing "World text as a billboard (SpriteFacing): none keeps it in the world's xy plane; camera turns it into each camera's view plane; cameraY stands it upright. It turns as one panel about `position`, sorts among the transparent meshes by that point's view depth and is not culled. Screen text ignores it."
-  field screen bool "Draw in screen space over the finished frame: position is the first baseline's origin in CSS pixels from the top left, y down, size in CSS pixels, rotation clockwise. With og.ui: under every UI element at a layer up to UI_LAYER (1000), over every one above it."
-  field clip Option.Array.f32.4 "Screen text: cut to [x, y, width, height] in CSS pixels, per pixel; null draws it whole."
+```rust
+/// A line or block of text, drawn from the frame's glyph atlas, in the world's xy plane facing +z, drawn this frame only (immediate mode: submit it every tick it should show).
+#[og::desc]
+pub struct TextDesc {
+    /// The font from og.load.font; null draws nothing.
+    pub font: Option<Font>,
+    /// The text; `\n` starts a new line.
+    pub text: String,
+    /// The baseline origin of the first line.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// The em size in world units.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub size: f32,
+    /// Rotation about +z.
+    #[og::unit(rad)]
+    pub rotation: f32,
+    /// The linear colour.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// The alpha.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub opacity: f32,
+    /// Draw order among sprites and text; higher draws on top.
+    pub layer: i32,
+    /// How each line sits on `position`: start puts its left end there, center its middle, end its right end.
+    pub align: TextAlign,
+    /// World text: an outline around the glyphs, as a fraction (0 to 1) of the widest the font's distance range allows (a font cooked with a larger px_range takes thicker outlines).
+    #[og::min(0)]
+    #[og::max(1)]
+    pub outline: f32,
+    /// The outline's linear colour.
+    pub outlineColor: Color,
+    /// World text as a billboard (SpriteFacing): none keeps it in the world's xy plane; camera turns it into each camera's view plane; cameraY stands it upright. It turns as one panel about `position`, sorts among the transparent meshes by that point's view depth and is not culled. Screen text ignores it.
+    pub facing: SpriteFacing,
+    /// Draw in screen space over the finished frame: position is the first baseline's origin in CSS pixels from the top left, y down, size in CSS pixels, rotation clockwise. With og.ui: under every UI element at a layer up to UI_LAYER (1000), over every one above it.
+    pub screen: bool,
+    /// Screen text: cut to [x, y, width, height] in CSS pixels, per pixel; null draws it whole.
+    pub clip: Option<Array<f32, 4>>,
 }
 ```
 
-<sub>Module `render` line 2507</sub>
+<sub>Module `render` line 2785</sub>

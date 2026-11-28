@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ A choice's check.
 | `chance` | `number` | `0` | — | — | — | The chance it passes, 0 to 1: an active check's share of the d20's faces that pass; a passive one's 1 or 0. |
 | `kind` | `string` | `""` | — | — | — | passive (a threshold that enables the choice) or active (rolled when chosen). |
 
-```ogt
-struct CheckView {
-  doc "A choice's check."
-  field stat String "The variable read as the stat."
-  field target f32 "What the stat (passive) or a d20 plus the stat (active) must reach."
-  field chance f32 "The chance it passes, 0 to 1: an active check's share of the d20's faces that pass; a passive one's 1 or 0."
-  field kind String "passive (a threshold that enables the choice) or active (rolled when chosen)."
+```rust
+/// A choice's check.
+pub struct CheckView {
+    /// The variable read as the stat.
+    pub stat: String,
+    /// What the stat (passive) or a d20 plus the stat (active) must reach.
+    pub target: f32,
+    /// The chance it passes, 0 to 1: an active check's share of the d20's faces that pass; a passive one's 1 or 0.
+    pub chance: f32,
+    /// passive (a threshold that enables the choice) or active (rolled when chosen).
+    pub kind: String,
 }
 ```
 
-<sub>Module `story` line 106</sub>
+<sub>Module `story` line 152</sub>

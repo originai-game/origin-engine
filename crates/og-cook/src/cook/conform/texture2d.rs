@@ -452,11 +452,11 @@ pub(in crate::cook) fn conform(
         let off_why = if own.as_ref().is_some_and(|c| c.off) {
             Some(format!("conform off (assets/{}.ogt)", s.rel))
         } else if let Some(p) = project_off.off_by(&s.rel) {
-            Some(format!("project.ogt's conform block: off \"{p}\""))
+            Some(format!("project.ts's conform block: off \"{p}\""))
         } else if let Some(u) = used.iter().find(|u| u.off) {
             Some(match project_off.off_by(&sources[u.by].rel) {
                 Some(p) => format!(
-                    "{} is off in project.ogt's conform block (\"{p}\")",
+                    "{} is off in project.ts's conform block (\"{p}\")",
                     sources[u.by].rel
                 ),
                 None => format!("conform off in {}", sources[u.by].rel),

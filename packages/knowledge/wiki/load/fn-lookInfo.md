@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.load.lookInfo(world: World, look: Look): Result<LookInfo>
 
 Binding symbol `og_load_look_info` · publish builds: kept
 
-```ogt
-fn lookInfo {
-  doc "What a loaded look holds and sets."
-  param world World "The world that owns the look."
-  param look Look "The look."
-  returns Result.LookInfo "Refused for a look not loaded in this world."
+```rust
+/// What a loaded look holds and sets.
+#[og::returns("Refused for a look not loaded in this world.")]
+pub fn lookInfo(
+    /// The world that owns the look.
+    world: World,
+    /// The look.
+    look: Look,
+) -> Result<LookInfo> {
 }
 ```
 
-<sub>Module `load` line 431</sub>
+<sub>Module `load` line 581</sub>

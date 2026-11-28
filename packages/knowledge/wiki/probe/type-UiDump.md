@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -15,16 +15,19 @@ The UI tree, flattened in draw order.
 | `style` | `unknown` | `null` | — | — | optional | Active UI style pack and theme summary; null without a UI module. |
 | `elements` | `readonly UiElement[]` | `[]` | — | — | — | The elements. |
 
-```ogt
-struct UiDump {
-  doc "The UI tree, flattened in draw order."
-  field tick u32 "The tick."
-  field surface Option.UiSurface "The surface the bounds are on; null without a UI module."
-  field style Json "Active UI style pack and theme summary; null without a UI module." {
-    optional true
-  }
-  field elements List.UiElement "The elements."
+```rust
+/// The UI tree, flattened in draw order.
+pub struct UiDump {
+    /// The tick.
+    pub tick: u32,
+    /// The surface the bounds are on; null without a UI module.
+    pub surface: Option<UiSurface>,
+    /// Active UI style pack and theme summary; null without a UI module.
+    #[og::optional]
+    pub style: Json,
+    /// The elements.
+    pub elements: List<UiElement>,
 }
 ```
 
-<sub>Module `probe` line 586</sub>
+<sub>Module `probe` line 790</sub>

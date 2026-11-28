@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -23,14 +23,17 @@ og.platform.saveSettings(world: World, value: unknown): Result<number>
 
 Binding symbol `og_platform_save_settings` · publish builds: kept
 
-```ogt
-fn saveSettings {
-  doc "Save the game's settings under `og.settings` (the last save wins), with the same local fallback as loadSettings."
-  aliases "preferences, PlayerPrefs, settings persistence, options, config file"
-  param world World "The world."
-  param value Json "The settings: an object, at most 64 KiB encoded."
-  returns Result.u32 "Refused for a value that is not an object or is too large."
+```rust
+/// Save the game's settings under `og.settings` (the last save wins), with the same local fallback as loadSettings.
+#[og::aliases("preferences, PlayerPrefs, settings persistence, options, config file")]
+#[og::returns("Refused for a value that is not an object or is too large.")]
+pub fn saveSettings(
+    /// The world.
+    world: World,
+    /// The settings: an object, at most 64 KiB encoded.
+    value: Json,
+) -> Result<u32> {
 }
 ```
 
-<sub>Module `platform` line 205</sub>
+<sub>Module `platform` line 292</sub>

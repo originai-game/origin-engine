@@ -533,7 +533,7 @@ and a column has no decoration lines and no ruby yet.
 
 `<Particles emitter={e} seed={n} delay={s} restart={key} class="…" />` draws
 an engine particle emitter in the UI: `emitter` is an `og.load.emitter`
-handle (0 none), the same `.ogt` of `type particles` an `og.ParticleSystem`
+handle (0 none), the same `file.particles` asset an `og.ParticleSystem`
 runs in the world. One simulation, two places it draws: the tree steps
 og-render-data's `CpuParticles` and paints each living particle as a quad of
 its arena (tree/particles.rs).
@@ -566,8 +566,8 @@ its arena (tree/particles.rs).
 - **Reduced motion** draws none, and a play that would have started then
   never plays late.
 - **Built-in emitters.** An engine component keeps its emitters beside it
-  (`components/hud/fx/*.ogt`) and imports each: the import's default is the
-  asset's id (`@ui/components/hud/fx/confetti.ogt`), which the cook bundles
+  (`components/hud/fx/*.ts`) and imports each: the import's default is the
+  asset's canonical id (`@ui/components/hud/fx/confetti`), which the cook bundles
   for a game whose code reaches the component, and `og.load.emitter` loads.
   A game's own component loads an emitter from its assets the same way, by
   its path.

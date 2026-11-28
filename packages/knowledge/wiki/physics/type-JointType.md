@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -20,17 +20,24 @@ A string: one of the variants below. The zero value is `"fixed"`.
 | `"ball"` | A ball and socket (3D; the 2D profile treats it as a hinge). |
 | `"generic"` | A 6-DOF generic joint whose locked axes are `lockAxes`. |
 
-```ogt
-enum JointType {
-  doc "How a joint holds its two bodies: Joint.kind."
-  variant fixed "The two bodies move as one."
-  variant revolute "A hinge about `axis` (2D: about z), with optional limits and a motor."
-  variant prismatic "A slider along `axis`, with optional limits and a motor."
-  variant spring "A damped spring pulling the anchors to `restLength` apart."
-  variant rope "A rope: the anchors stay at most `length` apart, free inside it."
-  variant ball "A ball and socket (3D; the 2D profile treats it as a hinge)."
-  variant generic "A 6-DOF generic joint whose locked axes are `lockAxes`."
+```rust
+/// How a joint holds its two bodies: Joint.kind.
+pub enum JointType {
+    /// The two bodies move as one.
+    fixed,
+    /// A hinge about `axis` (2D: about z), with optional limits and a motor.
+    revolute,
+    /// A slider along `axis`, with optional limits and a motor.
+    prismatic,
+    /// A damped spring pulling the anchors to `restLength` apart.
+    spring,
+    /// A rope: the anchors stay at most `length` apart, free inside it.
+    rope,
+    /// A ball and socket (3D; the 2D profile treats it as a hinge).
+    ball,
+    /// A 6-DOF generic joint whose locked axes are `lockAxes`.
+    generic,
 }
 ```
 
-<sub>Module `physics` line 381</sub>
+<sub>Module `physics` line 465</sub>

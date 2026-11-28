@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -18,19 +18,25 @@ One solid fractured shard mesh in the input mesh's coordinate space.
 | `volume` | `number` | `0` | — | — | — | Enclosed volume. |
 | `centroid` | `Vector3` | `{ x: 0, y: 0, z: 0 }` | — | `m` | — | Centre of mass in input space. |
 
-```ogt
-struct FracturePiece {
-  doc "One solid fractured shard mesh in the input mesh's coordinate space."
-  field cell u32 "Voronoi cell index."
-  field positions Float32Array "Vertex positions, x y z per vertex."
-  field normals Float32Array "Vertex normals, x y z per vertex."
-  field uvs Float32Array "UV coordinates, u v per vertex."
-  field indices Uint32Array "Counter-clockwise triangle indices."
-  field volume f32 "Enclosed volume."
-  field centroid Vector3 "Centre of mass in input space." {
-    unit m
-  }
+```rust
+/// One solid fractured shard mesh in the input mesh's coordinate space.
+pub struct FracturePiece {
+    /// Voronoi cell index.
+    pub cell: u32,
+    /// Vertex positions, x y z per vertex.
+    pub positions: Float32Array,
+    /// Vertex normals, x y z per vertex.
+    pub normals: Float32Array,
+    /// UV coordinates, u v per vertex.
+    pub uvs: Float32Array,
+    /// Counter-clockwise triangle indices.
+    pub indices: Uint32Array,
+    /// Enclosed volume.
+    pub volume: f32,
+    /// Centre of mass in input space.
+    #[og::unit(m)]
+    pub centroid: Vector3,
 }
 ```
 
-<sub>Module `procgen` line 899</sub>
+<sub>Module `procgen` line 1037</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.render.shaderMaterial(world: World, shader: Shader, desc?: StandardMaterialDe
 
 Binding symbol `og_render_shader_material` · publish builds: kept
 
-```ogt
-fn shaderMaterial {
-  doc "Create a standard material that draws with a material shader's hooks (vertex_offset, surface_color, surface_normal, surface_emissive), its parameters at their defaults. The hooks apply to skinned meshes too, and shadows and the depth prepass (ambient occlusion, outlines, depth of field) see the mesh where vertex_offset moved it and cut where surface_color's alpha falls below alphaTest."
-  param world World "The world whose renderer owns the material."
-  param shader Shader "The shader."
-  param desc StandardMaterialDesc "The base material; omitted parameters take three.js defaults. A dissolve sets alphaTest so that alpha below it is cut."
-  returns Result.Material "Refused for a shader not loaded in this world."
+```rust
+/// Create a standard material that draws with a material shader's hooks (vertex_offset, surface_color, surface_normal, surface_emissive), its parameters at their defaults. The hooks apply to skinned meshes too, and shadows and the depth prepass (ambient occlusion, outlines, depth of field) see the mesh where vertex_offset moved it and cut where surface_color's alpha falls below alphaTest.
+#[og::returns("Refused for a shader not loaded in this world.")]
+pub fn shaderMaterial(
+    /// The world whose renderer owns the material.
+    world: World,
+    /// The shader.
+    shader: Shader,
+    /// The base material; omitted parameters take three.js defaults. A dissolve sets alphaTest so that alpha below it is cut.
+    desc: StandardMaterialDesc,
+) -> Result<Material> {
 }
 ```
 
-<sub>Module `render` line 3089</sub>
+<sub>Module `render` line 3469</sub>

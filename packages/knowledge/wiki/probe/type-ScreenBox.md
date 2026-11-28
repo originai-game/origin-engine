@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -15,22 +15,22 @@ A box on the play surface.
 | `width` | `number` | `0` | — | `cssPx` | — | Width. |
 | `height` | `number` | `0` | — | `cssPx` | — | Height. |
 
-```ogt
-struct ScreenBox {
-  doc "A box on the play surface."
-  field x f32 "Left edge." {
-    unit cssPx
-  }
-  field y f32 "Top edge." {
-    unit cssPx
-  }
-  field width f32 "Width." {
-    unit cssPx
-  }
-  field height f32 "Height." {
-    unit cssPx
-  }
+```rust
+/// A box on the play surface.
+pub struct ScreenBox {
+    /// Left edge.
+    #[og::unit(cssPx)]
+    pub x: f32,
+    /// Top edge.
+    #[og::unit(cssPx)]
+    pub y: f32,
+    /// Width.
+    #[og::unit(cssPx)]
+    pub width: f32,
+    /// Height.
+    #[og::unit(cssPx)]
+    pub height: f32,
 }
 ```
 
-<sub>Module `probe` line 636</sub>
+<sub>Module `probe` line 862</sub>

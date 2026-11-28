@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -10,8 +10,10 @@ A texture a camera draws into (og.render.renderTarget), as three.js WebGLRenderT
 
 A generational handle: a number the engine hands out. A dead handle is an error value, never a crash.
 
-```ogt
-handle RenderTarget "A texture a camera draws into (og.render.renderTarget), as three.js WebGLRenderTarget."
+```rust
+/// A texture a camera draws into (og.render.renderTarget), as three.js WebGLRenderTarget.
+#[og::handle]
+pub struct RenderTarget;
 ```
 
-<sub>Module `render` line 4104</sub>
+<sub>Module `render` line 4701</sub>

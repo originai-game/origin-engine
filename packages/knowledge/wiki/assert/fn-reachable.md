@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`assert`](../assert.md) · [index](../index.md)
 
@@ -23,16 +23,18 @@ og.assert.reachable(name: string, details?: unknown | null): void
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn reachable {
-  doc "This line runs at least once in the run; one that never ran is listed as uncovered."
-  aliases "coverage, reached, milestone, progress check, Antithesis reachable"
-  host false
-  param name String "What reaching it means: `door opened`."
-  param details Option.Json "Values worth seeing the first time." {
-    optional true
-  }
+```rust
+/// This line runs at least once in the run; one that never ran is listed as uncovered.
+#[og::aliases("coverage, reached, milestone, progress check, Antithesis reachable")]
+#[og::host(false)]
+pub fn reachable(
+    /// What reaching it means: `door opened`.
+    name: String,
+    /// Values worth seeing the first time.
+    #[og::optional]
+    details: Option<Json>,
+) {
 }
 ```
 
-<sub>Module `assert` line 187</sub>
+<sub>Module `assert` line 261</sub>

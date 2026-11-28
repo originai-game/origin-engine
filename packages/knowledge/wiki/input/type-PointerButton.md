@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -17,14 +17,18 @@ A string: one of the variants below. The zero value is `"none"`.
 | `"middle"` | The middle button. |
 | `"right"` | The secondary button. |
 
-```ogt
-enum PointerButton {
-  doc "A physical pointer button; `none` is a hover move."
-  variant none "No button."
-  variant left "The primary button, or a touch."
-  variant middle "The middle button."
-  variant right "The secondary button."
+```rust
+/// A physical pointer button; `none` is a hover move.
+pub enum PointerButton {
+    /// No button.
+    none,
+    /// The primary button, or a touch.
+    left,
+    /// The middle button.
+    middle,
+    /// The secondary button.
+    right,
 }
 ```
 
-<sub>Module `input` line 616</sub>
+<sub>Module `input` line 822</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ Threshold interpolation, clamped at the ends.
 | `param` | `string` | `""` | — | — | — | Declared parameter name. |
 | `children` | `readonly GraphThreshold[]` | `[]` | — | — | — | At least one child; forward motion references are allowed. |
 
-```ogt
-struct GraphBlend1d {
-  doc "Threshold interpolation, clamped at the ends."
-  field param String "Declared parameter name."
-  field children List.GraphThreshold "At least one child; forward motion references are allowed."
+```rust
+/// Threshold interpolation, clamped at the ends.
+pub struct GraphBlend1d {
+    /// Declared parameter name.
+    pub param: String,
+    /// At least one child; forward motion references are allowed.
+    pub children: List<GraphThreshold>,
 }
 ```
 
-<sub>Module `anim` line 722</sub>
+<sub>Module `anim` line 826</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `probe` module
 
@@ -14,13 +14,13 @@ Probe entity ids are entity names; an unnamed entity is `#<index>.<generation>`.
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module probe {
-  doc "The probe: the current RuntimeProbe contract (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members."
-  doc "In a page it is published on globalThis.__runtime_probe__; on native, `og` serves it as JSON-RPC 2.0 over a loopback WebSocket at /probe."
-  doc "A refusal is false or null exactly as the current probe contract; a JSON-RPC error is only for a malformed call or an unknown method."
-  doc "Probe entity ids are entity names; an unnamed entity is `#<index>.<generation>`."
-  # declarations follow, each on its own page
+```rust
+//! The probe: the current RuntimeProbe contract (origin/packages/contracts/src/probe.ts) served natively, plus the engine's wire members.
+//! In a page it is published on globalThis.__runtime_probe__; on native, `og` serves it as JSON-RPC 2.0 over a loopback WebSocket at /probe.
+//! A refusal is false or null exactly as the current probe contract; a JSON-RPC error is only for a malformed call or an unknown method.
+//! Probe entity ids are entity names; an unnamed entity is `#<index>.<generation>`.
+#![og::module(probe)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `probe` line 1</sub>
@@ -121,32 +121,37 @@ module probe {
 | <a id="const-PROBE_PROGRAM_MAX_OPERATIONS"></a>`PROBE_PROGRAM_MAX_OPERATIONS` | `number` | `256` | The most operations one probe program may carry. |
 | <a id="const-CAPTURE_FIT"></a>`CAPTURE_FIT` | `number` | `1280` | The long side capture, marks and key frames fit an image to unless asked otherwise: a whole frame a model reads in few tokens; a detail is cut at full resolution as its own image (capture's region). |
 
-```ogt
-const PROBE_GLOBAL String "__runtime_probe__" "The global the page publishes the probe on."
+```rust
+/// The global the page publishes the probe on.
+pub const PROBE_GLOBAL: String = "__runtime_probe__";
 ```
 
 <sub>Module `probe` line 7</sub>
 
-```ogt
-const REPLAY_SEED_PARAM String "replay-seed" "The page query parameter that starts a deterministic replay from a uint32 seed."
-```
-
-<sub>Module `probe` line 8</sub>
-
-```ogt
-const PLAYTEST_MAX_TICKS u32 3600 "The longest playtest one request may advance, in fixed steps."
-```
-
-<sub>Module `probe` line 9</sub>
-
-```ogt
-const PROBE_PROGRAM_MAX_OPERATIONS u32 256 "The most operations one probe program may carry."
+```rust
+/// The page query parameter that starts a deterministic replay from a uint32 seed.
+pub const REPLAY_SEED_PARAM: String = "replay-seed";
 ```
 
 <sub>Module `probe` line 10</sub>
 
-```ogt
-const CAPTURE_FIT u32 1280 "The long side capture, marks and key frames fit an image to unless asked otherwise: a whole frame a model reads in few tokens; a detail is cut at full resolution as its own image (capture's region)."
+```rust
+/// The longest playtest one request may advance, in fixed steps.
+pub const PLAYTEST_MAX_TICKS: u32 = 3600;
 ```
 
-<sub>Module `probe` line 181</sub>
+<sub>Module `probe` line 13</sub>
+
+```rust
+/// The most operations one probe program may carry.
+pub const PROBE_PROGRAM_MAX_OPERATIONS: u32 = 256;
+```
+
+<sub>Module `probe` line 16</sub>
+
+```rust
+/// The long side capture, marks and key frames fit an image to unless asked otherwise: a whole frame a model reads in few tokens; a detail is cut at full resolution as its own image (capture's region).
+pub const CAPTURE_FIT: u32 = 1280;
+```
+
+<sub>Module `probe` line 248</sub>

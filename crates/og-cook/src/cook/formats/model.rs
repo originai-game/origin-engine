@@ -1315,7 +1315,7 @@ impl Job for ModelJob<'_> {
             ] {
                 if value as u64 > limit {
                     notes.push(format!(
-                            "warning: over budget: {what}: {value} is over the {key} budget of {limit} (project.ogt's budgets.{key}); cooked as written"
+                            "warning: over budget: {what}: {value} is over the {key} budget of {limit} (project.ts's budgets.{key}); cooked as written"
                         ));
                 }
             }

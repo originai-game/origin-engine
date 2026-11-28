@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -22,16 +22,19 @@ og.platform.telemetry(world: World, name: string, attrs?: unknown): Result<void>
 
 Binding symbol `og_platform_telemetry` · publish builds: kept
 
-```ogt
-fn telemetry {
-  doc "Record a game event for the game's analytics."
-  param world World "The world."
-  param name String "The event: `level.started`, `level.completed`, `boss.defeated` (letters, digits, `.`, `_`; the Player files it as `game.custom.<name>`)."
-  param attrs Json "Its attributes: an object of at most 16 strings (up to 512 characters), numbers, booleans or null, keys a lowercase letter then letters, digits and `_`." {
-    optional true
-  }
-  returns Result.Void "Refused for a malformed name or attributes. Fire and forget: nothing answers."
+```rust
+/// Record a game event for the game's analytics.
+#[og::returns("Refused for a malformed name or attributes. Fire and forget: nothing answers.")]
+pub fn telemetry(
+    /// The world.
+    world: World,
+    /// The event: `level.started`, `level.completed`, `boss.defeated` (letters, digits, `.`, `_`; the Player files it as `game.custom.<name>`).
+    name: String,
+    /// Its attributes: an object of at most 16 strings (up to 512 characters), numbers, booleans or null, keys a lowercase letter then letters, digits and `_`.
+    #[og::optional]
+    attrs: Json,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `platform` line 175</sub>
+<sub>Module `platform` line 247</sub>

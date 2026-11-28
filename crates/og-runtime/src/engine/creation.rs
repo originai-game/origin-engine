@@ -206,7 +206,7 @@ pub(super) fn run_start(eng: &Engine) -> Result<(), String> {
             .push(json!({ "tick": 0, "warning": true, "text": text }));
         st.warnings.push(text);
     }
-    // The modules' own starts (project.ogt's `flow`), before GameDesc.start.
+    // The modules' own starts (project.ts's `flow`), before GameDesc.start.
     for before in crate::registry::BEFORE_START {
         if let Err(text) = before(eng) {
             eng.state.borrow_mut().start_failed = Some(text.clone());

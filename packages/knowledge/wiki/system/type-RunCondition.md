@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`system`](../system.md) · [index](../index.md)
 
@@ -18,12 +18,14 @@ type RunCondition = (world: World) => boolean
 |---|---|---|---|
 | `world` | `World` | no | The world, read only. |
 
-```ogt
-callback RunCondition {
-  doc "Whether a system runs this tick: called before its run, after the systems before it, with the system's reads and writes as read-only access. It may not change the world."
-  param world World "The world, read only."
-  returns bool
+```rust
+/// Whether a system runs this tick: called before its run, after the systems before it, with the system's reads and writes as read-only access. It may not change the world.
+#[og::callback]
+pub fn RunCondition(
+    /// The world, read only.
+    world: World,
+) -> bool {
 }
 ```
 
-<sub>Module `system` line 23</sub>
+<sub>Module `system` line 26</sub>

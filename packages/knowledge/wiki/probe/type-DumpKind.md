@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -18,15 +18,20 @@ A string: one of the variants below. The zero value is `"world"`.
 | `"desync"` | The first desync of a lockstep session (og.net): its tick, both hashes and the component-level diff of the two peers' snapshots. |
 | `"drawn"` | What the main camera's cull keeps of the frame: every entity with something to draw, whether it is drawn and why. |
 
-```ogt
-enum DumpKind {
-  doc "What dump() reports."
-  variant world "Archetype tables, systems and their matched counts."
-  variant entity "One entity's components and transform."
-  variant ui "The UI tree with bounds."
-  variant desync "The first desync of a lockstep session (og.net): its tick, both hashes and the component-level diff of the two peers' snapshots."
-  variant drawn "What the main camera's cull keeps of the frame: every entity with something to draw, whether it is drawn and why."
+```rust
+/// What dump() reports.
+pub enum DumpKind {
+    /// Archetype tables, systems and their matched counts.
+    world,
+    /// One entity's components and transform.
+    entity,
+    /// The UI tree with bounds.
+    ui,
+    /// The first desync of a lockstep session (og.net): its tick, both hashes and the component-level diff of the two peers' snapshots.
+    desync,
+    /// What the main camera's cull keeps of the frame: every entity with something to draw, whether it is drawn and why.
+    drawn,
 }
 ```
 
-<sub>Module `probe` line 417</sub>
+<sub>Module `probe` line 558</sub>

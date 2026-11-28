@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.story.quest(world: World, id: string): QuestView | null
 
 Binding symbol `og_story_quest` · publish builds: kept
 
-```ogt
-fn quest {
-  doc "A started quest as the log shows it."
-  param world World "The world."
-  param id String "The quest's id."
-  returns Option.QuestView "Null for a quest not started."
+```rust
+/// A started quest as the log shows it.
+#[og::returns("Null for a quest not started.")]
+pub fn quest(
+    /// The world.
+    world: World,
+    /// The quest's id.
+    id: String,
+) -> Option<QuestView> {
 }
 ```
 
-<sub>Module `story` line 449</sub>
+<sub>Module `story` line 672</sub>

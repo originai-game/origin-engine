@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`audio`](../audio.md) · [index](../index.md)
 
@@ -25,79 +25,80 @@ Token `og.Audio`, registered under the schema name `og.Audio`; its value type is
 | `speedOfSound` | `number` | `343.3` | 1 … 10000 | `mps` | tunable | The speed of sound Doppler shifts are computed against (AudioSource.dopplerFactor). |
 | `resampler` | `AudioResampler` | `"sinc"` | — | — | — | How voices are resampled: sinc (the default) or linear, the mix before round 4, for a game that relies on its exact output. A sound at the output's rate played at pitch 1 is its own samples either way. |
 
-```ogt
-resource Audio {
-  doc "Bus volumes; master scales every bus. A change ramps over 256 frames in the mixer."
-  field master f32 "Gain of the master bus, applied to every sound." {
-    default 1
-    min 0
-    max 2
-    tunable true
-  }
-  field music f32 "Gain of the music bus." {
-    default 1
-    min 0
-    max 2
-    tunable true
-  }
-  field sfx f32 "Gain of the sfx bus." {
-    default 1
-    min 0
-    max 2
-    tunable true
-  }
-  field ui f32 "Gain of the ui bus." {
-    default 1
-    min 0
-    max 2
-    tunable true
-  }
-  field maxVoices u32 "The most sources that play at once; past it the lowest AudioSource.priority is stopped (SoundEnded reason SOUND_CULLED)." {
-    default 32
-    min 1
-    max 256
-  }
-  field occlusionGain f32 "The gain of an occluded source (AudioSource.occlude)." {
-    default 0.35
-    min 0
-    max 1
-    tunable true
-  }
-  field occlusionCutoff f32 "The low-pass cutoff of an occluded source." {
-    default 900
-    min 20
-    max 20000
-    unit hz
-    tunable true
-  }
-  field reverbRoom f32 "The shared reverb's room size (the AudioBusFx.reverb sends feed it)." {
-    default 0.6
-    min 0
-    max 1
-    tunable true
-  }
-  field reverbDamping f32 "The shared reverb's damping of high frequencies." {
-    default 0.4
-    min 0
-    max 1
-    tunable true
-  }
-  field outputLatency f64 "Seconds from a sample's world time to the speaker, as the host reports it (og.audio.outputLatency)." {
-    min 0
-    unit s
-    readonly true
-  }
-  field speedOfSound f32 "The speed of sound Doppler shifts are computed against (AudioSource.dopplerFactor)." {
-    default 343.3
-    min 1
-    max 10000
-    unit mps
-    tunable true
-  }
-  field resampler AudioResampler "How voices are resampled: sinc (the default) or linear, the mix before round 4, for a game that relies on its exact output. A sound at the output's rate played at pitch 1 is its own samples either way." {
-    default sinc
-  }
+```rust
+/// Bus volumes; master scales every bus. A change ramps over 256 frames in the mixer.
+#[og::resource]
+pub struct Audio {
+    /// Gain of the master bus, applied to every sound.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub master: f32,
+    /// Gain of the music bus.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub music: f32,
+    /// Gain of the sfx bus.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub sfx: f32,
+    /// Gain of the ui bus.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub ui: f32,
+    /// The most sources that play at once; past it the lowest AudioSource.priority is stopped (SoundEnded reason SOUND_CULLED).
+    #[og::default(32)]
+    #[og::min(1)]
+    #[og::max(256)]
+    pub maxVoices: u32,
+    /// The gain of an occluded source (AudioSource.occlude).
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub occlusionGain: f32,
+    /// The low-pass cutoff of an occluded source.
+    #[og::default(900)]
+    #[og::min(20)]
+    #[og::max(20000)]
+    #[og::unit(hz)]
+    #[og::tunable]
+    pub occlusionCutoff: f32,
+    /// The shared reverb's room size (the AudioBusFx.reverb sends feed it).
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub reverbRoom: f32,
+    /// The shared reverb's damping of high frequencies.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub reverbDamping: f32,
+    /// Seconds from a sample's world time to the speaker, as the host reports it (og.audio.outputLatency).
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::readonly]
+    pub outputLatency: f64,
+    /// The speed of sound Doppler shifts are computed against (AudioSource.dopplerFactor).
+    #[og::default(343.3)]
+    #[og::min(1)]
+    #[og::max(10000)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub speedOfSound: f32,
+    /// How voices are resampled: sinc (the default) or linear, the mix before round 4, for a game that relies on its exact output. A sound at the output's rate played at pitch 1 is its own samples either way.
+    #[og::default(sinc)]
+    pub resampler: AudioResampler,
 }
 ```
 
-<sub>Module `audio` line 200</sub>
+<sub>Module `audio` line 217</sub>

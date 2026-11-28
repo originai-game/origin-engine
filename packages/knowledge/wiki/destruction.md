@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `destruction` module
 
@@ -11,11 +11,35 @@ It runs in the tick after the game's systems, before og.physics, in fixed f32 ar
 - **Core** (what most games use): `MATERIAL_BRICK`, `MATERIAL_CONCRETE`, `MATERIAL_GLASS`, `og.Destructible`, `og.Chunk`, `og.Fractured`, `DamageDesc`, `ExplosionDesc`, `DestructibleInfo`, `og.destruction.damage`, `og.destruction.explode`, `og.destruction.info`, `og.destruction.material`, `og.PixelTerrain`, `og.PixelDetached`, `Fill2dDesc`, `Explosion2dDesc`, `og.destruction.fill2d`, `og.destruction.explode2d`; 20 more are advanced (`og api show destruction --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module destruction {
-  doc "Props that break (walls, crates, pillars, glass) and 2D ground that carves. A model cooked with a `fracture { }` block is cut by the cook into Voronoi chunks bonded where they touch; hits, og.destruction.damage and explode break an og.Destructible's bonds, each unanchored island falls as one body, and a stress solver (NVIDIA Blast's) breaks what can no longer carry its own weight. og.PixelTerrain is 2D ground of cells."
-  doc "It runs in the tick after the game's systems, before og.physics, in fixed f32 arithmetic; bonds, islands, chunks and cells are world state on both hosts."
-  # declarations follow, each on its own page
+```rust
+//! Props that break (walls, crates, pillars, glass) and 2D ground that carves. A model cooked with a `fracture { }` block is cut by the cook into Voronoi chunks bonded where they touch; hits, og.destruction.damage and explode break an og.Destructible's bonds, each unanchored island falls as one body, and a stress solver (NVIDIA Blast's) breaks what can no longer carry its own weight. og.PixelTerrain is 2D ground of cells.
+//! It runs in the tick after the game's systems, before og.physics, in fixed f32 arithmetic; bonds, islands, chunks and cells are world state on both hosts.
+#![og::module(
+    destruction,
+    split(destruction, physics),
+    core(
+        Destructible,
+        Chunk,
+        Fractured,
+        PixelTerrain,
+        PixelDetached,
+        damage,
+        explode,
+        info,
+        material,
+        fill2d,
+        explode2d,
+        MATERIAL_BRICK,
+        MATERIAL_CONCRETE,
+        MATERIAL_GLASS,
+        DamageDesc,
+        ExplosionDesc,
+        DestructibleInfo,
+        Fill2dDesc,
+        Explosion2dDesc
+    )
+)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `destruction` line 1</sub>
@@ -81,74 +105,86 @@ module destruction {
 | <a id="const-CAUSE_FRACTURE"></a>`CAUSE_FRACTURE` | `number` | `5` | Fractured.cause: og.destruction.fracture; PixelDetached.cause: og.destruction.fracture2d. |
 | <a id="const-CAUSE_CARVE"></a>`CAUSE_CARVE` | `number` | `6` | PixelDetached.cause: og.destruction.carve2d cut it loose. |
 
-```ogt
-const CAUSE_IMPACT u32 0 "Fractured.cause: a collision's impulse (og.CollisionStarted) past the prop's impactThreshold."
+```rust
+/// Fractured.cause: a collision's impulse (og.CollisionStarted) past the prop's impactThreshold.
+pub const CAUSE_IMPACT: u32 = 0;
 ```
 
-<sub>Module `destruction` line 7</sub>
+<sub>Module `destruction` line 29</sub>
 
-```ogt
-const CAUSE_DAMAGE u32 1 "Fractured.cause: og.destruction.damage."
+```rust
+/// Fractured.cause: og.destruction.damage.
+pub const CAUSE_DAMAGE: u32 = 1;
 ```
 
-<sub>Module `destruction` line 8</sub>
+<sub>Module `destruction` line 32</sub>
 
-```ogt
-const CAUSE_EXPLOSION u32 2 "Fractured.cause: og.destruction.explode; PixelDetached.cause: og.destruction.explode2d."
+```rust
+/// Fractured.cause: og.destruction.explode; PixelDetached.cause: og.destruction.explode2d.
+pub const CAUSE_EXPLOSION: u32 = 2;
 ```
 
-<sub>Module `destruction` line 9</sub>
+<sub>Module `destruction` line 35</sub>
 
-```ogt
-const CAUSE_STRESS u32 3 "Fractured.cause: the stress solver: a part that could no longer hold its own weight."
+```rust
+/// Fractured.cause: the stress solver: a part that could no longer hold its own weight.
+pub const CAUSE_STRESS: u32 = 3;
 ```
 
-<sub>Module `destruction` line 10</sub>
+<sub>Module `destruction` line 38</sub>
 
-```ogt
-const CAUSE_SHATTER u32 4 "Fractured.cause: a chunk with children (the fracture block's `children`) took three times the damage that breaks a bond of its cross-section, and broke into them: they fly free, each its own body, leaving a hole."
+```rust
+/// Fractured.cause: a chunk with children (the fracture block's `children`) took three times the damage that breaks a bond of its cross-section, and broke into them: they fly free, each its own body, leaving a hole.
+pub const CAUSE_SHATTER: u32 = 4;
 ```
 
-<sub>Module `destruction` line 11</sub>
+<sub>Module `destruction` line 41</sub>
 
-```ogt
-const MATERIAL_BRICK u32 0 "og.destruction.material: brickwork in mortar (no-tension masonry: stands by its weight, steps back over its piers)."
+```rust
+/// og.destruction.material: brickwork in mortar (no-tension masonry: stands by its weight, steps back over its piers).
+pub const MATERIAL_BRICK: u32 = 0;
 ```
 
-<sub>Module `destruction` line 12</sub>
+<sub>Module `destruction` line 44</sub>
 
-```ogt
-const MATERIAL_CONCRETE u32 1 "og.destruction.material: plain concrete (strong, breaks in chunky lumps, holds what is left)."
+```rust
+/// og.destruction.material: plain concrete (strong, breaks in chunky lumps, holds what is left).
+pub const MATERIAL_CONCRETE: u32 = 1;
 ```
 
-<sub>Module `destruction` line 13</sub>
+<sub>Module `destruction` line 47</sub>
 
-```ogt
-const MATERIAL_WOOD u32 2 "og.destruction.material: timber boards (light and weak across the grain: splinters where it lands or is struck)."
+```rust
+/// og.destruction.material: timber boards (light and weak across the grain: splinters where it lands or is struck).
+pub const MATERIAL_WOOD: u32 = 2;
 ```
 
-<sub>Module `destruction` line 14</sub>
+<sub>Module `destruction` line 50</sub>
 
-```ogt
-const MATERIAL_GLASS u32 3 "og.destruction.material: a glass pane (shatters at a touch, no stress solver)."
+```rust
+/// og.destruction.material: a glass pane (shatters at a touch, no stress solver).
+pub const MATERIAL_GLASS: u32 = 3;
 ```
 
-<sub>Module `destruction` line 15</sub>
+<sub>Module `destruction` line 53</sub>
 
-```ogt
-const MATERIAL_STONE u32 4 "og.destruction.material: dry-laid stone (masonry with no mortar: no tension, heavier and tougher than brick)."
+```rust
+/// og.destruction.material: dry-laid stone (masonry with no mortar: no tension, heavier and tougher than brick).
+pub const MATERIAL_STONE: u32 = 4;
 ```
 
-<sub>Module `destruction` line 16</sub>
+<sub>Module `destruction` line 56</sub>
 
-```ogt
-const CAUSE_FRACTURE u32 5 "Fractured.cause: og.destruction.fracture; PixelDetached.cause: og.destruction.fracture2d."
+```rust
+/// Fractured.cause: og.destruction.fracture; PixelDetached.cause: og.destruction.fracture2d.
+pub const CAUSE_FRACTURE: u32 = 5;
 ```
 
-<sub>Module `destruction` line 17</sub>
+<sub>Module `destruction` line 59</sub>
 
-```ogt
-const CAUSE_CARVE u32 6 "PixelDetached.cause: og.destruction.carve2d cut it loose."
+```rust
+/// PixelDetached.cause: og.destruction.carve2d cut it loose.
+pub const CAUSE_CARVE: u32 = 6;
 ```
 
-<sub>Module `destruction` line 18</sub>
+<sub>Module `destruction` line 62</sub>

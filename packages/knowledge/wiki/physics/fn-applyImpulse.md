@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -25,18 +25,26 @@ og.physics.applyImpulse(world: World, entity: Entity, impulse: Vector3, point?: 
 
 Binding symbol `og_physics_apply_impulse` · publish builds: kept
 
-```ogt
-fn applyImpulse {
-  doc "Give a dynamic body an impulse (N·s, world axes) at a world point or its centre of mass: a sudden change of momentum (a kick, a hit, a jump: its velocity changes by impulse / mass), applied by the next physics step (after a hit stop ends). As applyForce otherwise."
-  aliases "knockback, push, hit force, Unity AddForce ForceMode.Impulse, Godot apply_impulse, Unreal AddImpulse"
-  param world World "The world."
-  param entity Entity "The body's entity (an og.RigidBody)."
-  param impulse Vector3 "The impulse in newton-seconds (2D uses x and y)."
-  param point Vector3 "Where it acts, in world space; omitted is the centre of mass." {
-    optional true
-  }
-  returns Result.Void "Refused for an entity without an og.RigidBody, or an impulse or point that is not finite."
+```rust
+/// Give a dynamic body an impulse (N·s, world axes) at a world point or its centre of mass: a sudden change of momentum (a kick, a hit, a jump: its velocity changes by impulse / mass), applied by the next physics step (after a hit stop ends). As applyForce otherwise.
+#[og::aliases(
+    "knockback, push, hit force, Unity AddForce ForceMode.Impulse, Godot apply_impulse, Unreal AddImpulse"
+)]
+#[og::returns(
+    "Refused for an entity without an og.RigidBody, or an impulse or point that is not finite."
+)]
+pub fn applyImpulse(
+    /// The world.
+    world: World,
+    /// The body's entity (an og.RigidBody).
+    entity: Entity,
+    /// The impulse in newton-seconds (2D uses x and y).
+    impulse: Vector3,
+    /// Where it acts, in world space; omitted is the centre of mass.
+    #[og::optional]
+    point: Vector3,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `physics` line 2450</sub>
+<sub>Module `physics` line 2729</sub>

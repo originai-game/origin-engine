@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -16,19 +16,22 @@ What a geometry holds (og.render.geometryInfo).
 | `max` | `Vector3` | `{ x: 0, y: 0, z: 0 }` | — | `m` | — | The bounds' greatest corner. |
 | `dynamic` | `boolean` | `false` | — | — | — | Whether og.render.updateGeometry may rewrite it. |
 
-```ogt
-struct GeometryInfo {
-  doc "What a geometry holds (og.render.geometryInfo)."
-  field vertices u32 "Vertices."
-  field triangles u32 "Triangles."
-  field min Vector3 "The bounds' least corner in the geometry's own space, as three.js boundingBox.min." {
-    unit m
-  }
-  field max Vector3 "The bounds' greatest corner." {
-    unit m
-  }
-  field dynamic bool "Whether og.render.updateGeometry may rewrite it."
+```rust
+/// What a geometry holds (og.render.geometryInfo).
+pub struct GeometryInfo {
+    /// Vertices.
+    pub vertices: u32,
+    /// Triangles.
+    pub triangles: u32,
+    /// The bounds' least corner in the geometry's own space, as three.js boundingBox.min.
+    #[og::unit(m)]
+    pub min: Vector3,
+    /// The bounds' greatest corner.
+    #[og::unit(m)]
+    pub max: Vector3,
+    /// Whether og.render.updateGeometry may rewrite it.
+    pub dynamic: bool,
 }
 ```
 
-<sub>Module `render` line 3276</sub>
+<sub>Module `render` line 3730</sub>

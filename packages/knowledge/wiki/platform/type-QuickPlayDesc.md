@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -17,24 +17,26 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `timeoutMs` | `number` | `30000` | 0 … 600000 | `ms` | — | How long to wait for the others, in milliseconds; then og.RoomJoined says `timeout`. 0 waits until roomLeave. |
 | `name` | `string` | `""` | — | — | — | This player's name, as the other peers see it (og.platform.roomPeers); empty for none. |
 
-```ogt
-struct QuickPlayDesc {
-  doc "Quick play: what this engine waits to be matched for (og.platform.quickPlay)."
-  desc true
-  field mode String "The mode to play (at most 32 of letters, digits, `.`, `_` and `-`): only engines asking for the same mode and players are matched. Empty is `default`."
-  field players u32 "How many play together: the room is made once this many wait (set og.Lockstep.players to the same)." {
-    default 2
-    min 1
-    max 16
-  }
-  field timeoutMs u32 "How long to wait for the others, in milliseconds; then og.RoomJoined says `timeout`. 0 waits until roomLeave." {
-    default 30000
-    min 0
-    max 600000
-    unit ms
-  }
-  field name String "This player's name, as the other peers see it (og.platform.roomPeers); empty for none."
+```rust
+/// Quick play: what this engine waits to be matched for (og.platform.quickPlay).
+#[og::desc]
+pub struct QuickPlayDesc {
+    /// The mode to play (at most 32 of letters, digits, `.`, `_` and `-`): only engines asking for the same mode and players are matched. Empty is `default`.
+    pub mode: String,
+    /// How many play together: the room is made once this many wait (set og.Lockstep.players to the same).
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(16)]
+    pub players: u32,
+    /// How long to wait for the others, in milliseconds; then og.RoomJoined says `timeout`. 0 waits until roomLeave.
+    #[og::default(30000)]
+    #[og::min(0)]
+    #[og::max(600000)]
+    #[og::unit(ms)]
+    pub timeoutMs: u32,
+    /// This player's name, as the other peers see it (og.platform.roomPeers); empty for none.
+    pub name: String,
 }
 ```
 
-<sub>Module `platform` line 508</sub>
+<sub>Module `platform` line 721</sub>

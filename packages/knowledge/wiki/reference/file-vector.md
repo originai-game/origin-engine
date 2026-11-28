@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt and checked input/component declarations by og api gen. -->
+<!-- Generated from crates/og-api/api/ and checked input/component declarations by og api gen. -->
 
 <a id="file-vector"></a>
 ### `file:vector`
@@ -7,7 +7,7 @@ Checked `file["vector"](input)` declaration from `@origingame/engine/author`.
 
 ```ts
 /** Exactly one SVG source. SVG syntax/element support belongs to the vector
-domain validator. No embedded OGT or untyped configuration is accepted. */
+domain validator. */
 export type Input = (((({
 /** Explicit canonical SVG path relative to the owning module
 (e.g. assets/ui/emblem.svg), without sibling/assets fallback. */

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ Modifier keys held during a key event.
 | `platform` | `boolean` | `false` | — | — | — | Command on macOS, the Windows key on Windows. |
 | `shift` | `boolean` | `false` | — | — | — | Shift. |
 
-```ogt
-struct Modifiers {
-  doc "Modifier keys held during a key event."
-  field alt bool "Alt or Option."
-  field control bool "Control."
-  field platform bool "Command on macOS, the Windows key on Windows."
-  field shift bool "Shift."
+```rust
+/// Modifier keys held during a key event.
+pub struct Modifiers {
+    /// Alt or Option.
+    pub alt: bool,
+    /// Control.
+    pub control: bool,
+    /// Command on macOS, the Windows key on Windows.
+    pub platform: bool,
+    /// Shift.
+    pub shift: bool,
 }
 ```
 
-<sub>Module `input` line 624</sub>
+<sub>Module `input` line 834</sub>

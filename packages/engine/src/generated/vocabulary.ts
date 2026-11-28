@@ -1,4 +1,4 @@
-// Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate.
+// Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate.
 // The IDL's list constants (`List.String`): each const's value is its members,
 // whitespace-separated in one string, as a readonly array. Emitted apart from
 // exports.ts, whose column factories import the runtime: provider and host

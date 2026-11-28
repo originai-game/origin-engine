@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -23,14 +23,17 @@ og.story.graph(world: World, dialogue: string): Result<readonly GraphNode[]>
 
 Binding symbol `og_story_graph` · publish builds: kept
 
-```ogt
-fn graph {
-  doc "A loaded dialogue's nodes and where each may lead, read from the dialogue, not a conversation: a flowchart, a check that every ending is reachable, the segments to warm before a choice."
-  aliases "flowchart, story graph, branching map, node graph, route map"
-  param world World "The world."
-  param dialogue String "The dialogue's name (StoryAsset.name)."
-  returns Result.List.GraphNode "Refused for a dialogue that is not loaded."
+```rust
+/// A loaded dialogue's nodes and where each may lead, read from the dialogue, not a conversation: a flowchart, a check that every ending is reachable, the segments to warm before a choice.
+#[og::aliases("flowchart, story graph, branching map, node graph, route map")]
+#[og::returns("Refused for a dialogue that is not loaded.")]
+pub fn graph(
+    /// The world.
+    world: World,
+    /// The dialogue's name (StoryAsset.name).
+    dialogue: String,
+) -> Result<List<GraphNode>> {
 }
 ```
 
-<sub>Module `story` line 324</sub>
+<sub>Module `story` line 493</sub>

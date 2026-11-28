@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.ui.hasIcon(name: string): boolean
 
 Binding symbol `og_ui_has_icon` · publish builds: kept
 
-```ogt
-fn hasIcon {
-  doc "Whether the icon atlas has an icon of this name (components draw a fallback otherwise)."
-  param name String "The icon's name."
-  returns bool
+```rust
+/// Whether the icon atlas has an icon of this name (components draw a fallback otherwise).
+pub fn hasIcon(
+    /// The icon's name.
+    name: String,
+) -> bool {
 }
 ```
 
-<sub>Module `ui` line 298</sub>
+<sub>Module `ui` line 383</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -20,32 +20,34 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `closed` | `boolean` | `false` | — | — | — | Join the last point back to the first. |
 | `uvRepeat` | `Vector2` | `{ x: 1, y: 1 }` | — | — | — | How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). |
 
-```ogt
-struct TubeGeometryDesc {
-  doc "A tube along a curve, as three.js TubeGeometry(curve, tubularSegments, radius, radialSegments, closed): its rings are evenly spaced along the curve's length (three.js getPointAt), u runs along it, v around. The curve is `path` when set (an og.path, whatever its kind, followed exactly: a scene's or a timeline's path becomes a tube), otherwise new CatmullRomCurve3(points, closed, 'centripetal') through `points`, which may come from anywhere: a rope's points, a spline a tool made."
-  desc true
-  field points List.Vector3 "The points the curve passes through, in order (at least two), when `path` is 0." {
-    unit m
-  }
-  field path Path "A path (og.path.create, or a scene's `path` by og.path.find) the tube follows instead of the points: its own curve, kind and closed flag (`closed` is the path's then). 0 uses the points."
-  field tubularSegments u32 "Segments along the tube." {
-    default 64
-    min 1
-  }
-  field radius f32 "The tube's radius." {
-    default 1
-    min 0
-    unit m
-  }
-  field radialSegments u32 "Segments around it." {
-    default 8
-    min 3
-  }
-  field closed bool "Join the last point back to the first."
-  field uvRepeat Vector2 "How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping)." {
-    default 1 1
-  }
+```rust
+/// A tube along a curve, as three.js TubeGeometry(curve, tubularSegments, radius, radialSegments, closed): its rings are evenly spaced along the curve's length (three.js getPointAt), u runs along it, v around. The curve is `path` when set (an og.path, whatever its kind, followed exactly: a scene's or a timeline's path becomes a tube), otherwise new CatmullRomCurve3(points, closed, 'centripetal') through `points`, which may come from anywhere: a rope's points, a spline a tool made.
+#[og::desc]
+pub struct TubeGeometryDesc {
+    /// The points the curve passes through, in order (at least two), when `path` is 0.
+    #[og::unit(m)]
+    pub points: List<Vector3>,
+    /// A path (og.path.create, or a scene's `path` by og.path.find) the tube follows instead of the points: its own curve, kind and closed flag (`closed` is the path's then). 0 uses the points.
+    pub path: Path,
+    /// Segments along the tube.
+    #[og::default(64)]
+    #[og::min(1)]
+    pub tubularSegments: u32,
+    /// The tube's radius.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// Segments around it.
+    #[og::default(8)]
+    #[og::min(3)]
+    pub radialSegments: u32,
+    /// Join the last point back to the first.
+    pub closed: bool,
+    /// How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping).
+    #[og::default(1, 1)]
+    pub uvRepeat: Vector2,
 }
 ```
 
-<sub>Module `render` line 3494</sub>
+<sub>Module `render` line 3967</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shapes`](../shapes.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`shapes`](../shapes.md) · [index](../index.md)
 
 og.Shape: `new og.Shape(points?)`.
 
-```ogt
-interface ShapeClass {
-  doc "og.Shape: `new og.Shape(points?)`."
-  # members follow, each quoted below
+```rust
+/// og.Shape: `new og.Shape(points?)`.
+pub trait ShapeClass {
+  // members follow, each quoted below
 ```
 
-<sub>Module `shapes` line 171</sub>
+<sub>Module `shapes` line 194</sub>
 
 <a id="member-ShapeClass-new"></a>
 
@@ -34,15 +34,14 @@ ShapeClass.new(points?: readonly Vector2[] | null): Shape
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn new {
-  doc "A shape, through the points when given (setFromPoints)."
-  host false
-  param points Option.List.Vector2 "Points to start from." {
-    optional true
-  }
-  returns Shape
-}
+```rust
+/// A shape, through the points when given (setFromPoints).
+#[og::host(false)]
+fn new(
+    /// Points to start from.
+    #[og::optional]
+    points: Option<List<Vector2>>,
+) -> Shape;
 ```
 
-<sub>Module `shapes` line 173</sub>
+<sub>Module `shapes` line 196</sub>

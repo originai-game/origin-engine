@@ -1,4 +1,4 @@
-// Rarity glow (rarity.ogt): the distance to the layer's transparent edge,
+// Rarity glow: the distance to the layer's transparent edge,
 // estimated from eight taps of its alpha at the glow's reach, fades the
 // tier's colour in from the edge; a rim at the very edge, a breath by the
 // clock.

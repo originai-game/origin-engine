@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -23,14 +23,17 @@ og.platform.leaderboardTop(world: World, desc?: LeaderboardQueryDesc): number
 
 Binding symbol `og_platform_leaderboard_top` · publish builds: kept
 
-```ogt
-fn leaderboardTop {
-  doc "The best entries of a board, and the player's own."
-  aliases "high scores, leaderboard, ranking, top players"
-  param world World "The world."
-  param desc LeaderboardQueryDesc "The board and how many."
-  returns u32 "The answer's data is `{ board, order, entries: [{ rank, name, score, me }], me }`."
+```rust
+/// The best entries of a board, and the player's own.
+#[og::aliases("high scores, leaderboard, ranking, top players")]
+#[og::returns("The answer's data is `{ board, order, entries: [{ rank, name, score, me }], me }`.")]
+pub fn leaderboardTop(
+    /// The world.
+    world: World,
+    /// The board and how many.
+    desc: LeaderboardQueryDesc,
+) -> u32 {
 }
 ```
 
-<sub>Module `platform` line 160</sub>
+<sub>Module `platform` line 224</sub>

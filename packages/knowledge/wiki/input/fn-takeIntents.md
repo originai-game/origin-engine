@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.input.takeIntents(world: World): readonly RecordedIntent[]
 
 Binding symbol `og_input_take_intents` · publish builds: kept
 
-```ogt
-fn takeIntents {
-  doc "Drain accepted intents in delivery order for recording. Call regularly; no presentation state is included."
-  param world World "The game world."
-  returns List.RecordedIntent
+```rust
+/// Drain accepted intents in delivery order for recording. Call regularly; no presentation state is included.
+pub fn takeIntents(
+    /// The game world.
+    world: World,
+) -> List<RecordedIntent> {
 }
 ```
 
-<sub>Module `input` line 27</sub>
+<sub>Module `input` line 35</sub>

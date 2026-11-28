@@ -37,7 +37,7 @@ pub enum TextureKind {
 }
 
 /// Exactly one SVG source. SVG syntax/element support belongs to the vector
-/// domain validator. No embedded OGT or untyped configuration is accepted.
+/// domain validator.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(untagged, deny_unknown_fields)]

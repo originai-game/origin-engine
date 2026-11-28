@@ -1,4 +1,4 @@
-// Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate.
+// Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate.
 //! The napi exports of every binding symbol, under their snake_case
 //! names: each calls the host's implementation of its `og_api::host` trait.
 

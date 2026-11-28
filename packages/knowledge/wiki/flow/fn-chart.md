@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.flow.chart(world: World, dialogue: string): Result<FlowChart>
 
 Binding symbol `og_flow_chart` · publish builds: kept
 
-```ogt
-fn chart {
-  doc "A prepared dialogue's flow nodes and where each may lead, laid out for a flowchart."
-  param world World "The world."
-  param dialogue String "The dialogue (StoryAsset.name), prepared by og.flow.load."
-  returns Result.FlowChart "Refused for a dialogue og.flow.load has not prepared."
+```rust
+/// A prepared dialogue's flow nodes and where each may lead, laid out for a flowchart.
+#[og::returns("Refused for a dialogue og.flow.load has not prepared.")]
+pub fn chart(
+    /// The world.
+    world: World,
+    /// The dialogue (StoryAsset.name), prepared by og.flow.load.
+    dialogue: String,
+) -> Result<FlowChart> {
 }
 ```
 
-<sub>Module `flow` line 442</sub>
+<sub>Module `flow` line 617</sub>

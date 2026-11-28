@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.input.capture(world: World): CaptureState
 
 Binding symbol `og_input_capture` · publish builds: kept
 
-```ogt
-fn capture {
-  doc "Where the capture is: active while it waits, done with the control it took, its binding and the conflicts applying it would meet, or cancelled."
-  param world World "The world."
-  returns CaptureState
+```rust
+/// Where the capture is: active while it waits, done with the control it took, its binding and the conflicts applying it would meet, or cancelled.
+pub fn capture(
+    /// The world.
+    world: World,
+) -> CaptureState {
 }
 ```
 
-<sub>Module `input` line 449</sub>
+<sub>Module `input` line 599</sub>

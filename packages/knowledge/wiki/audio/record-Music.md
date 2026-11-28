@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`audio`](../audio.md) · [index](../index.md)
 
@@ -20,39 +20,40 @@ Token `og.Music`, registered under the schema name `og.Music`; its value type is
 | `nextBeat` | `number` | `0` | — | `s` | read only | The world time of the next beat from the next tick on (written by og.music). |
 | `nextBar` | `number` | `0` | — | `s` | read only | The world time of the next bar line from the next tick on (written by og.music). |
 
-```ogt
-component Music {
-  doc "A musical clock: tempo, metre and where bar 1 starts. The og.music system (before og.audio) writes the bar and beat and the times of the next beat and bar line every tick, and sends MusicBeat for every beat; an AudioSource whose startAt is nextBar starts on the bar line to the sample, so stems started together stay in step and a stinger lands on the downbeat."
-  field bpm f32 "Beats per minute." {
-    default 120
-    min 20
-    max 400
-    unit bpm
-    tunable true
-  }
-  field beatsPerBar u32 "Beats per bar." {
-    default 4
-    min 1
-    max 16
-  }
-  field start f64 "The world time of bar 1's first beat. Can be negative when starting partway through a song." {
-    unit s
-  }
-  field bar u32 "The bar the next tick starts in, from 1 (0 before start; written by og.music)." {
-    readonly true
-  }
-  field beat u32 "The beat in that bar, from 1 (written by og.music)." {
-    readonly true
-  }
-  field nextBeat f64 "The world time of the next beat from the next tick on (written by og.music)." {
-    unit s
-    readonly true
-  }
-  field nextBar f64 "The world time of the next bar line from the next tick on (written by og.music)." {
-    unit s
-    readonly true
-  }
+```rust
+/// A musical clock: tempo, metre and where bar 1 starts. The og.music system (before og.audio) writes the bar and beat and the times of the next beat and bar line every tick, and sends MusicBeat for every beat; an AudioSource whose startAt is nextBar starts on the bar line to the sample, so stems started together stay in step and a stinger lands on the downbeat.
+#[og::component]
+pub struct Music {
+    /// Beats per minute.
+    #[og::default(120)]
+    #[og::min(20)]
+    #[og::max(400)]
+    #[og::unit(bpm)]
+    #[og::tunable]
+    pub bpm: f32,
+    /// Beats per bar.
+    #[og::default(4)]
+    #[og::min(1)]
+    #[og::max(16)]
+    pub beatsPerBar: u32,
+    /// The world time of bar 1's first beat. Can be negative when starting partway through a song.
+    #[og::unit(s)]
+    pub start: f64,
+    /// The bar the next tick starts in, from 1 (0 before start; written by og.music).
+    #[og::readonly]
+    pub bar: u32,
+    /// The beat in that bar, from 1 (written by og.music).
+    #[og::readonly]
+    pub beat: u32,
+    /// The world time of the next beat from the next tick on (written by og.music).
+    #[og::unit(s)]
+    #[og::readonly]
+    pub nextBeat: f64,
+    /// The world time of the next bar line from the next tick on (written by og.music).
+    #[og::unit(s)]
+    #[og::readonly]
+    pub nextBar: f64,
 }
 ```
 
-<sub>Module `audio` line 646</sub>
+<sub>Module `audio` line 681</sub>

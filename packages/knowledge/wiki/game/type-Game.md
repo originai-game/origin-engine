@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`game`](../game.md) · [index](../index.md)
 
@@ -8,12 +8,14 @@ Module [`game`](../game.md) · [index](../index.md)
 
 A declared game, the bundle's default export.
 
-```ogt
-interface Game {
-  # members follow, each quoted below
+```rust
+/// A declared game, the bundle's default export.
+#[og::custom]
+pub trait Game {
+  // members follow, each quoted below
 ```
 
-<sub>Module `game` line 134</sub>
+<sub>Module `game` line 166</sub>
 
 <a id="member-Game-tick"></a>
 
@@ -27,11 +29,13 @@ readonly tick: number
 
 Binding symbol `og_game_get_tick` · publish builds: kept
 
-```ogt
-prop tick u32 "GameDesc.tick, or 60 when unset. The engine uses the checked project.ts startup tick when supplied by the host, as og run and og build do."
+```rust
+/// GameDesc.tick, or 60 when unset. The engine uses the checked project.ts startup tick when supplied by the host, as og run and og build do.
+#[og::prop]
+const tick: u32;
 ```
 
-<sub>Module `game` line 137</sub>
+<sub>Module `game` line 169</sub>
 
 <a id="member-Game-systems"></a>
 
@@ -45,8 +49,10 @@ readonly systems: readonly System[]
 
 Binding symbol `og_game_get_systems` · publish builds: kept
 
-```ogt
-prop systems List.System "The systems in declaration order."
+```rust
+/// The systems in declaration order.
+#[og::prop]
+const systems: List<System>;
 ```
 
-<sub>Module `game` line 138</sub>
+<sub>Module `game` line 172</sub>

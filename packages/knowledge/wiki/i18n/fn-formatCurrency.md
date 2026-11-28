@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`i18n`](../i18n.md) · [index](../index.md)
 
@@ -22,14 +22,17 @@ og.i18n.formatCurrency(world: World, amount: number, currency: string): string
 
 Binding symbol `og_i18n_format_currency` · publish builds: kept
 
-```ogt
-fn formatCurrency {
-  doc "An amount of money in the active locale: `$1,234.50` (en), `1.234,50 €` (de), `￥1,235` (ja), with the currency's own fraction digits (none for JPY and KRW). A code the subset lacks is written as itself."
-  param world World "The world (its active locale)."
-  param amount f64 "The amount, in the currency's whole units (dollars, not cents)."
-  param currency String "An ISO 4217 code: `USD`, `EUR`, `JPY`."
-  returns String
+```rust
+/// An amount of money in the active locale: `$1,234.50` (en), `1.234,50 €` (de), `￥1,235` (ja), with the currency's own fraction digits (none for JPY and KRW). A code the subset lacks is written as itself.
+pub fn formatCurrency(
+    /// The world (its active locale).
+    world: World,
+    /// The amount, in the currency's whole units (dollars, not cents).
+    amount: f64,
+    /// An ISO 4217 code: `USD`, `EUR`, `JPY`.
+    currency: String,
+) -> String {
 }
 ```
 
-<sub>Module `i18n` line 112</sub>
+<sub>Module `i18n` line 153</sub>

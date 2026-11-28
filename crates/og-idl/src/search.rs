@@ -244,7 +244,7 @@ fn fields(e: &Entry) -> [Vec<String>; NF] {
     // with; the TypeScript signature (its parameter names) stays.
     let mut idl = false;
     for line in e.body.lines() {
-        if line.starts_with("```ogt") {
+        if line.starts_with("```rust") {
             idl = true;
             continue;
         }

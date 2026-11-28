@@ -1,5 +1,5 @@
 // The provider contract (src/provider.ts, docs/design.md §2.8 Providers):
-// its vocabulary is the IDL's — platform.ogt's list constants, generated into
+// its vocabulary is the IDL's — platform.rs's list constants, generated into
 // src/generated/vocabulary.ts by `og api gen` (`og api check` holds the
 // generated files to the IDL) and re-exported by provider.ts. The providers
 // in the tree keep the contract under checkPlatformProvider: the local
@@ -16,7 +16,7 @@ import { pageProviders, playerPlatform, type PlayerLink } from "../shell/platfor
 import { contentBase } from "../shell/page.ts";
 import type { PlayerResult } from "../shell/player.ts";
 
-test("the vocabulary is generated from the IDL: provider re-exports platform.ogt's list constants", () => {
+test("the vocabulary is generated from the IDL: provider re-exports platform.rs's list constants", () => {
   // Re-exports, not copies: the same arrays the generator wrote.
   expect(SERVICE_METHODS).toBe(vocabulary.SERVICE_METHODS);
   expect(HOST_EXTENSIONS).toBe(vocabulary.HOST_EXTENSIONS);

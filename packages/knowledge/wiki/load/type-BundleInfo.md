@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ An open cooked bundle.
 | `assets` | `number` | `0` | — | — | — | Source assets it holds. |
 | `outputs` | `number` | `0` | — | — | — | Cooked outputs (blobs) it holds. |
 
-```ogt
-struct BundleInfo {
-  doc "An open cooked bundle."
-  field path String "The cooked directory it was opened from."
-  field assets u32 "Source assets it holds."
-  field outputs u32 "Cooked outputs (blobs) it holds."
+```rust
+/// An open cooked bundle.
+pub struct BundleInfo {
+    /// The cooked directory it was opened from.
+    pub path: String,
+    /// Source assets it holds.
+    pub assets: u32,
+    /// Cooked outputs (blobs) it holds.
+    pub outputs: u32,
 }
 ```
 
-<sub>Module `load` line 114</sub>
+<sub>Module `load` line 141</sub>

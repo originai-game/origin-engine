@@ -8,15 +8,15 @@ depend on this crate and never on the cook; og-cook depends on it and
 re-exports its modules under the same paths (`og_cook::runtime`, ...).
 
 ```rust
-let bundle = og_bundle::runtime::Bundle::open(&root.join("cooked"))?;          // native; Bundle::from_manifest(text) on the web
+let bundle = og_bundle::runtime::Bundle::open(&root.join("cooked"))?;          // native; Bundle::from_manifest_bytes(bytes) on the web
 let (model, textures) = bundle.load_model_with_textures("assets/models/ship.glb")?;  // feature `transcode`
 let parts = model.add_to(&mut render_scene, &textures);
 parts.instance(&mut render_scene, transform);
-let scene = bundle.load_scene("scenes/main.ogt")?;                             // plain data for the host to spawn
+let scene = bundle.load_scene("base/scenes/main")?;                            // plain data for the host to spawn
 let anim = bundle.load_animation("assets/models/walker.glb")?;                 // with og_anim::cooked::BundleAnim in scope: SkeletonAsset, ClipAssets, skin and morph streams
 let map = bundle.load_tilemap("maps/room.tmj")?;                              // og_tilemap::TilemapAsset; its TilesetRef::Asset ids through bundle.load_tileset
-let terrain = bundle.load_terrain("terrain/island.ogt")?;                     // CookedTerrain: og_render::TerrainData, layers naming their textures
-let env = bundle.load_environment("env/studio.ogt")?;                         // og_render::EnvironmentMapData, prefiltered at cook time
+let terrain = bundle.load_terrain("base/terrain/island")?;                     // CookedTerrain: og_render::TerrainData, layers naming their textures
+let env = bundle.load_environment("base/env/studio")?;                         // og_render::EnvironmentMapData, prefiltered at cook time
 ```
 
 ## Features
@@ -47,24 +47,24 @@ type (`format::type_hash`); there is no schema revision. All in
 | `og.Font` | `FontMeta` (units/em, em_px, px_range, ascender, descender, line gap, glyph and page counts, page size, uncooked code points) | `glyphs` `GlyphRow` sorted by key: a character's code point, a shaped form at `GLYPH_ID_KEYS` (0x110000, past Unicode) + glyph id, `kerning` `KernRow` (left, right, adjust in em) sorted by pair, `atlas.<n>` KTX2 RGBA8/zlib, `color.<n>` KTX2 sRGB RGBA8/zlib colour glyph pages (`color true`; a row's page past the atlas pages), `foreground.<n>` the colour glyphs in the text's colour, each painted black and, half the page to the right, white (after the `color` pages), `color-field.<n>` and `foreground-field.<n>` their silhouettes as linear signed distance fields (`COLOR_FIELD_RANGE` 8 px; a foreground page's field is its left half) for shadows, glow and outlines, `ttf` (the font file, with a shaped script or `runtime true`) |
 | `og.Animation` | `AnimMeta` (counts, `hidden_count`) | `nodes` `NodeRow`, `hidden` (u32 nodes hidden at rest, ascending), `skins` `SkinRow`, `joints` (u32), `inverse_binds` (f32 ×16 per joint, column-major), `clips` `ClipRow` (name, duration, rate, source rate, frames, channel and event ranges), `channels` `ChannelRow` (node, path, source interpolation, lanes, sample offset, codec, keys, packed offset), `samples` (f32), `packed` (u16 quantised keys), `events` `EventRow`, `skin_streams` `SkinStreamRow` + `skin_data`, `morphs` `MorphRow` (moved-vertex count, data and index streams) + `targets` `TargetRow` (moved range) + `morph_data`, `strings` |
 | `og.Scene` | `SceneMeta` (counts, name) | `entities` `EntityRow` (name, parent, instance), `refs` `RefRow` (asset ids), `components` `ComponentRow` (name, layout hash, rows, inferred), `strings`, `c.<Type>` rows (`u32` entity index + packed fields), `s.<Type>` schema JSON |
-| `og.Tileset` | `TilesetMeta` (text bytes) | `text` (the canonical tileset `.ogt`) |
-| `og.Tilemap` | `TilemapMeta` (width, height, tile px, unit, layer/object/tileset/prop counts) | `layers` `MapLayerRow` (name, tileset, terrain name, parallax, offset, opacity, flags visible/collision/repeat x/repeat y/terrain, z, first cell), `cells` (u32 LE per cell, layer after layer, og-tilemap's cell encoding), `objects` `MapObjectRow` (name, kind, rect, property range), `props` `MapPropRow`, `tilesets` `MapTilesetRow` (asset id, or embedded canonical text), `strings` |
+| `og.Tileset` | `TilesetMeta` (native data bytes) | `tileset` (binary tileset fields: grid, collision, animated tiles, terrains) |
+| `og.Tilemap` | `TilemapMeta` (width, height, tile px, unit, layer/object/tileset/prop counts) | `layers` `MapLayerRow` (name, tileset, terrain name, parallax, offset, opacity, flags visible/collision/repeat x/repeat y/terrain, z, first cell), `cells` (u32 LE per cell, layer after layer, og-tilemap's cell encoding), `objects` `MapObjectRow` (name, kind, rect, property range), `props` `MapPropRow`, `tilesets` `MapTilesetRow` (asset id, or embedded binary tileset), `strings` |
 | `og.EnvironmentMap` | `EnvironmentMeta` (size, levels, texel count, the source's width and height, intensity, rotation, samples; 0 for a KTX2's own prefiltered levels) | `texels` (og-render's `EnvironmentMapData::texels`: RGB9E5 u32 LE, level after level, each the six faces +x −x +y −y +z −z, rows from the top; zlib), `irradiance` `EnvironmentShRow` × 9 (r, g, b of the irradiance-over-π harmonics) |
 | `og.Terrain` | `TerrainMeta` (size, samples, tile size and count, height range, layer count, control map size, height blend, lod, cast shadows, collision, the layer arrays' ids as ranges of `strings`) | `tiles` `TerrainTileRow` (first sample, size, range, byte range in `heights`), `heights` (per tile u16 LE, zlib), `layers` `TerrainLayerRow` (texture names as ranges of `strings`, og-render's layer fields, its layers of the arrays), `strings`, `control` (RGBA8, zlib) |
-| `og.Look` | `LookMeta` (text bytes) | `text` (the canonical, flattened look) |
+| `og.Look` | `LookMeta` (binary data bytes) | `data` (flattened native look values and resolved chain) |
 | `og.Palette` | `PaletteMeta` (colour count) | `rgb` (3 bytes per colour, sRGB) |
 | `og.Lut` | `LutMeta` (side, 32) | `rgba` (size³ RGBA8, red fastest) |
 | `og.Flipbook` | `FlipbookMeta` (native data bytes) | `sheet` (little-endian texture ID, size, filter, array flag, frames, clips, durations and events) |
-| `og.Rig` | `RigMeta` (text bytes) | `text` (the canonical humanoid map: its scheme and the bones it names) |
-| `og.ParticleEmitter` | `EmitterMeta` (text bytes) | `text` (the validated emitter file) |
+| `og.Rig` | `RigMeta` (binary data bytes) | `data` (native humanoid bone map) |
+| `og.ParticleEmitter` | `EmitterMeta` (binary data bytes) | `data` (validated native emitter data) |
 | `og.MaterialShader`, `og.PostPass`, `og.UiMaterial` | `ShaderMeta`, `PostMeta`, `UiMaterialMeta` | `code` (WGSL), `names` (UTF-8), `params` (`ShaderParamRow` defaults, ordered) |
-| `og.Behaviour` | `BehaviourMeta` (text bytes) | `text` (the validated behaviour file) |
-| `og.Strings` | `StringsMeta` (text bytes) | `text` (the validated string table) |
+| `og.Behaviour` | `BehaviourMeta` (binary data bytes) | `data` (validated native behaviour tree) |
+| `og.Strings` | `StringsMeta` (binary data bytes) | `data` (validated native string table) |
 | `og.NavMesh` | `NavMeshMeta` (cell size and height, the agent's height, radius, climb and slope, tile size, max error, origin, grid width and depth, tile count) | `columns` (a meshopt vertex stream of `NavColumnRow`, one a grid column), `spans` (a meshopt vertex stream of `NavSpanRow`; the two are the walkable heightfield), `tiles` `NavTileRow`, `verts` `NavVertRow`, `polys` `NavPolyRow`, `poly_verts` (u32) |
 | `og.StreamPack` (`cooked/stream/<group>.ogb`) | `StreamPackMeta` (file count) | `files` `StreamFileRow` (name and data ranges), `names` (paths under `cooked/`), `data` (the files, each 16-aligned) |
+| `og.BundleManifest` (`cooked/bundle.ogb`) | `ManifestMeta` | relative-pointer binary index of sources, outputs, stamps, integrity hashes, streaming groups, dependencies and module hints |
 
-Besides the blobs, `cooked/` holds the manifest `.cook.ogt` (og-cook README §Asset ids)
-and the cook times `.cook-times.ogt` (og-cook README §Cook times), both `.ogt` text. A
+Besides the asset blobs, `cooked/` holds the binary manifest `cooked/bundle.ogb` (`og.BundleManifest`, og-cook README §Asset ids); cook-time sidecars live under `.og/cook/` (`cook-times.ogb`, `conform.ogb`, `assets.ogb`) so `cooked/` contains only shippable binary blobs. A
 cube map an environment reads is not a blob of its own: it is decoded at
 cook time (og-cook README §Importers), so the runtime never sees KTX2 cubes, BC6H or
 half floats, only the `og.EnvironmentMap`'s RGB9E5 levels.

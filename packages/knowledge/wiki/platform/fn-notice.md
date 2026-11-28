@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.platform.notice(world: World, notice: number): PlatformNoticeData | null
 
 Binding symbol `og_platform_notice` · publish builds: kept
 
-```ogt
-fn notice {
-  doc "A notice og.PlatformNotice announced. The engine keeps the last 256."
-  param world World "The world."
-  param notice u32 "og.PlatformNotice.notice."
-  returns Option.PlatformNoticeData "Null for a number never given, one older than the last 256, or inside a system that writes shared state in a running lockstep session."
+```rust
+/// A notice og.PlatformNotice announced. The engine keeps the last 256.
+#[og::returns(
+    "Null for a number never given, one older than the last 256, or inside a system that writes shared state in a running lockstep session."
+)]
+pub fn notice(
+    /// The world.
+    world: World,
+    /// og.PlatformNotice.notice.
+    notice: u32,
+) -> Option<PlatformNoticeData> {
 }
 ```
 
-<sub>Module `platform` line 452</sub>
+<sub>Module `platform` line 649</sub>

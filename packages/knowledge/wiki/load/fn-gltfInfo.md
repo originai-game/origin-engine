@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.load.gltfInfo(world: World, asset: Asset): Result<GltfInfo>
 
 Binding symbol `og_load_gltf_info` · publish builds: kept
 
-```ogt
-fn gltfInfo {
-  doc "What a ready glTF holds."
-  param world World "The world that owns the asset."
-  param asset Asset "A ready glTF handle."
-  returns Result.GltfInfo "Refused for a pending, failed or non-glTF asset."
+```rust
+/// What a ready glTF holds.
+#[og::returns("Refused for a pending, failed or non-glTF asset.")]
+pub fn gltfInfo(
+    /// The world that owns the asset.
+    world: World,
+    /// A ready glTF handle.
+    asset: Asset,
+) -> Result<GltfInfo> {
 }
 ```
 
-<sub>Module `load` line 466</sub>
+<sub>Module `load` line 630</sub>

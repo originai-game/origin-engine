@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`i18n`](../i18n.md) · [index](../index.md)
 
@@ -22,16 +22,18 @@ og.i18n.formatNumber(world: World, value: number, format?: DecimalFormat): strin
 
 Binding symbol `og_i18n_format_number` · publish builds: kept
 
-```ogt
-fn formatNumber {
-  doc "A decimal number using the active locale's grouping, separators, native digits and sign. pseudo/en-XA expands and brackets output; ar-XB also isolates it right-to-left. Pseudo requests remain active for formatting even when translations fall back to a real table."
-  param world World "The world (its active locale)."
-  param value f64 "The number."
-  param format DecimalFormat "Precision and grouping." {
-    optional true
-  }
-  returns String
+```rust
+/// A decimal number using the active locale's grouping, separators, native digits and sign. pseudo/en-XA expands and brackets output; ar-XB also isolates it right-to-left. Pseudo requests remain active for formatting even when translations fall back to a real table.
+pub fn formatNumber(
+    /// The world (its active locale).
+    world: World,
+    /// The number.
+    value: f64,
+    /// Precision and grouping.
+    #[og::optional]
+    format: DecimalFormat,
+) -> String {
 }
 ```
 
-<sub>Module `i18n` line 92</sub>
+<sub>Module `i18n` line 129</sub>

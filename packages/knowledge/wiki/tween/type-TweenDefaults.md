@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -16,18 +16,20 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `duration` | `number` | `0.3` | ≥ 0 | `s` | — | Seconds per cycle. |
 | `ease` | `Ease` | `"power1.out"` | — | — | — | The curve. |
 
-```ogt
-struct TweenDefaults {
-  doc "What a timeline's tweens take when they leave it out (GSAP's `defaults`)."
-  desc true
-  field component Option.AnyComponent "The component; null is og.Transform."
-  field duration f32 "Seconds per cycle." {
-    default 0.3
-    min 0
-    unit s
-  }
-  field ease Ease "The curve."
+```rust
+/// What a timeline's tweens take when they leave it out (GSAP's `defaults`).
+#[og::desc]
+pub struct TweenDefaults {
+    /// The component; null is og.Transform.
+    pub component: Option<AnyComponent>,
+    /// Seconds per cycle.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub duration: f32,
+    /// The curve.
+    pub ease: Ease,
 }
 ```
 
-<sub>Module `tween` line 129</sub>
+<sub>Module `tween` line 202</sub>

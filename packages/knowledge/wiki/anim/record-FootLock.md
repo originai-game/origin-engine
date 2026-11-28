@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -22,49 +22,51 @@ Token `og.FootLock`, registered under the schema name `og.FootLock`; its value t
 | `planted` | `boolean` | `false` | — | — | read only | Written: the playing clips plant the foot this tick. |
 | `locked` | `boolean` | `false` | — | — | read only | Written: the foot is held at its lock this tick. |
 
-```ogt
-component FootLock {
-  doc "Foot locking: while the playing clips plant `foot`, it stays where it touched the ground through blends and root motion, its leg bent by two-bone IK, keeping its animated orientation; when the clips lift it, it rejoins its animation over `release`. One entity per foot. World state (the `og.anim` state block)."
-  field skeleton Entity "The entity with the og.Skeleton whose foot this holds."
-  field foot u32 "The foot joint (an index into the skin's joints); the two bones above it are the leg that bends." {
-    min 0
-  }
-  field weight f32 "How much of the lock is applied (0 = the animated foot, 1 = held)." {
-    default 1
-    min 0
-    max 1
-    tunable true
-  }
-  field release f32 "Seconds the foot takes to rejoin its animation once lifted (0: at once)." {
-    default 0.15
-    min 0
-    max 2
-    unit s
-    tunable true
-  }
-  field maxDistance f32 "Farther than this from where the animation puts the foot, the lock lets go (a leg cannot stretch)." {
-    default 0.5
-    min 0
-    unit m
-    tunable true
-  }
-  field groundReach f32 "Ground ray reach above and below the foot; zero disables grounding. Uses physics colliders, excluding the skeleton owner." {
-    min 0
-    unit m
-    tunable true
-  }
-  field pelvisDrop f32 "Maximum pelvis lowering towards the ground; zero disables it." {
-    min 0
-    unit m
-    tunable true
-  }
-  field planted bool "Written: the playing clips plant the foot this tick." {
-    readonly true
-  }
-  field locked bool "Written: the foot is held at its lock this tick." {
-    readonly true
-  }
+```rust
+/// Foot locking: while the playing clips plant `foot`, it stays where it touched the ground through blends and root motion, its leg bent by two-bone IK, keeping its animated orientation; when the clips lift it, it rejoins its animation over `release`. One entity per foot. World state (the `og.anim` state block).
+#[og::component]
+pub struct FootLock {
+    /// The entity with the og.Skeleton whose foot this holds.
+    pub skeleton: Entity,
+    /// The foot joint (an index into the skin's joints); the two bones above it are the leg that bends.
+    #[og::min(0)]
+    pub foot: u32,
+    /// How much of the lock is applied (0 = the animated foot, 1 = held).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+    /// Seconds the foot takes to rejoin its animation once lifted (0: at once).
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub release: f32,
+    /// Farther than this from where the animation puts the foot, the lock lets go (a leg cannot stretch).
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub maxDistance: f32,
+    /// Ground ray reach above and below the foot; zero disables grounding. Uses physics colliders, excluding the skeleton owner.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub groundReach: f32,
+    /// Maximum pelvis lowering towards the ground; zero disables it.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub pelvisDrop: f32,
+    /// Written: the playing clips plant the foot this tick.
+    #[og::readonly]
+    pub planted: bool,
+    /// Written: the foot is held at its lock this tick.
+    #[og::readonly]
+    pub locked: bool,
 }
 ```
 
-<sub>Module `anim` line 437</sub>
+<sub>Module `anim` line 478</sub>

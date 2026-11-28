@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -20,12 +20,14 @@ og.platform.storeList(world: World): number
 
 Binding symbol `og_platform_store_list` · publish builds: kept
 
-```ogt
-fn storeList {
-  doc "The keys of the player's store and their revisions."
-  param world World "The world."
-  returns u32 "The answer's data is `{ keys: [{ key, revision }] }`."
+```rust
+/// The keys of the player's store and their revisions.
+#[og::returns("The answer's data is `{ keys: [{ key, revision }] }`.")]
+pub fn storeList(
+    /// The world.
+    world: World,
+) -> u32 {
 }
 ```
 
-<sub>Module `platform` line 147</sub>
+<sub>Module `platform` line 204</sub>

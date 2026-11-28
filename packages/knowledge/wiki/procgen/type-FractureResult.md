@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ Solid pieces and structural contact bonds produced by og.procgen.fracture.
 | `pieces` | `readonly FracturePiece[]` | `[]` | — | — | — | Closed shard meshes (hand each to og.render.bufferGeometry). |
 | `bonds` | `readonly FractureBond[]` | `[]` | — | — | — | Contact bonds between adjacent shards. |
 
-```ogt
-struct FractureResult {
-  doc "Solid pieces and structural contact bonds produced by og.procgen.fracture."
-  field pieces List.FracturePiece "Closed shard meshes (hand each to og.render.bufferGeometry)."
-  field bonds List.FractureBond "Contact bonds between adjacent shards."
+```rust
+/// Solid pieces and structural contact bonds produced by og.procgen.fracture.
+pub struct FractureResult {
+    /// Closed shard meshes (hand each to og.render.bufferGeometry).
+    pub pieces: List<FracturePiece>,
+    /// Contact bonds between adjacent shards.
+    pub bonds: List<FractureBond>,
 }
 ```
 
-<sub>Module `procgen` line 923</sub>
+<sub>Module `procgen` line 1071</sub>

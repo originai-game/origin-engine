@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`destruction`](../destruction.md) · [index](../index.md)
 
@@ -24,15 +24,21 @@ og.destruction.fill2d(world: World, entity: Entity, desc?: Fill2dDesc): Result<v
 
 Binding symbol `og_destruction_fill2d` · publish builds: kept
 
-```ogt
-fn fill2d {
-  doc "Make a round patch of an og.PixelTerrain solid (ground, or bedrock), this tick, as carve2d. Bedrock stays bedrock."
-  aliases "build terrain, add ground, paint terrain"
-  param world World "The world."
-  param entity Entity "An entity with og.PixelTerrain."
-  param desc Fill2dDesc "Where, how big and what with."
-  returns Result.Void "Refused for an entity without og.PixelTerrain, or a point or radius that is not finite."
+```rust
+/// Make a round patch of an og.PixelTerrain solid (ground, or bedrock), this tick, as carve2d. Bedrock stays bedrock.
+#[og::aliases("build terrain, add ground, paint terrain")]
+#[og::returns(
+    "Refused for an entity without og.PixelTerrain, or a point or radius that is not finite."
+)]
+pub fn fill2d(
+    /// The world.
+    world: World,
+    /// An entity with og.PixelTerrain.
+    entity: Entity,
+    /// Where, how big and what with.
+    desc: Fill2dDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `destruction` line 495</sub>
+<sub>Module `destruction` line 602</sub>

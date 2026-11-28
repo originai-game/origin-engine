@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`play`](../play.md) · [index](../index.md)
 
@@ -20,28 +20,31 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `sight` | `boolean` | `false` | — | — | — | Cast a ray to each one through `filter`: Candidate.visible is false when a collider stands in between. |
 | `filter` | `QueryFilter` | `{}` | — | — | — | The colliders that block sight (exclude: the looker's own body). |
 
-```ogt
-struct CandidatesDesc {
-  doc "Where og.play.candidates looks from, how far, in which cone, among which entities and whether it looks for walls in between."
-  desc true
-  field from Vector3 "The point looked from, in world space." {
-    unit m
-  }
-  field forward Vector3 "The direction angles are measured from; it need not be normalised and must not be zero." {
-    default 0 0 -1
-  }
-  field range f32 "How far it looks; 0 finds nothing." {
-    min 0
-    unit m
-  }
-  field cone f32 "The cone's half angle about `forward`; 0, or π and more, takes every direction." {
-    min 0
-    unit rad
-  }
-  field with String "The component the entities carry (og.Interactable, a game's component), by its name."
-  field sight bool "Cast a ray to each one through `filter`: Candidate.visible is false when a collider stands in between."
-  field filter QueryFilter "The colliders that block sight (exclude: the looker's own body)."
+```rust
+/// Where og.play.candidates looks from, how far, in which cone, among which entities and whether it looks for walls in between.
+#[og::desc]
+pub struct CandidatesDesc {
+    /// The point looked from, in world space.
+    #[og::unit(m)]
+    pub from: Vector3,
+    /// The direction angles are measured from; it need not be normalised and must not be zero.
+    #[og::default(0, 0, -1)]
+    pub forward: Vector3,
+    /// How far it looks; 0 finds nothing.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub range: f32,
+    /// The cone's half angle about `forward`; 0, or π and more, takes every direction.
+    #[og::min(0)]
+    #[og::unit(rad)]
+    pub cone: f32,
+    /// The component the entities carry (og.Interactable, a game's component), by its name.
+    pub with: String,
+    /// Cast a ray to each one through `filter`: Candidate.visible is false when a collider stands in between.
+    pub sight: bool,
+    /// The colliders that block sight (exclude: the looker's own body).
+    pub filter: QueryFilter,
 }
 ```
 
-<sub>Module `play` line 107</sub>
+<sub>Module `play` line 129</sub>

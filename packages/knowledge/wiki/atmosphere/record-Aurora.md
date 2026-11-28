@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`atmosphere`](../atmosphere.md) · [index](../index.md)
 
@@ -26,69 +26,72 @@ Token `og.Aurora`, registered under the schema name `og.Aurora`; its value type 
 | `redColor` | `Color` | `{ r: 1, g: 0, b: 0.06 }` | — | — | — | The oxygen red line's colour (630.0 nm), of the high tops. |
 | `nitrogenColor` | `Color` | `{ r: 0.57, g: 0, b: 1 }` | — | — | — | The nitrogen bands' colour (427.8 nm and the red first positive band), of the lower border: violet to pink. |
 
-```ogt
-resource Aurora {
-  doc "The aurora: curtains of light in the upper atmosphere raymarched in the procedural sky (after Lawlor and Genetti 2011), each a sheet of falling electrons along the auroral oval, folded by travelling waves and curled by a Kelvin-Helmholtz instability, glowing by height as the electrons' energy deposits (green oxygen near 114 km, a nitrogen border below, red oxygen above 200 km; Whiter et al. 2023). Emission only, under the clouds; invisible against a daylight sky. It follows the tick's clock. Drawn over the procedural sky. Visual only."
-  field enabled bool "Draw the aurora."
-  field intensity f32 "How bright the display is: 1 a bright display against a night sky, 0.3 a faint one." {
-    default 1
-    min 0
-    max 20
-    tunable true
-  }
-  field activity f32 "0 quiet, smooth arcs; 0.5 folding, rayed curtains; 1 a substorm's breakup, curled and fragmented, moving fast." {
-    default 0.4
-    min 0
-    max 1
-    unit ratio
-    tunable true
-  }
-  field curtains u32 "How many arcs, one behind another." {
-    default 3
-    min 1
-    max 6
-  }
-  field direction f32 "The heading the arcs lie at from the world's origin: about +Y from +Z towards +X (as og.DayNight's azimuth), so 180 puts them towards -Z." {
-    default 180
-    unit deg
-    tunable true
-  }
-  field distance f32 "How far the first arc is from the world's origin over the ground (0: overhead)." {
-    default 150000
-    min 0
-    max 1500000
-    unit m
-    tunable true
-  }
-  field spread f32 "The distance between successive arcs." {
-    default 70000
-    min 0
-    unit m
-    tunable true
-  }
-  field energy f32 "The falling electrons' characteristic energy in keV: about 2 for a typical display; under 1 a high, red-topped aurora; over 5 a low one with a pink-violet lower border." {
-    default 2
-    min 0.3
-    max 20
-    tunable true
-  }
-  field speed f32 "How fast the folds travel and the rays drift (1: as observed)." {
-    default 1
-    min 0
-    max 20
-    tunable true
-  }
-  field seed u32 "The display's seed: its curtains' shapes and their curls."
-  field greenColor Color "The oxygen green line's colour (557.7 nm): by default its spectral colour, a yellow-green; a camera's photograph renders it bluer (0.1 1 0.55)." {
-    default 0.29 1 0
-  }
-  field redColor Color "The oxygen red line's colour (630.0 nm), of the high tops." {
-    default 1 0 0.06
-  }
-  field nitrogenColor Color "The nitrogen bands' colour (427.8 nm and the red first positive band), of the lower border: violet to pink." {
-    default 0.57 0 1
-  }
+```rust
+/// The aurora: curtains of light in the upper atmosphere raymarched in the procedural sky (after Lawlor and Genetti 2011), each a sheet of falling electrons along the auroral oval, folded by travelling waves and curled by a Kelvin-Helmholtz instability, glowing by height as the electrons' energy deposits (green oxygen near 114 km, a nitrogen border below, red oxygen above 200 km; Whiter et al. 2023). Emission only, under the clouds; invisible against a daylight sky. It follows the tick's clock. Drawn over the procedural sky. Visual only.
+#[og::resource]
+pub struct Aurora {
+    /// Draw the aurora.
+    pub enabled: bool,
+    /// How bright the display is: 1 a bright display against a night sky, 0.3 a faint one.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(20)]
+    #[og::tunable]
+    pub intensity: f32,
+    /// 0 quiet, smooth arcs; 0.5 folding, rayed curtains; 1 a substorm's breakup, curled and fragmented, moving fast.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub activity: f32,
+    /// How many arcs, one behind another.
+    #[og::default(3)]
+    #[og::min(1)]
+    #[og::max(6)]
+    pub curtains: u32,
+    /// The heading the arcs lie at from the world's origin: about +Y from +Z towards +X (as og.DayNight's azimuth), so 180 puts them towards -Z.
+    #[og::default(180)]
+    #[og::unit(deg)]
+    #[og::tunable]
+    pub direction: f32,
+    /// How far the first arc is from the world's origin over the ground (0: overhead).
+    #[og::default(150000)]
+    #[og::min(0)]
+    #[og::max(1500000)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub distance: f32,
+    /// The distance between successive arcs.
+    #[og::default(70000)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub spread: f32,
+    /// The falling electrons' characteristic energy in keV: about 2 for a typical display; under 1 a high, red-topped aurora; over 5 a low one with a pink-violet lower border.
+    #[og::default(2)]
+    #[og::min(0.3)]
+    #[og::max(20)]
+    #[og::tunable]
+    pub energy: f32,
+    /// How fast the folds travel and the rays drift (1: as observed).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(20)]
+    #[og::tunable]
+    pub speed: f32,
+    /// The display's seed: its curtains' shapes and their curls.
+    pub seed: u32,
+    /// The oxygen green line's colour (557.7 nm): by default its spectral colour, a yellow-green; a camera's photograph renders it bluer (0.1 1 0.55).
+    #[og::default(0.29, 1, 0)]
+    pub greenColor: Color,
+    /// The oxygen red line's colour (630.0 nm), of the high tops.
+    #[og::default(1, 0, 0.06)]
+    pub redColor: Color,
+    /// The nitrogen bands' colour (427.8 nm and the red first positive band), of the lower border: violet to pink.
+    #[og::default(0.57, 0, 1)]
+    pub nitrogenColor: Color,
 }
 ```
 
-<sub>Module `atmosphere` line 432</sub>
+<sub>Module `atmosphere` line 468</sub>

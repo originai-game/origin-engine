@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -15,12 +15,15 @@ Token `og.SensorExited`, registered under the schema name `og.SensorExited`; its
 | `sensor` | `Entity` | `0` | — | — | — | The entity whose collider is the sensor. |
 | `other` | `Entity` | `0` | — | — | — | The entity that left it. |
 
-```ogt
-event SensorExited {
-  doc "A collider stopped overlapping a sensor, or one of them went away."
-  field sensor Entity "The entity whose collider is the sensor."
-  field other Entity "The entity that left it."
+```rust
+/// A collider stopped overlapping a sensor, or one of them went away.
+#[og::event]
+pub struct SensorExited {
+    /// The entity whose collider is the sensor.
+    pub sensor: Entity,
+    /// The entity that left it.
+    pub other: Entity,
 }
 ```
 
-<sub>Module `physics` line 323</sub>
+<sub>Module `physics` line 389</sub>

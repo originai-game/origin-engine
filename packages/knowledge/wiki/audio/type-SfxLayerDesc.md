@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`audio`](../audio.md) · [index](../index.md)
 
@@ -38,128 +38,129 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `gain` | `number` | `0.5` | 0 … 4 | — | — | Layer output gain. |
 | `delay` | `number` | `0` | 0 … 30 | `s` | — | Start delay from time 0. |
 
-```ogt
-struct SfxLayerDesc {
-  doc "One oscillator or PCM sample layer of a procedural sound effect (og.audio.synth, og.audio.createSynthSound)."
-  desc true
-  field sample Option.SfxSampleDesc "Optional recording instead of wave. FM is oscillator-only; sample layers reject it."
-  field wave SfxWave "Oscillator waveform." {
-    default square
-  }
-  field freq f32 "Start frequency (for noise, >= 24000 or 0 runs full-rate white noise; lower values sample-and-hold at freq)." {
-    default 440
-    min 0
-    max 48000
-    unit hz
-  }
-  field freqEnd f32 "Optional target end frequency overriding slide when > 0 (0: use slide)." {
-    min 0
-    max 48000
-    unit hz
-  }
-  field slide f32 "Pitch slide in octaves per second." {
-    min -24
-    max 24
-  }
-  field arpAt f32 "Seconds in when the frequency multiplies by arp (0: never)." {
-    min 0
-    max 30
-    unit s
-  }
-  field arp f32 "Frequency multiplier applied at arpAt." {
-    min 0
-    max 16
-  }
-  field vibDepth f32 "Vibrato depth in octaves." {
-    min 0
-    max 4
-  }
-  field vibRate f32 "Vibrato modulation rate." {
-    min 0
-    max 100
-    unit hz
-  }
-  field attack f32 "Attack ramp duration." {
-    default 0.002
-    min 0
-    max 30
-    unit s
-  }
-  field sustain f32 "Sustain duration." {
-    default 0.05
-    min 0
-    max 30
-    unit s
-  }
-  field decay f32 "Decay duration." {
-    default 0.15
-    min 0
-    max 30
-    unit s
-  }
-  field sustainLevel f32 "Envelope sustain level (1 keeps attack-sustain-decay; below 1 enables ADSR decay to sustainLevel)." {
-    default 1
-    min 0
-    max 1
-    unit ratio
-  }
-  field release f32 "Release tail duration after sustain." {
-    min 0
-    max 30
-    unit s
-  }
-  field punch f32 "Smoothed initial punch boost over sustain." {
-    min 0
-    max 2
-  }
-  field duty f32 "Square pulse duty cycle." {
-    default 0.5
-    min 0.02
-    max 0.98
-    unit ratio
-  }
-  field lowpass f32 "Low-pass filter cutoff (0: off)." {
-    min 0
-    max 20000
-    unit hz
-  }
-  field lpSlide f32 "Low-pass cutoff slide in octaves per second." {
-    min -24
-    max 24
-  }
-  field q f32 "Low-pass resonance Q (> 0 uses a Cytomic 2-pole SVF; 0 uses one-pole)." {
-    min 0
-    max 20
-  }
-  field highpass f32 "High-pass filter cutoff (0: off)." {
-    min 0
-    max 20000
-    unit hz
-  }
-  field fmFreq f32 "FM modulator frequency (0: off)." {
-    min 0
-    max 20000
-    unit hz
-  }
-  field fmIndex f32 "FM modulation index in radians (0: off)." {
-    min 0
-    max 32
-  }
-  field drive f32 "Soft-clip saturation drive (> 0 enables tanh waveshaping)." {
-    min 0
-    max 32
-  }
-  field gain f32 "Layer output gain." {
-    default 0.5
-    min 0
-    max 4
-  }
-  field delay f32 "Start delay from time 0." {
-    min 0
-    max 30
-    unit s
-  }
+```rust
+/// One oscillator or PCM sample layer of a procedural sound effect (og.audio.synth, og.audio.createSynthSound).
+#[og::desc]
+pub struct SfxLayerDesc {
+    /// Optional recording instead of wave. FM is oscillator-only; sample layers reject it.
+    pub sample: Option<SfxSampleDesc>,
+    /// Oscillator waveform.
+    #[og::default(square)]
+    pub wave: SfxWave,
+    /// Start frequency (for noise, >= 24000 or 0 runs full-rate white noise; lower values sample-and-hold at freq).
+    #[og::default(440)]
+    #[og::min(0)]
+    #[og::max(48000)]
+    #[og::unit(hz)]
+    pub freq: f32,
+    /// Optional target end frequency overriding slide when > 0 (0: use slide).
+    #[og::min(0)]
+    #[og::max(48000)]
+    #[og::unit(hz)]
+    pub freqEnd: f32,
+    /// Pitch slide in octaves per second.
+    #[og::min(-24)]
+    #[og::max(24)]
+    pub slide: f32,
+    /// Seconds in when the frequency multiplies by arp (0: never).
+    #[og::min(0)]
+    #[og::max(30)]
+    #[og::unit(s)]
+    pub arpAt: f32,
+    /// Frequency multiplier applied at arpAt.
+    #[og::min(0)]
+    #[og::max(16)]
+    pub arp: f32,
+    /// Vibrato depth in octaves.
+    #[og::min(0)]
+    #[og::max(4)]
+    pub vibDepth: f32,
+    /// Vibrato modulation rate.
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(hz)]
+    pub vibRate: f32,
+    /// Attack ramp duration.
+    #[og::default(0.002)]
+    #[og::min(0)]
+    #[og::max(30)]
+    #[og::unit(s)]
+    pub attack: f32,
+    /// Sustain duration.
+    #[og::default(0.05)]
+    #[og::min(0)]
+    #[og::max(30)]
+    #[og::unit(s)]
+    pub sustain: f32,
+    /// Decay duration.
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::max(30)]
+    #[og::unit(s)]
+    pub decay: f32,
+    /// Envelope sustain level (1 keeps attack-sustain-decay; below 1 enables ADSR decay to sustainLevel).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub sustainLevel: f32,
+    /// Release tail duration after sustain.
+    #[og::min(0)]
+    #[og::max(30)]
+    #[og::unit(s)]
+    pub release: f32,
+    /// Smoothed initial punch boost over sustain.
+    #[og::min(0)]
+    #[og::max(2)]
+    pub punch: f32,
+    /// Square pulse duty cycle.
+    #[og::default(0.5)]
+    #[og::min(0.02)]
+    #[og::max(0.98)]
+    #[og::unit(ratio)]
+    pub duty: f32,
+    /// Low-pass filter cutoff (0: off).
+    #[og::min(0)]
+    #[og::max(20000)]
+    #[og::unit(hz)]
+    pub lowpass: f32,
+    /// Low-pass cutoff slide in octaves per second.
+    #[og::min(-24)]
+    #[og::max(24)]
+    pub lpSlide: f32,
+    /// Low-pass resonance Q (> 0 uses a Cytomic 2-pole SVF; 0 uses one-pole).
+    #[og::min(0)]
+    #[og::max(20)]
+    pub q: f32,
+    /// High-pass filter cutoff (0: off).
+    #[og::min(0)]
+    #[og::max(20000)]
+    #[og::unit(hz)]
+    pub highpass: f32,
+    /// FM modulator frequency (0: off).
+    #[og::min(0)]
+    #[og::max(20000)]
+    #[og::unit(hz)]
+    pub fmFreq: f32,
+    /// FM modulation index in radians (0: off).
+    #[og::min(0)]
+    #[og::max(32)]
+    pub fmIndex: f32,
+    /// Soft-clip saturation drive (> 0 enables tanh waveshaping).
+    #[og::min(0)]
+    #[og::max(32)]
+    pub drive: f32,
+    /// Layer output gain.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(4)]
+    pub gain: f32,
+    /// Start delay from time 0.
+    #[og::min(0)]
+    #[og::max(30)]
+    #[og::unit(s)]
+    pub delay: f32,
 }
 ```
 
-<sub>Module `audio` line 753</sub>
+<sub>Module `audio` line 819</sub>

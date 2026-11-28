@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -17,14 +17,18 @@ A string: one of the variants below. The zero value is `"refuse"`.
 | `"replace"` | The other action loses the control (its slot is left unbound). |
 | `"allow"` | Bind it anyway: both actions read it. |
 
-```ogt
-enum ConflictPolicy {
-  doc "What a rebinding does with a control another action holds."
-  variant refuse "Change nothing and answer the conflicts (a controls screen asks the player)."
-  variant swap "The other action takes what this slot had."
-  variant replace "The other action loses the control (its slot is left unbound)."
-  variant allow "Bind it anyway: both actions read it."
+```rust
+/// What a rebinding does with a control another action holds.
+pub enum ConflictPolicy {
+    /// Change nothing and answer the conflicts (a controls screen asks the player).
+    refuse,
+    /// The other action takes what this slot had.
+    swap,
+    /// The other action loses the control (its slot is left unbound).
+    replace,
+    /// Bind it anyway: both actions read it.
+    allow,
 }
 ```
 
-<sub>Module `input` line 155</sub>
+<sub>Module `input` line 209</sub>

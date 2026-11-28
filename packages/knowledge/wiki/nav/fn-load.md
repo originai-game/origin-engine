@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -22,16 +22,21 @@ og.nav.load(world: World, path: string, profile?: string): Result<NavMeshInfo>
 
 Binding symbol `og_nav_load` · publish builds: kept
 
-```ogt
-fn load {
-  doc "A cooked file.navmesh TS declaration: agent profiles, voxel sizes, bounds and explicit geometry from a scene's static colliders and models, imported models, terrains or boxes, baked by og cook."
-  param world World "The world."
-  param path String "The canonical navmesh content ID, such as `base/levels/arena`."
-  param profile String "The agent profile's name: one mesh per body size (a rat under the table, an ogre round it). Omitted: the first profile, or the unnamed profile when present." {
-    optional true
-  }
-  returns Result.NavMeshInfo "Refused for a path that is not a cooked navmesh, or a profile it does not have (naming the ones it has)."
+```rust
+/// A cooked file.navmesh TS declaration: agent profiles, voxel sizes, bounds and explicit geometry from a scene's static colliders and models, imported models, terrains or boxes, baked by og cook.
+#[og::returns(
+    "Refused for a path that is not a cooked navmesh, or a profile it does not have (naming the ones it has)."
+)]
+pub fn load(
+    /// The world.
+    world: World,
+    /// The canonical navmesh content ID, such as `base/levels/arena`.
+    path: String,
+    /// The agent profile's name: one mesh per body size (a rat under the table, an ogre round it). Omitted: the first profile, or the unnamed profile when present.
+    #[og::optional]
+    profile: String,
+) -> Result<NavMeshInfo> {
 }
 ```
 
-<sub>Module `nav` line 567</sub>
+<sub>Module `nav` line 669</sub>

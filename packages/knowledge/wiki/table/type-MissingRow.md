@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`table`](../table.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ A field that holds a TableRow handle no loaded table has (og.table.missing): a r
 | `field` | `string` | `""` | — | — | — | The field. |
 | `row` | `TableRow` | `0` | — | — | — | The handle it holds. |
 
-```ogt
-struct MissingRow {
-  doc "A field that holds a TableRow handle no loaded table has (og.table.missing): a row deleted since a save, or a table not loaded yet."
-  field entity Entity "The entity whose component holds it; null for a resource."
-  field record String "The component or resource."
-  field field String "The field."
-  field row TableRow "The handle it holds."
+```rust
+/// A field that holds a TableRow handle no loaded table has (og.table.missing): a row deleted since a save, or a table not loaded yet.
+pub struct MissingRow {
+    /// The entity whose component holds it; null for a resource.
+    pub entity: Entity,
+    /// The component or resource.
+    pub record: String,
+    /// The field.
+    pub field: String,
+    /// The handle it holds.
+    pub row: TableRow,
 }
 ```
 
-<sub>Module `table` line 28</sub>
+<sub>Module `table` line 34</sub>

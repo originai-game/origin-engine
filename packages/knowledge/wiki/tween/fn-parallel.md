@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -22,16 +22,18 @@ og.tween.parallel(world: World, tweens: readonly TweenDesc[], desc?: TweenGroupD
 
 Binding symbol `og_tween_parallel` · publish builds: kept
 
-```ogt
-fn parallel {
-  doc "Start tweens together; the group ends with the last one."
-  param world World "The world."
-  param tweens List.TweenDesc "The tweens."
-  param desc TweenGroupDesc "Repeat, scaling and the tag." {
-    optional true
-  }
-  returns Result.Tween
+```rust
+/// Start tweens together; the group ends with the last one.
+pub fn parallel(
+    /// The world.
+    world: World,
+    /// The tweens.
+    tweens: List<TweenDesc>,
+    /// Repeat, scaling and the tag.
+    #[og::optional]
+    desc: TweenGroupDesc,
+) -> Result<Tween> {
 }
 ```
 
-<sub>Module `tween` line 433</sub>
+<sub>Module `tween` line 541</sub>

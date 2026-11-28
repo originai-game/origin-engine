@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -24,43 +24,47 @@ Token `og.Lines`, registered under the schema name `og.Lines`; its value type is
 | `visible` | `boolean` | `true` | — | — | — | Whether it is drawn. |
 | `layers` | `number` | `1` | — | — | — | Three.js layers, as Mesh.layers: drawn by every camera whose mask shares a bit with it (og.Camera, og.CameraView, og.Mirror). |
 
-```ogt
-component Lines {
-  doc "Draws a geometry's vertices as lines at the entity's MatrixWorld, every frame (three.js Line, LineSegments or LineLoop over a BufferGeometry): a static set of lines kept as data, a level's outline, a track, a constellation. The vertices are taken in order (the geometry's indices are not read), with its vertex colours times color."
-  field geometry Geometry "The vertices (og.render.bufferGeometry: an unindexed one of any count)."
-  field mode LineMode "How the vertices join."
-  field color Color "The linear colour, times the vertex colours." {
-    default 1 1 1
-  }
-  field opacity f32 "The alpha." {
-    default 1
-    min 0
-    max 1
-    tunable true
-  }
-  field width f32 "CSS pixels, or world units with worldUnits." {
-    default 1
-    min 0
-    tunable true
-  }
-  field worldUnits bool "Width in world units."
-  field depthTest bool "Hidden behind nearer geometry." {
-    default true
-  }
-  field dashSize f32 "Dashes' length in world units along the line; 0 is solid (three.js LineDashedMaterial.dashSize)." {
-    min 0
-  }
-  field gapSize f32 "Gaps' length between dashes." {
-    default 1
-    min 0
-  }
-  field visible bool "Whether it is drawn." {
-    default true
-  }
-  field layers u32 "Three.js layers, as Mesh.layers: drawn by every camera whose mask shares a bit with it (og.Camera, og.CameraView, og.Mirror)." {
-    default 1
-  }
+```rust
+/// Draws a geometry's vertices as lines at the entity's MatrixWorld, every frame (three.js Line, LineSegments or LineLoop over a BufferGeometry): a static set of lines kept as data, a level's outline, a track, a constellation. The vertices are taken in order (the geometry's indices are not read), with its vertex colours times color.
+#[og::component]
+pub struct Lines {
+    /// The vertices (og.render.bufferGeometry: an unindexed one of any count).
+    pub geometry: Geometry,
+    /// How the vertices join.
+    pub mode: LineMode,
+    /// The linear colour, times the vertex colours.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// The alpha.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub opacity: f32,
+    /// CSS pixels, or world units with worldUnits.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub width: f32,
+    /// Width in world units.
+    pub worldUnits: bool,
+    /// Hidden behind nearer geometry.
+    #[og::default(true)]
+    pub depthTest: bool,
+    /// Dashes' length in world units along the line; 0 is solid (three.js LineDashedMaterial.dashSize).
+    #[og::min(0)]
+    pub dashSize: f32,
+    /// Gaps' length between dashes.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub gapSize: f32,
+    /// Whether it is drawn.
+    #[og::default(true)]
+    pub visible: bool,
+    /// Three.js layers, as Mesh.layers: drawn by every camera whose mask shares a bit with it (og.Camera, og.CameraView, og.Mirror).
+    #[og::default(1)]
+    pub layers: u32,
 }
 ```
 
-<sub>Module `render` line 3972</sub>
+<sub>Module `render` line 4549</sub>

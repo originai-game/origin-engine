@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`i18n`](../i18n.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.i18n.load(world: World, path: string): Result<LocaleInfo>
 
 Binding symbol `og_i18n_load` · publish builds: kept
 
-```ogt
-fn load {
-  doc "Load a cooked string table; the active locale is negotiated again."
-  param world World "The world."
-  param path String "The table's canonical output ID, such as `base/strings/ja`."
-  returns Result.LocaleInfo "Refused for a path that is not a cooked string table, or a font of its chain that is not cooked."
+```rust
+/// Load a cooked string table; the active locale is negotiated again.
+#[og::returns(
+    "Refused for a path that is not a cooked string table, or a font of its chain that is not cooked."
+)]
+pub fn load(
+    /// The world.
+    world: World,
+    /// The table's canonical output ID, such as `base/strings/ja`.
+    path: String,
+) -> Result<LocaleInfo> {
 }
 ```
 
-<sub>Module `i18n` line 46</sub>
+<sub>Module `i18n` line 65</sub>

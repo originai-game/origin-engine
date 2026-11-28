@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`art`](../art.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"outside"`.
 | `"inside"` | On the shape's own edge pixels: its size is unchanged. |
 | `"both"` | Centred on the edge: half outside, half inside. |
 
-```ogt
-enum ArtLinePlace {
-  doc "Where the style's line lies against a shape (ArtLine.place)."
-  variant outside "Round the shape: the line grows the silhouette by its width."
-  variant inside "On the shape's own edge pixels: its size is unchanged."
-  variant both "Centred on the edge: half outside, half inside."
+```rust
+/// Where the style's line lies against a shape (ArtLine.place).
+pub enum ArtLinePlace {
+    /// Round the shape: the line grows the silhouette by its width.
+    outside,
+    /// On the shape's own edge pixels: its size is unchanged.
+    inside,
+    /// Centred on the edge: half outside, half inside.
+    both,
 }
 ```
 
-<sub>Module `art` line 63</sub>
+<sub>Module `art` line 65</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -21,19 +21,27 @@ Tagged by `kind`.
 | `kind: "motion"` | [`MotionDump`](../probe/type-MotionDump.md#type-MotionDump) | The UI motion (`ui:motion`). |
 | `kind: "subsystem"` | [`SubsystemDump`](../probe/type-SubsystemDump.md#type-SubsystemDump) | A registered subsystem dump, by its name. |
 
-```ogt
-union DumpResult {
-  doc "A dump, tagged by its kind."
-  tag kind
-  case world WorldDump "The world dump."
-  case entity EntityDump "An entity dump."
-  case ui UiDump "The UI dump."
-  case desync DesyncDump "The desync dump."
-  case drawn DrawnDump "The cull record."
-  case layers LayersDump "The UI layer stack (`ui:layers`)."
-  case motion MotionDump "The UI motion (`ui:motion`)."
-  case subsystem SubsystemDump "A registered subsystem dump, by its name."
+```rust
+/// A dump, tagged by its kind.
+#[og::union(tag = "kind")]
+pub enum DumpResult {
+    /// The world dump.
+    world(WorldDump),
+    /// An entity dump.
+    entity(EntityDump),
+    /// The UI dump.
+    ui(UiDump),
+    /// The desync dump.
+    desync(DesyncDump),
+    /// The cull record.
+    drawn(DrawnDump),
+    /// The UI layer stack (`ui:layers`).
+    layers(LayersDump),
+    /// The UI motion (`ui:motion`).
+    motion(MotionDump),
+    /// A registered subsystem dump, by its name.
+    subsystem(SubsystemDump),
 }
 ```
 
-<sub>Module `probe` line 623</sub>
+<sub>Module `probe` line 841</sub>

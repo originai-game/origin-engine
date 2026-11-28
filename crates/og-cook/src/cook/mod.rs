@@ -1,12 +1,12 @@
 //! The cook: `assets/` → `cooked/`, incremental by hash.
 //!
-//! [`cook_project`] walks `<root>/assets`, classifies each file by extension
-//! (`.glb`/`.gltf` models, `.png`/`.jpg` textures, `.wav`/`.mp3`/`.ogg`/`.flac` sounds,
-//! `.ttf`/`.otf` fonts, `.ogt` scenes; `<file>.ogt` of type `import` holds a
-//! file's import settings), computes every output's cook stamp (FNV-1a of the
+//! [`cook_project`] evaluates checked `content/**/*.ts` declarations to `OGAV\x01`
+//! binary author IR and imports raw media from `assets/` (`.glb`/`.gltf` models,
+//! `.png`/`.jpg` textures, `.wav`/`.mp3`/`.ogg`/`.flac` sounds, `.ttf`/`.otf` fonts),
+//! computes every output's cook stamp (FNV-1a of the
 //! cooker version, the options that kind of output depends on and its own
 //! inputs) and cooks only the outputs whose stamp the manifest
-//! (`cooked/.cook.ogt`) does not already hold with an intact file. Outputs
+//! (`cooked/bundle.ogb`) does not already hold with an intact file. Outputs
 //! are written only when their bytes change; outputs of removed or failed
 //! sources are deleted. The same inputs give byte-identical `cooked/`.
 //!

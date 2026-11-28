@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`timeline`](../timeline.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ One track of a loaded timeline.
 | `target` | `string` | `""` | — | — | — | The entity a transform, animation, property, light, visibility, blendshape or material track drives, the path a rail rides, the entity a camera follows; empty otherwise. |
 | `keys` | `number` | `0` | — | — | — | Its keys. |
 
-```ogt
-struct TimelineTrackInfo {
-  doc "One track of a loaded timeline."
-  field kind String "camera, transform, animation, audio, music, caption, event, transition, marker, property, light, visibility, post, blendshape, material, timeline, shot, vfx, video, hotspot or scene."
-  field target String "The entity a transform, animation, property, light, visibility, blendshape or material track drives, the path a rail rides, the entity a camera follows; empty otherwise."
-  field keys u32 "Its keys."
+```rust
+/// One track of a loaded timeline.
+pub struct TimelineTrackInfo {
+    /// camera, transform, animation, audio, music, caption, event, transition, marker, property, light, visibility, post, blendshape, material, timeline, shot, vfx, video, hotspot or scene.
+    pub kind: String,
+    /// The entity a transform, animation, property, light, visibility, blendshape or material track drives, the path a rail rides, the entity a camera follows; empty otherwise.
+    pub target: String,
+    /// Its keys.
+    pub keys: u32,
 }
 ```
 
-<sub>Module `timeline` line 64</sub>
+<sub>Module `timeline` line 79</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `sight` module
 
@@ -8,10 +8,10 @@ Fog of war: which ground each team sees now and has seen before. An og.SightMap 
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module sight {
-  doc "Fog of war: which ground each team sees now and has seen before. An og.SightMap lays a grid over the og.Volume on its entity; every og.Sight is a team's eyes, and og.SightBlocker regions stop them. The map is world state, cast again as each tick starts: saved, restored and hashed with the world, the same on every host. The game asks it about a point (og.sight.visible, og.sight.explored), and the renderer draws the same cells over the frame."
-  # declarations follow, each on its own page
+```rust
+//! Fog of war: which ground each team sees now and has seen before. An og.SightMap lays a grid over the og.Volume on its entity; every og.Sight is a team's eyes, and og.SightBlocker regions stop them. The map is world state, cast again as each tick starts: saved, restored and hashed with the world, the same on every host. The game asks it about a point (og.sight.visible, og.sight.explored), and the renderer draws the same cells over the frame.
+#![og::module(sight, split(nav))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `sight` line 1</sub>
@@ -38,13 +38,10 @@ Each is a factory, `SightPlane(value?, options?)`, that makes one field of a com
 |---|---|---|---|---|
 | <a id="column-SightPlane"></a>`SightPlane` | `SightPlane` | `Uint32Array` | 1 | A SightPlane field: the variant's index. |
 
-```ogt
-column SightPlane {
-  doc "A SightPlane field: the variant's index."
-  array Uint32Array
-  stride 1
-  value SightPlane
-}
+```rust
+/// A SightPlane field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = SightPlane)]
+pub struct SightPlane;
 ```
 
-<sub>Module `sight` line 11</sub>
+<sub>Module `sight` line 12</sub>

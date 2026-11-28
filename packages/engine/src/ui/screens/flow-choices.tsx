@@ -265,7 +265,7 @@ export function FlowChoices(props: FlowChoicesProps) {
 }
 
 const view = (pending: number | null, locked = false) => ({
-  flow: 1, node: "Kitchen", segment: "segments/kitchen.ogt", texture: 0, time: 9, cut: 14,
+  flow: 1, node: "Kitchen", segment: "base/segments/kitchen", texture: 0, time: 9, cut: 14,
   speed: 1, videoWidth: 1920, videoHeight: 1080,
   choices: [
     { index: 0, text: "Take the knife", enabled: true, reason: "", visited: false, spans: [] },

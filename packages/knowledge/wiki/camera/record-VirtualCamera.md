@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`camera`](../camera.md) · [index](../index.md)
 
@@ -85,124 +85,136 @@ Token `og.VirtualCamera`, registered under the schema name `og.VirtualCamera`; i
 | `activated` | `number` | `0` | — | — | read only | Controller state: og.CameraBrain.activations when it was last enabled (the later wins a priority tie). |
 | `primed` | `boolean` | `false` | — | — | read only | Controller state: it was evaluated last tick (enabled, live or blended from); one that was not snaps to its goal and, if enabled, takes the next activation. |
 
-```ogt
-component VirtualCamera {
-  doc "A shot og.Camera can take, as Cinemachine's virtual cameras: a position, what it looks at, a field of view, roll and focus. og.CameraBrain makes the enabled one with the highest priority live and blends og.Camera to it over the incoming shot's blendTime by its blendEase."
-  doc "Registered when a game first names it (with og.CameraBrain and og.CameraCut), so a world without one keeps its hash. Its pose is tick state, drawing on no randomness; it changes only og.Camera and, with focus, og.PostEffects' depth of field. While a timeline's camera track plays, the timeline drives og.Camera; the brain waits."
-  group "Pick"
-  field priority i32 "Of the enabled virtual cameras the highest priority is live; of equal ones, the one enabled last (`activated`), then the first in query order." {
-    tunable true
-  }
-  field enabled bool "Takes part in the brain's pick. Disabling the live camera blends to the next one." {
-    default true
-  }
-  group "Position"
-  field follow Entity "The entity it follows: it sits at followOffset from it, easing by smoothTime. 0: it sits at its own entity's og.Transform position."
-  field followOffset Vector3 "Where it sits relative to the followed entity, in world axes; with followRotation, x to that entity's right, y up and z behind it." {
-    default 0 2 6
-    unit m
-    tunable true
-  }
-  field followRotation bool "Turn followOffset with the followed entity's rotation, so it stays behind it: an entity faces its local +Z, and the offset's z counts backwards from there."
-  field smoothTime f32 "Roughly how long it takes to catch up with the followed entity; 0 snaps every tick. It snaps when it is enabled." {
-    default 0.25
-    min 0
-    unit s
-    tunable true
-  }
-  group "Aim"
-  field lookAt Entity "The entity it looks at, at lookOffset from its position. 0: it keeps its own entity's og.Transform rotation."
-  field lookOffset Vector3 "The point it looks at, relative to the lookAt entity's position (and the point collision keeps clear from)." {
-    default 0 1 0
-    unit m
-    tunable true
-  }
-  group "Lens"
-  field fov f32 "The vertical field of view it gives og.Camera." {
-    default 50
-    min 1
-    max 179
-    unit deg
-    tunable true
-  }
-  field roll f32 "A turn about the view direction, applied after the look (a Dutch angle)." {
-    unit deg
-    tunable true
-  }
-  field focus f32 "Depth of field: the focus distance it gives og.PostEffects (depthOfField on), handed back when no live camera has one. 0 leaves og.PostEffects alone." {
-    min 0
-    unit m
-    tunable true
-  }
-  field focusRange f32 "Depth of field: the range around the focus distance that stays sharp." {
-    default 1
-    min 0
-    unit m
-    tunable true
-  }
-  group "Physical lens"
-  field lensMode CameraLensMode "Artistic keeps fov; physical derives perspective from focalLength and sensorSize."
-  field focalLength f32 "Physical focal length, in millimetres; zero leaves the lens incomplete." {
-    min 0
-  }
-  field sensorSize Vector2 "Sensor width and height, in millimetres; both must be positive."
-  field gateFit CameraGateFit "How the sensor fits the output aspect without stretching."
-  field aperture f32 "Physical f-number; zero disables physical depth of field." {
-    min 0
-  }
-  field focusDistance f32 "Physical focus plane's axial distance, in metres." {
-    min 0
-    unit m
-  }
-  field shutterSpeed f32 "Physical exposure duration in seconds, not its reciprocal." {
-    min 0
-    unit s
-  }
-  field iso f32 "Physical exposure sensitivity; zero leaves settings-derived exposure incomplete." {
-    min 0
-  }
-  field exposureMode CameraExposureMode "Select artistic, settings-derived or explicit EV100 exposure."
-  field ev100 f32 "Explicit photographic EV100 in stops; zero is a valid exposure."
-  field lensShift Vector2 "Shift in fractions of the fitted gate; positive x/y moves the viewed window right/up."
-  group "Blend"
-  field blendTime f32 "Seconds the brain takes to blend to it when it goes live (0 cuts); below 0 uses og.CameraBrain's blendTime and blendEase." {
-    default -1
-    unit s
-  }
-  field blendEase Ease "The curve of the blend to it: position lerped, rotation slerped, fov, roll and focus lerped by the curve's value at the blend's time." {
-    default power2.inOut
-  }
-  group "Collision"
-  field collide bool "Keep a sphere of `radius` clear of colliders between the look point and where it sits: it pulls in towards the look point at once and eases back out over recoverTime. Against the colliders as the tick started (og.physics' query view): it never moves a body."
-  field radius f32 "The sphere collision keeps clear." {
-    default 0.2
-    min 0
-    unit m
-  }
-  field recoverTime f32 "Roughly how long it takes to ease back out once the way is clear; 0 snaps." {
-    default 0.4
-    min 0
-    unit s
-    tunable true
-  }
-  field collisionMask u32 "The physics layers collision considers (a collider counts when its layers meet these); 0 every layer."
-  group "Controller state"
-  field eased Vector3 "Controller state: the followed point after smoothing, before collision, in world space (a floating-origin rebase shifts it)." {
-    readonly true
-    worldspace world
-    unit m
-  }
-  field pull f32 "Controller state: how far collision has pulled it in towards the look point." {
-    readonly true
-    unit m
-  }
-  field activated u32 "Controller state: og.CameraBrain.activations when it was last enabled (the later wins a priority tie)." {
-    readonly true
-  }
-  field primed bool "Controller state: it was evaluated last tick (enabled, live or blended from); one that was not snaps to its goal and, if enabled, takes the next activation." {
-    readonly true
-  }
+```rust
+/// A shot og.Camera can take, as Cinemachine's virtual cameras: a position, what it looks at, a field of view, roll and focus. og.CameraBrain makes the enabled one with the highest priority live and blends og.Camera to it over the incoming shot's blendTime by its blendEase.
+/// Registered when a game first names it (with og.CameraBrain and og.CameraCut), so a world without one keeps its hash. Its pose is tick state, drawing on no randomness; it changes only og.Camera and, with focus, og.PostEffects' depth of field. While a timeline's camera track plays, the timeline drives og.Camera; the brain waits.
+#[og::component]
+pub struct VirtualCamera {
+    #[og::group("Pick")]
+    /// Of the enabled virtual cameras the highest priority is live; of equal ones, the one enabled last (`activated`), then the first in query order.
+    #[og::tunable]
+    pub priority: i32,
+    /// Takes part in the brain's pick. Disabling the live camera blends to the next one.
+    #[og::default(true)]
+    pub enabled: bool,
+    #[og::group("Position")]
+    /// The entity it follows: it sits at followOffset from it, easing by smoothTime. 0: it sits at its own entity's og.Transform position.
+    pub follow: Entity,
+    /// Where it sits relative to the followed entity, in world axes; with followRotation, x to that entity's right, y up and z behind it.
+    #[og::default(0, 2, 6)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub followOffset: Vector3,
+    /// Turn followOffset with the followed entity's rotation, so it stays behind it: an entity faces its local +Z, and the offset's z counts backwards from there.
+    pub followRotation: bool,
+    /// Roughly how long it takes to catch up with the followed entity; 0 snaps every tick. It snaps when it is enabled.
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub smoothTime: f32,
+    #[og::group("Aim")]
+    /// The entity it looks at, at lookOffset from its position. 0: it keeps its own entity's og.Transform rotation.
+    pub lookAt: Entity,
+    /// The point it looks at, relative to the lookAt entity's position (and the point collision keeps clear from).
+    #[og::default(0, 1, 0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub lookOffset: Vector3,
+    #[og::group("Lens")]
+    /// The vertical field of view it gives og.Camera.
+    #[og::default(50)]
+    #[og::min(1)]
+    #[og::max(179)]
+    #[og::unit(deg)]
+    #[og::tunable]
+    pub fov: f32,
+    /// A turn about the view direction, applied after the look (a Dutch angle).
+    #[og::unit(deg)]
+    #[og::tunable]
+    pub roll: f32,
+    /// Depth of field: the focus distance it gives og.PostEffects (depthOfField on), handed back when no live camera has one. 0 leaves og.PostEffects alone.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub focus: f32,
+    /// Depth of field: the range around the focus distance that stays sharp.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub focusRange: f32,
+    #[og::group("Physical lens")]
+    /// Artistic keeps fov; physical derives perspective from focalLength and sensorSize.
+    pub lensMode: CameraLensMode,
+    /// Physical focal length, in millimetres; zero leaves the lens incomplete.
+    #[og::min(0)]
+    pub focalLength: f32,
+    /// Sensor width and height, in millimetres; both must be positive.
+    pub sensorSize: Vector2,
+    /// How the sensor fits the output aspect without stretching.
+    pub gateFit: CameraGateFit,
+    /// Physical f-number; zero disables physical depth of field.
+    #[og::min(0)]
+    pub aperture: f32,
+    /// Physical focus plane's axial distance, in metres.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub focusDistance: f32,
+    /// Physical exposure duration in seconds, not its reciprocal.
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub shutterSpeed: f32,
+    /// Physical exposure sensitivity; zero leaves settings-derived exposure incomplete.
+    #[og::min(0)]
+    pub iso: f32,
+    /// Select artistic, settings-derived or explicit EV100 exposure.
+    pub exposureMode: CameraExposureMode,
+    /// Explicit photographic EV100 in stops; zero is a valid exposure.
+    pub ev100: f32,
+    /// Shift in fractions of the fitted gate; positive x/y moves the viewed window right/up.
+    pub lensShift: Vector2,
+    #[og::group("Blend")]
+    /// Seconds the brain takes to blend to it when it goes live (0 cuts); below 0 uses og.CameraBrain's blendTime and blendEase.
+    #[og::default(-1)]
+    #[og::unit(s)]
+    pub blendTime: f32,
+    /// The curve of the blend to it: position lerped, rotation slerped, fov, roll and focus lerped by the curve's value at the blend's time.
+    #[og::default(power2.inOut)]
+    pub blendEase: Ease,
+    #[og::group("Collision")]
+    /// Keep a sphere of `radius` clear of colliders between the look point and where it sits: it pulls in towards the look point at once and eases back out over recoverTime. Against the colliders as the tick started (og.physics' query view): it never moves a body.
+    pub collide: bool,
+    /// The sphere collision keeps clear.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// Roughly how long it takes to ease back out once the way is clear; 0 snaps.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub recoverTime: f32,
+    /// The physics layers collision considers (a collider counts when its layers meet these); 0 every layer.
+    pub collisionMask: u32,
+    #[og::group("Controller state")]
+    /// Controller state: the followed point after smoothing, before collision, in world space (a floating-origin rebase shifts it).
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub eased: Vector3,
+    /// Controller state: how far collision has pulled it in towards the look point.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub pull: f32,
+    /// Controller state: og.CameraBrain.activations when it was last enabled (the later wins a priority tie).
+    #[og::readonly]
+    pub activated: u32,
+    /// Controller state: it was evaluated last tick (enabled, live or blended from); one that was not snaps to its goal and, if enabled, takes the next activation.
+    #[og::readonly]
+    pub primed: bool,
 }
 ```
 
-<sub>Module `camera` line 499</sub>
+<sub>Module `camera` line 555</sub>

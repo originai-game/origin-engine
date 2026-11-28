@@ -327,7 +327,7 @@ pub(crate) fn scan_with(
                 kind
             }
             // Shipped declarations use the same closed TS evaluator, schemas
-            // and canonical IR as project content, never an OGT bridge. The
+            // and canonical IR as project content. The
             // reserved @styles/ prefix names the engine's styles root.
             (None, "ts")
                 if (rel.starts_with("@styles/")

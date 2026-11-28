@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.platform.roomInfo(world: World): RoomInfo
 
 Binding symbol `og_platform_room_info` · publish builds: kept
 
-```ogt
-fn roomInfo {
-  doc "The room this engine is in, and what carries rooms here."
-  param world World "The world."
-  returns RoomInfo
+```rust
+/// The room this engine is in, and what carries rooms here.
+pub fn roomInfo(
+    /// The world.
+    world: World,
+) -> RoomInfo {
 }
 ```
 
-<sub>Module `platform` line 629</sub>
+<sub>Module `platform` line 891</sub>

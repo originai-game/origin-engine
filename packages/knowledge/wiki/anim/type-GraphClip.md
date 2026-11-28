@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -15,20 +15,21 @@ A named clip leaf.
 | `looping` | `boolean` | `false` | — | — | optional | Loop playback; omitted is true. |
 | `mirror` | `boolean` | `false` | — | — | optional | Mirror a skeletal pose; omitted is false. |
 
-```ogt
-struct GraphClip {
-  doc "A named clip leaf."
-  field clip String "ClipInfo.name, or a sheet/2D rig clip name for sprite graphs."
-  field speed f32 "Positive playback rate; omitted is one." {
-    optional true
-  }
-  field looping bool "Loop playback; omitted is true." {
-    optional true
-  }
-  field mirror bool "Mirror a skeletal pose; omitted is false." {
-    optional true
-  }
+```rust
+/// A named clip leaf.
+pub struct GraphClip {
+    /// ClipInfo.name, or a sheet/2D rig clip name for sprite graphs.
+    pub clip: String,
+    /// Positive playback rate; omitted is one.
+    #[og::optional]
+    pub speed: f32,
+    /// Loop playback; omitted is true.
+    #[og::optional]
+    pub looping: bool,
+    /// Mirror a skeletal pose; omitted is false.
+    #[og::optional]
+    pub mirror: bool,
 }
 ```
 
-<sub>Module `anim` line 699</sub>
+<sub>Module `anim` line 795</sub>

@@ -1,0 +1,1086 @@
+//! Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, wave function collapse, eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays.
+//! Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
+#![og::module(procgen, split(shape))]
+
+/// Which procedural noise basis or fractal shaping.
+pub enum NoiseKind {
+    /// C2 quintic gradient noise (Perlin 2002): 0 on lattice points, smooth between.
+    perlin,
+    /// Simplex noise (Perlin 2001, Gustavson's construction): fewer directional artefacts, cheaper in 3D.
+    simplex,
+    /// Cellular Worley F1 distance noise, remapped to [-1, 1].
+    worley,
+    /// Cellular Worley F2 - F1 edge/ridge distance, remapped to [-1, 1].
+    worleyEdge,
+    /// Ridged multifractal gradient noise (sharp mountain ridges and cracks).
+    ridged,
+    /// Billowy turbulence gradient noise (puffy cumulus/rolling hills).
+    billow,
+}
+
+/// Fractal noise (FBM): `octaves` layers, each `lacunarity` times the frequency and `gain` times the amplitude of the last, divided by the amplitudes' sum, so the value stays about -1 to 1. Optional domain warping displaces coordinates before sampling.
+#[og::desc]
+pub struct FbmDesc {
+    /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("terrain").seed`. Each octave hashes independently from it.
+    pub seed: u32,
+    /// Noise basis or fractal shaping.
+    pub kind: NoiseKind,
+    /// Layers summed.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(16)]
+    pub octaves: u32,
+    /// The first octave's frequency: features about 1 / frequency apart.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub frequency: f32,
+    /// Each octave's frequency over the last's.
+    #[og::default(2)]
+    #[og::min(1)]
+    pub lacunarity: f32,
+    /// Each octave's amplitude over the last's (persistence).
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub gain: f32,
+    /// Sample 3D noise at z (a slice that changes smoothly with z: animate it by moving z); 2D ignores z.
+    pub threeD: bool,
+    /// Domain warp displacement amplitude (0: no warp).
+    #[og::min(0)]
+    pub warp: f32,
+    /// Domain warp frequency multiplier.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub warpFrequency: f32,
+    /// Octaves in the domain warp field.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub warpOctaves: u32,
+}
+
+/// A grid of noise samples, row-major from (x, y), `step` apart: a height field, a biome map, a cave mask.
+#[og::desc]
+pub struct NoiseGridDesc {
+    /// The noise.
+    pub noise: FbmDesc,
+    /// Samples across.
+    #[og::default(64)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub width: u32,
+    /// Samples down.
+    #[og::default(64)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub height: u32,
+    /// The first sample's x.
+    pub x: f32,
+    /// The first sample's y.
+    pub y: f32,
+    /// The slice (3D noise only).
+    pub z: f32,
+    /// The distance between samples.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub step: f32,
+}
+
+/// Noise value together with its analytical partial derivatives `(dx, dy, dz)` (dz is 0 in 2D).
+pub struct NoiseGrad {
+    /// Noise sample at the point, about -1 to 1.
+    pub value: f32,
+    /// Partial derivative along x.
+    pub dx: f32,
+    /// Partial derivative along y.
+    pub dy: f32,
+    /// Partial derivative along z (0 for 2D noise).
+    pub dz: f32,
+}
+
+/// Noise at one point, about -1 to 1: a pure function of the desc and the point.
+pub fn noise(
+    /// The seed, kind and fractal settings.
+    desc: FbmDesc,
+    /// x.
+    x: f32,
+    /// y.
+    y: f32,
+    /// z (3D only).
+    z: f32,
+) -> f32 {
+}
+
+/// Analytical value and gradient of Perlin FBM at one point (exact chain-rule derivatives, no finite-difference jitter).
+pub fn noiseGrad(
+    /// The seed and fractal settings.
+    desc: FbmDesc,
+    /// x.
+    x: f32,
+    /// y.
+    y: f32,
+    /// z (3D only).
+    z: f32,
+) -> NoiseGrad {
+}
+
+/// Divergence-free curl vector field from analytical noise gradients: 2D returns `(dN/dy, -dN/dx, 0)`, 3D returns the full 3D curl of three independent potentials.
+pub fn curlNoise(
+    /// The seed, frequency and fractal settings.
+    desc: FbmDesc,
+    /// x.
+    x: f32,
+    /// y.
+    y: f32,
+    /// z (3D only).
+    z: f32,
+) -> Vector3 {
+}
+
+/// Cellular Worley noise distances at a point: `x` is F1 (nearest feature distance) and `y` is F2 (second-nearest feature distance).
+pub fn worley(
+    /// Seed.
+    seed: u32,
+    /// x.
+    x: f32,
+    /// y.
+    y: f32,
+    /// z (3D only).
+    z: f32,
+    /// Sample 3D cellular lattice when true, 2D when false.
+    threeD: bool,
+    /// Optional explicit feature sites, replacing the seeded lattice; at least two finite points. Distances are Euclidean in the supplied coordinates (2D ignores z), not normalized. Invalid input returns NaN distances.
+    #[og::optional]
+    sites: Option<List<Vector3>>,
+) -> Vector2 {
+}
+
+/// Noise over a grid in one call, row-major as a native Float32Array: `values[j * width + i]` is the sample at (x + i * step, y + j * step).
+#[og::returns("Refused for more than 16,777,216 samples.")]
+pub fn noiseGrid(
+    /// The grid and its noise.
+    desc: NoiseGridDesc,
+) -> Result<Float32Array> {
+}
+
+/// Points no closer than `radius` to each other, filling an area evenly with no grid look (Bridson 2007): trees in a forest, loot in a field.
+#[og::desc]
+pub struct PoissonDesc {
+    /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("trees").seed`.
+    pub seed: u32,
+    /// The area's width, from x 0.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub width: f32,
+    /// The area's height, from y 0.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub height: f32,
+    /// The least distance between two points.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// Optional polygon in rectangular-domain metres; at least three finite points. Points outside it are excluded.
+    pub region: List<Vector2>,
+    /// Exclusion polygons in the same coordinates; each at least three points.
+    pub holes: List<List<Vector2>>,
+    /// Existing points retained first in this order. Must lie in the allowed region and satisfy pairwise separation; count includes them in maxPoints. Supply one in each disconnected region to seed every region.
+    pub points: List<Vector2>,
+    /// Density/radii grid columns; required when a grid is supplied.
+    pub columns: u32,
+    /// Density/radii grid rows; required when a grid is supplied.
+    pub rows: u32,
+    /// Optional columns × rows probability field in 0..1, nearest-cell sampled across width × height. Zero excludes, one keeps all candidates; does not promise an exact population.
+    pub density: Float32Array,
+    /// Optional columns × rows minimum separations in metres, each finite and at least radius. Pairwise distance must meet the larger endpoint radius. Nearest-cell lookup, no implicit normalization.
+    pub radii: Float32Array,
+    /// Candidates tried around a point before it is done (more fills tighter).
+    #[og::default(30)]
+    #[og::min(1)]
+    #[og::max(256)]
+    pub attempts: u32,
+    /// The most points made.
+    #[og::default(4096)]
+    #[og::min(0)]
+    #[og::max(1048576)]
+    pub maxPoints: u32,
+    /// Wrap distances toroidally across opposite edges for seamless tileable scatter.
+    pub wrap: bool,
+}
+
+/// Poisson-disk points in [0, width) × [0, height), in the order they were placed.
+#[og::aliases(
+    "blue noise, scatter points, even distribution, object placement, minimum distance sampling"
+)]
+#[og::returns(
+    "Refused for a size or radius that is not finite and above 0, or a radius so small the area needs more than 16,777,216 grid cells."
+)]
+pub fn poissonDisk(
+    /// The area, the radius and the seed.
+    desc: PoissonDesc,
+) -> Result<List<Vector2>> {
+}
+
+/// A rectangle of grid cells: column x, row y (from the top), width and height in cells.
+pub struct CellRect {
+    /// The left column.
+    pub x: u32,
+    /// The top row.
+    pub y: u32,
+    /// Columns.
+    pub width: u32,
+    /// Rows.
+    pub height: u32,
+}
+
+/// A dungeon by binary space partition: the area is split in two along its longer side, again and again, each leaf gets a room and every split's halves are joined by an L-shaped corridor (plus optional extra loop corridors).
+#[og::desc]
+pub struct BspDesc {
+    /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("dungeon").seed`.
+    pub seed: u32,
+    /// Columns.
+    #[og::default(48)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub width: u32,
+    /// Rows.
+    #[og::default(32)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub height: u32,
+    /// A room's least side, in cells.
+    #[og::default(4)]
+    #[og::min(1)]
+    pub minRoom: u32,
+    /// A room's greatest side; an area larger than it with its padding is always split.
+    #[og::default(12)]
+    #[og::min(1)]
+    pub maxRoom: u32,
+    /// The most splits, down any branch (up to 2^depth rooms).
+    #[og::default(5)]
+    #[og::max(16)]
+    pub depth: u32,
+    /// Wall cells kept between a room and its leaf's edge.
+    #[og::default(1)]
+    pub padding: u32,
+    /// Corridor width, in cells.
+    #[og::default(1)]
+    #[og::min(1)]
+    pub corridor: u32,
+    /// Share of nearby non-tree room pairs also connected by loop corridors (0: pure spanning tree, 0.25: rich dungeon loops).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub loops: f32,
+    /// Optional width × height writable cells; zero excludes both rooms and corridors. Corridors route through writable squares at the declared width. Refuses disconnected output rather than clipping rooms or cutting through exclusions.
+    pub mask: Uint8Array,
+    /// Optional non-overlapping authored rooms, retained first in this order; must fit writable cells. Generated rooms avoid them, and the same corridor mechanism connects them.
+    pub rooms: List<CellRect>,
+}
+
+/// What og.procgen.bsp made.
+pub struct BspResult {
+    /// One room per leaf, left before right down the tree.
+    pub rooms: List<CellRect>,
+    /// Corridor segments, two per split plus loop corridors.
+    pub corridors: List<CellRect>,
+    /// Room adjacency graph edges `[roomA, roomB]` connecting rooms joined by corridors.
+    pub edges: List<Array<u32, 2>>,
+    /// width × height, row-major from the top: 0 wall, 1 room, 2 corridor (native Uint8Array over binary wire).
+    pub cells: Uint8Array,
+}
+
+/// A BSP dungeon: rooms that never overlap, every floor cell reachable from every other.
+#[og::returns("Refused for an area that cannot hold one room of minRoom with its padding.")]
+pub fn bsp(
+    /// The area, the room sizes and the seed.
+    desc: BspDesc,
+) -> Result<BspResult> {
+}
+
+/// A tile for og.procgen.wfc: its weight and the socket on each edge. Two tiles may sit side by side when the sockets on their shared edge are equal (a road edge meets a road edge).
+pub struct WfcTile {
+    /// How often it is drawn against the others that fit.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub weight: f32,
+    /// The socket on its top edge.
+    pub up: u32,
+    /// The socket on its right edge.
+    pub right: u32,
+    /// The socket on its bottom edge.
+    pub down: u32,
+    /// The socket on its left edge.
+    pub left: u32,
+    /// It also comes turned 90°, 180° and 270° clockwise (its sockets with it; turns that look the same count once).
+    pub rotations: bool,
+}
+
+/// A cell fixed before generation starts (an entrance, a river's source).
+pub struct WfcCell {
+    /// The column.
+    pub x: u32,
+    /// The row.
+    pub y: u32,
+    /// The tile's index in WfcDesc.tiles.
+    pub tile: u32,
+    /// Quarter turns clockwise, 0 to 3.
+    pub quarterTurns: u32,
+}
+
+/// Wave function collapse, the simple tiled model with AC-4 constraint propagation and Shannon entropy cell selection: a grid filled with tiles whose edges all fit; a dead end restarts on a fork of the seed.
+#[og::desc]
+pub struct WfcDesc {
+    /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("village").seed`.
+    pub seed: u32,
+    /// Columns.
+    #[og::default(16)]
+    #[og::min(1)]
+    #[og::max(1024)]
+    pub width: u32,
+    /// Rows.
+    #[og::default(16)]
+    #[og::min(1)]
+    #[og::max(1024)]
+    pub height: u32,
+    /// The tiles (with rotations, at most 1,024 variants).
+    pub tiles: List<WfcTile>,
+    /// Cells decided before the first draw.
+    pub fixed: List<WfcCell>,
+    /// Optional width × height row-major domains of allowed tile indices. Every supplied domain must be nonempty; rotations remain available. Use an authored empty tile to constrain excluded regions, not an implicit wall preset. Fixed cells must also satisfy their domain.
+    pub allowed: List<List<u32>>,
+    /// The edges wrap round (a tiling texture).
+    pub wrap: bool,
+    /// Tries before refusing.
+    #[og::default(10)]
+    #[og::min(1)]
+    #[og::max(1000)]
+    pub attempts: u32,
+}
+
+/// What og.procgen.wfc made, row-major from the top, returned as native TypedArrays over binary wire.
+pub struct WfcResult {
+    /// Each cell's tile index.
+    pub tiles: Uint32Array,
+    /// Each cell's quarter turns clockwise (0 to 3).
+    pub rotations: Uint8Array,
+    /// The try that succeeded, from 1.
+    pub attempt: u32,
+}
+
+/// A grid of tiles whose edges all fit, by wave function collapse.
+#[og::aliases(
+    "wave function collapse, WFC, wavefunction collapse, tile constraint solver, socket tiles, procedural tilemap"
+)]
+#[og::returns(
+    "Refused for an empty tile list, a fixed cell outside the grid or naming no tile, or no tiling in `attempts` tries (naming the cell the last try ran out at)."
+)]
+pub fn wfc(
+    /// The grid, the tiles and the seed.
+    desc: WfcDesc,
+) -> Result<WfcResult> {
+}
+
+/// Macro shaping mask applied to generated terrain heights.
+pub enum HeightmapMask {
+    /// No mask (raw domain-warped FBM).
+    none,
+    /// Radial coastal falloff pushing edges down to sea level.
+    island,
+    /// Ridged mountain shaping blending sharp crests into the base FBM.
+    ridge,
+}
+
+/// Droplet-based hydraulic erosion pass (deterministic seeded drops).
+#[og::desc]
+pub struct HydraulicErosionDesc {
+    /// Number of simulated rain drops.
+    #[og::default(40000)]
+    #[og::min(0)]
+    #[og::max(10000000)]
+    pub drops: u32,
+    /// Maximum simulation steps per drop.
+    #[og::default(30)]
+    #[og::min(1)]
+    #[og::max(1000)]
+    pub lifetime: u32,
+    /// Erosion brush radius in height samples.
+    #[og::default(3)]
+    #[og::min(1)]
+    #[og::max(16)]
+    pub radius: u32,
+    /// Directional momentum retained per step.
+    #[og::default(0.05)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub inertia: f32,
+    /// Sediment carrying capacity factor.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(1000)]
+    pub capacity: f32,
+    /// Excess sediment deposition speed.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub deposition: f32,
+    /// Terrain erosion speed.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub erosion: f32,
+    /// Water evaporation fraction per step.
+    #[og::default(0.01)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub evaporation: f32,
+    /// Downslope acceleration factor.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(1000)]
+    pub gravity: f32,
+}
+
+/// CFL-stable mass-conserving talus thermal erosion pass.
+#[og::desc]
+pub struct ThermalErosionDesc {
+    /// Angle of repose above which rock/soil slumps.
+    #[og::default(35)]
+    #[og::min(0)]
+    #[og::max(89)]
+    #[og::unit(deg)]
+    pub talus: f32,
+    /// Relaxation passes.
+    #[og::default(20)]
+    #[og::min(0)]
+    #[og::max(10000)]
+    pub iterations: u32,
+    /// Fraction of excess height moved per pass.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub rate: f32,
+}
+
+/// Drainage-accumulation river carving pass.
+#[og::desc]
+pub struct RiverCarveDesc {
+    /// Upstream sample count required before carving a channel.
+    #[og::default(400)]
+    #[og::min(1)]
+    pub threshold: u32,
+    /// Maximum carved channel depth.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub depth: f32,
+    /// Half-width of carved river channels.
+    #[og::default(6)]
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub width: f32,
+}
+
+/// Moisture field weights for biome painting.
+#[og::desc]
+pub struct MoistureDesc {
+    /// Weight of drainage flow accumulation.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1000000)]
+    pub flow: f32,
+    /// Flow count at which moisture reaches saturation.
+    #[og::default(64)]
+    #[og::min(0.001)]
+    #[og::max(1000000000)]
+    pub scale: f32,
+    /// Weight of procedural moisture noise.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1000000)]
+    pub noise: f32,
+    /// Moisture noise frequency across the terrain.
+    #[og::default(6)]
+    #[og::min(0.001)]
+    #[og::max(10000)]
+    pub frequency: f32,
+}
+
+/// One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index.
+#[og::desc]
+pub struct BiomeRuleDesc {
+    /// Target terrain layer index (0 to 15).
+    #[og::max(15)]
+    pub layer: u32,
+    /// Relative rule weight.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub weight: f32,
+    /// Minimum altitude.
+    #[og::default(-1000000)]
+    #[og::unit(m)]
+    pub altitudeMin: f32,
+    /// Maximum altitude.
+    #[og::default(1000000)]
+    #[og::unit(m)]
+    pub altitudeMax: f32,
+    /// Fade band outside altitude range.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub altitudeFade: f32,
+    /// Minimum slope.
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub slopeMin: f32,
+    /// Maximum slope.
+    #[og::default(90)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub slopeMax: f32,
+    /// Fade band outside slope range.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub slopeFade: f32,
+    /// Minimum moisture (0 to 1).
+    #[og::min(0)]
+    #[og::max(1)]
+    pub moistureMin: f32,
+    /// Maximum moisture (0 to 1).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub moistureMax: f32,
+    /// Fade band outside moisture range.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub moistureFade: f32,
+}
+
+/// An authored valley or river centre line in terrain-local xyz metres. The existing river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch. Applied after automatic processing, before preservation and biome painting.
+#[og::desc]
+pub struct TerrainChannelDesc {
+    /// At least two finite xyz points with distinct consecutive xz positions.
+    pub points: List<Vector3>,
+    /// Required full width in metres, 0.001..1000000; zero is refused.
+    #[og::min(0)]
+    #[og::max(1000000)]
+    pub width: f32,
+    /// Distance below the line's y to carve the bed; zero places a valley floor at the line.
+    #[og::min(0)]
+    #[og::max(1000000)]
+    pub depth: f32,
+    /// Mark as a river: y must not rise downstream; its declared segment lengths contribute to riverLength.
+    pub river: bool,
+}
+
+/// Deterministic procedural terrain heightmap, erosion, rivers and biome control map generator (matching `og cook`'s terrain generator bit for bit).
+#[og::desc]
+pub struct HeightmapDesc {
+    /// World extent along x and z.
+    #[og::default(256, 256)]
+    #[og::unit(m)]
+    pub size: Vector2,
+    /// Samples along x.
+    #[og::default(257)]
+    #[og::min(2)]
+    #[og::max(4097)]
+    pub columns: u32,
+    /// Samples along z.
+    #[og::default(257)]
+    #[og::min(2)]
+    #[og::max(4097)]
+    pub rows: u32,
+    /// Optional row-major metres (columns × rows). Skips noise/mask and applies cook's erosion, thermal, terraces, shore, rivers and biomes without normalising/clipping. Input terraces anchor at zero.
+    pub heights: Option<Float32Array>,
+    /// Explicit valley/river polylines; no inferred branches. Intersections take the lower carved bed.
+    pub channels: List<TerrainChannelDesc>,
+    /// Optional columns × rows weights in 0..1. After all carving, blend toward the original base: 0 free, 1 bit-exact original. This is a final shape constraint, not an impermeable erosion boundary.
+    pub preserve: Option<Float32Array>,
+    /// Width in samples of the boundary pinned to the original base, overriding preserve weights. A band covering the whole field pins every sample.
+    #[og::max(4097)]
+    pub preserveBorder: u32,
+    /// Lowest base height before erosion.
+    #[og::default(0)]
+    #[og::unit(m)]
+    pub minHeight: f32,
+    /// Highest base height before erosion.
+    #[og::default(48)]
+    #[og::unit(m)]
+    pub maxHeight: f32,
+    /// Deterministic seed.
+    #[og::default(1)]
+    pub seed: u32,
+    /// Fractal noise octaves.
+    #[og::default(6)]
+    #[og::min(1)]
+    #[og::max(12)]
+    pub octaves: u32,
+    /// Base noise periods across the terrain.
+    #[og::default(3)]
+    #[og::min(0.001)]
+    #[og::max(10000)]
+    pub frequency: f32,
+    /// Frequency multiplier per octave.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub lacunarity: f32,
+    /// Amplitude multiplier per octave.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub gain: f32,
+    /// Domain warp strength (0: none).
+    #[og::min(0)]
+    #[og::max(100)]
+    pub warp: f32,
+    /// Macro terrain shaping mask.
+    pub mask: HeightmapMask,
+    /// Island coast falloff width (0..1) or ridge blend factor (0..1).
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub maskStrength: f32,
+    /// Optional hydraulic droplet erosion pass.
+    pub erosion: Option<HydraulicErosionDesc>,
+    /// Optional thermal talus erosion pass.
+    pub thermal: Option<ThermalErosionDesc>,
+    /// Terrace step height in metres (0: disabled).
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub terraceStep: f32,
+    /// Smooth fraction of a terrace step, matching terrain.generate.terraces.blend.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub terraceBlend: f32,
+    /// Optional sea level height for coastal shore flattening and river outlets.
+    #[og::unit(m)]
+    pub seaLevel: Option<f32>,
+    /// Shore flattening margin above sea level.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub shore: f32,
+    /// Optional drainage river carving pass.
+    pub rivers: Option<RiverCarveDesc>,
+    /// Moisture settings for biome painting.
+    pub moisture: MoistureDesc,
+    /// Biome control-map rules (empty omits the control map).
+    pub biomes: List<BiomeRuleDesc>,
+}
+
+/// Generated procedural heightfield and optional biome control map, ready for og.terrain.create.
+pub struct HeightmapResult {
+    /// Samples along x.
+    pub columns: u32,
+    /// Samples along z.
+    pub rows: u32,
+    /// Lowest generated height.
+    #[og::unit(m)]
+    pub minHeight: f32,
+    /// Highest generated height.
+    #[og::unit(m)]
+    pub maxHeight: f32,
+    /// Total length of carved river channels.
+    #[og::unit(m)]
+    pub riverLength: f32,
+    /// Row-major heights in metres (`columns * rows`).
+    pub heights: Float32Array,
+    /// RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given.
+    pub control: Option<Uint8Array>,
+}
+
+/// Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create).
+#[og::aliases(
+    "generate terrain, hydraulic erosion, thermal erosion, procedural heightmap, biome map"
+)]
+#[og::returns("Refused for invalid dimensions or non-finite parameters.")]
+pub fn heightmap(
+    /// Size, noise, erosion, river and biome rules.
+    desc: HeightmapDesc,
+) -> Result<HeightmapResult> {
+}
+
+/// Branching architecture of a procedural plant.
+pub enum PlantGrowth {
+    /// Broadleaf branching: every branch continues into deeper child levels.
+    deciduous,
+    /// Conifer branching: tapered stem with whorls shortening towards the apex.
+    evergreen,
+}
+
+/// Geometry built for each leaf.
+pub enum PlantLeafShape {
+    /// Six-vertex cupped pointed leaf blade (no texture required).
+    blade,
+    /// Single UV-mapped quad for a leaf alpha card.
+    card,
+    /// Two crossed UV-mapped quads.
+    cross,
+}
+
+/// Growth parameters for one branch level (level 0 is the trunk).
+#[og::desc]
+pub struct PlantLevelDesc {
+    /// Branch length.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub length: f32,
+    /// Trunk base radius in metres, or child radius as a share of parent radius.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    pub radius: f32,
+    /// Segments along the branch length.
+    #[og::default(4)]
+    #[og::min(1)]
+    #[og::max(32)]
+    pub sections: u32,
+    /// Radial sides around the branch.
+    #[og::default(4)]
+    #[og::min(3)]
+    #[og::max(32)]
+    pub segments: u32,
+    /// Radius loss towards branch tip (0..1).
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub taper: f32,
+    /// Random angular wander per section (radians).
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    pub gnarliness: f32,
+    /// Axial twist per section (radians).
+    #[og::min(-3.1416)]
+    #[og::max(3.1416)]
+    pub twist: f32,
+    /// Child branches spawned per parent branch.
+    #[og::default(3)]
+    #[og::max(64)]
+    pub children: u32,
+    /// Branching angle from parent.
+    #[og::default(50)]
+    #[og::min(0)]
+    #[og::max(175)]
+    #[og::unit(deg)]
+    pub angle: f32,
+    /// Fractional distance along parent where children begin (0..1).
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub start: f32,
+}
+
+/// Leaf foliage configuration on terminal branches.
+#[og::desc]
+pub struct PlantLeavesDesc {
+    /// Leaf geometry kind.
+    pub shape: PlantLeafShape,
+    /// Leaves per terminal branch.
+    #[og::default(10)]
+    #[og::max(256)]
+    pub count: u32,
+    /// Start fraction along terminal branch (0..1).
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub start: f32,
+    /// End fraction along terminal branch (0..1).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub end: f32,
+    /// Leaf angle from branch.
+    #[og::default(45)]
+    #[og::min(0)]
+    #[og::max(175)]
+    #[og::unit(deg)]
+    pub angle: f32,
+    /// How much leaves turn flat towards the sky (0..1).
+    #[og::default(0.8)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub facing: f32,
+    /// Leaf phyllotaxis rows around the branch (0: spiral/random, 2: frond).
+    #[og::max(16)]
+    pub rows: u32,
+    /// Leaf length.
+    #[og::default(0.4)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub size: f32,
+    /// Leaf width as a share of length.
+    #[og::default(0.5)]
+    #[og::min(0.05)]
+    #[og::max(4)]
+    pub width: f32,
+    /// Per-leaf random size variation share (0..1).
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub sizeVariance: f32,
+    /// Primary linear leaf colour.
+    #[og::default(0.09, 0.24, 0.04)]
+    pub color: Color,
+    /// Secondary linear leaf colour.
+    #[og::default(0.17, 0.33, 0.06)]
+    pub color2: Color,
+    /// Per-leaf brightness variation (0..1).
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub colorVariation: f32,
+}
+
+/// Blossom/flower configuration on terminal branches.
+#[og::desc]
+pub struct PlantFlowersDesc {
+    /// Share of branch tips that flower (0..1).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub share: f32,
+    /// Extra flowers along each terminal branch.
+    #[og::max(64)]
+    pub count: u32,
+    /// Petals per flower.
+    #[og::default(5)]
+    #[og::min(3)]
+    #[og::max(24)]
+    pub petals: u32,
+    /// Petal length.
+    #[og::default(0.04)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub size: f32,
+    /// Petal width as a share of length.
+    #[og::default(0.6)]
+    #[og::min(0.05)]
+    #[og::max(4)]
+    pub width: f32,
+    /// Petal cup lift angle.
+    #[og::default(20)]
+    #[og::min(0)]
+    #[og::max(85)]
+    #[og::unit(deg)]
+    pub cup: f32,
+    /// Primary petal colour.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// Secondary petal colour.
+    #[og::default(1, 1, 1)]
+    pub color2: Color,
+    /// Flower centre colour.
+    #[og::default(1, 0.7, 0.05)]
+    pub centerColor: Color,
+}
+
+/// One limb of an explicit parent-first plant skeleton. No procedural branches are added.
+#[og::desc]
+pub struct PlantBranchDesc {
+    /// Earlier branch index; -1 only for the first, sole root.
+    #[og::default(-1)]
+    pub parent: i32,
+    /// 2..1025 ring centres in metres. The first child centre lies on its parent's centreline within 0.000001 m. Consecutive centres differ.
+    pub path: List<Vector3>,
+    /// Radius per ring, in metres, each finite and at least 0.0001. Exact authored radii replace taper.
+    pub radii: Float32Array,
+    /// Sides per ring, 3..32.
+    #[og::default(6)]
+    pub segments: u32,
+}
+
+/// Optional centreline growth box in local metres, min < max on every axis.
+#[og::desc]
+pub struct PlantBoundsDesc {
+    /// Inclusive minimum corner.
+    pub min: Vector3,
+    /// Inclusive maximum corner.
+    pub max: Vector3,
+}
+
+/// Deterministic procedural tree, shrub or flower mesh specification (og-shape's growth engine). Omitting `levelsSpec` uses a default ~6 m broadleaf tree.
+#[og::desc]
+pub struct PlantDesc {
+    /// Deterministic seed.
+    #[og::default(1)]
+    pub seed: u32,
+    /// Branching habit (deciduous or evergreen).
+    pub growth: PlantGrowth,
+    /// Branching levels beyond the trunk (0 to 3).
+    #[og::default(2)]
+    #[og::max(3)]
+    pub levels: u32,
+    /// Per-level branch descriptors (up to 4 entries, index 0 = trunk; omitted levels take defaults).
+    pub levelsSpec: List<PlantLevelDesc>,
+    /// Optional 2..1025 authored trunk ring centres in metres; replaces trunk wandering and section count. Branches and foliage grow from these exact centres with the existing rules. Consecutive centres must differ.
+    pub path: List<Vector3>,
+    /// Optional complete parent-first skeleton; exclusive with path. Leaves and flowers grow on terminal limbs with the existing rules. At most 20000 limbs; no procedural continuation is added.
+    pub branches: List<PlantBranchDesc>,
+    /// Optional centreline box. Procedural limbs stop before their first outside ring, becoming terminal; fewer than two inside rings discard the limb. Explicit skeleton rings must all lie inside. Leaf/wood radii can extend outside; this is not triangle clipping.
+    pub bounds: Option<PlantBoundsDesc>,
+    /// Optional unit leaf geometry, replacing the built-in blade/card/cross. x is width, y is length, z faces out; scaled by each leaf's declared size and width. Buffer geometry validation, colours, UVs and generated wind apply.
+    pub leafMesh: Option<BufferGeometryDesc>,
+    /// Optional unit flower geometry replacing generated petals and centre; same axes and attributes as leafMesh, scaled by flower size and width.
+    pub flowerMesh: Option<BufferGeometryDesc>,
+    /// Tropism / gravity bend direction.
+    #[og::default(0, 1, 0)]
+    pub forceDirection: Vector3,
+    /// Tropism bend strength (negative droops boughs downward).
+    #[og::default(0.01)]
+    #[og::min(-2)]
+    #[og::max(2)]
+    pub forceStrength: f32,
+    /// Optional foliage leaves (pass {} for standard broadleaf leaves; omit or null for bare winter wood).
+    pub leaves: Option<PlantLeavesDesc>,
+    /// Optional flowers on terminal shoots.
+    pub flowers: Option<PlantFlowersDesc>,
+}
+
+/// One mesh part of a procedural plant (wood or foliage) with vertex and foliage-wind TypedArrays ready for og.render.bufferGeometry.
+pub struct PlantMeshPart {
+    /// Vertex positions, x y z per vertex.
+    pub positions: Float32Array,
+    /// Unit normals, x y z per vertex.
+    pub normals: Float32Array,
+    /// UV coordinates, u v per vertex.
+    pub uvs: Float32Array,
+    /// Linear RGBA vertex colours (r g b a per vertex; empty when uniform white).
+    pub colors: Float32Array,
+    /// Counter-clockwise triangle indices.
+    pub indices: Uint32Array,
+    /// Limb sway pivot and stiffness (px py pz stiffness per vertex).
+    pub windPivot: Float32Array,
+    /// Leaf attachment anchor and flutter weight (ax ay az flutter per vertex).
+    pub windLeaf: Float32Array,
+}
+
+/// Generated procedural plant meshes and statistics.
+pub struct PlantMeshResult {
+    /// Trunk and branch geometry.
+    pub wood: PlantMeshPart,
+    /// Leaves and flowers geometry, or null if none grew.
+    pub leaves: Option<PlantMeshPart>,
+    /// Total branch count generated.
+    pub branches: u32,
+    /// Total leaf count generated.
+    pub leafCount: u32,
+    /// Total flower count generated.
+    pub flowerCount: u32,
+}
+
+/// Grow a deterministic procedural tree, shrub or flower into GPU-ready TypedArray mesh buffers (pass directly to og.render.bufferGeometry).
+#[og::aliases("procedural tree, generate plant, foliage mesh, ez-tree, bush")]
+#[og::returns("Refused if parameters are invalid or exceed branch/leaf limits.")]
+pub fn plant(
+    /// Growth habit, branch levels, leaves and flowers.
+    desc: PlantDesc,
+) -> Result<PlantMeshResult> {
+}
+
+/// Deterministic 3D Voronoi fracture of a closed triangle mesh into solid pieces and Blast-style contact bonds.
+#[og::desc]
+pub struct FractureDesc {
+    /// Closed mesh vertex positions, x y z per vertex.
+    pub positions: Float32Array,
+    /// Counter-clockwise triangle indices (multiple of 3).
+    pub indices: Uint32Array,
+    /// Optional 2..128 distinct finite Voronoi cell centres in mesh metres; replaces chunks, seed and impact sampling. Site order determines cell ids, including empty cells outside the mesh.
+    pub sites: List<Vector3>,
+    /// Target number of Voronoi seed cells.
+    #[og::default(8)]
+    #[og::min(2)]
+    #[og::max(128)]
+    pub chunks: u32,
+    /// Deterministic RNG seed for cell centres.
+    #[og::default(1)]
+    pub seed: u32,
+    /// Anisotropic Voronoi distance metric (smaller component stretches shards along that axis, e.g. wood splinters).
+    #[og::default(1, 1, 1)]
+    pub metric: Vector3,
+    /// Optional impact point in mesh space to cluster smaller shards nearby.
+    #[og::unit(m)]
+    pub impact: Option<Vector3>,
+    /// Cluster radius around `impact` (0 uses half the mesh size).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub impactRadius: f32,
+    /// Box-projection UV repeats per metre on interior cut faces.
+    #[og::default(1)]
+    #[og::min(0.001)]
+    pub uvScale: f32,
+}
+
+/// One solid fractured shard mesh in the input mesh's coordinate space.
+pub struct FracturePiece {
+    /// Voronoi cell index.
+    pub cell: u32,
+    /// Vertex positions, x y z per vertex.
+    pub positions: Float32Array,
+    /// Vertex normals, x y z per vertex.
+    pub normals: Float32Array,
+    /// UV coordinates, u v per vertex.
+    pub uvs: Float32Array,
+    /// Counter-clockwise triangle indices.
+    pub indices: Uint32Array,
+    /// Enclosed volume.
+    pub volume: f32,
+    /// Centre of mass in input space.
+    #[og::unit(m)]
+    pub centroid: Vector3,
+}
+
+/// A shared contact face between two touching fracture pieces.
+pub struct FractureBond {
+    /// First piece index (`a < b`).
+    pub a: u32,
+    /// Second piece index.
+    pub b: u32,
+    /// Area-weighted contact centroid.
+    #[og::unit(m)]
+    pub centroid: Vector3,
+    /// Unit contact normal from piece `a` towards piece `b`.
+    pub normal: Vector3,
+    /// Contact surface area.
+    pub area: f32,
+}
+
+/// Solid pieces and structural contact bonds produced by og.procgen.fracture.
+pub struct FractureResult {
+    /// Closed shard meshes (hand each to og.render.bufferGeometry).
+    pub pieces: List<FracturePiece>,
+    /// Contact bonds between adjacent shards.
+    pub bonds: List<FractureBond>,
+}
+
+/// Fracture a closed mesh deterministically into solid Voronoi shards and contact bonds, returned as TypedArrays.
+#[og::aliases("voronoi fracture, shatter mesh, breakable chunks, destructible pieces")]
+#[og::returns("Refused for an open/zero-volume mesh, invalid indices or out-of-range settings.")]
+pub fn fracture(
+    /// Input closed mesh buffers and fracture settings.
+    desc: FractureDesc,
+) -> Result<FractureResult> {
+}

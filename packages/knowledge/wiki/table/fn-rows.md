@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`table`](../table.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.table.rows(world: World, table: string): Result<readonly TableRow[]>
 
 Binding symbol `og_table_rows` · publish builds: kept
 
-```ogt
-fn rows {
-  doc "Every row of a loaded table, in file order."
-  param world World "The world."
-  param table String "The table's path."
-  returns Result.List.TableRow "Refused for a table not loaded."
+```rust
+/// Every row of a loaded table, in file order.
+#[og::returns("Refused for a table not loaded.")]
+pub fn rows(
+    /// The world.
+    world: World,
+    /// The table's path.
+    table: String,
+) -> Result<List<TableRow>> {
 }
 ```
 
-<sub>Module `table` line 64</sub>
+<sub>Module `table` line 89</sub>

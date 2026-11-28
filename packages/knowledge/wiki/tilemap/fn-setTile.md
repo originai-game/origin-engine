@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -23,14 +23,21 @@ og.tilemap.setTile(world: World, desc?: SetTileDesc): Result<void>
 
 Binding symbol `og_tilemap_set_tile` · publish builds: kept
 
-```ogt
-fn setTile {
-  doc "Change a cell. It applies at once to getTile, and to drawing and colliders at the og.tilemap system (this tick when called before it). Deterministic: equal edits in equal order give equal maps."
-  aliases "set cell, erase a tile, place a tile, edit the map, Unity Tilemap.SetTile, Godot set_cell"
-  param world World "The world."
-  param desc SetTileDesc "The map, the layer, the cell and the tile."
-  returns Result.Void "Refused for an entity whose map is not adopted yet, an unknown layer, a cell outside the map or a tile the tileset lacks."
+```rust
+/// Change a cell. It applies at once to getTile, and to drawing and colliders at the og.tilemap system (this tick when called before it). Deterministic: equal edits in equal order give equal maps.
+#[og::aliases(
+    "set cell, erase a tile, place a tile, edit the map, Unity Tilemap.SetTile, Godot set_cell"
+)]
+#[og::returns(
+    "Refused for an entity whose map is not adopted yet, an unknown layer, a cell outside the map or a tile the tileset lacks."
+)]
+pub fn setTile(
+    /// The world.
+    world: World,
+    /// The map, the layer, the cell and the tile.
+    desc: SetTileDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `tilemap` line 183</sub>
+<sub>Module `tilemap` line 234</sub>

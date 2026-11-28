@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`ui`](../ui.md) · [index](../index.md)
 
 A store's stable checkpoint identity. Stores are created in a named scope.
 
-```ogt
-interface UiSource {
-  doc "A store's stable checkpoint identity. Stores are created in a named scope."
-  # members follow, each quoted below
+```rust
+/// A store's stable checkpoint identity. Stores are created in a named scope.
+pub trait UiSource {
+  // members follow, each quoted below
 ```
 
-<sub>Module `ui` line 473</sub>
+<sub>Module `ui` line 608</sub>
 
 <a id="member-UiSource-scope"></a>
 
@@ -26,13 +26,14 @@ The owning scope.
 readonly scope: string
 ```
 
-```ogt
-prop scope String "The owning scope." {
-  host false
-}
+```rust
+/// The owning scope.
+#[og::prop]
+#[og::host(false)]
+const scope: String;
 ```
 
-<sub>Module `ui` line 475</sub>
+<sub>Module `ui` line 610</sub>
 
 <a id="member-UiSource-id"></a>
 
@@ -44,10 +45,11 @@ The store ID within that scope.
 readonly id: string
 ```
 
-```ogt
-prop id String "The store ID within that scope." {
-  host false
-}
+```rust
+/// The store ID within that scope.
+#[og::prop]
+#[og::host(false)]
+const id: String;
 ```
 
-<sub>Module `ui` line 478</sub>
+<sub>Module `ui` line 614</sub>

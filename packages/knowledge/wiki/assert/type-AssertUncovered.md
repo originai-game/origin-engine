@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`assert`](../assert.md) · [index](../index.md)
 
@@ -16,19 +16,22 @@ A sometimes, reachable or each bucket that never fired.
 | `key` | `string` | `""` | — | — | optional | An each's bucket that never held. |
 | `ran` | `boolean` | `false` | — | — | optional | Whether it was called at all (false: the run never got there). |
 
-```ogt
-struct AssertUncovered {
-  doc "A sometimes, reachable or each bucket that never fired."
-  field kind AssertKind "The site's kind."
-  field name String "Its name."
-  field location String "Its place."
-  field key String "An each's bucket that never held." {
-    optional true
-  }
-  field ran bool "Whether it was called at all (false: the run never got there)." {
-    optional true
-  }
+```rust
+/// A sometimes, reachable or each bucket that never fired.
+pub struct AssertUncovered {
+    /// The site's kind.
+    pub kind: AssertKind,
+    /// Its name.
+    pub name: String,
+    /// Its place.
+    pub location: String,
+    /// An each's bucket that never held.
+    #[og::optional]
+    pub key: String,
+    /// Whether it was called at all (false: the run never got there).
+    #[og::optional]
+    pub ran: bool,
 }
 ```
 
-<sub>Module `assert` line 78</sub>
+<sub>Module `assert` line 117</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -17,15 +17,19 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `path` | `string` | `""` | — | — | — | A short query the game's own Play link carries back (`?share=<path>`), at most 256 of letters, digits, `.`, `_`, `-`, `/` and `=`; empty: the plain Play link. The host builds the link: a game names no URL. |
 | `image` | `boolean` | `false` | — | — | — | Attach the frame drawn last (a score screen). |
 
-```ogt
-struct ShareDesc {
-  doc "What to share through the device's share sheet."
-  desc true
-  field text String "The text, 1 to 280 characters."
-  field title String "A title, at most 80 characters; empty: the game's name."
-  field path String "A short query the game's own Play link carries back (`?share=<path>`), at most 256 of letters, digits, `.`, `_`, `-`, `/` and `=`; empty: the plain Play link. The host builds the link: a game names no URL."
-  field image bool "Attach the frame drawn last (a score screen)."
+```rust
+/// What to share through the device's share sheet.
+#[og::desc]
+pub struct ShareDesc {
+    /// The text, 1 to 280 characters.
+    pub text: String,
+    /// A title, at most 80 characters; empty: the game's name.
+    pub title: String,
+    /// A short query the game's own Play link carries back (`?share=<path>`), at most 256 of letters, digits, `.`, `_`, `-`, `/` and `=`; empty: the plain Play link. The host builds the link: a game names no URL.
+    pub path: String,
+    /// Attach the frame drawn last (a score screen).
+    pub image: bool,
 }
 ```
 
-<sub>Module `platform` line 320</sub>
+<sub>Module `platform` line 441</sub>

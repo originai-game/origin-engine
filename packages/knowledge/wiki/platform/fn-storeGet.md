@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -23,14 +23,19 @@ og.platform.storeGet(world: World, key: string): Result<number>
 
 Binding symbol `og_platform_store_get` · publish builds: kept
 
-```ogt
-fn storeGet {
-  doc "Read one key of the player's store for this game."
-  aliases "cloud load, read save data, key value read"
-  param world World "The world."
-  param key String "The key."
-  returns Result.u32 "Refused for a malformed key. The answer's data is `{ key, value, revision }` (value null and revision 0 for a key never written)."
+```rust
+/// Read one key of the player's store for this game.
+#[og::aliases("cloud load, read save data, key value read")]
+#[og::returns(
+    "Refused for a malformed key. The answer's data is `{ key, value, revision }` (value null and revision 0 for a key never written)."
+)]
+pub fn storeGet(
+    /// The world.
+    world: World,
+    /// The key.
+    key: String,
+) -> Result<u32> {
 }
 ```
 
-<sub>Module `platform` line 123</sub>
+<sub>Module `platform` line 165</sub>

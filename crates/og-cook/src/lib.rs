@@ -7,7 +7,7 @@
 //! |---|---|---|
 //! | `cook` (looks) | `cook` | look resolution and validation against the IDL's records |
 //! | `cook` (shaders) | `cook` | naga compilation of material shaders, post passes and UI materials for every back end |
-//! | `cook` (skins) | `cook` | UI skins (`.ogt` of `type skin`), validated with og-ui's parser |
+//! | `cook` (styles) | `cook` | UI packs and themes (`file.pack` / `file.theme`), validated with og-ui's parser |
 //! | [`cook`] | `cook` | [`cook::cook_project`], options, the report, the importers |
 //!
 //! `transcode` forwards to og-bundle's native Basis Universal transcoding;

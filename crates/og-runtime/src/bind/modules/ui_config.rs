@@ -118,7 +118,7 @@ pub fn og_ui_configure(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
                 }
                 None => None,
             };
-            // An icon set (an `.ogt` of `type icons`, loaded as a font):
+            // An icon set (`file.icons`, loaded as a font):
             // distance-field glyphs, named by the set.
             let set = match icons.font.map(|h| h as f64) {
                 Some(h) => {

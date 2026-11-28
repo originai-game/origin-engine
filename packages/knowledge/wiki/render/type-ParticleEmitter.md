@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -6,12 +6,14 @@ Module [`render`](../render.md) · [index](../index.md)
 
 ### `ParticleEmitter` (handle)
 
-A particle emitter asset for ParticleSystem.emitter, from og.load.emitter (an `.ogt` of `type particles`).
+A particle emitter asset for ParticleSystem.emitter, from og.load.emitter (a `file.particles` declaration).
 
 A generational handle: a number the engine hands out. A dead handle is an error value, never a crash.
 
-```ogt
-handle ParticleEmitter "A particle emitter asset for ParticleSystem.emitter, from og.load.emitter (an `.ogt` of `type particles`)."
+```rust
+/// A particle emitter asset for ParticleSystem.emitter, from og.load.emitter (a `file.particles` declaration).
+#[og::handle]
+pub struct ParticleEmitter;
 ```
 
-<sub>Module `render` line 952</sub>
+<sub>Module `render` line 1146</sub>

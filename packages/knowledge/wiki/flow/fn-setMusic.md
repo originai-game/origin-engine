@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.flow.setMusic(world: World, flow: Entity, desc?: FlowMusicDesc): Result<void>
 
 Binding symbol `og_flow_set_music` · publish builds: kept
 
-```ogt
-fn setMusic {
-  doc "Start, crossfade, or stop persistent cross-segment background music with automatic ducking over segment audio. Systems may call it."
-  param world World "The world."
-  param flow Entity "The flow."
-  param desc FlowMusicDesc "The sound asset id (empty stops), volume, crossfade seconds, and ducking ratio."
-  returns Result.Void "Refused for an entity that is no flow."
+```rust
+/// Start, crossfade, or stop persistent cross-segment background music with automatic ducking over segment audio. Systems may call it.
+#[og::returns("Refused for an entity that is no flow.")]
+pub fn setMusic(
+    /// The world.
+    world: World,
+    /// The flow.
+    flow: Entity,
+    /// The sound asset id (empty stops), volume, crossfade seconds, and ducking ratio.
+    desc: FlowMusicDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `flow` line 405</sub>
+<sub>Module `flow` line 563</sub>

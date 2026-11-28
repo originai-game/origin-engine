@@ -6,12 +6,12 @@
 //! and every 10 s the outputs cooked and the one running longest.
 //!
 //! `--report` prints the ten assets whose last cook took longest (each
-//! asset's time is recorded in `cooked/.cook-times.ogt`, so an up-to-date
+//! asset's time is recorded in `.og/cook/cook-times.ogb`, so an up-to-date
 //! asset keeps the time of the cook that made it), with a path ending in
 //! `.md` writes the whole report there, and always writes the diagnostics
 //! as data: `cook-report.json` (og-cook's `cook::stats`: per asset its
 //! triangles, vertices and LODs, textures with sizes and formats, bones,
-//! clips, bytes cooked and the budget flags against project.ogt's `budgets
+//! clips, bytes cooked and the budget flags against project.ts's `budgets
 //! { }`, and the warnings: a model whose raycast BVH is past `bvhShare`
 //! of its blob, also printed), at `og-out/cook-report.json` or the `.json`
 //! path given, which `og doctor --project` reads. A generated terrain
@@ -24,7 +24,7 @@
 //! after N of them; `--json` prints one JSON line per cook, after a
 //! `watching` line naming the root and the built-in styles' directory).
 //!
-//! Colour textures cook as project.ogt's `cook { color_textures etc1s|uastc
+//! Colour textures cook as project.ts's `cook { color_textures etc1s|uastc
 //! }` says (etc1s without it); the web export's cook (`og build`, `og run
 //! --device`) takes `publish { color_textures ... }` over it, so a game can
 //! ship UASTC natively and a quarter of the bytes on the web
@@ -130,7 +130,7 @@ fn options(root: &Path, threads: usize, web: bool, code: CodeGraph) -> Result<Co
 }
 
 /// Cooks a project for a native run, or for the web export (`web`, which
-/// takes project.ogt's `publish` overrides); `Err` names the failing assets.
+/// takes project.ts's `publish` overrides); `Err` names the failing assets.
 pub fn cook(root: &Path, threads: usize, web: bool) -> Result<Report, String> {
     cook_for(root, threads, web, false)
 }

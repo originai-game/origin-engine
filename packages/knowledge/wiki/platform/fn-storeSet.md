@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -23,14 +23,19 @@ og.platform.storeSet(world: World, desc?: StoreSetDesc): Result<number>
 
 Binding symbol `og_platform_store_set` · publish builds: kept
 
-```ogt
-fn storeSet {
-  doc "Write one key of the player's store for this game; with a revision, only if nobody wrote it since (another device, another tab)."
-  aliases "cloud save, save data, persist key value, Steam Cloud write"
-  param world World "The world."
-  param desc StoreSetDesc "The key, the value and the revision it must be at."
-  returns Result.u32 "Refused for a malformed key or a value over 64 KiB. The answer's data is `{ key, revision }` (the new revision); `conflict` when the key moved past desc.revision."
+```rust
+/// Write one key of the player's store for this game; with a revision, only if nobody wrote it since (another device, another tab).
+#[og::aliases("cloud save, save data, persist key value, Steam Cloud write")]
+#[og::returns(
+    "Refused for a malformed key or a value over 64 KiB. The answer's data is `{ key, revision }` (the new revision); `conflict` when the key moved past desc.revision."
+)]
+pub fn storeSet(
+    /// The world.
+    world: World,
+    /// The key, the value and the revision it must be at.
+    desc: StoreSetDesc,
+) -> Result<u32> {
 }
 ```
 
-<sub>Module `platform` line 131</sub>
+<sub>Module `platform` line 178</sub>

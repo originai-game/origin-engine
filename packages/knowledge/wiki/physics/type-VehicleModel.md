@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -15,12 +15,14 @@ A string: one of the variants below. The zero value is `"arcade"`.
 | `"arcade"` | The arcade car: engineForce, faded out towards maxSpeed. |
 | `"drivetrain"` | An engine with a torque curve driving through a gearbox. |
 
-```ogt
-enum VehicleModel {
-  doc "How a vehicle's engine is modelled: Vehicle.model."
-  variant arcade "The arcade car: engineForce, faded out towards maxSpeed."
-  variant drivetrain "An engine with a torque curve driving through a gearbox."
+```rust
+/// How a vehicle's engine is modelled: Vehicle.model.
+pub enum VehicleModel {
+    /// The arcade car: engineForce, faded out towards maxSpeed.
+    arcade,
+    /// An engine with a torque curve driving through a gearbox.
+    drivetrain,
 }
 ```
 
-<sub>Module `physics` line 914</sub>
+<sub>Module `physics` line 1044</sub>

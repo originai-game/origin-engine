@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`timeline`](../timeline.md) · [index](../index.md)
 
@@ -15,12 +15,15 @@ Token `og.TimelineEnded`, registered under the schema name `og.TimelineEnded`; i
 | `entity` | `Entity` | `0` | — | — | — | The og.Timeline's entity. |
 | `asset` | `TimelineAsset` | `0` | — | — | — | The timeline. |
 
-```ogt
-event TimelineEnded {
-  doc "A timeline without loop reached its duration and stopped playing."
-  field entity Entity "The og.Timeline's entity."
-  field asset TimelineAsset "The timeline."
+```rust
+/// A timeline without loop reached its duration and stopped playing.
+#[og::event]
+pub struct TimelineEnded {
+    /// The og.Timeline's entity.
+    pub entity: Entity,
+    /// The timeline.
+    pub asset: TimelineAsset,
 }
 ```
 
-<sub>Module `timeline` line 58</sub>
+<sub>Module `timeline` line 70</sub>

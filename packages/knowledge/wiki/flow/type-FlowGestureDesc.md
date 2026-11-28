@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -16,16 +16,18 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `direction` | `string` | `""` | — | — | — | `up`, `down`, `left`, or `right`. |
 | `progress` | `number` | `0` | — | `ratio` | — | For `drag`: 0 to 1 completion progress (1 completes); ignored for `swipe`. |
 
-```ogt
-struct FlowGestureDesc {
-  doc "A deterministic touch or pointer gesture fed into active swipe/drag QTEs (og.flow.gesture)."
-  desc true
-  field kind String "`swipe` or `drag`."
-  field direction String "`up`, `down`, `left`, or `right`."
-  field progress f32 "For `drag`: 0 to 1 completion progress (1 completes); ignored for `swipe`." {
-    unit ratio
-  }
+```rust
+/// A deterministic touch or pointer gesture fed into active swipe/drag QTEs (og.flow.gesture).
+#[og::desc]
+pub struct FlowGestureDesc {
+    /// `swipe` or `drag`.
+    pub kind: String,
+    /// `up`, `down`, `left`, or `right`.
+    pub direction: String,
+    /// For `drag`: 0 to 1 completion progress (1 completes); ignored for `swipe`.
+    #[og::unit(ratio)]
+    pub progress: f32,
 }
 ```
 
-<sub>Module `flow` line 190</sub>
+<sub>Module `flow` line 241</sub>

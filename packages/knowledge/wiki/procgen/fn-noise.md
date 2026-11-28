@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -23,15 +23,19 @@ og.procgen.noise(desc: FbmDesc, x: number, y: number, z: number): number
 
 Binding symbol `og_procgen_noise` · publish builds: kept
 
-```ogt
-fn noise {
-  doc "Noise at one point, about -1 to 1: a pure function of the desc and the point."
-  param desc FbmDesc "The seed, kind and fractal settings."
-  param x f32 "x."
-  param y f32 "y."
-  param z f32 "z (3D only)."
-  returns f32
+```rust
+/// Noise at one point, about -1 to 1: a pure function of the desc and the point.
+pub fn noise(
+    /// The seed, kind and fractal settings.
+    desc: FbmDesc,
+    /// x.
+    x: f32,
+    /// y.
+    y: f32,
+    /// z (3D only).
+    z: f32,
+) -> f32 {
 }
 ```
 
-<sub>Module `procgen` line 85</sub>
+<sub>Module `procgen` line 101</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -21,15 +21,17 @@ og.input.applyCapture(world: World, policy?: ConflictPolicy): Result<RebindAnswe
 
 Binding symbol `og_input_apply_capture` · publish builds: kept
 
-```ogt
-fn applyCapture {
-  doc "Apply what the capture took: og.input.rebind with its slot and binding."
-  param world World "The world."
-  param policy ConflictPolicy "What to do with a conflict; omitted is refuse." {
-    optional true
-  }
-  returns Result.RebindAnswer "Refused when no capture is done."
+```rust
+/// Apply what the capture took: og.input.rebind with its slot and binding.
+#[og::returns("Refused when no capture is done.")]
+pub fn applyCapture(
+    /// The world.
+    world: World,
+    /// What to do with a conflict; omitted is refuse.
+    #[og::optional]
+    policy: ConflictPolicy,
+) -> Result<RebindAnswer> {
 }
 ```
 
-<sub>Module `input` line 461</sub>
+<sub>Module `input` line 613</sub>

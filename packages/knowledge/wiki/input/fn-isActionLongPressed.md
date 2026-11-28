@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -23,14 +23,16 @@ og.input.isActionLongPressed(world: World, name: string): boolean
 
 Binding symbol `og_input_is_action_long_pressed` · publish builds: kept
 
-```ogt
-fn isActionLongPressed {
-  doc "Whether an action has been down for at least its ActionDesc.holdMs: a long press, true from that tick until it goes up. isActionDown is down at all."
-  aliases "long press, press and hold, hold button, isActionHeld"
-  param world World "The world."
-  param name String "The action."
-  returns bool
+```rust
+/// Whether an action has been down for at least its ActionDesc.holdMs: a long press, true from that tick until it goes up. isActionDown is down at all.
+#[og::aliases("long press, press and hold, hold button, isActionHeld")]
+pub fn isActionLongPressed(
+    /// The world.
+    world: World,
+    /// The action.
+    name: String,
+) -> bool {
 }
 ```
 
-<sub>Module `input` line 353</sub>
+<sub>Module `input` line 465</sub>

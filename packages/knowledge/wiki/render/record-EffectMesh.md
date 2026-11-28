@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -23,32 +23,37 @@ Token `og.EffectMesh`, registered under the schema name `og.EffectMesh`; its val
 | `blend` | `Blend` | `"additive"` | — | — | — | Its blend when the material names none: additive (the default, a glow) or alpha. |
 | `billboard` | `boolean` | `false` | — | — | — | Turned to face the camera: its rotation and scale are taken in the camera's frame (x right, y up, z towards the eye), so a ring in its xy plane faces the eye from any side. |
 
-```ogt
-component EffectMesh {
-  doc "A mesh drawn with an effect material (og.load.effect) at the entity's MatrixWorld: a shockwave dome, a slash arc, a portal's swirl, with the material's scrolling textures, erosion and fresnel. Its curves run on `life`, which the game or a tween drives from 0 to 1 (a composed effect's `mesh` element is one og.vfx drives)."
-  aliases "effect mesh, VFX mesh, shockwave mesh, Effekseer model, Niagara mesh renderer"
-  field geometry Geometry "The mesh (og.render's geometries, a glTF's); 0 draws nothing."
-  field effect EffectMaterial "The material (og.load.effect); 0 draws nothing."
-  field life f32 "Where it is in its life, 0 to 1, for the material's curves: tween it from 0 to 1 for a one-shot." {
-    min 0
-    max 1
-    tunable true
-  }
-  field color Color "A linear tint times the material's; above 1 blooms." {
-    default 1 1 1
-  }
-  field opacity f32 "The alpha it is multiplied by." {
-    default 1
-    min 0
-    max 1
-    tunable true
-  }
-  field seed u32 "Its random value's seed (the material's `random` and noise offset)."
-  field blend Blend "Its blend when the material names none: additive (the default, a glow) or alpha." {
-    default additive
-  }
-  field billboard bool "Turned to face the camera: its rotation and scale are taken in the camera's frame (x right, y up, z towards the eye), so a ring in its xy plane faces the eye from any side."
+```rust
+/// A mesh drawn with an effect material (og.load.effect) at the entity's MatrixWorld: a shockwave dome, a slash arc, a portal's swirl, with the material's scrolling textures, erosion and fresnel. Its curves run on `life`, which the game or a tween drives from 0 to 1 (a composed effect's `mesh` element is one og.vfx drives).
+#[og::aliases("effect mesh, VFX mesh, shockwave mesh, Effekseer model, Niagara mesh renderer")]
+#[og::component]
+pub struct EffectMesh {
+    /// The mesh (og.render's geometries, a glTF's); 0 draws nothing.
+    pub geometry: Geometry,
+    /// The material (og.load.effect); 0 draws nothing.
+    pub effect: EffectMaterial,
+    /// Where it is in its life, 0 to 1, for the material's curves: tween it from 0 to 1 for a one-shot.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub life: f32,
+    /// A linear tint times the material's; above 1 blooms.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// The alpha it is multiplied by.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub opacity: f32,
+    /// Its random value's seed (the material's `random` and noise offset).
+    pub seed: u32,
+    /// Its blend when the material names none: additive (the default, a glow) or alpha.
+    #[og::default(additive)]
+    pub blend: Blend,
+    /// Turned to face the camera: its rotation and scale are taken in the camera's frame (x right, y up, z towards the eye), so a ring in its xy plane faces the eye from any side.
+    pub billboard: bool,
 }
 ```
 
-<sub>Module `render` line 2392</sub>
+<sub>Module `render` line 2655</sub>

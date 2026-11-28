@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -15,13 +15,15 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `kind` | `ImageKind` | `"color"` | — | — | — | How its texels are read. |
 | `budget` | `LoadBudget` | `{}` | — | — | — | The limits it is held to. |
 
-```ogt
-struct ImageDataDesc {
-  doc "How og.load.imageData reads an image."
-  desc true
-  field kind ImageKind "How its texels are read."
-  field budget LoadBudget "The limits it is held to."
+```rust
+/// How og.load.imageData reads an image.
+#[og::desc]
+pub struct ImageDataDesc {
+    /// How its texels are read.
+    pub kind: ImageKind,
+    /// The limits it is held to.
+    pub budget: LoadBudget,
 }
 ```
 
-<sub>Module `load` line 579</sub>
+<sub>Module `load` line 792</sub>

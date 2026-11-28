@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`commands`](../commands.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ What scheduling a script did.
 | `untilTick` | `number` | `0` | — | — | — | The tick of the last step. |
 | `warnings` | `readonly string[]` | `[]` | — | — | — | Unknown actions and other skipped steps, each naming the fix. |
 
-```ogt
-struct CommandsReport {
-  doc "What scheduling a script did."
-  field scheduled u32 "Steps scheduled."
-  field untilTick u32 "The tick of the last step."
-  field warnings List.String "Unknown actions and other skipped steps, each naming the fix."
+```rust
+/// What scheduling a script did.
+pub struct CommandsReport {
+    /// Steps scheduled.
+    pub scheduled: u32,
+    /// The tick of the last step.
+    pub untilTick: u32,
+    /// Unknown actions and other skipped steps, each naming the fix.
+    pub warnings: List<String>,
 }
 ```
 
-<sub>Module `commands` line 78</sub>
+<sub>Module `commands` line 124</sub>

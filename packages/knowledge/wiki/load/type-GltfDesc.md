@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -16,18 +16,19 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `castShadow` | `boolean` | `true` | — | — | — | Whether the models instantiated from it cast shadows: world.instantiate and a scene's `model` line give their og.Model this castShadow. On when omitted; false turns it off. The flags belong to the asset: another og.load.gltf of the path answers the same handle and sets them again, for later models. |
 | `receiveShadow` | `boolean` | `true` | — | — | — | Whether the models instantiated from it receive shadows (og.Model.receiveShadow, as castShadow): on when omitted; false lights them as if unshadowed by every light. |
 
-```ogt
-struct GltfDesc {
-  doc "How to load a glTF, as three.js GLTFLoader options where they apply."
-  desc true
-  field scene u32 "Which glTF scene to instantiate."
-  field castShadow bool "Whether the models instantiated from it cast shadows: world.instantiate and a scene's `model` line give their og.Model this castShadow. On when omitted; false turns it off. The flags belong to the asset: another og.load.gltf of the path answers the same handle and sets them again, for later models." {
-    default true
-  }
-  field receiveShadow bool "Whether the models instantiated from it receive shadows (og.Model.receiveShadow, as castShadow): on when omitted; false lights them as if unshadowed by every light." {
-    default true
-  }
+```rust
+/// How to load a glTF, as three.js GLTFLoader options where they apply.
+#[og::desc]
+pub struct GltfDesc {
+    /// Which glTF scene to instantiate.
+    pub scene: u32,
+    /// Whether the models instantiated from it cast shadows: world.instantiate and a scene's `model` line give their og.Model this castShadow. On when omitted; false turns it off. The flags belong to the asset: another og.load.gltf of the path answers the same handle and sets them again, for later models.
+    #[og::default(true)]
+    pub castShadow: bool,
+    /// Whether the models instantiated from it receive shadows (og.Model.receiveShadow, as castShadow): on when omitted; false lights them as if unshadowed by every light.
+    #[og::default(true)]
+    pub receiveShadow: bool,
 }
 ```
 
-<sub>Module `load` line 71</sub>
+<sub>Module `load` line 83</sub>

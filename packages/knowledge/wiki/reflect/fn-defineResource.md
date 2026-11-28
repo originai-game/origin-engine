@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`reflect`](../reflect.md) · [index](../index.md)
 
@@ -21,15 +21,17 @@ defineResource<F extends Fields>(name: string, fields: F): ResourceType<F>
 
 Binding symbol `og_reflect_define_resource` · publish builds: kept
 
-```ogt
-fn defineResource {
-  custom true
-  doc "Declare a resource: a reflected singleton, such as a tuning table. Its fields start at their defaults."
-  generic F Fields
-  param name String "The resource's unique name, PascalCase."
-  param fields F "The layout, as for defineComponent."
-  returns ResourceType.F "The token `world.resource` and system declarations take."
+```rust
+/// Declare a resource: a reflected singleton, such as a tuning table. Its fields start at their defaults.
+#[og::custom]
+#[og::returns("The token `world.resource` and system declarations take.")]
+pub fn defineResource<F: Fields>(
+    /// The resource's unique name, PascalCase.
+    name: String,
+    /// The layout, as for defineComponent.
+    fields: F,
+) -> ResourceType<F> {
 }
 ```
 
-<sub>Module `reflect` line 116</sub>
+<sub>Module `reflect` line 91</sub>

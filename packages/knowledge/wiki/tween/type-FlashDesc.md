@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -18,28 +18,29 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `duration` | `number` | `0.12` | ≥ 0 | `s` | — | Seconds to fade. |
 | `ease` | `Ease` | `"power1.in"` | — | — | — | The fade's curve; power1.in holds the flash, then drops it. |
 
-```ogt
-struct FlashDesc {
-  doc "A hit flash: the entity's og.Sprite (else og.Mesh, else og.Model) flashColor set and its flash faded from amount to 0."
-  desc true
-  field entity Entity "The entity."
-  field color Color "The flash colour (white for a hit, red for damage taken)." {
-    default 1 1 1
-  }
-  field amount f32 "How far it starts towards the colour." {
-    default 1
-    min 0
-    max 1
-  }
-  field duration f32 "Seconds to fade." {
-    default 0.12
-    min 0
-    unit s
-  }
-  field ease Ease "The fade's curve; power1.in holds the flash, then drops it." {
-    default power1.in
-  }
+```rust
+/// A hit flash: the entity's og.Sprite (else og.Mesh, else og.Model) flashColor set and its flash faded from amount to 0.
+#[og::desc]
+pub struct FlashDesc {
+    /// The entity.
+    pub entity: Entity,
+    /// The flash colour (white for a hit, red for damage taken).
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// How far it starts towards the colour.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub amount: f32,
+    /// Seconds to fade.
+    #[og::default(0.12)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub duration: f32,
+    /// The fade's curve; power1.in holds the flash, then drops it.
+    #[og::default(power1.in)]
+    pub ease: Ease,
 }
 ```
 
-<sub>Module `tween` line 379</sub>
+<sub>Module `tween` line 473</sub>

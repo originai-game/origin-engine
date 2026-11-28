@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -18,25 +18,27 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `height` | `number` | `1` | — | `m` | — | Capsule, cylinder or cone height. |
 | `mesh` | `Geometry` | `0` | — | — | — | The geometry of a convex, triangle-mesh or polyline shape. |
 
-```ogt
-struct ShapeDesc {
-  doc "The shape of a shape cast or an overlap test: the shape fields of a Collider. The zero value is a 1 m box."
-  desc true
-  field shape ColliderShape "The shape, as Collider.shape; a cast or an overlap is made for box, sphere, capsule, cylinder, cone, convex, trimesh and polyline."
-  field size Vector3 "Full extents of a box." {
-    default 1 1 1
-    unit m
-  }
-  field radius f32 "Radius of a sphere, circle, capsule, cylinder or cone." {
-    default 0.5
-    unit m
-  }
-  field height f32 "Capsule, cylinder or cone height." {
-    default 1
-    unit m
-  }
-  field mesh Geometry "The geometry of a convex, triangle-mesh or polyline shape."
+```rust
+/// The shape of a shape cast or an overlap test: the shape fields of a Collider. The zero value is a 1 m box.
+#[og::desc]
+pub struct ShapeDesc {
+    /// The shape, as Collider.shape; a cast or an overlap is made for box, sphere, capsule, cylinder, cone, convex, trimesh and polyline.
+    pub shape: ColliderShape,
+    /// Full extents of a box.
+    #[og::default(1, 1, 1)]
+    #[og::unit(m)]
+    pub size: Vector3,
+    /// Radius of a sphere, circle, capsule, cylinder or cone.
+    #[og::default(0.5)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// Capsule, cylinder or cone height.
+    #[og::default(1)]
+    #[og::unit(m)]
+    pub height: f32,
+    /// The geometry of a convex, triangle-mesh or polyline shape.
+    pub mesh: Geometry,
 }
 ```
 
-<sub>Module `physics` line 2256</sub>
+<sub>Module `physics` line 2473</sub>

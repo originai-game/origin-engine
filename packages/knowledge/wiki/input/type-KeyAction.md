@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"press"`.
 | `"down"` | Held down until an up. |
 | `"up"` | Let go. |
 
-```ogt
-enum KeyAction {
-  doc "What an injected key event does."
-  variant press "Down, then up on the next tick."
-  variant down "Held down until an up."
-  variant up "Let go."
+```rust
+/// What an injected key event does.
+pub enum KeyAction {
+    /// Down, then up on the next tick.
+    press,
+    /// Held down until an up.
+    down,
+    /// Let go.
+    up,
 }
 ```
 
-<sub>Module `input` line 601</sub>
+<sub>Module `input` line 800</sub>

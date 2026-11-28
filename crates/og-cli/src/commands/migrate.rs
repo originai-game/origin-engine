@@ -233,7 +233,7 @@ const GEOMETRIES: &[Geometry] = &[
 /// TubeGeometry after its curve: `points` (a CatmullRomCurve3's) or `path`.
 const TUBE_PARAMS: &[&str] = &["tubularSegments", "radius", "radialSegments", "closed"];
 
-/// StandardMaterialDesc's fields (crates/og-api/api/render.ogt): a material
+/// StandardMaterialDesc's fields (crates/og-api/api/render.rs): a material
 /// parameter of another name is dropped and listed. A test holds this to
 /// packages/engine/schema/api.schema.json.
 const STANDARD_FIELDS: &[&str] = &[

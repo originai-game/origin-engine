@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -29,30 +29,46 @@ What a conversation shows now: the line in full (the dialogue box paces its own 
 | `held` | `boolean` | `false` | — | — | — | It holds on entering its node (StartDesc.hold): og.story.advance runs the node; no line and no choices are shown until then. |
 | `ended` | `boolean` | `false` | — | — | — | The conversation has ended (the view keeps its last line). |
 
-```ogt
-struct DialogueView {
-  doc "What a conversation shows now: the line in full (the dialogue box paces its own reveal), its speaker and the choices, if it waits on them."
-  field conversation u32 "The conversation."
-  field node String "The node it is in."
-  field seq u32 "Counts lines shown across the story: a new number is a new line, even when a node repeats."
-  field seen bool "The line had been read before it was shown (skip-read, a dimmed backlog); og.story.reset keeps what was read."
-  field key String "The line's i18n key."
-  field args Json "The arguments it was resolved with (evaluated when it was shown)."
-  field text String "The line, resolved in the active locale."
-  field spans List.TextSpan "Localized Yarn attributes in Unicode scalar offsets. The character span covers the full Speaker: prefix, including its whitespace."
-  field voice String "Its voice clip's asset path (empty: none). og.story plays it on its own entity (an og.AudioSource on the sfx bus) from the tick after the line is shown, and stops it when the line moves on."
-  field voiceTicks u32 "The voice's length in ticks (0: no voice, or one that did not load)."
-  field voiceTicksLeft u32 "Ticks of the voice still to play: voiceTicks until it starts, 0 once it has ended (advance then, for auto-advance)."
-  field speaker SpeakerView "Who says it."
-  field shot String "The camera shot it is shown in: its `shot`, else its node's (a virtual camera's entity name or a cast role); empty: none. While it shows, og.story makes that og.VirtualCamera og.CameraBrain.solo, and hands the game's own solo back when no line has a shot." {
-  }
-  field choices List.ChoiceView "The choices, when it waits on them; empty while a line waits for og.story.advance."
-  field timer Option.TimerView "The choice timer, while it runs."
-  field lastCheck Option.RollView "The last active check this conversation rolled."
-  field held bool "It holds on entering its node (StartDesc.hold): og.story.advance runs the node; no line and no choices are shown until then." {
-  }
-  field ended bool "The conversation has ended (the view keeps its last line)."
+```rust
+/// What a conversation shows now: the line in full (the dialogue box paces its own reveal), its speaker and the choices, if it waits on them.
+pub struct DialogueView {
+    /// The conversation.
+    pub conversation: u32,
+    /// The node it is in.
+    pub node: String,
+    /// Counts lines shown across the story: a new number is a new line, even when a node repeats.
+    pub seq: u32,
+    /// The line had been read before it was shown (skip-read, a dimmed backlog); og.story.reset keeps what was read.
+    pub seen: bool,
+    /// The line's i18n key.
+    pub key: String,
+    /// The arguments it was resolved with (evaluated when it was shown).
+    pub args: Json,
+    /// The line, resolved in the active locale.
+    pub text: String,
+    /// Localized Yarn attributes in Unicode scalar offsets. The character span covers the full Speaker: prefix, including its whitespace.
+    pub spans: List<TextSpan>,
+    /// Its voice clip's asset path (empty: none). og.story plays it on its own entity (an og.AudioSource on the sfx bus) from the tick after the line is shown, and stops it when the line moves on.
+    pub voice: String,
+    /// The voice's length in ticks (0: no voice, or one that did not load).
+    pub voiceTicks: u32,
+    /// Ticks of the voice still to play: voiceTicks until it starts, 0 once it has ended (advance then, for auto-advance).
+    pub voiceTicksLeft: u32,
+    /// Who says it.
+    pub speaker: SpeakerView,
+    /// The camera shot it is shown in: its `shot`, else its node's (a virtual camera's entity name or a cast role); empty: none. While it shows, og.story makes that og.VirtualCamera og.CameraBrain.solo, and hands the game's own solo back when no line has a shot.
+    pub shot: String,
+    /// The choices, when it waits on them; empty while a line waits for og.story.advance.
+    pub choices: List<ChoiceView>,
+    /// The choice timer, while it runs.
+    pub timer: Option<TimerView>,
+    /// The last active check this conversation rolled.
+    pub lastCheck: Option<RollView>,
+    /// It holds on entering its node (StartDesc.hold): og.story.advance runs the node; no line and no choices are shown until then.
+    pub held: bool,
+    /// The conversation has ended (the view keeps its last line).
+    pub ended: bool,
 }
 ```
 
-<sub>Module `story` line 147</sub>
+<sub>Module `story` line 218</sub>

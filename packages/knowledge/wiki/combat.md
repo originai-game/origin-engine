@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `combat` module
 
@@ -8,10 +8,10 @@ The records og.systems.combat carries out: an og.Attack plays og.AttackMove enti
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module combat {
-  doc "The records og.systems.combat carries out: an og.Attack plays og.AttackMove entities tick by tick (startup, active, recovery), drives its og.HitVolume entities in the active window, and takes an og.AttackLink when its input action's buffered press lands in the link's window (og.input.consume); an og.HitEvent of a move's swing or an og.Projectile takes its damage from the target's og.Health, unless its og.Hurt says it is invulnerable, and is reported as og.Damaged and, once, og.Died. Every number is the game's: a zero window, damage or invulnerability does nothing."
-  # declarations follow, each on its own page
+```rust
+//! The records og.systems.combat carries out: an og.Attack plays og.AttackMove entities tick by tick (startup, active, recovery), drives its og.HitVolume entities in the active window, and takes an og.AttackLink when its input action's buffered press lands in the link's window (og.input.consume); an og.HitEvent of a move's swing or an og.Projectile takes its damage from the target's og.Health, unless its og.Hurt says it is invulnerable, and is reported as og.Damaged and, once, og.Died. Every number is the game's: a zero window, damage or invulnerability does nothing.
+#![og::module(combat)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `combat` line 1</sub>
@@ -40,13 +40,10 @@ Each is a factory, `AttackPhase(value?, options?)`, that makes one field of a co
 |---|---|---|---|---|
 | <a id="column-AttackPhase"></a>`AttackPhase` | `AttackPhase` | `Uint32Array` | 1 | An AttackPhase field: the variant's index. |
 
-```ogt
-column AttackPhase {
-  doc "An AttackPhase field: the variant's index."
-  array Uint32Array
-  stride 1
-  value AttackPhase
-}
+```rust
+/// An AttackPhase field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = AttackPhase)]
+pub struct AttackPhase;
 ```
 
-<sub>Module `combat` line 12</sub>
+<sub>Module `combat` line 16</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -22,13 +22,15 @@ og.platform.now(world: World): number
 
 Binding symbol `og_platform_now` · publish builds: kept
 
-```ogt
-fn now {
-  doc "The host's wall-clock time, UTC milliseconds since 1970, as of this tick: what the host last told the engine (when it attached, and with every answer, applied at a tick's start like the answers) moved on by the ticks since. The one wall-clock read game code may make: it is host input, so a replay with the same answers gives the same values."
-  aliases "real time, wall clock, date, server time, calendar day, daily reward clock"
-  param world World "The world."
-  returns f64 "UTC milliseconds; 0 until a host has told the time (`none`)."
+```rust
+/// The host's wall-clock time, UTC milliseconds since 1970, as of this tick: what the host last told the engine (when it attached, and with every answer, applied at a tick's start like the answers) moved on by the ticks since. The one wall-clock read game code may make: it is host input, so a replay with the same answers gives the same values.
+#[og::aliases("real time, wall clock, date, server time, calendar day, daily reward clock")]
+#[og::returns("UTC milliseconds; 0 until a host has told the time (`none`).")]
+pub fn now(
+    /// The world.
+    world: World,
+) -> f64 {
 }
 ```
 
-<sub>Module `platform` line 488</sub>
+<sub>Module `platform` line 700</sub>

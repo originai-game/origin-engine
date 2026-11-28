@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -18,20 +18,23 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `scale` | `Vector3` | `{ x: 1, y: 1, z: 1 }` | — | — | — | Its scale (a negative component mirrors it as `mirror` does). |
 | `mirror` | `MirrorAxis` | `"none"` | — | — | — | Mirror it along a world axis after placing it: a symmetric prop is one half twice, the second mirrored. |
 
-```ogt
-struct GeometryPart {
-  doc "A geometry placed as an Object3D is (scale, then rotate, then move), then mirrored: one part of og.render.mergeGeometries or an operand of og.render.csgGeometry."
-  desc true
-  field geometry Geometry "Any geometry: made, a primitive or a loaded glTF's."
-  field position Vector3 "Where it goes." {
-    unit m
-  }
-  field quaternion Quaternion "How it turns."
-  field scale Vector3 "Its scale (a negative component mirrors it as `mirror` does)." {
-    default 1 1 1
-  }
-  field mirror MirrorAxis "Mirror it along a world axis after placing it: a symmetric prop is one half twice, the second mirrored."
+```rust
+/// A geometry placed as an Object3D is (scale, then rotate, then move), then mirrored: one part of og.render.mergeGeometries or an operand of og.render.csgGeometry.
+#[og::desc]
+pub struct GeometryPart {
+    /// Any geometry: made, a primitive or a loaded glTF's.
+    pub geometry: Geometry,
+    /// Where it goes.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// How it turns.
+    pub quaternion: Quaternion,
+    /// Its scale (a negative component mirrors it as `mirror` does).
+    #[og::default(1, 1, 1)]
+    pub scale: Vector3,
+    /// Mirror it along a world axis after placing it: a symmetric prop is one half twice, the second mirrored.
+    pub mirror: MirrorAxis,
 }
 ```
 
-<sub>Module `render` line 3750</sub>
+<sub>Module `render` line 4263</sub>

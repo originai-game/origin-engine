@@ -1,8 +1,8 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `vfx` module
 
-Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in an `.ogt` of `type vfx`: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds.
+Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds.
 
 An og.Vfx plays one from its startTick at its entity's MatrixWorld. Its visuals come from (asset, seed, startTick, the tick) alone, never world state, so a replay, restore or seek draws the same. In the tick the og.vfx system sends an og.VfxEvent for each `event` line, plays each `shake` and `sound`, and despawns an ended non-looping effect with its sounds (unless `despawn` is false).
 
@@ -11,11 +11,11 @@ An og.Vfx plays one from its startTick at its entity's MatrixWorld. Its visuals 
 - **Core** (what most games use): `og.VfxEvent`, `VfxSpawnDesc`, `og.vfx.spawn`; 5 more are advanced (`og api show vfx --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module vfx {
-  doc "Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in an `.ogt` of `type vfx`: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds."
-  doc "An og.Vfx plays one from its startTick at its entity's MatrixWorld. Its visuals come from (asset, seed, startTick, the tick) alone, never world state, so a replay, restore or seek draws the same. In the tick the og.vfx system sends an og.VfxEvent for each `event` line, plays each `shake` and `sound`, and despawns an ended non-looping effect with its sounds (unless `despawn` is false)."
-  # declarations follow, each on its own page
+```rust
+//! Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds.
+//! An og.Vfx plays one from its startTick at its entity's MatrixWorld. Its visuals come from (asset, seed, startTick, the tick) alone, never world state, so a replay, restore or seek draws the same. In the tick the og.vfx system sends an og.VfxEvent for each `event` line, plays each `shake` and `sound`, and despawns an ended non-looping effect with its sounds (unless `despawn` is false).
+#![og::module(vfx, core(VfxEvent, spawn, VfxSpawnDesc))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `vfx` line 1</sub>
@@ -41,13 +41,10 @@ Each is a factory, `VfxAsset(value?, options?)`, that makes one field of a compo
 |---|---|---|---|---|
 | <a id="column-VfxAsset"></a>`VfxAsset` | `VfxAsset` | `Uint32Array` | 2 | A VfxAsset handle field (0 is none). |
 
-```ogt
-column VfxAsset {
-  doc "A VfxAsset handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value VfxAsset
-}
+```rust
+/// A VfxAsset handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = VfxAsset)]
+pub struct VfxAsset;
 ```
 
-<sub>Module `vfx` line 8</sub>
+<sub>Module `vfx` line 9</sub>

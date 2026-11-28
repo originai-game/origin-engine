@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -13,14 +13,15 @@ A value at a fraction of a sweep's path: linear between keys, held before the fi
 | `t` | `number` | `0` | — | `ratio` | — | The fraction of the path's length, 0 to 1. |
 | `value` | `number` | `0` | — | — | — | The value there. |
 
-```ogt
-struct SweepKey {
-  doc "A value at a fraction of a sweep's path: linear between keys, held before the first and past the last."
-  field t f32 "The fraction of the path's length, 0 to 1." {
-    unit ratio
-  }
-  field value f32 "The value there."
+```rust
+/// A value at a fraction of a sweep's path: linear between keys, held before the first and past the last.
+pub struct SweepKey {
+    /// The fraction of the path's length, 0 to 1.
+    #[og::unit(ratio)]
+    pub t: f32,
+    /// The value there.
+    pub value: f32,
 }
 ```
 
-<sub>Module `render` line 3707</sub>
+<sub>Module `render` line 4210</sub>

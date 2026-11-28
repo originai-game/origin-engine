@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -14,11 +14,13 @@ Token `og.BodyWoke`, registered under the schema name `og.BodyWoke`; its value t
 |---|---|---|---|---|---|---|
 | `entity` | `Entity` | `0` | — | — | — | The body's entity. |
 
-```ogt
-event BodyWoke {
-  doc "A sleeping body woke during the tick: something touched, pushed or moved it, game code wrote to it, or sleep was turned off; sent in entity order."
-  field entity Entity "The body's entity."
+```rust
+/// A sleeping body woke during the tick: something touched, pushed or moved it, game code wrote to it, or sleep was turned off; sent in entity order.
+#[og::event]
+pub struct BodyWoke {
+    /// The body's entity.
+    pub entity: Entity,
 }
 ```
 
-<sub>Module `physics` line 369</sub>
+<sub>Module `physics` line 447</sub>

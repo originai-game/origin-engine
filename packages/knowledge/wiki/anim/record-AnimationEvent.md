@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -21,21 +21,28 @@ Token `og.AnimationEvent`, registered under the schema name `og.AnimationEvent`;
 | `layer` | `number` | `0` | — | — | — | The graph layer that played it, in file order (0 is the base); 0 for a player's clip. |
 | `dominant` | `boolean` | `false` | — | — | — | Its clip weighed most of its layer this tick (a player's clips count as one layer). One clip per layer is dominant each tick, whether or not it fired; a tie goes to the state entered, then to the later clip of a blend. |
 
-```ogt
-event AnimationEvent {
-  doc "A named marker of a clip that playback passed in the last tick (read in the tick after it fired, like every event). Cross-fades and blends fire every contributing clip's markers; each says where it came from (`state`, `layer`) and whether its clip weighed most of its layer (`dominant`), and the game decides which to act on."
-  field entity Entity "The skeleton entity."
-  field clip ClipAsset "The clip asset the marker belongs to."
-  field name String "The marker's name (at most 63 bytes)."
-  field time f32 "The marker's time in the clip." {
-    unit s
-  }
-  field weight f32 "The clip's blend weight when it fired."
-  field state u32 "The graph state that played the clip: its index in its layer in the graph file, as og.AnimationGraph.state numbers the base layer's; 0 for an og.AnimationPlayer's clip."
-  field layer u32 "The graph layer that played it, in file order (0 is the base); 0 for a player's clip."
-  field dominant bool "Its clip weighed most of its layer this tick (a player's clips count as one layer). One clip per layer is dominant each tick, whether or not it fired; a tie goes to the state entered, then to the later clip of a blend." {
-  }
+```rust
+/// A named marker of a clip that playback passed in the last tick (read in the tick after it fired, like every event). Cross-fades and blends fire every contributing clip's markers; each says where it came from (`state`, `layer`) and whether its clip weighed most of its layer (`dominant`), and the game decides which to act on.
+#[og::event]
+pub struct AnimationEvent {
+    /// The skeleton entity.
+    pub entity: Entity,
+    /// The clip asset the marker belongs to.
+    pub clip: ClipAsset,
+    /// The marker's name (at most 63 bytes).
+    pub name: String,
+    /// The marker's time in the clip.
+    #[og::unit(s)]
+    pub time: f32,
+    /// The clip's blend weight when it fired.
+    pub weight: f32,
+    /// The graph state that played the clip: its index in its layer in the graph file, as og.AnimationGraph.state numbers the base layer's; 0 for an og.AnimationPlayer's clip.
+    pub state: u32,
+    /// The graph layer that played it, in file order (0 is the base); 0 for a player's clip.
+    pub layer: u32,
+    /// Its clip weighed most of its layer this tick (a player's clips count as one layer). One clip per layer is dominant each tick, whether or not it fired; a tie goes to the state entered, then to the later clip of a blend.
+    pub dominant: bool,
 }
 ```
 
-<sub>Module `anim` line 628</sub>
+<sub>Module `anim` line 683</sub>

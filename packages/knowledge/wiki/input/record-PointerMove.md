@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -18,23 +18,25 @@ Token `og.PointerMove`, registered under the schema name `og.PointerMove`; its v
 | `movementX` | `number` | `0` | — | `cssPx` | — | The relative movement this event carried (movementX), CSS pixels; 0 when the host gave none. While the pointer is locked x and y stand still and only this moves. |
 | `movementY` | `number` | `0` | — | `cssPx` | — | The relative vertical movement (movementY, down positive), CSS pixels. |
 
-```ogt
-event PointerMove {
-  doc "A pointer moved."
-  field x f32 "Horizontal position in CSS pixels." {
-    unit cssPx
-  }
-  field y f32 "Vertical position in CSS pixels." {
-    unit cssPx
-  }
-  field id u32 "Which pointer: 0 the primary one, 1 to 4 further touches."
-  field movementX f32 "The relative movement this event carried (movementX), CSS pixels; 0 when the host gave none. While the pointer is locked x and y stand still and only this moves." {
-    unit cssPx
-  }
-  field movementY f32 "The relative vertical movement (movementY, down positive), CSS pixels." {
-    unit cssPx
-  }
+```rust
+/// A pointer moved.
+#[og::event]
+pub struct PointerMove {
+    /// Horizontal position in CSS pixels.
+    #[og::unit(cssPx)]
+    pub x: f32,
+    /// Vertical position in CSS pixels.
+    #[og::unit(cssPx)]
+    pub y: f32,
+    /// Which pointer: 0 the primary one, 1 to 4 further touches.
+    pub id: u32,
+    /// The relative movement this event carried (movementX), CSS pixels; 0 when the host gave none. While the pointer is locked x and y stand still and only this moves.
+    #[og::unit(cssPx)]
+    pub movementX: f32,
+    /// The relative vertical movement (movementY, down positive), CSS pixels.
+    #[og::unit(cssPx)]
+    pub movementY: f32,
 }
 ```
 
-<sub>Module `input` line 1261</sub>
+<sub>Module `input` line 1548</sub>

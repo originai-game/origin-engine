@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `atmosphere` module
 
@@ -10,11 +10,11 @@ The day-night clock is a function of the tick (DayNight.start plus the simulated
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module atmosphere {
-  doc "Fog, a procedural sky, the day-night cycle, weather, the wind that sways vegetation and water, declared as resources and components (the E5 round). Everything is off by default: a world that sets none of them draws exactly as before."
-  doc "The day-night clock is a function of the tick (DayNight.start plus the simulated time times speed), so it is the same on every run and after a restore; rendering reads the world and never writes it."
-  # declarations follow, each on its own page
+```rust
+//! Fog, a procedural sky, the day-night cycle, weather, the wind that sways vegetation and water, declared as resources and components (the E5 round). Everything is off by default: a world that sets none of them draws exactly as before.
+//! The day-night clock is a function of the tick (DayNight.start plus the simulated time times speed), so it is the same on every run and after a restore; rendering reads the world and never writes it.
+#![og::module(atmosphere)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `atmosphere` line 1</sub>
@@ -64,27 +64,21 @@ Each is a factory, `CloudKind(value?, options?)`, that makes one field of a comp
 | <a id="column-CloudKind"></a>`CloudKind` | `CloudKind` | `Uint32Array` | 1 | A CloudKind field: the variant's index. |
 | <a id="column-WindMotorKind"></a>`WindMotorKind` | `WindMotorKind` | `Uint32Array` | 1 | A WindMotorKind field: the variant's index. |
 
-```ogt
-column CloudKind {
-  doc "A CloudKind field: the variant's index."
-  array Uint32Array
-  stride 1
-  value CloudKind
-}
+```rust
+/// A CloudKind field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = CloudKind)]
+pub struct CloudKind;
 ```
 
-<sub>Module `atmosphere` line 345</sub>
+<sub>Module `atmosphere` line 381</sub>
 
-```ogt
-column WindMotorKind {
-  doc "A WindMotorKind field: the variant's index."
-  array Uint32Array
-  stride 1
-  value WindMotorKind
-}
+```rust
+/// A WindMotorKind field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = WindMotorKind)]
+pub struct WindMotorKind;
 ```
 
-<sub>Module `atmosphere` line 736</sub>
+<sub>Module `atmosphere` line 783</sub>
 
 ## Constants
 
@@ -100,56 +94,65 @@ column WindMotorKind {
 | <a id="const-SEASON_AUTUMN"></a>`SEASON_AUTUMN` | `number` | `265` | og.Season.start: the northern autumn equinox, about 23 September (the spring equinox south of the equator). |
 | <a id="const-SEASON_WINTER"></a>`SEASON_WINTER` | `number` | `355` | og.Season.start: the northern winter solstice, about 21 December (the summer solstice south of the equator). |
 
-```ogt
-const WEATHER_NONE u32 0 "Weather.kind: clear."
+```rust
+/// Weather.kind: clear.
+pub const WEATHER_NONE: u32 = 0;
 ```
 
 <sub>Module `atmosphere` line 5</sub>
 
-```ogt
-const WEATHER_RAIN u32 1 "Weather.kind: rain streaks falling with the wind, the light dimmed and a grey distance fog."
-```
-
-<sub>Module `atmosphere` line 6</sub>
-
-```ogt
-const WEATHER_SNOW u32 2 "Weather.kind: flakes drifting down on gusts, a pale fog."
-```
-
-<sub>Module `atmosphere` line 7</sub>
-
-```ogt
-const WEATHER_DUST u32 3 "Weather.kind: dust blowing along the wind near the ground, a warm thick fog."
+```rust
+/// Weather.kind: rain streaks falling with the wind, the light dimmed and a grey distance fog.
+pub const WEATHER_RAIN: u32 = 1;
 ```
 
 <sub>Module `atmosphere` line 8</sub>
 
-```ogt
-const WEATHER_MIST u32 4 "Weather.kind: no particles, a dense low height fog."
-```
-
-<sub>Module `atmosphere` line 9</sub>
-
-```ogt
-const SEASON_SPRING u32 79 "og.Season.start: the northern spring equinox, about 20 March (the autumn equinox south of the equator)."
-```
-
-<sub>Module `atmosphere` line 10</sub>
-
-```ogt
-const SEASON_SUMMER u32 172 "og.Season.start: the northern summer solstice, about 21 June (the winter solstice south of the equator)."
+```rust
+/// Weather.kind: flakes drifting down on gusts, a pale fog.
+pub const WEATHER_SNOW: u32 = 2;
 ```
 
 <sub>Module `atmosphere` line 11</sub>
 
-```ogt
-const SEASON_AUTUMN u32 265 "og.Season.start: the northern autumn equinox, about 23 September (the spring equinox south of the equator)."
+```rust
+/// Weather.kind: dust blowing along the wind near the ground, a warm thick fog.
+pub const WEATHER_DUST: u32 = 3;
 ```
 
-<sub>Module `atmosphere` line 12</sub>
+<sub>Module `atmosphere` line 14</sub>
 
-```ogt
-const SEASON_WINTER u32 355 "og.Season.start: the northern winter solstice, about 21 December (the summer solstice south of the equator)."
+```rust
+/// Weather.kind: no particles, a dense low height fog.
+pub const WEATHER_MIST: u32 = 4;
 ```
 
-<sub>Module `atmosphere` line 13</sub>
+<sub>Module `atmosphere` line 17</sub>
+
+```rust
+/// og.Season.start: the northern spring equinox, about 20 March (the autumn equinox south of the equator).
+pub const SEASON_SPRING: u32 = 79;
+```
+
+<sub>Module `atmosphere` line 20</sub>
+
+```rust
+/// og.Season.start: the northern summer solstice, about 21 June (the winter solstice south of the equator).
+pub const SEASON_SUMMER: u32 = 172;
+```
+
+<sub>Module `atmosphere` line 23</sub>
+
+```rust
+/// og.Season.start: the northern autumn equinox, about 23 September (the spring equinox south of the equator).
+pub const SEASON_AUTUMN: u32 = 265;
+```
+
+<sub>Module `atmosphere` line 26</sub>
+
+```rust
+/// og.Season.start: the northern winter solstice, about 21 December (the summer solstice south of the equator).
+pub const SEASON_WINTER: u32 = 355;
+```
+
+<sub>Module `atmosphere` line 29</sub>

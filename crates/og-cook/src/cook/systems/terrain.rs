@@ -1,7 +1,7 @@
 //! Typed terrain declarations share a checked surface with navigation/scatter.
 //! Existing native kernels own noise, erosion, rivers, controls and edits.
 //! The writer keeps independently compressed tile/LOD heights, horizons,
-//! controls and holes. No author OGT parser or script-path frontend remains.
+//! controls and holes.
 
 use super::{
     CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, assets_root, stamp,

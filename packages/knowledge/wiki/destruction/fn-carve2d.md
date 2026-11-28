@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`destruction`](../destruction.md) · [index](../index.md)
 
@@ -24,15 +24,21 @@ og.destruction.carve2d(world: World, entity: Entity, desc?: Carve2dDesc): Result
 
 Binding symbol `og_destruction_carve2d` · publish builds: kept
 
-```ogt
-fn carve2d {
-  doc "Empty a round hole in an og.PixelTerrain, this tick (applied by og.destruction2d after the game's systems, in the order called): the chunks it touches collide as their new outline before this tick's physics step, and what it cuts loose falls."
-  aliases "dig, carve terrain, crater, destroy ground"
-  param world World "The world."
-  param entity Entity "An entity with og.PixelTerrain."
-  param desc Carve2dDesc "Where and how big."
-  returns Result.Void "Refused for an entity without og.PixelTerrain, or a point or radius that is not finite."
+```rust
+/// Empty a round hole in an og.PixelTerrain, this tick (applied by og.destruction2d after the game's systems, in the order called): the chunks it touches collide as their new outline before this tick's physics step, and what it cuts loose falls.
+#[og::aliases("dig, carve terrain, crater, destroy ground")]
+#[og::returns(
+    "Refused for an entity without og.PixelTerrain, or a point or radius that is not finite."
+)]
+pub fn carve2d(
+    /// The world.
+    world: World,
+    /// An entity with og.PixelTerrain.
+    entity: Entity,
+    /// Where and how big.
+    desc: Carve2dDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `destruction` line 486</sub>
+<sub>Module `destruction` line 587</sub>

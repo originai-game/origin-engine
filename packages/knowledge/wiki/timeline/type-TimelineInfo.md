@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`timeline`](../timeline.md) · [index](../index.md)
 
@@ -17,18 +17,23 @@ A loaded timeline.
 | `paths` | `readonly string[]` | `[]` | — | — | — | The paths it declares. |
 | `markers` | `readonly string[]` | `[]` | — | — | — | Its markers' names, in time order. |
 
-```ogt
-struct TimelineInfo {
-  doc "A loaded timeline."
-  field asset TimelineAsset "Its handle."
-  field name String "Its `name`."
-  field duration f32 "Its length." {
-    unit s
-  }
-  field tracks List.TimelineTrackInfo "Its tracks, in file order."
-  field paths List.String "The paths it declares."
-  field markers List.String "Its markers' names, in time order."
+```rust
+/// A loaded timeline.
+pub struct TimelineInfo {
+    /// Its handle.
+    pub asset: TimelineAsset,
+    /// Its `name`.
+    pub name: String,
+    /// Its length.
+    #[og::unit(s)]
+    pub duration: f32,
+    /// Its tracks, in file order.
+    pub tracks: List<TimelineTrackInfo>,
+    /// The paths it declares.
+    pub paths: List<String>,
+    /// Its markers' names, in time order.
+    pub markers: List<String>,
 }
 ```
 
-<sub>Module `timeline` line 71</sub>
+<sub>Module `timeline` line 89</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`net`](../net.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.net.submit(world: World, input?: InputDesc): Result<void>
 
 Binding symbol `og_net_submit` · publish builds: kept
 
-```ogt
-fn submit {
-  doc "Give this peer's player's input: in lockstep, for the tick inputDelayTicks ticks from the one running (sent to every peer when the tick ends); otherwise, for the next tick. It holds until the next call. Callable from a system."
-  param world World "The world."
-  param input InputDesc "The buttons and axes."
-  returns Result.Void "Refused for an axis that is not finite."
+```rust
+/// Give this peer's player's input: in lockstep, for the tick inputDelayTicks ticks from the one running (sent to every peer when the tick ends); otherwise, for the next tick. It holds until the next call. Callable from a system.
+#[og::returns("Refused for an axis that is not finite.")]
+pub fn submit(
+    /// The world.
+    world: World,
+    /// The buttons and axes.
+    input: InputDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `net` line 192</sub>
+<sub>Module `net` line 242</sub>

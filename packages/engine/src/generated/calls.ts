@@ -1,4 +1,4 @@
-// Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate.
+// Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate.
 // Every host member as a game reaches it: og's namespaces, the interfaces'
 // classes over their handles, and the resources' methods. Each is its
 // binding symbol's call (src/generated/abi.ts) with the wire's conversions;

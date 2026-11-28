@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`motion`](../motion.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.motion.face(world: World, entity: Entity, desc?: FaceGoalDesc): Result<void>
 
 Binding symbol `og_motion_face` · publish builds: kept
 
-```ogt
-fn face {
-  doc "Queue a turn to a heading where the character stands; needs og.MotionAgent.drive."
-  param world World "The world."
-  param entity Entity "An entity with an og.MotionAgent."
-  param desc FaceGoalDesc "The heading and the least time the goal is current."
-  returns Result.Void "Refused for an entity without og.MotionAgent or without drive."
+```rust
+/// Queue a turn to a heading where the character stands; needs og.MotionAgent.drive.
+#[og::returns("Refused for an entity without og.MotionAgent or without drive.")]
+pub fn face(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+    /// The heading and the least time the goal is current.
+    desc: FaceGoalDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `motion` line 267</sub>
+<sub>Module `motion` line 321</sub>

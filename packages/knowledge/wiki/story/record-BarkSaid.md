@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -17,14 +17,19 @@ Token `og.BarkSaid`, registered under the schema name `og.BarkSaid`; its value t
 | `key` | `string` | `""` | — | — | — | The line's i18n key. |
 | `seq` | `number` | `0` | — | — | — | The line's number (BarkView.seq). |
 
-```ogt
-event BarkSaid {
-  doc "An entity barked (og.story.bark or og.story.ambient): show its line over it with og.story.barks. Sent the tick after it was asked for."
-  field entity Entity "Who barked."
-  field bark String "The bark's id in its dialogue."
-  field key String "The line's i18n key."
-  field seq u32 "The line's number (BarkView.seq)."
+```rust
+/// An entity barked (og.story.bark or og.story.ambient): show its line over it with og.story.barks. Sent the tick after it was asked for.
+#[og::event]
+pub struct BarkSaid {
+    /// Who barked.
+    pub entity: Entity,
+    /// The bark's id in its dialogue.
+    pub bark: String,
+    /// The line's i18n key.
+    pub key: String,
+    /// The line's number (BarkView.seq).
+    pub seq: u32,
 }
 ```
 
-<sub>Module `story` line 61</sub>
+<sub>Module `story` line 83</sub>

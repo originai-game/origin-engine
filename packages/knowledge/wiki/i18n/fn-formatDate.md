@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`i18n`](../i18n.md) · [index](../index.md)
 
@@ -22,16 +22,18 @@ og.i18n.formatDate(world: World, timeMs: number, format?: DateFormat): string
 
 Binding symbol `og_i18n_format_date` · publish builds: kept
 
-```ogt
-fn formatDate {
-  doc "A date in the active locale, in the style asked for: `Nov 2, 2026` (en), `02.11.2026` (de)."
-  param world World "The world (its active locale)."
-  param timeMs f64 "Milliseconds since 1970-01-01 00:00 UTC, as og.platform.now and PlatformResult.time; fractions of a second are dropped."
-  param format DateFormat "The style and offset (medium, UTC)." {
-    optional true
-  }
-  returns String
+```rust
+/// A date in the active locale, in the style asked for: `Nov 2, 2026` (en), `02.11.2026` (de).
+pub fn formatDate(
+    /// The world (its active locale).
+    world: World,
+    /// Milliseconds since 1970-01-01 00:00 UTC, as og.platform.now and PlatformResult.time; fractions of a second are dropped.
+    timeMs: f64,
+    /// The style and offset (medium, UTC).
+    #[og::optional]
+    format: DateFormat,
+) -> String {
 }
 ```
 
-<sub>Module `i18n` line 120</sub>
+<sub>Module `i18n` line 164</sub>

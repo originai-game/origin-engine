@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -47,141 +47,146 @@ Token `og.CharacterController`, registered under the schema name `og.CharacterCo
 | `jumpWasHeld` | `boolean` | `false` | — | — | read only | Written: `jump` as the last step saw it (a jump starts on its rising edge). |
 | `ground` | `Entity` | `0` | — | — | read only | Written: the entity it stands on (0 in the air); a moving one carries it. |
 
-```ogt
-component CharacterController {
-  doc "A kinematic character (3D, or top-down 2D): the entity's capsule (or any og.Collider) moved by `move` each tick, sliding along walls, climbing slopes up to `maxSlope` and steps up to `stepHeight`, snapped to the ground, carried by the moving platform it stands on and falling by gravity. It keeps `skin` off every surface. What blocks it is every solid collider its og.Collider's `layers` and `mask` interact with, as for bodies. It needs an og.Transform and an og.Collider; the step makes it a kinematic body that pushes dynamic bodies (`pushBodies`, `pushStrength`)."
-  aliases "player controller, kinematic character, Unity CharacterController, Godot CharacterBody3D"
-  field mass f32 "Virtual mass in kg for contact-point pushing and weight. Zero pushes nothing." {
-    min 0
-    unit kg
-  }
-  field addVelocity Vector3 "Velocity added once next step, then cleared: knockback or a spring." {
-    unit mps
-  }
-  field rootDelta Vector3 "Animation displacement consumed once by the character sweep, including vertical travel; cleared after the move." {
-    unit m
-  }
-  field up Vector3 "Walking and jumping up axis; normalized when nonzero. Zero derives up opposite Physics.gravity each step; zero world gravity supplies no inferred up."
-  field jumpBuffer f32 "Seconds a jump press remains buffered. Zero disables buffering, not rising-edge jumps." {
-    min 0
-    unit s
-  }
-  field platformInherit f32 "Share of supporting platform velocity retained on leaving it; zero inherits none." {
-    min 0
-    max 1
-  }
-  field buffer f32 "Written: unconsumed jump buffer time." {
-    readonly true
-  }
-  field inheritedVelocity Vector3 "Written: retained inertia from airborne vertical motion, knockback and platforms." {
-    readonly true
-    unit mps
-  }
-  field groundBody Entity "Written: supporting collider parent body, including compound platforms." {
-    readonly true
-  }
-  field groundPoint Vector3 "Written: supporting contact point in world space." {
-    readonly true
-    worldspace world
-  }
-  field groundPosition Vector3 "Written: supporting frame position at the last controller move." {
-    readonly true
-    worldspace world
-  }
-  field groundQuaternion Quaternion "Written: supporting frame rotation at the last controller move." {
-    readonly true
-  }
-  field move Vector3 "Wanted world-space velocity across the ground. The up-axis component is ignored while walking, or used as a swimming stroke with og.Buoyancy. With gravityScale zero or no explicit or gravity-derived up, all components move freely. Set it every tick." {
-    unit mps
-  }
-  field jump bool "Held to jump: a jump starts on the tick it becomes true while grounded (or in coyote time)."
-  field jumpSpeed f32 "The upward speed of a jump." {
-    default 6
-    min 0
-    unit mps
-    tunable true
-  }
-  field gravityScale f32 "Multiplies og.Physics.gravity; 0 for top-down movement in any direction." {
-    default 1
-    min 0
-    max 10
-    tunable true
-  }
-  field maxSlope f32 "The steepest slope it walks up." {
-    default 45
-    min 0
-    max 89
-    unit deg
-    tunable true
-  }
-  field stepHeight f32 "The highest step it climbs without jumping: the ground beyond the step at most this over the ground it stands on (0: none)." {
-    default 0.3
-    min 0
-    unit m
-    tunable true
-  }
-  field snapDistance f32 "How far below it the ground still holds it (stairs down, slopes): 0 lets it leave every edge." {
-    default 0.2
-    min 0
-    unit m
-    tunable true
-  }
-  field skin f32 "The gap kept between it and every surface." {
-    default 0.02
-    min 0.001
-    unit m
-  }
-  field coyoteTime f32 "After leaving an edge, a jump still starts within this time." {
-    default 0.1
-    min 0
-    unit s
-    tunable true
-  }
-  field maxFallSpeed f32 "The fastest fall." {
-    default 40
-    min 0
-    unit mps
-    tunable true
-  }
-  field pushBodies bool "Push dynamic bodies it walks into, with at most `pushStrength`." {
-    default true
-  }
-  field pushStrength f32 "Maximum side-push force: contacts share an impulse budget of this times dt, using virtual mass and dynamic contact-point effective mass. Standing weight is applied separately. Zero disables all pushing, as mass zero or pushBodies false does." {
-    default 1000
-    min 0
-    unit newton
-    tunable true
-  }
-  field waterSpeed f32 "The share of `move` it makes fully under water, with og.Buoyancy beside it: wading and swimming slow it by how much of it is under." {
-    default 0.5
-    min 0
-    max 1
-    unit ratio
-    tunable true
-  }
-  field grounded bool "Written: standing on walkable ground after the step." {
-    readonly true
-  }
-  field sliding bool "Written: sliding down a slope steeper than maxSlope." {
-    readonly true
-  }
-  field velocity Vector3 "Written: the velocity it moved at this tick (the platform's carry included)." {
-    unit mps
-    readonly true
-  }
-  field groundNormal Vector3 "Written: the ground's normal (zero in the air)." {
-    readonly true
-  }
-  field coyote f32 "Written: seconds left in which a jump may still start (coyote time)." {
-    readonly true
-  }
-  field jumpWasHeld bool "Written: `jump` as the last step saw it (a jump starts on its rising edge)." {
-    readonly true
-  }
-  field ground Entity "Written: the entity it stands on (0 in the air); a moving one carries it." {
-    readonly true
-  }
+```rust
+/// A kinematic character (3D, or top-down 2D): the entity's capsule (or any og.Collider) moved by `move` each tick, sliding along walls, climbing slopes up to `maxSlope` and steps up to `stepHeight`, snapped to the ground, carried by the moving platform it stands on and falling by gravity. It keeps `skin` off every surface. What blocks it is every solid collider its og.Collider's `layers` and `mask` interact with, as for bodies. It needs an og.Transform and an og.Collider; the step makes it a kinematic body that pushes dynamic bodies (`pushBodies`, `pushStrength`).
+#[og::aliases(
+    "player controller, kinematic character, Unity CharacterController, Godot CharacterBody3D"
+)]
+#[og::component]
+pub struct CharacterController {
+    /// Virtual mass in kg for contact-point pushing and weight. Zero pushes nothing.
+    #[og::min(0)]
+    #[og::unit(kg)]
+    pub mass: f32,
+    /// Velocity added once next step, then cleared: knockback or a spring.
+    #[og::unit(mps)]
+    pub addVelocity: Vector3,
+    /// Animation displacement consumed once by the character sweep, including vertical travel; cleared after the move.
+    #[og::unit(m)]
+    pub rootDelta: Vector3,
+    /// Walking and jumping up axis; normalized when nonzero. Zero derives up opposite Physics.gravity each step; zero world gravity supplies no inferred up.
+    pub up: Vector3,
+    /// Seconds a jump press remains buffered. Zero disables buffering, not rising-edge jumps.
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub jumpBuffer: f32,
+    /// Share of supporting platform velocity retained on leaving it; zero inherits none.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub platformInherit: f32,
+    /// Written: unconsumed jump buffer time.
+    #[og::readonly]
+    pub buffer: f32,
+    /// Written: retained inertia from airborne vertical motion, knockback and platforms.
+    #[og::unit(mps)]
+    #[og::readonly]
+    pub inheritedVelocity: Vector3,
+    /// Written: supporting collider parent body, including compound platforms.
+    #[og::readonly]
+    pub groundBody: Entity,
+    /// Written: supporting contact point in world space.
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub groundPoint: Vector3,
+    /// Written: supporting frame position at the last controller move.
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub groundPosition: Vector3,
+    /// Written: supporting frame rotation at the last controller move.
+    #[og::readonly]
+    pub groundQuaternion: Quaternion,
+    /// Wanted world-space velocity across the ground. The up-axis component is ignored while walking, or used as a swimming stroke with og.Buoyancy. With gravityScale zero or no explicit or gravity-derived up, all components move freely. Set it every tick.
+    #[og::unit(mps)]
+    pub r#move: Vector3,
+    /// Held to jump: a jump starts on the tick it becomes true while grounded (or in coyote time).
+    pub jump: bool,
+    /// The upward speed of a jump.
+    #[og::default(6)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub jumpSpeed: f32,
+    /// Multiplies og.Physics.gravity; 0 for top-down movement in any direction.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub gravityScale: f32,
+    /// The steepest slope it walks up.
+    #[og::default(45)]
+    #[og::min(0)]
+    #[og::max(89)]
+    #[og::unit(deg)]
+    #[og::tunable]
+    pub maxSlope: f32,
+    /// The highest step it climbs without jumping: the ground beyond the step at most this over the ground it stands on (0: none).
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub stepHeight: f32,
+    /// How far below it the ground still holds it (stairs down, slopes): 0 lets it leave every edge.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub snapDistance: f32,
+    /// The gap kept between it and every surface.
+    #[og::default(0.02)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub skin: f32,
+    /// After leaving an edge, a jump still starts within this time.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub coyoteTime: f32,
+    /// The fastest fall.
+    #[og::default(40)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub maxFallSpeed: f32,
+    /// Push dynamic bodies it walks into, with at most `pushStrength`.
+    #[og::default(true)]
+    pub pushBodies: bool,
+    /// Maximum side-push force: contacts share an impulse budget of this times dt, using virtual mass and dynamic contact-point effective mass. Standing weight is applied separately. Zero disables all pushing, as mass zero or pushBodies false does.
+    #[og::default(1000)]
+    #[og::min(0)]
+    #[og::unit(newton)]
+    #[og::tunable]
+    pub pushStrength: f32,
+    /// The share of `move` it makes fully under water, with og.Buoyancy beside it: wading and swimming slow it by how much of it is under.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub waterSpeed: f32,
+    /// Written: standing on walkable ground after the step.
+    #[og::readonly]
+    pub grounded: bool,
+    /// Written: sliding down a slope steeper than maxSlope.
+    #[og::readonly]
+    pub sliding: bool,
+    /// Written: the velocity it moved at this tick (the platform's carry included).
+    #[og::unit(mps)]
+    #[og::readonly]
+    pub velocity: Vector3,
+    /// Written: the ground's normal (zero in the air).
+    #[og::readonly]
+    pub groundNormal: Vector3,
+    /// Written: seconds left in which a jump may still start (coyote time).
+    #[og::readonly]
+    pub coyote: f32,
+    /// Written: `jump` as the last step saw it (a jump starts on its rising edge).
+    #[og::readonly]
+    pub jumpWasHeld: bool,
+    /// Written: the entity it stands on (0 in the air); a moving one carries it.
+    #[og::readonly]
+    pub ground: Entity,
 }
 ```
 
-<sub>Module `physics` line 509</sub>
+<sub>Module `physics` line 607</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -20,12 +20,14 @@ og.shared.leave(world: World): Result<void>
 
 Binding symbol `og_shared_leave` · publish builds: kept
 
-```ogt
-fn leave {
-  doc "Leave the shared world: the server is told, and every og.RemoteAvatar despawns at the next tick (og.SharedLeft says `left`)."
-  param world World "The world."
-  returns Result.Void "Refused without a session."
+```rust
+/// Leave the shared world: the server is told, and every og.RemoteAvatar despawns at the next tick (og.SharedLeft says `left`).
+#[og::returns("Refused without a session.")]
+pub fn leave(
+    /// The world.
+    world: World,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `shared` line 217</sub>
+<sub>Module `shared` line 287</sub>

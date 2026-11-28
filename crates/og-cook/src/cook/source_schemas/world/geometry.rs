@@ -371,7 +371,7 @@ pub struct Shape {
     pub holes: Vec<Vec<Path2Command>>,
 }
 
-/// Ordered Path2 operations. These are structured calls, not embedded OGT.
+/// Ordered Path2 operations.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(

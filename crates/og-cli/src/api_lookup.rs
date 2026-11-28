@@ -207,7 +207,7 @@ fn clean_body(body: &str) -> String {
     let mut out = String::new();
     let mut skip = false;
     for line in body.lines() {
-        if line.starts_with("```ogt") {
+        if line.starts_with("```rust") {
             skip = true;
             continue;
         }

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.render.snapCamera(world: World): void
 
 Binding symbol `og_render_snap_camera` · publish builds: kept
 
-```ogt
-fn snapCamera {
-  doc "Draw og.Camera at its tick pose on the frames until the next tick instead of blending from where it was: a cut. A camera move past RenderSettings.snapDistance snaps without it. Presentation only, as og.render.snap."
-  param world World "The world whose renderer draws it."
-  returns Void
+```rust
+/// Draw og.Camera at its tick pose on the frames until the next tick instead of blending from where it was: a cut. A camera move past RenderSettings.snapDistance snaps without it. Presentation only, as og.render.snap.
+pub fn snapCamera(
+    /// The world whose renderer draws it.
+    world: World,
+) {
 }
 ```
 
-<sub>Module `render` line 928</sub>
+<sub>Module `render` line 1108</sub>

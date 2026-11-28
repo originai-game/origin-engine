@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.physics.vehicleWheels(world: World, entity: Entity): Result<readonly WheelPos
 
 Binding symbol `og_physics_vehicle_wheels` · publish builds: kept
 
-```ogt
-fn vehicleWheels {
-  doc "An og.Vehicle's wheels after the last step (front left, front right, rear left, rear right; or its og.VehicleWheel children in entity order), for drawing wheel models."
-  param world World "The world."
-  param entity Entity "The vehicle's entity."
-  returns Result.List.WheelPose "Refused for an entity without a vehicle."
+```rust
+/// An og.Vehicle's wheels after the last step (front left, front right, rear left, rear right; or its og.VehicleWheel children in entity order), for drawing wheel models.
+#[og::returns("Refused for an entity without a vehicle.")]
+pub fn vehicleWheels(
+    /// The world.
+    world: World,
+    /// The vehicle's entity.
+    entity: Entity,
+) -> Result<List<WheelPose>> {
 }
 ```
 
-<sub>Module `physics` line 2626</sub>
+<sub>Module `physics` line 2967</sub>

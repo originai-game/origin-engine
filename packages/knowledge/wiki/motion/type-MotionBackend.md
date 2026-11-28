@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`motion`](../motion.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"none"`.
 | `"gpu"` | On the GPU beside the renderer (the default): a result is applied when it comes back. |
 | `"cpu"` | On the CPU across the lanes (the opt-in): each generation spread over the ticks before it is due. |
 
-```ogt
-enum MotionBackend {
-  doc "Where the motion model runs."
-  variant none "Nowhere yet: the weights are not resident (still loading, or failed: MotionCapabilities.reason says why); agents draw og.anim's pose."
-  variant gpu "On the GPU beside the renderer (the default): a result is applied when it comes back."
-  variant cpu "On the CPU across the lanes (the opt-in): each generation spread over the ticks before it is due."
+```rust
+/// Where the motion model runs.
+pub enum MotionBackend {
+    /// Nowhere yet: the weights are not resident (still loading, or failed: MotionCapabilities.reason says why); agents draw og.anim's pose.
+    none,
+    /// On the GPU beside the renderer (the default): a result is applied when it comes back.
+    gpu,
+    /// On the CPU across the lanes (the opt-in): each generation spread over the ticks before it is due.
+    cpu,
 }
 ```
 
-<sub>Module `motion` line 24</sub>
+<sub>Module `motion` line 39</sub>

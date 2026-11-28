@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`sight`](../sight.md) · [index](../index.md)
 
@@ -24,15 +24,21 @@ og.sight.explored(world: World, team: number, point: Vector3): Result<boolean>
 
 Binding symbol `og_sight_explored` · publish builds: kept
 
-```ogt
-fn explored {
-  doc "Whether a team has ever seen a point (or had it revealed): its cell of the og.SightMap is explored."
-  aliases "has seen, was explored, discovered area, map revealed at"
-  param world World "The world."
-  param team u32 "The team (0 to 31)."
-  param point Vector3 "The point, in world space."
-  returns Result.bool "False outside the map, and in a world without an og.SightMap. Refused for a point that is not finite."
+```rust
+/// Whether a team has ever seen a point (or had it revealed): its cell of the og.SightMap is explored.
+#[og::aliases("has seen, was explored, discovered area, map revealed at")]
+#[og::returns(
+    "False outside the map, and in a world without an og.SightMap. Refused for a point that is not finite."
+)]
+pub fn explored(
+    /// The world.
+    world: World,
+    /// The team (0 to 31).
+    team: u32,
+    /// The point, in world space.
+    point: Vector3,
+) -> Result<bool> {
 }
 ```
 
-<sub>Module `sight` line 75</sub>
+<sub>Module `sight` line 91</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `timeline` module
 
@@ -10,11 +10,11 @@ An og.Timeline component plays one on its entity, after the game's systems and t
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module timeline {
-  doc "Timelines: cutscenes and sequences as typed file.timeline declarations under content/. Keyed tracks cover camera, transform, animation, audio, captions, events, shots and scenes. og cook builds native tracks; og.load.timeline loads the canonical content ID. See animation and file:timeline."
-  doc "An og.Timeline component plays one on its entity, after the game's systems and tweens, before og.anim and physics. Every value is evaluated at the timeline's time, so seeking to a time and playing to it give the same world. A timeline with a camera track owns og.Camera while it plays or is paused."
-  # declarations follow, each on its own page
+```rust
+//! Timelines: cutscenes and sequences as typed file.timeline declarations under content/. Keyed tracks cover camera, transform, animation, audio, captions, events, shots and scenes. og cook builds native tracks; og.load.timeline loads the canonical content ID. See animation and file:timeline.
+//! An og.Timeline component plays one on its entity, after the game's systems and tweens, before og.anim and physics. Every value is evaluated at the timeline's time, so seeking to a time and playing to it give the same world. A timeline with a camera track owns og.Camera while it plays or is paused.
+#![og::module(timeline, split(timeline))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `timeline` line 1</sub>
@@ -47,13 +47,10 @@ Each is a factory, `TimelineAsset(value?, options?)`, that makes one field of a 
 |---|---|---|---|---|
 | <a id="column-TimelineAsset"></a>`TimelineAsset` | `TimelineAsset` | `Uint32Array` | 2 | A TimelineAsset handle field (0 is none). |
 
-```ogt
-column TimelineAsset {
-  doc "A TimelineAsset handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value TimelineAsset
-}
+```rust
+/// A TimelineAsset handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = TimelineAsset)]
+pub struct TimelineAsset;
 ```
 
-<sub>Module `timeline` line 8</sub>
+<sub>Module `timeline` line 9</sub>

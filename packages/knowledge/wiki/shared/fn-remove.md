@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -22,14 +22,20 @@ og.shared.remove(world: World, key: string, expect: number | null): Result<numbe
 
 Binding symbol `og_shared_remove` · publish builds: kept
 
-```ogt
-fn remove {
-  doc "Remove a shared object near this visitor: its og.SharedObject entity despawns for everyone near it."
-  param world World "The world."
-  param key String "The object's key."
-  param expect Option.u32 "Only while it has this version; null: whatever it has."
-  returns Result.u32 "The op's number (og.SharedOpAnswered.op). Refused without a joined session or for a key that is not one."
+```rust
+/// Remove a shared object near this visitor: its og.SharedObject entity despawns for everyone near it.
+#[og::returns(
+    "The op's number (og.SharedOpAnswered.op). Refused without a joined session or for a key that is not one."
+)]
+pub fn remove(
+    /// The world.
+    world: World,
+    /// The object's key.
+    key: String,
+    /// Only while it has this version; null: whatever it has.
+    expect: Option<u32>,
+) -> Result<u32> {
 }
 ```
 
-<sub>Module `shared` line 258</sub>
+<sub>Module `shared` line 347</sub>

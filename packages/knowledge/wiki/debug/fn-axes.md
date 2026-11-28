@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`debug`](../debug.md) · [index](../index.md)
 
@@ -23,14 +23,19 @@ og.debug.axes(world: World, position: Vector3, size: number, desc?: DebugDrawDes
 
 Binding symbol `og_debug_axes` · publish builds: dropped
 
-```ogt
-fn axes {
-  doc "A frame's three axes, as three.js AxesHelper: +x red, +y green, +z blue (desc.color is not read)."
-  param world World "The world drawn in."
-  param position Vector3 "The frame's origin."
-  param size f32 "Each axis's length."
-  param desc DebugDrawDesc "Width, duration and the frame's rotation."
+```rust
+/// A frame's three axes, as three.js AxesHelper: +x red, +y green, +z blue (desc.color is not read).
+pub fn axes(
+    /// The world drawn in.
+    world: World,
+    /// The frame's origin.
+    position: Vector3,
+    /// Each axis's length.
+    size: f32,
+    /// Width, duration and the frame's rotation.
+    desc: DebugDrawDesc,
+) {
 }
 ```
 
-<sub>Module `debug` line 54</sub>
+<sub>Module `debug` line 74</sub>

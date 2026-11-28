@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.render.measureText(world: World, desc?: TextMeasureDesc): Result<TextMetrics>
 
 Binding symbol `og_render_measure_text` · publish builds: kept
 
-```ogt
-fn measureText {
-  doc "The size text takes when og.render.text draws it, for centring, wrapping and layout."
-  param world World "The world whose renderer owns the font."
-  param desc TextMeasureDesc "The font, text and size."
-  returns Result.TextMetrics "Refused for a dead font."
+```rust
+/// The size text takes when og.render.text draws it, for centring, wrapping and layout.
+#[og::returns("Refused for a dead font.")]
+pub fn measureText(
+    /// The world whose renderer owns the font.
+    world: World,
+    /// The font, text and size.
+    desc: TextMeasureDesc,
+) -> Result<TextMetrics> {
 }
 ```
 
-<sub>Module `render` line 2866</sub>
+<sub>Module `render` line 3196</sub>

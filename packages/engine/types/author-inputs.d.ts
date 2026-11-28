@@ -2915,7 +2915,7 @@ readonly "pivot"?: ((string) | (null));
 single placement also represents the old part's own TRS, with no XOR. */
 readonly "placements"?: ((ReadonlyArray<(Input_modelDefinitions["Placement"])> | (number extends ((Input_modelDefinitions["Placement"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 });
-/** Ordered Path2 operations. These are structured calls, not embedded OGT. */
+/** Ordered Path2 operations. */
 readonly "Path2Command": ((({
 readonly "args": (ReadonlyArray<(number)> & { readonly length: 2 });
 readonly "op": ("moveTo") & (string);
@@ -5518,7 +5518,7 @@ readonly "frequency"?: ((number) | (null));
 readonly "noise"?: ((number) | (null));
 readonly "scale"?: ((number) | (null));
 });
-/** Ordered Path2 operations. These are structured calls, not embedded OGT. */
+/** Ordered Path2 operations. */
 readonly "Path2Command": ((({
 readonly "args": (ReadonlyArray<(number)> & { readonly length: 2 });
 readonly "op": ("moveTo") & (string);
@@ -7074,7 +7074,7 @@ readonly "name": (string);
 })));
 }
 /** Exactly one SVG source. SVG syntax/element support belongs to the vector
-domain validator. No embedded OGT or untyped configuration is accepted. */
+domain validator. */
 export type Input_vector = (((({
 /** Explicit canonical SVG path relative to the owning module
 (e.g. assets/ui/emblem.svg), without sibling/assets fallback. */

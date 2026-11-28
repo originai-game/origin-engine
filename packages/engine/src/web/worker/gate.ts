@@ -112,7 +112,7 @@ export class Gate {
   }
 
   // og.loading (fork s61): the game's stages reach the page as `og-stage`, and its done (stage
-  // `done`) uncovers a canvas the page's loading screen covers (`cover`: project.ogt `loading page`).
+  // `done`) uncovers a canvas the page's loading screen covers (`cover`: project.ts `loading page`).
   // The worker globals ogBootStage(id, fraction) and ogBootIdle() are the same calls under their
   // first names.
   pageStages(cover: boolean): void {

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.load.videoInfo(world: World, video: Video): Result<VideoInfo>
 
 Binding symbol `og_load_video_info` · publish builds: kept
 
-```ogt
-fn videoInfo {
-  doc "A loaded video's size, frames, rate, length, texture and sound."
-  param world World "The world that loaded it."
-  param video Video "The video."
-  returns Result.VideoInfo "Refused for a handle og.load.video did not answer."
+```rust
+/// A loaded video's size, frames, rate, length, texture and sound.
+#[og::returns("Refused for a handle og.load.video did not answer.")]
+pub fn videoInfo(
+    /// The world that loaded it.
+    world: World,
+    /// The video.
+    video: Video,
+) -> Result<VideoInfo> {
 }
 ```
 
-<sub>Module `load` line 516</sub>
+<sub>Module `load` line 709</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.physics.overlapPoint(world: World, desc?: PointOverlapDesc): Result<readonly 
 
 Binding symbol `og_physics_overlap_point` · publish builds: kept
 
-```ogt
-fn overlapPoint {
-  doc "Every collider containing a point, sorted by entity id; the same view of the colliders as castRay."
-  param world World "The world."
-  param desc PointOverlapDesc "The point and the filter."
-  returns Result.List.Entity
+```rust
+/// Every collider containing a point, sorted by entity id; the same view of the colliders as castRay.
+pub fn overlapPoint(
+    /// The world.
+    world: World,
+    /// The point and the filter.
+    desc: PointOverlapDesc,
+) -> Result<List<Entity>> {
 }
 ```
 
-<sub>Module `physics` line 2408</sub>
+<sub>Module `physics` line 2667</sub>

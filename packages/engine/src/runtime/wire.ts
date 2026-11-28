@@ -1,9 +1,8 @@
 // OGWire: unified little-endian binary wire codec for the Origin Engine Host
 // ABI (Self::Bytes / Uint8Array). Matches crates/og-api/src/wire/codec.rs
-// byte-for-byte. Replaces both JSON text serialization and the OGBP envelope
-// with one direct tagged binary stream: exact IEEE-754 floats (preserving NaN,
-// Infinity and 53-bit handles), zero-copy stride-aligned TypedArray views, and
-// 1-byte Result<void> Ok replies.
+// byte-for-byte: a single self-describing tagged binary stream with exact
+// IEEE-754 floats (preserving NaN, Infinity and 53-bit handles), zero-copy
+// stride-aligned TypedArray views, and 1-byte Result<void> Ok replies.
 
 const TAG_NULL = 0x00;
 const TAG_FALSE = 0x01;

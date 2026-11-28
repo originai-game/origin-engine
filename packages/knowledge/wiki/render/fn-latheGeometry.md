@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.render.latheGeometry(world: World, desc?: LatheGeometryDesc): Result<Geometry
 
 Binding symbol `og_render_lathe_geometry` · publish builds: kept
 
-```ogt
-fn latheGeometry {
-  doc "Make a solid of revolution for og.Mesh: a profile turned round +Y."
-  param world World "The world whose renderer owns the geometry."
-  param desc LatheGeometryDesc "The profile and the turn."
-  returns Result.Geometry "Refused for fewer than two points or one that is not finite."
+```rust
+/// Make a solid of revolution for og.Mesh: a profile turned round +Y.
+#[og::returns("Refused for fewer than two points or one that is not finite.")]
+pub fn latheGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// The profile and the turn.
+    desc: LatheGeometryDesc,
+) -> Result<Geometry> {
 }
 ```
 
-<sub>Module `render` line 3815</sub>
+<sub>Module `render` line 4348</sub>

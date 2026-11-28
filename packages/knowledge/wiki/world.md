@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `world` module
 
@@ -11,11 +11,11 @@ Structural changes (spawn, despawn, insert, remove) invalidate typed views; the 
 - **Core** (what most games use): `Entity`, `Entity()`, `SpawnDesc`, `QueryDesc`, `World`, `Query`, `ArchetypeView`; 16 more are advanced (`og api show world --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module world {
-  doc "The world: an archetype ECS. Entities are generational handles; components are columns in engine memory."
-  doc "Structural changes (spawn, despawn, insert, remove) invalidate typed views; the API refuses a stale view."
-  # declarations follow, each on its own page
+```rust
+//! The world: an archetype ECS. Entities are generational handles; components are columns in engine memory.
+//! Structural changes (spawn, despawn, insert, remove) invalidate typed views; the API refuses a stale view.
+#![og::module(world, core(Entity, SpawnDesc, QueryDesc, World, Query, ArchetypeView))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `world` line 1</sub>
@@ -56,13 +56,10 @@ Each is a factory, `Entity(value?, options?)`, that makes one field of a compone
 |---|---|---|---|---|
 | <a id="column-Entity"></a>`Entity` | `Entity` | `Uint32Array` | 2 | An Entity field: (index, generation) pairs. |
 
-```ogt
-column Entity {
-  doc "An Entity field: (index, generation) pairs."
-  array Uint32Array
-  stride 2
-  value Entity
-}
+```rust
+/// An Entity field: (index, generation) pairs.
+#[og::column(array = Uint32Array, stride = 2, value = Entity)]
+pub struct Entity;
 ```
 
-<sub>Module `world` line 11</sub>
+<sub>Module `world` line 10</sub>

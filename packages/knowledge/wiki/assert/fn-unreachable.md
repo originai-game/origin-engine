@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`assert`](../assert.md) · [index](../index.md)
 
@@ -21,15 +21,17 @@ og.assert.unreachable(name: string, details?: unknown | null): void
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn unreachable {
-  doc "This line never runs: running it is a violation."
-  host false
-  param name String "What reaching it would mean: `fell through the floor`."
-  param details Option.Json "Values worth seeing when it does." {
-    optional true
-  }
+```rust
+/// This line never runs: running it is a violation.
+#[og::host(false)]
+pub fn unreachable(
+    /// What reaching it would mean: `fell through the floor`.
+    name: String,
+    /// Values worth seeing when it does.
+    #[og::optional]
+    details: Option<Json>,
+) {
 }
 ```
 
-<sub>Module `assert` line 197</sub>
+<sub>Module `assert` line 273</sub>

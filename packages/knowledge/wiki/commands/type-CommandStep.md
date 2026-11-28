@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`commands`](../commands.md) · [index](../index.md)
 
@@ -14,15 +14,17 @@ One parsed step of a command script.
 | `action` | `string` | `""` | — | — | — | The action name. |
 | `args` | `readonly string[]` | `[]` | — | — | — | The arguments. |
 
-```ogt
-struct CommandStep {
-  doc "One parsed step of a command script."
-  field at f32 "When it runs, in simulation seconds from the start of the script." {
-    unit s
-  }
-  field action String "The action name."
-  field args List.String "The arguments."
+```rust
+/// One parsed step of a command script.
+pub struct CommandStep {
+    /// When it runs, in simulation seconds from the start of the script.
+    #[og::unit(s)]
+    pub at: f32,
+    /// The action name.
+    pub action: String,
+    /// The arguments.
+    pub args: List<String>,
 }
 ```
 
-<sub>Module `commands` line 61</sub>
+<sub>Module `commands` line 101</sub>

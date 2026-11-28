@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.render.dodecahedronGeometry(world: World, desc?: SolidGeometryDesc): Result<G
 
 Binding symbol `og_render_dodecahedron_geometry` · publish builds: kept
 
-```ogt
-fn dodecahedronGeometry {
-  doc "Make a dodecahedron (twelve pentagons, thirty-six triangles) for og.Mesh."
-  param world World "The world whose renderer owns the geometry."
-  param desc SolidGeometryDesc "Its radius and detail."
-  returns Result.Geometry
+```rust
+/// Make a dodecahedron (twelve pentagons, thirty-six triangles) for og.Mesh.
+pub fn dodecahedronGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// Its radius and detail.
+    desc: SolidGeometryDesc,
+) -> Result<Geometry> {
 }
 ```
 
-<sub>Module `render` line 3836</sub>
+<sub>Module `render` line 4379</sub>

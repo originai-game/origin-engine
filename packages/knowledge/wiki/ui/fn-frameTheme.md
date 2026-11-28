@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -16,11 +16,9 @@ og.ui.frameTheme(): UiTheme
 
 Binding symbol `og_ui_frame_theme` · publish builds: kept
 
-```ogt
-fn frameTheme {
-  doc "The style values of the frame being built: og.ui.theme without the world, for code that only builds UI (the components and patterns)."
-  returns UiTheme
-}
+```rust
+/// The style values of the frame being built: og.ui.theme without the world, for code that only builds UI (the components and patterns).
+pub fn frameTheme() -> UiTheme {}
 ```
 
-<sub>Module `ui` line 314</sub>
+<sub>Module `ui` line 396</sub>

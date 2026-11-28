@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ What a program observed: one answer per operation that ran. A false, or entity's
 | `refused` | `number \| null` | `null` | — | — | — | The index of the refusing operation, or null. |
 | `tick` | `number` | `0` | — | — | — | The tick after the last operation that ran. |
 
-```ogt
-struct ProbeProgramResult {
-  doc "What a program observed: one answer per operation that ran. A false, or entity's null, stops the program and `refused` names its index."
-  field results List.Json "The answers, in order."
-  field refused Option.u32 "The index of the refusing operation, or null."
-  field tick u32 "The tick after the last operation that ran."
+```rust
+/// What a program observed: one answer per operation that ran. A false, or entity's null, stops the program and `refused` names its index.
+pub struct ProbeProgramResult {
+    /// The answers, in order.
+    pub results: List<Json>,
+    /// The index of the refusing operation, or null.
+    pub refused: Option<u32>,
+    /// The tick after the last operation that ran.
+    pub tick: u32,
 }
 ```
 
-<sub>Module `probe` line 153</sub>
+<sub>Module `probe` line 207</sub>

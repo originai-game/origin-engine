@@ -332,7 +332,7 @@ pub(super) fn colour(m: &og_shape::tools::Material) -> [u8; 3] {
 }
 
 /// The project the model is in: `--project`, else the nearest folder
-/// above the model (or the current one) holding a project.ogt.
+/// above the model (or the current one) holding a project.ts.
 pub fn project_of(a: &Args, input: &super::Input) -> Result<Option<PathBuf>, Failure> {
     if let Some(p) = a.value(&["--project"])? {
         return Ok(Some(PathBuf::from(p)));

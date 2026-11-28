@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`sight`](../sight.md) · [index](../index.md)
 
@@ -23,14 +23,17 @@ og.sight.forget(world: World, team: number): Result<void>
 
 Binding symbol `og_sight_forget` · publish builds: kept
 
-```ogt
-fn forget {
-  doc "Forget what a team explored: its map is unexplored again but for what it sees this tick (a new round, a memory wipe)."
-  aliases "reset fog of war, clear explored, hide map again, unexplore"
-  param world World "The world."
-  param team u32 "The team (0 to 31)."
-  returns Result.Void "Refused for a world without an og.SightMap or a team over 31."
+```rust
+/// Forget what a team explored: its map is unexplored again but for what it sees this tick (a new round, a memory wipe).
+#[og::aliases("reset fog of war, clear explored, hide map again, unexplore")]
+#[og::returns("Refused for a world without an og.SightMap or a team over 31.")]
+pub fn forget(
+    /// The world.
+    world: World,
+    /// The team (0 to 31).
+    team: u32,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `sight` line 94</sub>
+<sub>Module `sight` line 123</sub>

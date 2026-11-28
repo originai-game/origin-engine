@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.load.progress(world: World, asset: Asset): Result<LoadProgress>
 
 Binding symbol `og_load_progress` · publish builds: kept
 
-```ogt
-fn progress {
-  doc "How far a load has arrived: a bundle og.load.bundle opened, or any handle (a cooked load answers ready at once). Answered from what the host has received, for a loading screen; natively a read completes at once."
-  param world World "The world that owns the asset."
-  param asset Asset "The handle."
-  returns Result.LoadProgress "Refused for a handle that is not alive."
+```rust
+/// How far a load has arrived: a bundle og.load.bundle opened, or any handle (a cooked load answers ready at once). Answered from what the host has received, for a loading screen; natively a read completes at once.
+#[og::returns("Refused for a handle that is not alive.")]
+pub fn progress(
+    /// The world that owns the asset.
+    world: World,
+    /// The handle.
+    asset: Asset,
+) -> Result<LoadProgress> {
 }
 ```
 
-<sub>Module `load` line 234</sub>
+<sub>Module `load` line 291</sub>

@@ -68,7 +68,7 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
     h.refresh(world);
     // Timelines' material tracks, at their time (presentation only).
     crate::bind::timeline::present(world, rs);
-    // The art contract this frame (nothing without project.ogt's `look`).
+    // The art contract this frame (nothing without project.ts's `look`).
     super::art::frame(world, rs);
     // A review camera frames what the last frame drew for its entity, so
     // the models below pick their levels for it (once more at the end).

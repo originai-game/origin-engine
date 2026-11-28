@@ -1,5 +1,5 @@
 //! Conformance (docs/art.md §2.3): the cook makes every asset meet the
-//! project's art contract (project.ogt's `look`, flattened, its art
+//! project's art contract (project.ts's `look`, flattened, its art
 //! blocks: `look::contract`) as it cooks it. A source is never written:
 //! each pass rewrites the in-memory `Source` the rest of the cook reads
 //! (the conformed image in `Source::conformed`, a sheet's text, an extra
@@ -11,7 +11,7 @@
 //! images: stream A2) and `mesh` (models, the textures they use, clips and
 //! flipbooks' timing: stream A3, held through `MeshOptions.conform`, its
 //! changes notes starting `conform:` on the asset's report). What they share is here: the report's lines and
-//! the opt-outs (`conform off` in an asset's `.ogt`, project.ogt's
+//! the opt-outs (`conform off` in an asset's TS declaration, project.ts's
 //! `conform { off "<path>" }`).
 
 pub mod mesh;
@@ -40,7 +40,7 @@ pub enum ConformAction {
     Changed,
     /// The asset meets the contract as it is.
     Unchanged,
-    /// The asset opted out: `conform off`, or project.ogt's `conform` block.
+    /// The asset opted out: `conform off`, or project.ts's `conform` block.
     Off,
 }
 
@@ -174,7 +174,7 @@ pub(super) fn model_role(s: &super::Source) -> Result<ModelRole, String> {
     })
 }
 
-/// project.ogt's `conform { off "sprites/raw/*" "ui/logo.png" }`: the
+/// project.ts's `conform { off "sprites/raw/*" "ui/logo.png" }`: the
 /// assets no pass conforms, by asset id or pattern (`*` within one path
 /// segment, `**` across segments, a trailing `/` a whole folder).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -209,7 +209,7 @@ pub(super) fn matches(pattern: &str, id: &str) -> bool {
     go(pattern.as_bytes(), id.as_bytes())
 }
 
-/// An asset's own `conform` line (its `.ogt`, or an image's import
+/// An asset's own `conform` setting (its TS declaration or `file.import`
 /// settings): `conform off`, `conform <role>` (`sprite`, `ui`), and a
 /// block of settings (`conform { size 32 }`, `conform sprite { size 32 }`).
 #[derive(Clone, Debug, Default, PartialEq)]

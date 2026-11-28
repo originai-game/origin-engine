@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -19,28 +19,31 @@ A named state machine. The first layer supplies root motion and AnimationGraph.s
 | `transitions` | `readonly GraphTransition[]` | `[]` | — | — | optional | Priority order; first eligible transition fires. |
 | `mask` | `Readonly<Record<string, number>>` | `{}` | — | — | optional | Skeleton node names to subtree weights in 0..1; omitted means all joints. |
 
-```ogt
-struct GraphLayer {
-  doc "A named state machine. The first layer supplies root motion and AnimationGraph.state."
-  field name String "Unique layer name."
-  field mode GraphLayerMode "Pose combination; omitted is override." {
-    optional true
-  }
-  field weight f32 "Fixed weight in 0..1; omitted is one. Exclusive with weightParam." {
-    optional true
-  }
-  field weightParam String "Parameter-driven weight, clamped to 0..1 at playback." {
-    optional true
-  }
-  field states List.GraphState "At least one state, in state-index order."
-  field entry String "Initial state name."
-  field transitions List.GraphTransition "Priority order; first eligible transition fires." {
-    optional true
-  }
-  field mask Map.f32 "Skeleton node names to subtree weights in 0..1; omitted means all joints." {
-    optional true
-  }
+```rust
+/// A named state machine. The first layer supplies root motion and AnimationGraph.state.
+pub struct GraphLayer {
+    /// Unique layer name.
+    pub name: String,
+    /// Pose combination; omitted is override.
+    #[og::optional]
+    pub mode: GraphLayerMode,
+    /// Fixed weight in 0..1; omitted is one. Exclusive with weightParam.
+    #[og::optional]
+    pub weight: f32,
+    /// Parameter-driven weight, clamped to 0..1 at playback.
+    #[og::optional]
+    pub weightParam: String,
+    /// At least one state, in state-index order.
+    pub states: List<GraphState>,
+    /// Initial state name.
+    pub entry: String,
+    /// Priority order; first eligible transition fires.
+    #[og::optional]
+    pub transitions: List<GraphTransition>,
+    /// Skeleton node names to subtree weights in 0..1; omitted means all joints.
+    #[og::optional]
+    pub mask: Map<f32>,
 }
 ```
 
-<sub>Module `anim` line 769</sub>
+<sub>Module `anim` line 889</sub>

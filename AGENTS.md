@@ -99,7 +99,7 @@ status `docs/roadmap.md`. Platform contracts implemented here:
 - **Rust stays inside the engine.** Game code is TypeScript; a game author
   never runs `cargo`.
 - **One API, two hosts.** The TypeScript API is generated from one IDL
-  (`crates/og-api/api/*.ogt`) for the wasm and native hosts; a member on one
+  (`crates/og-api/api/*.rs`) for the wasm and native hosts; a member on one
   and not the other is a bug. Backend limits are capability queries.
   Generated `.d.ts` and wiki are drift-checked; never hand-edit them.
 - **Deterministic by construction.** Fixed tick, seeded randomness, no wall
@@ -110,13 +110,12 @@ status `docs/roadmap.md`. Platform contracts implemented here:
 - **Reflection is the single schema** for the inspector, Tune, the probe,
   scene records and the wiki. Author configuration is `project.ts`, with ordinary
   `og-project.json` as the sole project marker and name/engine/look authority.
-  Content TS evaluates to schema-checked IR and cooks into `.ogb`; it never
-  serializes through OGT. Scene/prefab/scatter consume captured native TS data;
+  Content TS evaluates to schema-checked `OGAV\x01` binary IR and cooks directly
+  into `.ogb` blobs and binary `cooked/bundle.ogb` manifests without any text
+  intermediary. Scene/prefab/scatter consume captured native TS data;
   Inspector/Tune changes memory only, while `og set` edits checked TS literals.
   Looks consume checked TS and native binary values, including embedded presets.
-  The foundation's scanned Yarn catalogue remains until its domain cutover;
-  remove its author parser with that cutover. OGT then remains internal text
-  (IDL, dumps and probe transport), not another author path.
+  Host ABI calls cross on the unified `OGWire` binary codec.
 - **The API is for a reader who has never seen it.** Zero-value desc structs,
   no hidden state, errors as values, the three.js vocabulary where it fits.
 - **Structure rules** (`docs/design.md` §2.1): a runtime module is built

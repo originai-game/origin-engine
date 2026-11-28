@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -16,13 +16,17 @@ Token `og.Contact`, registered under the schema name `og.Contact`; its value typ
 | `b` | `Entity` | `0` | — | — | — | The entity with the higher id. |
 | `sensor` | `number` | `0` | — | — | — | 0 for two solids; an overlap with a sensor otherwise: 1 a is the sensor, 2 b is, 3 both are. |
 
-```ogt
-event Contact {
-  doc "One pair in contact at the end of a step, sent every tick for every touching pair: how a game asks what is touching what right now."
-  field a Entity "The entity with the lower id."
-  field b Entity "The entity with the higher id."
-  field sensor u32 "0 for two solids; an overlap with a sensor otherwise: 1 a is the sensor, 2 b is, 3 both are."
+```rust
+/// One pair in contact at the end of a step, sent every tick for every touching pair: how a game asks what is touching what right now.
+#[og::event]
+pub struct Contact {
+    /// The entity with the lower id.
+    pub a: Entity,
+    /// The entity with the higher id.
+    pub b: Entity,
+    /// 0 for two solids; an overlap with a sensor otherwise: 1 a is the sensor, 2 b is, 3 both are.
+    pub sensor: u32,
 }
 ```
 
-<sub>Module `physics` line 374</sub>
+<sub>Module `physics` line 454</sub>

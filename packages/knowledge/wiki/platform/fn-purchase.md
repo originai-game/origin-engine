@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.platform.purchase(world: World, desc?: PurchaseDesc): Result<number>
 
 Binding symbol `og_platform_purchase` · publish builds: kept
 
-```ogt
-fn purchase {
-  doc "Ask the player to buy a product: the host shows its own purchase sheet and takes the money. The answer is the host's word on it; deliver a consumable with og.platform.grant and then og.platform.consume."
-  param world World "The world."
-  param desc PurchaseDesc "The product and how many."
-  returns Result.u32 "Refused for a malformed product id. Data `{ purchase, product, quantity, state }`: state `completed` or `pending` (a parent's approval or a payment; a `purchase` notice settles it). Errors: `cancelled` (the player backed out), `not_found`, `conflict` (a durable already owned), `unavailable`."
+```rust
+/// Ask the player to buy a product: the host shows its own purchase sheet and takes the money. The answer is the host's word on it; deliver a consumable with og.platform.grant and then og.platform.consume.
+#[og::returns(
+    "Refused for a malformed product id. Data `{ purchase, product, quantity, state }`: state `completed` or `pending` (a parent's approval or a payment; a `purchase` notice settles it). Errors: `cancelled` (the player backed out), `not_found`, `conflict` (a durable already owned), `unavailable`."
+)]
+pub fn purchase(
+    /// The world.
+    world: World,
+    /// The product and how many.
+    desc: PurchaseDesc,
+) -> Result<u32> {
 }
 ```
 
-<sub>Module `platform` line 338</sub>
+<sub>Module `platform` line 467</sub>

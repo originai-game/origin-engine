@@ -8,7 +8,7 @@
 //!   to an ending, as the choices, outcomes and cuts that take it, and the
 //!   endings no route reaches.
 //!
-//! The project.ogt `flow` dialogue comes first. A route through a logic
+//! The project.ts `flow` dialogue comes first. A route through a logic
 //! node's condition is marked `condition`: it is taken only when the
 //! story's variables send it that way.
 

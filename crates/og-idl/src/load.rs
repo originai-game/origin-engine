@@ -1,22 +1,509 @@
-//! Reads the `.ogt` tree of `api/<module>.ogt` into the IDL model.
+//! Reads Rust-as-IDL files (`crates/og-api/api/mod.rs` and `<part>.rs`) via
+//! `syn` into the IDL model.
 //!
-//! Shape errors (an unknown key, a missing name, a malformed type) are
+//! Shape errors (an unknown attribute, a missing name, a malformed type) are
 //! reported here; meaning errors (an unknown type, a duplicate, a missing doc)
 //! are the validator's.
 
 use crate::Diagnostic;
 use crate::model::*;
-use crate::values::{as_f64, show};
-use og_core::ogt::{Entry as Node, Value};
+use proc_macro2::Span;
+use syn::ext::IdentExt;
+use syn::parse::{Parse, ParseStream};
+use syn::punctuated::Punctuated;
+use syn::spanned::Spanned;
+use syn::{
+    Attribute, Expr, Field as SynField, Fields as SynFields, FnArg, GenericArgument, GenericParam,
+    Ident, Item as SynItem, Lit, Meta, Pat, PathArguments, ReturnType, Token, TraitItem, Type,
+    TypeParamBound, UnOp, Variant as SynVariant,
+};
 
-/// The entries of a block, or none for a line without one.
-fn children(node: &Node) -> &[Node] {
-    node.block.as_ref().map_or(&[], |b| b.entries.as_slice())
-}
-
+#[derive(Default)]
 pub(crate) struct Loader {
     pub diags: Vec<Diagnostic>,
 }
+
+/// Reads `pub const PARTS: &[&str] = &[ ... ];` from `crates/og-api/api/mod.rs`.
+pub(crate) fn read_parts_manifest(src: &str) -> Result<Vec<String>, Vec<Diagnostic>> {
+    let file = syn::parse_file(src).map_err(|e| {
+        vec![Diagnostic {
+            line: e.span().start().line,
+            message: e.to_string(),
+        }]
+    })?;
+    for item in file.items {
+        if let SynItem::Const(c) = item
+            && c.ident == "PARTS"
+        {
+            let arr = match c.expr.as_ref() {
+                Expr::Reference(r) => match r.expr.as_ref() {
+                    Expr::Array(a) => a,
+                    other => {
+                        return Err(vec![Diagnostic {
+                            line: other.span().start().line,
+                            message: "PARTS must be `&[\"prelude.rs\", ...]`".into(),
+                        }]);
+                    }
+                },
+                Expr::Array(a) => a,
+                other => {
+                    return Err(vec![Diagnostic {
+                        line: other.span().start().line,
+                        message: "PARTS must be `&[\"prelude.rs\", ...]`".into(),
+                    }]);
+                }
+            };
+            let mut names = Vec::with_capacity(arr.elems.len());
+            for elem in &arr.elems {
+                match elem {
+                    Expr::Lit(l) => match &l.lit {
+                        Lit::Str(s) => names.push(s.value()),
+                        _ => {
+                            return Err(vec![Diagnostic {
+                                line: l.span().start().line,
+                                message: "PARTS entries must be string literals".into(),
+                            }]);
+                        }
+                    },
+                    other => {
+                        return Err(vec![Diagnostic {
+                            line: other.span().start().line,
+                            message: "PARTS entries must be string literals".into(),
+                        }]);
+                    }
+                }
+            }
+            return Ok(names);
+        }
+    }
+    Err(vec![Diagnostic {
+        line: 1,
+        message: "api/mod.rs must declare `pub const PARTS: &[&str] = &[...];`".into(),
+    }])
+}
+
+fn unraw(ident: &Ident) -> String {
+    ident.unraw().to_string()
+}
+
+fn line_of(span: Span, offset: usize) -> usize {
+    span.start().line + offset
+}
+
+fn attrs_line(attrs: &[Attribute], fallback: Span, offset: usize) -> usize {
+    let span = attrs.first().map_or(fallback, |a| a.span());
+    line_of(span, offset)
+}
+
+fn og_attr_name(attr: &Attribute) -> Option<String> {
+    let segs: Vec<String> = attr
+        .path()
+        .segments
+        .iter()
+        .map(|s| unraw(&s.ident))
+        .collect();
+    if segs.len() == 2 && segs[0] == "og" {
+        Some(segs[1].clone())
+    } else {
+        None
+    }
+}
+
+fn doc_attr(attr: &Attribute) -> Option<String> {
+    if !attr.path().is_ident("doc") {
+        return None;
+    }
+    let Meta::NameValue(nv) = &attr.meta else {
+        return None;
+    };
+    let Expr::Lit(l) = &nv.value else {
+        return None;
+    };
+    let Lit::Str(s) = &l.lit else {
+        return None;
+    };
+    let val = s.value();
+    Some(val.strip_prefix(' ').unwrap_or(&val).to_string())
+}
+
+// ── Custom syn parsers for #[og::...] attribute arguments ───────────────────
+
+struct SingleLitStr(String);
+impl Parse for SingleLitStr {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let s: syn::LitStr = input.parse()?;
+        if !input.is_empty() {
+            return Err(input.error("unexpected extra tokens"));
+        }
+        Ok(Self(s.value()))
+    }
+}
+
+struct SingleBool(bool);
+impl Parse for SingleBool {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let b: syn::LitBool = input.parse()?;
+        if !input.is_empty() {
+            return Err(input.error("unexpected extra tokens"));
+        }
+        Ok(Self(b.value))
+    }
+}
+
+struct SingleNumber(f64);
+impl Parse for SingleNumber {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let lit = parse_literal(input)?;
+        if !input.is_empty() {
+            return Err(input.error("unexpected extra tokens"));
+        }
+        lit.as_f64()
+            .map(Self)
+            .ok_or_else(|| input.error("expected a number"))
+    }
+}
+
+struct IdentList(Vec<String>);
+impl Parse for IdentList {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let mut out = Vec::new();
+        while !input.is_empty() {
+            let id = Ident::parse_any(input)?;
+            out.push(unraw(&id));
+            if input.peek(Token![,]) {
+                let _: Token![,] = input.parse()?;
+            } else if !input.is_empty() {
+                return Err(input.error("expected `,`"));
+            }
+        }
+        Ok(Self(out))
+    }
+}
+
+struct StrList(Vec<String>);
+impl Parse for StrList {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let mut out = Vec::new();
+        while !input.is_empty() {
+            let s: syn::LitStr = input.parse()?;
+            out.push(s.value());
+            if input.peek(Token![,]) {
+                let _: Token![,] = input.parse()?;
+            } else if !input.is_empty() {
+                return Err(input.error("expected `,`"));
+            }
+        }
+        Ok(Self(out))
+    }
+}
+
+fn parse_literal(input: ParseStream<'_>) -> syn::Result<Literal> {
+    if input.peek(syn::LitStr) {
+        let s: syn::LitStr = input.parse()?;
+        return Ok(Literal::String(s.value()));
+    }
+    let neg = if input.peek(Token![-]) {
+        let _: Token![-] = input.parse()?;
+        true
+    } else {
+        false
+    };
+    if input.peek(syn::LitInt) {
+        let i: syn::LitInt = input.parse()?;
+        let text = if neg {
+            format!("-{}", i.base10_digits())
+        } else {
+            i.base10_digits().to_string()
+        };
+        let value = text
+            .parse::<f64>()
+            .map_err(|_| syn::Error::new(i.span(), "invalid number"))?;
+        return Ok(Literal::Number { text, value });
+    }
+    if input.peek(syn::LitFloat) {
+        let f: syn::LitFloat = input.parse()?;
+        let text = if neg {
+            format!("-{}", f.base10_digits())
+        } else {
+            f.base10_digits().to_string()
+        };
+        let value = text
+            .parse::<f64>()
+            .map_err(|_| syn::Error::new(f.span(), "invalid number"))?;
+        return Ok(Literal::Number { text, value });
+    }
+    if neg {
+        return Err(input.error("expected a number after `-`"));
+    }
+    if input.peek(syn::LitBool) {
+        let b: syn::LitBool = input.parse()?;
+        return Ok(Literal::Word(if b.value { "true" } else { "false" }.into()));
+    }
+    let head = Ident::parse_any(input)?;
+    let mut word = unraw(&head);
+    while input.peek(Token![.]) || input.peek(Token![-]) {
+        if input.peek(Token![.]) {
+            let _: Token![.] = input.parse()?;
+            word.push('.');
+        } else {
+            let _: Token![-] = input.parse()?;
+            word.push('-');
+        }
+        let part = Ident::parse_any(input)?;
+        word.push_str(&unraw(&part));
+    }
+    Ok(Literal::Word(word))
+}
+
+struct LiteralList(Vec<Literal>);
+impl Parse for LiteralList {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let mut out = Vec::new();
+        while !input.is_empty() {
+            out.push(parse_literal(input)?);
+            if input.peek(Token![,]) {
+                let _: Token![,] = input.parse()?;
+            } else if !input.is_empty() {
+                return Err(input.error("expected `,`"));
+            }
+        }
+        Ok(Self(out))
+    }
+}
+
+struct ModuleAttr {
+    name: Option<String>,
+    place: Place,
+    publish: bool,
+    split: Vec<String>,
+    core: Vec<String>,
+}
+
+impl Parse for ModuleAttr {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let mut out = ModuleAttr {
+            name: None,
+            place: Place::Namespace,
+            publish: true,
+            split: Vec::new(),
+            core: Vec::new(),
+        };
+        while !input.is_empty() {
+            let key = Ident::parse_any(input)?;
+            let k = unraw(&key);
+            if k == "place" && input.peek(Token![=]) {
+                let _: Token![=] = input.parse()?;
+                let v = unraw(&Ident::parse_any(input)?);
+                out.place = match v.as_str() {
+                    "namespace" => Place::Namespace,
+                    "root" => Place::Root,
+                    "top" => Place::Top,
+                    _ => {
+                        return Err(syn::Error::new(
+                            key.span(),
+                            "`place` is one of namespace, root, top",
+                        ));
+                    }
+                };
+            } else if k == "publish" && input.peek(Token![=]) {
+                let _: Token![=] = input.parse()?;
+                let b: syn::LitBool = input.parse()?;
+                out.publish = b.value;
+            } else if k == "split" && input.peek(syn::token::Paren) {
+                let content;
+                syn::parenthesized!(content in input);
+                let words = content.parse::<IdentList>()?.0;
+                if words == ["none"] {
+                    out.split.clear();
+                } else if !words.is_empty() && !words.iter().any(|w| w == "none") {
+                    out.split.extend(words);
+                } else {
+                    return Err(syn::Error::new(
+                        key.span(),
+                        "`split` names engine wasm modules or `none`",
+                    ));
+                }
+            } else if k == "core" && input.peek(syn::token::Paren) {
+                let content;
+                syn::parenthesized!(content in input);
+                let words = content.parse::<IdentList>()?.0;
+                if words.is_empty() {
+                    return Err(syn::Error::new(key.span(), "`core(...)` cannot be empty"));
+                }
+                out.core.extend(words);
+            } else if out.name.is_none() && !input.peek(Token![=]) && !input.peek(syn::token::Paren)
+            {
+                out.name = Some(k);
+            } else {
+                return Err(syn::Error::new(
+                    key.span(),
+                    format!("unknown option `{k}` in `og::module`"),
+                ));
+            }
+            if input.peek(Token![,]) {
+                let _: Token![,] = input.parse()?;
+            } else if !input.is_empty() {
+                return Err(input.error("expected `,`"));
+            }
+        }
+        Ok(out)
+    }
+}
+
+struct ColumnAttr {
+    array: String,
+    stride: u32,
+    capacity: bool,
+    list: bool,
+    value: TypeRef,
+}
+
+impl Parse for ColumnAttr {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let mut out = ColumnAttr {
+            array: String::new(),
+            stride: 0,
+            capacity: false,
+            list: false,
+            value: TypeRef::named(""),
+        };
+        while !input.is_empty() {
+            let key = Ident::parse_any(input)?;
+            let k = unraw(&key);
+            match k.as_str() {
+                "array" => {
+                    let _: Token![=] = input.parse()?;
+                    out.array = unraw(&Ident::parse_any(input)?);
+                }
+                "stride" => {
+                    let _: Token![=] = input.parse()?;
+                    let n: syn::LitInt = input.parse()?;
+                    out.stride = n.base10_parse()?;
+                }
+                "capacity" => {
+                    if input.peek(Token![=]) {
+                        let _: Token![=] = input.parse()?;
+                        let b: syn::LitBool = input.parse()?;
+                        out.capacity = b.value;
+                    } else {
+                        out.capacity = true;
+                    }
+                }
+                "list" => {
+                    if input.peek(Token![=]) {
+                        let _: Token![=] = input.parse()?;
+                        let b: syn::LitBool = input.parse()?;
+                        out.list = b.value;
+                    } else {
+                        out.list = true;
+                    }
+                }
+                "value" => {
+                    let _: Token![=] = input.parse()?;
+                    let ty: Type = input.parse()?;
+                    out.value = parse_type_ref(&ty)
+                        .ok_or_else(|| syn::Error::new(ty.span(), "invalid column value type"))?;
+                }
+                _ => {
+                    return Err(syn::Error::new(
+                        key.span(),
+                        format!("unknown option `{k}` in `og::column`"),
+                    ));
+                }
+            }
+            if input.peek(Token![,]) {
+                let _: Token![,] = input.parse()?;
+            } else if !input.is_empty() {
+                return Err(input.error("expected `,`"));
+            }
+        }
+        Ok(out)
+    }
+}
+
+struct UnionAttr {
+    tag: String,
+}
+
+impl Parse for UnionAttr {
+    fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
+        let key = Ident::parse_any(input)?;
+        if unraw(&key) != "tag" {
+            return Err(syn::Error::new(key.span(), "expected `tag = \"...\"`"));
+        }
+        let _: Token![=] = input.parse()?;
+        let s: syn::LitStr = input.parse()?;
+        if !input.is_empty() {
+            return Err(input.error("unexpected extra tokens"));
+        }
+        Ok(Self { tag: s.value() })
+    }
+}
+
+fn parse_type_ref(ty: &Type) -> Option<TypeRef> {
+    let Type::Path(tp) = ty else {
+        return None;
+    };
+    if tp.qself.is_some() || tp.path.segments.len() != 1 {
+        return None;
+    }
+    let seg = tp.path.segments.first()?;
+    let name = unraw(&seg.ident);
+    let args = match &seg.arguments {
+        PathArguments::None => Vec::new(),
+        PathArguments::AngleBracketed(ab) => {
+            let mut out = Vec::with_capacity(ab.args.len());
+            for arg in &ab.args {
+                match arg {
+                    GenericArgument::Type(t) => out.push(parse_type_ref(t)?),
+                    GenericArgument::Const(Expr::Lit(l)) => {
+                        let Lit::Int(i) = &l.lit else {
+                            return None;
+                        };
+                        out.push(TypeRef::Int(i.base10_parse().ok()?));
+                    }
+                    _ => return None,
+                }
+            }
+            out
+        }
+        PathArguments::Parenthesized(_) => return None,
+    };
+    Some(TypeRef::Named { name, args })
+}
+
+fn parse_expr_literal(expr: &Expr) -> Option<Literal> {
+    match expr {
+        Expr::Lit(l) => match &l.lit {
+            Lit::Str(s) => Some(Literal::String(s.value())),
+            Lit::Bool(b) => Some(Literal::Word(if b.value { "true" } else { "false" }.into())),
+            Lit::Int(i) => {
+                let text = i.base10_digits().to_string();
+                let value = text.parse::<f64>().ok()?;
+                Some(Literal::Number { text, value })
+            }
+            Lit::Float(f) => {
+                let text = f.base10_digits().to_string();
+                let value = text.parse::<f64>().ok()?;
+                Some(Literal::Number { text, value })
+            }
+            _ => None,
+        },
+        Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => match parse_expr_literal(&u.expr)? {
+            Literal::Number { text, value } => Some(Literal::Number {
+                text: format!("-{text}"),
+                value: -value,
+            }),
+            _ => None,
+        },
+        Expr::Path(p) if p.qself.is_none() && p.path.segments.len() == 1 => {
+            Some(Literal::Word(unraw(&p.path.segments[0].ident)))
+        }
+        _ => None,
+    }
+}
+
+// ── Loader implementation ───────────────────────────────────────────────────
 
 impl Loader {
     fn error(&mut self, line: usize, message: impl Into<String>) {
@@ -26,132 +513,255 @@ impl Loader {
         });
     }
 
-    pub fn api(&mut self, nodes: &[Node]) -> Api {
-        let mut api = Api::default();
-        for node in nodes {
-            match node.key.as_str() {
-                "package" => api.package = self.string_value(node).unwrap_or_default(),
-                "doc" => api.doc.extend(self.doc_line(node)),
-                "unit" => {
-                    if let Some(name) = self.name(node, "unit") {
-                        let doc = self.doc(node, 1);
-                        api.units.push(Unit {
-                            name,
-                            doc,
-                            line: node.line,
-                        });
+    pub fn load_file(&mut self, src: &str, offset: usize, api: &mut Api) {
+        let file = match syn::parse_file(src) {
+            Ok(f) => f,
+            Err(e) => {
+                self.error(line_of(e.span(), offset), e.to_string());
+                return;
+            }
+        };
+
+        let mut inner_docs = Vec::new();
+        let mut is_package = false;
+        let mut file_module: Option<(ModuleAttr, usize)> = None;
+        let mut file_part: Option<(String, usize)> = None;
+
+        for attr in &file.attrs {
+            if let Some(d) = doc_attr(attr) {
+                inner_docs.push(d);
+                continue;
+            }
+            let Some(name) = og_attr_name(attr) else {
+                self.error(
+                    line_of(attr.span(), offset),
+                    "unknown inner attribute; expected `#[og::package]`, `#[og::module]` or `#[og::part]`",
+                );
+                continue;
+            };
+            match name.as_str() {
+                "package" => match attr.parse_args::<SingleLitStr>() {
+                    Ok(SingleLitStr(pkg)) => {
+                        api.package = pkg;
+                        is_package = true;
                     }
-                }
-                "module" => {
-                    if let Some(m) = self.module(node) {
-                        api.modules.push(m);
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "module" => match attr.parse_args::<ModuleAttr>() {
+                    Ok(ma) => {
+                        let line = attrs_line(&file.attrs, attr.span(), offset);
+                        file_module = Some((ma, line));
                     }
-                }
-                other => self.error(
-                    node.line,
-                    format!(
-                        "unknown top-level key `{other}`: expected package, doc, unit or module"
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "part" => match attr.parse_args::<IdentList>() {
+                    Ok(IdentList(names)) if names.len() == 1 => {
+                        file_part = Some((names[0].clone(), line_of(attr.span(), offset)));
+                    }
+                    Ok(_) => self.error(
+                        line_of(attr.span(), offset),
+                        "`#![og::part(<module>)]` names one module",
                     ),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                other => self.error(
+                    line_of(attr.span(), offset),
+                    format!("unknown inner attribute `og::{other}`"),
                 ),
             }
         }
-        api
-    }
 
-    fn module(&mut self, node: &Node) -> Option<Module> {
-        let name = self.name(node, "module")?;
-        let mut module = Module {
-            name,
-            doc: self.inline(node, 1),
-            place: Place::Namespace,
-            publish: true,
-            core: Vec::new(),
-            split: Vec::new(),
-            items: Vec::new(),
-            line: node.line,
-        };
-        for child in children(node) {
-            match child.key.as_str() {
-                "doc" => module.doc.extend(self.doc_line(child)),
-                "core" => {
-                    let words: Option<Vec<&str>> =
-                        child.values.iter().map(Value::as_word).collect();
-                    match words {
-                        Some(w) if !w.is_empty() => {
-                            module.core.extend(w.into_iter().map(str::to_string))
+        if let Some((ma, line)) = file_module {
+            let Some(name) = ma.name else {
+                self.error(line, "`#![og::module(<name>, ...)]` requires a module name");
+                return;
+            };
+            let mut module = Module {
+                name,
+                doc: inner_docs,
+                place: ma.place,
+                publish: ma.publish,
+                core: ma.core,
+                split: ma.split,
+                items: Vec::new(),
+                line,
+            };
+            self.load_module_items(&file.items, offset, &mut module);
+            api.modules.push(module);
+            return;
+        }
+
+        if let Some((target, line)) = file_part {
+            let Some(module) = api.modules.iter_mut().find(|m| m.name == target) else {
+                self.error(
+                    line,
+                    format!("`#![og::part({target})]` refers to undeclared module `{target}`"),
+                );
+                return;
+            };
+            self.load_module_items(&file.items, offset, module);
+            return;
+        }
+
+        if is_package || !inner_docs.is_empty() {
+            api.doc.extend(inner_docs);
+        }
+
+        // Top-level file (prelude.rs or single-file IDL): units and inline `pub mod`.
+        for item in &file.items {
+            match item {
+                SynItem::Struct(s) => {
+                    let line = attrs_line(&s.attrs, s.span(), offset);
+                    let mut doc = Vec::new();
+                    let mut is_unit = false;
+                    for attr in &s.attrs {
+                        if let Some(d) = doc_attr(attr) {
+                            doc.push(d);
+                        } else if og_attr_name(attr).as_deref() == Some("unit") {
+                            is_unit = true;
+                        } else {
+                            self.error(
+                                line_of(attr.span(), offset),
+                                "unknown attribute on top-level struct; expected `#[og::unit]`",
+                            );
                         }
-                        _ => self.error(
-                            child.line,
-                            "`core` lists the module's core items by name, written bare",
-                        ),
+                    }
+                    if is_unit {
+                        api.units.push(Unit {
+                            name: unraw(&s.ident),
+                            doc,
+                            line,
+                        });
+                    } else {
+                        self.error(
+                            line,
+                            "top-level struct must be marked `#[og::unit]` (types live inside a module)",
+                        );
                     }
                 }
-                "split" => module.split = self.split(child).unwrap_or_default(),
-                "place" => match child.values.first().and_then(Value::as_word) {
-                    Some("namespace") => module.place = Place::Namespace,
-                    Some("root") => module.place = Place::Root,
-                    Some("top") => module.place = Place::Top,
-                    _ => self.error(child.line, "`place` is one of namespace, root, top"),
-                },
-                "publish" => module.publish = self.bool_value(child).unwrap_or(true),
-                _ => {
-                    if let Some(item) = self.item(child) {
-                        module.items.push(item);
+                SynItem::Mod(m) => {
+                    let line = attrs_line(&m.attrs, m.span(), offset);
+                    let mut doc = Vec::new();
+                    let mut ma = ModuleAttr {
+                        name: None,
+                        place: Place::Namespace,
+                        publish: true,
+                        split: Vec::new(),
+                        core: Vec::new(),
+                    };
+                    for attr in &m.attrs {
+                        if let Some(d) = doc_attr(attr) {
+                            doc.push(d);
+                        } else if og_attr_name(attr).as_deref() == Some("module") {
+                            match attr.parse_args::<ModuleAttr>() {
+                                Ok(parsed) => ma = parsed,
+                                Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                            }
+                        } else {
+                            self.error(
+                                line_of(attr.span(), offset),
+                                "unknown attribute on module; expected `#[og::module(...)]`",
+                            );
+                        }
                     }
+                    let mut module = Module {
+                        name: ma.name.unwrap_or_else(|| unraw(&m.ident)),
+                        doc,
+                        place: ma.place,
+                        publish: ma.publish,
+                        core: ma.core,
+                        split: ma.split,
+                        items: Vec::new(),
+                        line,
+                    };
+                    if let Some((_, items)) = &m.content {
+                        self.load_module_items(items, offset, &mut module);
+                    }
+                    api.modules.push(module);
+                }
+                other => {
+                    self.error(
+                        line_of(other.span(), offset),
+                        "unexpected top-level item; expected `#[og::unit] pub struct` or `pub mod`",
+                    );
                 }
             }
         }
-        Some(module)
     }
 
-    fn item(&mut self, node: &Node) -> Option<Item> {
-        Some(match node.key.as_str() {
-            "fn" => Item::Fn(self.function(node)?),
-            "const" => Item::Const(self.constant(node)?),
-            "handle" => {
-                let name = self.name(node, "handle")?;
-                Item::Handle(Handle {
-                    doc: self.doc(node, 1),
-                    name,
-                    line: node.line,
-                })
+    fn load_module_items(&mut self, items: &[SynItem], offset: usize, module: &mut Module) {
+        for item in items {
+            match item {
+                SynItem::Fn(f) => {
+                    if let Some(it) = self.load_fn_item(f, offset) {
+                        module.items.push(it);
+                    }
+                }
+                SynItem::Const(c) => {
+                    if let Some(it) = self.load_const_item(c, offset) {
+                        module.items.push(it);
+                    }
+                }
+                SynItem::Struct(s) => {
+                    if let Some(it) = self.load_struct_item(s, offset) {
+                        module.items.push(it);
+                    }
+                }
+                SynItem::Enum(e) => {
+                    if let Some(it) = self.load_enum_item(e, offset) {
+                        module.items.push(it);
+                    }
+                }
+                SynItem::Trait(t) => {
+                    if let Some(it) = self.load_trait_item(t, offset) {
+                        module.items.push(it);
+                    }
+                }
+                SynItem::Impl(imp) => {
+                    self.load_resource_methods(imp, offset, module);
+                }
+                other => self.error(
+                    line_of(other.span(), offset),
+                    "unexpected item in IDL module; expected fn, const, struct, enum, trait or impl",
+                ),
             }
-            "struct" => Item::Struct(self.structure(node)?),
-            "enum" => Item::Enum(self.enumeration(node)?),
-            "union" => Item::Union(self.union(node)?),
-            "interface" => Item::Interface(self.interface(node)?),
-            "callback" => Item::Callback(self.callback(node)?),
-            "column" => Item::Column(self.column(node)?),
-            "component" => Item::Record(self.record(node, RecordKind::Component)?),
-            "resource" => Item::Record(self.record(node, RecordKind::Resource)?),
-            "event" => Item::Record(self.record(node, RecordKind::Event)?),
-            "value" => {
-                let name = self.name(node, "value")?;
-                let ty = self.decl_type(node, "value")?;
-                Item::Value(ValueDecl {
-                    doc: self.doc(node, 2),
-                    name,
-                    ty,
-                    line: node.line,
-                })
-            }
-            other => {
-                self.error(
-                    node.line,
-                    format!(
-                        "unknown key `{other}` in a module: expected doc, place, publish, fn, const, value, handle, struct, enum, union, interface, callback, column, component, resource or event"
-                    ),
-                );
-                return None;
-            }
-        })
+        }
     }
 
-    fn function(&mut self, node: &Node) -> Option<Function> {
-        let name = self.name(node, "fn")?;
-        let mut f = Function {
+    fn load_fn_item(&mut self, f: &syn::ItemFn, offset: usize) -> Option<Item> {
+        let line = attrs_line(&f.attrs, f.span(), offset);
+        let mut is_callback = false;
+        for attr in &f.attrs {
+            if og_attr_name(attr).as_deref() == Some("callback") {
+                is_callback = true;
+            }
+        }
+        let parsed = self.load_sig(&f.attrs, &f.sig, line, offset, is_callback)?;
+        if is_callback {
+            Some(Item::Callback(Callback {
+                name: parsed.name,
+                doc: parsed.doc,
+                params: parsed.params,
+                returns: parsed.returns,
+                line: parsed.line,
+            }))
+        } else {
+            Some(Item::Fn(parsed))
+        }
+    }
+
+    fn load_sig(
+        &mut self,
+        attrs: &[Attribute],
+        sig: &syn::Signature,
+        line: usize,
+        offset: usize,
+        is_callback: bool,
+    ) -> Option<Function> {
+        let name = unraw(&sig.ident);
+        let mut func = Function {
             name,
-            doc: self.inline(node, 1),
+            doc: Vec::new(),
             aliases: Vec::new(),
             generics: Vec::new(),
             params: Vec::new(),
@@ -160,647 +770,729 @@ impl Loader {
             publish: None,
             host: true,
             custom: false,
-            line: node.line,
+            line,
         };
-        for child in children(node) {
-            match child.key.as_str() {
-                "doc" => f.doc.extend(self.doc_line(child)),
-                "aliases" => f.aliases.extend(self.doc_line(child)),
-                "generic" => {
-                    let (Some(n), Some(bound)) = (
-                        child.values.first().and_then(Value::as_word),
-                        child.values.get(1).and_then(|v| self.type_value(v, child.line)),
-                    ) else {
-                        self.error(child.line, "a generic is written `generic <Name> <Bound>`");
-                        continue;
-                    };
-                    f.generics.push(Generic {
-                        name: n.to_string(),
-                        bound,
-                        line: child.line,
-                    });
-                }
-                "param" => {
-                    if let Some(p) = self.param(child) {
-                        f.params.push(p);
-                    }
-                }
-                "returns" => {
-                    if let Some(ty) = child.values.first().and_then(|v| self.type_value(v, child.line)) {
-                        f.returns = ty;
+        for attr in attrs {
+            if let Some(d) = doc_attr(attr) {
+                func.doc.push(d);
+                continue;
+            }
+            let Some(aname) = og_attr_name(attr) else {
+                self.error(line_of(attr.span(), offset), "unknown attribute on fn");
+                continue;
+            };
+            match aname.as_str() {
+                "callback" if is_callback => {}
+                "aliases" => match attr.parse_args::<SingleLitStr>() {
+                    Ok(SingleLitStr(s)) => func.aliases.push(s),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "returns" => match attr.parse_args::<SingleLitStr>() {
+                    Ok(SingleLitStr(s)) => func.returns_doc.push(s),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "publish" => match attr.parse_args::<SingleBool>() {
+                    Ok(SingleBool(b)) => func.publish = Some(b),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "host" => match attr.parse_args::<SingleBool>() {
+                    Ok(SingleBool(b)) => func.host = b,
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "custom" => {
+                    if matches!(attr.meta, Meta::Path(_)) {
+                        func.custom = true;
                     } else {
-                        self.error(child.line, "`returns` needs a type");
+                        match attr.parse_args::<SingleBool>() {
+                            Ok(SingleBool(b)) => func.custom = b,
+                            Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                        }
                     }
-                    f.returns_doc = self.doc(child, 1);
                 }
-                "publish" => f.publish = self.bool_value(child),
-                "host" => f.host = self.bool_value(child).unwrap_or(true),
-                "custom" => f.custom = self.bool_value(child).unwrap_or(true),
                 other => self.error(
-                    child.line,
-                    format!("unknown key `{other}` in fn `{}`: expected doc, generic, param, returns, publish, host or custom", f.name),
+                    line_of(attr.span(), offset),
+                    format!("unknown attribute `og::{other}` on fn `{}`", func.name),
                 ),
             }
         }
-        Some(f)
+        for gp in &sig.generics.params {
+            let GenericParam::Type(tp) = gp else {
+                self.error(
+                    line_of(gp.span(), offset),
+                    "only type generics `<Name: Bound>` are supported",
+                );
+                continue;
+            };
+            let bound = tp.bounds.first().and_then(|b| match b {
+                TypeParamBound::Trait(tb) => {
+                    let ty = Type::Path(syn::TypePath {
+                        qself: None,
+                        path: tb.path.clone(),
+                    });
+                    parse_type_ref(&ty)
+                }
+                _ => None,
+            });
+            match bound {
+                Some(bound) => func.generics.push(Generic {
+                    name: unraw(&tp.ident),
+                    bound,
+                    line: line_of(tp.span(), offset),
+                }),
+                None => self.error(
+                    line_of(tp.span(), offset),
+                    "a generic requires a bound `<Name: Bound>`",
+                ),
+            }
+        }
+        for arg in &sig.inputs {
+            let FnArg::Typed(pt) = arg else {
+                self.error(line_of(arg.span(), offset), "unexpected receiver parameter");
+                continue;
+            };
+            let Pat::Ident(pi) = pt.pat.as_ref() else {
+                self.error(
+                    line_of(pt.pat.span(), offset),
+                    "parameter needs a plain name",
+                );
+                continue;
+            };
+            let Some(ty) = parse_type_ref(&pt.ty) else {
+                self.error(line_of(pt.ty.span(), offset), "malformed parameter type");
+                continue;
+            };
+            let mut param = Param {
+                name: unraw(&pi.ident),
+                ty,
+                doc: Vec::new(),
+                default: None,
+                optional: false,
+                flatten: false,
+                line: attrs_line(&pt.attrs, pt.span(), offset),
+            };
+            for attr in &pt.attrs {
+                if let Some(d) = doc_attr(attr) {
+                    param.doc.push(d);
+                    continue;
+                }
+                let Some(aname) = og_attr_name(attr) else {
+                    self.error(line_of(attr.span(), offset), "unknown attribute on param");
+                    continue;
+                };
+                match aname.as_str() {
+                    "default" => match attr.parse_args::<LiteralList>() {
+                        Ok(LiteralList(vals)) => param.default = Some(vals),
+                        Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                    },
+                    "optional" => {
+                        if matches!(attr.meta, Meta::Path(_)) {
+                            param.optional = true;
+                        } else {
+                            match attr.parse_args::<SingleBool>() {
+                                Ok(SingleBool(b)) => param.optional = b,
+                                Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                            }
+                        }
+                    }
+                    "flatten" => {
+                        if matches!(attr.meta, Meta::Path(_)) {
+                            param.flatten = true;
+                        } else {
+                            match attr.parse_args::<SingleBool>() {
+                                Ok(SingleBool(b)) => param.flatten = b,
+                                Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                            }
+                        }
+                    }
+                    other => self.error(
+                        line_of(attr.span(), offset),
+                        format!("unknown attribute `og::{other}` on param `{}`", param.name),
+                    ),
+                }
+            }
+            func.params.push(param);
+        }
+        if let ReturnType::Type(_, ty) = &sig.output {
+            match parse_type_ref(ty) {
+                Some(t) => func.returns = t,
+                None => self.error(line_of(ty.span(), offset), "malformed return type"),
+            }
+        }
+        Some(func)
     }
 
-    fn param(&mut self, node: &Node) -> Option<Param> {
-        let name = self.name(node, "param")?;
-        let ty = self.decl_type(node, "param")?;
-        let mut p = Param {
-            name,
-            ty,
-            doc: self.inline(node, 2),
-            default: None,
-            optional: false,
-            flatten: false,
-            line: node.line,
+    fn load_const_item(&mut self, c: &syn::ItemConst, offset: usize) -> Option<Item> {
+        let line = attrs_line(&c.attrs, c.span(), offset);
+        let name = unraw(&c.ident);
+        let Some(ty) = parse_type_ref(&c.ty) else {
+            self.error(line_of(c.ty.span(), offset), "malformed const type");
+            return None;
         };
-        for child in children(node) {
-            match child.key.as_str() {
-                "doc" => p.doc.extend(self.doc_line(child)),
-                "default" => p.default = Some(child.values.clone()),
-                "optional" => p.optional = self.bool_value(child).unwrap_or(false),
-                "flatten" => p.flatten = self.bool_value(child).unwrap_or(false),
-                other => self.error(
-                    child.line,
-                    format!("unknown key `{other}` in param `{}`: expected doc, default, optional or flatten", p.name),
-                ),
+        let mut doc = Vec::new();
+        let mut is_value = false;
+        for attr in &c.attrs {
+            if let Some(d) = doc_attr(attr) {
+                doc.push(d);
+            } else if og_attr_name(attr).as_deref() == Some("value") {
+                is_value = true;
+            } else {
+                self.error(line_of(attr.span(), offset), "unknown attribute on const");
             }
         }
-        Some(p)
-    }
-
-    fn constant(&mut self, node: &Node) -> Option<Const> {
-        let name = self.name(node, "const")?;
-        let ty = self.decl_type(node, "const")?;
-        let Some(value) = node.values.get(2).cloned() else {
+        if is_value {
+            return Some(Item::Value(ValueDecl {
+                name,
+                ty,
+                doc,
+                line,
+            }));
+        }
+        let Some(value) = parse_expr_literal(&c.expr) else {
             self.error(
-                node.line,
-                "a const is written `const <NAME> <Type> <value>`",
+                line_of(c.expr.span(), offset),
+                "const requires a literal value",
             );
             return None;
         };
-        let doc = self.doc(node, 3);
-        Some(Const {
+        Some(Item::Const(Const {
             name,
             ty,
             value,
             doc,
-            line: node.line,
-        })
+            line,
+        }))
     }
 
-    fn structure(&mut self, node: &Node) -> Option<Struct> {
-        let name = self.name(node, "struct")?;
-        let mut s = Struct {
-            name,
-            doc: self.inline(node, 1),
-            aliases: Vec::new(),
-            desc: false,
-            fields: Vec::new(),
-            groups: Vec::new(),
-            line: node.line,
-        };
-        for child in children(node) {
-            match child.key.as_str() {
-                "doc" => s.doc.extend(self.doc_line(child)),
-                "aliases" => s.aliases.extend(self.doc_line(child)),
-                "desc" => s.desc = self.bool_value(child).unwrap_or(false),
-                "group" => s.groups.extend(self.group(child)),
-                "field" => {
-                    if let Some(mut f) = self.field(child) {
-                        f.group = s.groups.last().map(|g| g.name.clone());
-                        s.fields.push(f);
-                    }
-                }
-                other => self.error(
-                    child.line,
-                    format!(
-                        "unknown key `{other}` in struct `{}`: expected doc, aliases, desc, group or field",
-                        s.name
-                    ),
-                ),
+    fn load_struct_item(&mut self, s: &syn::ItemStruct, offset: usize) -> Option<Item> {
+        let line = attrs_line(&s.attrs, s.span(), offset);
+        let name = unraw(&s.ident);
+        let mut doc = Vec::new();
+        let mut aliases = Vec::new();
+        let mut is_handle = false;
+        let mut column: Option<ColumnAttr> = None;
+        let mut desc = false;
+        let mut record_kind: Option<RecordKind> = None;
+        let mut split: Option<Vec<String>> = None;
+
+        for attr in &s.attrs {
+            if let Some(d) = doc_attr(attr) {
+                doc.push(d);
+                continue;
             }
-        }
-        Some(s)
-    }
-
-    fn field(&mut self, node: &Node) -> Option<Field> {
-        let name = self.name(node, "field")?;
-        let ty = self.decl_type(node, "field")?;
-        let mut f = Field {
-            name,
-            ty,
-            doc: self.inline(node, 2),
-            default: None,
-            min: None,
-            max: None,
-            step: None,
-            unit: None,
-            worldspace: None,
-            label: None,
-            tunable: false,
-            readonly: false,
-            weak: false,
-            optional: false,
-            group: None,
-            line: node.line,
-        };
-        for child in children(node) {
-            match child.key.as_str() {
-                "doc" => f.doc.extend(self.doc_line(child)),
-                "default" => f.default = Some(child.values.clone()),
-                "min" => f.min = self.number_value(child),
-                "max" => f.max = self.number_value(child),
-                "step" => f.step = self.number_value(child),
-                "unit" => {
-                    f.unit = child.values.first().and_then(Value::as_word).map(str::to_string);
-                    if f.unit.is_none() {
-                        self.error(child.line, "`unit` names a declared unit, written bare");
-                    }
-                }
-                "worldspace" => {
-                    let words: Option<Vec<&str>> =
-                        child.values.iter().map(Value::as_word).collect();
-                    f.worldspace = words.filter(|w| !w.is_empty()).map(|w| w.join(" "));
-                    if f.worldspace.is_none() {
-                        self.error(
-                            child.line,
-                            "`worldspace` is a frame (world, root, hook or none) and its axes, written bare",
-                        );
-                    }
-                }
-                "label" => f.label = self.string_value(child),
-                "tunable" => f.tunable = self.bool_value(child).unwrap_or(false),
-                "readonly" => f.readonly = self.bool_value(child).unwrap_or(false),
-                "weak" => f.weak = self.bool_value(child).unwrap_or(false),
-                "optional" => f.optional = self.bool_value(child).unwrap_or(false),
-                other => self.error(
-                    child.line,
-                    format!(
-                        "unknown key `{other}` in field `{}`: expected doc, default, min, max, step, unit, worldspace, label, tunable, readonly, weak or optional",
-                        f.name
-                    ),
-                ),
-            }
-        }
-        Some(f)
-    }
-
-    fn enumeration(&mut self, node: &Node) -> Option<Enum> {
-        let name = self.name(node, "enum")?;
-        let mut e = Enum {
-            name,
-            doc: self.inline(node, 1),
-            aliases: Vec::new(),
-            variants: Vec::new(),
-            patterns: Vec::new(),
-            line: node.line,
-        };
-        for child in children(node) {
-            match child.key.as_str() {
-                "doc" => e.doc.extend(self.doc_line(child)),
-                "aliases" => e.aliases.extend(self.doc_line(child)),
-                "variant" | "pattern" => {
-                    let name = if child.key == "pattern" {
-                        match child.values.first() {
-                            Some(Value::String(s)) => Some(s.clone()),
-                            _ => {
-                                self.error(child.line, "pattern needs a quoted template string");
-                                None
-                            }
-                        }
+            let Some(aname) = og_attr_name(attr) else {
+                self.error(line_of(attr.span(), offset), "unknown attribute on struct");
+                continue;
+            };
+            match aname.as_str() {
+                "handle" => is_handle = true,
+                "column" => match attr.parse_args::<ColumnAttr>() {
+                    Ok(c) => column = Some(c),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "desc" => {
+                    if matches!(attr.meta, Meta::Path(_)) {
+                        desc = true;
                     } else {
-                        child.values.first()
-                            .and_then(|value| value.as_word().or_else(|| value.as_str()))
-                            .map(str::to_owned)
-                            .or_else(|| {
-                                self.error(child.line, "variant needs a string name");
-                                None
-                            })
-                    };
-                    if let Some(name) = name {
-                        let doc = self.doc(child, 1);
-                        let alternatives = if child.key == "pattern" {
-                            &mut e.patterns
-                        } else {
-                            &mut e.variants
-                        };
-                        alternatives.push(Variant {
-                            name,
-                            doc,
-                            line: child.line,
-                        });
+                        match attr.parse_args::<SingleBool>() {
+                            Ok(SingleBool(b)) => desc = b,
+                            Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                        }
                     }
                 }
-                other => self.error(
-                    child.line,
-                    format!(
-                        "unknown key `{other}` in enum `{}`: expected doc, aliases, variant or pattern",
-                        e.name
+                "component" => record_kind = Some(RecordKind::Component),
+                "resource" => record_kind = Some(RecordKind::Resource),
+                "event" => record_kind = Some(RecordKind::Event),
+                "aliases" => match attr.parse_args::<SingleLitStr>() {
+                    Ok(SingleLitStr(a)) => aliases.push(a),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "split" => match attr.parse_args::<IdentList>() {
+                    Ok(IdentList(words)) if words == ["none"] => split = Some(Vec::new()),
+                    Ok(IdentList(words))
+                        if !words.is_empty() && !words.iter().any(|w| w == "none") =>
+                    {
+                        split = Some(words);
+                    }
+                    Ok(_) => self.error(
+                        line_of(attr.span(), offset),
+                        "`#[og::split(...)]` names engine wasm modules or `none`",
                     ),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                other => self.error(
+                    line_of(attr.span(), offset),
+                    format!("unknown attribute `og::{other}` on struct `{name}`"),
                 ),
             }
         }
-        Some(e)
+
+        if is_handle {
+            return Some(Item::Handle(Handle { name, doc, line }));
+        }
+        if let Some(c) = column {
+            return Some(Item::Column(Column {
+                name,
+                doc,
+                array: c.array,
+                stride: c.stride,
+                capacity: c.capacity,
+                list: c.list,
+                value: c.value,
+                line,
+            }));
+        }
+
+        let (fields, groups) = self.load_fields(&s.fields, offset);
+        if let Some(kind) = record_kind {
+            Some(Item::Record(Record {
+                kind,
+                name,
+                doc,
+                aliases,
+                fields,
+                groups,
+                methods: Vec::new(),
+                split,
+                line,
+            }))
+        } else {
+            Some(Item::Struct(Struct {
+                name,
+                doc,
+                aliases,
+                desc,
+                fields,
+                groups,
+                line,
+            }))
+        }
     }
 
-    fn union(&mut self, node: &Node) -> Option<Union> {
-        let name = self.name(node, "union")?;
-        let mut u = Union {
-            name,
-            doc: self.inline(node, 1),
-            aliases: Vec::new(),
-            tag: String::new(),
-            cases: Vec::new(),
-            line: node.line,
+    fn load_fields(&mut self, fields: &SynFields, offset: usize) -> (Vec<Field>, Vec<FieldGroup>) {
+        let mut out = Vec::new();
+        let mut groups: Vec<FieldGroup> = Vec::new();
+        let named: &Punctuated<SynField, Token![,]> = match fields {
+            SynFields::Named(n) => &n.named,
+            SynFields::Unit => return (out, groups),
+            SynFields::Unnamed(u) => {
+                self.error(
+                    line_of(u.span(), offset),
+                    "tuple structs are not supported in the IDL",
+                );
+                return (out, groups);
+            }
         };
-        for child in children(node) {
-            match child.key.as_str() {
-                "doc" => u.doc.extend(self.doc_line(child)),
-                "aliases" => u.aliases.extend(self.doc_line(child)),
-                "tag" => {
-                    u.tag = child
-                        .values
-                        .first()
-                        .and_then(Value::as_word)
-                        .map(str::to_string)
-                        .unwrap_or_default()
+        for f in named {
+            let Some(ident) = &f.ident else {
+                continue;
+            };
+            let Some(ty) = parse_type_ref(&f.ty) else {
+                self.error(line_of(f.ty.span(), offset), "malformed field type");
+                continue;
+            };
+            let mut field = Field {
+                name: unraw(ident),
+                ty,
+                doc: Vec::new(),
+                default: None,
+                min: None,
+                max: None,
+                step: None,
+                unit: None,
+                worldspace: None,
+                label: None,
+                tunable: false,
+                readonly: false,
+                weak: false,
+                optional: false,
+                group: None,
+                line: attrs_line(&f.attrs, f.span(), offset),
+            };
+            for attr in &f.attrs {
+                if let Some(d) = doc_attr(attr) {
+                    field.doc.push(d);
+                    continue;
                 }
-                "case" => {
-                    let Some(name) = self.name(child, "case") else {
-                        continue;
-                    };
-                    let payload = child
-                        .values
-                        .get(1)
-                        .and_then(Value::as_word)
-                        .map(str::to_string);
-                    let doc = self.doc(child, if payload.is_some() { 2 } else { 1 });
-                    u.cases.push(Case {
-                        name,
-                        payload,
-                        doc,
-                        line: child.line,
-                    });
-                }
-                other => self.error(
-                    child.line,
-                    format!(
-                        "unknown key `{other}` in union `{}`: expected doc, aliases, tag or case",
-                        u.name
+                let Some(aname) = og_attr_name(attr) else {
+                    self.error(line_of(attr.span(), offset), "unknown attribute on field");
+                    continue;
+                };
+                match aname.as_str() {
+                    "group" => match attr.parse_args::<StrList>() {
+                        Ok(StrList(mut strs)) if !strs.is_empty() => {
+                            let name = strs.remove(0);
+                            groups.push(FieldGroup {
+                                name,
+                                doc: strs,
+                                line: line_of(attr.span(), offset),
+                            });
+                        }
+                        Ok(_) => self.error(
+                            line_of(attr.span(), offset),
+                            "`#[og::group(\"Heading\")]` needs a heading string",
+                        ),
+                        Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                    },
+                    "default" => match attr.parse_args::<LiteralList>() {
+                        Ok(LiteralList(vals)) => field.default = Some(vals),
+                        Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                    },
+                    "min" => match attr.parse_args::<SingleNumber>() {
+                        Ok(SingleNumber(n)) => field.min = Some(n),
+                        Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                    },
+                    "max" => match attr.parse_args::<SingleNumber>() {
+                        Ok(SingleNumber(n)) => field.max = Some(n),
+                        Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                    },
+                    "step" => match attr.parse_args::<SingleNumber>() {
+                        Ok(SingleNumber(n)) => field.step = Some(n),
+                        Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                    },
+                    "unit" => match attr.parse_args::<IdentList>() {
+                        Ok(IdentList(mut w)) if w.len() == 1 => field.unit = Some(w.remove(0)),
+                        Ok(_) => self.error(
+                            line_of(attr.span(), offset),
+                            "`#[og::unit(<name>)]` names one unit",
+                        ),
+                        Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                    },
+                    "worldspace" => match attr.parse_args::<IdentList>() {
+                        Ok(IdentList(w)) if !w.is_empty() => field.worldspace = Some(w.join(" ")),
+                        Ok(_) => self.error(
+                            line_of(attr.span(), offset),
+                            "`#[og::worldspace(...)]` requires a frame",
+                        ),
+                        Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                    },
+                    "label" => match attr.parse_args::<SingleLitStr>() {
+                        Ok(SingleLitStr(s)) => field.label = Some(s),
+                        Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                    },
+                    "tunable" => {
+                        field.tunable = self.flag_or_bool(attr, offset);
+                    }
+                    "readonly" => {
+                        field.readonly = self.flag_or_bool(attr, offset);
+                    }
+                    "weak" => {
+                        field.weak = self.flag_or_bool(attr, offset);
+                    }
+                    "optional" => {
+                        field.optional = self.flag_or_bool(attr, offset);
+                    }
+                    other => self.error(
+                        line_of(attr.span(), offset),
+                        format!("unknown attribute `og::{other}` on field `{}`", field.name),
                     ),
+                }
+            }
+            field.group = groups.last().map(|g| g.name.clone());
+            out.push(field);
+        }
+        (out, groups)
+    }
+
+    fn flag_or_bool(&mut self, attr: &Attribute, offset: usize) -> bool {
+        if matches!(attr.meta, Meta::Path(_)) {
+            true
+        } else {
+            match attr.parse_args::<SingleBool>() {
+                Ok(SingleBool(b)) => b,
+                Err(e) => {
+                    self.error(line_of(attr.span(), offset), e.to_string());
+                    false
+                }
+            }
+        }
+    }
+
+    fn load_enum_item(&mut self, e: &syn::ItemEnum, offset: usize) -> Option<Item> {
+        let line = attrs_line(&e.attrs, e.span(), offset);
+        let name = unraw(&e.ident);
+        let mut doc = Vec::new();
+        let mut aliases = Vec::new();
+        let mut union_tag: Option<String> = None;
+
+        for attr in &e.attrs {
+            if let Some(d) = doc_attr(attr) {
+                doc.push(d);
+                continue;
+            }
+            let Some(aname) = og_attr_name(attr) else {
+                self.error(line_of(attr.span(), offset), "unknown attribute on enum");
+                continue;
+            };
+            match aname.as_str() {
+                "aliases" => match attr.parse_args::<SingleLitStr>() {
+                    Ok(SingleLitStr(a)) => aliases.push(a),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "union" => match attr.parse_args::<UnionAttr>() {
+                    Ok(UnionAttr { tag }) => union_tag = Some(tag),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                other => self.error(
+                    line_of(attr.span(), offset),
+                    format!("unknown attribute `og::{other}` on enum `{name}`"),
                 ),
             }
         }
-        if u.tag.is_empty() {
-            self.error(u.line, format!("union `{}` needs `tag <field>`", u.name));
+
+        if let Some(tag) = union_tag {
+            let mut cases = Vec::new();
+            for v in &e.variants {
+                cases.push(self.load_union_case(v, offset));
+            }
+            return Some(Item::Union(Union {
+                name,
+                doc,
+                aliases,
+                tag,
+                cases,
+                line,
+            }));
         }
-        Some(u)
+
+        let mut variants = Vec::new();
+        let mut patterns = Vec::new();
+        for v in &e.variants {
+            let vline = attrs_line(&v.attrs, v.span(), offset);
+            let mut vdoc = Vec::new();
+            let mut explicit_name: Option<String> = None;
+            let mut pattern: Option<String> = None;
+            for attr in &v.attrs {
+                if let Some(d) = doc_attr(attr) {
+                    vdoc.push(d);
+                    continue;
+                }
+                let Some(aname) = og_attr_name(attr) else {
+                    self.error(line_of(attr.span(), offset), "unknown attribute on variant");
+                    continue;
+                };
+                match aname.as_str() {
+                    "name" => match attr.parse_args::<SingleLitStr>() {
+                        Ok(SingleLitStr(s)) => explicit_name = Some(s),
+                        Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                    },
+                    "pattern" => match attr.parse_args::<SingleLitStr>() {
+                        Ok(SingleLitStr(s)) => pattern = Some(s),
+                        Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                    },
+                    other => self.error(
+                        line_of(attr.span(), offset),
+                        format!("unknown attribute `og::{other}` on variant"),
+                    ),
+                }
+            }
+            if !matches!(v.fields, SynFields::Unit) {
+                self.error(vline, "enum variants carry no payload (use `#[og::union(tag = \"...\")]` for tagged unions)");
+            }
+            if let Some(pat) = pattern {
+                patterns.push(Variant {
+                    name: pat,
+                    doc: vdoc,
+                    line: vline,
+                });
+            } else {
+                variants.push(Variant {
+                    name: explicit_name.unwrap_or_else(|| unraw(&v.ident)),
+                    doc: vdoc,
+                    line: vline,
+                });
+            }
+        }
+        Some(Item::Enum(Enum {
+            name,
+            doc,
+            aliases,
+            variants,
+            patterns,
+            line,
+        }))
     }
 
-    fn interface(&mut self, node: &Node) -> Option<Interface> {
-        let name = self.name(node, "interface")?;
-        let mut i = Interface {
+    fn load_union_case(&mut self, v: &SynVariant, offset: usize) -> Case {
+        let vline = attrs_line(&v.attrs, v.span(), offset);
+        let mut vdoc = Vec::new();
+        let mut explicit_name: Option<String> = None;
+        for attr in &v.attrs {
+            if let Some(d) = doc_attr(attr) {
+                vdoc.push(d);
+            } else if og_attr_name(attr).as_deref() == Some("name") {
+                match attr.parse_args::<SingleLitStr>() {
+                    Ok(SingleLitStr(s)) => explicit_name = Some(s),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                }
+            } else {
+                self.error(
+                    line_of(attr.span(), offset),
+                    "unknown attribute on union case",
+                );
+            }
+        }
+        let payload = match &v.fields {
+            SynFields::Unit => None,
+            SynFields::Unnamed(u) if u.unnamed.len() == 1 => {
+                parse_type_ref(&u.unnamed[0].ty).map(|t| t.name().to_string())
+            }
+            _ => {
+                self.error(
+                    vline,
+                    "union case payload must be a single struct name `case(Payload)`",
+                );
+                None
+            }
+        };
+        Case {
+            name: explicit_name.unwrap_or_else(|| unraw(&v.ident)),
+            payload,
+            doc: vdoc,
+            line: vline,
+        }
+    }
+
+    fn load_trait_item(&mut self, t: &syn::ItemTrait, offset: usize) -> Option<Item> {
+        let line = attrs_line(&t.attrs, t.span(), offset);
+        let name = unraw(&t.ident);
+        let mut iface = Interface {
             name,
-            doc: self.inline(node, 1),
+            doc: Vec::new(),
             aliases: Vec::new(),
             extends: None,
             publish: None,
             custom: false,
             members: Vec::new(),
-            line: node.line,
+            line,
         };
-        for child in children(node) {
-            match child.key.as_str() {
-                "doc" => i.doc.extend(self.doc_line(child)),
-                "aliases" => i.aliases.extend(self.doc_line(child)),
-                "extends" => i.extends = child.values.first().and_then(Value::as_word).map(str::to_string),
-                "publish" => i.publish = self.bool_value(child),
-                "custom" => i.custom = self.bool_value(child).unwrap_or(true),
-                "prop" => {
-                    let Some(name) = self.name(child, "prop") else {
-                        continue;
-                    };
-                    let Some(ty) = self.decl_type(child, "prop") else {
+        for attr in &t.attrs {
+            if let Some(d) = doc_attr(attr) {
+                iface.doc.push(d);
+                continue;
+            }
+            let Some(aname) = og_attr_name(attr) else {
+                self.error(line_of(attr.span(), offset), "unknown attribute on trait");
+                continue;
+            };
+            match aname.as_str() {
+                "aliases" => match attr.parse_args::<SingleLitStr>() {
+                    Ok(SingleLitStr(a)) => iface.aliases.push(a),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "publish" => match attr.parse_args::<SingleBool>() {
+                    Ok(SingleBool(b)) => iface.publish = Some(b),
+                    Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                },
+                "custom" => iface.custom = self.flag_or_bool(attr, offset),
+                other => self.error(
+                    line_of(attr.span(), offset),
+                    format!(
+                        "unknown attribute `og::{other}` on interface `{}`",
+                        iface.name
+                    ),
+                ),
+            }
+        }
+        if let Some(TypeParamBound::Trait(tb)) = t.supertraits.first()
+            && let Some(seg) = tb.path.segments.last()
+        {
+            iface.extends = Some(unraw(&seg.ident));
+        }
+        for mem in &t.items {
+            match mem {
+                TraitItem::Const(c) => {
+                    let mline = attrs_line(&c.attrs, c.span(), offset);
+                    let Some(ty) = parse_type_ref(&c.ty) else {
+                        self.error(line_of(c.ty.span(), offset), "malformed prop type");
                         continue;
                     };
                     let mut prop = Prop {
-                        name,
+                        name: unraw(&c.ident),
                         ty,
-                        doc: self.inline(child, 2),
+                        doc: Vec::new(),
                         publish: None,
                         host: true,
                         custom: false,
-                        line: child.line,
+                        line: mline,
                     };
-                    for g in children(child) {
-                        match g.key.as_str() {
-                            "doc" => prop.doc.extend(self.doc_line(g)),
-                            "publish" => prop.publish = self.bool_value(g),
-                            "host" => prop.host = self.bool_value(g).unwrap_or(true),
-                            "custom" => prop.custom = self.bool_value(g).unwrap_or(true),
-                            other => self.error(g.line, format!("unknown key `{other}` in prop: expected doc, publish, host or custom")),
+                    for attr in &c.attrs {
+                        if let Some(d) = doc_attr(attr) {
+                            prop.doc.push(d);
+                            continue;
+                        }
+                        let Some(aname) = og_attr_name(attr) else {
+                            self.error(line_of(attr.span(), offset), "unknown attribute on prop");
+                            continue;
+                        };
+                        match aname.as_str() {
+                            "prop" => {}
+                            "publish" => match attr.parse_args::<SingleBool>() {
+                                Ok(SingleBool(b)) => prop.publish = Some(b),
+                                Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                            },
+                            "host" => match attr.parse_args::<SingleBool>() {
+                                Ok(SingleBool(b)) => prop.host = b,
+                                Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
+                            },
+                            "custom" => prop.custom = self.flag_or_bool(attr, offset),
+                            other => self.error(
+                                line_of(attr.span(), offset),
+                                format!("unknown attribute `og::{other}` on prop `{}`", prop.name),
+                            ),
                         }
                     }
-                    i.members.push(Member::Prop(prop));
+                    iface.members.push(Member::Prop(prop));
                 }
-                "fn" => {
-                    if let Some(f) = self.function(child) {
-                        i.members.push(Member::Fn(f));
+                TraitItem::Fn(f) => {
+                    let mline = attrs_line(&f.attrs, f.span(), offset);
+                    if let Some(func) = self.load_sig(&f.attrs, &f.sig, mline, offset, false) {
+                        iface.members.push(Member::Fn(func));
                     }
                 }
                 other => self.error(
-                    child.line,
-                    format!("unknown key `{other}` in interface `{}`: expected doc, aliases, extends, publish, custom, prop or fn", i.name),
+                    line_of(other.span(), offset),
+                    "unexpected member in interface trait; expected `#[og::prop] const` or `fn`",
                 ),
             }
         }
-        Some(i)
+        Some(Item::Interface(iface))
     }
 
-    fn callback(&mut self, node: &Node) -> Option<Callback> {
-        let name = self.name(node, "callback")?;
-        let mut c = Callback {
-            name,
-            doc: self.inline(node, 1),
-            params: Vec::new(),
-            returns: TypeRef::named("Void"),
-            line: node.line,
-        };
-        for child in children(node) {
-            match child.key.as_str() {
-                "doc" => c.doc.extend(self.doc_line(child)),
-                "param" => {
-                    if let Some(p) = self.param(child) {
-                        c.params.push(p);
-                    }
-                }
-                "returns" => {
-                    if let Some(ty) = child
-                        .values
-                        .first()
-                        .and_then(|v| self.type_value(v, child.line))
-                    {
-                        c.returns = ty;
-                    }
-                }
-                other => self.error(
-                    child.line,
-                    format!(
-                        "unknown key `{other}` in callback `{}`: expected doc, param or returns",
-                        c.name
-                    ),
-                ),
-            }
-        }
-        Some(c)
-    }
-
-    fn column(&mut self, node: &Node) -> Option<Column> {
-        let name = self.name(node, "column")?;
-        let mut c = Column {
-            name,
-            doc: self.inline(node, 1),
-            array: String::new(),
-            stride: 0,
-            capacity: false,
-            list: false,
-            value: TypeRef::named(""),
-            line: node.line,
-        };
-        for child in children(node) {
-            match child.key.as_str() {
-                "doc" => c.doc.extend(self.doc_line(child)),
-                "array" => {
-                    c.array = child
-                        .values
-                        .first()
-                        .and_then(Value::as_word)
-                        .map(str::to_string)
-                        .unwrap_or_default()
-                }
-                "stride" => c.stride = self.number_value(child).map(|n| n as u32).unwrap_or(0),
-                "capacity" => c.capacity = self.bool_value(child).unwrap_or(false),
-                "list" => c.list = self.bool_value(child).unwrap_or(false),
-                "value" => {
-                    if let Some(ty) = child.values.first().and_then(|v| self.type_value(v, child.line)) {
-                        c.value = ty;
-                    }
-                }
-                other => self.error(
-                    child.line,
-                    format!("unknown key `{other}` in column `{}`: expected doc, array, stride, capacity, list or value", c.name),
-                ),
-            }
-        }
-        Some(c)
-    }
-
-    fn record(&mut self, node: &Node, kind: RecordKind) -> Option<Record> {
-        let name = self.name(node, kind.as_str())?;
-        let mut r = Record {
-            kind,
-            name,
-            doc: self.inline(node, 1),
-            aliases: Vec::new(),
-            fields: Vec::new(),
-            groups: Vec::new(),
-            methods: Vec::new(),
-            split: None,
-            line: node.line,
-        };
-        for child in children(node) {
-            match child.key.as_str() {
-                "doc" => r.doc.extend(self.doc_line(child)),
-                "aliases" => r.aliases.extend(self.doc_line(child)),
-                "split" => r.split = self.split(child),
-                "group" => r.groups.extend(self.group(child)),
-                "field" => {
-                    if let Some(mut f) = self.field(child) {
-                        f.group = r.groups.last().map(|g| g.name.clone());
-                        r.fields.push(f);
-                    }
-                }
-                "fn" if kind == RecordKind::Resource => {
-                    if let Some(f) = self.function(child) {
-                        r.methods.push(f);
-                    }
-                }
-                other => self.error(
-                    child.line,
-                    format!(
-                        "unknown key `{other}` in {} `{}`: expected doc, aliases, split, group, field{}",
-                        kind.as_str(),
-                        r.name,
-                        if kind == RecordKind::Resource {
-                            " or fn"
-                        } else {
-                            ""
-                        }
-                    ),
-                ),
-            }
-        }
-        Some(r)
-    }
-
-    /// `split physics` or `split story video`: engine wasm module names,
-    /// written bare; `split none` is the primary module (a record of a
-    /// split IDL module whose code stays there).
-    fn split(&mut self, node: &Node) -> Option<Vec<String>> {
-        let words: Option<Vec<&str>> = node.values.iter().map(Value::as_word).collect();
-        match words {
-            Some(w) if w == ["none"] => Some(Vec::new()),
-            Some(w) if !w.is_empty() && !w.contains(&"none") => {
-                Some(w.into_iter().map(str::to_string).collect())
-            }
-            _ => {
-                self.error(
-                    node.line,
-                    "`split` names the engine wasm modules that hold it, written bare (`split physics`), or `split none`",
-                );
-                None
-            }
-        }
-    }
-
-    /// `group "Shadows"` with an optional doc string after it.
-    fn group(&mut self, node: &Node) -> Option<FieldGroup> {
-        match node.values.as_slice() {
-            [Value::String(name), rest @ ..]
-                if node.block.is_none() && rest.iter().all(|v| matches!(v, Value::String(_))) =>
-            {
-                Some(FieldGroup {
-                    name: name.clone(),
-                    doc: rest
-                        .iter()
-                        .filter_map(|v| match v {
-                            Value::String(s) => Some(s.clone()),
-                            _ => None,
-                        })
-                        .collect(),
-                    line: node.line,
-                })
-            }
-            _ => {
-                self.error(
-                    node.line,
-                    "a group is written `group \"<heading>\"`, optionally followed by a quoted doc",
-                );
-                None
-            }
-        }
-    }
-
-    // ── value helpers ────────────────────────────────────────────────────
-
-    fn name(&mut self, node: &Node, what: &str) -> Option<String> {
-        match node.values.first().and_then(Value::as_word) {
-            Some(n) => Some(n.to_string()),
-            None => {
-                self.error(node.line, format!("`{what}` needs a bare name"));
-                None
-            }
-        }
-    }
-
-    fn decl_type(&mut self, node: &Node, what: &str) -> Option<TypeRef> {
-        match node.values.get(1) {
-            Some(v) => self.type_value(v, node.line),
-            None => {
-                self.error(node.line, format!("`{what}` needs a type after its name"));
-                None
-            }
-        }
-    }
-
-    fn type_value(&mut self, value: &Value, line: usize) -> Option<TypeRef> {
-        let parsed = value.as_word().and_then(TypeRef::parse);
-        if parsed.is_none() {
+    fn load_resource_methods(&mut self, imp: &syn::ItemImpl, offset: usize, module: &mut Module) {
+        let Some(target) = parse_type_ref(&imp.self_ty).map(|t| t.name().to_string()) else {
             self.error(
-                line,
-                format!("`{}` is not a type expression: write `Name`, or a built-in generic with its arguments after dots, as `List.Entity`, `Map.Option.f32` or `Array.f32.16`", show(value)),
+                line_of(imp.self_ty.span(), offset),
+                "impl target must be a resource name",
             );
-        }
-        parsed
-    }
-
-    fn doc_line(&mut self, node: &Node) -> Option<String> {
-        match (node.values.as_slice(), node.block.is_some()) {
-            ([Value::String(s)], false) => Some(s.clone()),
-            _ => {
-                self.error(node.line, "`doc` takes exactly one quoted string");
-                None
-            }
-        }
-    }
-
-    /// Inline trailing doc strings after `skip` values, plus `doc` children.
-    fn doc(&mut self, node: &Node, skip: usize) -> Vec<String> {
-        let mut doc = self.inline(node, skip);
-        for child in children(node) {
-            if child.key == "doc" {
-                doc.extend(self.doc_line(child));
-            } else {
-                self.error(
-                    child.line,
-                    format!("unknown key `{}` in {}: expected doc", child.key, node.key),
-                );
-            }
-        }
-        doc
-    }
-
-    /// Quoted strings on the declaration line after the first `skip` values;
-    /// anything else there is a mistake, not a silently ignored extra.
-    fn inline(&mut self, node: &Node, skip: usize) -> Vec<String> {
-        let mut doc = Vec::new();
-        for v in node.values.iter().skip(skip) {
-            match v {
-                Value::String(s) => doc.push(s.clone()),
+            return;
+        };
+        let mut methods = Vec::new();
+        for item in &imp.items {
+            match item {
+                syn::ImplItem::Fn(f) => {
+                    let mline = attrs_line(&f.attrs, f.span(), offset);
+                    if let Some(func) = self.load_sig(&f.attrs, &f.sig, mline, offset, false) {
+                        methods.push(func);
+                    }
+                }
                 other => self.error(
-                    node.line,
-                    format!(
-                        "unexpected `{}` on a `{}` line: only a quoted doc may follow",
-                        show(other),
-                        node.key
-                    ),
+                    line_of(other.span(), offset),
+                    "only `fn` methods are supported inside resource `impl` blocks",
                 ),
             }
         }
-        doc
-    }
-
-    fn string_value(&mut self, node: &Node) -> Option<String> {
-        match node.values.as_slice() {
-            [Value::String(s)] => Some(s.clone()),
-            _ => {
-                self.error(node.line, format!("`{}` takes one quoted string", node.key));
-                None
-            }
-        }
-    }
-
-    fn bool_value(&mut self, node: &Node) -> Option<bool> {
-        match node.values.as_slice() {
-            [v] if v.as_bool().is_some() => v.as_bool(),
-            _ => {
-                self.error(node.line, format!("`{}` takes true or false", node.key));
-                None
-            }
-        }
-    }
-
-    fn number_value(&mut self, node: &Node) -> Option<f64> {
-        match node.values.as_slice() {
-            [v @ Value::Number(_)] => as_f64(v),
-            _ => {
-                self.error(node.line, format!("`{}` takes one bare number", node.key));
-                None
-            }
+        if let Some(Item::Record(r)) = module.items.iter_mut().find(
+            |i| matches!(i, Item::Record(r) if r.kind == RecordKind::Resource && r.name == target),
+        ) {
+            r.methods.extend(methods);
+        } else {
+            self.error(
+                line_of(imp.span(), offset),
+                format!(
+                    "`impl {target}` does not match any resource in module `{}`",
+                    module.name
+                ),
+            );
         }
     }
 }

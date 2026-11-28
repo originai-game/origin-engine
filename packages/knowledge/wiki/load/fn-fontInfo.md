@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.load.fontInfo(world: World, font: Font): Result<FontInfo>
 
 Binding symbol `og_load_font_info` · publish builds: kept
 
-```ogt
-fn fontInfo {
-  doc "A loaded font's metrics."
-  param world World "The world that owns the font."
-  param font Font "The font."
-  returns Result.FontInfo "Refused for a dead font."
+```rust
+/// A loaded font's metrics.
+#[og::returns("Refused for a dead font.")]
+pub fn fontInfo(
+    /// The world that owns the font.
+    world: World,
+    /// The font.
+    font: Font,
+) -> Result<FontInfo> {
 }
 ```
 
-<sub>Module `load` line 291</sub>
+<sub>Module `load` line 372</sub>

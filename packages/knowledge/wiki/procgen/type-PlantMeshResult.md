@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -16,15 +16,20 @@ Generated procedural plant meshes and statistics.
 | `leafCount` | `number` | `0` | — | — | — | Total leaf count generated. |
 | `flowerCount` | `number` | `0` | — | — | — | Total flower count generated. |
 
-```ogt
-struct PlantMeshResult {
-  doc "Generated procedural plant meshes and statistics."
-  field wood PlantMeshPart "Trunk and branch geometry."
-  field leaves Option.PlantMeshPart "Leaves and flowers geometry, or null if none grew."
-  field branches u32 "Total branch count generated."
-  field leafCount u32 "Total leaf count generated."
-  field flowerCount u32 "Total flower count generated."
+```rust
+/// Generated procedural plant meshes and statistics.
+pub struct PlantMeshResult {
+    /// Trunk and branch geometry.
+    pub wood: PlantMeshPart,
+    /// Leaves and flowers geometry, or null if none grew.
+    pub leaves: Option<PlantMeshPart>,
+    /// Total branch count generated.
+    pub branches: u32,
+    /// Total leaf count generated.
+    pub leafCount: u32,
+    /// Total flower count generated.
+    pub flowerCount: u32,
 }
 ```
 
-<sub>Module `procgen` line 851</sub>
+<sub>Module `procgen` line 981</sub>

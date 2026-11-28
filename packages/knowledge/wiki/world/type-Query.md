@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`world`](../world.md) · [index](../index.md)
 
@@ -8,12 +8,14 @@ Module [`world`](../world.md) · [index](../index.md)
 
 A set of matched archetypes. Iterate archetypes, never entities one by one.
 
-```ogt
-interface Query {
-  # members follow, each quoted below
+```rust
+/// A set of matched archetypes. Iterate archetypes, never entities one by one.
+#[og::custom]
+pub trait Query {
+  // members follow, each quoted below
 ```
 
-<sub>Module `world` line 440</sub>
+<sub>Module `world` line 503</sub>
 
 <a id="member-Query-archetypes"></a>
 
@@ -29,15 +31,13 @@ Query.archetypes(): readonly ArchetypeView[]
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn archetypes {
-  doc "The matched archetypes this tick."
-  host false
-  returns List.ArchetypeView
-}
+```rust
+/// The matched archetypes this tick.
+#[og::host(false)]
+fn archetypes() -> List<ArchetypeView>;
 ```
 
-<sub>Module `world` line 443</sub>
+<sub>Module `world` line 506</sub>
 
 <a id="member-Query-count"></a>
 
@@ -53,11 +53,9 @@ Query.count(): number
 
 Binding symbol `og_query_count` · publish builds: kept
 
-```ogt
-fn count {
-  doc "The number of matched entities."
-  returns u32
-}
+```rust
+/// The number of matched entities.
+fn count() -> u32;
 ```
 
-<sub>Module `world` line 448</sub>
+<sub>Module `world` line 509</sub>

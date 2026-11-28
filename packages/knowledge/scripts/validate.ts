@@ -50,7 +50,7 @@ export function readRules(pkg: string): Rules {
 /** What a scaffolded project must contain (scaffold/README.md describes each). */
 export const TEMPLATE_FILES = ["og-project.json", "project.ts", "src/main.ts", "package.json", "tsconfig.json", "tests/smoke.og.ts"] as const;
 
-const GENERATED = "<!-- Generated from crates/og-api/api.ogt";
+const GENERATED = "<!-- Generated from crates/og-api/api/";
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 /** Every problem found, each naming the file and the fix; empty when the package is valid. */
@@ -122,7 +122,7 @@ function wiki(roots: Roots, problems: string[]): void {
   const linked = new Set<string>();
   for (const name of pages) {
     const text = readFileSync(join(dir, name), "utf8");
-    if (!text.startsWith(GENERATED)) problems.push(`wiki/${name}: not generated from api.ogt (no generated header); wiki pages are never hand-written: run \`og api gen --wiki\``);
+    if (!text.startsWith(GENERATED)) problems.push(`wiki/${name}: not generated from crates/og-api/api/ (no generated header); wiki pages are never hand-written: run \`og api gen --wiki\``);
     const base = posix.dirname(name);
     for (const m of text.matchAll(/\]\(((?:\.\.\/)*[a-z0-9_\/-]+\.md)[#)]/gi)) {
       const target = posix.normalize(posix.join(base, m[1]!));

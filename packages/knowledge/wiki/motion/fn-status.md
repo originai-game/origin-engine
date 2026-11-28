@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`motion`](../motion.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.motion.status(world: World, entity: Entity): Result<MotionStatus>
 
 Binding symbol `og_motion_status` · publish builds: kept
 
-```ogt
-fn status {
-  doc "The agent's current goal and queue."
-  param world World "The world."
-  param entity Entity "An entity with an og.MotionAgent."
-  returns Result.MotionStatus "Refused for an entity without og.MotionAgent."
+```rust
+/// The agent's current goal and queue.
+#[og::returns("Refused for an entity without og.MotionAgent.")]
+pub fn status(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+) -> Result<MotionStatus> {
 }
 ```
 
-<sub>Module `motion` line 315</sub>
+<sub>Module `motion` line 398</sub>

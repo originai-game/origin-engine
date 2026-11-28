@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.input.action(world: World, name: string): ActionState | null
 
 Binding symbol `og_input_action` · publish builds: kept
 
-```ogt
-fn action {
-  doc "An action this tick: down, the edges, held, its value and vector, and the device that drove it. Null for an unknown action."
-  param world World "The world."
-  param name String "The action."
-  returns Option.ActionState
+```rust
+/// An action this tick: down, the edges, held, its value and vector, and the device that drove it. Null for an unknown action.
+pub fn action(
+    /// The world.
+    world: World,
+    /// The action.
+    name: String,
+) -> Option<ActionState> {
 }
 ```
 
-<sub>Module `input` line 316</sub>
+<sub>Module `input` line 417</sub>

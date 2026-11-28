@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -16,15 +16,20 @@ What og.render.renderTarget made.
 | `width` | `number` | `0` | — | — | — | Its width in texels. |
 | `height` | `number` | `0` | — | — | — | Its height in texels. |
 
-```ogt
-struct RenderTargetInfo {
-  doc "What og.render.renderTarget made."
-  field target RenderTarget "The target, for CameraView.target and Mirror.target."
-  field texture Texture "Its colour: any material map, og.Sprite, og.render.sprite or og.ui image shows it, as drawn by the last camera that drew into it (transparent black before)."
-  field depthTexture Texture "Its depth (RenderTargetDesc.depth); 0 without."
-  field width u32 "Its width in texels."
-  field height u32 "Its height in texels."
+```rust
+/// What og.render.renderTarget made.
+pub struct RenderTargetInfo {
+    /// The target, for CameraView.target and Mirror.target.
+    pub target: RenderTarget,
+    /// Its colour: any material map, og.Sprite, og.render.sprite or og.ui image shows it, as drawn by the last camera that drew into it (transparent black before).
+    pub texture: Texture,
+    /// Its depth (RenderTargetDesc.depth); 0 without.
+    pub depthTexture: Texture,
+    /// Its width in texels.
+    pub width: u32,
+    /// Its height in texels.
+    pub height: u32,
 }
 ```
 
-<sub>Module `render` line 4129</sub>
+<sub>Module `render` line 4726</sub>

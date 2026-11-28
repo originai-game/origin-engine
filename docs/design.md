@@ -284,15 +284,14 @@ invalidated by the compiler itself.
   pins its engine; `project.ts` configures it with `defineProject`.
   `content/**/*.ts` exports checked `file.<kind>` declarations, `lib/`
   holds shared computations, and `assets/` holds imported binary media.
-  Cook evaluates captured inputs in a deterministic realm, validates native
-  data against the reflected schema and packs it without a text intermediary.
-  `.ogt` is internal text for IDL, probes, dumps and manifests, not an author
-  format. Remaining domain cutovers remove each old author parser with its
-  TS consumer; they do not introduce compatibility paths.
+  Cook evaluates captured inputs in a deterministic realm, streams them as
+  `OGAV\x01` binary IR, validates directly against the reflected schema and
+  packs into `.ogb` blobs and binary `cooked/bundle.ogb` manifests without any
+  text intermediary.
 - **`.ogb`** is the one cooked blob: type hash and cook stamp, without a container or schema revision,
-  then the reflected struct with its payloads (meshopt vertex streams, KTX2
-  Basis Universal textures, QOA audio, MSDF fonts, scenes as component
-  tables). Blobs load by copy-free view where alignment allows.
+  supporting optional relative-pointer tables and reflected structs with payloads
+  (meshopt vertex streams, KTX2 Basis Universal textures, QOA audio, MSDF fonts,
+  scenes as component tables, and `og.BundleManifest`). Blobs load by copy-free view where alignment allows.
 - **Cook** (`og cook`): incremental and hash-stamped. A stamp holds the
   source-content identities of the cook areas that write its output (`format::Area`:
   textures, models, fonts…), never the engine's version, so a new build
@@ -958,7 +957,7 @@ opaque token, and no part names a platform.
 - **Operation.** `og world-server` serves `GET /healthz`, Prometheus text on
   `--metrics`, and drains on SIGTERM (`moving` to every client). A lost
   client's avatar lingers 10 s and is resumed by its session id.
-- **The client** is og.shared (IDL `shared.ogt`, og-runtime `bind/shared.rs`),
+- **The client** is og.shared (IDL `shared.rs`, og-runtime `bind/shared.rs`),
   one system before og.story. It proposes the og.SharedAvatar entity's
   state at `sendRateHz`, applies a correction as the held state plus what
   the avatar moved since the refused proposal, spawns each visitor in sight
@@ -989,12 +988,13 @@ opaque token, and no part names a platform.
 
 ### 3.1 One IDL, two hosts
 
-The public API is declared once in `crates/og-api/api/<module>.ogt`: modules,
+The public API is declared once in `crates/og-api/api/<module>.rs` (Rust
+declarations parsed offline by `og-idl` with `syn`): modules,
 functions, desc structs, enums and events, with docs and ranges. From it the
-build generates the Rust trait impls of both hosts (checked at compile time),
-the TypeScript `.d.ts` and binding tables, the wiki pages
-(`packages/knowledge/wiki/`) and the JSON schema the platform's knowledge
-package consumes.
+build generates the Rust trait impls and unified `OGWire` binary codec of all
+hosts (checked at compile time), the TypeScript `.d.ts` and binding tables,
+the wiki pages (`packages/knowledge/wiki/`) and the JSON schema the
+platform's knowledge package consumes.
 
 ### 3.2 Shape of the TypeScript API
 
@@ -1241,7 +1241,7 @@ default); `og check` uses the tsgo fallback there.
 
 - **Name**: Origin Engine.
 - **Prefix**: `og` everywhere a short identifier is needed: the CLI, crates
-  (`og-*`), formats (`.ogt`, `.ogb`), the host ABI (`og_*`), the TypeScript
+  (`og-*`), cooked blobs (`.ogb`), the host ABI (`og_*`), the TypeScript
   root object. The platform uses `og-` for credentials, `og-probe` for the
   wire and `OG_*` for environment.
 - **Packages**: `@origingame/engine` (with `knowledge/`), its per-platform
@@ -1288,7 +1288,7 @@ lockstep §2.8 and §2.10, the semantic frame and diagnostics §3.4.
 - Procedural modelling (`crates/og-shape`: shape, extrude, lathe, sweep,
   merge, CSG) gives the same result on every host: CSG decides with exact
   predicates and generators take trigonometry from series, never libm.
-  og-shape never depends on og-render. A `type model` `.ogt` builds a model
+  og-shape never depends on og-render. A `file.model` declaration builds a model
   from the same parts in the cook.
 - Lines and points are one screen-space pass, so widths and dashes behave the
   same on every backend; it draws in the scene or as an overlay after post

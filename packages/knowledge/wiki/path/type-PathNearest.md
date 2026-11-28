@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`path`](../path.md) · [index](../index.md)
 
@@ -14,19 +14,19 @@ The point of a path nearest another point.
 | `position` | `Vector3` | `{ x: 0, y: 0, z: 0 }` | — | `m` | — | Where it is. |
 | `distance` | `number` | `0` | — | `m` | — | How far it is from the point asked about. |
 
-```ogt
-struct PathNearest {
-  doc "The point of a path nearest another point."
-  field t f32 "Its arc-length parameter, 0 to 1." {
-    unit ratio
-  }
-  field position Vector3 "Where it is." {
-    unit m
-  }
-  field distance f32 "How far it is from the point asked about." {
-    unit m
-  }
+```rust
+/// The point of a path nearest another point.
+pub struct PathNearest {
+    /// Its arc-length parameter, 0 to 1.
+    #[og::unit(ratio)]
+    pub t: f32,
+    /// Where it is.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// How far it is from the point asked about.
+    #[og::unit(m)]
+    pub distance: f32,
 }
 ```
 
-<sub>Module `path` line 50</sub>
+<sub>Module `path` line 54</sub>

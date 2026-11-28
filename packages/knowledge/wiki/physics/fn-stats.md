@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -20,12 +20,14 @@ og.physics.stats(world: World): Result<PhysicsStats>
 
 Binding symbol `og_physics_stats` · publish builds: kept
 
-```ogt
-fn stats {
-  doc "What the last physics step cost: each phase's time and whether it ran on the lanes pool. All zero before the first step."
-  param world World "The world."
-  returns Result.PhysicsStats "Refused for an engine without physics."
+```rust
+/// What the last physics step cost: each phase's time and whether it ran on the lanes pool. All zero before the first step.
+#[og::returns("Refused for an engine without physics.")]
+pub fn stats(
+    /// The world.
+    world: World,
+) -> Result<PhysicsStats> {
 }
 ```
 
-<sub>Module `physics` line 2688</sub>
+<sub>Module `physics` line 3055</sub>

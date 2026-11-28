@@ -27,7 +27,6 @@ export const TYPES: Record<string, string> = {
   ".json": "application/json",
   ".webmanifest": "application/manifest+json",
   ".png": "image/png",
-  ".ogt": "text/plain; charset=utf-8",
 };
 
 export interface ServeOptions {

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -17,14 +17,18 @@ A string: one of the variants below. The zero value is `"average"`.
 | `"multiply"` | Product of both colliders. |
 | `"max"` | Maximum of both colliders. |
 
-```ogt
-enum CombineRule {
-  doc "How two colliders' friction or restitution coefficients combine."
-  variant average "Arithmetic mean of both colliders."
-  variant min "Minimum of both colliders."
-  variant multiply "Product of both colliders."
-  variant max "Maximum of both colliders."
+```rust
+/// How two colliders' friction or restitution coefficients combine.
+pub enum CombineRule {
+    /// Arithmetic mean of both colliders.
+    average,
+    /// Minimum of both colliders.
+    min,
+    /// Product of both colliders.
+    multiply,
+    /// Maximum of both colliders.
+    max,
 }
 ```
 
-<sub>Module `physics` line 120</sub>
+<sub>Module `physics` line 157</sub>

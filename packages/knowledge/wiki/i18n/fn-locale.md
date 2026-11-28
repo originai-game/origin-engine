@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`i18n`](../i18n.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.i18n.locale(world: World): LocaleInfo
 
 Binding symbol `og_i18n_locale` · publish builds: kept
 
-```ogt
-fn locale {
-  doc "The requested and active locales, the direction and the font chain."
-  param world World "The world."
-  returns LocaleInfo
+```rust
+/// The requested and active locales, the direction and the font chain.
+pub fn locale(
+    /// The world.
+    world: World,
+) -> LocaleInfo {
 }
 ```
 
-<sub>Module `i18n` line 61</sub>
+<sub>Module `i18n` line 89</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -22,13 +22,15 @@ og.procgen.plant(desc?: PlantDesc): Result<PlantMeshResult>
 
 Binding symbol `og_procgen_plant` · publish builds: kept
 
-```ogt
-fn plant {
-  doc "Grow a deterministic procedural tree, shrub or flower into GPU-ready TypedArray mesh buffers (pass directly to og.render.bufferGeometry)."
-  aliases "procedural tree, generate plant, foliage mesh, ez-tree, bush"
-  param desc PlantDesc "Growth habit, branch levels, leaves and flowers."
-  returns Result.PlantMeshResult "Refused if parameters are invalid or exceed branch/leaf limits."
+```rust
+/// Grow a deterministic procedural tree, shrub or flower into GPU-ready TypedArray mesh buffers (pass directly to og.render.bufferGeometry).
+#[og::aliases("procedural tree, generate plant, foliage mesh, ez-tree, bush")]
+#[og::returns("Refused if parameters are invalid or exceed branch/leaf limits.")]
+pub fn plant(
+    /// Growth habit, branch levels, leaves and flowers.
+    desc: PlantDesc,
+) -> Result<PlantMeshResult> {
 }
 ```
 
-<sub>Module `procgen` line 860</sub>
+<sub>Module `procgen` line 995</sub>

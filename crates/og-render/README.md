@@ -541,7 +541,7 @@ reference scene (the showcase under TAA with a HUD); og-ui's `tests/gfx.rs`
 ## From TypeScript
 
 Every effect is declared from a game through the IDL
-(`crates/og-api/api/render.ogt`, module `render`), on both hosts, off by
+(`crates/og-api/api/render.rs`, module `render`), on both hosts, off by
 default:
 
 | og-render | TypeScript |
@@ -549,7 +549,7 @@ default:
 | AO, outlines, depth of field, motion blur, screen blur, god rays, glow, LUT grading, colour adjustments, vignette, aberration, lens distortion, grain, flash, shake | resource `og.PostEffects` (zero = off; `lut` is a handle from `og.load.lut`) |
 | `Lighting2d`, `Light2d`, `Occluder2d` | resource `og.Lighting2D`; components `og.Light2D`, `og.Occluder2D`; `SpriteDesc.castShadow` |
 | `Decal` | component `og.Decal`, its `texture` and `normalMap` (the renderer keeps them in its own atlas) |
-| `ParticleSystem` | component `og.ParticleSystem` naming an emitter from `og.load.emitter` (`.ogt` of type `particles`, cooked by og-cook) |
+| `ParticleSystem` | component `og.ParticleSystem` naming an emitter from `og.load.emitter` (`file.particles`, cooked by og-cook) |
 | `Trail`, `Beam`, `Ribbon` | components `og.Trail`, `og.Beam`; `og.render.ribbon(world, desc)` per tick |
 | `SpriteFx` | `SpriteDesc` `flash`, `flashColor`, `glow`, `blend`, `toneMapped` |
 | Toon, rim, dissolve, flash, outline per material | `StandardMaterialDesc` fields, set with `og.render.standardMaterial` / `updateMaterial` |

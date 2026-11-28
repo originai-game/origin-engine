@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`debug`](../debug.md) · [index](../index.md)
 
@@ -21,12 +21,15 @@ og.debug.setEnabled(world: World, enabled: boolean): void
 
 Binding symbol `og_debug_set_enabled` · publish builds: dropped
 
-```ogt
-fn setEnabled {
-  doc "Show or hide every debug draw and view (`debug:on`, `debug:off`); on by default outside publish builds."
-  param world World "The world drawn in."
-  param enabled bool "Whether they show."
+```rust
+/// Show or hide every debug draw and view (`debug:on`, `debug:off`); on by default outside publish builds.
+pub fn setEnabled(
+    /// The world drawn in.
+    world: World,
+    /// Whether they show.
+    enabled: bool,
+) {
 }
 ```
 
-<sub>Module `debug` line 88</sub>
+<sub>Module `debug` line 124</sub>

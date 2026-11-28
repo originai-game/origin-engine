@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.render.ribbon(world: World, desc?: RibbonDesc): Result<void>
 
 Binding symbol `og_render_ribbon` · publish builds: kept
 
-```ogt
-fn ribbon {
-  doc "Draw a ribbon this frame. Systems and commands may call it; the list is cleared at every tick."
-  param world World "The world whose renderer draws it."
-  param desc RibbonDesc "The points and the look."
-  returns Result.Void "Refused for a dead texture or fewer than two points."
+```rust
+/// Draw a ribbon this frame. Systems and commands may call it; the list is cleared at every tick.
+#[og::returns("Refused for a dead texture or fewer than two points.")]
+pub fn ribbon(
+    /// The world whose renderer draws it.
+    world: World,
+    /// The points and the look.
+    desc: RibbonDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `render` line 2500</sub>
+<sub>Module `render` line 2775</sub>

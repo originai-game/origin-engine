@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.input.actions(world: World): readonly ActionInfo[]
 
 Binding symbol `og_input_actions` · publish builds: kept
 
-```ogt
-fn actions {
-  doc "Every action, in definition order, with its bindings now and its defaults: what a controls screen lists."
-  param world World "The world."
-  returns List.ActionInfo
+```rust
+/// Every action, in definition order, with its bindings now and its defaults: what a controls screen lists.
+pub fn actions(
+    /// The world.
+    world: World,
+) -> List<ActionInfo> {
 }
 ```
 
-<sub>Module `input` line 310</sub>
+<sub>Module `input` line 410</sub>

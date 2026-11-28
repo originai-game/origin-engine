@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`inventory`](../inventory.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ What og.inventory.roll draws.
 | `entries` | `readonly LootEntry[]` | `[]` | — | — | — | The loot table's lines. |
 | `rolls` | `number` | `0` | — | — | — | How many draws; 0 draws nothing. |
 
-```ogt
-struct RollDesc {
-  doc "What og.inventory.roll draws."
-  field entries List.LootEntry "The loot table's lines."
-  field rolls u32 "How many draws; 0 draws nothing."
+```rust
+/// What og.inventory.roll draws.
+pub struct RollDesc {
+    /// The loot table's lines.
+    pub entries: List<LootEntry>,
+    /// How many draws; 0 draws nothing.
+    pub rolls: u32,
 }
 ```
 
-<sub>Module `inventory` line 69</sub>
+<sub>Module `inventory` line 94</sub>

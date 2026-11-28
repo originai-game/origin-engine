@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.story.history(world: World, conversation: number): readonly StoryLine[]
 
 Binding symbol `og_story_history` · publish builds: kept
 
-```ogt
-fn history {
-  doc "A conversation's lines so far, oldest first, with the choice made on each (a VN backlog)."
-  param world World "The world."
-  param conversation u32 "The conversation."
-  returns List.StoryLine "Empty for an unknown conversation."
+```rust
+/// A conversation's lines so far, oldest first, with the choice made on each (a VN backlog).
+#[og::returns("Empty for an unknown conversation.")]
+pub fn history(
+    /// The world.
+    world: World,
+    /// The conversation.
+    conversation: u32,
+) -> List<StoryLine> {
 }
 ```
 
-<sub>Module `story` line 332</sub>
+<sub>Module `story` line 504</sub>

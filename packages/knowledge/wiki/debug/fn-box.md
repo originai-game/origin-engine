@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`debug`](../debug.md) · [index](../index.md)
 
@@ -23,14 +23,19 @@ og.debug.box(world: World, center: Vector3, size: Vector3, desc?: DebugDrawDesc)
 
 Binding symbol `og_debug_box` · publish builds: dropped
 
-```ogt
-fn box {
-  doc "A box's twelve edges, as three.js Box3Helper (turned by desc.rotation)."
-  param world World "The world drawn in."
-  param center Vector3 "Its centre."
-  param size Vector3 "Its extent along each axis."
-  param desc DebugDrawDesc "Colour, width, duration, rotation."
+```rust
+/// A box's twelve edges, as three.js Box3Helper (turned by desc.rotation).
+pub fn r#box(
+    /// The world drawn in.
+    world: World,
+    /// Its centre.
+    center: Vector3,
+    /// Its extent along each axis.
+    size: Vector3,
+    /// Colour, width, duration, rotation.
+    desc: DebugDrawDesc,
+) {
 }
 ```
 
-<sub>Module `debug` line 30</sub>
+<sub>Module `debug` line 35</sub>

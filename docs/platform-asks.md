@@ -207,7 +207,7 @@ should answer `{ type: "error", op: "quick", code: "unavailable" }`.
 **Ask 22, retired by TS authoring.** Inspector/Tune changes runtime memory
 only on both hosts. `save_scene`, `saveScene`, SavedScene and saved-scene
 notifications are removed; use checked `og set` edits for direct TS literals.
-The platform should remove its OGT-only `scene_saved` persistence
+The platform should remove its legacy `scene_saved` persistence
 UI and capability advertisement when consuming this release. The current probe
 wire uses exact engine build identity; no replacement entity-writeback service is required.
 
@@ -253,8 +253,8 @@ a platform vocabulary:
   explicit choices preserved; display and confirm the required ones.
 - Send the confirmed object as `create({ dir, premise, choices })` or the
   `og new` flags with `--no-prompt`. The `look`, `mood` and `ui` go to
-  `og create`, which writes the look file and project.ogt's `look`.
-- Keep the resulting `project.ogt` `create` block as the decisions the build
+  `og create`, which writes the look file and `og-project.json`'s `look`.
+- Keep the resulting `project.ts` `create` object as the decisions the build
   agent reads, with no separate editable copy that can diverge. Later
   changes edit the project's sources; `--force` is not an update API.
 
@@ -308,7 +308,7 @@ listed in `hello.members`) first, and `pick(x, y)` second. `pickUi`
 answers the topmost UI element under the point that shows something or
 takes input: `{ id, path, kind, text, rect: { x, y, width, height }, layer,
 source, part, rule, rules }`, `source` the document line that built it
-(`ui/shop.ogt:42`), `part` the style part it is drawn as
+(`src/ui/shop.tsx:42`), `part` the style part it is drawn as
 (`Button.base[primary][hover]`), `rules` the style rules that dress it,
 each `{ selector, source }`, in the order they apply, and `rule` the most
 specific. A layout container that draws nothing answers `null`. `pick`
@@ -340,8 +340,8 @@ carries `material`, `tile`, `source`, `requestHash` and the complete
 lighting: the former wraps both axes, the latter only horizontally. Keep
 the facade's ground and roof distinct even though `image.tiling` is true.
 
-Libraries are checked `file.materials` declarations under `content/`;
-there is no OGT entry. Generate through the platform's existing paid image
+Libraries are checked `file.materials` declarations under `content/`.
+Generate through the platform's existing paid image
 tool, store the bytes at the owning module's `assets/<source>`, and record
 `requestHash` as provenance. Run
 `og materials make <library.ts> --json` to prepare periodic colour and

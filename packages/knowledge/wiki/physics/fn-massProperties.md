@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.physics.massProperties(world: World, entity: Entity): Result<MassProperties |
 
 Binding symbol `og_physics_mass_properties` · publish builds: kept
 
-```ogt
-fn massProperties {
-  doc "The live simulation's computed mass, world centre of mass and local principal inertia for a RigidBody entity, or null if not a body. Uses the same initialization and tick boundary as castRay."
-  param world World "The world."
-  param entity Entity "The body's entity."
-  returns Result.Option.MassProperties
+```rust
+/// The live simulation's computed mass, world centre of mass and local principal inertia for a RigidBody entity, or null if not a body. Uses the same initialization and tick boundary as castRay.
+pub fn massProperties(
+    /// The world.
+    world: World,
+    /// The body's entity.
+    entity: Entity,
+) -> Result<Option<MassProperties>> {
 }
 ```
 
-<sub>Module `physics` line 2415</sub>
+<sub>Module `physics` line 2676</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `shapes` module
 
@@ -10,12 +10,11 @@ They are TypeScript values, not world state: the geometry made from them is what
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module shapes {
-  doc "Two-dimensional outlines in three.js's words: og.Shape and og.Path2 are three.js's Shape and Path, built by the same calls (moveTo, lineTo, bezierCurveTo, arc, absarc, ellipse, closePath, ...) and flattened to points by getPoints. og.render.shapeGeometry, extrudeGeometry and sweepGeometry take them; only their points cross to the engine."
-  doc "They are TypeScript values, not world state: the geometry made from them is what the world keeps. Points come from basic arithmetic (no Math.sin), so they are the same on every host. A `type model` asset writes the same calls as text."
-  place root
-  # declarations follow, each on its own page
+```rust
+//! Two-dimensional outlines in three.js's words: og.Shape and og.Path2 are three.js's Shape and Path, built by the same calls (moveTo, lineTo, bezierCurveTo, arc, absarc, ellipse, closePath, ...) and flattened to points by getPoints. og.render.shapeGeometry, extrudeGeometry and sweepGeometry take them; only their points cross to the engine.
+//! They are TypeScript values, not world state: the geometry made from them is what the world keeps. Points come from basic arithmetic (no Math.sin), so they are the same on every host. A `type model` asset writes the same calls as text.
+#![og::module(shapes, place = root)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `shapes` line 1</sub>
@@ -46,11 +45,13 @@ three.js's Path (named Path2 beside og.path's 3D paths): `new og.Path2().moveTo(
 const Path2: Path2Class
 ```
 
-```ogt
-value Path2 Path2Class "three.js's Path (named Path2 beside og.path's 3D paths): `new og.Path2().moveTo(0, 0).lineTo(1, 0)`."
+```rust
+/// three.js's Path (named Path2 beside og.path's 3D paths): `new og.Path2().moveTo(0, 0).lineTo(1, 0)`.
+#[og::value]
+pub const Path2: Path2Class = value;
 ```
 
-<sub>Module `shapes` line 183</sub>
+<sub>Module `shapes` line 205</sub>
 
 <a id="value-Shape"></a>
 
@@ -62,8 +63,10 @@ three.js's Shape: `const s = new og.Shape(); s.moveTo(0, 0).lineTo(1, 0).lineTo(
 const Shape: ShapeClass
 ```
 
-```ogt
-value Shape ShapeClass "three.js's Shape: `const s = new og.Shape(); s.moveTo(0, 0).lineTo(1, 0).lineTo(0, 1); s.holes.push(hole)`."
+```rust
+/// three.js's Shape: `const s = new og.Shape(); s.moveTo(0, 0).lineTo(1, 0).lineTo(0, 1); s.holes.push(hole)`.
+#[og::value]
+pub const Shape: ShapeClass = value;
 ```
 
-<sub>Module `shapes` line 184</sub>
+<sub>Module `shapes` line 209</sub>

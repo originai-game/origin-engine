@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`audio`](../audio.md) · [index](../index.md)
 
@@ -17,14 +17,19 @@ Token `og.MusicBeat`, registered under the schema name `og.MusicBeat`; its value
 | `beat` | `number` | `0` | — | — | — | The beat in the bar, from 1 (1 is the bar line). |
 | `time` | `number` | `0` | — | — | — | Its world time. |
 
-```ogt
-event MusicBeat {
-  doc "A beat of a Music clock, sent in the tick whose interval holds it (systems read it the tick after)."
-  field entity Entity "The entity with the Music."
-  field bar u32 "The bar, from 1."
-  field beat u32 "The beat in the bar, from 1 (1 is the bar line)."
-  field time f64 "Its world time."
+```rust
+/// A beat of a Music clock, sent in the tick whose interval holds it (systems read it the tick after).
+#[og::event]
+pub struct MusicBeat {
+    /// The entity with the Music.
+    pub entity: Entity,
+    /// The bar, from 1.
+    pub bar: u32,
+    /// The beat in the bar, from 1 (1 is the bar line).
+    pub beat: u32,
+    /// Its world time.
+    pub time: f64,
 }
 ```
 
-<sub>Module `audio` line 679</sub>
+<sub>Module `audio` line 715</sub>

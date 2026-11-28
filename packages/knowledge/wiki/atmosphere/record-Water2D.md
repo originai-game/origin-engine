@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`atmosphere`](../atmosphere.md) · [index](../index.md)
 
@@ -20,38 +20,40 @@ Token `og.Water2D`, registered under the schema name `og.Water2D`; its value typ
 | `lipWidth` | `number` | `0.06` | ≥ 0 | `m` | tunable | How thick the lip is (0: none). |
 | `layer` | `number` | `0` | — | — | — | The sprite layer it is drawn in. |
 
-```ogt
-component Water2D {
-  doc "Draws the og.WaterLine on the same entity in the sprite order: the body from its surface down, a gradient from the top colour to the bottom one, and a bright lip along the surface."
-  field top Color "The body's colour at the surface." {
-    default 0.16 0.5 0.72
-  }
-  field topOpacity f32 "Its opacity there." {
-    default 0.72
-    min 0
-    max 1
-    unit ratio
-  }
-  field bottom Color "The colour at the bottom." {
-    default 0.02 0.1 0.25
-  }
-  field bottomOpacity f32 "Its opacity there." {
-    default 0.92
-    min 0
-    max 1
-    unit ratio
-  }
-  field lip Color "The lip along the surface." {
-    default 0.8 0.95 1
-  }
-  field lipWidth f32 "How thick the lip is (0: none)." {
-    default 0.06
-    min 0
-    unit m
-    tunable true
-  }
-  field layer i32 "The sprite layer it is drawn in."
+```rust
+/// Draws the og.WaterLine on the same entity in the sprite order: the body from its surface down, a gradient from the top colour to the bottom one, and a bright lip along the surface.
+#[og::component]
+pub struct Water2D {
+    /// The body's colour at the surface.
+    #[og::default(0.16, 0.5, 0.72)]
+    pub top: Color,
+    /// Its opacity there.
+    #[og::default(0.72)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub topOpacity: f32,
+    /// The colour at the bottom.
+    #[og::default(0.02, 0.1, 0.25)]
+    pub bottom: Color,
+    /// Its opacity there.
+    #[og::default(0.92)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub bottomOpacity: f32,
+    /// The lip along the surface.
+    #[og::default(0.8, 0.95, 1)]
+    pub lip: Color,
+    /// How thick the lip is (0: none).
+    #[og::default(0.06)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub lipWidth: f32,
+    /// The sprite layer it is drawn in.
+    pub layer: i32,
 }
 ```
 
-<sub>Module `atmosphere` line 1037</sub>
+<sub>Module `atmosphere` line 1098</sub>

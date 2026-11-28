@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -24,48 +24,51 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `mask` | `Uint8Array` | — | — | — | — | Optional width × height writable cells; zero excludes both rooms and corridors. Corridors route through writable squares at the declared width. Refuses disconnected output rather than clipping rooms or cutting through exclusions. |
 | `rooms` | `readonly CellRect[]` | `[]` | — | — | — | Optional non-overlapping authored rooms, retained first in this order; must fit writable cells. Generated rooms avoid them, and the same corridor mechanism connects them. |
 
-```ogt
-struct BspDesc {
-  doc "A dungeon by binary space partition: the area is split in two along its longer side, again and again, each leaf gets a room and every split's halves are joined by an L-shaped corridor (plus optional extra loop corridors)."
-  desc true
-  field seed u32 "The stream's seed: `world.resource(og.Rng)`'s value `.fork(\"dungeon\").seed`."
-  field width u32 "Columns." {
-    default 48
-    min 1
-    max 4096
-  }
-  field height u32 "Rows." {
-    default 32
-    min 1
-    max 4096
-  }
-  field minRoom u32 "A room's least side, in cells." {
-    default 4
-    min 1
-  }
-  field maxRoom u32 "A room's greatest side; an area larger than it with its padding is always split." {
-    default 12
-    min 1
-  }
-  field depth u32 "The most splits, down any branch (up to 2^depth rooms)." {
-    default 5
-    max 16
-  }
-  field padding u32 "Wall cells kept between a room and its leaf's edge." {
-    default 1
-  }
-  field corridor u32 "Corridor width, in cells." {
-    default 1
-    min 1
-  }
-  field loops f32 "Share of nearby non-tree room pairs also connected by loop corridors (0: pure spanning tree, 0.25: rich dungeon loops)." {
-    min 0
-    max 1
-    unit ratio
-  }
-  field mask Uint8Array "Optional width × height writable cells; zero excludes both rooms and corridors. Corridors route through writable squares at the declared width. Refuses disconnected output rather than clipping rooms or cutting through exclusions."
-  field rooms List.CellRect "Optional non-overlapping authored rooms, retained first in this order; must fit writable cells. Generated rooms avoid them, and the same corridor mechanism connects them."
+```rust
+/// A dungeon by binary space partition: the area is split in two along its longer side, again and again, each leaf gets a room and every split's halves are joined by an L-shaped corridor (plus optional extra loop corridors).
+#[og::desc]
+pub struct BspDesc {
+    /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("dungeon").seed`.
+    pub seed: u32,
+    /// Columns.
+    #[og::default(48)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub width: u32,
+    /// Rows.
+    #[og::default(32)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub height: u32,
+    /// A room's least side, in cells.
+    #[og::default(4)]
+    #[og::min(1)]
+    pub minRoom: u32,
+    /// A room's greatest side; an area larger than it with its padding is always split.
+    #[og::default(12)]
+    #[og::min(1)]
+    pub maxRoom: u32,
+    /// The most splits, down any branch (up to 2^depth rooms).
+    #[og::default(5)]
+    #[og::max(16)]
+    pub depth: u32,
+    /// Wall cells kept between a room and its leaf's edge.
+    #[og::default(1)]
+    pub padding: u32,
+    /// Corridor width, in cells.
+    #[og::default(1)]
+    #[og::min(1)]
+    pub corridor: u32,
+    /// Share of nearby non-tree room pairs also connected by loop corridors (0: pure spanning tree, 0.25: rich dungeon loops).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub loops: f32,
+    /// Optional width × height writable cells; zero excludes both rooms and corridors. Corridors route through writable squares at the declared width. Refuses disconnected output rather than clipping rooms or cutting through exclusions.
+    pub mask: Uint8Array,
+    /// Optional non-overlapping authored rooms, retained first in this order; must fit writable cells. Generated rooms avoid them, and the same corridor mechanism connects them.
+    pub rooms: List<CellRect>,
 }
 ```
 
-<sub>Module `procgen` line 183</sub>
+<sub>Module `procgen` line 237</sub>

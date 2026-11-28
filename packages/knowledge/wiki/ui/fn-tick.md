@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -16,11 +16,9 @@ og.ui.tick(): number
 
 Binding symbol `og_ui_tick` · publish builds: kept
 
-```ogt
-fn tick {
-  doc "Frames the UI has built: its clock, for animations by the tick."
-  returns u32
-}
+```rust
+/// Frames the UI has built: its clock, for animations by the tick.
+pub fn tick() -> u32 {}
 ```
 
-<sub>Module `ui` line 372</sub>
+<sub>Module `ui` line 455</sub>

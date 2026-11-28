@@ -397,7 +397,7 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
       // A development bundle carries the inspector's TSX panel; a publish
       // build (minified) has no inspector.
       const inspector = (minify ? "" : `import ${JSON.stringify(join(ENGINE_ROOT, "src/ui/inspector.tsx"))};\n`)
-        // project.ogt's `flow`: the engine mounts the built-in FlowScreen, which only such a bundle carries.
+        // project.ts's `flow`: the engine mounts the built-in FlowScreen, which only such a bundle carries.
         + (flowScreen
           ? `import { FlowScreen as __ogFlowScreen } from ${JSON.stringify(flowScreen)};\nimport { flowScreen as __ogFlowSlot } from "@origingame/engine/ui/rt";\n__ogFlowSlot.component = __ogFlowScreen;\n`
           : "");

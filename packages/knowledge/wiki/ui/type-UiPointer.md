@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -20,23 +20,30 @@ The primary pointer as the UI reads it this tick.
 | `ctrl` | `boolean` | `false` | — | — | — | A Control key is held. |
 | `alt` | `boolean` | `false` | — | — | — | An Alt (Option) key is held. |
 
-```ogt
-struct UiPointer {
-  doc "The primary pointer as the UI reads it this tick."
-  field x f32 "Its x from the surface's left." {
-    unit cssPx
-  }
-  field y f32 "Its y from the surface's top." {
-    unit cssPx
-  }
-  field inside bool "It is over the surface: false for a mouse that left it, or a touch screen with no finger down."
-  field down bool "Its button or finger is down."
-  field justPressed bool "Its button or finger went down this tick: where a drag a component runs itself (an inventory's item, a card) starts."
-  field justReleased bool "Its button or finger came up this tick: where such a drag ends."
-  field shift bool "A Shift key is held (a split stack, a quick transfer, a range of a list)."
-  field ctrl bool "A Control key is held."
-  field alt bool "An Alt (Option) key is held."
+```rust
+/// The primary pointer as the UI reads it this tick.
+pub struct UiPointer {
+    /// Its x from the surface's left.
+    #[og::unit(cssPx)]
+    pub x: f32,
+    /// Its y from the surface's top.
+    #[og::unit(cssPx)]
+    pub y: f32,
+    /// It is over the surface: false for a mouse that left it, or a touch screen with no finger down.
+    pub inside: bool,
+    /// Its button or finger is down.
+    pub down: bool,
+    /// Its button or finger went down this tick: where a drag a component runs itself (an inventory's item, a card) starts.
+    pub justPressed: bool,
+    /// Its button or finger came up this tick: where such a drag ends.
+    pub justReleased: bool,
+    /// A Shift key is held (a split stack, a quick transfer, a range of a list).
+    pub shift: bool,
+    /// A Control key is held.
+    pub ctrl: bool,
+    /// An Alt (Option) key is held.
+    pub alt: bool,
 }
 ```
 
-<sub>Module `ui` line 266</sub>
+<sub>Module `ui` line 350</sub>

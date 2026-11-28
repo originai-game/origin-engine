@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shapes`](../shapes.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`shapes`](../shapes.md) · [index](../index.md)
 
 og.Path2: `new og.Path2(points?)`.
 
-```ogt
-interface Path2Class {
-  doc "og.Path2: `new og.Path2(points?)`."
-  # members follow, each quoted below
+```rust
+/// og.Path2: `new og.Path2(points?)`.
+pub trait Path2Class {
+  // members follow, each quoted below
 ```
 
-<sub>Module `shapes` line 159</sub>
+<sub>Module `shapes` line 183</sub>
 
 <a id="member-Path2Class-new"></a>
 
@@ -34,15 +34,14 @@ Path2Class.new(points?: readonly Vector2[] | null): Path2
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn new {
-  doc "A path, through the points when given (setFromPoints)."
-  host false
-  param points Option.List.Vector2 "Points to start from." {
-    optional true
-  }
-  returns Path2
-}
+```rust
+/// A path, through the points when given (setFromPoints).
+#[og::host(false)]
+fn new(
+    /// Points to start from.
+    #[og::optional]
+    points: Option<List<Vector2>>,
+) -> Path2;
 ```
 
-<sub>Module `shapes` line 161</sub>
+<sub>Module `shapes` line 185</sub>

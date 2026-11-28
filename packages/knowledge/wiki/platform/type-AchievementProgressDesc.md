@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -15,16 +15,17 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `id` | `string` | `""` | — | — | — | The achievement's id (1 to 64 of letters, digits, `.`, `_` and `-`). |
 | `percent` | `number` | `0` | 0 … 100 | — | — | How far, 0 to 100: 100 unlocks it. Progress never goes back (a lower value keeps the higher one). |
 
-```ogt
-struct AchievementProgressDesc {
-  doc "Progress towards an achievement."
-  desc true
-  field id String "The achievement's id (1 to 64 of letters, digits, `.`, `_` and `-`)."
-  field percent f32 "How far, 0 to 100: 100 unlocks it. Progress never goes back (a lower value keeps the higher one)." {
-    min 0
-    max 100
-  }
+```rust
+/// Progress towards an achievement.
+#[og::desc]
+pub struct AchievementProgressDesc {
+    /// The achievement's id (1 to 64 of letters, digits, `.`, `_` and `-`).
+    pub id: String,
+    /// How far, 0 to 100: 100 unlocks it. Progress never goes back (a lower value keeps the higher one).
+    #[og::min(0)]
+    #[og::max(100)]
+    pub percent: f32,
 }
 ```
 
-<sub>Module `platform` line 292</sub>
+<sub>Module `platform` line 409</sub>

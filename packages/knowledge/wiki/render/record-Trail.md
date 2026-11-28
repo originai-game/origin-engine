@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -27,57 +27,62 @@ Token `og.Trail`, registered under the schema name `og.Trail`; its value type is
 | `layered` | `boolean` | `false` | — | — | — | Draw it in the 2D sprite order at `layer` (a sprite's trail over a tile background) instead of with the 3D scene. |
 | `layer` | `number` | `0` | — | — | — | With layered: the sprite layer it is drawn in, before that layer's sprites. |
 
-```ogt
-component Trail {
-  doc "A streak behind the entity: its world positions over the last `lifetime` seconds as a camera-facing strip, from widthStart and color at the head to widthEnd and colorEnd at the tail."
-  field lifetime f32 "How long a position stays in the trail." {
-    default 0.4
-    min 0
-    unit s
-    tunable true
-  }
-  field minDistance f32 "A new point is kept when the head has moved this far." {
-    default 0.05
-    min 0
-    unit m
-  }
-  field widthStart f32 "The width at the head." {
-    default 0.15
-    min 0
-    unit m
-    tunable true
-  }
-  field widthEnd f32 "The width at the tail." {
-    min 0
-    unit m
-  }
-  field color Color "The linear colour at the head; above 1 blooms." {
-    default 1 1 1
-  }
-  field opacity f32 "The alpha at the head." {
-    default 1
-    min 0
-    max 1
-  }
-  field colorEnd Color "The linear colour at the tail." {
-    default 1 1 1
-  }
-  field opacityEnd f32 "The alpha at the tail." {
-    min 0
-    max 1
-  }
-  field texture Texture "A texture along the strip; 0 is solid."
-  field effect EffectMaterial "An effect material (og.load.effect) it is drawn with instead of its texture: scrolling, eroding and fresnel strips (a sword's slash). 0 none."
-  field uvTile f32 "The texture repeats every this many world units; 0 stretches it once over the length." {
-    min 0
-    unit m
-  }
-  field blend Blend "Additive (the default: a glowing streak) or alpha blended (smoke, tyre marks)." {
-    default additive
-  }
-  field layered bool "Draw it in the 2D sprite order at `layer` (a sprite's trail over a tile background) instead of with the 3D scene."
-  field layer i32 "With layered: the sprite layer it is drawn in, before that layer's sprites."
+```rust
+/// A streak behind the entity: its world positions over the last `lifetime` seconds as a camera-facing strip, from widthStart and color at the head to widthEnd and colorEnd at the tail.
+#[og::component]
+pub struct Trail {
+    /// How long a position stays in the trail.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub lifetime: f32,
+    /// A new point is kept when the head has moved this far.
+    #[og::default(0.05)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub minDistance: f32,
+    /// The width at the head.
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub widthStart: f32,
+    /// The width at the tail.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub widthEnd: f32,
+    /// The linear colour at the head; above 1 blooms.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// The alpha at the head.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub opacity: f32,
+    /// The linear colour at the tail.
+    #[og::default(1, 1, 1)]
+    pub colorEnd: Color,
+    /// The alpha at the tail.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub opacityEnd: f32,
+    /// A texture along the strip; 0 is solid.
+    pub texture: Texture,
+    /// An effect material (og.load.effect) it is drawn with instead of its texture: scrolling, eroding and fresnel strips (a sword's slash). 0 none.
+    pub effect: EffectMaterial,
+    /// The texture repeats every this many world units; 0 stretches it once over the length.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub uvTile: f32,
+    /// Additive (the default: a glowing streak) or alpha blended (smoke, tyre marks).
+    #[og::default(additive)]
+    pub blend: Blend,
+    /// Draw it in the 2D sprite order at `layer` (a sprite's trail over a tile background) instead of with the 3D scene.
+    pub layered: bool,
+    /// With layered: the sprite layer it is drawn in, before that layer's sprites.
+    pub layer: i32,
 }
 ```
 
-<sub>Module `render` line 2341</sub>
+<sub>Module `render` line 2599</sub>

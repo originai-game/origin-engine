@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -13,14 +13,15 @@ Outcome of a synchronous probe set call.
 | `ok` | `boolean` | `false` | — | — | — | True when the field was written. |
 | `error` | `string` | `""` | — | — | optional | Why the write was refused, when ok is false. |
 
-```ogt
-struct ProbeSetResult {
-  doc "Outcome of a synchronous probe set call."
-  field ok bool "True when the field was written."
-  field error String "Why the write was refused, when ok is false." {
-    optional true
-  }
+```rust
+/// Outcome of a synchronous probe set call.
+pub struct ProbeSetResult {
+    /// True when the field was written.
+    pub ok: bool,
+    /// Why the write was refused, when ok is false.
+    #[og::optional]
+    pub error: String,
 }
 ```
 
-<sub>Module `probe` line 801</sub>
+<sub>Module `probe` line 1085</sub>

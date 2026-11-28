@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.render.tubeGeometry(world: World, desc?: TubeGeometryDesc): Result<Geometry>
 
 Binding symbol `og_render_tube_geometry` · publish builds: kept
 
-```ogt
-fn tubeGeometry {
-  doc "Make a tube along a curve through points for og.Mesh: pipes, cables, rails, a path shown as a ribbon of geometry. Physics can use it as a triangle-mesh Collider.mesh."
-  param world World "The world whose renderer owns the geometry."
-  param desc TubeGeometryDesc "The points, radius and tessellation."
-  returns Result.Geometry "Refused for fewer than two points or a point that is not finite (without a path), or a path that is not alive."
+```rust
+/// Make a tube along a curve through points for og.Mesh: pipes, cables, rails, a path shown as a ribbon of geometry. Physics can use it as a triangle-mesh Collider.mesh.
+#[og::returns(
+    "Refused for fewer than two points or a point that is not finite (without a path), or a path that is not alive."
+)]
+pub fn tubeGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// The points, radius and tessellation.
+    desc: TubeGeometryDesc,
+) -> Result<Geometry> {
 }
 ```
 
-<sub>Module `render` line 3562</sub>
+<sub>Module `render` line 4049</sub>

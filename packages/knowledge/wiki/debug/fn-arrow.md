@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`debug`](../debug.md) · [index](../index.md)
 
@@ -23,14 +23,19 @@ og.debug.arrow(world: World, from: Vector3, to: Vector3, desc?: DebugDrawDesc): 
 
 Binding symbol `og_debug_arrow` · publish builds: dropped
 
-```ogt
-fn arrow {
-  doc "An arrow from one point to another, its head a fifth of its length (three.js ArrowHelper): a velocity, a force, a direction to a target."
-  param world World "The world drawn in."
-  param from Vector3 "Its tail."
-  param to Vector3 "Its tip."
-  param desc DebugDrawDesc "Colour, width, duration."
+```rust
+/// An arrow from one point to another, its head a fifth of its length (three.js ArrowHelper): a velocity, a force, a direction to a target.
+pub fn arrow(
+    /// The world drawn in.
+    world: World,
+    /// Its tail.
+    from: Vector3,
+    /// Its tip.
+    to: Vector3,
+    /// Colour, width, duration.
+    desc: DebugDrawDesc,
+) {
 }
 ```
 
-<sub>Module `debug` line 46</sub>
+<sub>Module `debug` line 61</sub>

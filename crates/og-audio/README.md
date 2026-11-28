@@ -45,7 +45,7 @@ dependency.
 | `mixer` | `Mixer::new(MixerDesc, SoundBank)` / `Mixer::for_link`, `push`, `pump`, `render`, `render_until_tick`, `frames_until_tick`, `skip`, `stats`; `Clock::{Driven, Free}` |
 | `sink` | `HeadlessSink` (`Null` / `Capture`), `wav(pcm, channels, rate)` |
 
-## Records (for `api/audio.ogt`)
+## Records (for `api/audio.rs`)
 
 Field order, names and storage types are the layout (`og_core::reflect`);
 the IDL must declare them exactly so (an IDL record with the same name and

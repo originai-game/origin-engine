@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -14,16 +14,17 @@ One phase of the last physics step, for og.physics.stats.
 | `ms` | `number` | `0` | — | `ms` | — | Wall-clock time it took (0 where the host has no clock); never world state. |
 | `split` | `boolean` | `false` | — | — | — | Whether any of its work ran on the lanes pool: rapier's stages when the step went to the pool, the other phases when they split by bodies, contact pairs, ragdolls, soft bodies or particles. |
 
-```ogt
-struct PhysicsPhase {
-  doc "One phase of the last physics step, for og.physics.stats."
-  field name String "The phase: gather, sync, joints, ragdolls, water, rapier, readout, controllers, soft, fluids, fluids3d or writeBack." {
-  }
-  field ms f64 "Wall-clock time it took (0 where the host has no clock); never world state." {
-    unit ms
-  }
-  field split bool "Whether any of its work ran on the lanes pool: rapier's stages when the step went to the pool, the other phases when they split by bodies, contact pairs, ragdolls, soft bodies or particles."
+```rust
+/// One phase of the last physics step, for og.physics.stats.
+pub struct PhysicsPhase {
+    /// The phase: gather, sync, joints, ragdolls, water, rapier, readout, controllers, soft, fluids, fluids3d or writeBack.
+    pub name: String,
+    /// Wall-clock time it took (0 where the host has no clock); never world state.
+    #[og::unit(ms)]
+    pub ms: f64,
+    /// Whether any of its work ran on the lanes pool: rapier's stages when the step went to the pool, the other phases when they split by bodies, contact pairs, ragdolls, soft bodies or particles.
+    pub split: bool,
 }
 ```
 
-<sub>Module `physics` line 2666</sub>
+<sub>Module `physics` line 3027</sub>

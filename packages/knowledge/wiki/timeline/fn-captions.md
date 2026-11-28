@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`timeline`](../timeline.md) · [index](../index.md)
 
@@ -20,12 +20,14 @@ og.timeline.captions(world: World): readonly TimelineCaption[]
 
 Binding symbol `og_timeline_captions` · publish builds: kept
 
-```ogt
-fn captions {
-  doc "The captions the world's timelines are saying as of the last tick, in the timelines' order and then their tracks': what a subtitles screen shows (the built-in Subtitles takes them as `captions`). Nothing draws them otherwise."
-  param world World "The world."
-  returns List.TimelineCaption "Empty when none is showing."
+```rust
+/// The captions the world's timelines are saying as of the last tick, in the timelines' order and then their tracks': what a subtitles screen shows (the built-in Subtitles takes them as `captions`). Nothing draws them otherwise.
+#[og::returns("Empty when none is showing.")]
+pub fn captions(
+    /// The world.
+    world: World,
+) -> List<TimelineCaption> {
 }
 ```
 
-<sub>Module `timeline` line 92</sub>
+<sub>Module `timeline` line 120</sub>

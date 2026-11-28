@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt and checked input/component declarations by og api gen. -->
+<!-- Generated from crates/og-api/api/ and checked input/component declarations by og api gen. -->
 
 <a id="file-model"></a>
 ### `file:model`
@@ -518,7 +518,7 @@ readonly "pivot"?: ((string) | (null));
 single placement also represents the old part's own TRS, with no XOR. */
 readonly "placements"?: ((ReadonlyArray<(InputDefinitions["Placement"])> | (number extends ((InputDefinitions["Placement"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 });
-/** Ordered Path2 operations. These are structured calls, not embedded OGT. */
+/** Ordered Path2 operations. */
 readonly "Path2Command": ((({
 readonly "args": (ReadonlyArray<(number)> & { readonly length: 2 });
 readonly "op": ("moveTo") & (string);

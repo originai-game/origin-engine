@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`motion`](../motion.md) · [index](../index.md)
 
@@ -15,19 +15,19 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `heading` | `number` | `0` | — | `rad` | — | The facing: 0 looks down +Z, π/2 down +X. |
 | `duration` | `number` | `0.8` | ≥ 0 | `s` | — | How long the goal is current at least; a driven character's turn at turnSpeed may take longer. |
 
-```ogt
-struct FaceGoalDesc {
-  doc "Turn to a heading where the character stands (og.motion.face)."
-  desc true
-  field heading f32 "The facing: 0 looks down +Z, π/2 down +X." {
-    unit rad
-  }
-  field duration f32 "How long the goal is current at least; a driven character's turn at turnSpeed may take longer." {
-    default 0.8
-    min 0
-    unit s
-  }
+```rust
+/// Turn to a heading where the character stands (og.motion.face).
+#[og::desc]
+pub struct FaceGoalDesc {
+    /// The facing: 0 looks down +Z, π/2 down +X.
+    #[og::unit(rad)]
+    pub heading: f32,
+    /// How long the goal is current at least; a driven character's turn at turnSpeed may take longer.
+    #[og::default(0.8)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub duration: f32,
 }
 ```
 
-<sub>Module `motion` line 79</sub>
+<sub>Module `motion` line 102</sub>

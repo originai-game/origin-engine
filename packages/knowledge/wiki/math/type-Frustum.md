@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`math`](../math.md) · [index](../index.md)
 
@@ -12,11 +12,12 @@ A view volume, as three.js Frustum: six planes whose normals point inwards (righ
 |---|---|---|---|---|---|---|
 | `planes` | `readonly Plane[]` | `[]` | — | — | — | The six planes, normals inwards. |
 
-```ogt
-struct Frustum {
-  doc "A view volume, as three.js Frustum: six planes whose normals point inwards (right, left, bottom, top, far, near, three.js's order). frustum.fromCamera and frustum.fromProjectionMatrix make one."
-  field planes List.Plane "The six planes, normals inwards."
+```rust
+/// A view volume, as three.js Frustum: six planes whose normals point inwards (right, left, bottom, top, far, near, three.js's order). frustum.fromCamera and frustum.fromProjectionMatrix make one.
+pub struct Frustum {
+    /// The six planes, normals inwards.
+    pub planes: List<Plane>,
 }
 ```
 
-<sub>Module `math` line 70</sub>
+<sub>Module `math` line 86</sub>

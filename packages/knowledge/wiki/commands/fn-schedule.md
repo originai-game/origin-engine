@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`commands`](../commands.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.commands.schedule(world: World, script: string): Result<CommandsReport>
 
 Binding symbol `og_commands_schedule` · publish builds: dropped
 
-```ogt
-fn schedule {
-  doc "Schedule a script on simulation time, from the current tick."
-  param world World "The world."
-  param script String "`t:action[:args];...` with t in simulation seconds."
-  returns Result.CommandsReport "The report, or the first malformed step."
+```rust
+/// Schedule a script on simulation time, from the current tick.
+#[og::returns("The report, or the first malformed step.")]
+pub fn schedule(
+    /// The world.
+    world: World,
+    /// `t:action[:args];...` with t in simulation seconds.
+    script: String,
+) -> Result<CommandsReport> {
 }
 ```
 
-<sub>Module `commands` line 107</sub>
+<sub>Module `commands` line 163</sub>

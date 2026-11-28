@@ -252,7 +252,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     }
   };
 
-  // No screen given or declared (og-cli reads project.ogt's): the game's
+  // No screen given or declared (og-cli reads project.ts's): the game's
   // show command's enumerated values, else the playtests' screenshots, else
   // the start screen. A bare check sees every screen the project has.
   if (screens.length === 0) {

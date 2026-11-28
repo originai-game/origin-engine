@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`game`](../game.md) · [index](../index.md)
 
@@ -18,12 +18,14 @@ type FactsFn = (world: World) => unknown
 |---|---|---|---|
 | `world` | `World` | no | The world, read only. |
 
-```ogt
-callback FactsFn {
-  doc "The game's own facts for the probe's state(): a small JSON object, computed from the world without changing it."
-  param world World "The world, read only."
-  returns Json
+```rust
+/// The game's own facts for the probe's state(): a small JSON object, computed from the world without changing it.
+#[og::callback]
+pub fn FactsFn(
+    /// The world, read only.
+    world: World,
+) -> Json {
 }
 ```
 
-<sub>Module `game` line 60</sub>
+<sub>Module `game` line 65</sub>

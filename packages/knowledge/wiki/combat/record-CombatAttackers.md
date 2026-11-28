@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`combat`](../combat.md) · [index](../index.md)
 
@@ -14,11 +14,13 @@ Token `og.CombatAttackers`, registered under the schema name `og.CombatAttackers
 |---|---|---|---|---|---|---|
 | `attackers` | `readonly Entity[]` | `[]` | — | — | a list of at most 1024 `Entity` (`List.Entity.1024`): reads a frozen copy, writes a whole array | The attackers (og.systems.combat writes them; a game reads them). |
 
-```ogt
-resource CombatAttackers {
-  doc "Every og.Attack entity in entity order, written by og.systems.combat's first system each tick for its second, which reads the others' records entity by entity (at most 1,024 attackers)."
-  field attackers List.Entity.1024 "The attackers (og.systems.combat writes them; a game reads them)."
+```rust
+/// Every og.Attack entity in entity order, written by og.systems.combat's first system each tick for its second, which reads the others' records entity by entity (at most 1,024 attackers).
+#[og::resource]
+pub struct CombatAttackers {
+    /// The attackers (og.systems.combat writes them; a game reads them).
+    pub attackers: List<Entity, 1024>,
 }
 ```
 
-<sub>Module `combat` line 163</sub>
+<sub>Module `combat` line 197</sub>

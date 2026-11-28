@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -15,13 +15,15 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `skeleton` | `SkeletonAsset` | `0` | — | — | — | The skeleton (og.load.animation's `skeleton`). |
 | `rig` | `Rig` | `0` | — | — | — | A humanoid map from og.load.rig; 0 detects the bones from the node names (Mixamo, VRM, Unity, Rigify, Unreal, Blender or SOMA names). |
 
-```ogt
-struct HumanoidDesc {
-  doc "A skeleton and, optionally, the rig that says how its bones are named."
-  desc true
-  field skeleton SkeletonAsset "The skeleton (og.load.animation's `skeleton`)."
-  field rig Rig "A humanoid map from og.load.rig; 0 detects the bones from the node names (Mixamo, VRM, Unity, Rigify, Unreal, Blender or SOMA names)."
+```rust
+/// A skeleton and, optionally, the rig that says how its bones are named.
+#[og::desc]
+pub struct HumanoidDesc {
+    /// The skeleton (og.load.animation's `skeleton`).
+    pub skeleton: SkeletonAsset,
+    /// A humanoid map from og.load.rig; 0 detects the bones from the node names (Mixamo, VRM, Unity, Rigify, Unreal, Blender or SOMA names).
+    pub rig: Rig,
 }
 ```
 
-<sub>Module `anim` line 828</sub>
+<sub>Module `anim` line 963</sub>

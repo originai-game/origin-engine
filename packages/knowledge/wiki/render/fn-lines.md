@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.render.lines(world: World, desc?: LinesDesc): Result<void>
 
 Binding symbol `og_render_lines` · publish builds: kept
 
-```ogt
-fn lines {
-  doc "Draw lines this frame. Systems and commands may call it; the list is cleared at every tick, so submit them every tick they should show (og.Lines keeps a static set)."
-  param world World "The world whose renderer draws them."
-  param desc LinesDesc "The points and the look."
-  returns Result.Void "Refused for fewer than two points or a colours list whose length is not the points'."
+```rust
+/// Draw lines this frame. Systems and commands may call it; the list is cleared at every tick, so submit them every tick they should show (og.Lines keeps a static set).
+#[og::returns(
+    "Refused for fewer than two points or a colours list whose length is not the points'."
+)]
+pub fn lines(
+    /// The world whose renderer draws them.
+    world: World,
+    /// The points and the look.
+    desc: LinesDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `render` line 3930</sub>
+<sub>Module `render` line 4497</sub>

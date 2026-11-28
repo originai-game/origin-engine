@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `physics` module
 
@@ -13,12 +13,23 @@ The rapier world persists between ticks and is world state: snapshots, restore a
 - **Core** (what most games use): `og.RigidBody`, `ColliderShape`, `ColliderShape()`, `og.Collider`, `og.Velocity`, `og.CharacterController`, `og.Vehicle`; 127 more are advanced (`og api show physics --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module physics {
-  doc "Rigid bodies over rapier (rapier3d in the 3D profile, rapier2d in 2D, both with enhanced determinism): game code owns the components, the engine's og.physics system steps them after the game's systems and writes the dynamic bodies back."
-  doc "The profile is 2D in a `form \"2d\"` project. In 2D, bodies move in the xy plane and rotate about z; a transform keeps its z. A collider without a RigidBody is static at its transform."
-  doc "The rapier world persists between ticks and is world state: snapshots, restore and the world hash cover the whole simulation. Events sent in tick N are read in tick N + 1."
-  # declarations follow, each on its own page
+```rust
+//! Rigid bodies over rapier (rapier3d in the 3D profile, rapier2d in 2D, both with enhanced determinism): game code owns the components, the engine's og.physics system steps them after the game's systems and writes the dynamic bodies back.
+//! The profile is 2D in a `form "2d"` project. In 2D, bodies move in the xy plane and rotate about z; a transform keeps its z. A collider without a RigidBody is static at its transform.
+//! The rapier world persists between ticks and is world state: snapshots, restore and the world hash cover the whole simulation. Events sent in tick N are read in tick N + 1.
+#![og::module(
+    physics,
+    split(physics),
+    core(
+        RigidBody,
+        Collider,
+        Velocity,
+        CharacterController,
+        Vehicle,
+        ColliderShape
+    )
+)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `physics` line 1</sub>
@@ -182,148 +193,109 @@ Each is a factory, `RigidBodyType(value?, options?)`, that makes one field of a 
 | <a id="column-Simulation"></a>`Simulation` | `Simulation` | `Uint32Array` | 1 | A Simulation field: the variant's index. |
 | <a id="column-SoftBodyShape"></a>`SoftBodyShape` | `SoftBodyShape` | `Uint32Array` | 1 | A SoftBodyShape field: the variant's index. |
 
-```ogt
-column RigidBodyType {
-  doc "A RigidBodyType field: the variant's index."
-  array Uint32Array
-  stride 1
-  value RigidBodyType
-}
+```rust
+/// A RigidBodyType field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = RigidBodyType)]
+pub struct RigidBodyType;
 ```
 
-<sub>Module `physics` line 25</sub>
+<sub>Module `physics` line 54</sub>
 
-```ogt
-column ColliderShape {
-  doc "A ColliderShape field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ColliderShape
-}
+```rust
+/// A ColliderShape field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ColliderShape)]
+pub struct ColliderShape;
 ```
 
-<sub>Module `physics` line 113</sub>
+<sub>Module `physics` line 153</sub>
 
-```ogt
-column CombineRule {
-  doc "A CombineRule field: the variant's index."
-  array Uint32Array
-  stride 1
-  value CombineRule
-}
+```rust
+/// A CombineRule field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = CombineRule)]
+pub struct CombineRule;
 ```
 
-<sub>Module `physics` line 128</sub>
+<sub>Module `physics` line 169</sub>
 
-```ogt
-column ForceFieldKind {
-  doc "A ForceFieldKind field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ForceFieldKind
-}
+```rust
+/// A ForceFieldKind field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ForceFieldKind)]
+pub struct ForceFieldKind;
 ```
 
-<sub>Module `physics` line 210</sub>
+<sub>Module `physics` line 261</sub>
 
-```ogt
-column JointType {
-  doc "A JointType field: the variant's index."
-  array Uint32Array
-  stride 1
-  value JointType
-}
+```rust
+/// A JointType field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = JointType)]
+pub struct JointType;
 ```
 
-<sub>Module `physics` line 392</sub>
+<sub>Module `physics` line 483</sub>
 
-```ogt
-column JointMotor {
-  doc "A JointMotor field: the variant's index."
-  array Uint32Array
-  stride 1
-  value JointMotor
-}
+```rust
+/// A JointMotor field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = JointMotor)]
+pub struct JointMotor;
 ```
 
-<sub>Module `physics` line 406</sub>
+<sub>Module `physics` line 497</sub>
 
-```ogt
-column JointMotorModel {
-  doc "A JointMotorModel field: the variant's index."
-  array Uint32Array
-  stride 1
-  value JointMotorModel
-}
+```rust
+/// A JointMotorModel field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = JointMotorModel)]
+pub struct JointMotorModel;
 ```
 
-<sub>Module `physics` line 419</sub>
+<sub>Module `physics` line 509</sub>
 
-```ogt
-column VehicleDrive {
-  doc "A VehicleDrive field: the variant's index."
-  array Uint32Array
-  stride 1
-  value VehicleDrive
-}
+```rust
+/// A VehicleDrive field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = VehicleDrive)]
+pub struct VehicleDrive;
 ```
 
-<sub>Module `physics` line 907</sub>
+<sub>Module `physics` line 1040</sub>
 
-```ogt
-column VehicleModel {
-  doc "A VehicleModel field: the variant's index."
-  array Uint32Array
-  stride 1
-  value VehicleModel
-}
+```rust
+/// A VehicleModel field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = VehicleModel)]
+pub struct VehicleModel;
 ```
 
-<sub>Module `physics` line 920</sub>
+<sub>Module `physics` line 1052</sub>
 
-```ogt
-column VehicleWheelCast {
-  doc "A VehicleWheelCast variant index."
-  array Uint32Array
-  stride 1
-  value VehicleWheelCast
-}
+```rust
+/// A VehicleWheelCast variant index.
+#[og::column(array = Uint32Array, stride = 1, value = VehicleWheelCast)]
+pub struct VehicleWheelCast;
 ```
 
-<sub>Module `physics` line 1237</sub>
+<sub>Module `physics` line 1378</sub>
 
-```ogt
-column VehicleDifferential {
-  doc "A VehicleDifferential variant index."
-  array Uint32Array
-  stride 1
-  value VehicleDifferential
-}
+```rust
+/// A VehicleDifferential variant index.
+#[og::column(array = Uint32Array, stride = 1, value = VehicleDifferential)]
+pub struct VehicleDifferential;
 ```
 
-<sub>Module `physics` line 1249</sub>
+<sub>Module `physics` line 1392</sub>
 
-```ogt
-column Simulation {
-  doc "A Simulation field: the variant's index."
-  array Uint32Array
-  stride 1
-  value Simulation
-}
+```rust
+/// A Simulation field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = Simulation)]
+pub struct Simulation;
 ```
 
-<sub>Module `physics` line 1344</sub>
+<sub>Module `physics` line 1491</sub>
 
-```ogt
-column SoftBodyShape {
-  doc "A SoftBodyShape field: the variant's index."
-  array Uint32Array
-  stride 1
-  value SoftBodyShape
-}
+```rust
+/// A SoftBodyShape field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = SoftBodyShape)]
+pub struct SoftBodyShape;
 ```
 
-<sub>Module `physics` line 1571</sub>
+<sub>Module `physics` line 1728</sub>
 
 ## Constants
 
@@ -353,140 +325,163 @@ column SoftBodyShape {
 | <a id="const-QUERY_FIXED"></a>`QUERY_FIXED` | `number` | `2` | QueryFilter.kindFlags bit: include fixed bodies and static colliders. |
 | <a id="const-QUERY_KINEMATIC"></a>`QUERY_KINEMATIC` | `number` | `4` | QueryFilter.kindFlags bit: include kinematic bodies and controllers. |
 
-```ogt
-const MAX_RAYCAST_HITS u32 256 "The most hits og.physics.castRayAll returns."
+```rust
+/// The most hits og.physics.castRayAll returns.
+pub const MAX_RAYCAST_HITS: u32 = 256;
 ```
 
-<sub>Module `physics` line 8</sub>
+<sub>Module `physics` line 17</sub>
 
-```ogt
-const LOCK_TRANSLATION_X u32 1 "RigidBody.lock bit: no translation along x."
+```rust
+/// RigidBody.lock bit: no translation along x.
+pub const LOCK_TRANSLATION_X: u32 = 1;
 ```
 
-<sub>Module `physics` line 9</sub>
+<sub>Module `physics` line 20</sub>
 
-```ogt
-const LOCK_TRANSLATION_Y u32 2 "RigidBody.lock bit: no translation along y."
+```rust
+/// RigidBody.lock bit: no translation along y.
+pub const LOCK_TRANSLATION_Y: u32 = 2;
 ```
 
-<sub>Module `physics` line 10</sub>
+<sub>Module `physics` line 23</sub>
 
-```ogt
-const LOCK_TRANSLATION_Z u32 4 "RigidBody.lock bit: no translation along z."
+```rust
+/// RigidBody.lock bit: no translation along z.
+pub const LOCK_TRANSLATION_Z: u32 = 4;
 ```
 
-<sub>Module `physics` line 11</sub>
+<sub>Module `physics` line 26</sub>
 
-```ogt
-const LOCK_ROTATION_X u32 8 "RigidBody.lock bit: no rotation about x."
+```rust
+/// RigidBody.lock bit: no rotation about x.
+pub const LOCK_ROTATION_X: u32 = 8;
 ```
 
-<sub>Module `physics` line 12</sub>
+<sub>Module `physics` line 29</sub>
 
-```ogt
-const LOCK_ROTATION_Y u32 16 "RigidBody.lock bit: no rotation about y."
+```rust
+/// RigidBody.lock bit: no rotation about y.
+pub const LOCK_ROTATION_Y: u32 = 16;
 ```
 
-<sub>Module `physics` line 13</sub>
+<sub>Module `physics` line 32</sub>
 
-```ogt
-const LOCK_ROTATION_Z u32 32 "RigidBody.lock bit: no rotation about z (the 2D profile's only rotation)."
+```rust
+/// RigidBody.lock bit: no rotation about z (the 2D profile's only rotation).
+pub const LOCK_ROTATION_Z: u32 = 32;
 ```
 
-<sub>Module `physics` line 14</sub>
+<sub>Module `physics` line 35</sub>
 
-```ogt
-const PROFILE_2D u32 2 "Physics.profile: rapier2d, bodies in the xy plane rotating about z."
+```rust
+/// Physics.profile: rapier2d, bodies in the xy plane rotating about z.
+pub const PROFILE_2D: u32 = 2;
 ```
 
-<sub>Module `physics` line 15</sub>
+<sub>Module `physics` line 38</sub>
 
-```ogt
-const PROFILE_3D u32 3 "Physics.profile: rapier3d."
+```rust
+/// Physics.profile: rapier3d.
+pub const PROFILE_3D: u32 = 3;
 ```
 
-<sub>Module `physics` line 16</sub>
+<sub>Module `physics` line 41</sub>
 
-```ogt
-const CHARACTER_JUMPED u32 1 "`CharacterEvent.kind`: a jump from the ground (or in coyote time)."
+```rust
+/// `CharacterEvent.kind`: a jump from the ground (or in coyote time).
+pub const CHARACTER_JUMPED: u32 = 1;
 ```
 
-<sub>Module `physics` line 871</sub>
+<sub>Module `physics` line 978</sub>
 
-```ogt
-const CHARACTER_LANDED u32 2 "`CharacterEvent.kind`: touched the ground after being in the air."
+```rust
+/// `CharacterEvent.kind`: touched the ground after being in the air.
+pub const CHARACTER_LANDED: u32 = 2;
 ```
 
-<sub>Module `physics` line 872</sub>
+<sub>Module `physics` line 981</sub>
 
-```ogt
-const CHARACTER_WALL_JUMPED u32 3 "`CharacterEvent.kind`: a jump off a wall."
+```rust
+/// `CharacterEvent.kind`: a jump off a wall.
+pub const CHARACTER_WALL_JUMPED: u32 = 3;
 ```
 
-<sub>Module `physics` line 873</sub>
+<sub>Module `physics` line 984</sub>
 
-```ogt
-const CHARACTER_AIR_JUMPED u32 4 "`CharacterEvent.kind`: a jump in the air (PlatformerController.airJumps)."
+```rust
+/// `CharacterEvent.kind`: a jump in the air (PlatformerController.airJumps).
+pub const CHARACTER_AIR_JUMPED: u32 = 4;
 ```
 
-<sub>Module `physics` line 874</sub>
+<sub>Module `physics` line 987</sub>
 
-```ogt
-const CHARACTER_LEFT_GROUND u32 5 "`CharacterEvent.kind`: left the ground without jumping (ran off an edge)."
+```rust
+/// `CharacterEvent.kind`: left the ground without jumping (ran off an edge).
+pub const CHARACTER_LEFT_GROUND: u32 = 5;
 ```
 
-<sub>Module `physics` line 875</sub>
+<sub>Module `physics` line 990</sub>
 
-```ogt
-const CHARACTER_BUMPED u32 6 "`CharacterEvent.kind`: hit a ceiling while rising."
+```rust
+/// `CharacterEvent.kind`: hit a ceiling while rising.
+pub const CHARACTER_BUMPED: u32 = 6;
 ```
 
-<sub>Module `physics` line 876</sub>
+<sub>Module `physics` line 993</sub>
 
-```ogt
-const CHARACTER_CRUSHED u32 7 "`CharacterEvent.kind`: opposing solid surfaces crushed the character."
+```rust
+/// `CharacterEvent.kind`: opposing solid surfaces crushed the character.
+pub const CHARACTER_CRUSHED: u32 = 7;
 ```
 
-<sub>Module `physics` line 877</sub>
+<sub>Module `physics` line 996</sub>
 
-```ogt
-const PIN_TOP u32 1 "`Cloth.pins` bit: the whole top row is pinned."
+```rust
+/// `Cloth.pins` bit: the whole top row is pinned.
+pub const PIN_TOP: u32 = 1;
 ```
 
-<sub>Module `physics` line 1351</sub>
+<sub>Module `physics` line 1495</sub>
 
-```ogt
-const PIN_TOP_CORNERS u32 2 "`Cloth.pins` bit: the top-left and top-right corners are pinned."
+```rust
+/// `Cloth.pins` bit: the top-left and top-right corners are pinned.
+pub const PIN_TOP_CORNERS: u32 = 2;
 ```
 
-<sub>Module `physics` line 1352</sub>
+<sub>Module `physics` line 1498</sub>
 
-```ogt
-const PIN_LEFT u32 4 "`Cloth.pins` bit: the whole left column is pinned (a flag on a pole)."
+```rust
+/// `Cloth.pins` bit: the whole left column is pinned (a flag on a pole).
+pub const PIN_LEFT: u32 = 4;
 ```
 
-<sub>Module `physics` line 1353</sub>
+<sub>Module `physics` line 1501</sub>
 
-```ogt
-const PIN_TOP_RINGS u32 8 "`Cloth.pins` bit: every fourth point of the top row (curtain rings)."
+```rust
+/// `Cloth.pins` bit: every fourth point of the top row (curtain rings).
+pub const PIN_TOP_RINGS: u32 = 8;
 ```
 
-<sub>Module `physics` line 1354</sub>
+<sub>Module `physics` line 1504</sub>
 
-```ogt
-const QUERY_DYNAMIC u32 1 "QueryFilter.kindFlags bit: include dynamic bodies."
+```rust
+/// QueryFilter.kindFlags bit: include dynamic bodies.
+pub const QUERY_DYNAMIC: u32 = 1;
 ```
 
-<sub>Module `physics` line 2160</sub>
+<sub>Module `physics` line 2357</sub>
 
-```ogt
-const QUERY_FIXED u32 2 "QueryFilter.kindFlags bit: include fixed bodies and static colliders."
+```rust
+/// QueryFilter.kindFlags bit: include fixed bodies and static colliders.
+pub const QUERY_FIXED: u32 = 2;
 ```
 
-<sub>Module `physics` line 2161</sub>
+<sub>Module `physics` line 2360</sub>
 
-```ogt
-const QUERY_KINEMATIC u32 4 "QueryFilter.kindFlags bit: include kinematic bodies and controllers."
+```rust
+/// QueryFilter.kindFlags bit: include kinematic bodies and controllers.
+pub const QUERY_KINEMATIC: u32 = 4;
 ```
 
-<sub>Module `physics` line 2162</sub>
+<sub>Module `physics` line 2363</sub>

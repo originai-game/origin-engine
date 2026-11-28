@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`ui`](../ui.md) · [index](../index.md)
 
 Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. Re-register the same IDs on reload to preserve source values.
 
-```ogt
-interface UiScope {
-  doc "Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. Re-register the same IDs on reload to preserve source values."
-  # members follow, each quoted below
+```rust
+/// Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. Re-register the same IDs on reload to preserve source values.
+pub trait UiScope {
+  // members follow, each quoted below
 ```
 
-<sub>Module `ui` line 490</sub>
+<sub>Module `ui` line 627</sub>
 
 <a id="member-UiScope-id"></a>
 
@@ -26,13 +26,14 @@ The stable scope ID.
 readonly id: string
 ```
 
-```ogt
-prop id String "The stable scope ID." {
-  host false
-}
+```rust
+/// The stable scope ID.
+#[og::prop]
+#[og::host(false)]
+const id: String;
 ```
 
-<sub>Module `ui` line 492</sub>
+<sub>Module `ui` line 629</sub>
 
 <a id="member-UiScope-writable"></a>
 
@@ -53,18 +54,18 @@ UiScope.writable<T extends unknown>(id: string, initial: T): UiWritable<T>
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn writable {
-  host false
-  generic T Json
-  doc "Create a named writable store with subscribe, set and update. Re-registration preserves its checkpointed value. Failures are reported by takeErrors; setters also return Result."
-  param id String "An explicit, nonempty stable store ID."
-  param initial T "The initial serializable value, used only for a new store."
-  returns UiWritable.T
-}
+```rust
+/// Create a named writable store with subscribe, set and update. Re-registration preserves its checkpointed value. Failures are reported by takeErrors; setters also return Result.
+#[og::host(false)]
+fn writable<T: Json>(
+    /// An explicit, nonempty stable store ID.
+    id: String,
+    /// The initial serializable value, used only for a new store.
+    initial: T,
+) -> UiWritable<T>;
 ```
 
-<sub>Module `ui` line 495</sub>
+<sub>Module `ui` line 633</sub>
 
 <a id="member-UiScope-readable"></a>
 
@@ -86,21 +87,21 @@ UiScope.readable<T extends unknown>(id: string, initial: T, start?: UiStart<T>):
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn readable {
-  host false
-  generic T Json
-  doc "Create a named readable store. start runs when its first subscriber arrives and its cleanup runs when the last leaves. No promises, timers or wall-clock work in a tick."
-  param id String "The stable store ID."
-  param initial T "The initial serializable value."
-  param start UiStart.T "The synchronous start/stop notifier." {
-    optional true
-  }
-  returns UiReadable.T
-}
+```rust
+/// Create a named readable store. start runs when its first subscriber arrives and its cleanup runs when the last leaves. No promises, timers or wall-clock work in a tick.
+#[og::host(false)]
+fn readable<T: Json>(
+    /// The stable store ID.
+    id: String,
+    /// The initial serializable value.
+    initial: T,
+    /// The synchronous start/stop notifier.
+    #[og::optional]
+    start: UiStart<T>,
+) -> UiReadable<T>;
 ```
 
-<sub>Module `ui` line 503</sub>
+<sub>Module `ui` line 641</sub>
 
 <a id="member-UiScope-derived"></a>
 
@@ -123,23 +124,23 @@ UiScope.derived<S extends UiStores, T extends unknown>(id: string, stores: S, co
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn derived {
-  host false
-  generic S UiStores
-  generic T Json
-  doc "Derive a store synchronously from one store or a tuple of stores. Inputs are explicit and settle before subscribers run; undeclared reads and reentrant writes report errors in every build. Failure preserves the last good value, or the optional initial fallback; without either it reports an error and yields undefined."
-  param id String "The stable derived store ID, also its callback reload identity."
-  param stores S "One named store or a readonly tuple of named stores from this world."
-  param compute UiDerive.S.T "A pure synchronous function of the input values."
-  param initial T "An optional fallback if the first computation fails." {
-    optional true
-  }
-  returns UiReadable.T
-}
+```rust
+/// Derive a store synchronously from one store or a tuple of stores. Inputs are explicit and settle before subscribers run; undeclared reads and reentrant writes report errors in every build. Failure preserves the last good value, or the optional initial fallback; without either it reports an error and yields undefined.
+#[og::host(false)]
+fn derived<S: UiStores, T: Json>(
+    /// The stable derived store ID, also its callback reload identity.
+    id: String,
+    /// One named store or a readonly tuple of named stores from this world.
+    stores: S,
+    /// A pure synchronous function of the input values.
+    compute: UiDerive<S, T>,
+    /// An optional fallback if the first computation fails.
+    #[og::optional]
+    initial: T,
+) -> UiReadable<T>;
 ```
 
-<sub>Module `ui` line 514</sub>
+<sub>Module `ui` line 652</sub>
 
 <a id="member-UiScope-get"></a>
 
@@ -159,17 +160,16 @@ UiScope.get<T extends unknown>(store: UiReadable<T>): T
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn get {
-  host false
-  generic T Json
-  doc "Read a store by subscribing and immediately unsubscribing, as svelte/store get does."
-  param store UiReadable.T "The named store."
-  returns T
-}
+```rust
+/// Read a store by subscribing and immediately unsubscribing, as svelte/store get does.
+#[og::host(false)]
+fn get<T: Json>(
+    /// The named store.
+    store: UiReadable<T>,
+) -> T;
 ```
 
-<sub>Module `ui` line 527</sub>
+<sub>Module `ui` line 665</sub>
 
 <a id="member-UiScope-collection"></a>
 
@@ -191,21 +191,21 @@ UiScope.collection<T extends unknown>(id: string, items: readonly T[], desc?: Ui
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn collection {
-  host false
-  generic T Json
-  doc "The engine-specific store: ordered rows with stable string keys, plus insert, remove, move and field patch. Duplicate keys and key-changing patches are refused. Re-registration keeps data and order."
-  param id String "The stable collection ID."
-  param items List.T "Initial rows, used only for a new collection."
-  param desc UiCollectionDesc "The key field." {
-    optional true
-  }
-  returns UiCollection.T
-}
+```rust
+/// The engine-specific store: ordered rows with stable string keys, plus insert, remove, move and field patch. Duplicate keys and key-changing patches are refused. Re-registration keeps data and order.
+#[og::host(false)]
+fn collection<T: Json>(
+    /// The stable collection ID.
+    id: String,
+    /// Initial rows, used only for a new collection.
+    items: List<T>,
+    /// The key field.
+    #[og::optional]
+    desc: UiCollectionDesc,
+) -> UiCollection<T>;
 ```
 
-<sub>Module `ui` line 534</sub>
+<sub>Module `ui` line 671</sub>
 
 <a id="member-UiScope-takeErrors"></a>
 
@@ -221,15 +221,13 @@ UiScope.takeErrors(): readonly string[]
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn takeErrors {
-  host false
-  doc "Drain operation and scheduler errors naming scope and store. Errors are reported in publish too; the scheduler never throws into the engine."
-  returns List.String
-}
+```rust
+/// Drain operation and scheduler errors naming scope and store. Errors are reported in publish too; the scheduler never throws into the engine.
+#[og::host(false)]
+fn takeErrors() -> List<String>;
 ```
 
-<sub>Module `ui` line 545</sub>
+<sub>Module `ui` line 682</sub>
 
 <a id="member-UiScope-dispose"></a>
 
@@ -245,12 +243,10 @@ UiScope.dispose(): Result<void>
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn dispose {
-  host false
-  doc "Remove the scope's stores and subscriptions and run start/stop cleanups."
-  returns Result.Void
-}
+```rust
+/// Remove the scope's stores and subscriptions and run start/stop cleanups.
+#[og::host(false)]
+fn dispose() -> Result<Void>;
 ```
 
-<sub>Module `ui` line 550</sub>
+<sub>Module `ui` line 685</sub>

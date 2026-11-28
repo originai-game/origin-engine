@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"postEffects"`.
 | `"full"` | Full resolution whatever PostEffects.aoResolution says (the high preset). |
 | `"half"` | Half resolution whatever PostEffects.aoResolution says (the low preset). |
 
-```ogt
-enum AoResolutionSetting {
-  doc "The resolution RenderSettings.aoResolution draws ambient occlusion at."
-  variant postEffects "PostEffects.aoResolution's: the game's choice."
-  variant full "Full resolution whatever PostEffects.aoResolution says (the high preset)."
-  variant half "Half resolution whatever PostEffects.aoResolution says (the low preset)."
+```rust
+/// The resolution RenderSettings.aoResolution draws ambient occlusion at.
+pub enum AoResolutionSetting {
+    /// PostEffects.aoResolution's: the game's choice.
+    postEffects,
+    /// Full resolution whatever PostEffects.aoResolution says (the high preset).
+    full,
+    /// Half resolution whatever PostEffects.aoResolution says (the low preset).
+    half,
 }
 ```
 
-<sub>Module `render` line 707</sub>
+<sub>Module `render` line 874</sub>

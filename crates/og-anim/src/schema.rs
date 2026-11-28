@@ -126,7 +126,7 @@ impl AnimationPlayer {
 /// The number of graph parameters (`AnimationGraph.p0` … `p7`).
 pub const GRAPH_PARAMS: usize = 8;
 
-/// Runs a blend-tree asset (`.ogt` of type `animgraph`) on a skeleton: its
+/// Runs a blend-tree asset (`file.animgraph`) on a skeleton: its
 /// layers' state machines pick motions by the parameters `p0`…`p7`, which
 /// the graph names (`param speed` is `p0`, the next `param` is `p1`, …).
 #[derive(Clone, Copy, Debug, PartialEq, Reflect)]

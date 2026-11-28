@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `commands` module
 
@@ -13,13 +13,12 @@ Outputs are relative to the output directory: an absolute path, a `..` component
 - **Core** (what most games use): `CommandDesc`; 9 more are advanced (`og api show commands --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module commands {
-  doc "The command channel: actions scheduled on simulation time, from `og run --commands \"t:action[:args];...\"` or the probe's commands()."
-  doc "Core actions ship with the engine; a module or a game registers more. Unknown actions warn and continue. Not in publish builds."
-  doc "Outputs are relative to the output directory: an absolute path, a `..` component or a name starting with `.` (kept for the harness, such as a playtest's kept store) is refused. A file an earlier step of the script wrote is never overwritten: the later step's is written as `<stem>-2.<ext>` with a warning naming both steps."
-  publish false
-  # declarations follow, each on its own page
+```rust
+//! The command channel: actions scheduled on simulation time, from `og run --commands "t:action[:args];..."` or the probe's commands().
+//! Core actions ship with the engine; a module or a game registers more. Unknown actions warn and continue. Not in publish builds.
+//! Outputs are relative to the output directory: an absolute path, a `..` component or a name starting with `.` (kept for the harness, such as a playtest's kept store) is refused. A file an earlier step of the script wrote is never overwritten: the later step's is written as `<stem>-2.<ext>` with a warning naming both steps.
+#![og::module(commands, publish = false, core(CommandDesc))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `commands` line 1</sub>

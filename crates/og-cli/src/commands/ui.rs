@@ -13,7 +13,7 @@
 //! `og ui eject` copies a built-in TSX component, screen or control into
 //! the game and points the game's imports at the copy (`ui/eject.rs`).
 //!
-//! Without `--screen`, every screen the project declares: project.ogt's
+//! Without `--screen`, every screen the project declares: project.ts's
 //! `ui { screen "<name>" "<commands>" ... }` entries and its `screens { title
 //! "<commands>" play ... results ... }` block (og style check-project's); without
 //! those, ui-run.ts takes the values the game's show command enumerates in

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `anim` module
 
@@ -13,12 +13,27 @@ Clips bind to nodes by name; assets are not world state.
 - **Core** (what most games use): `og.Skeleton`, `og.AnimationPlayer`, `og.AnimationGraph`, `ClipInfo`, `Animation`, `GraphDesc`, `og.anim.graph`, `og.Flipbook`, `og.FlipbookEvent`, `FlipbookInfo`, `og.anim.clip`, `og.anim.clip`, `og.anim.clip`; 69 more are advanced (`og api show anim --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module anim {
-  doc "Skeletal animation over og-anim: glTF skins and clips (loaded with og.load.animation), blend-tree graphs with layered state machines, root motion, two-bone and FABRIK IK and blendshapes, evaluated by the engine's og.anim system after the game's systems and before physics."
-  doc "Game code sets players, graph parameters and IK targets; og.anim writes the pose (world state, the `og.anim` state block), the joint palette, root motion into og.Transform and the fields marked written. Asset handles (og.load.animation, og.anim.graph): 0 is none."
-  doc "Clips bind to nodes by name; assets are not world state."
-  # declarations follow, each on its own page
+```rust
+//! Skeletal animation over og-anim: glTF skins and clips (loaded with og.load.animation), blend-tree graphs with layered state machines, root motion, two-bone and FABRIK IK and blendshapes, evaluated by the engine's og.anim system after the game's systems and before physics.
+//! Game code sets players, graph parameters and IK targets; og.anim writes the pose (world state, the `og.anim` state block), the joint palette, root motion into og.Transform and the fields marked written. Asset handles (og.load.animation, og.anim.graph): 0 is none.
+//! Clips bind to nodes by name; assets are not world state.
+#![og::module(
+    anim,
+    core(
+        Skeleton,
+        AnimationPlayer,
+        AnimationGraph,
+        Flipbook,
+        FlipbookEvent,
+        graph,
+        clip,
+        ClipInfo,
+        Animation,
+        GraphDesc,
+        FlipbookInfo
+    )
+)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `anim` line 1</sub>
@@ -130,145 +145,106 @@ Each is a factory, `SkeletonAsset(value?, options?)`, that makes one field of a 
 | <a id="column-FlipbookSheet"></a>`FlipbookSheet` | `FlipbookSheet` | `Uint32Array` | 2 | A FlipbookSheet handle field. |
 | <a id="column-Rig2D"></a>`Rig2D` | `Rig2D` | `Uint32Array` | 2 | A Rig2D handle field. |
 
-```ogt
-column SkeletonAsset {
-  doc "A SkeletonAsset handle field."
-  array Uint32Array
-  stride 2
-  value SkeletonAsset
-}
+```rust
+/// A SkeletonAsset handle field.
+#[og::column(array = Uint32Array, stride = 2, value = SkeletonAsset)]
+pub struct SkeletonAsset;
 ```
 
-<sub>Module `anim` line 11</sub>
+<sub>Module `anim` line 33</sub>
 
-```ogt
-column ClipAsset {
-  doc "A ClipAsset handle field."
-  array Uint32Array
-  stride 2
-  value ClipAsset
-}
+```rust
+/// A ClipAsset handle field.
+#[og::column(array = Uint32Array, stride = 2, value = ClipAsset)]
+pub struct ClipAsset;
 ```
 
-<sub>Module `anim` line 18</sub>
+<sub>Module `anim` line 37</sub>
 
-```ogt
-column GraphAsset {
-  doc "A GraphAsset handle field."
-  array Uint32Array
-  stride 2
-  value GraphAsset
-}
+```rust
+/// A GraphAsset handle field.
+#[og::column(array = Uint32Array, stride = 2, value = GraphAsset)]
+pub struct GraphAsset;
 ```
 
-<sub>Module `anim` line 25</sub>
+<sub>Module `anim` line 41</sub>
 
-```ogt
-column RootMotion {
-  doc "A RootMotion field: the variant's index."
-  array Uint32Array
-  stride 1
-  value RootMotion
-}
+```rust
+/// A RootMotion field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = RootMotion)]
+pub struct RootMotion;
 ```
 
-<sub>Module `anim` line 39</sub>
+<sub>Module `anim` line 55</sub>
 
-```ogt
-column RootMotionMode {
-  doc "A RootMotionMode field."
-  array Uint32Array
-  stride 1
-  value RootMotionMode
-}
+```rust
+/// A RootMotionMode field.
+#[og::column(array = Uint32Array, stride = 1, value = RootMotionMode)]
+pub struct RootMotionMode;
 ```
 
-<sub>Module `anim` line 52</sub>
+<sub>Module `anim` line 67</sub>
 
-```ogt
-column BlendshapeSource {
-  doc "A BlendshapeSource field: the variant's index."
-  array Uint32Array
-  stride 1
-  value BlendshapeSource
-}
+```rust
+/// A BlendshapeSource field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = BlendshapeSource)]
+pub struct BlendshapeSource;
 ```
 
-<sub>Module `anim` line 65</sub>
+<sub>Module `anim` line 79</sub>
 
-```ogt
-column IkSolver {
-  doc "An IkSolver field: the variant's index."
-  array Uint32Array
-  stride 1
-  value IkSolver
-}
-```
-
-<sub>Module `anim` line 78</sub>
-
-```ogt
-column IkSpace {
-  doc "An IkSpace field: the variant's index."
-  array Uint32Array
-  stride 1
-  value IkSpace
-}
+```rust
+/// An IkSolver field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = IkSolver)]
+pub struct IkSolver;
 ```
 
 <sub>Module `anim` line 91</sub>
 
-```ogt
-column SpringSpace {
-  doc "A SpringSpace field: the variant's index."
-  array Uint32Array
-  stride 1
-  value SpringSpace
-}
+```rust
+/// An IkSpace field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = IkSpace)]
+pub struct IkSpace;
 ```
 
-<sub>Module `anim` line 523</sub>
+<sub>Module `anim` line 103</sub>
 
-```ogt
-column SpringColliderShape {
-  doc "A SpringColliderShape field: the variant's index."
-  array Uint32Array
-  stride 1
-  value SpringColliderShape
-}
+```rust
+/// A SpringSpace field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = SpringSpace)]
+pub struct SpringSpace;
 ```
 
-<sub>Module `anim` line 597</sub>
+<sub>Module `anim` line 574</sub>
 
-```ogt
-column Rig {
-  doc "A Rig handle field (0 is none): a humanoid map og.load.rig answered."
-  array Uint32Array
-  stride 2
-  value Rig
-}
+```rust
+/// A SpringColliderShape field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = SpringColliderShape)]
+pub struct SpringColliderShape;
 ```
 
-<sub>Module `anim` line 809</sub>
+<sub>Module `anim` line 652</sub>
 
-```ogt
-column FlipbookSheet {
-  doc "A FlipbookSheet handle field."
-  array Uint32Array
-  stride 2
-  value FlipbookSheet
-}
+```rust
+/// A Rig handle field (0 is none): a humanoid map og.load.rig answered.
+#[og::column(array = Uint32Array, stride = 2, value = Rig)]
+pub struct Rig;
 ```
 
-<sub>Module `anim` line 878</sub>
+<sub>Module `anim` line 943</sub>
 
-```ogt
-column Rig2D {
-  doc "A Rig2D handle field."
-  array Uint32Array
-  stride 2
-  value Rig2D
-}
+```rust
+/// A FlipbookSheet handle field.
+#[og::column(array = Uint32Array, stride = 2, value = FlipbookSheet)]
+pub struct FlipbookSheet;
 ```
 
-<sub>Module `anim` line 980</sub>
+<sub>Module `anim` line 1039</sub>
+
+```rust
+/// A Rig2D handle field.
+#[og::column(array = Uint32Array, stride = 2, value = Rig2D)]
+pub struct Rig2D;
+```
+
+<sub>Module `anim` line 1168</sub>

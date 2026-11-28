@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -15,12 +15,14 @@ A string: one of the variants below. The zero value is `"highPerformance"`.
 | `"highPerformance"` | The discrete GPU where there is one: the frame rate's choice. |
 | `"lowPower"` | The integrated GPU: the battery's choice, cooler and quieter. |
 
-```ogt
-enum PowerPreference {
-  doc "Which GPU the browser's adapter is asked for (requestAdapter's powerPreference), on a laptop with two. The adapter is made once, at the boot: a change applies on the next load (DisplayInfo.restartNeeded), which the web shell keeps for the page."
-  variant highPerformance "The discrete GPU where there is one: the frame rate's choice."
-  variant lowPower "The integrated GPU: the battery's choice, cooler and quieter."
+```rust
+/// Which GPU the browser's adapter is asked for (requestAdapter's powerPreference), on a laptop with two. The adapter is made once, at the boot: a change applies on the next load (DisplayInfo.restartNeeded), which the web shell keeps for the page.
+pub enum PowerPreference {
+    /// The discrete GPU where there is one: the frame rate's choice.
+    highPerformance,
+    /// The integrated GPU: the battery's choice, cooler and quieter.
+    lowPower,
 }
 ```
 
-<sub>Module `render` line 3139</sub>
+<sub>Module `render` line 3550</sub>

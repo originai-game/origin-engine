@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`i18n`](../i18n.md) · [index](../index.md)
 
@@ -22,16 +22,18 @@ og.i18n.formatCompact(world: World, value: number, decimals?: number): string
 
 Binding symbol `og_i18n_format_compact` · publish builds: kept
 
-```ogt
-fn formatCompact {
-  doc "A number written short in the active locale: `1.2K`, `12K`, `1.2M` (en), `1,2 Mio.` (de), `1.2万` (ja). Below the locale's first compact size (de compacts no thousands) the whole number, grouped."
-  param world World "The world (its active locale)."
-  param value f64 "The number."
-  param decimals u32 "Optional fixed fraction digits, clamped to 20; omitted uses compact precision." {
-    optional true
-  }
-  returns String
+```rust
+/// A number written short in the active locale: `1.2K`, `12K`, `1.2M` (en), `1,2 Mio.` (de), `1.2万` (ja). Below the locale's first compact size (de compacts no thousands) the whole number, grouped.
+pub fn formatCompact(
+    /// The world (its active locale).
+    world: World,
+    /// The number.
+    value: f64,
+    /// Optional fixed fraction digits, clamped to 20; omitted uses compact precision.
+    #[og::optional]
+    decimals: u32,
+) -> String {
 }
 ```
 
-<sub>Module `i18n` line 102</sub>
+<sub>Module `i18n` line 141</sub>

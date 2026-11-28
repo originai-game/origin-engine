@@ -1,4 +1,4 @@
-// Foil (foil.ogt): one broad, soft sheen band that sweeps across the
+// Foil: one broad, soft sheen band that sweeps across the
 // element with the clock and the game's tilt, over a fine metal grain and
 // sparse glints. The grain shows mostly where the art is bright, and the
 // glints catch light only under the band, so dark ink stays ink and the

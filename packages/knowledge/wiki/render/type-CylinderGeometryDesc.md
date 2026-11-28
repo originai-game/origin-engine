@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -22,45 +22,46 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `thetaLength` | `number` | `6.283185307179586` | — | `rad` | — | How far around the side goes; 2 pi is whole. |
 | `uvRepeat` | `Vector2` | `{ x: 1, y: 1 }` | — | — | — | How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). |
 
-```ogt
-struct CylinderGeometryDesc {
-  doc "A cylinder (or a truncated cone) along +Y centred at the origin, as three.js CylinderGeometry(radiusTop, radiusBottom, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength)."
-  desc true
-  field radiusTop f32 "The radius at the top." {
-    default 1
-    min 0
-    unit m
-  }
-  field radiusBottom f32 "The radius at the bottom." {
-    default 1
-    min 0
-    unit m
-  }
-  field height f32 "Its extent along y." {
-    default 1
-    min 0
-    unit m
-  }
-  field radialSegments u32 "Segments around." {
-    default 32
-    min 3
-  }
-  field heightSegments u32 "Rows along the height." {
-    default 1
-    min 1
-  }
-  field openEnded bool "Leave the ends open (no caps)."
-  field thetaStart f32 "Where the side starts around y, from +Z towards +X." {
-    unit rad
-  }
-  field thetaLength f32 "How far around the side goes; 2 pi is whole." {
-    default 6.283185307179586
-    unit rad
-  }
-  field uvRepeat Vector2 "How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping)." {
-    default 1 1
-  }
+```rust
+/// A cylinder (or a truncated cone) along +Y centred at the origin, as three.js CylinderGeometry(radiusTop, radiusBottom, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength).
+#[og::desc]
+pub struct CylinderGeometryDesc {
+    /// The radius at the top.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radiusTop: f32,
+    /// The radius at the bottom.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radiusBottom: f32,
+    /// Its extent along y.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub height: f32,
+    /// Segments around.
+    #[og::default(32)]
+    #[og::min(3)]
+    pub radialSegments: u32,
+    /// Rows along the height.
+    #[og::default(1)]
+    #[og::min(1)]
+    pub heightSegments: u32,
+    /// Leave the ends open (no caps).
+    pub openEnded: bool,
+    /// Where the side starts around y, from +Z towards +X.
+    #[og::unit(rad)]
+    pub thetaStart: f32,
+    /// How far around the side goes; 2 pi is whole.
+    #[og::default(6.283185307179586)]
+    #[og::unit(rad)]
+    pub thetaLength: f32,
+    /// How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping).
+    #[og::default(1, 1)]
+    pub uvRepeat: Vector2,
 }
 ```
 
-<sub>Module `render` line 3311</sub>
+<sub>Module `render` line 3782</sub>

@@ -30,7 +30,7 @@ function spawnWave(world: World, count: number): void {
 
 export default og.game({
   tick: 60,
-  scenes: { main: "scenes/main.ogt" },
+  scenes: { main: "base/scenes/main" },
   systems: [Move],
   commands: { spawn_wave: (world, args) => spawnWave(world, Number(args[0])) },  // registered into the command channel
 });

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -17,31 +17,31 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `high` | `number` | `0` | 0 … 1 | `ratio` | — | The light (high-frequency) motor. |
 | `ms` | `number` | `200` | ≥ 0 | `ms` | — | How long; 0 stops the pad's rumble. |
 
-```ogt
-struct RumbleDesc {
-  doc "A rumble of a pad's motors: output for the host, never world state (a replay does not repeat it)."
-  desc true
-  field pad i32 "The pad, 0 to 7; -1 every connected pad." {
-    default -1
-    min -1
-    max 7
-  }
-  field low f32 "The heavy (low-frequency) motor." {
-    min 0
-    max 1
-    unit ratio
-  }
-  field high f32 "The light (high-frequency) motor." {
-    min 0
-    max 1
-    unit ratio
-  }
-  field ms f32 "How long; 0 stops the pad's rumble." {
-    default 200
-    min 0
-    unit ms
-  }
+```rust
+/// A rumble of a pad's motors: output for the host, never world state (a replay does not repeat it).
+#[og::desc]
+pub struct RumbleDesc {
+    /// The pad, 0 to 7; -1 every connected pad.
+    #[og::default(-1)]
+    #[og::min(-1)]
+    #[og::max(7)]
+    pub pad: i32,
+    /// The heavy (low-frequency) motor.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub low: f32,
+    /// The light (high-frequency) motor.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub high: f32,
+    /// How long; 0 stops the pad's rumble.
+    #[og::default(200)]
+    #[og::min(0)]
+    #[og::unit(ms)]
+    pub ms: f32,
 }
 ```
 
-<sub>Module `input` line 277</sub>
+<sub>Module `input` line 372</sub>

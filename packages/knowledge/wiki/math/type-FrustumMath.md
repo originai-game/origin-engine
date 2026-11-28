@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`math`](../math.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`math`](../math.md) · [index](../index.md)
 
 Pure functions over Frustum, as three.js Frustum's methods. The value `frustum`: `frustum.intersectsBox(frustum.fromCamera(camera, 16 / 9), box)` culls as the renderer would.
 
-```ogt
-interface FrustumMath {
-  doc "Pure functions over Frustum, as three.js Frustum's methods. The value `frustum`: `frustum.intersectsBox(frustum.fromCamera(camera, 16 / 9), box)` culls as the renderer would."
-  # members follow, each quoted below
+```rust
+/// Pure functions over Frustum, as three.js Frustum's methods. The value `frustum`: `frustum.intersectsBox(frustum.fromCamera(camera, 16 / 9), box)` culls as the renderer would.
+pub trait FrustumMath {
+  // members follow, each quoted below
 ```
 
-<sub>Module `math` line 489</sub>
+<sub>Module `math` line 551</sub>
 
 <a id="member-FrustumMath-fromProjectionMatrix"></a>
 
@@ -34,16 +34,16 @@ FrustumMath.fromProjectionMatrix(m: Matrix4): Frustum
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn fromProjectionMatrix {
-  doc "The frustum of a view-projection matrix (projection * inverse camera world), as three.js Frustum.setFromProjectionMatrix (WebGL clip space, z from -1 to 1)."
-  host false
-  param m Matrix4 "The view-projection matrix."
-  returns Frustum
-}
+```rust
+/// The frustum of a view-projection matrix (projection * inverse camera world), as three.js Frustum.setFromProjectionMatrix (WebGL clip space, z from -1 to 1).
+#[og::host(false)]
+fn fromProjectionMatrix(
+    /// The view-projection matrix.
+    m: Matrix4,
+) -> Frustum;
 ```
 
-<sub>Module `math` line 491</sub>
+<sub>Module `math` line 553</sub>
 
 <a id="member-FrustumMath-fromCamera"></a>
 
@@ -64,17 +64,18 @@ FrustumMath.fromCamera(camera: Camera, aspect: number): Frustum
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn fromCamera {
-  doc "The frustum og.Camera sees at an aspect ratio (width over height): its perspective projection (fov, near, far, zoom) or orthographic one (height, zoom), from its position and quaternion; shake, punch and kick, which are visual only, are left out."
-  host false
-  param camera Camera "The og.Camera resource's value (world.resource(og.Camera))."
-  param aspect f32 "The view's width over its height."
-  returns Frustum
-}
+```rust
+/// The frustum og.Camera sees at an aspect ratio (width over height): its perspective projection (fov, near, far, zoom) or orthographic one (height, zoom), from its position and quaternion; shake, punch and kick, which are visual only, are left out.
+#[og::host(false)]
+fn fromCamera(
+    /// The og.Camera resource's value (world.resource(og.Camera)).
+    camera: Camera,
+    /// The view's width over its height.
+    aspect: f32,
+) -> Frustum;
 ```
 
-<sub>Module `math` line 497</sub>
+<sub>Module `math` line 559</sub>
 
 <a id="member-FrustumMath-containsPoint"></a>
 
@@ -95,17 +96,18 @@ FrustumMath.containsPoint(frustum: Frustum, p: Vector3): boolean
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn containsPoint {
-  doc "Whether p is inside the frustum, as three.js Frustum.containsPoint."
-  host false
-  param frustum Frustum "The frustum."
-  param p Vector3 "The point."
-  returns bool
-}
+```rust
+/// Whether p is inside the frustum, as three.js Frustum.containsPoint.
+#[og::host(false)]
+fn containsPoint(
+    /// The frustum.
+    frustum: Frustum,
+    /// The point.
+    p: Vector3,
+) -> bool;
 ```
 
-<sub>Module `math` line 504</sub>
+<sub>Module `math` line 567</sub>
 
 <a id="member-FrustumMath-intersectsBox"></a>
 
@@ -126,17 +128,18 @@ FrustumMath.intersectsBox(frustum: Frustum, box: Box3): boolean
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn intersectsBox {
-  doc "Whether the box is at least partly inside, as three.js Frustum.intersectsBox (conservative near the corners, as three.js)."
-  host false
-  param frustum Frustum "The frustum."
-  param box Box3 "The box."
-  returns bool
-}
+```rust
+/// Whether the box is at least partly inside, as three.js Frustum.intersectsBox (conservative near the corners, as three.js).
+#[og::host(false)]
+fn intersectsBox(
+    /// The frustum.
+    frustum: Frustum,
+    /// The box.
+    r#box: Box3,
+) -> bool;
 ```
 
-<sub>Module `math` line 511</sub>
+<sub>Module `math` line 575</sub>
 
 <a id="member-FrustumMath-intersectsSphere"></a>
 
@@ -157,14 +160,15 @@ FrustumMath.intersectsSphere(frustum: Frustum, sphere: Sphere): boolean
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn intersectsSphere {
-  doc "Whether the sphere is at least partly inside, as three.js Frustum.intersectsSphere."
-  host false
-  param frustum Frustum "The frustum."
-  param sphere Sphere "The sphere."
-  returns bool
-}
+```rust
+/// Whether the sphere is at least partly inside, as three.js Frustum.intersectsSphere.
+#[og::host(false)]
+fn intersectsSphere(
+    /// The frustum.
+    frustum: Frustum,
+    /// The sphere.
+    sphere: Sphere,
+) -> bool;
 ```
 
-<sub>Module `math` line 518</sub>
+<sub>Module `math` line 583</sub>

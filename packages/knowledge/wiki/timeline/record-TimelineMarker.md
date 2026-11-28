@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`timeline`](../timeline.md) · [index](../index.md)
 
@@ -19,17 +19,23 @@ Token `og.TimelineMarker`, registered under the schema name `og.TimelineMarker`;
 | `name` | `string` | `""` | — | — | — | The marker's name (at most 63 bytes). |
 | `time` | `number` | `0` | — | `s` | — | The marker's time. |
 
-```ogt
-event TimelineMarker {
-  doc "Playback passed a marker key (a seek over one does not send it)."
-  aliases "cutscene event, cue, Unity Timeline signal, Unreal Sequencer event track, AnimationPlayer method track"
-  field entity Entity "The og.Timeline's entity."
-  field asset TimelineAsset "The timeline."
-  field name String "The marker's name (at most 63 bytes)."
-  field time f32 "The marker's time." {
-    unit s
-  }
+```rust
+/// Playback passed a marker key (a seek over one does not send it).
+#[og::aliases(
+    "cutscene event, cue, Unity Timeline signal, Unreal Sequencer event track, AnimationPlayer method track"
+)]
+#[og::event]
+pub struct TimelineMarker {
+    /// The og.Timeline's entity.
+    pub entity: Entity,
+    /// The timeline.
+    pub asset: TimelineAsset,
+    /// The marker's name (at most 63 bytes).
+    pub name: String,
+    /// The marker's time.
+    #[og::unit(s)]
+    pub time: f32,
 }
 ```
 
-<sub>Module `timeline` line 47</sub>
+<sub>Module `timeline` line 53</sub>

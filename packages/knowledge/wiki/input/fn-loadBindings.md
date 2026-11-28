@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.input.loadBindings(world: World, text: string): Result<readonly string[]>
 
 Binding symbol `og_input_load_bindings` · publish builds: kept
 
-```ogt
-fn loadBindings {
-  doc "Take what og.input.saveBindings wrote, in place of the player's settings now. Bindings for an action not defined yet are kept until it is (load at start, before or after defining)."
-  param world World "The world."
-  param text String "The saved text."
-  returns Result.List.String "A warning for each entry it could not take (that action keeps its defaults); refused for text that is not saved bindings."
+```rust
+/// Take what og.input.saveBindings wrote, in place of the player's settings now. Bindings for an action not defined yet are kept until it is (load at start, before or after defining).
+#[og::returns(
+    "A warning for each entry it could not take (that action keeps its defaults); refused for text that is not saved bindings."
+)]
+pub fn loadBindings(
+    /// The world.
+    world: World,
+    /// The saved text.
+    text: String,
+) -> Result<List<String>> {
 }
 ```
 
-<sub>Module `input` line 435</sub>
+<sub>Module `input` line 575</sub>

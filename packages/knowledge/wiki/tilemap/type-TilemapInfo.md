@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -19,22 +19,28 @@ What og.load.tilemap loaded.
 | `objects` | `readonly TileObject[]` | `[]` | — | — | — | Its objects. |
 | `orientation` | `TileOrientation` | `"orthogonal"` | — | — | — | How its cells are laid out. |
 
-```ogt
-struct TilemapInfo {
-  doc "What og.load.tilemap loaded."
-  field map TilemapAsset "What Tilemap.map takes."
-  field width u32 "Cells across."
-  field height u32 "Cells down."
-  field tileWidth f32 "A cell's width in world units." {
-    unit m
-  }
-  field tileHeight f32 "A cell's height in world units." {
-    unit m
-  }
-  field layers List.TileLayerInfo "Its layers, drawing order."
-  field objects List.TileObject "Its objects."
-  field orientation TileOrientation "How its cells are laid out."
+```rust
+/// What og.load.tilemap loaded.
+pub struct TilemapInfo {
+    /// What Tilemap.map takes.
+    pub map: TilemapAsset,
+    /// Cells across.
+    pub width: u32,
+    /// Cells down.
+    pub height: u32,
+    /// A cell's width in world units.
+    #[og::unit(m)]
+    pub tileWidth: f32,
+    /// A cell's height in world units.
+    #[og::unit(m)]
+    pub tileHeight: f32,
+    /// Its layers, drawing order.
+    pub layers: List<TileLayerInfo>,
+    /// Its objects.
+    pub objects: List<TileObject>,
+    /// How its cells are laid out.
+    pub orientation: TileOrientation,
 }
 ```
 
-<sub>Module `tilemap` line 88</sub>
+<sub>Module `tilemap` line 112</sub>

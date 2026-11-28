@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`transform`](../transform.md) · [index](../index.md)
 
@@ -22,13 +22,14 @@ og.transform.cameraForward(quaternion: Quaternion): Vector3
 
 Binding symbol `og_transform_camera_forward` · publish builds: kept
 
-```ogt
-fn cameraForward {
-  doc "The way a camera or a light with this rotation looks: its local -Z, as a unit vector."
-  aliases "view direction, look direction, camera front, three.js Camera.getWorldDirection"
-  param quaternion Quaternion "The camera's or the light's rotation (og.Camera.quaternion)."
-  returns Vector3
+```rust
+/// The way a camera or a light with this rotation looks: its local -Z, as a unit vector.
+#[og::aliases("view direction, look direction, camera front, three.js Camera.getWorldDirection")]
+pub fn cameraForward(
+    /// The camera's or the light's rotation (og.Camera.quaternion).
+    quaternion: Quaternion,
+) -> Vector3 {
 }
 ```
 
-<sub>Module `transform` line 172</sub>
+<sub>Module `transform` line 209</sub>

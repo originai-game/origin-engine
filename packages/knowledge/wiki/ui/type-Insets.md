@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -15,22 +15,22 @@ Padding or margins on four sides.
 | `right` | `number` | `0` | — | `cssPx` | — | The right side. |
 | `bottom` | `number` | `0` | — | `cssPx` | — | The bottom side. |
 
-```ogt
-struct Insets {
-  doc "Padding or margins on four sides."
-  field left f32 "The left side." {
-    unit cssPx
-  }
-  field top f32 "The top side." {
-    unit cssPx
-  }
-  field right f32 "The right side." {
-    unit cssPx
-  }
-  field bottom f32 "The bottom side." {
-    unit cssPx
-  }
+```rust
+/// Padding or margins on four sides.
+pub struct Insets {
+    /// The left side.
+    #[og::unit(cssPx)]
+    pub left: f32,
+    /// The top side.
+    #[og::unit(cssPx)]
+    pub top: f32,
+    /// The right side.
+    #[og::unit(cssPx)]
+    pub right: f32,
+    /// The bottom side.
+    #[og::unit(cssPx)]
+    pub bottom: f32,
 }
 ```
 
-<sub>Module `ui` line 18</sub>
+<sub>Module `ui` line 23</sub>

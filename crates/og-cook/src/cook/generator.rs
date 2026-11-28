@@ -519,7 +519,7 @@ impl Program {
             dependencies.insert(path.clone());
             author_inputs.insert(name, bytes);
         }
-        // JS has one numeric parameter type. OGT's 17.0 and CLI JSON's 17
+        // JS has one numeric parameter type: 17.0 and 17
         // must identify the same action, not two spelling-dependent caches.
         fn numbers(value: &mut Json) {
             match value {

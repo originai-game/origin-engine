@@ -1,8 +1,7 @@
 //! `OGWire`: unified little-endian binary wire codec for the Origin Engine Host
 //! ABI (`Self::Bytes` / `Uint8Array`) and offline procedural generation.
 //!
-//! Replaces both JSON text serialization and the `OGBP` JSON-skeleton envelope
-//! with a single self-describing tagged binary stream:
+//! A single self-describing tagged binary stream:
 //! - Exact IEEE-754 floats (preserving `NaN`, `±Infinity`, `-0`, and 53-bit handles)
 //! - Inline stride-aligned TypedArrays for zero-copy JS views on decode
 //! - 1-byte `Result<void>` Ok (`TAG_OK_VOID`)

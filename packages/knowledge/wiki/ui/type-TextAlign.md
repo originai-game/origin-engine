@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -16,12 +16,15 @@ A string: one of the variants below. The zero value is `"start"`.
 | `"center"` | Centred. |
 | `"end"` | To the end (right). |
 
-```ogt
-enum TextAlign {
-  doc "How the lines of a label align."
-  variant start "To the start (left)."
-  variant center "Centred."
-  variant end "To the end (right)."
+```rust
+/// How the lines of a label align.
+pub enum TextAlign {
+    /// To the start (left).
+    start,
+    /// Centred.
+    center,
+    /// To the end (right).
+    end,
 }
 ```
 
