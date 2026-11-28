@@ -405,8 +405,10 @@ function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, us
         for (const [k, v] of Object.entries(def.state(s, info))) out[`data-${kebab(k)}`] = v === false ? undefined : v;
       }
       // The author's props win over the slot's, except the handlers (composed) and the class (appended).
-      for (const [k, v] of Object.entries(user)) {
-        if (k === "class" || k === "onAction" || handlers[k] || (options && k in options)) continue;
+      // By key, never Object.entries: reading `children` would build the author's JSX children again, a copy never inserted.
+      for (const k of Object.keys(user)) {
+        if (k === "children" || k === "class" || k === "onAction" || handlers[k] || (options && k in options)) continue;
+        const v = user[k];
         const host = HOST_KEYS.has(k) || k.startsWith("data-") || (k === "value" && def.render === "input");
         if (host && v !== undefined) out[k] = v;
       }

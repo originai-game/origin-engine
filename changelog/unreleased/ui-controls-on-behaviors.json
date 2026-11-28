@@ -84,6 +84,10 @@
     {
       "member": "MenuList",
       "summary": "A MenuList whose entries are given lazily (a function of children) lights its current entry: the current entry is the primitive's state, not a context the lazy entries missed."
+    },
+    {
+      "member": "definePrimitive",
+      "summary": "A part with JSX children builds them once. Its host props were read by walking every prop, which evaluated `children` a second time and left a copy never inserted: its elements stayed alive under the same names, so a popup could anchor to the copy's trigger and draw at the screen's corner."
     }
   ]
 }
