@@ -40,8 +40,9 @@ export function mountShell(world: World) {
     const keyArt = () => art().keyArt as Texture | 0;
     const identity = () => ({ keyArt: keyArt(), logo: art().logo as Texture | 0, name: shellConfig.name, version: "" });
     // Only built-in screens and controls: each brings its own ground, motion
-    // and focus. The pages are dark over the game's frame or key art.
-    return <View class="absolute inset-0 overflow-hidden scheme-dark" focusGroup="wrap" focusMemory label={shellConfig.name}>
+    // and focus. TitleScreen and MainMenuScreen set scheme-dark over key art;
+    // the rest inherit the game's configured theme scheme.
+    return <View class="absolute inset-0 overflow-hidden" focusGroup="wrap" focusMemory label={shellConfig.name}>
       <Show when={view() === "title"}>
         <View class="absolute inset-0" modal>
           <TitleScreen {...identity()} legal="" onStart={() => send("menu")} />
@@ -112,7 +113,7 @@ export function mountShell(world: World) {
   }, {}, { layer: "menu" });
   mount(world, () => {
     const notice = useStore(stores.notice);
-    return <ToastStack class="scheme-dark" toasts={notice() === "" ? [] : [{ id: notice(), title: t(notice()), tone: notice() === "shell.failed" ? "danger" : undefined }]}
+    return <ToastStack toasts={notice() === "" ? [] : [{ id: notice(), title: t(notice()), tone: notice() === "shell.failed" ? "danger" : undefined }]}
       onDismiss={() => sendShell(world, "dismiss")} />;
   }, {}, { layer: "toast" });
 }

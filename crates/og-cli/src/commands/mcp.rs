@@ -366,9 +366,7 @@ impl Server {
                 if let Some(target) = a.get("target").and_then(Value::as_str) {
                     args.push(target.into());
                 }
-                if sub != "validate" {
-                    project(&mut args);
-                }
+                project(&mut args);
                 push(&mut args, "--from", "from");
                 flag(&mut args, "--no-frames", "noFrames");
                 append_json = matches!(sub, "list" | "check-project");

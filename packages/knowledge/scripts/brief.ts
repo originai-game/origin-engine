@@ -568,7 +568,10 @@ export function artBrief(look: BriefLook, kind: ArtKind, subject: string, option
   const either = kind === "prop" || kind === "character";
   if (options.medium !== undefined && !either) throw new Error(`a ${kind} is an image; only a prop or a character takes medium (image or model)`);
   const medium: "image" | "model" = either ? (options.medium ?? (profile === "3d" ? "model" : "image")) : "image";
-  const metres = options.metres !== undefined && options.metres > 0 ? options.metres : (DEFAULT_METRES[kind] ?? 1);
+  if (options.metres !== undefined && (!Number.isFinite(options.metres) || options.metres <= 0)) {
+    throw new Error(`metres must be a positive number, got ${options.metres}`);
+  }
+  const metres = options.metres ?? (DEFAULT_METRES[kind] ?? 1);
   const surface = kind === "material" || kind === "facade";
   const uiSpec: UiKindSpec | null = isUi(kind) ? UI_KINDS[kind] : null;
   const lines: string[] = [opening(kind, what, medium, metres)];
@@ -1141,6 +1144,7 @@ function main(argv: string[]): number {
     return kind ? 0 : 1;
   }
   let project = ".";
+  let projectGiven = false;
   let preset: string | undefined;
   let mood: Mood | undefined;
   let variant: string | undefined;
@@ -1155,16 +1159,22 @@ function main(argv: string[]): number {
       if (v === undefined) throw new Error(`${a} needs a value. ${USAGE}`);
       return v;
     };
-    if (a === "--project") project = value();
+    if (a === "--project") { project = value(); projectGiven = true; }
     else if (a === "--look") preset = value();
     else if (a === "--mood") mood = value() as Mood;
     else if (a === "--variant") variant = value();
     else if (a === "--reference") references.push(value());
-    else if (a === "--metres") metres = Number(value());
+    else if (a === "--metres") {
+      const raw = value();
+      metres = Number(raw);
+      if (!Number.isFinite(metres) || metres <= 0) throw new Error(`--metres must be a positive number, got ${raw}`);
+    }
     else if (a === "--aspect") aspect = value();
     else if (a === "--json") json = true;
     else throw new Error(`unknown option ${a}. ${USAGE}`);
   }
+  if (projectGiven && preset !== undefined) throw new Error(`--project and --look cannot be used together. ${USAGE}`);
+  if (preset === undefined && (mood !== undefined || variant !== undefined)) throw new Error(`--mood and --variant require --look (a project's look sets its own mood and variant). ${USAGE}`);
   const look = preset !== undefined ? presetLook(preset, { ...(mood !== undefined ? { mood } : {}), ...(variant !== undefined ? { variant } : {}) }) : readLook(project);
   const brief = artBrief(look, kind as ArtKind, subject, { references, ...(metres !== undefined ? { metres } : {}), ...(aspect !== undefined ? { aspect } : {}) });
   if (json) console.log(JSON.stringify(brief, null, 2));

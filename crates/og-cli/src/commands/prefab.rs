@@ -26,27 +26,45 @@ pub fn run(args: &[&str]) -> ExitCode {
     }
 }
 
-fn flag<'a>(args: &[&'a str], name: &str) -> Option<&'a str> {
-    args.windows(2).find(|w| w[0] == name).map(|w| w[1])
-}
+type ParsedArgs<'a> = (Vec<&'a str>, Vec<(&'a str, &'a str)>);
 
-fn positional<'a>(args: &[&'a str]) -> Vec<&'a str> {
-    let mut out = Vec::new();
-    let mut skip = false;
-    for a in args {
-        if skip {
-            skip = false;
-        } else if a.starts_with("--") {
-            skip = true;
+fn parse_args<'a>(args: &[&'a str], allowed: &[&str]) -> Result<ParsedArgs<'a>, String> {
+    let mut pos = Vec::new();
+    let mut flags = Vec::new();
+    let mut i = 0;
+    while i < args.len() {
+        let a = args[i];
+        if a.starts_with('-') {
+            if !allowed.contains(&a) {
+                return Err(format!("unknown option `{a}`. {USAGE}"));
+            }
+            let Some(&v) = args.get(i + 1) else {
+                return Err(format!("{a} needs a value. {USAGE}"));
+            };
+            flags.push((a, v));
+            i += 2;
         } else {
-            out.push(*a);
+            pos.push(a);
+            i += 1;
         }
     }
-    out
+    Ok((pos, flags))
+}
+
+fn flag<'a>(flags: &[(&'a str, &'a str)], name: &str) -> Option<&'a str> {
+    flags
+        .iter()
+        .rev()
+        .find(|(k, _)| *k == name)
+        .map(|(_, v)| *v)
 }
 
 fn check(args: &[&str]) -> Result<ExitCode, String> {
-    let root = PathBuf::from(positional(args).first().copied().unwrap_or("."));
+    let (pos, _) = parse_args(args, &[])?;
+    if pos.len() > 1 {
+        return Err(USAGE.into());
+    }
+    let root = PathBuf::from(pos.first().copied().unwrap_or("."));
     let all = prefab::documents(&root, &Default::default())?;
     let schemas = all
         .values()
@@ -113,8 +131,9 @@ fn print(node: &Node) {
 }
 
 fn show(args: &[&str]) -> Result<ExitCode, String> {
-    let root = PathBuf::from(flag(args, "--project").unwrap_or("."));
-    let [id] = positional(args)[..] else {
+    let (pos, flags) = parse_args(args, &["--project", "--scene", "--instance"])?;
+    let root = PathBuf::from(flag(&flags, "--project").unwrap_or("."));
+    let [id] = pos[..] else {
         return Err(USAGE.into());
     };
     let all = prefab::documents(&root, &Default::default())?;
@@ -123,7 +142,7 @@ fn show(args: &[&str]) -> Result<ExitCode, String> {
         .flat_map(|d| d.records.iter().map(|(n, r)| (n.clone(), r.schema.clone())))
         .collect();
     let mut f = Flattener::new(&all, &schemas);
-    let node = match (flag(args, "--scene"), flag(args, "--instance")) {
+    let node = match (flag(&flags, "--scene"), flag(&flags, "--instance")) {
         (Some(scene), Some(instance)) => {
             let doc = all
                 .get(scene)
@@ -153,8 +172,9 @@ fn show(args: &[&str]) -> Result<ExitCode, String> {
 }
 
 fn extract(args: &[&str]) -> Result<ExitCode, String> {
-    let root = PathBuf::from(flag(args, "--project").unwrap_or("."));
-    let [scene, name, prefab] = positional(args)[..] else {
+    let (pos, flags) = parse_args(args, &["--project"])?;
+    let root = PathBuf::from(flag(&flags, "--project").unwrap_or("."));
+    let [scene, name, prefab] = pos[..] else {
         return Err(USAGE.into());
     };
     let project = source_project::Project::open(&root).map_err(|e| e.to_string())?;

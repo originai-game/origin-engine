@@ -567,6 +567,18 @@ pub fn run(a: &Args) -> Result<String, Failure> {
     if let Some(list) = a.value(&["--views"])?
         && list.chars().any(|c| c.is_ascii_alphabetic())
     {
+        a.only(&[
+            "-o",
+            "--out",
+            "--views",
+            "--width",
+            "--unlit",
+            "--uvs",
+            IMPORT_OPTIONS[0],
+            IMPORT_OPTIONS[1],
+            IMPORT_OPTIONS[2],
+            IMPORT_OPTIONS[3],
+        ])?;
         let source = load_uvs(&Local, &a.input()?, &a.import()?, a.switch("--uvs"))?;
         let size = a.number("--width")?.unwrap_or(1024);
         return named(

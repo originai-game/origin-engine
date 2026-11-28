@@ -241,11 +241,13 @@ export function inferCreationChoices(premise: string, input: CreationInput = {},
   const lang = validated.lang ?? suggestions.lang ?? fallback.lang ?? (/[\u3040-\u30ff]/u.test(premise) ? ["ja"] : /[\u4e00-\u9fff]/u.test(premise) ? ["zh"] : ["en"]);
   const view = validated.view ?? (film ? undefined : [suggestions.view, fallback.view].find(v => v && formOf(v) === form) ?? defaultView(genre, form)!);
   const pick = <K extends "look" | "ui" | "music" | "input">(k: K, base: CreationChoices[K]) => validated[k] ?? suggestions[k] ?? fallback[k] ?? base;
-  const variant = validated.variant ?? fallback.variant;
   const look = pick("look", undefined);
+  const noLook = look === undefined || look === "none";
+  const variant = noLook ? validated.variant : (validated.variant ?? fallback.variant);
+  const ui = noLook ? (validated.ui ?? "default") : pick("ui", "default");
   return {
-    form, genre, ...(view === undefined ? {} : { view }), ...(look === undefined || look === "none" ? {} : { look }), ...(variant === undefined ? {} : { variant }),
-    ui: pick("ui", "default"), platform,
+    form, genre, ...(view === undefined ? {} : { view }), ...(noLook ? {} : { look }), ...(variant === undefined ? {} : { variant }),
+    ui, platform,
     input: pick("input", platform.startsWith("phone-") ? "touch" : "keyboard-mouse"),
     players, lang, music: pick("music", "ambient"),
   };
