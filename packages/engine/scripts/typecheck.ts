@@ -11,10 +11,13 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 declare const Bun: {
-  spawnSync(cmd: string[], o: { cwd: string; stdout: "inherit"; stderr: "inherit" }): { exitCode: number };
+  spawnSync(cmd: string[], o: { cwd: string; stdout: "inherit" | "ignore"; stderr: "inherit" }): { exitCode: number };
 };
 
 const pkg = fileURLToPath(new URL("..", import.meta.url));
+const root = join(pkg, "..", "..");
+const identity = Bun.spawnSync(["bun", join(root, "scripts/build-identity.ts"), root], { cwd: pkg, stdout: "ignore", stderr: "inherit" });
+if (identity.exitCode !== 0) process.exit(identity.exitCode);
 let failed = 0;
 for (const config of ["tsconfig.json", "tsconfig.runtime.json", "tsconfig.templates.json"]) {
   const r = Bun.spawnSync([ogBin(), "check", config], { cwd: pkg, stdout: "inherit", stderr: "inherit" });

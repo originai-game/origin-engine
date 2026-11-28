@@ -70,6 +70,7 @@
     "types",
     "schema",
     "src",
+    "src/build-identity.ts",
     "shell",
     "bin",
     "dist/web",

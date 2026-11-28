@@ -1,6 +1,8 @@
 native/
 dist/
 node_modules/
+# Generated from engine sources by Cargo and the package setup paths.
+/src/build-identity.ts
 # Copied from packages/knowledge at pack (scripts/pack.sh).
 knowledge/
 # Copied from templates/styles at pack (scripts/pack.sh).

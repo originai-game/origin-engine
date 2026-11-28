@@ -34,6 +34,8 @@ if [ "$(cat "$here/native/build-profile" 2>/dev/null)" != release ]; then
   echo "pack: native/ is not a release build (native/build-profile says '$(cat "$here/native/build-profile" 2>/dev/null)'); run OG_RELEASE=1 sh scripts/build.sh" >&2
   exit 1
 fi
+# Recreate the ignored TS output even when Cargo reused its cached build.
+bun "$root/scripts/build-identity.ts" "$root" >/dev/null
 rm -rf "$out"
 mkdir -p "$out/stage"
 # The pinned files the package ships or copies in (extensions, vendor, the templates'

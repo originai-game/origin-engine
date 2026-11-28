@@ -208,6 +208,26 @@ fn api_gen(root: &Path, wiki: bool) -> ExitCode {
         }
         println!("removed {}", p.display());
     }
+    // The ignored TS build output must exist before the package is checked,
+    // including when this command runs in a fresh checkout with a cached og.
+    let identity = std::process::Command::new("bun")
+        .arg(root.join("scripts/build-identity.ts"))
+        .arg(root)
+        .output();
+    match identity {
+        Ok(output) if output.status.success() => {}
+        Ok(output) => {
+            eprint!(
+                "og api gen: build identity: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            return ExitCode::FAILURE;
+        }
+        Err(e) => {
+            eprintln!("og api gen: build identity: {e}");
+            return ExitCode::FAILURE;
+        }
+    }
     ExitCode::SUCCESS
 }
 

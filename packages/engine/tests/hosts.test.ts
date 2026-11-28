@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { expect, test } from "bun:test";
 import { dirname, join } from "node:path";
+import { ENGINE_BUILD } from "../src/build-identity.ts";
 
 // The functional lane may run with a web module older than the native addon
 // (scripts/check.sh bun-functional): the tests that compare the two hosts
@@ -36,7 +37,7 @@ test("development digests agree across hosts and native lanes actually execute i
   expect(parallel.parallelCalls).toBeGreaterThan(0);
 }, 180_000);
 
-function hello(host: string, ...extra: string[]): { tick: number; hash: string; hashAtLoad: string; entities: number } {
+function hello(host: string, ...extra: string[]): { engineBuild: string; tick: number; hash: string; hashAtLoad: string; entities: number } {
   const r = Bun.spawnSync(["bun", "tests/support/hello-hash.ts", "--host", host, ...extra], { cwd: pkg });
   const out = new TextDecoder().decode(r.stdout);
   if (r.exitCode !== 0) throw new Error(`${host} host: ${new TextDecoder().decode(r.stderr)}${out}`);
@@ -46,6 +47,10 @@ function hello(host: string, ...extra: string[]): { tick: number; hash: string; 
 test.skipIf(STALE_WASM)("the native and the web host agree on the world hash after 600 ticks", () => {
   const node = hello("node");
   const web = hello("web");
+  // Shells and build metadata ship this value; both compiled hosts must
+  // expose the same identity for saves and probe handshakes to agree.
+  expect(node.engineBuild).toBe(ENGINE_BUILD);
+  expect(web.engineBuild).toBe(ENGINE_BUILD);
   expect(node.tick).toBe(600);
   expect(node.entities).toBe(10000);
   expect(web.hash).toBe(node.hash);

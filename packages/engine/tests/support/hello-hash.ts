@@ -40,4 +40,4 @@ const advanced = engine.advance(ticks);
 const ms = performance.now() - t0;
 if (!advanced.ok) throw new Error(advanced.reason);
 const dump = engine.probe.dump({ what: "world" }) as { hash: string; entities: number };
-console.log(JSON.stringify({ host: which, tick: advanced.value, hash: dump.hash, hashAtLoad: hash0, entities: dump.entities, advanceMs: +ms.toFixed(2) }));
+console.log(JSON.stringify({ host: which, engineBuild: engine.probe.engineBuild, tick: advanced.value, hash: dump.hash, hashAtLoad: hash0, entities: dump.entities, advanceMs: +ms.toFixed(2) }));
