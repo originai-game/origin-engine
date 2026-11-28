@@ -119,7 +119,7 @@ impl Project {
 pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
     use og_api::wire::{ProjectStartup, ToJson};
     use og_cook::cook::source_schemas::procedural::LookBase;
-    use serde_json::{Value, json};
+    use serde_json::json;
 
     let project = source_project::Project::open(root).map_err(|e| e.to_string())?;
     let assets = og_cook::cook::project_assets(root, &project).map_err(|e| e.to_string())?;
@@ -136,11 +136,22 @@ pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
         Ok(output.asset.clone())
     };
     let input = project.data.root().into_json();
-    let mut startup = json!({"profile": if input.pointer("/create/form").and_then(Value::as_str) == Some("2d") {"2d"} else {"3d"}});
-    for field in ["tick", "seed", "scene", "saveVersion"] {
-        if let Some(value) = input.get(field).filter(|value| !value.is_null()) {
-            startup[field] = value.clone();
-        }
+    let is_2d = matches!(
+        project.input.create.as_ref().and_then(|c| c.form.as_ref()),
+        Some(og_cook::cook::source_schemas::project::Form::TwoD)
+    );
+    let mut startup = json!({"profile": if is_2d { "2d" } else { "3d" }});
+    if let Some(tick) = project.input.tick {
+        startup["tick"] = json!(tick);
+    }
+    if let Some(seed) = project.input.seed {
+        startup["seed"] = json!(seed);
+    }
+    if let Some(scene) = &project.input.scene {
+        startup["scene"] = json!(scene);
+    }
+    if let Some(save_version) = project.input.save_version {
+        startup["saveVersion"] = json!(save_version);
     }
     if !project.input.scenes.is_empty() {
         startup["scenes"] = json!(

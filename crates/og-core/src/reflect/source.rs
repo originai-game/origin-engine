@@ -47,6 +47,12 @@ impl std::error::Error for Diagnostic {}
 /// includes serde decoding; domain relationships still need the domain cooker.
 pub trait AuthorSchema: Sync {
     fn document(&self) -> &Value;
+    /// When `Some(n)`, a homogeneous numeric buffer longer than `n` elements
+    /// can be validated via an exact-range summary array of length `n` without
+    /// changing any Draft 2020-12 outcome (no `uniqueItems`, `contains`,
+    /// `multipleOf`, or `minItems`/`maxItems`/`prefixItems` above `n - 1`).
+    fn array_summary_threshold(&self) -> Option<usize>;
+    fn validate(&self, value: &Value) -> Result<(), Diagnostic>;
     fn check(&self, value: &Value) -> Result<(), Diagnostic>;
     /// Match a subschema at a document JSON Pointer, retaining root references.
     /// This is structural matching, not a substitute for `check` and its decoder.
@@ -58,6 +64,7 @@ pub trait AuthorSchema: Sync {
 pub struct InputSchema<T> {
     document: Value,
     validator: jsonschema::Validator,
+    summary_threshold: Option<usize>,
     branches: Mutex<BTreeMap<String, Arc<jsonschema::Validator>>>,
     input: PhantomData<fn() -> T>,
 }
@@ -78,10 +85,26 @@ impl<T> InputSchema<T> {
     /// Local `$defs` must be included; remote schema retrieval is disabled.
     pub fn from_document(document: Value) -> Result<Self, String> {
         let mut schema = schemars::Schema::try_from(document).map_err(|e| e.to_string())?;
+        let mut exotic_array = false;
+        let mut max_array_bound: usize = 0;
         // Schemars marks f32 as `float` without bounds; serde_json can cast a
         // finite f64 to infinity. Intersect the Rust range, retaining narrower
         // domain bounds. Visit schema positions, never default/example data.
         RecursiveTransform(|schema: &mut schemars::Schema| {
+            if schema.get("uniqueItems") == Some(&Value::Bool(true))
+                || schema.get("contains").is_some()
+                || schema.get("multipleOf").is_some()
+            {
+                exotic_array = true;
+            }
+            for key in ["minItems", "maxItems"] {
+                if let Some(n) = schema.get(key).and_then(Value::as_u64) {
+                    max_array_bound = max_array_bound.max(usize::try_from(n).unwrap_or(usize::MAX));
+                }
+            }
+            if let Some(prefix) = schema.get("prefixItems").and_then(Value::as_array) {
+                max_array_bound = max_array_bound.max(prefix.len());
+            }
             if schema.get("format").and_then(Value::as_str) != Some("float") {
                 return;
             }
@@ -101,9 +124,17 @@ impl<T> InputSchema<T> {
         .transform(&mut schema);
         let document = schema.to_value();
         let validator = jsonschema::validator_for(&document).map_err(|e| e.to_string())?;
+        let summary_threshold = if exotic_array || max_array_bound > 4096 {
+            None
+        } else {
+            // Threshold must exceed every minItems/maxItems/prefixItems bound
+            // by at least 2 so min/max/non-int representatives fit cleanly.
+            Some(max_array_bound.max(16) + 3)
+        };
         Ok(Self {
             document,
             validator,
+            summary_threshold,
             branches: Mutex::new(BTreeMap::new()),
             input: PhantomData,
         })
@@ -112,6 +143,10 @@ impl<T> InputSchema<T> {
     /// Draft 2020-12, including local `$defs`, docs, defaults and extensions.
     pub fn document(&self) -> &Value {
         &self.document
+    }
+
+    pub fn array_summary_threshold(&self) -> Option<usize> {
+        self.summary_threshold
     }
 
     pub fn validate(&self, value: &Value) -> Result<(), Diagnostic> {
@@ -194,11 +229,11 @@ impl<T> InputSchema<T> {
 }
 
 impl<T: DeserializeOwned> InputSchema<T> {
-    /// Schema validation cannot be bypassed by a TS assertion. Decode with
-    /// serde afterwards as well: a Rust-specific constraint may be stricter.
-    pub fn decode(&self, value: Value) -> Result<T, Diagnostic> {
-        self.validate(&value)?;
-        serde_path_to_error::deserialize(value).map_err(|e| {
+    /// Decode directly from any serde Deserializer (e.g. canonical binary
+    /// author IR) with JSON-Pointer error paths. Call `validate` first when
+    /// checking untrusted input against schema constraints.
+    pub fn decode_with<'de, D: serde::Deserializer<'de>>(&self, de: D) -> Result<T, Diagnostic> {
+        serde_path_to_error::deserialize(de).map_err(|e| {
             let mut path = String::new();
             for segment in e.path() {
                 let key = match segment {
@@ -216,6 +251,13 @@ impl<T: DeserializeOwned> InputSchema<T> {
             }
         })
     }
+
+    /// Schema validation cannot be bypassed by a TS assertion. Decode with
+    /// serde afterwards as well: a Rust-specific constraint may be stricter.
+    pub fn decode(&self, value: Value) -> Result<T, Diagnostic> {
+        self.validate(&value)?;
+        self.decode_with(value)
+    }
 }
 
 impl<T: DeserializeOwned> AuthorSchema for InputSchema<T> {
@@ -223,8 +265,17 @@ impl<T: DeserializeOwned> AuthorSchema for InputSchema<T> {
         self.document()
     }
 
+    fn array_summary_threshold(&self) -> Option<usize> {
+        self.array_summary_threshold()
+    }
+
+    fn validate(&self, value: &Value) -> Result<(), Diagnostic> {
+        self.validate(value)
+    }
+
     fn check(&self, value: &Value) -> Result<(), Diagnostic> {
-        self.decode(value.clone()).map(|_| ())
+        self.validate(value)?;
+        self.decode_with(value).map(|_| ())
     }
 
     fn matches(&self, pointer: &str, value: &Value) -> Result<bool, String> {

@@ -91,13 +91,16 @@ pub(crate) fn read_engine(
     };
     let program = generator::Program::prepare_value(dir, &path)?;
     inputs.extend(program.dependencies.iter().map(|p| dir.join(p)));
-    let file: source_schemas::File =
-        serde_json::from_value(program.run()?).map_err(|e| format!("{path}: {e}"))?;
-    file.check(None).map_err(|e| format!("{path}: {e}"))?;
-    if file.kind != "theme" {
+    let data = program.run_ir().map_err(|e| format!("{path}: {e}"))?;
+    let ir = data.root();
+    let (kind, value) = ir.unwrap_file().map_err(|e| format!("{path}: {e}"))?;
+    let schema = source_schemas::schema_for_kind(kind, None).map_err(|e| format!("{path}: {e}"))?;
+    let json = value.to_validation_json(schema.array_summary_threshold());
+    schema.check(&json).map_err(|e| format!("{path}: {e}"))?;
+    if kind != "theme" {
         return Err(format!("{path}: expected file.theme"));
     }
-    Ok(file.value.as_object().expect("checked theme").clone())
+    Ok(json.as_object().expect("checked theme").clone())
 }
 
 /// Fields have already passed the author schema. Only canonical reference

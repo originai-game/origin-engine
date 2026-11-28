@@ -207,9 +207,7 @@ fn outputs(c: &Config) -> impl Iterator<Item = (String, Option<u32>, bool, bool)
 }
 
 pub(crate) fn derived(data: &generator::value::Data) -> Result<BTreeMap<String, String>, String> {
-    let file: source_schemas::File =
-        serde_json::from_value(data.root().into_json()).map_err(|e| e.to_string())?;
-    let config: Config = serde_json::from_value(file.value).map_err(|e| e.to_string())?;
+    let config: Config = data.decode_file_value()?;
     validate(&config)?;
     Ok(outputs(&config)
         .filter(|(suffix, _, _, _)| !suffix.is_empty())

@@ -24,7 +24,7 @@ const USAGE: &str =
 
 /// Checked requests, module assets and project root share cook's discovery.
 fn library(path: &str) -> Result<(Vec<Request>, PathBuf, PathBuf), String> {
-    use og_cook::cook::{source_content, source_index, source_project, source_schemas};
+    use og_cook::cook::{source_content, source_index, source_project};
     let abs = std::path::absolute(path).map_err(|e| format!("{path}: {e}"))?;
     let root = abs
         .ancestors()
@@ -47,9 +47,7 @@ fn library(path: &str) -> Result<(Vec<Request>, PathBuf, PathBuf), String> {
     let content = source_content::Evaluator::default()
         .evaluate(&root, &project, entry, &Default::default(), None)
         .map_err(|e| e.to_string())?;
-    let file: source_schemas::File =
-        serde_json::from_value(content.data().root().into_json()).map_err(|e| e.to_string())?;
-    let input = serde_json::from_value(file.value).map_err(|e| e.to_string())?;
+    let input = content.data().decode_file_value()?;
     let assets = root
         .join(&project.modules[&entry.module].root)
         .join("assets");

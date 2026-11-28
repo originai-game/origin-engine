@@ -354,12 +354,19 @@ pub(crate) fn scan_with(
                 let data = program
                     .run_ir()
                     .map_err(|e| CookError(format!("{rel}: {e}")))?;
-                let file: source_schemas::File = serde_json::from_value(data.root().into_json())
+                let ir = data.root();
+                let (file_kind, file_value) = ir
+                    .unwrap_file()
                     .map_err(|e| CookError(format!("{rel}: {e}")))?;
-                file.check(None)
+                let schema = source_schemas::schema_for_kind(file_kind, None)
                     .map_err(|e| CookError(format!("{rel}: {e}")))?;
-                if file.kind == "import" {
-                    let input = serde_json::from_value(file.value)
+                let compact = file_value.to_validation_json(schema.array_summary_threshold());
+                schema
+                    .check(&compact)
+                    .map_err(|e| CookError(format!("{rel}: {e}")))?;
+                if file_kind == "import" {
+                    let input = file_value
+                        .deserialize()
                         .map_err(|e| CookError(format!("{rel}: {e}")))?;
                     imported_settings =
                         imports::Settings::new(input, data.as_bytes().to_vec(), &|file| {
@@ -383,12 +390,11 @@ pub(crate) fn scan_with(
                 } else {
                     let kind = super::author::KINDS
                         .iter()
-                        .find(|(name, _)| *name == file.kind)
+                        .find(|(name, _)| *name == file_kind)
                         .map(|(_, kind)| *kind)
                         .ok_or_else(|| {
                             CookError(format!(
-                                "{rel}: {} has not completed its TS domain cutover",
-                                file.kind
+                                "{rel}: {file_kind} has not completed its TS domain cutover"
                             ))
                         })?;
                     author_bytes = Some(data.as_bytes().to_vec());

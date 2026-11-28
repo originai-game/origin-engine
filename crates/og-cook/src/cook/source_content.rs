@@ -9,7 +9,7 @@ use super::generator::{
 };
 use super::source_index::{Entry, Index};
 use super::source_project::Project;
-use super::source_schemas::{File, project::ProjectInput, references::*};
+use super::source_schemas::{project::ProjectInput, references::*};
 use og_core::reflect::source::AuthorSchema;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -127,21 +127,21 @@ impl<'a> Evaluator<'a> {
         let source = &program.source;
         let at = |path: &str, message: String| diagnostic(source, &entry.file, path, message);
         let data = program.run_ir().map_err(|e| at("", e))?;
-        let file: File = serde_json::from_value(data.root().into_json())
+        let root = data.root();
+        let (file_kind, file_value) = root
+            .unwrap_file()
             .map_err(|e| at("", format!("expected one content declaration: {e}")))?;
         // JS descriptors are data, not an authority to change indexed identity.
-        if file.kind != entry.factory
-            || (file.kind == "import"
-                && file.value.get("kind").and_then(serde_json::Value::as_str)
-                    != Some(entry.kind.as_str()))
+        if file_kind != entry.factory
+            || (file_kind == "import"
+                && file_value.get("kind").and_then(|v| v.as_str()) != Some(entry.kind.as_str()))
         {
             return Err(at(
                 "",
                 "evaluated kind differs from indexed factory/primary kind".into(),
             ));
         }
-        let schema = file
-            .schema(contextual)
+        let schema = super::source_schemas::schema_for_kind(file_kind, contextual)
             .map_err(|e| at(&e.path, e.message))?;
         let i = match self
             .schemas
@@ -166,8 +166,9 @@ impl<'a> Evaluator<'a> {
         let bound = &self.schemas[i];
         let references = bound
             .references
-            .collect(&file.value)
+            .collect_ir(file_value)
             .map_err(|e| at(&e.path, e.message))?;
+        drop(root);
         Ok(Content {
             entry: entry.clone(),
             source: program.source,
@@ -418,7 +419,7 @@ impl<'a> GraphBuilder<'a> {
         }
         let root_refs = ReferenceSchema::new(ProjectInput::schema())
             .map_err(|e| diagnostic(&self.project.source, "project.ts", "", e))?
-            .collect(&self.project.data.root().into_json())
+            .collect_ir(&self.project.data.root())
             .map_err(|e| diagnostic(&self.project.source, "project.ts", &e.path, e.message))?;
         let resolve = |file, module, r| {
             resolve(

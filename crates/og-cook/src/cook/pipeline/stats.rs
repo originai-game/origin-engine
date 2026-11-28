@@ -136,24 +136,26 @@ impl Budgets {
 
     /// The budgets a report recorded (its `budgets`); defaults for a
     /// missing key.
-    pub fn from_json(v: &Value) -> Budgets {
+    pub fn from_input(b: Option<&crate::cook::source_schemas::project::Budgets>) -> Budgets {
         let d = Budgets::default();
-        let n = |k: &str, d: u64| v[k].as_u64().unwrap_or(d);
+        let Some(b) = b else {
+            return d;
+        };
         Budgets {
-            triangles: n("triangles", d.triangles),
-            vertices: n("vertices", d.vertices),
-            texture_size: n("textureSize", d.texture_size),
-            bones: n("bones", d.bones),
-            clips: n("clips", d.clips),
-            asset_bytes: n("assetBytes", d.asset_bytes),
-            total_bytes: n("totalBytes", d.total_bytes),
-            sound_seconds: n("soundSeconds", d.sound_seconds),
-            video_seconds: n("videoSeconds", d.video_seconds),
-            nav_polygons: n("navPolygons", d.nav_polygons),
-            scene_entities: n("sceneEntities", d.scene_entities),
-            emitter_particles: n("emitterParticles", d.emitter_particles),
-            bvh_share: n("bvhShare", d.bvh_share),
-            gpu_bytes: n("gpuBytes", d.gpu_bytes),
+            triangles: b.triangles.unwrap_or(d.triangles),
+            vertices: b.vertices.unwrap_or(d.vertices),
+            texture_size: b.texture_size.unwrap_or(d.texture_size),
+            bones: b.bones.unwrap_or(d.bones),
+            clips: b.clips.unwrap_or(d.clips),
+            asset_bytes: b.asset_bytes.unwrap_or(d.asset_bytes),
+            total_bytes: b.total_bytes.unwrap_or(d.total_bytes),
+            sound_seconds: b.sound_seconds.unwrap_or(d.sound_seconds),
+            video_seconds: b.video_seconds.unwrap_or(d.video_seconds),
+            nav_polygons: b.nav_polygons.unwrap_or(d.nav_polygons),
+            scene_entities: b.scene_entities.unwrap_or(d.scene_entities),
+            emitter_particles: b.emitter_particles.unwrap_or(d.emitter_particles),
+            bvh_share: b.bvh_share.unwrap_or(d.bvh_share),
+            gpu_bytes: b.gpu_bytes.unwrap_or(d.gpu_bytes),
         }
     }
 }

@@ -1324,7 +1324,7 @@ pub fn build(
 /// Builds a checked `file.flipbook` TS entry with the project's ordinary
 /// index, schema and module-scoped input capture, as the cook would.
 pub fn build_file(path: &std::path::Path) -> Result<Built, String> {
-    use super::{source_content, source_index, source_project, source_schemas};
+    use super::{source_content, source_index, source_project};
     let path = path.canonicalize().map_err(|e| e.to_string())?;
     let root = path
         .ancestors()
@@ -1341,11 +1341,7 @@ pub fn build_file(path: &std::path::Path) -> Result<Built, String> {
     let content = source_content::Evaluator::default()
         .evaluate(root, &project, entry, &BTreeMap::new(), None)
         .map_err(|e| e.to_string())?;
-    let file: source_schemas::File =
-        serde_json::from_value(content.data().root().into_json()).map_err(|e| e.to_string())?;
-    let input::Flipbook::Animated(input) =
-        serde_json::from_value(file.value).map_err(|e| e.to_string())?
-    else {
+    let input::Flipbook::Animated(input) = content.data().decode_file_value()? else {
         return Err("inspect the texture of a non-animated sheet directly".into());
     };
     let module = &project.modules[&entry.module];

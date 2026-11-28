@@ -186,17 +186,14 @@ pub(crate) fn prepare(
     sources: &mut Vec<crate::cook::Source>,
     prepared: &mut BTreeMap<String, crate::cook::source_content::Content>,
 ) -> Result<(), crate::cook::CookError> {
-    use crate::cook::{CookError, source_content, source_index, source_schemas, tilemap};
+    use crate::cook::{CookError, source_content, source_index, tilemap};
     let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
     let mut evaluator = source_content::Evaluator::default();
     for entry in index.entries.values().filter(|e| e.factory == "import") {
         let content = evaluator
             .evaluate(root, project, entry, &BTreeMap::new(), None)
             .map_err(|e| CookError(e.to_string()))?;
-        let file: source_schemas::File = serde_json::from_value(content.data().root().into_json())
-            .map_err(|e| CookError(e.to_string()))?;
-        let input: ImportInput =
-            serde_json::from_value(file.value).map_err(|e| CookError(e.to_string()))?;
+        let input: ImportInput = content.data().decode_file_value().map_err(CookError)?;
         let module = root.join(&project.modules[&entry.module].root);
         let settings = Settings::new(input, content.data().as_bytes().to_vec(), &|path| {
             if !path.starts_with("assets/") && !path.starts_with("sources/") {

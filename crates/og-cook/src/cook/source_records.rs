@@ -80,7 +80,9 @@ impl Records {
                 return Err(format!("{file}: duplicate project.schemas entry"));
             }
             let program = Program::prepare_records(root, project, file, overlay)?;
-            let exports: BTreeMap<String, Record> = serde_json::from_value(program.run()?)
+            let exports: BTreeMap<String, Record> = program
+                .run_ir()?
+                .decode()
                 .map_err(|e| format!("{file}: expected named record exports: {e}"))?;
             for (export, record) in exports {
                 let at = |message| format!("{file}: export {export}: {message}");

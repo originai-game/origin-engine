@@ -1,5 +1,5 @@
 //! Typed PCM source data enters the ordinary sound import/encoding path.
-use crate::cook::{generator, source_schemas};
+use crate::cook::generator;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 
@@ -53,9 +53,7 @@ impl Pcm {
 }
 
 pub(crate) fn derived(data: &generator::value::Data) -> Result<BTreeMap<String, String>, String> {
-    let file: source_schemas::File =
-        serde_json::from_value(data.root().into_json()).map_err(|e| e.to_string())?;
-    let pcm: Pcm = serde_json::from_value(file.value).map_err(|e| e.to_string())?;
+    let pcm: Pcm = data.decode_file_value()?;
     let (rate, channels, frames) = pcm.shape()?;
     Ok(super::SoundSettings::default()
         .chunking(rate, channels, frames)

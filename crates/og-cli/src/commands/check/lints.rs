@@ -57,14 +57,10 @@ pub(super) fn locale_fonts_lint(p: &Project, json: bool, to_stderr: bool) {
             else {
                 continue;
             };
-            let Ok(file) =
-                serde_json::from_value::<source_schemas::File>(content.data().root().into_json())
+            let Ok(pack) = content
+                .data()
+                .decode_file_value::<source_schemas::world::localization::FontExtensionInput>()
             else {
-                continue;
-            };
-            let Ok(pack) = serde_json::from_value::<
-                source_schemas::world::localization::FontExtensionInput,
-            >(file.value) else {
                 continue;
             };
             if !pack.faces.is_empty()
@@ -236,12 +232,10 @@ pub(super) fn shader_capabilities_lint(p: &Project, json: bool, to_stderr: bool)
         else {
             continue;
         };
-        let Ok(file) =
-            serde_json::from_value::<source_schemas::File>(content.data().root().into_json())
+        let Ok(input) = content
+            .data()
+            .decode_file_value::<source_schemas::media::shader::Shader>()
         else {
-            continue;
-        };
-        let Ok(input) = source_schemas::media::shader::Shader::schema().decode(file.value) else {
             continue;
         };
         let Ok(shader) = material_shader(&entry.id, input) else {

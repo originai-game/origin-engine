@@ -149,11 +149,8 @@ pub(crate) fn rigs(
         let checked = evaluator
             .evaluate(root, project, entry, &BTreeMap::new(), None)
             .map_err(|e| CookError(e.to_string()))?;
-        let file: crate::cook::source_schemas::File =
-            serde_json::from_value(checked.data().root().into_json())
-                .map_err(|e| CookError(e.to_string()))?;
         let input: crate::cook::source_schemas::media::clips::Rig =
-            serde_json::from_value(file.value).map_err(|e| CookError(e.to_string()))?;
+            checked.data().decode_file_value().map_err(CookError)?;
         let asset = og_anim::RigAsset {
             scheme: input.scheme.filter(|s| s != "auto"),
             foot_height: input.foot_height,
@@ -293,8 +290,6 @@ pub(crate) fn models(
         .filter(|e| matches!(e.factory.as_str(), "model" | "model-program"))
     {
         let content = &prepared[&entry.id];
-        let file: source_schemas::File = serde_json::from_value(content.data().root().into_json())
-            .map_err(|e| CookError(e.to_string()))?;
         let mut source = declaration(
             root,
             entry,
@@ -316,8 +311,10 @@ pub(crate) fn models(
                 options: None,
             }))
         } else {
-            serde_json::from_value::<ModelInput>(file.value.clone())
-                .map_err(|e| CookError(e.to_string()))?
+            content
+                .data()
+                .decode_file_value::<ModelInput>()
+                .map_err(CookError)?
         };
         if let ModelInput::Program(d) = &input {
             let target = index
@@ -336,23 +333,25 @@ pub(crate) fn models(
                     )
                 })?;
             let checked = &prepared[&target.id];
-            let program_file: source_schemas::File =
-                serde_json::from_value(checked.data().root().into_json())
-                    .map_err(|e| CookError(e.to_string()))?;
-            let materials = file
-                .value
-                .pointer("/desc/materials")
-                .cloned()
-                .unwrap_or_else(|| serde_json::json!([]));
+            let program_root = checked.data().root();
+            let (_, program_val) = program_root.unwrap_file().map_err(CookError)?;
+            let content_root = content.data().root();
+            let (_, content_val) = content_root.unwrap_file().map_err(CookError)?;
+            let materials = content_val
+                .get("desc")
+                .and_then(|desc| desc.get("materials"))
+                .map(|m| m.deserialize())
+                .transpose()
+                .map_err(CookError)?
+                .unwrap_or_default();
             let mut p = model_program::Program {
                 file: target.id.clone(),
-                text: program_file.value.to_string(),
+                text: program_val.to_validation_json(None).to_string(),
                 params: d.params.clone(),
-                materials: serde_json::from_value(materials)
-                    .map_err(|e| CookError(e.to_string()))?,
+                materials,
                 atlas: d.atlas.unwrap_or(0),
                 inputs: BTreeMap::new(),
-                authoring: file.value.get("desc").cloned(),
+                authoring: content_val.get("desc").map(|v| v.to_validation_json(None)),
             };
             let text = og_shape::model::program::with_params(&p.text, &p.params)
                 .map_err(|e| CookError(e.to_string()))?;

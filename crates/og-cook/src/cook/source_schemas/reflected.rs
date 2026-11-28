@@ -60,15 +60,34 @@ fn marked_schema<M: RecordMarker>() -> Result<Value, String> {
     Ok(schema)
 }
 
-impl<'de, M: RecordMarker> Deserialize<'de> for Reflected<M> {
+fn cached_schema<M: RecordMarker + 'static>()
+-> Result<std::sync::Arc<InputSchema<Map<String, Value>>>, String> {
+    use std::any::TypeId;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex, OnceLock};
+
+    static CACHE: OnceLock<Mutex<HashMap<TypeId, Arc<InputSchema<Map<String, Value>>>>>> =
+        OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let id = TypeId::of::<M>();
+    if let Some(schema) = cache.lock().expect("reflected schema cache").get(&id) {
+        return Ok(schema.clone());
+    }
+    let built =
+        Arc::new(marked_schema::<M>().and_then(InputSchema::<Map<String, Value>>::from_document)?);
+    let mut guard = cache.lock().expect("reflected schema cache");
+    Ok(guard.entry(id).or_insert(built).clone())
+}
+
+impl<'de, M: RecordMarker + 'static> Deserialize<'de> for Reflected<M> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let fields = Map::<String, Value>::deserialize(deserializer)?;
-        let schema = marked_schema::<M>()
-            .and_then(InputSchema::<Map<String, Value>>::from_document)
-            .map_err(serde::de::Error::custom)?;
-        schema
-            .validate(&Value::Object(fields.clone()))
-            .map_err(serde::de::Error::custom)?;
+        let schema = cached_schema::<M>().map_err(serde::de::Error::custom)?;
+        let value = Value::Object(fields);
+        schema.validate(&value).map_err(serde::de::Error::custom)?;
+        let Value::Object(fields) = value else {
+            unreachable!();
+        };
         check_text_capacity(&fields, &schema.document()["properties"])
             .map_err(serde::de::Error::custom)?;
         Ok(Self {
