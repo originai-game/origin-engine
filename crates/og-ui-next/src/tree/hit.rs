@@ -117,19 +117,16 @@ impl Tree {
     /// surface coordinates `(x, y)` back into `e`'s pre-transform space.
     /// Returns `None` if the transform is singular (zero scale / collapsed).
     pub(super) fn untransform(&self, e: u32, x: f32, y: f32) -> Option<(f32, f32)> {
+        unmap(self.painted_xf(e), x, y)
+    }
+
+    /// Element `e`'s last painted 2D affine transform, None when it has none.
+    pub(super) fn painted_xf(&self, e: u32) -> Option<[f32; 8]> {
         let xf = self.xfs.get(e as usize).copied().unwrap_or(0);
         if xf == 0 {
-            return Some((x, y));
-        }
-        let Some(&[a, b, c, d, tx, ty, _, _]) = self.painted_transforms.get(xf as usize) else {
-            return Some((x, y));
-        };
-        let det = a * d - b * c;
-        if det.abs() < 1e-6 {
             return None;
         }
-        let (dx, dy) = (x - tx, y - ty);
-        Some(((d * dx - c * dy) / det, (a * dy - b * dx) / det))
+        self.painted_transforms.get(xf as usize).copied()
     }
 
     /// Axis-aligned screen bounds `[x0, y0, x1, y1]` of element `e`'s box
@@ -290,4 +287,18 @@ impl Tree {
             self.select_pointer(x, y, moved, pressed, released);
         }
     }
+}
+
+/// `(x, y)` mapped back through the inverse of transform `xf`; None when it
+/// is singular (zero scale / collapsed).
+pub(super) fn unmap(xf: Option<[f32; 8]>, x: f32, y: f32) -> Option<(f32, f32)> {
+    let Some([a, b, c, d, tx, ty, _, _]) = xf else {
+        return Some((x, y));
+    };
+    let det = a * d - b * c;
+    if det.abs() < 1e-6 {
+        return None;
+    }
+    let (dx, dy) = (x - tx, y - ty);
+    Some(((d * dx - c * dy) / det, (a * dy - b * dx) / det))
 }

@@ -13,9 +13,7 @@ test("a composed primitive by keys, pad and pointer, replayed", async () => {
       "0.52:gamepad:up", "0.54:gamepad:-", "0.56:gamepad:a", "0.58:gamepad:-",
       "0.62:expect:state:value==sword",
       "0.63:gamepad:off",
-      // After the pad, the first tap moves the focus to the pointer and the second presses (og-ui-next).
       "0.7:move_to_text:=Bow", "0.72:touch_start", "0.74:touch_end",
-      "0.8:touch_start", "0.82:touch_end",
       "0.9:expect:state:value==bow",
       "1.0:quit",
     ].join(";"),

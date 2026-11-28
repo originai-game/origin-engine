@@ -1,0 +1,9 @@
+{
+  "simulation": "changed",
+  "fixed": [
+    {
+      "member": "UI pointer press and tap (og-ui-next)",
+      "summary": "A tap or click presses a control the first time, whatever input moved the focus before. A held press keeps the transform it went down on, so the pack's press squash, which scales a control about its centre, no longer shrinks the box the release lands in. Before, a tap near the edge of a wide control, such as a full-width list row after d-pad or arrow-key navigation, was lost and needed a second tap. The press takes hover and focus in the same event."
+    }
+  ]
+}

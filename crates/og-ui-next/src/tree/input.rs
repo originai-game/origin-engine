@@ -319,6 +319,8 @@ struct Holding {
 /// The press the pointer holds on an op element.
 struct Held {
     e: u32,
+    /// Its painted transform when it went down (`Tree::inside_as`).
+    xf: Option<[f32; 8]>,
     at: (f32, f32),
     /// It went further than the click slop.
     moved: bool,

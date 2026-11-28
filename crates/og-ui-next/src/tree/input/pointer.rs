@@ -202,8 +202,8 @@ impl Tree {
         self.input.next = hover;
         if let Some(h) = &mut self.input.held {
             h.moved |= !near(h.at, (x, y));
-            let e = h.e;
-            let inside = self.inside(e, x, y);
+            let (e, xf) = (h.e, h.xf);
+            let inside = self.inside_as(e, x, y, xf);
             self.set_state(e, PRESSED, inside);
         }
         top
@@ -212,6 +212,14 @@ impl Tree {
     /// Whether (x, y) is on op element `e`'s box or within NSH's press
     /// retention around it.
     pub(super) fn inside(&self, e: u32, x: f32, y: f32) -> bool {
+        self.inside_as(e, x, y, self.painted_xf(e))
+    }
+
+    /// [`Self::inside`] with `e` painted under transform `xf`: a held press
+    /// keeps the transform it went down on, so its own squash (the pack's
+    /// press feedback scaling it about its centre) never shrinks the box
+    /// it releases in and a tap presses the first time.
+    pub(super) fn inside_as(&self, e: u32, x: f32, y: f32, xf: Option<[f32; 8]>) -> bool {
         let Some(&(bx, by, shown, _)) = self.abs.get(e as usize) else {
             return false;
         };
@@ -225,7 +233,7 @@ impl Tree {
             let on = x >= 0.0 && y >= 0.0 && x < w && y < h;
             return shown && on && !in_hole;
         }
-        let Some((ux, uy)) = self.untransform(e, x, y) else {
+        let Some((ux, uy)) = super::super::hit::unmap(xf, x, y) else {
             return false;
         };
         let node = self.els[e as usize].node;
@@ -321,6 +329,7 @@ impl Tree {
                 });
                 self.input.held = Some(Held {
                     e,
+                    xf: self.painted_xf(e),
                     at: (x, y),
                     moved: false,
                     second,
@@ -409,7 +418,10 @@ impl Tree {
                 if holds {
                     // A hold presses when it completes, not on release.
                     self.input.first = None;
-                } else if !el.dead && el.js != NONE && self.inside(h.e, x, y) && !self.disabled(h.e)
+                } else if !el.dead
+                    && el.js != NONE
+                    && self.inside_as(h.e, x, y, h.xf)
+                    && !self.disabled(h.e)
                 {
                     self.click(h.e, x, y, h.second);
                     self.input.first = (!h.moved && !h.second).then_some((h.e, self.time, h.at));
