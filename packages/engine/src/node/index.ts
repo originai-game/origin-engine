@@ -172,7 +172,15 @@ export async function loadGame(entry: string, options: CreateOptions = {}): Prom
   loadNativeHost();
   const mod = (await import(pathToFileURL(resolve(entry)).href)) as { default?: GameToken };
   if (!mod.default) return { ok: false, reason: `${entry} has no default export: export default og.game({ ... })` };
-  return createEngine(mod.default, options);
+  const created = createEngine(mod.default, options);
+  if (created.ok && !options.deferStart) {
+    const prepared = await created.value.prepare();
+    if (!prepared.ok) {
+      created.value.destroy();
+      return prepared;
+    }
+  }
+  return created;
 }
 
 export { createEngine };

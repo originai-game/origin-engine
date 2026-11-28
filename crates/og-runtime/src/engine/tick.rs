@@ -86,7 +86,7 @@ pub fn advance(id: u32, steps: u32) -> String {
         Err(e) => return refuse(e),
     };
     match advance_probe(&eng, u64::from(steps)) {
-        Ok(tick) => ok(json!(tick)),
+        Ok(tick) => json!({ "ok": true, "value": tick, "ready": !start_waiting(&eng) }).to_string(),
         Err(e) => refuse(e),
     }
 }

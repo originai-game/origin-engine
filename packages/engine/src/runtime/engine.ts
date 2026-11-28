@@ -351,6 +351,19 @@ export class Engine {
     return answer;
   }
 
+  /** Finish startup content and GameDesc.start without advancing the fixed tick.
+   * A host using deferStart calls this after attaching its renderer and textures.
+   */
+  async prepare(): Promise<Result<void>> {
+    for (;;) {
+      const answer = parse<Result<number> & { ready: boolean }>(abi().og_engine_advance(this.id, 0));
+      rt.epoch++;
+      if (!answer.ok) return answer;
+      if (answer.ready) return { ok: true, value: undefined };
+      await new Promise((done) => setTimeout(done, 0));
+    }
+  }
+
   /** Run a registered command action now, between ticks. */
   command(action: string, args: readonly string[] = []): Result<void> {
     const answer = parse<Result<void>>(abi().og_engine_command(this.id, action, JSON.stringify(args)));

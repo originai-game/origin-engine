@@ -203,6 +203,10 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     const loaded = fetched ? await prepareTextures(glue, engine.id, fetched, progress) : null;
     run.boot.phase("transcode");
     await sourceMap;
+    // Ready means the same started tick-zero world on every host, not a
+    // partially loaded world whose first hash depends on fetch timing.
+    const prepared = await engine.prepare();
+    if (!prepared.ok) throw new Error(prepared.reason);
     progress(1, "ready");
     run.ready = true;
     self.postMessage({
