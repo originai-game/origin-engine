@@ -96,12 +96,14 @@ export function MenuEntry(props: MenuEntryProps) {
 
 const press = () => {};
 
-/** The gallery mounts it over the key art, where a front end puts it. */
-export const ground = "scene";
+/** The gallery mounts it on the pack's side veil over the key art, where a menu screen puts it. */
+export const ground = "veil";
 
 export const fixtures: Record<string, Partial<MenuListProps>> = {
   default: {
     label: "Main menu",
+    // On the pack's menu frame at a main menu's width, as the main menu shows it.
+    class: `w-120 max-w-full ${packClass("MenuList", "frame")}`,
     children: () => [
       <MenuEntry id="continue" label="Continue" line="Chapter 2 · 1:24" autofocus onPress={press} />,
       <MenuEntry id="newGame" label="New game" onPress={press} />,

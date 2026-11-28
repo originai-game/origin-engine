@@ -2,13 +2,19 @@
 // fixture it exports, under every style pack, generated from the components themselves, and the
 // packs' asset sheets (src/node/gallery-sheets: the icon set at its sizes), which ship nothing.
 //
-//   bun packages/engine/src/node/gallery.ts [--out DIR] [--packs a,b] [--schemes dark,light] [--only TEXT] [--size WxH] [--no-art] [--og <og>]
+//   bun packages/engine/src/node/gallery.ts [--out DIR] [--packs a,b] [--schemes dark,light] [--only TEXT] [--size WxH] [--no-art] [--og <og>] [--project ROOT]
+//
+// `--project ROOT` (og style review) reviews a game: its styles (`content/styles/<name>.ts`, column
+// `base/styles/<name>`) join the packs, and its own components that export `fixtures` (under its
+// src/, `game/<path>` pages) join the pages; the gallery project carries a copy of its content,
+// assets and src.
 //
 // It writes one project (target/ui-gallery/project), cooks it once and runs it headless once per
 // pack and scheme: the project mounts one fixture per page on the stage (the coast key art, or the pack backdrop with --no-art) (a screen stretched to the
 // stage, as mount() gives a game's screen the surface; a piece of a panel, whose module says
-// `export const ground = "panel"`, inside a panel's frame; any other component at its own size over
-// the scene), the run switches the pack
+// `export const ground = "panel"`, at its own size inside a panel's frame; a front end's piece, `ground = "veil"`,
+// on the pack's side veil; any other component at its own size, centred over the scene). Beside each
+// pack's frames, sheet-<component>.png lays every state of a component at 1×, each cut to its own laid-out box), the run switches the pack
 // and the scheme with og.ui.configure and screenshots every page. The frames land in <out>/<pack>/
 // (default target/ui-gallery/out; the light scheme's in <out>/<pack>-light/) with index.html, one
 // row per fixture and one column per pack and scheme. `--schemes` is dark alone unless given. A run
@@ -21,6 +27,7 @@ import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, r
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { inflateSync } from "node:zlib";
+import { encodePng } from "./png.ts";
 import { readStringTables } from "./project.ts";
 
 declare const Bun: {
@@ -43,15 +50,29 @@ export interface Page {
   component: string;
   fixture: string;
   /** Where the stage mounts it: a screen stretched to the stage, a piece of a panel (`export const ground = "panel"` in its module) inside a panel's frame, anything else at its own size over the scene. */
-  place: "screen" | "panel" | "scene";
+  place: "screen" | "panel" | "veil" | "scene";
 }
 
 /** Every fixture of every built-in component, in path order. A component without fixtures has no page. */
-export function pages(): Page[] {
+export function pages(game?: string): Page[] {
   const out: Page[] = [];
   const walk = (dir: string): string[] =>
-    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(join(dir, e.name)) : e.name.endsWith(".tsx") ? [join(dir, e.name)] : []));
-  for (const area of ["components", "controls", "screens", "sheets"]) {
+    readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? (SKIP.has(e.name) ? [] : walk(join(dir, e.name))) : e.name.endsWith(".tsx") ? [join(dir, e.name)] : []));
+  for (const area of ["components", "controls", "screens", "sheets", ...(game ? ["game"] : [])]) {
+    if (area === "game") {
+      // The game's own components: a TSX module under its src/ that exports a component and its fixtures.
+      for (const file of walk(join(game!, "src")).sort()) {
+        const code = readFileSync(file, "utf8");
+        const component = code.match(/^export function ([A-Z]\w*)/m)?.[1];
+        const block = code.match(/^export const fixtures[^=]*=\s*\{([\s\S]*?)^\};?/m)?.[1] ?? code.match(/^export const fixtures[^=]*=\s*\{(.*)\};?$/m)?.[1];
+        if (!component || block === undefined) continue;
+        const rel = relative(join(game!, "src"), file).split(sep).join("/");
+        const place = /^export const ground = "panel"/m.test(code) ? "panel" : /^export const ground = "veil"/m.test(code) ? "veil" : "scene";
+        const names = [...block.matchAll(/(?:^ {2}|[{,]\s*)(?:"([^"]+)"|([A-Za-z_$][\w$]*)):/gm)].map((m) => m[1] ?? m[2]!);
+        for (const fixture of new Set(names)) out.push({ module: `game/${rel}`, name: `game/${rel.replace(/\.tsx$/, "")}`, component, fixture, place });
+      }
+      continue;
+    }
     const root = area === "sheets" ? sheets : join(ui, area);
     for (const file of walk(root).sort()) {
       const code = readFileSync(file, "utf8");
@@ -60,12 +81,24 @@ export function pages(): Page[] {
       if (!component || block === undefined) continue;
       const rel = area === "sheets" ? `sheets/${relative(sheets, file).split(sep).join("/")}` : relative(ui, file).split(sep).join("/");
       const name = rel.replace(/^components\//, "").replace(/\.tsx$/, "");
-      const place = /^export const ground = "panel"/m.test(code) ? "panel" : area === "screens" || area === "sheets" ? "screen" : "scene";
+      const place = /^export const ground = "panel"/m.test(code) ? "panel" : /^export const ground = "veil"/m.test(code) ? "veil" : area === "screens" || area === "sheets" ? "screen" : "scene";
       for (const m of block.matchAll(/^ {2}(?:"([^"]+)"|([A-Za-z_$][\w$]*)):/gm)) out.push({ module: area === "sheets" ? rel : `ui/${rel}`, name, component, fixture: m[1] ?? m[2]!, place });
     }
   }
   return out;
 }
+
+/** Directories a walk of a game's src/ never enters. */
+const SKIP = new Set(["node_modules", ".og", "cooked", "og-out", "dist", ".git"]);
+
+/** A game's styles, as their pack IDs (`base/styles/<name>`). */
+export function gameStyles(game: string): string[] {
+  const dir = join(game, "content", "styles");
+  return existsSync(dir) ? readdirSync(dir).filter((f) => f.endsWith(".ts")).map((f) => `base/styles/${f.replace(/\.ts$/, "")}`).sort() : [];
+}
+
+/** A column's directory name: a game style's ID with its slashes as `_`. */
+const key = (pack: string) => pack.replaceAll("/", "_");
 
 /** The engine's checked theme declarations. */
 export function themes(): string[] {
@@ -74,9 +107,9 @@ export function themes(): string[] {
 }
 
 /** The default layer and explicit built-in packs. */
-export function packs(): string[] {
+export function packs(game?: string): string[] {
   const dir = join(repo, "templates", "styles");
-  return ["default", ...new Set([...themes(), ...readdirSync(dir).filter((d) => existsSync(join(dir, d, "pack.ts"))).sort()])];
+  return ["default", ...new Set([...themes(), ...readdirSync(dir).filter((d) => existsSync(join(dir, d, "pack.ts"))).sort()]), ...(game ? gameStyles(game) : [])];
 }
 
 /** Every key the built-in components' string tables hold. */
@@ -137,13 +170,13 @@ const MAIN = (list: Page[], noArt: boolean) => `// Generated by packages/engine/
 import { og, type World } from "@origingame/engine";
 import { Text, View, mount, packClass, type UiChild } from "@origingame/engine/ui";
 import { Backdrop } from "@origingame/engine/ui/controls/backdrop";
-${[...new Set(list.map((p) => p.module))].map((m, i) => `import { ${list.find((p) => p.module === m)!.component} as C${i}, fixtures as F${i} } from "${m.startsWith("sheets/") ? `./${m}` : `@origingame/engine/${m}`}";`).join("\n")}
+${[...new Set(list.map((p) => p.module))].map((m, i) => `import { ${list.find((p) => p.module === m)!.component} as C${i}, fixtures as F${i} } from "${m.startsWith("sheets/") || m.startsWith("game/") ? `./${m}` : `@origingame/engine/${m}`}";`).join("\n")}
 
 type Any = (props: any) => UiChild;
 /** The engine themes the cook compiled (a look names each), loaded as \`@themes/<name>\`. */
 const THEMES: string[] = ${JSON.stringify(themes())};
 const MODULES: [Any, Record<string, object>][] = [${[...new Set(list.map((p) => p.module))].map((_, i) => `[C${i}, F${i}]`).join(", ")}];
-const PAGES: [number, string, string, "screen" | "panel" | "scene", Record<string, string[]>][] = ${JSON.stringify(list.map((p) => [[...new Set(list.map((q) => q.module))].indexOf(p.module), p.name, p.fixture, p.place, ART[`${p.name} · ${p.fixture}`] ?? {}]))};
+const PAGES: [number, string, string, "screen" | "panel" | "veil" | "scene", Record<string, string[]>][] = ${JSON.stringify(list.map((p) => [[...new Set(list.map((q) => q.module))].indexOf(p.module), p.name, p.fixture, p.place, ART[`${p.name} · ${p.fixture}`] ?? {}]))};
 
 /** \`props\` with each 0 under a key of \`art\` replaced by the next texture of that key's list. */
 function withArt(world: World, props: unknown, art: Record<string, string[]>): unknown {
@@ -186,7 +219,20 @@ function page(world: World, n: number): void {
       <View class="absolute inset-0">
         {/* A fixture that points at an element by its name (a tutorial step's target) gets one to point at: the game's button it would light; a fixture named \`…Missing\` gets none (a target not on screen). */}
         {(() => { const target = ({ ...fixtures.default, ...fixtures[fixture] } as { target?: unknown }).target; return typeof target === "string" && target !== "" && !fixture.endsWith("Missing") ? <View name={target} class="absolute left-1/4 top-1/5 size-24 rounded-full border-2 border-rim-strong bg-raised shadow-float" /> : null; })()}
-        <View class={place === "screen" ? "absolute inset-0 p-6 grid grid-cols-1 grid-rows-1" : place === "panel" ? \`absolute inset-6 p-4 border border-rim rounded-panel bg-glass text-fg \${packClass("Panel", "frame")}\` : "absolute inset-0 p-6"}>{Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}</View>
+        {place === "screen" ? (
+          <View class="absolute inset-0 p-6 grid grid-cols-1 grid-rows-1">{Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}</View>
+        ) : (
+          <View class="absolute inset-0 p-6 items-center justify-center">
+            {/* A front end's piece (\`export const ground = "veil"\`) stands on the pack's side veil over the art, as a menu screen puts it. */}
+            {place === "veil" ? <View class={\`absolute inset-0 \${packClass("Screen", "veil", "side")}\`} /> : null}
+            {place === "panel" ? (
+              <View class={\`max-w-120 \${packClass("Panel", "frame")}\`}>
+                {/* The sheet crops to what this body holds, on the panel's face: min-w-72 only gives a control that fills its row (a bar, a divider) a row to fill. */}
+                <View class={\`min-w-72 items-center \${packClass("Panel", "body")}\`}>{Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}</View>
+              </View>
+            ) : Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}
+          </View>
+        )}
         <Text class="absolute left-2 bottom-1 text-xs text-white/70 font-mono">{\`\${name} · \${fixture}\`}</Text>
       </View>
     ), {}, { layer: "hud" });
@@ -197,7 +243,7 @@ function page(world: World, n: number): void {
 
 function pack(world: World, name: string): void {
   if (name === "default") return void og.ui.configure(world, { style: null });
-  const id = THEMES.includes(name) ? \`@themes/\${name}\` : \`@styles/\${name}\`;
+  const id = name.includes("/") ? name : THEMES.includes(name) ? \`@themes/\${name}\` : \`@styles/\${name}\`;
   const style = og.load.style(world, id);
   if (!style.ok) throw new Error(\`\${id}: \${style.reason}\`);
   og.ui.configure(world, { style: style.value });
@@ -230,14 +276,20 @@ export default og.game({
 `;
 
 /** Writes the gallery project for `list` under `dir`. */
-export async function generate(dir: string, list: Page[], packNames: string[], noArt = false): Promise<void> {
+export async function generate(dir: string, list: Page[], packNames: string[], noArt = false, game?: string): Promise<void> {
   rmSync(dir, { recursive: true, force: true });
   mkdirSync(join(dir, "src"), { recursive: true });
+  // The game's content and assets as the gallery's own (its styles cook as `base/styles/<name>`), its
+  // src as src/game/ (its components' modules), so a game component draws in its styles.
+  if (game) {
+    for (const d of ["content", "assets"]) if (existsSync(join(game, d))) cpSync(join(game, d), join(dir, d), { recursive: true });
+    cpSync(join(game, "src"), join(dir, "src", "game"), { recursive: true });
+  }
   mkdirSync(join(dir, "content", "looks"), { recursive: true });
   const engine = JSON.parse(readFileSync(join(pkg, "package.json"), "utf8")).version;
   writeFileSync(join(dir, "og-project.json"), JSON.stringify({engine,name:"UI gallery"}) + "\n");
   writeFileSync(join(dir, "project.ts"), PROJECT);
-  for (const p of packNames.filter((p) => p !== "default")) writeFileSync(join(dir, "content", "looks", `${p}.ts`), LOOK(p));
+  for (const p of packNames.filter((p) => p !== "default" && !p.includes("/"))) writeFileSync(join(dir, "content", "looks", `gallery-${p}.ts`), LOOK(p));
   writeFileSync(join(dir, "src", "main.tsx"), MAIN(list, noArt));
   // The asset sheets, and the names of the engine's icon set they show (toned icons first).
   cpSync(sheets, join(dir, "src", "sheets"), { recursive: true });
@@ -294,6 +346,83 @@ export function decodePng(bytes: Uint8Array): { width: number; height: number; r
     [prev, line] = [line, prev];
   }
   return { width, height, rgba };
+}
+
+/**
+ * The frame-pixel box a fixture's own elements cover in a UI dump: every element but the ones that
+ * span the stage's width or height (the backdrop, a veil, the page's wrappers, a toast viewport) and the page's caption, padded. A
+ * piece of a panel counts only what the panel's body holds, so its cut is the piece on the panel's face. A moving backdrop never
+ * widens it.
+ */
+export function fixtureBox(dump: { elements?: Array<{ id?: string; parent?: string; text?: string; x?: number; y?: number; width?: number; height?: number }> }, caption: string, size: [number, number], scale: number, panel = false): [number, number, number, number] | undefined {
+  const [W, H] = size;
+  const els = dump.elements ?? [];
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  // The caption's words and the text element that holds them.
+  const label = new Set(els.filter((e) => e.text === caption).flatMap((e) => [e.id, e.parent]));
+  const own = els.filter((e) => (e.width ?? 0) > 0 && (e.height ?? 0) > 0 && (e.width ?? 0) < W * 0.9 && (e.height ?? 0) < H * 0.9 && !label.has(e.id));
+  let kept = own;
+  // The panel body's box, inside which a piece's cut stays (a slider's thumb overhangs its track, and the margin would reach the frame's drawn edge).
+  let inside: [number, number, number, number] = [0, 0, W, H];
+  if (panel) {
+    // A piece of a panel: only what the panel's body holds (the frame is the outermost own element, the body its child), so the
+    // cut is the piece on the panel's face with an equal margin all round.
+    const ids = new Set(own.map((e) => e.id));
+    const parent = new Map(els.map((e) => [e.id, e.parent]));
+    const frame = own.filter((e) => !ids.has(e.parent)).sort((a, b) => (b.width ?? 0) * (b.height ?? 0) - (a.width ?? 0) * (a.height ?? 0))[0];
+    const body = own.find((e) => e.parent === frame?.id)?.id;
+    const under = (e: { parent?: string }) => { for (let p = e.parent, d = 0; p !== undefined && d < 64; p = parent.get(p), d++) if (p === body) return true; return false; };
+    if (body !== undefined) kept = own.filter(under);
+    const b = own.find((e) => e.id === body);
+    const inset = 14 / scale;
+    if (b) inside = [(b.x ?? 0) + inset, (b.y ?? 0) + inset, (b.x ?? 0) + (b.width ?? 0) - inset, (b.y ?? 0) + (b.height ?? 0) - inset];
+  }
+  for (const e of kept) {
+    const [x, y, w, h] = [e.x ?? 0, e.y ?? 0, e.width ?? 0, e.height ?? 0];
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x + w); y1 = Math.max(y1, y + h);
+  }
+  if (x1 < x0) return undefined;
+  const pad = 12;
+  const [ix0, iy0, ix1, iy1] = inside.map((v) => v * scale) as [number, number, number, number];
+  return [Math.max(0, Math.ceil(ix0), Math.floor(x0 * scale) - pad), Math.max(0, Math.ceil(iy0), Math.floor(y0 * scale) - pad), Math.min(Math.round(W * scale) - 1, Math.floor(ix1), Math.ceil(x1 * scale) + pad), Math.min(Math.round(H * scale) - 1, Math.floor(iy1), Math.ceil(y1 * scale) + pad)];
+}
+
+/**
+ * Per component that is not a screen, `sheet-<name>.png` beside its frames: each fixture cut out of
+ * its frame by its own box (`fixtureBox`), laid in rows of up to four at 1×, in fixture order, so
+ * states are judged side by side at the size a game shows them.
+ */
+export function stateSheets(list: Page[], dir: string, boxes: Map<number, [number, number, number, number]>): void {
+  const byName = new Map<string, number[]>();
+  list.forEach((p, n) => p.place !== "screen" && byName.set(p.name, [...(byName.get(p.name) ?? []), n]));
+  for (const [name, ns] of byName) {
+    const cuts = ns.flatMap((n) => {
+      const file = join(dir, `${String(n).padStart(4, "0")}.png`);
+      const box = boxes.get(n);
+      if (!box || !existsSync(file)) return [];
+      const im = decodePng(readFileSync(file));
+      const [x0, y0, x1, y1] = box;
+      return [{ im, x0, y0, w: x1 - x0 + 1, h: y1 - y0 + 1 }];
+    });
+    if (!cuts.length) continue;
+    const per = Math.min(4, cuts.length), gap = 8;
+    const rows: (typeof cuts)[] = [];
+    for (let i = 0; i < cuts.length; i += per) rows.push(cuts.slice(i, i + per));
+    const sw = Math.max(...rows.map((r) => r.reduce((a, c) => a + c.w, 0) + gap * (r.length + 1)));
+    const sh = rows.reduce((a, r) => a + Math.max(...r.map((c) => c.h)), 0) + gap * (rows.length + 1);
+    const out = new Uint8Array(sw * sh * 4);
+    for (let i = 0; i < sw * sh; i++) out.set([24, 24, 28, 255], i * 4);
+    let y = gap;
+    for (const r of rows) {
+      let x = gap;
+      for (const c of r) {
+        for (let j = 0; j < c.h; j++) out.set(c.im.rgba.subarray(((c.y0 + j) * c.im.width + c.x0) * 4, ((c.y0 + j) * c.im.width + c.x0 + c.w) * 4), ((y + j) * sw + x) * 4);
+        x += c.w + gap;
+      }
+      y += Math.max(...r.map((c) => c.h)) + gap;
+    }
+    writeFileSync(join(dir, `sheet-${name.replaceAll("/", "_")}.png`), encodePng({ width: sw, height: sh, rgba: out }));
+  }
 }
 
 /** WCAG 2's contrast ratio of two sRGB colours (0-255). */
@@ -392,21 +521,23 @@ async function main(): Promise<number> {
   const exe = process.platform === "win32" ? ".exe" : "";
   const og = arg("--og") ?? [join(repo, "target", "debug", `og${exe}`), join(repo, "target", "release", `og${exe}`)].find((p) => existsSync(p)) ?? "og";
   const only = arg("--only");
-  const list = pages().filter((p) => !only || only.split(",").some((t) => `${p.name} · ${p.fixture}`.includes(t)));
-  const all = packs();
+  const gameArg = arg("--project");
+  const game = gameArg ? resolve(gameArg) : undefined;
+  const list = pages(game).filter((p) => !only || only.split(",").some((t) => `${p.name} · ${p.fixture}`.includes(t)));
+  const all = packs(game);
   const packNames = arg("--packs")?.split(",") ?? all;
   for (const p of packNames) if (!all.includes(p)) throw new Error(`no pack ${p} (${all.join(", ")})`);
   const schemes = arg("--schemes")?.split(",") ?? ["dark"];
   for (const s of schemes) if (s !== "dark" && s !== "light") throw new Error(`no scheme ${s} (dark, light)`);
   /** One run each: a pack in a scheme, and the directory and column it is (`cartoon`, `cartoon-light`). */
-  const columns = packNames.flatMap((pack) => schemes.map((scheme) => ({ pack, scheme, key: scheme === "dark" ? pack : `${pack}-${scheme}` })));
+  const columns = packNames.flatMap((pack) => schemes.map((scheme) => ({ pack, scheme, key: scheme === "dark" ? key(pack) : `${key(pack)}-${scheme}` })));
   const work = join(repo, "target", "ui-gallery");
   const project = join(work, "project");
   const out = resolve(arg("--out") ?? join(work, "out"));
   rmSync(join(out, "defects.txt"), { force: true });
   rmSync(join(out, "index.html"), { force: true });
   for (const { key } of columns) rmSync(join(out, key), { recursive: true, force: true });
-  await generate(project, list, all, process.argv.includes("--no-art"));
+  await generate(project, list, all, process.argv.includes("--no-art"), game);
   const env = { ...process.env, OG_ENGINE_PACKAGE: pkg };
   /** Runs og, its output passed through and kept. */
   const run = async (args: string[]): Promise<{ ok: boolean; log: string }> => {
@@ -453,6 +584,9 @@ async function main(): Promise<number> {
         console.error(`${key}: og run failed after ${last} of ${pages.length} pages (next: ${list[pages[last] ?? -1]?.name ?? "?"} · ${list[pages[last] ?? -1]?.fixture ?? "?"})\n${r.log.split("\n").filter((l) => !/^tick \d+ (screenshot|dump_ui):/.test(l)).slice(-40).join("\n")}`);
         return undefined;
       }
+      // A style that did not load draws every page in the default: the whole column is a defect.
+      const unloaded = r.log.match(/pack: Error: ([^\n]*)/)?.[1];
+      if (unloaded) defects.push(`${key}: the style did not load, so every page drew the default: ${unloaded}`);
       const threw = new Map<number, string>();
       for (const m of r.log.matchAll(/gallery page (\d+): ([^\n]*)/g)) if (!threw.has(Number(m[1]))) threw.set(Number(m[1]), m[2]!);
       // A character no face draws, as the engine reports it with its tick: the page shown then draws tofu.
@@ -487,6 +621,8 @@ async function main(): Promise<number> {
         shot.set(n, s);
       }
     }
+    const boxes = new Map<number, [number, number, number, number]>();
+    const [sw, sh] = size.split("x").map(Number) as [number, number];
     for (const [n, s] of shot) {
       const where = `${key} ${list[n]!.name} · ${list[n]!.fixture}`;
       if (s.threw) defects.push(`${where}: threw at mount: ${s.threw}`);
@@ -498,11 +634,14 @@ async function main(): Promise<number> {
         const broken = brokenWords(dump);
         if (broken.length) defects.push(`${where}: breaks inside a word ${broken.join(", ")}`);
         const frame = decodePng(readFileSync(s.frame));
+        const box = fixtureBox(dump, `${list[n]!.name} · ${list[n]!.fixture}`, [sw, sh], frame.width / width, list[n]!.place === "panel");
+        if (box) boxes.set(n, box);
         for (const low of lowContrast(dump, frame, frame.width / width)) defects.push(`${where}: reads under the contrast bar: ${low}`);
       }
       renameSync(s.frame, join(shots, `${String(n).padStart(4, "0")}.png`));
     }
     rmSync(join(shots, "rest"), { recursive: true, force: true });
+    stateSheets(list, shots, boxes);
   }
   writeFileSync(join(out, "index.html"), index(list, columns.map((c) => c.key), (k, n) => `${k}/${String(n).padStart(4, "0")}.png`));
   console.log(`${join(out, "index.html")}: ${list.length} fixtures × ${packNames.length} packs × ${schemes.length} scheme${schemes.length === 1 ? "" : "s"}`);

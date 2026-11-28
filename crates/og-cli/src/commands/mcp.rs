@@ -361,7 +361,7 @@ impl Server {
                 let sub = a
                     .get("subcommand")
                     .and_then(Value::as_str)
-                    .ok_or("style: subcommand must be `list`, `check-project`, `init`, `validate` or `add`")?;
+                    .ok_or("style: subcommand must be `list`, `check-project`, `init`, `review`, `validate` or `add`")?;
                 args.extend(["style".into(), sub.into()]);
                 if let Some(target) = a.get("target").and_then(Value::as_str) {
                     args.push(target.into());
@@ -369,6 +369,7 @@ impl Server {
                 project(&mut args);
                 push(&mut args, "--from", "from");
                 flag(&mut args, "--no-frames", "noFrames");
+                flag(&mut args, "--parts", "parts");
                 append_json = matches!(sub, "list" | "check-project");
             }
             "model" => {
@@ -963,12 +964,13 @@ fn tools() -> Value {
         ),
         tool(
             "style",
-            "`og style <subcommand>`: list, check-project, init, validate, or add UI styles and art-contract checks.",
+            "`og style <subcommand>`: list, check-project, init (`--parts`), review, validate, or add UI styles and art-contract checks.",
             json!({
-                "subcommand": s("`list`, `check-project`, `init`, `validate`, or `add`."),
+                "subcommand": s("`list`, `check-project`, `init`, `review`, `validate`, or `add` (review options such as `--styles` and `--only` go in `args`)."),
                 "target": s("Style name for `init`, canonical pack content ID for `validate`, or package directory for `add`."),
                 "from": s("Base built-in theme recipe for `init` (default: `candy`)."),
                 "project": project, "noFrames": b("Skip frame captures on `check-project`."),
+                "parts": b("Copy the base theme's drawn nine-slice parts into the game on `init`."),
                 "args": args,
             }),
             &["subcommand"],

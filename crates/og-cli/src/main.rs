@@ -297,9 +297,15 @@ commands:
                       list bundled and installed style directories
   style add <directory> [project]
                       install checked style declarations under content/styles/<name>
-  style init <name> [project] [--from <theme>]
+  style init <name> [project] [--from <theme>] [--parts]
                       write content/styles/<name>.ts extending an engine theme (default: candy);
-                      never overwrites an existing style
+                      --parts copies the theme's drawn nine-slice parts into the game to redraw
+                      (each a named image of a size and an artBrief kind); never overwrites
+  style review [project] [--styles a,b] [--only TEXT] [--sizes 1280x720,720x1280] [--no-art]
+      [--schemes dark,light] [--out DIR]
+                      capture every component's fixtures on its ground and every shell screen
+                      under each style, the game's styles and its components that export
+                      fixtures included, into og-out/style-review/index.html
   style validate <content-id> [project]
                       validate a checked theme/pack and report grounds without paired inks
   style inspect <builtin-id|default> --json

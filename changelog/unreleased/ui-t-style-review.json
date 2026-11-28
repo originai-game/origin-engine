@@ -1,0 +1,9 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "og style init --parts, og style review",
+      "summary": "`og style init NAME --from THEME --parts` copies the theme's drawn parts into assets/ui/parts/NAME/ and writes a recipe whose `pack.images` name them, to redraw. `og style review` captures every component's fixtures on its declared ground and every shell screen under each style, including the game's own styles and its components that export `fixtures`, into og-out/style-review/index.html. Each fixture stands at its natural size, centred on its declared ground (`export const ground = \"panel\"` inside a panel, `\"veil\"` on the pack's side veil over the art), and each component gets sheet-<component>.png with every state side by side at 1×."
+    }
+  ]
+}
