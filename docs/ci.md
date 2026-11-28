@@ -119,11 +119,11 @@ driver (`OG_GFX_BACKEND=vulkan` for Vulkan), never WARP.
 
 ## The GPU host
 
-The GPU host is a Colab NVIDIA GPU (L4 by default, A100 on request,
-proprietary Vulkan driver), reached through the workspace plugin
-`colab-gpu` (`colab_gpu_start`, `colab_gpu_sync`, `colab_gpu_run`,
-`colab_gpu_jobs`, `colab_gpu_download`; skill `colab-gpu:gpu-check`). Its
-results are authoritative, references included. It runs `og` with
+The GPU host is a cloud NVIDIA GPU (proprietary Vulkan driver), reached
+through the workspace plugin `colab-gpu` (`colab_gpu_*`; skill
+`colab-gpu:gpu-check`) or `modal-gpu` (`modal_gpu_*`, the same tools on
+Modal). Frame quality may be judged on whichever GPU allocates first;
+timings and recorded references come only from an L4 and name it. It runs `og` with
 `OG_GFX_BACKEND=vulkan` and the ICD
 `/usr/share/vulkan/icd.d/nvidia_icd.json`, so llvmpipe is never picked. It
 runs GPU measurements and captures, not `.agents/setup` or the full gate,

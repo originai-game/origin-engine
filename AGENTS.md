@@ -178,12 +178,13 @@ status `docs/roadmap.md`. Platform contracts implemented here:
   frame, timing or landing is judged on it. SwiftShader (headless Chrome's
   CPU WebGPU) is a functional check only, that the web path runs; web
   frames and timings are judged on Chrome on the L4.
-- **One GPU host: Colab.** GPU results and references come from a Colab
-  NVIDIA GPU (L4 by default, Vulkan) through the workspace plugin
-  `colab-gpu` (`docs/ci.md` §The GPU host, §Reference frames); the `gcp-l4`
-  orb is retired. Metal, DX12 and WebGPU are compatibility checks against
-  that set; Metal keeps no set of its own (a `references/metal/` frame
-  exists only until Colab records it).
+- **GPU hosts.** Frames are reviewed for quality on any real GPU: an
+  NVIDIA GPU through the workspace plugins `colab-gpu` or `modal-gpu`
+  (whichever allocates first, any model), or Metal on a Mac. Timings and
+  recorded references come only from an NVIDIA L4 (Vulkan) and name it
+  (`docs/ci.md` §The GPU host, §Reference frames); the `gcp-l4` orb is
+  retired. Metal, DX12 and WebGPU keep no reference set of their own (a
+  `references/metal/` frame exists only until an L4 records it).
   macrunner and studio-win are development and packing hosts
   (`docs/release.md` §3); their failures are never a landing gate, and
   Windows-only gate failures are not worth a stream's time.
@@ -222,7 +223,7 @@ status `docs/roadmap.md`. Platform contracts implemented here:
   plus engine typecheck and the changelog check, as a fast-forward of
   origin/main. The full gate, fixtures and `bun-test` run periodically on
   main, never as a per-head wait; a failure there gets a fix head.
-  A head that changes rendering or a look has its frames captured on Colab
+  A head that changes rendering or a look has its frames captured on a real GPU
   and looked at for quality before it lands (a new feature's look needs
   the owner's approval). Every other head is landed by its own thread.
 - A file move is its own verbatim commit, reviewed with
