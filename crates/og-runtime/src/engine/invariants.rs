@@ -429,16 +429,17 @@ fn bounds(
 
 /// `og.assert.record`: a game's assertion call, recorded into the run's
 /// report (never the world). Answers the report's epoch.
-pub fn og_assert_record(world: u32, record: String) -> u32 {
+pub fn og_assert_record(world: u32, record: &[u8]) -> u32 {
     let Ok(eng) = crate::engine::engine(world) else {
         return 0;
     };
     let mut a = eng.assertions.borrow_mut();
     // A refused record (one without a condition among them) counts as
     // neither true nor false: the call answers the epoch.
-    let Ok(Some(r)) =
-        crate::host::wire::arg::<Option<crate::host::wire::AssertRecord>>(Some(&record), "record")
-    else {
+    let Ok(Some(r)) = crate::host::wire::decode::<Option<crate::host::wire::AssertRecord>>(
+        Some(record),
+        "record",
+    ) else {
         return a.epoch();
     };
     let Some(condition) = r.condition else {

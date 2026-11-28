@@ -1405,18 +1405,19 @@ fn hash_replay() -> serde_json::Value {
         assert_eq!(v["ok"], true, "{text}");
         v["value"].clone()
     }
+    fn wire(v: serde_json::Value) -> Vec<u8> {
+        og_runtime::wire::encode_value(&v)
+    }
     fn start() -> u32 {
         og_host_begin_bundle();
-        let game = og_game_game(Some("{\"seed\":11}".into()));
+        let game = og_game_game(Some(&wire(json!({"seed":11}))));
         let w = value(og_engine_create(
             game,
             json!({"root":std::env::temp_dir()}).to_string(),
         ))
         .as_u64()
         .unwrap() as u32;
-        let e = value(og_runtime::host_impl::answer(og_world_spawn(w, None)))
-            .as_f64()
-            .unwrap();
+        let e = og_world_spawn(w, None).unwrap().as_f64().unwrap();
         for (name, desc) in [
             ("og.Transform", json!({"position":{"x":0,"y":1,"z":0}})),
             ("og.MotionAgent", json!({"drive":true})),
@@ -1426,45 +1427,35 @@ fn hash_replay() -> serde_json::Value {
             ),
             ("og.CharacterController", json!({})),
         ] {
-            value(og_runtime::host_impl::answer(og_world_insert(
-                w,
-                e,
-                name.into(),
-                Some(desc.to_string()),
-            )));
+            og_world_insert(w, e, name.into(), Some(&wire(desc))).unwrap();
         }
-        let ground = value(og_runtime::host_impl::answer(og_world_spawn(w, None)))
-            .as_f64()
-            .unwrap();
-        value(og_runtime::host_impl::answer(og_world_insert(
+        let ground = og_world_spawn(w, None).unwrap().as_f64().unwrap();
+        og_world_insert(
             w,
             ground,
             "og.Transform".into(),
-            Some(json!({"position":{"x":0,"y":-0.5,"z":0}}).to_string()),
-        )));
-        value(og_runtime::host_impl::answer(og_world_insert(
+            Some(&wire(json!({"position":{"x":0,"y":-0.5,"z":0}}))),
+        )
+        .unwrap();
+        og_world_insert(
             w,
             ground,
             "og.Collider".into(),
-            Some(json!({"shape":"box","size":{"x":20,"y":1,"z":20}}).to_string()),
-        )));
-        value(og_runtime::host_impl::answer(og_motion_walk_to(
-            w,
-            e,
-            Some(json!({"position":{"x":2.8,"y":0,"z":0}}).to_string()),
-        )));
+            Some(&wire(json!({"shape":"box","size":{"x":20,"y":1,"z":20}}))),
+        )
+        .unwrap();
+        og_motion_walk_to(w, e, Some(&wire(json!({"position":{"x":2.8,"y":0,"z":0}})))).unwrap();
         w
     }
     fn hash(w: u32) -> serde_json::Value {
-        let v: serde_json::Value = serde_json::from_str(&og_engine_probe_dump(w, None)).unwrap();
-        v["hash"].clone()
+        og_engine_probe_dump(w, None)["hash"].clone()
     }
     // A snapshot's bytes, with any og.WorldRestored event removed: save and
     // load deliver that notification on the first tick after a restore
     // (rollback does not), and nothing else may differ
     // (`restored_event.rs`).
     fn normalized(w: u32) -> (Vec<u8>, bool) {
-        let text = value(og_runtime::host_impl::answer(og_world_snapshot(w, None)));
+        let text = og_world_snapshot(w, None).unwrap();
         let bytes = save_snapshot_bytes(text.as_str().unwrap()).unwrap();
         let mut edit = og_ecs::SnapshotEdit::from_bytes(&bytes).unwrap();
         let restored = edit.has_events("og.WorldRestored");
@@ -1493,23 +1484,16 @@ fn hash_replay() -> serde_json::Value {
         assert_eq!(hash(baseline), hash(drawn));
         expected.push((hash(drawn), normalized(drawn).0));
         if tick == 59 {
-            snapshot = value(og_runtime::host_impl::answer(og_world_snapshot(
-                drawn, None,
-            )))
-            .as_str()
-            .unwrap()
-            .into();
+            snapshot = og_world_snapshot(drawn, None)
+                .unwrap()
+                .as_str()
+                .unwrap()
+                .into();
         }
     }
     assert!(calls.get() > 0);
-    value(og_runtime::host_impl::answer(og_world_restore(
-        baseline,
-        snapshot.clone(),
-        None,
-    )));
-    value(og_runtime::host_impl::answer(og_world_restore(
-        drawn, snapshot, None,
-    )));
+    og_world_restore(baseline, snapshot.clone(), None).unwrap();
+    og_world_restore(drawn, snapshot, None).unwrap();
     let immediate_equal = hash(drawn) == expected[59].0;
     let mut replay_mismatch = None;
     let mut mismatch_ticks = Vec::new();

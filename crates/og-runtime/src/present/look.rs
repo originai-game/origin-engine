@@ -325,8 +325,10 @@ pub(crate) fn apply(eng: &Engine, index: usize) -> Result<(), String> {
         } else {
             Value::Object(seeds)
         };
-        let desc = json!({ "style": handle_value(style), "seeds": seeds });
-        if let Err(reason) = crate::bind::modules::og_ui_configure(eng.id, Some(desc.to_string())) {
+        let desc = crate::host::wire::encode_value(
+            &json!({ "style": handle_value(style), "seeds": seeds }),
+        );
+        if let Err(reason) = crate::bind::modules::og_ui_configure(eng.id, Some(&desc)) {
             return Err(format!("the ui style: {reason}"));
         }
     }

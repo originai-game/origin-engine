@@ -62,8 +62,8 @@ fn readout<T, W: ToJson>(
 fn push(
     world: u32,
     e: f64,
-    (name, value): (&str, &str),
-    point: Option<&str>,
+    (name, value): (&str, &[u8]),
+    point: Option<&[u8]>,
     apply: impl FnOnce(&PhysicsSystem, Entity, Vec3, Option<Vec3>) -> og_core::Result<()>,
 ) -> Result<(), String> {
     (|| {
@@ -86,9 +86,9 @@ fn push(
                 e.to_bits()
             ));
         }
-        let vector: Vec3 = wire::arg(Some(value), name)?;
+        let vector: Vec3 = wire::decode(Some(value), name)?;
         let point = point
-            .map(|p| wire::arg::<Vec3>(Some(p), "point"))
+            .map(|p| wire::decode::<Vec3>(Some(p), "point"))
             .transpose()?;
         apply(&p, e, vector, point).map_err(|e| e.to_string())
     })()
@@ -156,41 +156,33 @@ pub fn og_physics_resize_character(
 pub fn og_physics_apply_force(
     world: u32,
     e: f64,
-    force: String,
-    point: Option<String>,
+    force: &[u8],
+    point: Option<&[u8]>,
 ) -> Result<(), String> {
-    push(
-        world,
-        e,
-        ("force", &force),
-        point.as_deref(),
-        |p, e, v, at| p.apply_force(e, v, at),
-    )
+    push(world, e, ("force", force), point, |p, e, v, at| {
+        p.apply_force(e, v, at)
+    })
 }
 
 pub fn og_physics_apply_impulse(
     world: u32,
     e: f64,
-    impulse: String,
-    point: Option<String>,
+    impulse: &[u8],
+    point: Option<&[u8]>,
 ) -> Result<(), String> {
-    push(
-        world,
-        e,
-        ("impulse", &impulse),
-        point.as_deref(),
-        |p, e, v, at| p.apply_impulse(e, v, at),
-    )
+    push(world, e, ("impulse", impulse), point, |p, e, v, at| {
+        p.apply_impulse(e, v, at)
+    })
 }
 
-pub fn og_physics_apply_torque(world: u32, e: f64, torque: String) -> Result<(), String> {
-    push(world, e, ("torque", &torque), None, |p, e, v, _| {
+pub fn og_physics_apply_torque(world: u32, e: f64, torque: &[u8]) -> Result<(), String> {
+    push(world, e, ("torque", torque), None, |p, e, v, _| {
         p.apply_torque(e, v)
     })
 }
 
-pub fn og_physics_apply_torque_impulse(world: u32, e: f64, torque: String) -> Result<(), String> {
-    push(world, e, ("torque", &torque), None, |p, e, v, _| {
+pub fn og_physics_apply_torque_impulse(world: u32, e: f64, torque: &[u8]) -> Result<(), String> {
+    push(world, e, ("torque", torque), None, |p, e, v, _| {
         p.apply_torque_impulse(e, v)
     })
 }
@@ -715,12 +707,12 @@ pub fn og_physics_water_height(
 /// the tick over its rate. A world without physics has no water to ask.
 pub fn og_physics_water(
     world: u32,
-    point: String,
+    point: &[u8],
 ) -> Result<Option<crate::wire::WaterPoint>, String> {
     (|| {
         let eng = engine(world)?;
         let p = physics(&eng)?;
-        let point: Vec3 = wire::arg(Some(&point), "point")?;
+        let point: Vec3 = wire::decode(Some(point), "point")?;
         if !point.is_finite() {
             return Err("point is not finite".to_string());
         }
@@ -825,12 +817,12 @@ fn rig_of(d: RagdollRigDesc) -> Result<KeptRig, String> {
     })
 }
 
-pub fn og_physics_set_ragdoll_rig(world: u32, e: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_physics_set_ragdoll_rig(world: u32, e: f64, desc: Option<&[u8]>) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
         let eng = engine(world)?;
         let p = physics(&eng)?;
         let e = entity(e)?;
-        let kept = rig_of(wire::arg(desc.as_deref(), "desc")?)?;
+        let kept = rig_of(wire::decode(desc, "desc")?)?;
         p.set_ragdoll_rig(e, kept.rig.clone())
             .map_err(|err| err.reason().to_string())?;
         eng.render.borrow_mut().atmo.rigs.insert(e.to_bits(), kept);
@@ -1039,7 +1031,7 @@ pub(crate) const RAGDOLL_TARGETS: &str = "og.ragdollTargets";
 pub fn og_physics_ragdoll_rig_from_skeleton(
     world: u32,
     skeleton: f64,
-    bones: String,
+    bones: &[u8],
 ) -> Result<RagdollRigDesc, String> {
     (|| {
         let eng = engine(world)?;
@@ -1055,7 +1047,7 @@ pub fn og_physics_ragdoll_rig_from_skeleton(
         let s = anim
             .skeleton(skeleton as u64)
             .ok_or_else(|| format!("{skeleton} is not a loaded skeleton (og.load.animation)"))?;
-        let selected: Vec<u32> = wire::arg(Some(&bones), "bones")?;
+        let selected: Vec<u32> = wire::decode(Some(bones), "bones")?;
         let mut rig = rig_from_skeleton(&s, &selected)?;
         rig.skeleton = skeleton as u64;
         Ok(rig)
@@ -1066,16 +1058,16 @@ pub fn og_physics_apply_ragdoll_impulse(
     world: u32,
     e: f64,
     bone_index: u32,
-    impulse: String,
-    point: String,
+    impulse: &[u8],
+    point: &[u8],
 ) -> Result<(), String> {
     let eng = engine(world)?;
     physics(&eng)?
         .apply_ragdoll_impulse(
             entity(e)?,
             bone_index,
-            wire::arg(Some(&impulse), "impulse")?,
-            wire::arg(Some(&point), "point")?,
+            wire::decode(Some(impulse), "impulse")?,
+            wire::decode(Some(point), "point")?,
         )
         .map_err(|e| e.reason().to_string())
 }

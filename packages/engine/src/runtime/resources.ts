@@ -1,9 +1,10 @@
 import type { Token } from "./declare.ts";
 import { abi } from "./host.ts";
 import { type RecordField, decodeField, encodeField } from "./record-bytes.ts";
-import { type Result, parse } from "./result.ts";
+import { type Result } from "./result.ts";
 import { rt } from "./state.ts";
 import { checkAccess } from "./views.ts";
+import { decodeWire, encodeWire } from "./wire.ts";
 import { type Custom, RngStream, type World, resourceMethods } from "../generated/calls.ts";
 
 // ── resources as live values ──────────────────────────────────────────────
@@ -11,7 +12,7 @@ import { type Custom, RngStream, type World, resourceMethods } from "../generate
 // A resource handle is a typed view of the resource's packed record: the
 // runtime keeps one copy of each record's bytes per world, shared by every
 // handle of it, and a field read or write is a DataView access at the
-// field's offset, no JSON. The copy is fetched again (one engine call
+// field's offset, no wire codec. The copy is fetched again (one engine call
 // answering the bytes) only when an engine call or a dispatch happened since
 // it was read, the only times the engine can change a resource; writes mark
 // it dirty and are flushed in one call before the next engine call, at the
@@ -40,7 +41,7 @@ interface RecordCopy {
   handle: object | null;
 }
 
-/** Per world, per resource: its copy, or null for one read as JSON. */
+/** Per world, per resource: its copy, or null for one read through OGWire. */
 const records = new Map<number, Map<string, RecordCopy | null>>();
 export const dirtyRecords: RecordCopy[] = [];
 
@@ -51,7 +52,7 @@ export function forgetRecords(world: number): void {
 
 function writeRecord(r: RecordCopy): void {
   r.dirty = false;
-  const answer = parse<Result<void>>(rt.host!.abi.og_engine_write_resource_bytes(r.world, r.name, r.bytes));
+  const answer = decodeWire<Result<void>>(rt.host!.abi.og_engine_write_resource_bytes(r.world, r.name, r.bytes));
   rt.engineCalls++;
   if (!answer.ok) {
     r.at = -1;
@@ -74,11 +75,11 @@ export function flushRecords(): void {
 }
 
 function recordLayout(world: number, name: string): RecordLayout | null {
-  const answer = parse<Result<RecordLayout>>(rt.host!.abi.og_engine_resource_layout(world, name));
+  const answer = decodeWire<Result<RecordLayout>>(rt.host!.abi.og_engine_resource_layout(world, name));
   return answer.ok ? answer.value : null;
 }
 
-/** The world's copy of a resource with a byte layout, or null for one read as JSON (og.Time, og.Rng). */
+/** The world's copy of a resource with a byte layout, or null for one read through OGWire (og.Time, og.Rng). */
 export function recordOf(world: number, name: string): RecordCopy | null {
   let byName = records.get(world);
   if (!byName) records.set(world, (byName = new Map()));
@@ -145,7 +146,7 @@ export function recordHandle(world: World, r: RecordCopy): object {
           void abi().og_world_resource(id, name);
           return lastValue;
         }
-        const answer = parse<Result<Record<string, unknown>>>(abi().og_world_resource(id, name));
+        const answer = decodeWire<Result<Record<string, unknown>>>(abi().og_world_resource(id, name));
         if (!answer.ok) throw new Error(`${name}: ${answer.reason}`);
         return (lastValue = answer.value[key]);
       }
@@ -157,7 +158,7 @@ export function recordHandle(world: World, r: RecordCopy): object {
           return lastValue;
         }
         if (!refresh(r)) {
-          const answer = parse<Result<Record<string, unknown>>>(rt.host!.abi.og_world_resource(id, name));
+          const answer = decodeWire<Result<Record<string, unknown>>>(rt.host!.abi.og_world_resource(id, name));
           if (!answer.ok) throw new Error(`${name}: ${answer.reason}`);
           const value = answer.value[key];
           // A list reads as a frozen copy on this path too.
@@ -168,9 +169,9 @@ export function recordHandle(world: World, r: RecordCopy): object {
     };
     const set = (value: unknown): void => {
       // Undeclared in a publish build: the engine refuses and logs it once; the game keeps running.
-      if (!checkAccess("write", name)) return void abi().og_engine_write_resource(id, name, JSON.stringify({ [key]: value }));
+      if (!checkAccess("write", name)) return void abi().og_engine_write_resource(id, name, encodeWire({ [key]: value }));
       if (field().kind === "ease" || !refresh(r)) {
-        const answer = parse<Result<void>>(abi().og_engine_write_resource(id, name, JSON.stringify({ [key]: value })));
+        const answer = decodeWire<Result<void>>(abi().og_engine_write_resource(id, name, encodeWire({ [key]: value })));
         if (!answer.ok) throw new Error(`${name}.${key}: ${answer.reason}`);
         return;
       }
@@ -204,19 +205,19 @@ export const rngCustom: Custom["Rng"] = {
   range: (world, low, high) => (checkAccess("write", "og.Rng"), abi().og_rng_range(world, low, high)),
   integer: (world, low, high) => (checkAccess("write", "og.Rng"), abi().og_rng_integer(world, low, high)),
   chance: (world, p) => (checkAccess("write", "og.Rng"), abi().og_rng_chance(world, p)),
-  weighted: (world, weights) => (checkAccess("write", "og.Rng"), abi().og_rng_weighted(world, JSON.stringify(weights))),
-  permutation: (world, n) => (checkAccess("write", "og.Rng"), parse<number[]>(abi().og_rng_permutation(world, n))),
+  weighted: (world, weights) => (checkAccess("write", "og.Rng"), abi().og_rng_weighted(world, encodeWire(weights))),
+  permutation: (world, n) => (checkAccess("write", "og.Rng"), decodeWire<number[]>(abi().og_rng_permutation(world, n))),
   fork: (world, label) => (checkAccess("read", "og.Rng"), new RngStream(abi().og_rng_fork(world, label))),
   reset: (world) => (checkAccess("write", "og.Rng"), abi().og_rng_reset(world)),
 };
 
-/** A resource read as JSON (og.Time, og.Rng): computed by the engine, read only. */
+/** A resource read through OGWire (og.Time, og.Rng): computed by the engine, read only. */
 export function jsonResource(world: World, token: Token, value: Record<string, unknown>): object {
   const id = world.id;
   if (token.name === "og.Rng") {
     return Object.freeze({
-      get seed() { return parse<{ ok: boolean; value?: { seed: number } }>(abi().og_world_resource(id, "og.Rng")).value?.seed ?? 0; },
-      get state() { return parse<{ ok: boolean; value?: { state: number } }>(abi().og_world_resource(id, "og.Rng")).value?.state ?? 0; },
+      get seed() { return decodeWire<{ ok: boolean; value?: { seed: number } }>(abi().og_world_resource(id, "og.Rng")).value?.seed ?? 0; },
+      get state() { return decodeWire<{ ok: boolean; value?: { state: number } }>(abi().og_world_resource(id, "og.Rng")).value?.state ?? 0; },
       ...resourceMethods["og.Rng"]!(id),
     });
   }
@@ -228,7 +229,7 @@ export function jsonResource(world: World, token: Token, value: Record<string, u
   const read = (): Record<string, unknown> => {
     if (at === rt.engineCalls) return last;
     if (name !== "og.Time" && !checkAccess("read", name)) return last;
-    const answer = parse<Result<Record<string, unknown>>>(rt.host!.abi.og_world_resource(id, name));
+    const answer = decodeWire<Result<Record<string, unknown>>>(rt.host!.abi.og_world_resource(id, name));
     if (answer.ok) {
       last = answer.value;
       at = rt.engineCalls;

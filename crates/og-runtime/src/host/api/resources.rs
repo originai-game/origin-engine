@@ -120,7 +120,7 @@ pub fn og_world_events(world: u32, event: String) -> Vec<Value> {
     list.unwrap_or_default()
 }
 
-pub fn og_world_emit(world: u32, event: String, payload: String) -> Result<(), String> {
+pub fn og_world_emit(world: u32, event: String, payload: &[u8]) -> Result<(), String> {
     if let Some(f) = running(world) {
         return (|| {
             let eng = engine(world)?;
@@ -129,7 +129,8 @@ pub fn og_world_emit(world: u32, event: String, payload: String) -> Result<(), S
             if !declared {
                 return Err(undeclared(&eng, f.system, "write", &event));
             }
-            let bytes = layout.encode(None, Some(&parse(Some(&payload))?))?;
+            let bytes =
+                layout.encode(None, Some(&crate::host::wire::decode_value(Some(payload))?))?;
             // SAFETY: the frame is published while its system runs.
             unsafe { f.ctx() }
                 .send_bytes(id, &bytes)
@@ -139,7 +140,7 @@ pub fn og_world_emit(world: u32, event: String, payload: String) -> Result<(), S
     (|| {
         let eng = engine(world)?;
         let (layout, id) = event_layout(&eng, &event)?;
-        let bytes = layout.encode(None, Some(&parse(Some(&payload))?))?;
+        let bytes = layout.encode(None, Some(&crate::host::wire::decode_value(Some(payload))?))?;
         eng.world()?.send_bytes(id, &bytes).map_err(err)
     })()
 }

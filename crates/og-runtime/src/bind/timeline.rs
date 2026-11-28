@@ -39,7 +39,6 @@ pub use playback::{
 use crate::engine::{Engine, engine};
 use crate::host::codec::{Layout, RecordKind};
 use crate::host::wire::{Animation, FromJson, record};
-use crate::parse;
 use glam::{Mat3, Quat, Vec3};
 use og_core::IdMap;
 use og_core::{Error, ErrorKind, Reflect, Str64};
@@ -258,10 +257,10 @@ fn curve_desc(v: &Value) -> Result<PathDesc, String> {
     Ok(d)
 }
 
-pub fn og_path_create(world: u32, desc: Option<String>) -> Result<Value, String> {
+pub fn og_path_create(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
     (|| {
         engine(world)?;
-        let v = parse(desc.as_deref())?;
+        let v = crate::host::wire::decode_value(desc)?;
         let p = Path::new(curve_desc(&v)?)?;
         Ok(json!(lock(&registry(world)).add_path(p) as f64))
     })()
@@ -316,9 +315,9 @@ pub fn og_path_length(world: u32, path: f64) -> Result<serde_json::Value, String
 pub fn og_path_nearest(
     world: u32,
     path: f64,
-    point: String,
+    point: &[u8],
 ) -> Result<crate::host::wire::PathNearest, String> {
-    crate::host::wire::arg::<Vec3>(Some(&point), "point").and_then(|q| {
+    crate::host::wire::decode::<Vec3>(Some(point), "point").and_then(|q| {
         with_path(world, path, |p| {
             let n = p.nearest(q);
             crate::host::wire::PathNearest {

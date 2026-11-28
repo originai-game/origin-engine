@@ -90,24 +90,23 @@ fn viewport_wire(v: &Viewport) -> crate::host::wire::Viewport {
     }
 }
 
-pub fn og_ui_frame_viewport() -> String {
+pub fn og_ui_frame_viewport() -> Vec<u8> {
     let v = with_frame("og.ui.frameViewport", UiFrame::viewport).unwrap_or_default();
     // The UI kit asks many times a tick (each component that adapts to the
     // surface) and the viewport rarely changes: the last answer is kept with
-    // what it was made from, as og_ui_frame_theme's is. Built each call, it
-    // was a fifth of a kit frame in the dev build.
+    // what it was made from, as og_ui_frame_theme's is.
     answered(|a| {
         let last = a.map(|a| &mut a.viewport);
-        if let Some(Some((lv, text))) = last.as_deref()
+        if let Some(Some((lv, bytes))) = last.as_deref()
             && *lv == v
         {
-            return text.clone();
+            return bytes.clone();
         }
-        let text = wire::text_of(&viewport_wire(&v));
+        let bytes = wire::encode_value(&viewport_wire(&v));
         if let Some(last) = last {
-            *last = Some((v, text.clone()));
+            *last = Some((v, bytes.clone()));
         }
-        text
+        bytes
     })
 }
 
@@ -115,8 +114,8 @@ pub fn og_ui_frame_viewport() -> String {
 /// from (`State::ui_answers`).
 #[derive(Default)]
 pub(crate) struct UiAnswers {
-    viewport: Option<(Viewport, String)>,
-    theme: Option<(super::UiSettings, String, String)>,
+    viewport: Option<(Viewport, Vec<u8>)>,
+    theme: Option<(super::UiSettings, String, Vec<u8>)>,
 }
 
 /// Runs `f` on the kept answers of the engine whose UI frame is open (else
@@ -169,7 +168,7 @@ pub fn og_ui_seconds() -> f64 {
     with_frame("og.ui.seconds", UiFrame::seconds).unwrap_or(0.0)
 }
 
-pub fn og_ui_frame_theme() -> String {
+pub fn og_ui_frame_theme() -> Vec<u8> {
     let id = ui_engine();
     let settings = id.and_then(|id| engine(id).ok()).map_or_else(
         || super::UiSettings::of(&Value::Null, String::new(), (false, false)),
@@ -184,17 +183,17 @@ pub fn og_ui_frame_theme() -> String {
     let seeds = crate::present::ui_next::configured_seeds(id.unwrap_or(u32::MAX));
     answered(|a| {
         let last = a.map(|a| &mut a.theme);
-        if let Some(Some((s, k, text))) = last.as_deref()
+        if let Some(Some((s, k, bytes))) = last.as_deref()
             && *s == settings
             && *k == seeds
         {
-            return text.clone();
+            return bytes.clone();
         }
-        let text = wire::text_of(&theme_wire(id.unwrap_or(u32::MAX), &settings));
+        let bytes = wire::encode_value(&theme_wire(id.unwrap_or(u32::MAX), &settings));
         if let Some(last) = last {
-            *last = Some((settings, seeds, text.clone()));
+            *last = Some((settings, seeds, bytes.clone()));
         }
-        text
+        bytes
     })
 }
 

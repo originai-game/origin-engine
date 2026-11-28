@@ -6,6 +6,7 @@
 // under bun).
 
 import { ARRAYS, bindHost, boundHost, type ColumnArray, type HostBinding } from "../runtime.ts";
+import { encodeWire, encodeWireRefused } from "../runtime/wire.ts";
 import type { HostAbi } from "../generated/abi.ts";
 import bindings from "../../types/bindings.json" with { type: "json" };
 import { fetchModuleHost, instantiateSplit, type ModuleHost } from "./split.ts";
@@ -30,13 +31,17 @@ export function withPublishRefusals(glue: Record<string, unknown>): Record<strin
   const missing = (bindings.calls as CallDecl[]).filter((c) => !c.publish && typeof glue[c.symbol] !== "function");
   if (missing.length === 0) return glue;
   const out: Record<string, unknown> = { ...glue };
-  const reason = JSON.stringify({ ok: false, reason: "not in a publish build: the command channel and the probe's development members are compiled out" });
+  const reason = encodeWireRefused("not in a publish build: the command channel and the probe's development members are compiled out");
+  const emptyList = encodeWire([]);
+  const nullWire = encodeWire(null);
   for (const c of missing) {
     const answer: unknown =
-      c.returns === "bool" ? false
+      c.returns === "Void" ? undefined
+      : c.returns === "bool" ? false
       : c.returns === "u32" || c.returns === "i32" ? 0
-      : c.returns.startsWith("List<") ? "[]"
-      : c.module === "probe" ? "null"
+      : c.returns === "DebugView" ? "none"
+      : c.returns.startsWith("List<") ? emptyList
+      : c.module === "probe" ? nullWire
       : reason;
     out[c.symbol] = () => answer;
   }

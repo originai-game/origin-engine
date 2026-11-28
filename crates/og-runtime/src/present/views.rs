@@ -57,12 +57,11 @@ pub(crate) struct ViewState {
 
 pub fn og_render_render_target(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<crate::host::wire::RenderTargetInfo, String> {
     (|| -> Result<RenderTargetInfo, String> {
         let eng = engine(world)?;
-        let d: crate::host::wire::RenderTargetDesc =
-            crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: crate::host::wire::RenderTargetDesc = crate::host::wire::decode(desc, "desc")?;
         let (width, height) = (d.width.max(1), d.height.max(1));
         let format = if d.format == crate::host::wire::RenderTargetFormat::Hdr {
             og_render::TargetFormat::Rgba16Float
@@ -158,11 +157,11 @@ pub fn og_render_set_post_param(
     world: u32,
     post: f64,
     name: String,
-    value: String,
+    value: &[u8],
 ) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
         let eng = engine(world)?;
-        let value: Vec<f32> = match serde_json::from_str::<Value>(&value) {
+        let value: Vec<f32> = match crate::host::wire::decode_value(Some(value)) {
             // Hand read: a bare number, which the IDL's List.f32 does not hold.
             Ok(Value::Number(n)) => vec![n.as_f64().unwrap_or(0.0) as f32],
             Ok(v @ Value::Array(_)) => crate::host::wire::value(&v, "value")?,

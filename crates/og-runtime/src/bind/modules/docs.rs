@@ -77,7 +77,7 @@ pub(crate) fn refresh(
     }
     lap(laps, "styles");
     if (changed || (fresh_ui && configured_style(eng).is_some()))
-        && let Err(reason) = super::og_ui_configure(eng.id, Some("{}".into()))
+        && let Err(reason) = super::og_ui_configure(eng.id, None)
     {
         failed.push(format!("og dev: the style did not apply: {reason}"));
     }

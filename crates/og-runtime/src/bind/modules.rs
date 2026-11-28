@@ -44,7 +44,7 @@ pub(crate) mod docs;
 pub(crate) mod ui_world;
 
 use crate::engine::{Engine, engine, running};
-use crate::{host::wire, parse, refuse};
+use crate::host::wire;
 use og_core::glam::Vec3;
 use og_css::Srgba;
 use og_ecs::{Entity, SystemDesc, World};
@@ -497,112 +497,57 @@ fn query(world: u32) -> Result<PhysicsQuery, String> {
     physics.query(eng.world()?).map_err(err)
 }
 
-pub fn og_physics_raycast(world: u32, desc: Option<String>) -> String {
-    let answer = (|| -> Result<_, String> {
-        let d: wire::RaycastDesc = wire::arg(desc.as_deref(), "desc")?;
-        let desc = RaycastDesc {
-            origin: d.origin,
-            direction: d.direction,
-            max_distance: d.max_distance,
-            solid: d.solid,
-            filter: filter(d.filter)?,
-        };
-        let hit = query(world)?.raycast(&desc).map_err(err)?;
-        let mut text = String::with_capacity(160);
-        match hit {
-            Some(h) => hit_text(&h, &mut text),
-            None => text.push_str("null"),
-        }
-        Ok(text)
-    })();
-    match answer {
-        Ok(text) => ok_text(&text),
-        Err(e) => refuse(e),
+fn raycast_hit(h: og_physics::RaycastHit) -> wire::RaycastHit {
+    wire::RaycastHit {
+        entity: h.entity.to_bits(),
+        body: h.body.to_bits(),
+        point: h.point,
+        normal: h.normal,
+        distance: h.distance,
     }
 }
 
-/// `ok(value)`'s text for a value already written as JSON text.
-fn ok_text(value: &str) -> String {
-    format!(r#"{{"ok":true,"value":{value}}}"#)
+pub fn og_physics_raycast(
+    world: u32,
+    desc: Option<&[u8]>,
+) -> Result<Option<wire::RaycastHit>, String> {
+    let d: wire::RaycastDesc = wire::decode(desc, "desc")?;
+    let desc = RaycastDesc {
+        origin: d.origin,
+        direction: d.direction,
+        max_distance: d.max_distance,
+        solid: d.solid,
+        filter: filter(d.filter)?,
+    };
+    let hit = query(world)?.raycast(&desc).map_err(err)?;
+    Ok(hit.map(raycast_hit))
 }
 
-/// A hit as JSON text, written straight into `out` (s106): the same text as
-/// the generated writer gives its `wire::RaycastHit` (keys in order, its
-/// shortest float digits, `null` for a value that is not finite) without
-/// building, formatting and dropping that object, which was most of a
-/// castRay's cost after the ray itself (0.44 of 1.23 ms a tick in a game
-/// that casts sixty a tick).
-fn hit_text(h: &og_physics::RaycastHit, out: &mut String) {
-    use std::fmt::Write;
-    let _ = write!(out, r#"{{"body":{},"distance":"#, h.body.to_bits());
-    float_text(h.distance, out);
-    let _ = write!(out, r#","entity":{},"normal":"#, h.entity.to_bits());
-    vec3_text(h.normal, out);
-    out.push_str(r#","point":"#);
-    vec3_text(h.point, out);
-    out.push('}');
-}
-
-/// A Vector3's object as JSON text.
-fn vec3_text(v: Vec3, out: &mut String) {
-    out.push_str(r#"{"x":"#);
-    float_text(v.x, out);
-    out.push_str(r#","y":"#);
-    float_text(v.y, out);
-    out.push_str(r#","z":"#);
-    float_text(v.z, out);
-    out.push('}');
-}
-
-/// An f32 as serde_json writes the value `json!` makes of it: its f64 in
-/// zmij's shortest digits (serde_json's own formatter), `null` when it is
-/// not finite.
-fn float_text(x: f32, out: &mut String) {
-    let x = f64::from(x);
-    if x.is_finite() {
-        out.push_str(zmij::Buffer::new().format_finite(x));
-    } else {
-        out.push_str("null");
-    }
-}
-
-pub fn og_physics_raycast_all(world: u32, desc: Option<String>) -> String {
-    let answer = (|| -> Result<_, String> {
-        let d: wire::RaycastAllDesc = wire::arg(desc.as_deref(), "desc")?;
-        let ray = RaycastDesc {
-            origin: d.origin,
-            direction: d.direction,
-            max_distance: d.max_distance,
-            solid: d.solid,
-            filter: filter(d.filter)?,
-        };
-        let max_hits = d.max_hits;
-        let hits = query(world)?
-            .raycast_all(&og_physics::RaycastAllDesc { ray, max_hits })
-            .map_err(err)?;
-        let mut text = String::with_capacity(2 + 160 * hits.len());
-        text.push('[');
-        for (i, h) in hits.iter().enumerate() {
-            if i > 0 {
-                text.push(',');
-            }
-            hit_text(h, &mut text);
-        }
-        text.push(']');
-        Ok(text)
-    })();
-    match answer {
-        Ok(text) => ok_text(&text),
-        Err(e) => refuse(e),
-    }
+pub fn og_physics_raycast_all(
+    world: u32,
+    desc: Option<&[u8]>,
+) -> Result<Vec<wire::RaycastHit>, String> {
+    let d: wire::RaycastAllDesc = wire::decode(desc, "desc")?;
+    let ray = RaycastDesc {
+        origin: d.origin,
+        direction: d.direction,
+        max_distance: d.max_distance,
+        solid: d.solid,
+        filter: filter(d.filter)?,
+    };
+    let max_hits = d.max_hits;
+    let hits = query(world)?
+        .raycast_all(&og_physics::RaycastAllDesc { ray, max_hits })
+        .map_err(err)?;
+    Ok(hits.into_iter().map(raycast_hit).collect())
 }
 
 pub fn og_physics_project_point(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<std::option::Option<crate::host::wire::PointProjection>, String> {
     (|| -> Result<_, String> {
-        let d: wire::ProjectPointDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::ProjectPointDesc = wire::decode(desc, "desc")?;
         let desc = og_physics::ProjectPointDesc {
             point: d.point,
             max_distance: d.max_distance,
@@ -623,10 +568,10 @@ pub fn og_physics_project_point(
 
 pub fn og_physics_shape_cast(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<std::option::Option<crate::host::wire::ShapeCastHit>, String> {
     (|| -> Result<_, String> {
-        let d: wire::ShapeCastDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::ShapeCastDesc = wire::decode(desc, "desc")?;
         let desc = ShapeCastDesc {
             shape: shape(d.shape),
             position: d.position,
@@ -648,10 +593,10 @@ pub fn og_physics_shape_cast(
 
 pub fn og_physics_shape_cast_all(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<Vec<crate::host::wire::ShapeCastHit>, String> {
     (|| -> Result<_, String> {
-        let d: wire::ShapeCastAllDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::ShapeCastAllDesc = wire::decode(desc, "desc")?;
         let cast = ShapeCastDesc {
             shape: shape(d.shape),
             position: d.position,
@@ -679,9 +624,9 @@ pub fn og_physics_shape_cast_all(
     })()
 }
 
-pub fn og_physics_overlap(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_physics_overlap(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     (|| -> Result<_, String> {
-        let d: wire::OverlapDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::OverlapDesc = wire::decode(desc, "desc")?;
         let desc = OverlapDesc {
             shape: shape(d.shape),
             position: d.position,
@@ -695,10 +640,10 @@ pub fn og_physics_overlap(world: u32, desc: Option<String>) -> Result<serde_json
 
 pub fn og_physics_overlap_point(
     world: u32,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     (|| -> Result<_, String> {
-        let d: wire::PointOverlapDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::PointOverlapDesc = wire::decode(desc, "desc")?;
         let desc = og_physics::PointOverlapDesc {
             point: d.point,
             filter: filter(d.filter)?,
@@ -735,12 +680,12 @@ pub fn og_physics_mass_properties(
 pub fn og_physics_velocity_at_point(
     world: u32,
     entity: f64,
-    point: String,
+    point: &[u8],
 ) -> Result<Option<Vec3>, String> {
     if entity.fract() != 0.0 || !(0.0..9_007_199_254_740_992.0).contains(&entity) {
         return Err(format!("{entity} is not an entity"));
     }
-    let pt: Vec3 = wire::arg(Some(&point), "point")?;
+    let pt: Vec3 = wire::decode(Some(point), "point")?;
     query(world)?;
     let eng = engine(world)?;
     let physics = eng
@@ -792,10 +737,10 @@ pub(crate) fn set_baked_collider(eng: &Engine, handle: u64, bytes: Vec<u8>) -> R
     Ok(())
 }
 
-pub fn og_physics_set_mesh(world: u32, mesh: f64, desc: Option<String>) -> Result<(), String> {
+pub fn og_physics_set_mesh(world: u32, mesh: f64, desc: Option<&[u8]>) -> Result<(), String> {
     let answer = (|| -> Result<_, String> {
         let eng = engine(world)?;
-        let d: wire::MeshDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::MeshDesc = wire::decode(desc, "desc")?;
         if mesh.fract() != 0.0 || !(0.0..9_007_199_254_740_992.0).contains(&mesh) {
             return Err(format!("{mesh} is not a geometry handle"));
         }

@@ -88,10 +88,13 @@ pub(crate) fn settings(eng: &Engine, v: &Viewport, unit: f32) -> UiSettings {
     }
 }
 
-pub fn og_ui_configure(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_ui_configure(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     let answer = (|| -> Result<_, String> {
         let eng = engine(world)?;
-        let d = merged_ui_desc(&eng.state.borrow().ui_desc, parse(desc.as_deref())?)?;
+        let d = merged_ui_desc(
+            &eng.state.borrow().ui_desc,
+            crate::host::wire::decode_value(desc)?,
+        )?;
         // The merged desc (patch semantics are the merge's), read whole.
         let u: wire::UiDesc = wire::value(&d, "desc")?;
         // A game's atlas (`icons`), else the style's; under either, the

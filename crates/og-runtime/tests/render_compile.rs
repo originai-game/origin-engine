@@ -65,23 +65,20 @@ fn value(text: String) -> Value {
     v["value"].clone()
 }
 
+fn wire(v: Value) -> Vec<u8> {
+    og_runtime::wire::encode_value(&v)
+}
+
 fn frame(engine: u32) {
     value(og_engine_frame(engine, 1000.0 / 60.0));
 }
 
 fn spawn(engine: u32, at: Value, component: &str, v: Value) {
-    let e = value(og_runtime::host_impl::answer(og_world_spawn(
-        engine,
-        Some(json!({ "position": at }).to_string()),
-    )))
-    .as_f64()
-    .unwrap();
-    value(og_runtime::host_impl::answer(og_world_insert(
-        engine,
-        e,
-        component.into(),
-        Some(v.to_string()),
-    )));
+    let e = og_world_spawn(engine, Some(&wire(json!({ "position": at }))))
+        .unwrap()
+        .as_f64()
+        .unwrap();
+    og_world_insert(engine, e, component.into(), Some(&wire(v))).unwrap();
 }
 
 /// Looking down -Z from z = 5, or turned around (down +Z).
@@ -92,11 +89,7 @@ fn camera(engine: u32, turned: bool) {
         json!({ "x": 0, "y": 0, "z": 0, "w": 1 })
     };
     let cam = json!({ "position": { "x": 0, "y": 1, "z": 5 }, "quaternion": q, "fov": 50.0 });
-    value(og_engine_write_resource(
-        engine,
-        "og.Camera".into(),
-        cam.to_string(),
-    ));
+    og_engine_write_resource(engine, "og.Camera".into(), &wire(cam)).unwrap();
 }
 
 /// The render and compute pipelines the device holds.
@@ -110,7 +103,7 @@ fn held(device: &wgpu::Device) -> (isize, isize) {
 fn compile_makes_every_pipeline_before_play_and_counts_them() {
     set_hooks(Rc::new(NoAssets));
     og_host_begin_bundle();
-    let game = og_game_game(Some(r#"{"seed":1}"#.into()));
+    let game = og_game_game(Some(&wire(json!({ "seed": 1 }))));
     let engine = value(og_engine_create(game, r#"{}"#.into()))
         .as_u64()
         .unwrap() as u32;
@@ -126,16 +119,8 @@ fn compile_makes_every_pipeline_before_play_and_counts_them() {
     let device = renderer.device().clone();
     set_render_backend(engine, Some(Box::new(Offscreen(renderer)))).unwrap();
 
-    let geometry = value(og_runtime::host_impl::answer(og_render_box_geometry(
-        engine,
-        Some("{}".into()),
-    )));
-    let material = |m: Value| {
-        value(og_runtime::host_impl::answer(og_render_standard_material(
-            engine,
-            Some(m.to_string()),
-        )))
-    };
+    let geometry = og_render_box_geometry(engine, Some(&wire(json!({})))).unwrap();
+    let material = |m: Value| og_render_standard_material(engine, Some(&wire(m))).unwrap();
     // In front of the camera, and behind it in a material of its own: a
     // double-sided, alpha-blended one no frame facing -Z draws.
     let front = material(json!({}));

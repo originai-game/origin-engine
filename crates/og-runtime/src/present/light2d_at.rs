@@ -306,12 +306,12 @@ fn gather(
 
 pub fn og_render_light2d_at(
     world: u32,
-    point: String,
+    point: &[u8],
     layers: Option<u32>,
 ) -> Result<crate::host::wire::Color, String> {
     (|| -> Result<crate::host::wire::Color, String> {
         let eng = engine(world)?;
-        let at: Vec2 = crate::host::wire::arg(Some(&point), "point")?;
+        let at: Vec2 = crate::host::wire::decode(Some(point), "point")?;
         if !at.is_finite() {
             return Err("light2dAt: the point must be finite { x, y }".into());
         }

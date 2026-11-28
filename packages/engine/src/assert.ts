@@ -14,6 +14,7 @@
 
 import type { HostAbi } from "./generated/abi.ts";
 import { boundHost, currentCall, engineGame, isPublishBuild } from "./runtime.ts";
+import { encodeWire } from "./runtime/wire.ts";
 
 type Kind = "always" | "sometimes" | "reachable" | "unreachable" | "each";
 
@@ -51,15 +52,17 @@ function declaredSites(engine: number): readonly Declared[] {
   return (game && byGame?.get(game)) || [];
 }
 
+const NULL_WIRE = encodeWire(null);
+
 function send(engine: number, record: unknown): number {
-  let text: string;
+  let bytes: Uint8Array;
   try {
-    text = JSON.stringify(record);
+    bytes = encodeWire(record);
   } catch {
     // Details that do not serialise (a cycle) are left out, never the call.
-    text = JSON.stringify({ ...(record as object), details: "(details do not serialise)" });
+    bytes = encodeWire({ ...(record as object), details: "(details do not serialise)" });
   }
-  return abi()!.og_assert_record(engine, text);
+  return abi()!.og_assert_record(engine, bytes);
 }
 
 /**
@@ -75,7 +78,7 @@ function reportOf(engine: number, world: object, call: object, tick: number): Re
   }
   if (r.call !== call) {
     r.call = call;
-    const epoch = abi()!.og_assert_record(engine, "null");
+    const epoch = abi()!.og_assert_record(engine, NULL_WIRE);
     if (epoch !== r.epoch) {
       r.epoch = epoch;
       r.seen.clear();

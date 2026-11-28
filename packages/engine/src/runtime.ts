@@ -4,7 +4,7 @@
 // the web host (src/web/) or the native host (src/node/) with `bindHost`.
 //
 // Every engine call goes through the binding symbols of the generated ABI
-// (src/generated/abi.ts). Structured values cross as JSON text; column views
+// (src/generated/abi.ts). Structured values cross as OGWire binary packets; column views
 // cross as whatever the host aliases engine memory with, turned into typed
 // arrays by the binding's `columns`.
 //

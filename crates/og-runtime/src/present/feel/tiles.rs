@@ -249,9 +249,9 @@ fn layer_index(live: &LiveMap, name: &str) -> Result<usize, String> {
     })
 }
 
-pub fn og_tilemap_set_tile(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_tilemap_set_tile(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
-        let d: SetTileDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: SetTileDesc = crate::host::wire::decode(desc, "desc")?;
         if d.entity == 0 {
             return Err("desc.entity is the entity with the og.Tilemap".into());
         }
@@ -266,9 +266,9 @@ pub fn og_tilemap_set_tile(world: u32, desc: Option<String>) -> Result<(), Strin
     })()
 }
 
-pub fn og_tilemap_fill(world: u32, desc: Option<Vec<u8>>) -> Result<(), String> {
+pub fn og_tilemap_fill(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
-        let d: FillDesc = crate::host::bin::arg(desc, "desc")?;
+        let d: FillDesc = crate::host::wire::decode(desc, "desc")?;
         if d.entity == 0 {
             return Err("desc.entity is the entity with the og.Tilemap".into());
         }
@@ -374,11 +374,11 @@ fn desc_map(d: &TilemapDesc) -> Result<TilemapAsset, String> {
     Ok(asset)
 }
 
-pub fn og_tilemap_create(world: u32, desc: Option<String>) -> Result<Value, String> {
+pub fn og_tilemap_create(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
     (|| {
         let eng = engine(world)?;
         let feel = feel_of(&eng)?;
-        let asset = desc_map(&crate::host::wire::arg(desc.as_deref(), "desc")?)?;
+        let asset = desc_map(&crate::host::wire::decode(desc, "desc")?)?;
         let map = build_map(&eng, "og.tilemap.create", asset)?;
         let mut t = lock(&feel.tiles);
         t.next_runtime += 1;
@@ -392,11 +392,11 @@ pub fn og_tilemap_create(world: u32, desc: Option<String>) -> Result<Value, Stri
     })()
 }
 
-pub fn og_tilemap_resize(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_tilemap_resize(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         let feel = feel_of(&eng)?;
-        let d: ResizeDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: ResizeDesc = crate::host::wire::decode(desc, "desc")?;
         let handle = d.map;
         let (w, h) = (d.width, d.height);
         let clamp = |n: i32| n.clamp(-(1 << 24), 1 << 24);
@@ -468,8 +468,8 @@ pub fn og_tilemap_get_tile(world: u32, entity: f64, layer: String, x: u32, y: u3
     .unwrap_or(-1)
 }
 
-pub fn og_tilemap_cell_at(world: u32, entity: f64, point: String) -> crate::host::wire::TileCell {
-    let p: Vec3 = crate::host::wire::arg(Some(&point), "point").unwrap_or_default();
+pub fn og_tilemap_cell_at(world: u32, entity: f64, point: &[u8]) -> crate::host::wire::TileCell {
+    let p: Vec3 = crate::host::wire::decode(Some(point), "point").unwrap_or_default();
     let cell = with_live(world, entity, |live| {
         let local = Vec2::new(p.x - live.origin.x, p.y - live.origin.y);
         Ok(og_tilemap::world_to_cell(live.state.asset(), local))

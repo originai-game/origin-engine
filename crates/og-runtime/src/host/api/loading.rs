@@ -76,10 +76,10 @@ pub fn og_load_default_bundle(world: u32) -> Result<serde_json::Value, String> {
     })()
 }
 
-pub fn og_load_gltf(world: u32, path: String, desc: Option<String>) -> Result<Value, String> {
+pub fn og_load_gltf(world: u32, path: String, desc: Option<&[u8]>) -> Result<Value, String> {
     (|| {
         let eng = engine(world)?;
-        let shadows = assets::ModelShadows::from_desc(&parse(desc.as_deref())?)?;
+        let shadows = assets::ModelShadows::from_desc(&crate::host::wire::decode_value(desc)?)?;
         let index = assets::load_gltf(&eng, &path)?;
         // The flags belong to the asset: this load's, for the models
         // instantiated after it.
@@ -437,12 +437,17 @@ pub fn og_load_image_data(
     world: u32,
     name: String,
     bytes: Vec<u8>,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     (|| {
         let eng = engine(world)?;
-        crate::world::uncooked::image_data(&eng, &name, bytes, &parse(desc.as_deref())?)
-            .map(asset_value)
+        crate::world::uncooked::image_data(
+            &eng,
+            &name,
+            bytes,
+            &crate::host::wire::decode_value(desc)?,
+        )
+        .map(asset_value)
     })()
 }
 
@@ -450,12 +455,17 @@ pub fn og_load_gltf_data(
     world: u32,
     name: String,
     bytes: Vec<u8>,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     (|| {
         let eng = engine(world)?;
-        crate::world::uncooked::gltf_data(&eng, &name, bytes, &parse(desc.as_deref())?)
-            .map(asset_value)
+        crate::world::uncooked::gltf_data(
+            &eng,
+            &name,
+            bytes,
+            &crate::host::wire::decode_value(desc)?,
+        )
+        .map(asset_value)
     })()
 }
 
@@ -463,12 +473,17 @@ pub fn og_load_environment_data(
     world: u32,
     name: String,
     bytes: Vec<u8>,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     (|| {
         let eng = engine(world)?;
-        crate::world::uncooked::environment_data(&eng, &name, bytes, &parse(desc.as_deref())?)
-            .map(asset_value)
+        crate::world::uncooked::environment_data(
+            &eng,
+            &name,
+            bytes,
+            &crate::host::wire::decode_value(desc)?,
+        )
+        .map(asset_value)
     })()
 }
 
@@ -480,17 +495,18 @@ pub fn og_load_image_info(world: u32, asset: f64) -> Result<serde_json::Value, S
     engine(world).and_then(|eng| crate::world::uncooked::image_info(&eng, index_of(asset)))
 }
 
-pub fn og_load_data(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_load_data(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     (|| {
         let eng = engine(world)?;
-        crate::world::data::load(&eng, &parse(desc.as_deref())?).map(asset_value)
+        crate::world::data::load(&eng, &crate::host::wire::decode_value(desc)?).map(asset_value)
     })()
 }
 
-pub fn og_load_pack(world: u32, entry: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_load_pack(world: u32, entry: Option<&[u8]>) -> Result<serde_json::Value, String> {
     (|| {
         let eng = engine(world)?;
-        crate::world::data::load_pack(&eng, &parse(entry.as_deref())?).map(asset_value)
+        crate::world::data::load_pack(&eng, &crate::host::wire::decode_value(entry)?)
+            .map(asset_value)
     })()
 }
 
@@ -513,7 +529,7 @@ pub fn og_load_data_json(world: u32, asset: f64) -> Result<serde_json::Value, St
     })
 }
 
-/// Raw bytes of a ready og.load.data file (transferred over OGBP binary wire).
+/// Raw bytes of a ready og.load.data file (transferred over binary wire).
 pub fn og_load_data_bytes(world: u32, asset: f64) -> Result<Vec<u8>, String> {
     engine(world).and_then(|eng| {
         crate::world::data::with(&eng, asset, |path, d| match d {
@@ -536,12 +552,12 @@ pub fn og_load_completions(world: u32) -> Value {
     }
 }
 
-pub fn og_load_replay_completions(world: u32, completions: String) -> Result<(), String> {
+pub fn og_load_replay_completions(world: u32, completions: &[u8]) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         let tick = eng.world().map(|w| w.time().tick).unwrap_or(0);
         let list: Value =
-            serde_json::from_str(&completions).map_err(|e| format!("completions: {e}"))?;
+            wire::decode_value(Some(completions)).map_err(|e| format!("completions: {e}"))?;
         crate::world::uncooked::replay(&eng, tick, &list)
     })()
 }

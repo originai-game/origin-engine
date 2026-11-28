@@ -325,8 +325,8 @@ pub fn og_present_fullscreen(engine: u32, on: bool) {
     set_fullscreen(engine, on)
 }
 
-pub fn og_engine_write_resource(world: u32, resource: String, value: String) -> String {
-    write_resource(world, &resource, &value)
+pub fn og_engine_write_resource(world: u32, resource: String, value: &[u8]) -> Result<(), String> {
+    write_resource(world, &resource, value)
 }
 
 pub fn og_engine_resource_layout(world: u32, resource: String) -> Result<Value, String> {
@@ -341,7 +341,11 @@ pub fn og_engine_read_resource(world: u32, resource: String) -> Vec<u8> {
     engine::read_resource(world, &resource)
 }
 
-pub fn og_engine_write_resource_bytes(world: u32, resource: String, bytes: &[u8]) -> String {
+pub fn og_engine_write_resource_bytes(
+    world: u32,
+    resource: String,
+    bytes: &[u8],
+) -> Result<(), String> {
     engine::write_resource_bytes(world, &resource, bytes)
 }
 

@@ -71,27 +71,24 @@ fn value(text: String) -> Value {
     v["value"].clone()
 }
 
-/// A probe member's answer (not a Result).
+/// A host JSON output (outputs / log).
 fn raw(text: String) -> Value {
     serde_json::from_str(&text).expect("JSON")
+}
+
+fn wire(v: Value) -> Vec<u8> {
+    og_runtime::wire::encode_value(&v)
 }
 
 /// Spawns an entity and answers its probe id (`#<index>.<generation>`).
 fn spawn(engine: u32, at: [f32; 3], components: &[(&str, Value)]) -> String {
     let desc = json!({ "position": { "x": at[0], "y": at[1], "z": at[2] } });
-    let e = value(og_runtime::host_impl::answer(og_world_spawn(
-        engine,
-        Some(desc.to_string()),
-    )))
-    .as_f64()
-    .unwrap();
+    let e = og_world_spawn(engine, Some(&wire(desc)))
+        .unwrap()
+        .as_f64()
+        .unwrap();
     for (name, v) in components {
-        value(og_runtime::host_impl::answer(og_world_insert(
-            engine,
-            e,
-            name.to_string(),
-            Some(v.to_string()),
-        )));
+        og_world_insert(engine, e, name.to_string(), Some(&wire(v.clone()))).unwrap();
     }
     let bits = e as u64;
     format!("#{}.{}", bits & 0xffff_ffff, bits >> 32)
@@ -113,7 +110,7 @@ struct Run {
 fn run(renderer: bool, script: &str) -> Run {
     set_hooks(Rc::new(NoAssets));
     og_host_begin_bundle();
-    let game = og_game_game(Some(r#"{"seed":3}"#.into()));
+    let game = og_game_game(Some(&wire(json!({ "seed": 3 }))));
     let engine = value(og_engine_create(game, "{}".into())).as_u64().unwrap() as u32;
     if renderer {
         set_render_backend(engine, Some(Box::new(Blank))).unwrap();
@@ -149,7 +146,7 @@ fn run(renderer: bool, script: &str) -> Run {
         );
     }
     let script = script.replace("{box}", &last);
-    let report = raw(og_engine_probe_commands(engine, script));
+    let report = og_engine_probe_commands(engine, script);
     assert!(report["scheduled"].as_u64().unwrap() > 0, "{report}");
     for _ in 0..120 {
         let answer = value(og_engine_frame(engine, 1000.0 / 60.0));
@@ -157,7 +154,7 @@ fn run(renderer: bool, script: &str) -> Run {
             break;
         }
     }
-    let world = raw(og_engine_probe_dump(engine, None));
+    let world = og_engine_probe_dump(engine, None);
     let outputs = raw(og_engine_take_outputs(engine))
         .as_array()
         .unwrap()
@@ -225,8 +222,8 @@ fn without_a_renderer_the_run_is_the_same_and_its_frames_are_unchecked() {
         "dump_world, dump_entity and dump_ui"
     );
     assert_eq!(
-        og_runtime::host_impl::json(og_ui_viewport(without.engine)),
-        og_runtime::host_impl::json(og_ui_viewport(with.engine)),
+        og_runtime::wire::ToJson::to_json(&og_ui_viewport(without.engine)),
+        og_runtime::wire::ToJson::to_json(&og_ui_viewport(with.engine)),
         "the UI lays out on the same play surface"
     );
 
@@ -274,25 +271,13 @@ fn without_a_renderer_the_run_is_the_same_and_its_frames_are_unchecked() {
     );
 
     // The probe says so: hello's tier, capture's null.
-    assert_eq!(
-        raw(og_engine_probe_hello(without.engine))["tier"],
-        json!("none")
-    );
-    assert_eq!(
-        raw(og_engine_probe_hello(with.engine))["tier"],
-        json!("test")
-    );
+    assert_eq!(og_engine_probe_hello(without.engine)["tier"], json!("none"));
+    assert_eq!(og_engine_probe_hello(with.engine)["tier"], json!("test"));
     assert_eq!(
         og_engine_probe_capture(without.engine, None, None, None, None),
-        "null"
+        Value::Null
     );
-    let frame = raw(og_engine_probe_capture(
-        with.engine,
-        Some(4),
-        Some(4),
-        None,
-        None,
-    ));
+    let frame = og_engine_probe_capture(with.engine, Some(4), Some(4), None, None);
     assert_eq!(frame["width"], json!(4));
 }
 
@@ -300,18 +285,18 @@ fn without_a_renderer_the_run_is_the_same_and_its_frames_are_unchecked() {
 fn a_world_without_a_renderer_replays_from_its_snapshot() {
     // No quit: the clock keeps going after the script.
     let r = run(false, "0.1:seed:7;0.2:screenshot;0.5:advance:1");
-    let snap = raw(og_engine_probe_snapshot(r.engine));
+    let snap = og_engine_probe_snapshot(r.engine);
     let id = snap["id"].as_str().expect("a snapshot id").to_string();
     for _ in 0..30 {
         value(og_engine_frame(r.engine, 1000.0 / 60.0));
     }
-    let first = raw(og_engine_probe_dump(r.engine, None))["hash"].clone();
+    let first = og_engine_probe_dump(r.engine, None)["hash"].clone();
     assert_ne!(first, snap["hash"], "the world moved after the snapshot");
     assert!(og_engine_probe_restore(r.engine, id));
     for _ in 0..30 {
         value(og_engine_frame(r.engine, 1000.0 / 60.0));
     }
-    let again = raw(og_engine_probe_dump(r.engine, None))["hash"].clone();
+    let again = og_engine_probe_dump(r.engine, None)["hash"].clone();
     assert_eq!(
         again, first,
         "the same 30 ticks from the snapshot land on the same hash"
@@ -346,6 +331,6 @@ fn a_world_without_a_renderer_replays_from_its_snapshot() {
             .unwrap_err()
             .contains("engine build")
     );
-    assert_eq!(raw(og_engine_probe_dump(r.engine, None))["hash"], again);
+    assert_eq!(og_engine_probe_dump(r.engine, None)["hash"], again);
     og_runtime::og_world_restore(r.engine, save, None).unwrap();
 }

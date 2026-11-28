@@ -5,13 +5,12 @@
 //! generators are `og-idl`; the host-neutral runtime the hosts wrap is
 //! `og-runtime`. See `crates/og-api/README.md`.
 //!
-//! The wire readers and binary envelope are shared by runtime bindings and
-//! offline generators, so both consume the IDL's defaults and validation.
-//! The cook's record-only consumers still depend on `og-records` directly.
+//! The unified binary wire codec (`OGWire`) and typed readers/writers are
+//! shared by runtime bindings and offline generators, so both consume the
+//! IDL's defaults and validation. The cook's record-only consumers still
+//! depend on `og-records` directly.
 
-/// The OGBP binary wire envelope shared by hosts and offline generators.
-pub mod bin;
-/// Typed wire arguments generated from the IDL, with common JSON readers.
+/// Typed wire arguments and `OGWire` binary codec generated from the IDL.
 pub mod wire;
 
 /// The host contract generated from the IDL: the traits `og-host-web` and

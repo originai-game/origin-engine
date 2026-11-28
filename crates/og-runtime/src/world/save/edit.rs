@@ -149,9 +149,9 @@ pub(super) fn current(
 /// as this build's `into` (default the type itself): each record's fields
 /// by name, those it leaves out at their defaults. The type's old values
 /// go; its queued events too. A type the save does not hold is added.
-pub fn og_save_edit_set_records(edit: u32, ty: String, desc: Option<String>) -> Result<(), String> {
+pub fn og_save_edit_set_records(edit: u32, ty: String, desc: Option<&[u8]>) -> Result<(), String> {
     with_open(edit, |o| {
-        let d: crate::host::wire::SetRecordsDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: crate::host::wire::SetRecordsDesc = crate::host::wire::decode(desc, "desc")?;
         let into = if d.into.is_empty() {
             ty.clone()
         } else {
@@ -242,9 +242,9 @@ pub fn og_save_edit_drop_type(edit: u32, ty: String) -> Result<(), String> {
 
 /// `SaveEdit.spawn`: an entity added to the save, its components written
 /// as this build's types.
-pub fn og_save_edit_spawn(edit: u32, desc: Option<String>) -> Result<u64, String> {
+pub fn og_save_edit_spawn(edit: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     with_open(edit, |o| {
-        let d: crate::host::wire::SaveSpawnDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: crate::host::wire::SaveSpawnDesc = crate::host::wire::decode(desc, "desc")?;
         let mut components = Vec::new();
         for (ty, value) in d.components.as_object().into_iter().flatten() {
             let (layout, schema) = current(o.engine, ty)?;

@@ -3,8 +3,8 @@ import { type HostAbi, SHARED_BYTES, SYMBOLS, checkEntities } from "../generated
 import { forgetComponents } from "./components.ts";
 import { dispatch } from "./engine.ts";
 import { dirtyRecords, flushRecords } from "./resources.ts";
-import { refused } from "./result.ts";
 import { rt } from "./state.ts";
+import { encodeWire, encodeWireRefused } from "./wire.ts";
 import { consumeRecords } from "../records.ts";
 
 // ── host binding ──────────────────────────────────────────────────────────
@@ -83,7 +83,7 @@ function registrationBoundary(abi: HostAbi<Uint32Array, unknown>): HostAbi<Uint3
       return () => {
         const reason = `GameDesc.ui may only register presentation data and read the world: ${property} is not allowed`;
         rt.uiRegistrationErrors?.push(reason);
-        if (abiReturns.get(property)?.startsWith("Result<")) return JSON.stringify(refused(reason));
+        if (abiReturns.get(property)?.startsWith("Result<")) return encodeWireRefused(reason);
         // Void/property APIs have no Result to return. The dispatcher catches
         // this and returns the registration failure to both hosts as a value.
         throw new Error(reason);
@@ -151,7 +151,7 @@ export function declare(call: (abi: HostAbi<Uint32Array, unknown>) => void): voi
 // imported before the runtime, including through its cyclic module graph.
 consumeRecords(({ kind, name, fields }) => {
   declare((a) => {
-    const wire = JSON.stringify(Object.entries(fields!).map(([name, spec]) => ({
+    const wire = encodeWire(Object.entries(fields!).map(([name, spec]) => ({
       name,
       kind: spec?.kind,
       default: spec?.default,

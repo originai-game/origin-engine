@@ -89,8 +89,8 @@ pub(super) fn start_slot(
     })
 }
 
-pub fn og_platform_save_slot(world: u32, desc: Option<String>) -> Result<u32, String> {
-    let d: crate::host::wire::SaveSlotDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_platform_save_slot(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
+    let d: crate::host::wire::SaveSlotDesc = crate::host::wire::decode(desc, "desc")?;
     let slot = d.slot;
     valid_slot(&slot)?;
     let text = d.text;
@@ -112,8 +112,8 @@ pub fn og_platform_save_slot(world: u32, desc: Option<String>) -> Result<u32, St
     start_slot(world, "slot.save", &slot, args, SlotOp::Save { text, meta })
 }
 
-pub fn og_platform_load_slot(world: u32, desc: Option<String>) -> Result<u32, String> {
-    let d: crate::host::wire::LoadSlotDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_platform_load_slot(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
+    let d: crate::host::wire::LoadSlotDesc = crate::host::wire::decode(desc, "desc")?;
     let slot = d.slot;
     valid_slot(&slot)?;
     let meta_only = d.meta_only;

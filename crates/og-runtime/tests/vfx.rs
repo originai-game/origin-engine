@@ -107,13 +107,9 @@ struct Game(Seen);
 impl Hooks for Game {
     fn dispatch(&self, call: &Dispatch) -> Result<String, String> {
         if call.kind == 0 && call.id == WATCH {
-            let evs: Value = serde_json::from_str(&og_runtime::host_impl::json(og_world_events(
-                call.engine,
-                "og.VfxEvent".into(),
-            )))
-            .unwrap();
+            let evs = og_world_events(call.engine, "og.VfxEvent".into());
             let tick = og_world_get_tick(call.engine);
-            for e in evs.as_array().into_iter().flatten() {
+            for e in &evs {
                 self.0.borrow_mut().push((
                     tick,
                     e["name"].as_str().unwrap_or_default().to_string(),
@@ -182,6 +178,10 @@ fn value(text: String) -> Value {
     v["value"].clone()
 }
 
+fn wire(v: Value) -> Vec<u8> {
+    og_runtime::wire::encode_value(&v)
+}
+
 fn ticks(engine: u32, n: u32) {
     let goal = og_world_get_tick(engine) + n;
     while og_world_get_tick(engine) < goal {
@@ -196,10 +196,10 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
     og_host_begin_bundle();
     let watch = og_system_define_system(
         "Watch".into(),
-        json!({ "reads": [{ "kind": "event", "name": "og.VfxEvent" }], "writes": [] }).to_string(),
+        &wire(json!({ "reads": [{ "kind": "event", "name": "og.VfxEvent" }], "writes": [] })),
         WATCH,
     );
-    let game = og_game_game(Some(json!({ "seed": 5, "systems": [watch] }).to_string()));
+    let game = og_game_game(Some(&wire(json!({ "seed": 5, "systems": [watch] }))));
     let options = json!({ "root": project().to_str().unwrap() }).to_string();
     let engine = value(og_engine_create(game, options)).as_u64().unwrap() as u32;
     let drawn = Drawn::default();
@@ -210,30 +210,26 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
     .unwrap();
     ticks(engine, 1);
 
-    let hit = value(og_runtime::host_impl::answer(og_load_vfx(
-        engine,
-        "base/fx/hit".into(),
-    )));
-    let info = value(og_runtime::host_impl::answer(og_vfx_info(
-        engine,
-        hit.as_f64().unwrap(),
-    )));
-    assert_eq!(info["events"], json!(["impact", "linger"]));
-    assert!((info["impact"].as_f64().unwrap() - 0.1).abs() < 1e-6);
+    let hit = og_load_vfx(engine, "base/fx/hit".into()).unwrap();
+    let info = og_vfx_info(engine, hit.as_f64().unwrap()).unwrap();
+    assert_eq!(info.events, vec!["impact", "linger"]);
+    assert!((info.impact as f64 - 0.1).abs() < 1e-6);
 
     let start = og_world_get_tick(engine);
-    let e = value(og_runtime::host_impl::answer(og_vfx_spawn(
+    let e = og_vfx_spawn(
         engine,
-        Some(json!({ "asset": hit, "position": { "x": 0, "y": 1, "z": 0 } }).to_string()),
-    )))
+        Some(&wire(
+            json!({ "asset": hit, "position": { "x": 0, "y": 1, "z": 0 } }),
+        )),
+    )
+    .unwrap()
     .as_f64()
     .unwrap();
-    let snap = value(og_runtime::host_impl::answer(og_world_snapshot(
-        engine, None,
-    )))
-    .as_str()
-    .unwrap()
-    .to_string();
+    let snap = og_world_snapshot(engine, None)
+        .unwrap()
+        .as_str()
+        .unwrap()
+        .to_string();
     // The render dump reports what the backend says the frame cost (the
     // effect's preview and cost sheets read it): at 0.2 s, its sparks and
     // its ring.
@@ -261,11 +257,7 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
         ),
         "{dump}"
     );
-    value(og_runtime::host_impl::answer(og_world_restore(
-        engine,
-        snap.clone(),
-        None,
-    )));
+    og_world_restore(engine, snap.clone(), None).unwrap();
     seen.borrow_mut().clear();
     drawn.borrow_mut().clear();
     ticks(engine, 40);
@@ -302,9 +294,7 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
 
     // A restore to just after the spawn sends the same events again.
     seen.borrow_mut().clear();
-    value(og_runtime::host_impl::answer(og_world_restore(
-        engine, snap, None,
-    )));
+    og_world_restore(engine, snap, None).unwrap();
     ticks(engine, 40);
     let again: Vec<(u32, String)> = seen.borrow().iter().map(|s| (s.0, s.1.clone())).collect();
     let first: Vec<(u32, String)> = first.into_iter().map(|s| (s.0, s.1)).collect();

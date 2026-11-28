@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { GameToken } from "../../src/runtime.ts";
+import { decodeWire } from "../../src/runtime/wire.ts";
 
 const argv = process.argv.slice(2);
 const opt = (name: string) => (argv.includes(name) ? (argv[argv.indexOf(name) + 1] ?? "") : "");
@@ -69,8 +70,8 @@ const pump = () => {
 abi.og_room_set_host(engine.id, JSON.stringify({ host: "player", join: opt("--room") }));
 
 type Status = { running: boolean; peer: number; startTick: number | null; desync: number | null; acknowledged: number | null; rollbacks: number };
-const status = () => JSON.parse(abi.og_net_status(engine.id)) as Status;
-const finalHash = (t: number) => JSON.parse(abi.og_net_final_hash(engine.id, t)) as string | null;
+const status = () => decodeWire<Status>(abi.og_net_status(engine.id));
+const finalHash = (t: number) => decodeWire<string | null>(abi.og_net_final_hash(engine.id, t));
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let tick = 0;
 for (let i = 0; ; i++) {

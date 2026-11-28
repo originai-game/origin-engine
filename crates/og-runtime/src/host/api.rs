@@ -7,8 +7,8 @@ use crate::engine::{
     engine, queued_structural, running, world_query_views,
 };
 use crate::host::codec::{Layout, RecordKind};
+use crate::host::wire;
 use crate::world::assets::{self, Payload, Status, index_of};
-use crate::{host::wire, parse};
 use og_core::reflect::Reflect;
 use og_core::{Rng, Time};
 use og_ecs::{Entity, QueryDesc, World};

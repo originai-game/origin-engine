@@ -14,7 +14,6 @@
 
 use crate::engine::{engine, running};
 use crate::host::wire::{PlatformError, PlatformInfo, PlatformNoticeData, PlatformResult, ToJson};
-use crate::parse;
 use og_core::IdMap;
 use og_core::Reflect;
 use og_ecs::{SystemDesc, World};

@@ -4,7 +4,6 @@
 
 use crate::engine::{Engine, engine};
 use crate::host::wire::LocaleInfo;
-use crate::parse;
 use og_i18n::{Arg, BundleFontPacks, BundleStrings, Catalog, StringTable};
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -593,8 +592,8 @@ fn note(world: u32, text: String) {
     }
 }
 
-pub fn og_i18n_t(world: u32, key: String, args: Option<String>) -> String {
-    let args: BTreeMap<String, Arg> = parse(args.as_deref())
+pub fn og_i18n_t(world: u32, key: String, args: Option<&[u8]>) -> String {
+    let args: BTreeMap<String, Arg> = crate::host::wire::decode_value(args)
         .ok()
         .and_then(|v| v.as_object().cloned())
         .map(|o| {
@@ -644,9 +643,9 @@ pub fn og_i18n_has(world: u32, key: String) -> bool {
     with(world, |s| s.catalog.has(&key))
 }
 
-pub fn og_i18n_format_number(world: u32, value: f64, format: Option<String>) -> String {
+pub fn og_i18n_format_number(world: u32, value: f64, format: Option<&[u8]>) -> String {
     let f: crate::host::wire::DecimalFormat =
-        crate::host::wire::arg(format.as_deref(), "format").unwrap_or_default();
+        crate::host::wire::decode(format, "format").unwrap_or_default();
     let decimals = f.decimals.map(|n| n.min(20) as u8);
     let grouping = f.grouping.unwrap_or(true);
     og_i18n::format_decimal(value, decimals, grouping, &tag(world))
@@ -664,17 +663,17 @@ pub fn og_i18n_format_currency(world: u32, amount: f64, currency: String) -> Str
     og_i18n::format_currency(amount, &currency, &tag(world))
 }
 
-pub fn og_i18n_format_date(world: u32, time_ms: f64, format: Option<String>) -> String {
+pub fn og_i18n_format_date(world: u32, time_ms: f64, format: Option<&[u8]>) -> String {
     let f: crate::host::wire::DateFormat =
-        crate::host::wire::arg(format.as_deref(), "format").unwrap_or_default();
+        crate::host::wire::decode(format, "format").unwrap_or_default();
     let style = og_i18n::DateStyle::named(f.style.as_str()).unwrap_or(og_i18n::DateStyle::Medium);
     let offset = f.offset_minutes.clamp(-1440, 1440);
     og_i18n::format_date(time_ms, offset, style, &tag(world))
 }
 
-pub fn og_i18n_format_time(world: u32, time_ms: f64, format: Option<String>) -> String {
+pub fn og_i18n_format_time(world: u32, time_ms: f64, format: Option<&[u8]>) -> String {
     let f: crate::host::wire::TimeFormat =
-        crate::host::wire::arg(format.as_deref(), "format").unwrap_or_default();
+        crate::host::wire::decode(format, "format").unwrap_or_default();
     let style = og_i18n::TimeStyle::named(f.style.as_str()).unwrap_or(og_i18n::TimeStyle::Short);
     let offset = f.offset_minutes.clamp(-1440, 1440);
     og_i18n::format_time(time_ms, offset, style, &tag(world))

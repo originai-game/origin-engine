@@ -17,15 +17,15 @@ use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
-use crate::bin;
-pub use bin::{to_bin_f32, to_bin_f64, to_bin_i32, to_bin_u8, to_bin_u32};
+mod codec;
+pub use codec::*;
 
 #[rustfmt::skip]
 #[path = "generated/wire.rs"]
 mod types;
 pub use types::*;
 
-/// A value read from its JSON or OGBP binary wire form.
+/// A value read from a `serde_json::Value` (internal ECS `Layout::read`, probe JSON).
 pub trait FromJson: Sized {
     fn from_json(v: &Value) -> Result<Self, String>;
     /// `v` read over `base`: an object's absent fields keep `base`'s, so a
@@ -44,18 +44,9 @@ pub trait FromJson: Sized {
         true
     }
     /// A field present as `null`: its default, except for a float, where
-    /// `null` is how the wire carries a JavaScript NaN.
+    /// `null` is how JSON carries a JavaScript NaN.
     fn from_null(default: Self) -> Self {
         default
-    }
-    /// The OGBP blob tag matching `Vec<Self>`, when `Self` is a TypedArray scalar.
-    fn bin_tag() -> Option<u32> {
-        None
-    }
-    /// Decodes a raw little-endian OGBP blob into `Vec<Self>`.
-    fn from_bin_blob(tag: u32, bytes: &[u8]) -> Option<Result<Vec<Self>, String>> {
-        let _ = (tag, bytes);
-        None
     }
 }
 
@@ -192,25 +183,6 @@ impl FromJson for f32 {
     fn from_json(v: &Value) -> Result<Self, String> {
         number(v).map(|n| n as f32)
     }
-    fn bin_tag() -> Option<u32> {
-        Some(bin::TAG_F32)
-    }
-    fn from_bin_blob(tag: u32, bytes: &[u8]) -> Option<Result<Vec<Self>, String>> {
-        if tag != bin::TAG_F32 {
-            return Some(Err(format!(
-                "expected a Float32Array, got {}",
-                bin::tag_name(tag)
-            )));
-        }
-        let out = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .copied()
-            .map(f32::from_le_bytes)
-            .collect();
-        Some(Ok(out))
-    }
 }
 
 impl FromJson for f64 {
@@ -222,25 +194,6 @@ impl FromJson for f64 {
     }
     fn from_json(v: &Value) -> Result<Self, String> {
         number(v)
-    }
-    fn bin_tag() -> Option<u32> {
-        Some(bin::TAG_F64)
-    }
-    fn from_bin_blob(tag: u32, bytes: &[u8]) -> Option<Result<Vec<Self>, String>> {
-        if tag != bin::TAG_F64 {
-            return Some(Err(format!(
-                "expected a Float64Array, got {}",
-                bin::tag_name(tag)
-            )));
-        }
-        let out = bytes
-            .as_chunks::<8>()
-            .0
-            .iter()
-            .copied()
-            .map(f64::from_le_bytes)
-            .collect();
-        Some(Ok(out))
     }
 }
 
@@ -257,25 +210,6 @@ impl FromJson for u32 {
         )
         .map(|n| n as u32)
     }
-    fn bin_tag() -> Option<u32> {
-        Some(bin::TAG_U32)
-    }
-    fn from_bin_blob(tag: u32, bytes: &[u8]) -> Option<Result<Vec<Self>, String>> {
-        if tag != bin::TAG_U32 {
-            return Some(Err(format!(
-                "expected a Uint32Array, got {}",
-                bin::tag_name(tag)
-            )));
-        }
-        let out = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .copied()
-            .map(u32::from_le_bytes)
-            .collect();
-        Some(Ok(out))
-    }
 }
 
 impl FromJson for i32 {
@@ -291,25 +225,6 @@ impl FromJson for i32 {
         )
         .map(|n| n as i32)
     }
-    fn bin_tag() -> Option<u32> {
-        Some(bin::TAG_I32)
-    }
-    fn from_bin_blob(tag: u32, bytes: &[u8]) -> Option<Result<Vec<Self>, String>> {
-        if tag != bin::TAG_I32 {
-            return Some(Err(format!(
-                "expected an Int32Array, got {}",
-                bin::tag_name(tag)
-            )));
-        }
-        let out = bytes
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .copied()
-            .map(i32::from_le_bytes)
-            .collect();
-        Some(Ok(out))
-    }
 }
 
 impl FromJson for u8 {
@@ -319,18 +234,6 @@ impl FromJson for u8 {
     }
     fn from_json(v: &Value) -> Result<Self, String> {
         whole(v, 0.0, 255.0, "a whole number from 0 to 255").map(|n| n as u8)
-    }
-    fn bin_tag() -> Option<u32> {
-        Some(bin::TAG_U8)
-    }
-    fn from_bin_blob(tag: u32, bytes: &[u8]) -> Option<Result<Vec<Self>, String>> {
-        if tag != bin::TAG_U8 {
-            return Some(Err(format!(
-                "expected a Uint8Array, got {}",
-                bin::tag_name(tag)
-            )));
-        }
-        Some(Ok(bytes.to_vec()))
     }
 }
 
@@ -383,12 +286,6 @@ impl<T: FromJson> FromJson for Option<T> {
 
 impl<T: FromJson> FromJson for Vec<T> {
     fn from_json(v: &Value) -> Result<Self, String> {
-        if let Some(idx) = bin::blob_index(v)
-            && let Some(res) =
-                bin::with_blob(idx, |tag, bytes| T::from_bin_blob(tag, bytes)).flatten()
-        {
-            return res;
-        }
         let a = v
             .as_array()
             .ok_or_else(|| format!("expected a list, got {}", shown(v)))?;
@@ -398,11 +295,6 @@ impl<T: FromJson> FromJson for Vec<T> {
             .collect()
     }
     fn reads(v: &Value) -> bool {
-        if let Some(idx) = bin::blob_index(v)
-            && let Some(tag) = bin::blob_tag(idx)
-        {
-            return T::bin_tag() == Some(tag);
-        }
         v.as_array().is_some_and(|a| a.iter().all(T::reads))
     }
 }

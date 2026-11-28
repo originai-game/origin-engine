@@ -146,11 +146,11 @@ pub(super) fn instantiate_in_system(
 pub fn og_world_instantiate(
     world: u32,
     asset: f64,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     (|| {
         let eng = engine(world)?;
-        let desc = parse(desc.as_deref())?;
+        let desc = crate::host::wire::decode_value(desc)?;
         if let Some(f) = running(world) {
             return instantiate_in_system(&eng, f, asset, &desc).map(entity_number);
         }

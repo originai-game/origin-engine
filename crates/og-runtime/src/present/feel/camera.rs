@@ -24,8 +24,8 @@ pub fn og_camera_punch(world: u32, amount: f64) -> Result<(), String> {
     camera_op(world, CameraOp::Punch(amount as f32))
 }
 
-pub fn og_camera_kick(world: u32, direction: String, distance: f64) -> Result<(), String> {
-    let d: Vec3 = crate::host::wire::arg(Some(&direction), "direction")?;
+pub fn og_camera_kick(world: u32, direction: &[u8], distance: f64) -> Result<(), String> {
+    let d: Vec3 = crate::host::wire::decode(Some(direction), "direction")?;
     if !distance.is_finite() || !d.is_finite() {
         return Err("kick needs a finite direction and distance".into());
     }

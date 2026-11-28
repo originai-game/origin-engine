@@ -23,7 +23,6 @@ use crate::host::wire::{
     TerrainInfo, TerrainLayerDesc, TerrainSample, TerrainSampleDesc, TerrainStampDesc, ToJson,
     record,
 };
-use crate::parse;
 use crate::present::extract::{Hierarchy, RenderState};
 use crate::present::fx::{f, kept_rows};
 use glam::{Mat3, Mat4, Quat, Vec2, Vec3};
@@ -604,10 +603,10 @@ fn layer_from_desc(v: &TerrainLayerDesc) -> TerrainLayer {
 /// `og.terrain.create`: creates a live procedural terrain from TypedArrays.
 pub fn og_terrain_create(
     world: u32,
-    desc: Option<Vec<u8>>,
+    desc: Option<&[u8]>,
 ) -> Result<crate::host::wire::TerrainInfo, String> {
     let eng = engine(world)?;
-    let d: TerrainCreateDesc = crate::host::bin::arg(desc, "desc")?;
+    let d: TerrainCreateDesc = crate::host::wire::decode(desc, "desc")?;
     if d.columns < 2 || d.rows < 2 || d.columns > 2049 || d.rows > 2049 {
         return Err(format!(
             "desc.columns x desc.rows is {} x {}: each must be 2 to 2049",
@@ -834,11 +833,11 @@ pub(crate) fn ground_drop_shadows(rs: &mut RenderState) {
     }
 }
 
-pub fn og_terrain_sample(world: u32, desc: Option<String>) -> Result<TerrainSample, String> {
+pub fn og_terrain_sample(world: u32, desc: Option<&[u8]>) -> Result<TerrainSample, String> {
     (|| {
         let eng = engine(world)?;
         replay_if_restored(&eng)?;
-        let d: TerrainSampleDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: TerrainSampleDesc = wire::decode(desc, "desc")?;
         let i = index_of(&eng, d.data as f64)?;
         let rs = eng.render.borrow();
         let t = &rs.terrain.loaded[i];
@@ -867,17 +866,17 @@ pub fn og_terrain_sample(world: u32, desc: Option<String>) -> Result<TerrainSamp
 pub fn og_terrain_bounds(
     world: u32,
     data: f64,
-    origin: Option<String>,
-    quaternion: Option<String>,
-    scale: Option<String>,
+    origin: Option<&[u8]>,
+    quaternion: Option<&[u8]>,
+    scale: Option<&[u8]>,
 ) -> Result<TerrainBounds, String> {
     (|| {
         let eng = engine(world)?;
         let i = index_of(&eng, data)?;
         let m = placed(
-            wire::arg(origin.as_deref(), "origin")?,
-            wire::arg(quaternion.as_deref(), "quaternion")?,
-            wire::arg::<Option<Vec3>>(scale.as_deref(), "scale")?.unwrap_or(Vec3::ONE),
+            wire::decode(origin, "origin")?,
+            wire::decode(quaternion, "quaternion")?,
+            wire::decode::<Option<Vec3>>(scale, "scale")?.unwrap_or(Vec3::ONE),
         );
         let rs = eng.render.borrow();
         let t = &rs.terrain.loaded[i];

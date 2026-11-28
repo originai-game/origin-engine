@@ -1,8 +1,9 @@
 import { abi, words } from "./host.ts";
 import { SHARED_BYTES } from "../generated/abi.ts";
 import { type RecordField, decodeComponentField, encodeComponentField } from "./record-bytes.ts";
-import { type Result, parse } from "./result.ts";
+import { type Result } from "./result.ts";
 import { rt } from "./state.ts";
+import { decodeWire } from "./wire.ts";
 
 /** What `og_engine_component_id` answers for a name the world has not registered as a component. */
 const NO_COMPONENT = 4294967295;
@@ -28,8 +29,8 @@ export function componentId(engine: number, name: string): number {
 // world.get and world.set cross as the component's packed bytes in the
 // shared buffer, read and written here field by field
 // (runtime/record-bytes.ts), with the component named by its number. Only
-// what the bytes answer exactly as the engine's JSON does goes this way:
-// every refusal, and every value JSON would carry differently, is left to
+// what the bytes answer exactly as the engine's wire codec does goes this way:
+// every refusal, and every value the wire codec carries differently, is left to
 // og_world_get and og_world_set, so a Result reads the same either way.
 
 /** A component's packed layout in one engine (`og_engine_component_layout`). */
@@ -43,7 +44,7 @@ interface ComponentRecord {
   readonly rangesAt: number;
 }
 
-/** Per engine, per component: its record, or null for one only JSON reads (an ease field). */
+/** Per engine, per component: its record, or null for one only the wire codec reads (an ease field). */
 const componentRecords = new Map<number, Map<string, ComponentRecord | null>>();
 
 /** Layouts were declared again (a new engine, a reload): numbers and offsets may have moved. */
@@ -58,7 +59,7 @@ export function componentRecord(engine: number, name: string): ComponentRecord |
   const known = byName.get(name);
   if (known !== undefined) return known;
   type Layout = { epoch: number; id: number; size: number; fields: RecordField[] };
-  const answer = parse<Result<Layout>>(abi().og_engine_component_layout(engine, name));
+  const answer = decodeWire<Result<Layout>>(abi().og_engine_component_layout(engine, name));
   // An unregistered name is asked for again: a later use may register it.
   if (!answer.ok) return null;
   const { epoch, id, size, fields } = answer.value;

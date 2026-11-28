@@ -2,9 +2,9 @@
 
 use super::*;
 
-pub fn og_story_start(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_story_start(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     (|| {
-        let d: crate::host::wire::StartDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+        let d: crate::host::wire::StartDesc = crate::host::wire::decode(desc, "desc")?;
         if d.dialogue.is_empty() {
             return Err("StartDesc.dialogue names the dialogue to start".into());
         }

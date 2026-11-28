@@ -3,6 +3,7 @@
 // Worker measured of the run.
 
 import { beginBundle, boundHost, type Engine } from "../../runtime.ts";
+import { decodeWire } from "../../runtime/wire.ts";
 import { deviceReport } from "../boot.ts";
 import { adapterName } from "../webgpu.ts";
 import { pumpRoom } from "./platform.ts";
@@ -43,7 +44,7 @@ export function callsOf(run: Run): Calls {
       return rgba && rgba.length > 0 ? rgba : null;
     },
     /** What the display draws now (og.render.display: the frame cap, render scale, automatic quality, device losses, GPU memory). */
-    display: (e) => JSON.parse(boundHost()!.abi.og_render_display(e.id)),
+    display: (e) => decodeWire(boundHost()!.abi.og_render_display(e.id)),
     /** Test hook: destroy the GPU device (og_web_lose_device); the next frames make the renderer again and the game goes on. */
     loseDevice: (e) => run.glue?.og_web_lose_device?.(e.id) ?? false,
     /** What the lanes did so far (crates/og-runtime/src/author/lanes.rs `report`). */
@@ -70,11 +71,11 @@ export function callsOf(run: Run): Calls {
       return answered;
     },
     /** og.shared.status on this page, as `og run --json` reports it natively (`shared`). */
-    shared: (e) => JSON.parse(boundHost()!.abi.og_shared_status(e.id)),
+    shared: (e) => decodeWire(boundHost()!.abi.og_shared_status(e.id)),
     /** og.net on this page: og.net.status (lockstep running, its start tick, the seats, the first divergent tick) and the shared hash, as `og run --json` reports them natively (`lockstep`, `netHash`). */
     net: (e) => {
       const abi = boundHost()!.abi;
-      return { status: JSON.parse(abi.og_net_status(e.id)), hash: abi.og_net_hash(e.id), room: JSON.parse(abi.og_platform_room_info(e.id)) };
+      return { status: decodeWire(abi.og_net_status(e.id)), hash: abi.og_net_hash(e.id), room: decodeWire(abi.og_platform_room_info(e.id)) };
     },
     /** Field telemetry: the frames played since the last take, binned from the engine's performance record (og_engine_perf_frames), counting from now on; null when the page's build has telemetry off. */
     telemetry: () => (run.engine ? (JSON.parse(boundHost()!.abi.og_engine_perf_frames(run.engine.id)) as unknown) : null),

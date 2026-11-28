@@ -21,10 +21,10 @@ pub(super) fn queue(rs: &mut RenderState, tick: u64) -> &mut GeoState {
     g
 }
 
-pub fn og_render_lines(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_render_lines(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let d: wire::LinesDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::LinesDesc = wire::decode(desc, "desc")?;
         let points = finite_points(d.points, "points")?;
         if points.len() < 2 {
             return Err(format!(
@@ -64,10 +64,10 @@ pub fn og_render_lines(world: u32, desc: Option<String>) -> Result<(), String> {
     })()
 }
 
-pub fn og_render_points(world: u32, desc: Option<String>) -> Result<(), String> {
+pub fn og_render_points(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let d: wire::PointsDesc = wire::arg(desc.as_deref(), "desc")?;
+        let d: wire::PointsDesc = wire::decode(desc, "desc")?;
         let positions = finite_points(d.points, "points")?;
         let alpha = d.opacity.clamp(0.0, 1.0);
         let colors = colors_of(&d.colors, positions.len(), alpha)?;

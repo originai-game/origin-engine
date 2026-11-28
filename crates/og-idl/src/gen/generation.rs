@@ -1,17 +1,196 @@
 //! The pure generator host: the same IDL signatures as the live hosts,
 //! without a world, renderer, filesystem or second parameter reader.
+//! Crosses QuickJS <-> Rust using unified `OGWire` binary `Uint8Array`
+//! payloads (zero JSON serialization, zero `Array.from`, zero `shapes` map).
 
 use super::host::{Wire, signature};
 use super::{GENERATED_BY, bindings};
-use crate::index::{Index, TypeDecl};
+use crate::index::Index;
 use crate::json::Json;
-use crate::model::TypeRef;
 use std::fmt::Write;
 
-/// `og-generation`'s offline JSON dispatcher and closed module exports.
+const QUICKJS_WIRE_CODEC: &str = r#"
+const invoke = globalThis.__procgen;
+const LE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+let buf = new Uint8Array(4096), dv = new DataView(buf.buffer), pos = 0;
+function grow(n) {
+  if (pos + n <= buf.length) return;
+  let cap = buf.length;
+  while (cap < pos + n) cap *= 2;
+  const next = new Uint8Array(cap);
+  next.set(buf.subarray(0, pos));
+  buf = next;
+  dv = new DataView(buf.buffer);
+}
+function utf8Encode(s) {
+  const out = [];
+  for (let i = 0; i < s.length; i++) {
+    let c = s.charCodeAt(i);
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    else if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length) {
+      const c2 = s.charCodeAt(++i);
+      const cp = 0x10000 + ((c - 0xd800) << 10) + (c2 - 0xdc00);
+      out.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+    } else out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f));
+  }
+  return out;
+}
+function utf8Decode(b, start, len) {
+  let s = '', i = start, end = start + len;
+  while (i < end) {
+    const c = b[i++];
+    if (c < 0x80) s += String.fromCharCode(c);
+    else if (c < 0xe0) s += String.fromCharCode(((c & 0x1f) << 6) | (b[i++] & 0x3f));
+    else if (c < 0xf0) s += String.fromCharCode(((c & 0x0f) << 12) | ((b[i++] & 0x3f) << 6) | (b[i++] & 0x3f));
+    else {
+      const cp = (((c & 0x07) << 18) | ((b[i++] & 0x3f) << 12) | ((b[i++] & 0x3f) << 6) | (b[i++] & 0x3f)) - 0x10000;
+      s += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff));
+    }
+  }
+  return s;
+}
+function writeStrRaw(s) {
+  const b = utf8Encode(s);
+  grow(4 + b.length);
+  dv.setUint32(pos, b.length, true); pos += 4;
+  buf.set(b, pos); pos += b.length;
+}
+function writeVal(v) {
+  if (v === null || v === undefined) { grow(1); buf[pos++] = 0x00; return; }
+  const t = typeof v;
+  if (t === 'boolean') { grow(1); buf[pos++] = v ? 0x02 : 0x01; return; }
+  if (t === 'number') {
+    if (!Number.isFinite(v)) throw new Error('non-finite generator argument');
+    if ((v | 0) === v && (v !== 0 || 1 / v > 0)) {
+      grow(5); buf[pos++] = 0x03; dv.setInt32(pos, v, true); pos += 4;
+    } else {
+      grow(9); buf[pos++] = 0x05; dv.setFloat64(pos, v, true); pos += 8;
+    }
+    return;
+  }
+  if (t === 'string') { grow(1); buf[pos++] = 0x06; writeStrRaw(v); return; }
+  if (ArrayBuffer.isView(v)) {
+    let sub = -1, stride = 1;
+    if (v instanceof Uint8Array) { sub = 0; stride = 1; }
+    else if (v instanceof Int32Array) { sub = 1; stride = 4; }
+    else if (v instanceof Uint32Array) { sub = 2; stride = 4; }
+    else if (v instanceof Float32Array) { sub = 3; stride = 4; }
+    else if (v instanceof Float64Array) { sub = 4; stride = 8; }
+    if (sub >= 0) {
+      if (sub >= 3) {
+        for (let i = 0; i < v.length; i++) if (!Number.isFinite(v[i])) throw new Error('non-finite generator argument');
+      }
+      grow(6 + stride + v.byteLength);
+      buf[pos++] = 0x09; buf[pos++] = sub;
+      dv.setUint32(pos, v.length, true); pos += 4;
+      const rem = pos % stride;
+      if (rem !== 0) { const pad = stride - rem; buf.fill(0, pos, pos + pad); pos += pad; }
+      if (LE || stride === 1) {
+        buf.set(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), pos);
+        pos += v.byteLength;
+      } else {
+        for (let i = 0; i < v.length; i++) {
+          if (sub === 1) dv.setInt32(pos, v[i], true);
+          else if (sub === 2) dv.setUint32(pos, v[i], true);
+          else if (sub === 3) dv.setFloat32(pos, v[i], true);
+          else dv.setFloat64(pos, v[i], true);
+          pos += stride;
+        }
+      }
+      return;
+    }
+  }
+  if (Array.isArray(v)) {
+    grow(5); buf[pos++] = 0x07; dv.setUint32(pos, v.length, true); pos += 4;
+    for (let i = 0; i < v.length; i++) writeVal(v[i]);
+    return;
+  }
+  const keys = Object.keys(v);
+  let count = 0;
+  for (let i = 0; i < keys.length; i++) if (v[keys[i]] !== undefined) count++;
+  grow(5); buf[pos++] = 0x08; dv.setUint32(pos, count, true); pos += 4;
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i], val = v[k];
+    if (val === undefined) continue;
+    writeStrRaw(k); writeVal(val);
+  }
+}
+function encodeArgs(args) {
+  pos = 0;
+  writeVal(args);
+  return buf.slice(0, pos);
+}
+function decodePacket(p) {
+  const view = new DataView(p.buffer, p.byteOffset, p.byteLength);
+  let at = 0;
+  function readStr() {
+    const len = view.getUint32(at, true); at += 4;
+    const s = utf8Decode(p, at, len); at += len;
+    return s;
+  }
+  function readVal() {
+    const tag = p[at++];
+    switch (tag) {
+      case 0x00: return null;
+      case 0x01: return false;
+      case 0x02: return true;
+      case 0x03: { const v = view.getInt32(at, true); at += 4; return v; }
+      case 0x04: { const v = view.getUint32(at, true); at += 4; return v; }
+      case 0x05: { const v = view.getFloat64(at, true); at += 8; return v; }
+      case 0x06: return readStr();
+      case 0x07: {
+        const n = view.getUint32(at, true); at += 4;
+        const arr = new Array(n);
+        for (let i = 0; i < n; i++) arr[i] = readVal();
+        return arr;
+      }
+      case 0x08: {
+        const n = view.getUint32(at, true); at += 4;
+        const obj = {};
+        for (let i = 0; i < n; i++) { const k = readStr(); obj[k] = readVal(); }
+        return obj;
+      }
+      case 0x09: {
+        const sub = p[at++];
+        const n = view.getUint32(at, true); at += 4;
+        const stride = sub === 0 ? 1 : sub === 4 ? 8 : 4;
+        const rem = at % stride;
+        if (rem !== 0) at += stride - rem;
+        const byteLen = n * stride;
+        const absOff = p.byteOffset + at;
+        at += byteLen;
+        if (sub === 0) return new Uint8Array(p.buffer, absOff, n);
+        if (LE && absOff % stride === 0) {
+          if (sub === 1) return new Int32Array(p.buffer, absOff, n);
+          if (sub === 2) return new Uint32Array(p.buffer, absOff, n);
+          if (sub === 3) return new Float32Array(p.buffer, absOff, n);
+          return new Float64Array(p.buffer, absOff, n);
+        }
+        const copy = p.slice(at - byteLen, at);
+        if (sub === 1) return new Int32Array(copy.buffer, 0, n);
+        if (sub === 2) return new Uint32Array(copy.buffer, 0, n);
+        if (sub === 3) return new Float32Array(copy.buffer, 0, n);
+        return new Float64Array(copy.buffer, 0, n);
+      }
+      case 0x0a: return { ok: true };
+      case 0x0b: return { ok: true, value: readVal() };
+      case 0x0c: return { ok: false, reason: readStr() };
+      case 0x0d: { const v = view.getFloat32(at, true); at += 4; return v; }
+      case 0x0e: { const x = view.getFloat32(at, true), y = view.getFloat32(at + 4, true); at += 8; return { x, y }; }
+      case 0x0f: { const x = view.getFloat32(at, true), y = view.getFloat32(at + 4, true), z = view.getFloat32(at + 8, true); at += 12; return { x, y, z }; }
+      case 0x10: { const x = view.getFloat32(at, true), y = view.getFloat32(at + 4, true), z = view.getFloat32(at + 8, true), w = view.getFloat32(at + 12, true); at += 16; return { x, y, z, w }; }
+      default: throw new Error('unknown wire tag ' + tag);
+    }
+  }
+  return readVal();
+}
+"#;
+
+/// `og-generation`'s offline `OGWire` binary dispatcher and closed module exports.
 pub fn rust(ix: &Index<'_>) -> String {
     let mut out = format!(
-        "// {GENERATED_BY}\nuse og_api::wire::{{self, ToJson}};\nuse serde_json::{{Value, json}};\n\npub const FUNCTIONS: &[&str] = &[\n"
+        "// {GENERATED_BY}\nuse og_api::wire::{{self, FromWire, WireReader}};\n\npub const FUNCTIONS: &[&str] = &[\n"
     );
     let all: Vec<_> = bindings(ix)
         .into_iter()
@@ -20,38 +199,24 @@ pub fn rust(ix: &Index<'_>) -> String {
     for b in &all {
         let _ = writeln!(out, "    {:?},", b.name);
     }
-    let shapes = Json::Obj(
-        all.iter()
-            .filter_map(|b| {
-                let shape = output_shape(ix, &b.function.expect("function").returns);
-                (shape != Json::Null).then(|| (b.name.to_string(), shape))
-            })
-            .collect(),
-    );
     let names = Json::Arr(all.iter().map(|b| Json::str(b.name)).collect());
     let source = format!(
-        r#"
-        const invoke = globalThis.__procgen;
-        const shapes = {};
-        function typed(value, shape) {{
-            if (value == null || shape == null) return value;
-            if (typeof shape === 'string') return new globalThis[shape](value);
-            if (Array.isArray(shape)) return value.map(v => typed(v, shape[0]));
-            for (const key of Object.keys(shape)) value[key] = typed(value[key], shape[key]);
-            return value;
-        }}
-        export const procgen = Object.freeze(Object.fromEntries({}.map(name => [name, (...args) =>
-            typed(JSON.parse(invoke(name, JSON.stringify(args, (_, v) => {{
-                if (typeof v === 'number' && !Number.isFinite(v)) throw new Error('non-finite generator argument');
-                return ArrayBuffer.isView(v) ? Array.from(v) : v;
-            }}))), shapes[name])
-        ])));
-    "#,
-        shapes.compact(),
+        "{QUICKJS_WIRE_CODEC}export const procgen = Object.freeze(Object.fromEntries({}.map(name => [name, (...args) => decodePacket(invoke(name, encodeArgs(args)))])));\n",
         names.compact()
     );
     let _ = writeln!(out, "];\n\npub const MODULE_SOURCE: &str = {source:?};");
-    out.push_str("\npub fn invoke(name: &str, args: &[Value]) -> Result<Value, String> {\n    Ok(match name {\n");
+    out.push_str(
+        "\npub fn invoke(name: &str, args_bytes: &[u8]) -> Result<Vec<u8>, String> {\n\
+         \x20   let mut r = WireReader::new(args_bytes);\n\
+         \x20   let arg_count = r.read_array_len()?;\n\
+         \x20   let mut slices = Vec::with_capacity(arg_count);\n\
+         \x20   for _ in 0..arg_count {\n\
+         \x20       let start = r.pos();\n\
+         \x20       r.skip_value()?;\n\
+         \x20       slices.push(&args_bytes[start..r.pos()]);\n\
+         \x20   }\n\
+         \x20   Ok(match name {\n",
+    );
     for b in &all {
         let (params, _) = signature(ix, b);
         let f = b.function.expect("pure module function");
@@ -60,21 +225,17 @@ pub fn rust(ix: &Index<'_>) -> String {
         for (i, p) in params.iter().enumerate() {
             let name = format!("a{i}");
             let get = if i == 0 {
-                "args.first()".to_string()
+                "slices.first().copied()".to_string()
             } else {
-                format!("args.get({i})")
+                format!("slices.get({i}).copied()")
             };
             let required = format!(
                 "{get}.ok_or({:?})?",
                 format!("{}.{}: required argument", b.path, p.name)
             );
             let expression = match (p.wire, p.optional) {
-                (Wire::Json, true) => format!("{get}.map(Value::to_string)"),
-                (Wire::Json, false) => format!("{get}.unwrap_or(&Value::Null).to_string()"),
-                (Wire::Binary, true) => {
-                    format!("{get}.map(|v| v.to_string().into_bytes())")
-                }
-                (Wire::Binary, false) => format!("{required}.to_string().into_bytes()"),
+                (Wire::Binary, true) => get,
+                (Wire::Binary, false) => format!("{get}.unwrap_or(&[])"),
                 (w @ (Wire::Bool | Wire::I32 | Wire::U32 | Wire::F64 | Wire::Text), false) => {
                     let ty = match w {
                         Wire::Bool => "bool",
@@ -83,21 +244,35 @@ pub fn rust(ix: &Index<'_>) -> String {
                         Wire::F64 => "f64",
                         _ => "String",
                     };
-                    format!("wire::value::<{ty}>({required}, {:?})?", p.name)
+                    format!(
+                        "{{ let mut r = WireReader::new({required}); <{ty} as FromWire>::from_wire(&mut r).map_err(|e| format!(\"{}: {{e}}\"))? }}",
+                        p.name
+                    )
                 }
-                _ => panic!("{} is not a pure JSON-callable signature", b.path),
+                _ => panic!("{} is not a pure binary-callable signature", b.path),
             };
             let _ = writeln!(out, "            let {name} = {expression};");
             names.push(name);
         }
         let call = format!("crate::{}({})", b.symbol, names.join(", "));
         if f.returns.name() == "Result" {
-            let _ = writeln!(
-                out,
-                "            match {call} {{\n                Ok(value) => json!({{\"ok\": true, \"value\": value.to_json()}}),\n                Err(reason) => json!({{\"ok\": false, \"reason\": reason}}),\n            }}"
-            );
+            let inner = f.returns.args().first().map(|t| t.name()).unwrap_or("");
+            match inner {
+                "Float32Array" => {
+                    let _ = writeln!(out, "            wire::encode_result_f32s({call})");
+                }
+                "Uint8Array" | "Bytes" => {
+                    let _ = writeln!(out, "            wire::encode_result_bytes({call})");
+                }
+                "Uint32Array" => {
+                    let _ = writeln!(out, "            wire::encode_result_u32s({call})");
+                }
+                _ => {
+                    let _ = writeln!(out, "            wire::encode_result({call})");
+                }
+            }
         } else {
-            let _ = writeln!(out, "            {call}.to_json()");
+            let _ = writeln!(out, "            wire::encode_value(&{call})");
         }
         out.push_str("        }\n");
     }
@@ -105,48 +280,4 @@ pub fn rust(ix: &Index<'_>) -> String {
         "        _ => return Err(format!(\"unknown pure generator: {name}\")),\n    })\n}\n",
     );
     out
-}
-
-/// The typed buffers in an output; every other field is already JSON.
-fn output_shape(ix: &Index<'_>, ty: &TypeRef) -> Json {
-    match ty.name() {
-        "Float32Array" | "Float64Array" | "Uint32Array" | "Int32Array" | "Uint8Array" => {
-            Json::str(ty.name())
-        }
-        "Option" => output_shape(ix, &ty.args()[0]),
-        "Result" => {
-            let shape = output_shape(ix, &ty.args()[0]);
-            if shape == Json::Null {
-                shape
-            } else {
-                Json::Obj(vec![("value".into(), shape)])
-            }
-        }
-        "List" => {
-            let shape = output_shape(ix, &ty.args()[0]);
-            if shape == Json::Null {
-                shape
-            } else {
-                Json::Arr(vec![shape])
-            }
-        }
-        name => match ix.decl(name) {
-            Some(TypeDecl::Struct(s)) => {
-                let fields: Vec<_> = s
-                    .fields
-                    .iter()
-                    .filter_map(|f| {
-                        let shape = output_shape(ix, &f.ty);
-                        (shape != Json::Null).then(|| (f.name.clone(), shape))
-                    })
-                    .collect();
-                if fields.is_empty() {
-                    Json::Null
-                } else {
-                    Json::Obj(fields)
-                }
-            }
-            _ => Json::Null,
-        },
-    }
 }

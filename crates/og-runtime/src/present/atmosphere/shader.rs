@@ -2,7 +2,6 @@
 //! `og.render.setMaterialShader` and `og.render.setShaderParam`.
 
 use crate::engine::engine;
-use crate::parse;
 use serde_json::{Value, json};
 
 /// `og.load.shader`: a cooked shader, added to the scene once per path.
@@ -40,11 +39,11 @@ pub(crate) fn load_shader(eng: &crate::engine::Engine, path: &str) -> Result<usi
 pub fn og_render_shader_material(
     world: u32,
     shader: f64,
-    desc: Option<String>,
+    desc: Option<&[u8]>,
 ) -> Result<serde_json::Value, String> {
     (|| -> Result<Value, String> {
         let eng = engine(world)?;
-        let desc = parse(desc.as_deref())?;
+        let desc = crate::host::wire::decode_value(desc)?;
         let mut rs = eng.render.borrow_mut();
         let s = crate::world::assets::index_of(shader)
             .and_then(|i| rs.atmo.shaders.get(i).copied())
@@ -68,11 +67,11 @@ pub fn og_render_shader_material(
 pub fn og_render_set_material_shader(
     world: u32,
     material: f64,
-    shader: String,
+    shader: &[u8],
 ) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
         let eng = engine(world)?;
-        let shader: Option<u64> = crate::host::wire::arg(Some(&shader), "shader")?;
+        let shader: Option<u64> = crate::host::wire::decode(Some(shader), "shader")?;
         let mut rs = eng.render.borrow_mut();
         let h = crate::world::assets::index_of(material)
             .and_then(|i| rs.materials.get(i).copied())
@@ -100,11 +99,11 @@ pub fn og_render_set_shader_param(
     world: u32,
     material: f64,
     name: String,
-    value: String,
+    value: &[u8],
 ) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
         let eng = engine(world)?;
-        let value: Vec<f32> = match serde_json::from_str::<Value>(&value) {
+        let value: Vec<f32> = match crate::host::wire::decode_value(Some(value)) {
             // Hand read: a bare number, which the IDL's List.f32 does not hold.
             Ok(Value::Number(n)) => vec![n.as_f64().unwrap_or(0.0) as f32],
             Ok(v @ Value::Array(_)) => crate::host::wire::value(&v, "value")?,

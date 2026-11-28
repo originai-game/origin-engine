@@ -39,7 +39,7 @@ pub(crate) fn send_intent(
     Ok(())
 }
 
-pub fn og_input_intent(world: u32, event: String, payload: String) -> Result<(), String> {
+pub fn og_input_intent(world: u32, event: String, payload: &[u8]) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         let frame = running(world);
@@ -48,7 +48,7 @@ pub fn og_input_intent(world: u32, event: String, payload: String) -> Result<(),
         } else {
             event_layout(&eng, &event)?
         };
-        let bytes = layout.encode(None, Some(&parse(Some(&payload))?))?;
+        let bytes = layout.encode(None, Some(&crate::host::wire::decode_value(Some(payload))?))?;
         // SAFETY: the frame's context remains live throughout this host call.
         let ctx = frame.as_ref().map(|frame| unsafe { frame.ctx() });
         send_intent(&eng, ctx.as_deref(), &event, &bytes)
@@ -70,10 +70,10 @@ pub fn og_input_take_intents(world: u32) -> Vec<Value> {
     )
 }
 
-pub fn og_input_replay_intent(world: u32, intent: String) -> Result<(), String> {
+pub fn og_input_replay_intent(world: u32, intent: &[u8]) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let record: wire::RecordedIntent = wire::arg(Some(&intent), "intent")?;
+        let record: wire::RecordedIntent = wire::decode(Some(intent), "intent")?;
         if record.tick < 0.0 || record.tick.fract() != 0.0 {
             return Err("recorded intent needs an integer tick".into());
         }

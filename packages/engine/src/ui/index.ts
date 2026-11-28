@@ -6,7 +6,7 @@
 
 import type { ParticleEmitter, Texture, World } from "@origingame/engine";
 import { abi } from "../runtime/host.ts";
-import { json } from "../runtime/result.ts";
+import { decodeWire, encodeWireOpt } from "../runtime/wire.ts";
 import { type Renderer, Renderer as UiRenderer, RendererContext, type UiNode as RtUiNode, component, element, insert, spread } from "./rt.ts";
 import { type Accessor, batch, createContext, createMemo, createRoot, createSignal, onCleanup, provide, untrack, useContext } from "./signals.ts";
 
@@ -232,7 +232,7 @@ export function disposeRenderer(worldId: number): void {
 
 /** @internal Sets `ui.locale` to the world's locale and its loaded locales; read at each tick boundary. */
 export function readLocale(ui: Renderer, world: number): void {
-  const locale = JSON.parse(abi().og_i18n_locale(world)) as { active: string; locales: string[] };
+  const locale = decodeWire<{ active: string; locales: string[] }>(abi().og_i18n_locale(world));
   ui.locale.set(`${locale.active}|${locale.locales.join(",")}`);
 }
 
@@ -308,10 +308,10 @@ function localized(): number {
 
 /** The translation of `key` in the mount's locale (`params` fill its slots); redrawn when the locale changes. */
 export function t(key: string, params?: Record<string, unknown>): string {
-  return abi().og_i18n_t(localized(), key, json(params));
+  return abi().og_i18n_t(localized(), key, encodeWireOpt(params));
 }
 export function formatNumber(value: number, format?: unknown): string {
-  return abi().og_i18n_format_number(localized(), value, json(format));
+  return abi().og_i18n_format_number(localized(), value, encodeWireOpt(format));
 }
 export function formatCompact(value: number, decimals?: number): string {
   return abi().og_i18n_format_compact(localized(), value, decimals);

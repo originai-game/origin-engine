@@ -39,8 +39,8 @@ pub fn og_platform_catalog_head(world: u32, catalog: String) -> Result<u32, Stri
     request(world, "catalog.head", json!({ "catalog": catalog }))
 }
 
-pub fn og_platform_store_set(world: u32, desc: Option<String>) -> Result<u32, String> {
-    let d: crate::host::wire::StoreSetDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_platform_store_set(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
+    let d: crate::host::wire::StoreSetDesc = crate::host::wire::decode(desc, "desc")?;
     let key = d.key;
     if !valid_key(&key) {
         return Err(format!(
@@ -70,8 +70,8 @@ pub fn og_platform_load_settings(world: u32) -> u32 {
     call(world, "store.get", json!({ "key": SETTINGS_KEY }), false).unwrap_or(0)
 }
 
-pub fn og_platform_save_settings(world: u32, value: String) -> Result<u32, String> {
-    let v = parse(Some(&value))?;
+pub fn og_platform_save_settings(world: u32, value: &[u8]) -> Result<u32, String> {
+    let v = crate::host::wire::decode_value(Some(value))?;
     if !v.is_object() {
         return Err("settings are an object: { volume: 0.8, ... }".into());
     }
@@ -89,9 +89,8 @@ pub fn og_platform_store_list(world: u32) -> u32 {
     call(world, "store.list", json!({}), false).unwrap_or(0)
 }
 
-pub fn og_platform_leaderboard_submit(world: u32, desc: Option<String>) -> Result<u32, String> {
-    let d: crate::host::wire::LeaderboardSubmitDesc =
-        crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_platform_leaderboard_submit(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
+    let d: crate::host::wire::LeaderboardSubmitDesc = crate::host::wire::decode(desc, "desc")?;
     let score = match d.score {
         Some(s) if s.is_finite() => s,
         Some(s) => return Err(format!("desc.score: expected a finite number, got {s}")),
@@ -104,9 +103,9 @@ pub fn og_platform_leaderboard_submit(world: u32, desc: Option<String>) -> Resul
     )
 }
 
-pub(super) fn query(world: u32, method: &str, desc: Option<String>) -> u32 {
+pub(super) fn query(world: u32, method: &str, desc: Option<&[u8]>) -> u32 {
     let d: crate::host::wire::LeaderboardQueryDesc =
-        crate::host::wire::arg(desc.as_deref(), "desc").unwrap_or_default();
+        crate::host::wire::decode(desc, "desc").unwrap_or_default();
     call(
         world,
         method,
@@ -116,19 +115,15 @@ pub(super) fn query(world: u32, method: &str, desc: Option<String>) -> u32 {
     .unwrap_or(0)
 }
 
-pub fn og_platform_leaderboard_top(world: u32, desc: Option<String>) -> u32 {
+pub fn og_platform_leaderboard_top(world: u32, desc: Option<&[u8]>) -> u32 {
     query(world, "leaderboard.top", desc)
 }
 
-pub fn og_platform_leaderboard_around(world: u32, desc: Option<String>) -> u32 {
+pub fn og_platform_leaderboard_around(world: u32, desc: Option<&[u8]>) -> u32 {
     query(world, "leaderboard.around", desc)
 }
 
-pub fn og_platform_telemetry(
-    world: u32,
-    name: String,
-    attrs: Option<String>,
-) -> Result<(), String> {
+pub fn og_platform_telemetry(world: u32, name: String, attrs: Option<&[u8]>) -> Result<(), String> {
     let named = !name.is_empty()
         && name.len() <= 64
         && name
@@ -139,9 +134,9 @@ pub fn og_platform_telemetry(
             "'{name}' is not an event name: 1 to 64 of letters, digits, '.' and '_'"
         ));
     }
-    let attrs = {
-        let a = attrs.as_deref().map(|a| parse(Some(a))).transpose()?;
-        a.unwrap_or(json!({}))
+    let attrs = match attrs {
+        Some(a) => crate::host::wire::decode_value(Some(a))?,
+        None => json!({}),
     };
     let Some(o) = attrs.as_object() else {
         return Err("attrs is an object of strings, numbers, booleans or null".into());
@@ -175,8 +170,8 @@ pub fn og_platform_telemetry(
     }
 }
 
-pub fn og_platform_point(world: u32, desc: Option<String>) -> Result<u32, String> {
-    let d: crate::host::wire::PointDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_platform_point(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
+    let d: crate::host::wire::PointDesc = crate::host::wire::decode(desc, "desc")?;
     let reason = d.reason.trim().to_string();
     if reason.is_empty() || !valid_key(&reason) {
         return Err(format!(
@@ -191,8 +186,8 @@ pub fn og_platform_point(world: u32, desc: Option<String>) -> Result<u32, String
     )
 }
 
-pub fn og_platform_ai_mark(world: u32, desc: Option<String>) -> Result<u32, String> {
-    let d: crate::host::wire::AiMarkDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_platform_ai_mark(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
+    let d: crate::host::wire::AiMarkDesc = crate::host::wire::decode(desc, "desc")?;
     let kind = d.kind.trim().to_string();
     let label = d.label.trim().to_string();
     let kind_ok = kind.len() <= 32

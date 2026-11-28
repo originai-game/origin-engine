@@ -51,6 +51,7 @@
 
 import type { GameToken } from "../runtime.ts";
 import { boundHost } from "../runtime.ts";
+import { encodeWire } from "../runtime/wire.ts";
 import { WorkerAudio } from "./audio.ts";
 import { basisJob } from "./boot.ts";
 import { callsOf } from "./worker/calls.ts";
@@ -132,7 +133,7 @@ export function startWorker(game: GameToken): void {
     }
     if (data.type === "fullscreen") engine.presentFullscreen(data.on);
     if (data.type === "mouse-report") glue?.og_web_mouse_report?.(engine.id, data.active, data.unsupported);
-    if (data.type === "keyboard-layout") boundHost()?.abi.og_input_set_keyboard_layout(JSON.stringify(data.labels));
+    if (data.type === "keyboard-layout") boundHost()?.abi.og_input_set_keyboard_layout(encodeWire(data.labels));
     if (data.type === "audio-latency") run.audio?.latency(data.latency);
     if (data.type === "audio" && glue && !run.audio) {
       const attached = WorkerAudio.attach(glue, engine.id, data, run.audioDecoder);

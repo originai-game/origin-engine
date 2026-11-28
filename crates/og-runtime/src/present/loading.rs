@@ -118,8 +118,8 @@ pub fn warm_tick(id: u32) {
 }
 
 /// `og.loading.stage`.
-pub fn og_loading_stage(world: u32, desc: Option<String>) -> Result<(), String> {
-    let d: LoadingStageDesc = crate::host::wire::arg(desc.as_deref(), "desc")?;
+pub fn og_loading_stage(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
+    let d: LoadingStageDesc = crate::host::wire::decode(desc, "desc")?;
     if !(0.0..=1.0).contains(&d.fraction) {
         return Err(format!(
             "LoadingStageDesc.fraction is {}; give how far the stage is, 0 to 1",

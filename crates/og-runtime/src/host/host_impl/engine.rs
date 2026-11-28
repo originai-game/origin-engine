@@ -32,12 +32,16 @@ macro_rules! __og_host_bindings_engine {
                 &self,
                 world: u32,
                 resource: String,
-                value: String,
-            ) -> String {
-                $crate::og_engine_write_resource(world, resource, value)
+                value: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_engine_write_resource(
+                    world, resource, &value,
+                ))
             }
-            fn og_engine_resource_layout(&self, world: u32, resource: String) -> String {
-                $crate::host_impl::answer($crate::og_engine_resource_layout(world, resource))
+            fn og_engine_resource_layout(&self, world: u32, resource: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_engine_resource_layout(
+                    world, resource,
+                ))
             }
             fn og_engine_read_resource(&self, world: u32, resource: String) -> Self::Bytes {
                 <Self as $crate::host_impl::HostWire>::bytes_out($crate::og_engine_read_resource(
@@ -49,8 +53,10 @@ macro_rules! __og_host_bindings_engine {
                 world: u32,
                 resource: String,
                 bytes: Self::Bytes,
-            ) -> String {
-                $crate::og_engine_write_resource_bytes(world, resource, &bytes)
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_engine_write_resource_bytes(
+                    world, resource, &bytes,
+                ))
             }
             fn og_host_shared(&self) -> Self::Shared {
                 <Self as $crate::host_impl::HostWire>::shared()
@@ -58,8 +64,10 @@ macro_rules! __og_host_bindings_engine {
             fn og_engine_component_id(&self, world: u32, component: String) -> u32 {
                 $crate::og_engine_component_id(world, component)
             }
-            fn og_engine_component_layout(&self, world: u32, component: String) -> String {
-                $crate::host_impl::answer($crate::og_engine_component_layout(world, component))
+            fn og_engine_component_layout(&self, world: u32, component: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_engine_component_layout(
+                    world, component,
+                ))
             }
             fn og_engine_read_component(&self, world: u32, entity: f64, component: u32) -> u32 {
                 $crate::og_engine_read_component(world, entity, component)
@@ -87,8 +95,8 @@ macro_rules! __og_host_bindings_engine {
                 source: u32,
                 source_field: u32,
                 scale: f64,
-            ) -> String {
-                $crate::host_impl::answer($crate::view_add_scaled(
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::view_add_scaled(
                     view,
                     target,
                     target_field,
@@ -187,18 +195,22 @@ macro_rules! __og_host_bindings_engine {
                 &self,
                 name: String,
                 handler: u32,
-                desc: Option<String>,
-            ) -> String {
-                $crate::host_impl::answer($crate::og_commands_register(name, handler, desc))
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_commands_register(
+                    name,
+                    handler,
+                    desc.as_deref(),
+                ))
             }
-            fn og_commands_parse(&self, script: String) -> String {
-                $crate::host_impl::answer($crate::og_commands_parse(script))
+            fn og_commands_parse(&self, script: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_commands_parse(script))
             }
-            fn og_commands_schedule(&self, world: u32, script: String) -> String {
-                $crate::host_impl::answer($crate::og_commands_schedule(world, script))
+            fn og_commands_schedule(&self, world: u32, script: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_commands_schedule(world, script))
             }
-            fn og_commands_help(&self, world: u32) -> String {
-                $crate::host_impl::json($crate::og_commands_help(world))
+            fn og_commands_help(&self, world: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_commands_help(world))
             }
         }
 
@@ -209,8 +221,8 @@ macro_rules! __og_host_bindings_engine {
             fn og_runtime_probe_tick(&self, runtime_probe: u32) -> u32 {
                 $crate::og_runtime_probe_tick(runtime_probe)
             }
-            fn og_runtime_probe_state(&self, runtime_probe: u32) -> String {
-                $crate::og_runtime_probe_state(runtime_probe)
+            fn og_runtime_probe_state(&self, runtime_probe: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_runtime_probe_state(runtime_probe))
             }
             fn og_runtime_probe_advance(&self, runtime_probe: u32, steps: u32) -> u32 {
                 $crate::og_runtime_probe_advance(runtime_probe, steps)
@@ -221,35 +233,52 @@ macro_rules! __og_host_bindings_engine {
             fn og_runtime_probe_resume(&self, runtime_probe: u32) -> bool {
                 $crate::og_runtime_probe_resume(runtime_probe)
             }
-            fn og_runtime_probe_input(&self, runtime_probe: u32, event: String) -> bool {
-                $crate::og_runtime_probe_input(runtime_probe, event)
+            fn og_runtime_probe_input(&self, runtime_probe: u32, event: Self::Bytes) -> bool {
+                $crate::og_runtime_probe_input(runtime_probe, &event)
             }
             fn og_runtime_probe_accepted(&self, runtime_probe: u32) -> u32 {
                 $crate::og_runtime_probe_accepted(runtime_probe)
             }
-            fn og_runtime_probe_pick(&self, runtime_probe: u32, x: f64, y: f64) -> String {
-                $crate::og_runtime_probe_pick(runtime_probe, x, y)
+            fn og_runtime_probe_pick(&self, runtime_probe: u32, x: f64, y: f64) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_runtime_probe_pick(
+                    runtime_probe,
+                    x,
+                    y,
+                ))
             }
-            fn og_runtime_probe_entity(&self, runtime_probe: u32, id: String) -> String {
-                $crate::og_runtime_probe_entity(runtime_probe, id)
+            fn og_runtime_probe_entity(&self, runtime_probe: u32, id: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_runtime_probe_entity(
+                    runtime_probe,
+                    id,
+                ))
             }
-            fn og_runtime_probe_bounds(&self, runtime_probe: u32, id: String) -> String {
-                $crate::og_runtime_probe_bounds(runtime_probe, id)
+            fn og_runtime_probe_bounds(&self, runtime_probe: u32, id: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_runtime_probe_bounds(
+                    runtime_probe,
+                    id,
+                ))
             }
             fn og_runtime_probe_patch(
                 &self,
                 runtime_probe: u32,
                 id: String,
                 parameter: String,
-                value: String,
+                value: Self::Bytes,
             ) -> bool {
-                $crate::og_runtime_probe_patch(runtime_probe, id, parameter, value)
+                $crate::og_runtime_probe_patch(runtime_probe, id, parameter, &value)
             }
-            fn og_runtime_probe_run(&self, runtime_probe: u32, program: String) -> String {
-                $crate::og_runtime_probe_run(runtime_probe, program)
+            fn og_runtime_probe_run(
+                &self,
+                runtime_probe: u32,
+                program: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_runtime_probe_run(
+                    runtime_probe,
+                    &program,
+                ))
             }
-            fn og_engine_probe_hello(&self, engine_probe: u32) -> String {
-                $crate::og_engine_probe_hello(engine_probe)
+            fn og_engine_probe_hello(&self, engine_probe: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_hello(engine_probe))
             }
             fn og_engine_probe_capture(
                 &self,
@@ -257,141 +286,246 @@ macro_rules! __og_host_bindings_engine {
                 width: Option<u32>,
                 height: Option<u32>,
                 fit: Option<u32>,
-                region: Option<String>,
-            ) -> String {
-                $crate::og_engine_probe_capture(engine_probe, width, height, fit, region)
+                region: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_capture(
+                    engine_probe,
+                    width,
+                    height,
+                    fit,
+                    region.as_deref(),
+                ))
             }
-            fn og_engine_probe_marks(&self, engine_probe: u32, desc: Option<String>) -> String {
-                $crate::og_engine_probe_marks(engine_probe, desc)
+            fn og_engine_probe_marks(
+                &self,
+                engine_probe: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_marks(
+                    engine_probe,
+                    desc.as_deref(),
+                ))
             }
-            fn og_engine_probe_timeline(&self, engine_probe: u32) -> String {
-                $crate::og_engine_probe_timeline(engine_probe)
+            fn og_engine_probe_timeline(&self, engine_probe: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_timeline(engine_probe))
             }
-            fn og_engine_probe_sweep(&self, engine_probe: u32, desc: Option<String>) -> String {
-                $crate::og_engine_probe_sweep(engine_probe, desc)
+            fn og_engine_probe_sweep(
+                &self,
+                engine_probe: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_sweep(
+                    engine_probe,
+                    desc.as_deref(),
+                ))
             }
-            fn og_engine_probe_reload(&self, engine_probe: u32) -> String {
-                $crate::og_engine_probe_reload(engine_probe)
+            fn og_engine_probe_reload(&self, engine_probe: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_reload(engine_probe))
             }
-            fn og_engine_probe_snapshot(&self, engine_probe: u32) -> String {
-                $crate::og_engine_probe_snapshot(engine_probe)
+            fn og_engine_probe_snapshot(&self, engine_probe: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_snapshot(engine_probe))
             }
             fn og_engine_probe_restore(&self, engine_probe: u32, id: String) -> bool {
                 $crate::og_engine_probe_restore(engine_probe, id)
             }
-            fn og_engine_probe_dump(&self, engine_probe: u32, desc: Option<String>) -> String {
-                $crate::og_engine_probe_dump(engine_probe, desc)
+            fn og_engine_probe_dump(
+                &self,
+                engine_probe: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_dump(
+                    engine_probe,
+                    desc.as_deref(),
+                ))
             }
-            fn og_engine_probe_commands(&self, engine_probe: u32, script: String) -> String {
-                $crate::og_engine_probe_commands(engine_probe, script)
+            fn og_engine_probe_commands(&self, engine_probe: u32, script: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_commands(
+                    engine_probe,
+                    script,
+                ))
             }
 
-            fn og_engine_probe_listen(&self, engine_probe: u32, seconds: Option<f64>) -> String {
-                $crate::og_engine_probe_listen(engine_probe, seconds)
+            fn og_engine_probe_listen(
+                &self,
+                engine_probe: u32,
+                seconds: Option<f64>,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_listen(
+                    engine_probe,
+                    seconds,
+                ))
             }
 
-            fn og_engine_probe_memory(&self, engine_probe: u32) -> String {
-                $crate::og_engine_probe_memory(engine_probe)
+            fn og_engine_probe_memory(&self, engine_probe: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_memory(engine_probe))
             }
 
             fn og_engine_probe_describe(
                 &self,
                 engine_probe: u32,
                 joints: Option<String>,
-            ) -> String {
-                $crate::og_engine_probe_describe(engine_probe, joints)
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_describe(
+                    engine_probe,
+                    joints,
+                ))
             }
 
             fn og_engine_probe_capture_views(
                 &self,
                 engine_probe: u32,
-                views: String,
+                views: Self::Bytes,
                 width: Option<u32>,
                 height: Option<u32>,
                 fit: Option<u32>,
-            ) -> String {
-                $crate::og_engine_probe_capture_views(engine_probe, views, width, height, fit)
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_capture_views(
+                    engine_probe,
+                    &views,
+                    width,
+                    height,
+                    fit,
+                ))
             }
 
-            fn og_engine_probe_visible(&self, engine_probe: u32, id: String) -> String {
-                $crate::og_engine_probe_visible(engine_probe, id)
+            fn og_engine_probe_visible(&self, engine_probe: u32, id: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_visible(
+                    engine_probe,
+                    id,
+                ))
             }
 
-            fn og_engine_probe_expect(&self, engine_probe: u32, what: String) -> String {
-                $crate::og_engine_probe_expect(engine_probe, what)
+            fn og_engine_probe_expect(&self, engine_probe: u32, what: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_expect(
+                    engine_probe,
+                    what,
+                ))
             }
 
-            fn og_engine_probe_expectations(&self, engine_probe: u32) -> String {
-                $crate::og_engine_probe_expectations(engine_probe)
+            fn og_engine_probe_expectations(&self, engine_probe: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_expectations(
+                    engine_probe,
+                ))
             }
 
-            fn og_engine_probe_assertions(&self, engine_probe: u32, take: Option<bool>) -> String {
-                $crate::og_engine_probe_assertions(engine_probe, take)
+            fn og_engine_probe_assertions(
+                &self,
+                engine_probe: u32,
+                take: Option<bool>,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_assertions(
+                    engine_probe,
+                    take,
+                ))
             }
             fn og_engine_probe_observe(
                 &self,
                 engine_probe: u32,
-                records: Option<String>,
+                records: Option<Self::Bytes>,
                 types: Option<bool>,
-            ) -> String {
-                $crate::og_engine_probe_observe(engine_probe, records, types)
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_observe(
+                    engine_probe,
+                    records.as_deref(),
+                    types,
+                ))
             }
-            fn og_engine_probe_assertion_events(&self, engine_probe: u32) -> String {
-                $crate::og_engine_probe_assertion_events(engine_probe)
+            fn og_engine_probe_assertion_events(&self, engine_probe: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_assertion_events(
+                    engine_probe,
+                ))
             }
 
-            fn og_engine_probe_pick_ui(&self, engine_probe: u32, x: f64, y: f64) -> String {
-                $crate::og_engine_probe_pick_ui(engine_probe, x, y)
+            fn og_engine_probe_pick_ui(&self, engine_probe: u32, x: f64, y: f64) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_pick_ui(
+                    engine_probe,
+                    x,
+                    y,
+                ))
             }
 
-            fn og_engine_probe_logs(&self, engine_probe: u32, take: Option<bool>) -> String {
-                $crate::og_engine_probe_logs(engine_probe, take)
+            fn og_engine_probe_logs(&self, engine_probe: u32, take: Option<bool>) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_logs(
+                    engine_probe,
+                    take,
+                ))
             }
 
             fn og_engine_probe_set(
                 &self,
                 engine_probe: u32,
                 target: String,
-                value: String,
-            ) -> String {
-                $crate::og_engine_probe_set(engine_probe, target, value)
+                value: Self::Bytes,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_set(
+                    engine_probe,
+                    target,
+                    &value,
+                ))
             }
 
-            fn og_engine_probe_get(&self, engine_probe: u32, target: String) -> String {
-                $crate::og_engine_probe_get(engine_probe, target)
+            fn og_engine_probe_get(&self, engine_probe: u32, target: String) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_get(
+                    engine_probe,
+                    target,
+                ))
             }
         }
 
         impl $crate::host_impl::api::DebugApi for $host {
-            fn og_debug_line(&self, world: u32, from: String, to: String, desc: Option<String>) {
-                $crate::og_debug_line(world, from, to, desc)
+            fn og_debug_line(
+                &self,
+                world: u32,
+                from: Self::Bytes,
+                to: Self::Bytes,
+                desc: Option<Self::Bytes>,
+            ) {
+                $crate::og_debug_line(world, &from, &to, desc.as_deref())
             }
-            fn og_debug_box(&self, world: u32, center: String, size: String, desc: Option<String>) {
-                $crate::og_debug_box(world, center, size, desc)
+            fn og_debug_box(
+                &self,
+                world: u32,
+                center: Self::Bytes,
+                size: Self::Bytes,
+                desc: Option<Self::Bytes>,
+            ) {
+                $crate::og_debug_box(world, &center, &size, desc.as_deref())
             }
             fn og_debug_sphere(
                 &self,
                 world: u32,
-                center: String,
+                center: Self::Bytes,
                 radius: f64,
-                desc: Option<String>,
+                desc: Option<Self::Bytes>,
             ) {
-                $crate::og_debug_sphere(world, center, radius, desc)
+                $crate::og_debug_sphere(world, &center, radius, desc.as_deref())
             }
-            fn og_debug_arrow(&self, world: u32, from: String, to: String, desc: Option<String>) {
-                $crate::og_debug_arrow(world, from, to, desc)
+            fn og_debug_arrow(
+                &self,
+                world: u32,
+                from: Self::Bytes,
+                to: Self::Bytes,
+                desc: Option<Self::Bytes>,
+            ) {
+                $crate::og_debug_arrow(world, &from, &to, desc.as_deref())
             }
-            fn og_debug_axes(&self, world: u32, position: String, size: f64, desc: Option<String>) {
-                $crate::og_debug_axes(world, position, size, desc)
+            fn og_debug_axes(
+                &self,
+                world: u32,
+                position: Self::Bytes,
+                size: f64,
+                desc: Option<Self::Bytes>,
+            ) {
+                $crate::og_debug_axes(world, &position, size, desc.as_deref())
             }
             fn og_debug_text(
                 &self,
                 world: u32,
-                position: String,
+                position: Self::Bytes,
                 text: String,
-                desc: Option<String>,
+                desc: Option<Self::Bytes>,
             ) {
-                $crate::og_debug_text(world, position, text, desc)
+                $crate::og_debug_text(world, &position, text, desc.as_deref())
             }
             fn og_debug_clear(&self, world: u32) {
                 $crate::og_debug_clear(world)
@@ -400,7 +534,7 @@ macro_rules! __og_host_bindings_engine {
                 $crate::og_debug_set_view(world, view)
             }
             fn og_debug_view(&self, world: u32) -> String {
-                $crate::host_impl::json($crate::og_debug_view(world))
+                $crate::og_debug_view(world).to_owned()
             }
             fn og_debug_set_enabled(&self, world: u32, enabled: bool) {
                 $crate::og_debug_set_enabled(world, enabled)
@@ -411,8 +545,8 @@ macro_rules! __og_host_bindings_engine {
         }
 
         impl $crate::host_impl::api::AssertApi for $host {
-            fn og_assert_record(&self, world: u32, record: String) -> u32 {
-                $crate::og_assert_record(world, record)
+            fn og_assert_record(&self, world: u32, record: Self::Bytes) -> u32 {
+                $crate::og_assert_record(world, &record)
             }
         }
     };

@@ -198,17 +198,17 @@ pub(super) fn spawn_in_system(
     Ok(e)
 }
 
-pub fn og_world_spawn(world: u32, desc: Option<String>) -> Result<serde_json::Value, String> {
+pub fn og_world_spawn(world: u32, desc: Option<&[u8]>) -> Result<serde_json::Value, String> {
     if let Some(f) = running(world) {
         return (|| {
             let eng = engine(world)?;
-            let desc = parse(desc.as_deref())?;
+            let desc = crate::host::wire::decode_value(desc)?;
             spawn_in_system(&eng, f, "world.spawn", &desc).map(entity_number)
         })();
     }
     (|| {
         let eng = engine(world)?;
-        let desc = parse(desc.as_deref())?;
+        let desc = crate::host::wire::decode_value(desc)?;
         spawn(&eng, "world.spawn", &desc).map(entity_number)
     })()
 }

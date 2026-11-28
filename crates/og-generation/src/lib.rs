@@ -62,8 +62,8 @@ fn eval_fbm(d: &wire::FbmDesc, x: f32, y: f32, z: f32) -> f32 {
     base.at(x + wx * d.warp, y + wy * d.warp, z + wz * d.warp, flat)
 }
 
-pub fn og_procgen_noise(desc: String, x: f64, y: f64, z: f64) -> f64 {
-    match wire::arg::<wire::FbmDesc>(Some(&desc), "desc") {
+pub fn og_procgen_noise(desc: &[u8], x: f64, y: f64, z: f64) -> f64 {
+    match wire::decode::<wire::FbmDesc>(Some(desc), "desc") {
         Ok(d) => f64::from(eval_fbm(&d, x as f32, y as f32, z as f32)),
         Err(_) => f64::NAN,
     }
@@ -105,8 +105,8 @@ fn eval_fbm_grad(d: &wire::FbmDesc, x: f32, y: f32, z: f32) -> [f32; 4] {
     [v, dx, dy, dz]
 }
 
-pub fn og_procgen_noise_grad(desc: String, x: f64, y: f64, z: f64) -> wire::NoiseGrad {
-    let Ok(d) = wire::arg::<wire::FbmDesc>(Some(&desc), "desc") else {
+pub fn og_procgen_noise_grad(desc: &[u8], x: f64, y: f64, z: f64) -> wire::NoiseGrad {
+    let Ok(d) = wire::decode::<wire::FbmDesc>(Some(desc), "desc") else {
         return wire::NoiseGrad {
             value: f32::NAN,
             dx: f32::NAN,
@@ -123,8 +123,8 @@ pub fn og_procgen_noise_grad(desc: String, x: f64, y: f64, z: f64) -> wire::Nois
     }
 }
 
-pub fn og_procgen_curl_noise(desc: String, x: f64, y: f64, z: f64) -> Vec3 {
-    let Ok(d) = wire::arg::<wire::FbmDesc>(Some(&desc), "desc") else {
+pub fn og_procgen_curl_noise(desc: &[u8], x: f64, y: f64, z: f64) -> Vec3 {
+    let Ok(d) = wire::decode::<wire::FbmDesc>(Some(desc), "desc") else {
         return Vec3::splat(f32::NAN);
     };
     let (x, y, z) = (x as f32, y as f32, z as f32);
@@ -160,10 +160,10 @@ pub fn og_procgen_worley(
     y: f64,
     z: f64,
     three_d: bool,
-    sites: Option<String>,
+    sites: Option<&[u8]>,
 ) -> Vec2 {
     if let Some(sites) = sites {
-        let Ok(sites): Result<Vec<Vec3>, _> = wire::arg(Some(&sites), "sites") else {
+        let Ok(sites): Result<Vec<Vec3>, _> = wire::decode(Some(sites), "sites") else {
             return Vec2::splat(f32::NAN);
         };
         let sites: Vec<_> = sites.iter().map(|p| p.to_array()).collect();
@@ -178,8 +178,8 @@ pub fn og_procgen_worley(
     Vec2::new(s.f1, s.f2)
 }
 
-pub fn og_procgen_noise_grid(desc: Option<String>) -> Result<Vec<f32>, String> {
-    let d: wire::NoiseGridDesc = wire::arg(desc.as_deref(), "desc")?;
+pub fn og_procgen_noise_grid(desc: Option<&[u8]>) -> Result<Vec<f32>, String> {
+    let d: wire::NoiseGridDesc = wire::decode(desc, "desc")?;
     let (w, h) = (d.width, d.height);
     if w == 0 || h == 0 || u64::from(w) * u64::from(h) > 1 << 24 {
         return Err(format!(
@@ -200,8 +200,8 @@ pub fn og_procgen_noise_grid(desc: Option<String>) -> Result<Vec<f32>, String> {
     Ok(out)
 }
 
-pub fn og_procgen_poisson_disk(desc: Option<Vec<u8>>) -> Result<Vec<Vec2>, String> {
-    let d: wire::PoissonDesc = og_api::bin::arg(desc, "desc")?;
+pub fn og_procgen_poisson_disk(desc: Option<&[u8]>) -> Result<Vec<Vec2>, String> {
+    let d: wire::PoissonDesc = wire::decode(desc, "desc")?;
     let pts = procgen::poisson_disk_in(
         d.seed,
         [d.width, d.height],
@@ -236,8 +236,8 @@ fn rect(r: &procgen::CellRect) -> wire::CellRect {
     }
 }
 
-pub fn og_procgen_bsp(desc: Option<Vec<u8>>) -> Result<wire::BspResult, String> {
-    let d: wire::BspDesc = og_api::bin::arg(desc, "desc")?;
+pub fn og_procgen_bsp(desc: Option<&[u8]>) -> Result<wire::BspResult, String> {
+    let d: wire::BspDesc = wire::decode(desc, "desc")?;
     let out = procgen::bsp_rooms(&BspDesc {
         seed: d.seed,
         width: d.width,
@@ -273,8 +273,8 @@ pub fn og_procgen_bsp(desc: Option<Vec<u8>>) -> Result<wire::BspResult, String> 
     })
 }
 
-pub fn og_procgen_wfc(desc: Option<String>) -> Result<wire::WfcResult, String> {
-    let d: wire::WfcDesc = wire::arg(desc.as_deref(), "desc")?;
+pub fn og_procgen_wfc(desc: Option<&[u8]>) -> Result<wire::WfcResult, String> {
+    let d: wire::WfcDesc = wire::decode(desc, "desc")?;
     let tiles = d
         .tiles
         .iter()
@@ -307,11 +307,11 @@ pub fn og_procgen_wfc(desc: Option<String>) -> Result<wire::WfcResult, String> {
     })
 }
 
-pub fn og_procgen_heightmap(desc: Option<Vec<u8>>) -> Result<wire::HeightmapResult, String> {
+pub fn og_procgen_heightmap(desc: Option<&[u8]>) -> Result<wire::HeightmapResult, String> {
     use og_render_data::terrain::generate::{
         Biome, Channel, Generate, Hydraulic, Mask, Moisture, Rivers, Thermal, generate, process,
     };
-    let d: wire::HeightmapDesc = og_api::bin::arg(desc, "desc")?;
+    let d: wire::HeightmapDesc = wire::decode(desc, "desc")?;
     if d.columns < 2 || d.rows < 2 || d.columns > 4097 || d.rows > 4097 {
         return Err(format!(
             "columns x rows is {} x {}: each must be 2 to 4097",
@@ -508,11 +508,11 @@ fn foliage_mesh(
     .transpose()
 }
 
-pub fn og_procgen_plant(desc: Option<Vec<u8>>) -> Result<wire::PlantMeshResult, String> {
+pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, String> {
     use og_shape::generators::plant::{
         Branch, Flowers, Growth, LEVELS, LeafShape, Leaves, Level, Plant, plant,
     };
-    let d: wire::PlantDesc = og_api::bin::arg(desc, "desc")?;
+    let d: wire::PlantDesc = wire::decode(desc, "desc")?;
     let mut spec = Plant {
         seed: d.seed,
         path: d.path.iter().map(|p| p.as_dvec3()).collect(),
@@ -601,10 +601,10 @@ pub fn og_procgen_plant(desc: Option<Vec<u8>>) -> Result<wire::PlantMeshResult, 
     })
 }
 
-pub fn og_procgen_fracture(desc: Option<Vec<u8>>) -> Result<wire::FractureResult, String> {
+pub fn og_procgen_fracture(desc: Option<&[u8]>) -> Result<wire::FractureResult, String> {
     use og_shape::boolean::fracture::{bounds, seeds, voronoi};
     use og_shape::generators::Mesh;
-    let d: wire::FractureDesc = og_api::bin::arg(desc, "desc")?;
+    let d: wire::FractureDesc = wire::decode(desc, "desc")?;
     if d.positions.len() < 9 || !d.positions.len().is_multiple_of(3) {
         return Err("desc.positions must hold at least 3 vertices (x y z floats)".into());
     }

@@ -16,7 +16,6 @@ use crate::host::wire::{
     OneOf, QuestView, RewardView, RollView, SpeakerView, StoryAsset, StoryLine, TextSpan,
     TimerView, record,
 };
-use crate::parse;
 use og_core::Rng;
 use og_ecs::{Entity, QueryDesc, StateBlock, SystemContext, SystemDesc, World};
 use og_story::{Dialogue, Event, Library, Story, Val, Wait};
@@ -718,7 +717,8 @@ fn tr(engine: u32, key: &str, args: &Value) -> String {
     if key.is_empty() {
         return String::new();
     }
-    crate::bind::i18n::og_i18n_t(engine, key.to_string(), Some(args.to_string()))
+    let bytes = crate::host::wire::encode_value(args);
+    crate::bind::i18n::og_i18n_t(engine, key.to_string(), Some(&bytes))
 }
 
 /// Localize first: both the display text and its scalar ranges belong to the

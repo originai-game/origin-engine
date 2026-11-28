@@ -28,8 +28,8 @@ pub fn og_ui_set_haptics(intensity: f64) {
     });
 }
 
-pub fn og_ui_set_virtual_cursor(desc: String) {
-    let d = wire::arg::<Option<wire::VirtualCursorDesc>>(Some(&desc), "desc").unwrap_or_default();
+pub fn og_ui_set_virtual_cursor(desc: &[u8]) {
+    let d = wire::decode::<Option<wire::VirtualCursorDesc>>(Some(desc), "desc").unwrap_or_default();
     let desc = d.map(|d| og_ui_next::tree::VirtualCursorDesc {
         speed: d.speed,
         accel: d.accel_ms,
@@ -54,8 +54,8 @@ pub fn og_ui_tick() -> u32 {
     with_frame("og.ui.tick", |f| f.tick as u32).unwrap_or(0)
 }
 
-pub fn og_ui_preview_viewport(world: u32, viewport: String) {
-    let v = wire::arg::<Option<wire::Viewport>>(Some(&viewport), "viewport").unwrap_or_default();
+pub fn og_ui_preview_viewport(world: u32, viewport: &[u8]) {
+    let v = wire::decode::<Option<wire::Viewport>>(Some(viewport), "viewport").unwrap_or_default();
     let set = v.map(|v| {
         let (a, c) = (v.safe_area, v.covered.unwrap_or_default());
         let n = |x: Option<f32>| x.unwrap_or(0.0);

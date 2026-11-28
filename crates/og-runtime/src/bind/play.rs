@@ -410,11 +410,8 @@ fn finite(v: Vec3, what: &str) -> Result<Vec3, String> {
 }
 
 /// `og.play.candidates`.
-pub fn og_play_candidates(
-    world: u32,
-    desc: Option<String>,
-) -> Result<Vec<wire::Candidate>, String> {
-    let d: wire::CandidatesDesc = wire::arg(desc.as_deref(), "desc")?;
+pub fn og_play_candidates(world: u32, desc: Option<&[u8]>) -> Result<Vec<wire::Candidate>, String> {
+    let d: wire::CandidatesDesc = wire::decode(desc, "desc")?;
     let from = finite(d.from, "desc.from")?;
     let forward = finite(d.forward, "desc.forward")?;
     if forward == Vec3::ZERO {

@@ -19,8 +19,8 @@ pub(super) struct DrawDesc {
     pub(super) rotation: Quat,
 }
 
-pub(super) fn draw_desc(eng: &Engine, desc: Option<String>) -> DrawDesc {
-    let d: wire::DebugDrawDesc = wire::arg(desc.as_deref(), "desc").unwrap_or_default();
+pub(super) fn draw_desc(eng: &Engine, desc: Option<&[u8]>) -> DrawDesc {
+    let d: wire::DebugDrawDesc = wire::decode(desc, "desc").unwrap_or_default();
     let w = d.width;
     DrawDesc {
         color: color4(&d.color, 1.0),
@@ -32,7 +32,7 @@ pub(super) fn draw_desc(eng: &Engine, desc: Option<String>) -> DrawDesc {
     }
 }
 
-pub(super) fn draw(world: u32, desc: Option<String>, shape: impl FnOnce(&DrawDesc) -> Vec<Lines>) {
+pub(super) fn draw(world: u32, desc: Option<&[u8]>, shape: impl FnOnce(&DrawDesc) -> Vec<Lines>) {
     let Ok(eng) = engine(world) else {
         return;
     };
@@ -42,19 +42,19 @@ pub(super) fn draw(world: u32, desc: Option<String>, shape: impl FnOnce(&DrawDes
     rs.geo.draws.extend(sets.into_iter().map(|l| (dd.until, l)));
 }
 
-pub(super) fn arg_vec3(text: &str) -> Vec3 {
-    wire::arg(Some(text), "point").unwrap_or_default()
+pub(super) fn arg_vec3(bytes: &[u8]) -> Vec3 {
+    wire::decode(Some(bytes), "point").unwrap_or_default()
 }
 
-pub fn og_debug_line(world: u32, from: String, to: String, desc: Option<String>) {
-    let (a, b) = (arg_vec3(&from), arg_vec3(&to));
+pub fn og_debug_line(world: u32, from: &[u8], to: &[u8], desc: Option<&[u8]>) {
+    let (a, b) = (arg_vec3(from), arg_vec3(to));
     draw(world, desc, |d| {
         vec![debug::segments(vec![a, b], d.color, d.width)]
     });
 }
 
-pub fn og_debug_box(world: u32, center: String, size: String, desc: Option<String>) {
-    let (c, s) = (arg_vec3(&center), arg_vec3(&size));
+pub fn og_debug_box(world: u32, center: &[u8], size: &[u8], desc: Option<&[u8]>) {
+    let (c, s) = (arg_vec3(center), arg_vec3(size));
     draw(world, desc, |d| {
         let m = Mat4::from_rotation_translation(d.rotation, c);
         vec![debug::segments(
@@ -65,8 +65,8 @@ pub fn og_debug_box(world: u32, center: String, size: String, desc: Option<Strin
     });
 }
 
-pub fn og_debug_sphere(world: u32, center: String, radius: f64, desc: Option<String>) {
-    let c = arg_vec3(&center);
+pub fn og_debug_sphere(world: u32, center: &[u8], radius: f64, desc: Option<&[u8]>) {
+    let c = arg_vec3(center);
     draw(world, desc, |d| {
         vec![debug::segments(
             debug::sphere(c, radius as f32, d.rotation),
@@ -76,27 +76,27 @@ pub fn og_debug_sphere(world: u32, center: String, radius: f64, desc: Option<Str
     });
 }
 
-pub fn og_debug_arrow(world: u32, from: String, to: String, desc: Option<String>) {
-    let (a, b) = (arg_vec3(&from), arg_vec3(&to));
+pub fn og_debug_arrow(world: u32, from: &[u8], to: &[u8], desc: Option<&[u8]>) {
+    let (a, b) = (arg_vec3(from), arg_vec3(to));
     draw(world, desc, |d| {
         let head = (b - a).length() * 0.2;
         vec![debug::segments(debug::arrow(a, b, head), d.color, d.width)]
     });
 }
 
-pub fn og_debug_axes(world: u32, position: String, size: f64, desc: Option<String>) {
-    let p = arg_vec3(&position);
+pub fn og_debug_axes(world: u32, position: &[u8], size: f64, desc: Option<&[u8]>) {
+    let p = arg_vec3(position);
     draw(world, desc, |d| {
         let m = Mat4::from_rotation_translation(d.rotation, p);
         debug::axes(m, size as f32, d.width).into()
     });
 }
 
-pub fn og_debug_text(world: u32, position: String, text: String, desc: Option<String>) {
+pub fn og_debug_text(world: u32, position: &[u8], text: String, desc: Option<&[u8]>) {
     let Ok(eng) = engine(world) else {
         return;
     };
-    let p = arg_vec3(&position);
+    let p = arg_vec3(position);
     let d = draw_desc(&eng, desc);
     eng.render.borrow_mut().geo.texts.push(DebugText {
         until: d.until,

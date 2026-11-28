@@ -152,8 +152,6 @@ pub enum Wire {
     F64,
     /// A string.
     Text,
-    /// Structured data as JSON text.
-    Json,
     /// An interface object: a `u32` handle the host hands out.
     Object,
     /// A game callback: a `u32` id into the runtime's callback table.
@@ -167,8 +165,9 @@ pub enum Wire {
     /// Bytes handed to the engine (`Bytes`, a `Uint8Array`): copied across
     /// as the host's `Self::Bytes`.
     Bytes,
-    /// Structured data carrying TypedArrays or raw Bytes as an 8-byte-aligned
-    /// `OGBP` binary packet (`Self::Bytes` / `Uint8Array`).
+    /// Structured data (structs, lists, maps, options, results, unions,
+    /// TypedArrays, open values) encoded in `OGWire` binary format
+    /// (`Self::Bytes` / `Uint8Array`).
     Binary,
 }
 
@@ -180,7 +179,7 @@ impl Wire {
             Wire::I32 => "i32",
             Wire::U32 | Wire::Object | Wire::Callback => "u32",
             Wire::F64 => "f64",
-            Wire::Text | Wire::Json | Wire::Token => "String",
+            Wire::Text | Wire::Token => "String",
             Wire::Array => "Self::Array",
             Wire::Views => "Self::Views",
             Wire::Bytes | Wire::Binary => "Self::Bytes",
@@ -192,61 +191,11 @@ impl Wire {
             Wire::Unit => "void",
             Wire::Bool => "boolean",
             Wire::I32 | Wire::U32 | Wire::F64 | Wire::Object | Wire::Callback => "number",
-            Wire::Text | Wire::Json | Wire::Token => "string",
+            Wire::Text | Wire::Token => "string",
             Wire::Array => "A",
             Wire::Views => "V",
             Wire::Bytes | Wire::Binary => "Uint8Array",
         }
-    }
-}
-
-/// Whether `ty` (or any struct/union/generic argument it reaches) contains a
-/// TypedArray or `Bytes` payload that should travel via `OGBP` binary wire.
-fn has_binary<'a>(
-    ix: &Index<'a>,
-    f: Option<&Function>,
-    ty: &TypeRef,
-    seen: &mut std::collections::BTreeSet<&'a str>,
-) -> bool {
-    let name = ty.name();
-    if f.is_some_and(|f| f.generics.iter().any(|g| g.name == name)) {
-        return false;
-    }
-    if matches!(
-        name,
-        "Float32Array" | "Float64Array" | "Uint32Array" | "Int32Array" | "Uint8Array" | "Bytes"
-    ) {
-        return true;
-    }
-    if matches!(
-        name,
-        "Value" | "Partial" | "View" | "HandleField" | "FieldValue"
-    ) {
-        return false;
-    }
-    if ty.args().iter().any(|a| has_binary(ix, f, a, seen)) {
-        return true;
-    }
-    match ix.decl(name) {
-        Some(TypeDecl::Struct(s)) => {
-            if !seen.insert(s.name.as_str()) {
-                return false;
-            }
-            s.fields
-                .iter()
-                .any(|fld| has_binary(ix, None, &fld.ty, seen))
-        }
-        Some(TypeDecl::Union(u)) => {
-            if !seen.insert(u.name.as_str()) {
-                return false;
-            }
-            u.cases.iter().any(|c| {
-                c.payload
-                    .as_ref()
-                    .is_some_and(|p| has_binary(ix, None, &TypeRef::named(p), seen))
-            })
-        }
-        _ => false,
     }
 }
 
@@ -255,7 +204,7 @@ pub fn wire(ix: &Index<'_>, f: Option<&Function>, ty: &TypeRef) -> Wire {
     let name = ty.name();
     if let Some(g) = f.and_then(|f| f.generics.iter().find(|g| g.name == name)) {
         return match g.bound.name() {
-            "Fields" => Wire::Json,
+            "Fields" => Wire::Binary,
             _ => Wire::Token,
         };
     }
@@ -276,15 +225,7 @@ pub fn wire(ix: &Index<'_>, f: Option<&Function>, ty: &TypeRef) -> Wire {
             Some(TypeDecl::Enum(_)) => Wire::Text,
             Some(TypeDecl::Interface(_)) => Wire::Object,
             Some(TypeDecl::Callback(_)) => Wire::Callback,
-            _ => {
-                let is_custom = f.is_some_and(|f| f.custom);
-                let mut seen = std::collections::BTreeSet::new();
-                if !is_custom && has_binary(ix, f, ty, &mut seen) {
-                    Wire::Binary
-                } else {
-                    Wire::Json
-                }
-            }
+            _ => Wire::Binary,
         },
     }
 }
@@ -437,15 +378,15 @@ const LIFECYCLE: &[LifecycleMember] = &[
         &[
             ("world", "u32", "number"),
             ("resource", "String", "string"),
-            ("value", "String", "string"),
+            ("value", "Self::Bytes", "Uint8Array"),
         ],
-        "String",
-        "Write some fields of a resource as JSON: the runtime's path for a write a publish build refuses (logged once per system). A Result.",
+        "Self::Bytes",
+        "Write some fields of a resource as OGWire binary: the runtime's path for a write a publish build refuses (logged once per system). A Result.",
     ),
     (
         "og_engine_resource_layout",
         &[("world", "u32", "number"), ("resource", "String", "string")],
-        "String",
+        "Self::Bytes",
         "A resource's packed layout, how the runtime reads and writes its fields as bytes: a Result of `{ epoch, size, fields: [{ name, kind, offset, size, readonly, capacity, variants, element }] }` (`kind`: f32, f64, u32, i32, bool, Vector2, Vector3, Quaternion, Color, Matrix4, handle, str, enum, or list: `element` one of f32, f64, u32, i32, handle and `capacity` its elements, a count lane first, each lane the element's size). Refused for og.Time and og.Rng, whose handles are computed, and for what is not a registered resource.",
     ),
     (
@@ -461,7 +402,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
             ("resource", "String", "string"),
             ("bytes", "Self::Bytes", "Uint8Array"),
         ],
-        "String",
+        "Self::Bytes",
         "Overwrite a resource with packed bytes followed by the layout epoch they were made with (as og_engine_read_resource answers): how the runtime flushes a handle's field writes, once before the next engine call and at the end of every system. Read-only fields keep their value. A Result; refused for a stale epoch, a wrong size, an invalid value or a resource the running system did not declare among its writes.",
     ),
     (
@@ -479,7 +420,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
             ("world", "u32", "number"),
             ("component", "String", "string"),
         ],
-        "String",
+        "Self::Bytes",
         "A component's packed layout, as og_engine_resource_layout answers a resource's, with its number (`id`, og_engine_component_id's) and its fields in the order world.get answers them (by name). A Result; refused for a name this world has not registered as a component.",
     ),
     (
@@ -525,7 +466,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
             ("source_field", "u32", "number"),
             ("scale", "f64", "number"),
         ],
-        "String",
+        "Self::Bytes",
         "ArchetypeView.addScaled: target += source * scale over the view's rows (every row, or those its change filters pass), in place in the columns og_engine_view_column hands out, the fields given by their place in that call's answer. Each f32 element is computed in f64 and rounded once. A Result; refused, with nothing changed, as og_engine_view_column is, for a read-only target or for columns of different sizes.",
     ),
     (
