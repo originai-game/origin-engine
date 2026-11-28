@@ -3,8 +3,8 @@
 //! bundle the integrity call reads.
 
 use crate::{
-    BUNDLE, DECODED_IMAGES, FETCHER, FILES, IMAGE_DECODER, INFLATED, INFLATER, NORMAL_XYRA,
-    ORPHANED, REQUESTED, TEXTURES, TRANSCODER, TRANSCODING, UNTRANSCODED, VIDEO,
+    DECODED_IMAGES, FETCHER, FILES, IMAGE_DECODER, INFLATED, INFLATER, NORMAL_XYRA, ORPHANED,
+    REQUESTED, TEXTURES, TRANSCODER, TRANSCODING, UNTRANSCODED, VIDEO,
 };
 use og_runtime::Fetch;
 use wasm_bindgen::prelude::*;
@@ -444,107 +444,6 @@ pub fn og_web_fail_image(key: f64, reason: String) {
 #[wasm_bindgen]
 pub fn og_web_set_fetcher(fetch: js_sys::Function) {
     FETCHER.with(|f| *f.borrow_mut() = Some(fetch));
-}
-
-use og_runtime::host_impl::json_string;
-
-/// The cooked outputs a bundle's manifest lists, for the Worker's preload:
-/// JSON `[{ "id", "file", "type" }]` in manifest order, with `"group"` on an
-/// output of a streaming group (it is read from the group's pack, not from
-/// its own file), and `"preload":true` for an explicitly used font-pack
-/// face, or `{ "error": reason }` for a manifest that does not
-/// parse.
-#[wasm_bindgen]
-pub fn og_web_bundle_files(manifest: String) -> String {
-    match og_bundle::runtime::Bundle::from_manifest(&manifest) {
-        Ok(bundle) => {
-            let bundle = std::rc::Rc::new(bundle);
-            BUNDLE.with(|cell| *cell.borrow_mut() = Some((manifest.clone(), bundle.clone())));
-            let items: Vec<String> = bundle
-                .manifest()
-                .outputs()
-                .map(|o| {
-                    let group = o
-                        .group
-                        .as_deref()
-                        .map(|g| format!(",\"group\":{}", json_string(g)))
-                        .unwrap_or_default();
-                    let preload = if bundle.manifest().preload.contains(&o.file) {
-                        ",\"preload\":true"
-                    } else {
-                        ""
-                    };
-                    format!(
-                        "{{\"id\":{},\"file\":{},\"type\":{}{group}{preload}}}",
-                        json_string(&o.id),
-                        json_string(&o.file),
-                        json_string(&o.ty)
-                    )
-                })
-                .chain(bundle.manifest().requires.iter().map(|r| {
-                    format!(
-                        "{{\"id\":\"\",\"type\":\"og.Bundle\",\"file\":{},\"integrity\":{}}}",
-                        json_string(&r.file),
-                        json_string(&r.integrity)
-                    )
-                }))
-                .collect();
-            format!("[{}]", items.join(","))
-        }
-        Err(e) => format!("{{\"error\":{}}}", json_string(&e.to_string())),
-    }
-}
-
-/// Each file of `manifest`'s bundle under `cooked/` with its Subresource
-/// Integrity metadata, as JSON `{ "<file>": "sha384-…" }`: every output,
-/// streaming group pack and og.motion's model. A boot from an asset base
-/// (docs/web-export.md §Asset base) fetches each file with its integrity,
-/// so the browser refuses bytes that differ from what was cooked. An empty
-/// `manifest` names the one last parsed; `{ "error" }` when it does not parse.
-#[wasm_bindgen]
-pub fn og_web_bundle_integrity(manifest: String) -> String {
-    let Some(bundle) = bundle_of(&manifest) else {
-        return format!(
-            "{{\"error\":{}}}",
-            json_string("the cook's manifest does not parse")
-        );
-    };
-    let m = bundle.manifest();
-    let files = m
-        .outputs()
-        .map(|o| (&o.file, &o.integrity))
-        .chain(m.streams.iter().map(|g| (&g.file, &g.integrity)))
-        .chain(m.requires.iter().map(|f| (&f.file, &f.integrity)))
-        .chain(m.motion.iter().map(|f| (&f.file, &f.integrity)));
-    let items: std::collections::BTreeMap<_, _> = files.collect();
-    let items: Vec<String> = items
-        .into_iter()
-        .map(|(f, i)| format!("{}:{}", json_string(f), json_string(i)))
-        .collect();
-    format!("{{{}}}", items.join(","))
-}
-
-/// The bundle of `manifest`, parsed once and kept (s58): the texture calls
-/// below run once or twice per texture of a boot with the same manifest,
-/// and `Bundle::from_manifest` of a large one costs milliseconds. An empty
-/// `manifest` names the one the last call parsed (the Worker then hands the
-/// text over once); `None` when it does not parse, or when it is empty and
-/// none was parsed yet.
-fn bundle_of(manifest: &str) -> Option<std::rc::Rc<og_bundle::runtime::Bundle>> {
-    BUNDLE.with(|cell| {
-        let mut cell = cell.borrow_mut();
-        if let Some((text, bundle)) = cell.as_ref()
-            && (manifest.is_empty() || text.as_str() == manifest)
-        {
-            return Some(bundle.clone());
-        }
-        if manifest.is_empty() {
-            return None;
-        }
-        let bundle = std::rc::Rc::new(og_bundle::runtime::Bundle::from_manifest(manifest).ok()?);
-        *cell = Some((manifest.to_string(), bundle.clone()));
-        Some(bundle)
-    })
 }
 
 /// The boot's cache fill (og-runtime's `prepare_textures`): the game's

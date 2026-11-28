@@ -372,10 +372,19 @@ function host(): void {
       // A generated game-owned theme cooks only its shared assets and declared CJK fallback
       // from the installed archive, with localized controls laid out and focusable.
       step = new Step("9 core default and generated UI style dependencies");
+      const { decodeBundleManifest } = await import(join(HERE, "..", "..", "packages", "engine", "src", "bundle-manifest.ts"));
+      const readManifest = (dir: string) => decodeBundleManifest(new Uint8Array(readFileSync(join(dir, "cooked", "bundle.ogb"))));
       const stylePacks = (game: string): Set<string> => {
         og(step, game, "cook", ".");
-        const cooked = readFileSync(join(game, "cooked", ".cook.ogt"), "utf8");
-        return new Set([...cooked.matchAll(/@styles\/([a-z0-9-]+)\//g)].map((m) => m[1]!));
+        const manifest = readManifest(game);
+        const found = new Set<string>();
+        for (const a of manifest.assets) {
+          for (const s of [a.source, ...a.outputs.map((o) => o.id)]) {
+            const m = /^@styles\/([a-z0-9-]+)\//.exec(s);
+            if (m) found.add(m[1]!);
+          }
+        }
+        return found;
       };
       const core = scaffold(step, work, "demo-core", "--name", "Demo Core");
       writeFileSync(join(core, "src", "main.ts"), 'import {og} from "@origingame/engine";export default og.game({});\n');
@@ -453,9 +462,10 @@ export default og.game({
       for (const d of packDirs) for (const f of filesOf(d)) packBytes.set(sha256(f), f);
       const packNames = packDirs.map((d) => d.split(/[\\/]/).at(-1)!);
       og(step, demo, "cook", ".");
-      const cookText = readFileSync(join(demo, "cooked", ".cook.ogt"), "utf8");
+      const demoManifest = readManifest(demo);
       const leaks: string[] = [];
-      if (/^asset "base\/vfx\//m.test(cookText)) leaks.push(`.cook.ogt cooks ${[...cookText.matchAll(/^asset "(base\/vfx\/[^"]+)"/gm)].map((m) => m[1]).join(", ")}`);
+      const demoVfx = demoManifest.assets.map((a) => a.source).filter((s) => s.startsWith("base/vfx/"));
+      if (demoVfx.length) leaks.push(`bundle.ogb cooks ${demoVfx.join(", ")}`);
       for (const top of ["cooked", "dist"]) {
         for (const f of filesOf(join(demo, top))) {
           const rel = f.slice(demo.length + 1);
@@ -467,7 +477,7 @@ export default og.game({
       if (leaks.length) step.fail(`a game with no effect pack ships pack files:\n  ${leaks.join("\n  ")}`);
       og(step, runner, "vfx", "add", fixture, ".");
       og(step, runner, "cook", ".");
-      if (!readFileSync(join(runner, "cooked", ".cook.ogt"), "utf8").includes('asset "base/vfx/spark-pack/burst"')) step.fail("og vfx add of the fixture pack cooked no base/vfx/spark-pack/burst: the check above cannot see a pack");
+      if (!readManifest(runner).assets.some((a) => a.source === "base/vfx/spark-pack/burst")) step.fail("og vfx add of the fixture pack cooked no base/vfx/spark-pack/burst: the check above cannot see a pack");
       log(`   ${packDirs.length} pack(s) checked (${packNames.join(", ")}), ${packBytes.size} file(s): none in demo's cooked/ or dist/; spark-pack cooks once added`);
 
     

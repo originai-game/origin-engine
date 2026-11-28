@@ -109,7 +109,7 @@ pub fn findings(root: &Path) -> Vec<Value> {
                 "warning",
                 "bvh-share",
                 w["message"].as_str().unwrap_or("").to_string(),
-                "write `model { raycast false }` in the model's .ogt if nothing raycasts against it, or raise budgets.bvhShare in project.ts",
+                "set `options: { raycast: false }` in the model's file.import declaration if nothing raycasts against it, or raise budgets.bvhShare in project.ts",
             );
             f["asset"] = json!(source);
             for k in ["budget", "limit", "value"] {

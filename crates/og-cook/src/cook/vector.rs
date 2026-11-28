@@ -365,7 +365,6 @@ fn draw(ctx: &Ctx, el: &Element, parent: &Style, mesh: &mut Mesh) -> Result<(), 
 pub(crate) static VECTOR: KindDef = KindDef {
     name: "vector",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_vector,

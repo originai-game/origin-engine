@@ -4,9 +4,9 @@
 //   bun src/node/web-build.ts --project <dir> --entry <src/main.ts> --out <dist>
 //       [--publish] [--json] [--settings <json>]
 //
-// `--settings` is project.ogt as og read and checked it (name, id, engine
+// `--settings` is project.ts as og read and checked it (name, id, engine
 // and the `publish` block); without it the defaults apply. The profile is
-// the cooked manifest's (`profile` in cooked/.cook.ogt). Writes
+// the cooked manifest's (`profile` in cooked/bundle.ogb). Writes
 // into <dist>:
 //
 //   index.html                 the player shell (shell/page.ts): boot splash, gate, error card, badge;
@@ -60,6 +60,7 @@ import bindingsJson from "../../types/bindings.json" with { type: "json" };
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { availableParallelism } from "node:os";
 import { bundleGame, ENGINE_ROOT } from "./build.ts";
+import { decodeBundleManifest, MANIFEST_FILE, type BundleManifest } from "../bundle-manifest.ts";
 import { unhashed } from "../sourcemap.ts";
 import { decoderSource } from "../web/audio-decoder.ts";
 import { av1WorkerSource } from "../web/video.ts";
@@ -198,7 +199,7 @@ export interface PublishSettings {
   readonly modules: "cdn" | "local";
 }
 
-/** A game's profile, its creation form's as the cook records it (`profile` in cooked/.cook.ogt, og-bundle's look::Profile). */
+/** A game's profile, its creation form's as the cook records it (`profile` in cooked/bundle.ogb, og-bundle's look::Profile). */
 export type GameProfile = "2d" | "3d";
 
 export interface ProjectSettings {
@@ -254,23 +255,28 @@ export interface BuildFile {
 interface PublishAssets {
   readonly input: string;
   readonly manifest: string;
+  readonly manifestBytes: Uint8Array;
   readonly removed_files: string[];
   readonly omitted: Array<{ id: string; file: string; bytes: number }>;
   readonly computed: Array<{ source: string; line: number; prefix: string; reason: string }>;
 }
 
-function publishAssets(project: string, manifest: string): PublishAssets {
+function publishAssets(project: string, cookedManifestBytes: Uint8Array): PublishAssets {
   const path = join(project, ".og", "publish-assets.json");
   const value: unknown = JSON.parse(readFileSync(path, "utf8"));
+  const expectedInput = integrityOf(cookedManifestBytes);
   const file = (v: unknown): v is string => typeof v === "string" && v.length > 0 && !isAbsolute(v) && !v.includes("\\") && !v.split("/").some((p) => p === ".." || p === "." || p === "");
   if (!(typeof value === "object" && value !== null
-    && "input" in value && value.input === manifest
-    && "manifest" in value && typeof value.manifest === "string"
+    && "input" in value && value.input === expectedInput
+    && "manifest" in value && file(value.manifest)
     && "removed_files" in value && Array.isArray(value.removed_files) && value.removed_files.every(file)
     && "omitted" in value && Array.isArray(value.omitted) && value.omitted.every((r: unknown) => typeof r === "object" && r !== null && "id" in r && typeof r.id === "string" && "file" in r && file(r.file) && "bytes" in r && typeof r.bytes === "number" && Number.isSafeInteger(r.bytes) && r.bytes >= 0)
     && "computed" in value && Array.isArray(value.computed) && value.computed.every((r: unknown) => typeof r === "object" && r !== null && "source" in r && typeof r.source === "string" && "line" in r && typeof r.line === "number" && Number.isSafeInteger(r.line) && r.line > 0 && "prefix" in r && typeof r.prefix === "string" && "reason" in r && typeof r.reason === "string")
   )) throw new Error(`${path}: invalid or stale publication plan; retry og build to refresh it`);
-  return value as PublishAssets;
+  const manifestPath = join(project, value.manifest);
+  if (!existsSync(manifestPath)) throw new Error(`${path}: missing pruned manifest ${value.manifest}; retry og build to refresh it`);
+  const manifestBytes = new Uint8Array(readFileSync(manifestPath));
+  return { ...(value as Omit<PublishAssets, "manifestBytes">), manifestBytes };
 }
 
 /** og-build.json (docs/web-export.md §The manifest). */
@@ -386,40 +392,26 @@ export interface StreamGroupFile {
 }
 
 /** A cooked manifest's streaming groups and the files of their outputs (written by og cook; crates/og-bundle/src/runtime.rs). */
-export function streamGroupsOf(manifest: string): { groups: Array<{ name: string; file: string; priority: number; memory: number; assets: string[] }>; grouped: string[] } {
-  const groups: Array<{ name: string; file: string; priority: number; memory: number; assets: string[] }> = [];
+export function streamGroupsOf(manifest: BundleManifest): { groups: Array<{ name: string; file: string; priority: number; memory: number; assets: string[] }>; grouped: string[] } {
+  const groups = manifest.streams.map((g) => ({
+    name: g.name,
+    file: g.file,
+    priority: g.priority,
+    memory: g.memory,
+    assets: [...g.assets],
+  }));
   const grouped: string[] = [];
   const standalone = new Set<string>();
-  let output: { file?: string; group?: boolean } | null = null;
-  let group: (typeof groups)[number] | null = null;
-  const unquote = (v: string) => JSON.parse(v) as string;
-  for (const line of manifest.split("\n")) {
-    let m: RegExpExecArray | null;
-    if ((m = /^stream ("(?:[^"\\]|\\.)*") \{$/.exec(line))) {
-      group = { name: unquote(m[1]!), file: "", priority: 0, memory: 0, assets: [] };
-      groups.push(group);
-    } else if (/^\S/.test(line)) group = null;
-    if (group) {
-      if ((m = /^  file ("(?:[^"\\]|\\.)*")$/.exec(line))) group.file = unquote(m[1]!);
-      else if ((m = /^  priority (-?\d+)$/.exec(line))) group.priority = Number(m[1]);
-      else if ((m = /^  memory (\d+)$/.exec(line))) group.memory = Number(m[1]);
-      else if ((m = /^  asset ("(?:[^"\\]|\\.)*")$/.exec(line))) group.assets.push(unquote(m[1]!));
-      continue;
-    }
-    if (/^  output /.test(line)) output = {};
-    else if (output && /^  \}$/.test(line)) {
-      if (output.group && output.file) grouped.push(output.file);
-      else if (output.file) standalone.add(output.file);
-      output = null;
-    } else if (output && (m = /^    file ("(?:[^"\\]|\\.)*")$/.exec(line))) output.file = unquote(m[1]!);
-    else if (output && /^    group "/.test(line)) output.group = true;
+  for (const output of manifest.outputs) {
+    if (output.group !== undefined) grouped.push(output.file);
+    else standalone.add(output.file);
   }
   return { groups, grouped: [...new Set(grouped)].filter((file) => !standalone.has(file)) };
 }
 
 /** Explicit font-pack faces the cook placed in the boot (paths under the export). */
-function preloadsOf(manifest: string): Set<string> {
-  return new Set([...manifest.matchAll(/^preload ("(?:[^"\\]|\\.)*")$/gm)].map((m) => `cooked/${JSON.parse(m[1]!) as string}`));
+function preloadsOf(manifest: BundleManifest): Set<string> {
+  return new Set(manifest.preload.map((file) => `cooked/${file}`));
 }
 
 /** Files, raw bytes and compressed bytes (the size table's codec). */
@@ -1004,19 +996,25 @@ export async function webBuild(project: string, entry: string, out: string, publ
   const settings = given ?? settingsOf(project);
   const p = settings.publish;
   const cooked = join(project, "cooked");
-  if (!existsSync(join(cooked, ".cook.ogt"))) return fail(`${cooked} has no cooked bundle; retry og build to prepare it automatically`);
-  const cookedManifest = readFileSync(join(cooked, ".cook.ogt"), "utf8");
+  const cookedManifestPath = join(cooked, MANIFEST_FILE);
+  if (!existsSync(cookedManifestPath)) return fail(`${cooked} has no cooked bundle; retry og build to prepare it automatically`);
+  const cookedManifestBytes = new Uint8Array(readFileSync(cookedManifestPath));
+  let cookedManifest: BundleManifest;
+  try {
+    cookedManifest = decodeBundleManifest(cookedManifestBytes);
+  } catch (error) {
+    return fail(`${cookedManifestPath}: ${error instanceof Error ? error.message : String(error)}; retry og build to refresh it`);
+  }
   const deliveryPath = join(project, ".og/cook/delivery.json");
   const delivery: Array<{ directory: string; boot: boolean; files: string[] }> = existsSync(deliveryPath)
     ? JSON.parse(readFileSync(deliveryPath, "utf8")) : [];
-  const deliveryManifests = delivery.map((pack) => ({ ...pack, text: readFileSync(join(cooked, pack.directory, ".cook.ogt"), "utf8") }));
-  // The game's profile: the cook's, from project.ogt's creation form (og-bundle's look::project_profile).
-  const profile = /^profile "(2d|3d)"$/m.exec(cookedManifest)?.[1] as GameProfile | undefined;
-  if (!profile) return fail(`${cooked}/.cook.ogt has no profile; retry og build to refresh it`);
+  const deliveryManifests = delivery.map((pack) => ({ ...pack, manifest: decodeBundleManifest(new Uint8Array(readFileSync(join(cooked, pack.directory, MANIFEST_FILE)))) }));
+  // The game's profile: the cook's, from project.ts's creation form (og-bundle's look::project_profile).
+  const profile: GameProfile = cookedManifest.profile;
   let assets: PublishAssets | null = null;
   {
     try {
-      assets = publishAssets(project, cookedManifest);
+      assets = publishAssets(project, cookedManifestBytes);
     } catch (error) {
       return fail(`cannot read publication plan: ${String(error)}; retry og build to refresh it`);
     }
@@ -1107,7 +1105,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
   if (publish && p.modules === "cdn" && single && single.base === "") {
     process.stderr.write(`og build: note: this engine (${ENGINE_VERSION}) names no CDN for its modules (an engine built in a checkout), so they are copied into ${join(out, "modules")}\n`);
   }
-  const finalManifest = assets?.manifest ?? cookedManifest;
+  const finalManifest = assets ? decodeBundleManifest(assets.manifestBytes) : cookedManifest;
   const usesRuntimeBundle = (reachedGameFiles ?? []).some((f) => {
     if (!f.startsWith(project + sep) || !existsSync(f)) return false;
     return /\bog\.load\.bundle\b/.test(readFileSync(f, "utf8"));
@@ -1115,9 +1113,9 @@ export async function webBuild(project: string, entry: string, out: string, publ
   // Only ship the Basis transcoder when the build can load Basis textures
   // (or in dev builds / remote content / runtime bundles), and only ship the
   // AV1 fallback decoder when video is present or referenced.
-  const allManifests = deliveryManifests.length ? deliveryManifests.map((p) => p.text).join("\n") : finalManifest;
-  const needsBasis = !publish || Boolean(p.content) || usesRuntimeBundle || /^    type "?og\.(?:Texture|TextureArray|Lightmap)"?[ \t]*$/m.test(allManifests);
-  const needsAv1 = Boolean(p.content) || usesRuntimeBundle || referenced.includes("video") || /^    type "?og\.Video(?:Stream|Chunk)?"?[ \t]*$/m.test(allManifests) || VIDEO_STREAM.test(allManifests);
+  const allManifests = deliveryManifests.length ? deliveryManifests.map((pack) => pack.manifest) : [finalManifest];
+  const needsBasis = !publish || Boolean(p.content) || usesRuntimeBundle || allManifests.some((m) => m.outputs.some((o) => o.type === "og.Texture" || o.type === "og.TextureArray" || o.type === "og.Lightmap"));
+  const needsAv1 = Boolean(p.content) || usesRuntimeBundle || referenced.includes("video") || allManifests.some((m) => m.outputs.some((o) => o.type === "og.Video" || o.type === "og.VideoStream" || o.type === "og.VideoChunk" || VIDEO_STREAM.test(o.file)));
   if (needsBasis) cpSync(vendor, join(out, "basis"), { recursive: true });
   // The AV1 fallback decoder, fetched only by a browser without AV1 in WebCodecs (src/web/video.ts).
   const av1 = join(ENGINE_ROOT, "dist", "av1", "og-av1.wasm");
@@ -1138,13 +1136,9 @@ export async function webBuild(project: string, entry: string, out: string, publ
       if (!runtimeFiles.has(relative(join(out, "cooked"), path).split("\\").join("/"))) rmSync(path);
     }
   }
-  // The cook's own timings and art-contract log (og cook --report) are not the game's.
-  rmSync(join(out, "cooked", ".cook-times.ogt"), { force: true });
-  rmSync(join(out, "cooked", ".conform.ogt"), { force: true });
-  rmSync(join(out, "cooked", ".assets.ogt"), { force: true });
   if (assets) {
     for (const file of assets.removed_files) rmSync(join(out, "cooked", file), { force: true });
-    writeFileSync(join(out, "cooked", ".cook.ogt"), assets.manifest);
+    writeFileSync(join(out, "cooked", MANIFEST_FILE), assets.manifestBytes);
   }
   // Streaming groups: a grouped output is read from its group's pack, so its own file is not shipped.
   const split = streamGroupsOf(finalManifest);
@@ -1152,12 +1146,12 @@ export async function webBuild(project: string, entry: string, out: string, publ
   for (const f of split.grouped) rmSync(join(out, "cooked", f), { force: true });
   const packs = new Set(split.groups.map((g) => `cooked/${g.file}`));
   const streamGroups = deliveryManifests.length
-    ? deliveryManifests.flatMap((pack) => streamGroupsOf(pack.text).groups.map((g) => ({ ...g, file: pack.directory ? `${pack.directory}/${g.file}` : g.file })))
+    ? deliveryManifests.flatMap((pack) => streamGroupsOf(pack.manifest).groups.map((g) => ({ ...g, file: pack.directory ? `${pack.directory}/${g.file}` : g.file })))
     : split.groups;
   for (const pack of deliveryManifests) {
     const prefix = pack.directory ? `cooked/${pack.directory}/` : "cooked/";
-    for (const group of streamGroupsOf(pack.text).groups) packs.add(`${prefix}${group.file}`);
-    for (const preload of preloadsOf(pack.text)) preloads.add(`${prefix}${preload.slice("cooked/".length)}`);
+    for (const group of streamGroupsOf(pack.manifest).groups) packs.add(`${prefix}${group.file}`);
+    for (const preload of preloadsOf(pack.manifest)) preloads.add(`${prefix}${preload.slice("cooked/".length)}`);
     if (!pack.boot) for (const file of pack.files) packs.add(`cooked/${file}`);
   }
   if (existsSync(join(out, MOTION_MODEL))) packs.add(MOTION_MODEL);
@@ -1201,7 +1195,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
     const path = relative(out, f).split("\\").join("/");
     return !packs.has(path) && !SOUND_CHUNK.test(path) && !TEXTURE_MIPS.test(path) && (!FONT_FACE.test(path) || preloads.has(path)) && !VIDEO_STREAM.test(path);
   });
-  const cookedBytes = firstGroup.filter((f) => !f.endsWith(".cook.ogt")).reduce((n, f) => n + statSync(f).size, 0);
+  const cookedBytes = firstGroup.filter((f) => basename(f) !== MANIFEST_FILE).reduce((n, f) => n + statSync(f).size, 0);
   // The build id a crash report names: the bundles whose stacks the maps resolve.
   const bundles = ["game.js", "play.js", "audio-worklet.js"];
   const buildId = sha256(bundles.map((f) => `${f}\0${sha256(new Uint8Array(readFileSync(join(out, served(f)))))}\n`).join("")).slice(0, 16);
@@ -1230,7 +1224,7 @@ export async function webBuild(project: string, entry: string, out: string, publ
     files: names,
     // The package on its asset base: the boot fetches the manifest against
     // this integrity, and every other file against the manifest's.
-    ...(p.assets ? { assets: { base: p.assets, manifest: integrityOf(new Uint8Array(readFileSync(join(out, "cooked", ".cook.ogt")))) } } : {}),
+    ...(p.assets ? { assets: { base: p.assets, manifest: integrityOf(new Uint8Array(readFileSync(join(out, "cooked", MANIFEST_FILE)))) } } : {}),
     ...(p.content ? { content: p.content } : {}),
     // The page resolves a module base given as "" against itself (shell/page.ts).
     ...(single ? { modules: { single, ...(laneModules ? { lanes: laneModules } : {}) } } : {}),
@@ -1372,7 +1366,7 @@ export async function sizesOf(out: string, publish: boolean): Promise<BuildSizes
   const sizes = await sizesOfFiles(paths, publish);
   const files: SizeRow[] = paths.map((path, i) => ({ path: relative(out, path), bytes: sizes[i]!.bytes, compressed: sizes[i]!.size, codec: sizes[i]!.codec }));
   const total = files.reduce((t, f) => ({ bytes: t.bytes + f.bytes, compressed: t.compressed + f.compressed }), { bytes: 0, compressed: 0 });
-  const preloads = preloadsOf(readFileSync(join(out, "cooked", ".cook.ogt"), "utf8"));
+  const preloads = preloadsOf(decodeBundleManifest(new Uint8Array(readFileSync(join(out, "cooked", MANIFEST_FILE)))));
   // The split modules the boot puts in place (og-build.json `modules`, null for an unsplit engine).
   const manifest = join(out, BUILD_MANIFEST);
   const build = existsSync(manifest) ? JSON.parse(readFileSync(manifest, "utf8")) as Partial<BuildManifest> : null;

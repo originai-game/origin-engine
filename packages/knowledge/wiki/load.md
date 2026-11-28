@@ -2,7 +2,7 @@
 
 # The `load` module
 
-Load cooked output: `og cook` turns content/**/*.ts and imported assets into cooked/ (.ogb blobs and the internal manifest cooked/.cook.ogt). The runtime reads only cooked/.
+Load cooked output: `og cook` turns content/**/*.ts and imported assets into cooked/ (.ogb blobs and the binary manifest cooked/bundle.ogb). The runtime reads only cooked/.
 
 Paths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`models/ship.glb`). Every blob is checked against the manifest's type, type hash and cook stamp.
 
@@ -15,7 +15,7 @@ The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be 
 
 ```ogt
 module load {
-  doc "Load cooked output: `og cook` turns content/**/*.ts and imported assets into cooked/ (.ogb blobs and the internal manifest cooked/.cook.ogt). The runtime reads only cooked/."
+  doc "Load cooked output: `og cook` turns content/**/*.ts and imported assets into cooked/ (.ogb blobs and the binary manifest cooked/bundle.ogb). The runtime reads only cooked/."
   doc "Paths are cooked asset ids: a canonical TS content id (`base/scenes/main`) or an importer's actual output id (`models/ship.glb`). Every blob is checked against the manifest's type, type hash and cook stamp."
   doc "The bundle opens before GameDesc.scene spawns. Manifests and blobs may still be fetching: keep pending handles and query status before instantiating. Pending loads complete at tick boundaries."
   # declarations follow, each on its own page

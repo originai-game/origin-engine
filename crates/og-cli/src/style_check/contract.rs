@@ -50,7 +50,11 @@ pub struct Contract {
     pub max_frames: u32,
 }
 
-fn field<'a>(look: &'a LookFile, resource: &str, name: &str) -> Option<&'a og_core::ogt::Value> {
+fn field<'a>(
+    look: &'a LookFile,
+    resource: &str,
+    name: &str,
+) -> Option<&'a og_cook::look::LookValue> {
     look.blocks
         .iter()
         .find(|b| b.resource == resource)?
@@ -60,8 +64,8 @@ fn field<'a>(look: &'a LookFile, resource: &str, name: &str) -> Option<&'a og_co
 
 fn num(look: &LookFile, resource: &str, name: &str) -> f64 {
     field(look, resource, name)
-        .and_then(|v| v.as_number())
-        .map_or(0.0, |n| n.as_f64())
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0)
 }
 
 fn word(look: &LookFile, resource: &str, name: &str, zero: &str) -> String {
@@ -80,7 +84,7 @@ fn line_colour(look: &LookFile) -> [u8; 3] {
         .and_then(|b| b.get("color"));
     match v {
         Some([r, g, b]) => {
-            let c = |x: &og_core::ogt::Value| x.as_number().map_or(0.0, |n| n.as_f32());
+            let c = |x: &og_cook::look::LookValue| x.as_f32().unwrap_or(0.0);
             [srgb8(c(r)), srgb8(c(g)), srgb8(c(b))]
         }
         _ => LINE_RGB,
@@ -88,11 +92,11 @@ fn line_colour(look: &LookFile) -> [u8; 3] {
 }
 
 /// One look value as JSON: a number, `true`/`false`, a word or a string.
-fn value_json(v: &og_core::ogt::Value) -> Value {
+fn value_json(v: &og_cook::look::LookValue) -> Value {
     match v {
-        og_core::ogt::Value::Number(n) => json!(n.as_f64()),
-        og_core::ogt::Value::String(s) => json!(s),
-        og_core::ogt::Value::Word(w) => match w.as_str() {
+        og_cook::look::LookValue::Number(n) => json!(*n),
+        og_cook::look::LookValue::String(s) => json!(s),
+        og_cook::look::LookValue::Word(w) => match w.as_str() {
             "true" => json!(true),
             "false" => json!(false),
             w => json!(w),
@@ -110,10 +114,7 @@ fn art_blocks(look: &LookFile) -> Value {
         };
         let mut fields = serde_json::Map::new();
         for (name, values, _) in &b.fields {
-            let numbers: Option<Vec<f32>> = values
-                .iter()
-                .map(|v| v.as_number().map(|n| n.as_f32()))
-                .collect();
+            let numbers: Option<Vec<f32>> = values.iter().map(|v| v.as_f32()).collect();
             let v = match (name.as_str(), values.as_slice(), numbers) {
                 // A colour is cooked linear: written back as the sRGB a look writes.
                 ("color", [_, _, _, ..], Some(n)) => json!(format!(

@@ -261,6 +261,8 @@ pub fn expected_header(name: &str) -> Option<u64> {
 pub fn format_stamp() -> u64 {
     let mut h = StableHasher::new();
     h.write_u64(identities(&Area::ALL));
+    h.write_str(manifest::BundleManifest::NAME);
+    h.write_u64(manifest::BundleManifest::type_hash());
     for &(name, hash) in kinds() {
         h.write_str(name);
         h.write_u64(hash);
@@ -280,9 +282,11 @@ macro_rules! row {
     };
 }
 
+pub mod manifest;
 mod scene_effects;
 mod world;
 
+pub use manifest::*;
 pub use scene_effects::*;
 pub use world::*;
 

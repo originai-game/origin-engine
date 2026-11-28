@@ -1,6 +1,5 @@
 //! Source moves with parsed static-reference edits, prepared before any write.
 use super::{assets, ts_refs};
-use og_core::ogt::Document;
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::ops::Range;
@@ -44,46 +43,6 @@ fn renamed(value: &str, from: &str, to: &str) -> Option<String> {
     (suffix.is_empty() || suffix.starts_with('#')).then(|| format!("{prefix}{to}{suffix}"))
 }
 
-/// The document parser validates escapes and grammar; this scan keeps the
-/// original formatting and comments by locating only quoted value tokens.
-fn ogt_literals(text: &str) -> Result<Vec<ts_refs::Literal>, String> {
-    Document::parse(text).map_err(|e| e.to_string())?;
-    let bytes = text.as_bytes();
-    let (mut i, mut literals) = (0, Vec::new());
-    while i < bytes.len() {
-        match bytes[i] {
-            b'#' => {
-                while i < bytes.len() && bytes[i] != b'\n' {
-                    i += 1;
-                }
-            }
-            b'"' => {
-                let start = i;
-                i += 1;
-                while i < bytes.len() && bytes[i] != b'"' {
-                    i += if bytes[i] == b'\\' { 2 } else { 1 };
-                }
-                i += 1;
-                let doc =
-                    Document::parse(&format!("type literal\n---\nvalue {}\n", &text[start..i]))
-                        .map_err(|e| e.to_string())?;
-                literals.push(ts_refs::Literal {
-                    value: doc
-                        .body
-                        .get("value")
-                        .expect("literal entry")
-                        .string(0)
-                        .map_err(|e| e.to_string())?
-                        .to_owned(),
-                    range: start..i,
-                });
-            }
-            _ => i += 1,
-        }
-    }
-    Ok(literals)
-}
-
 fn rewrite(text: &str, literals: Vec<ts_refs::Literal>, from: &str, to: &str) -> String {
     let mut edits: Vec<(Range<usize>, String)> = literals
         .into_iter()
@@ -103,28 +62,6 @@ fn rewrite(text: &str, literals: Vec<ts_refs::Literal>, from: &str, to: &str) ->
         text.replace_range(range, &value);
     }
     text
-}
-
-fn documents(dir: &Path, paths: &mut Vec<PathBuf>) -> Result<(), String> {
-    for entry in std::fs::read_dir(dir).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        if entry.file_name().to_string_lossy().starts_with('.') {
-            continue;
-        }
-        let ty = entry.file_type().map_err(|e| e.to_string())?;
-        if ty.is_dir() {
-            documents(&entry.path(), paths)?;
-        } else if entry.path().extension().is_some_and(|e| e == "ogt") {
-            if ty.is_symlink() {
-                return Err(format!(
-                    "{}: refusing to rewrite a symlink",
-                    entry.path().display()
-                ));
-            }
-            paths.push(entry.path());
-        }
-    }
-    Ok(())
 }
 
 /// Move one raw source and matching static source-path literals. Content IDs
@@ -170,9 +107,7 @@ pub fn move_asset(root: &Path, from: &str, to: &str) -> Result<MoveReport, Strin
             }
         }
     }
-    let mut paths = Vec::new();
-    documents(&assets, &mut paths)?;
-    paths.extend(assets::game_typescript(&root)?);
+    let mut paths = assets::game_typescript(&root)?;
     paths.extend(moves.keys().cloned());
     paths.sort();
     paths.dedup();
@@ -185,10 +120,10 @@ pub fn move_asset(root: &Path, from: &str, to: &str) -> Result<MoveReport, Strin
     if Path::new(from).parent() != Path::new(to).parent()
         && matches!(
             super::ext(from).as_str(),
-            "gltf" | "glb" | "obj" | "fbx" | "ogt" | "tmj" | "ldtk"
+            "gltf" | "glb" | "obj" | "fbx" | "tmj" | "ldtk"
         )
     {
-        report.warnings.push(format!("{from}: directory changed; review source-relative dependencies inside this asset (only OGT/TS asset-id literals are rewritten)"));
+        report.warnings.push(format!("{from}: directory changed; review source-relative dependencies inside this asset (only TS asset-id literals are rewritten)"));
     }
     let mut changes = Vec::new();
     for path in paths {
@@ -201,30 +136,22 @@ pub fn move_asset(root: &Path, from: &str, to: &str) -> Result<MoveReport, Strin
         }
         let before = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        let after = if matches!(
-            extension,
-            "ogt" | "ts" | "tsx" | "js" | "jsx" | "mts" | "mjs"
-        ) {
+        let after = if matches!(extension, "ts" | "tsx" | "js" | "jsx" | "mts" | "mjs") {
             let text =
                 std::str::from_utf8(&before).map_err(|e| format!("{}: {e}", path.display()))?;
-            let literals = if extension == "ogt" {
-                ogt_literals(text).map_err(|e| format!("{}: {e}", path.display()))?
-            } else {
-                let refs = ts_refs::parse(&path, text)?;
-                for computed in refs.computed {
-                    let prefix = crate::runtime::asset_id(&computed.prefix);
-                    if from.starts_with(prefix) {
-                        report.warnings.push(format!(
-                            "{}:{}: computed load with prefix {:?} may need a manual edit",
-                            path.strip_prefix(&root).unwrap().display(),
-                            computed.line,
-                            computed.prefix
-                        ));
-                    }
+            let refs = ts_refs::parse(&path, text)?;
+            for computed in refs.computed {
+                let prefix = crate::runtime::asset_id(&computed.prefix);
+                if from.starts_with(prefix) {
+                    report.warnings.push(format!(
+                        "{}:{}: computed load with prefix {:?} may need a manual edit",
+                        path.strip_prefix(&root).unwrap().display(),
+                        computed.line,
+                        computed.prefix
+                    ));
                 }
-                refs.literals
-            };
-            rewrite(text, literals, from, to).into_bytes()
+            }
+            rewrite(text, refs.literals, from, to).into_bytes()
         } else {
             before.clone()
         };

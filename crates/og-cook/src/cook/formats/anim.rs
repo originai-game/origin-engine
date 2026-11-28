@@ -1346,7 +1346,6 @@ fn cook_with(
 pub(crate) static RIG: KindDef = KindDef {
     name: "rig",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan: plan_rig,
@@ -1380,7 +1379,6 @@ impl Job for RigJob<'_> {
 pub(crate) static MOTION_ACTION: KindDef = KindDef {
     name: "motion-action",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan: plan_motion_action,

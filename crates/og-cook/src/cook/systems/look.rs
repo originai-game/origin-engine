@@ -38,9 +38,8 @@ pub use super::look_styles::{
 };
 use super::{CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, stamp};
 use crate::format::{self, Area, BlobKind};
-use crate::look::{LookFile, MAX_EXTENDS, hex_to_linear};
+use crate::look::{LookFile, LookValue as Value, MAX_EXTENDS, hex_to_linear};
 use og_blob::BlobWriter;
-use og_core::ogt::{Number, Value};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -360,8 +359,8 @@ pub fn preset_documents() -> Result<Vec<(String, String)>, String> {
 /// `false` as booleans, other words as strings).
 fn look_json(look: &LookFile) -> serde_json::Value {
     let value = |v: &Value| match v {
-        Value::Number(n) => {
-            let x = n.as_f64();
+        Value::Number(x) => {
+            let x = *x;
             if x.fract() == 0.0 && x.abs() < 9e15 {
                 serde_json::json!(x as i64)
             } else {
@@ -632,21 +631,14 @@ fn lay_mood(base: &LookFile, mood: &str, keys: &[&str]) -> Result<LookFile, Stri
                     out.blocks.last_mut().expect("just pushed")
                 }
             };
-            let layer_numbers: Option<Vec<f64>> = values
-                .iter()
-                .map(|v| v.as_number().map(Number::as_f64))
-                .collect();
+            let layer_numbers: Option<Vec<f64>> = values.iter().map(Value::as_f64).collect();
             let default = default_numbers(decl.default);
             let numeric = matches!(decl.column, "f32" | "u32" | "i32" | "Vector2" | "Vector3");
             let value = match layer_numbers {
                 Some(l) if numeric && !l.is_empty() && l.len() == default.len() => {
                     let have: Vec<f64> = target
                         .get(field)
-                        .and_then(|v| {
-                            v.iter()
-                                .map(|x| x.as_number().map(Number::as_f64))
-                                .collect::<Option<Vec<f64>>>()
-                        })
+                        .and_then(|v| v.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>())
                         .filter(|v| v.len() == default.len())
                         .unwrap_or_else(|| default.clone());
                     have.iter()
@@ -680,14 +672,13 @@ fn lay_mood(base: &LookFile, mood: &str, keys: &[&str]) -> Result<LookFile, Stri
     Ok(out)
 }
 
-/// What a handle column takes: the asset kinds by extension.
+/// What a handle column takes: the asset kinds by extension (for `@` built-ins).
 fn handle_extensions(column: &str) -> Option<&'static [&'static str]> {
     Some(match column {
         "Texture" => &["png", "jpg", "jpeg", "webp", "tga", "psd", "dds"],
         "Lut" => &["cube"],
         "Palette" => &["hex", "gpl"],
-        "EnvironmentMap" => &["ogt"],
-        "Post" => &["ogt"],
+        "EnvironmentMap" | "Post" => &[],
         _ => return None,
     })
 }
@@ -700,7 +691,8 @@ fn word(v: &[Value]) -> Option<&str> {
 }
 
 fn number(n: f64) -> Value {
-    Value::Number(Number::from_f64(n).expect("a finite number"))
+    assert!(n.is_finite(), "a finite number");
+    Value::Number(n)
 }
 
 /// A bound canonical ref, or an engine built-in checked by extension.
@@ -798,7 +790,7 @@ fn check(look: &mut LookFile, known: &dyn Fn(&str) -> bool) -> Result<(), String
             let numbers = |n: usize| -> Result<Vec<f64>, String> {
                 let out: Vec<f64> = values
                     .iter()
-                    .filter_map(|v| v.as_number().map(Number::as_f64))
+                    .filter_map(Value::as_f64)
                     .filter(|x| x.is_finite())
                     .collect();
                 if out.len() != n || values.len() != n {
@@ -842,8 +834,7 @@ fn check(look: &mut LookFile, known: &dyn Fn(&str) -> bool) -> Result<(), String
                 }
                 for v in values.iter() {
                     let x = v
-                        .as_number()
-                        .map(Number::as_f64)
+                        .as_f64()
                         .filter(|x| x.is_finite())
                         .ok_or_else(|| format!("{at} is a list of {} numbers", decl.column))?;
                     let whole = matches!(decl.column, "u32" | "i32");
@@ -1059,7 +1050,6 @@ pub(crate) fn cook_palette(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
 pub(crate) static LUT: KindDef = KindDef {
     name: "lut",
     extensions: &["cube"],
-    types: &[],
     by_content: true,
     streams: true,
     plan: plan_lut,
@@ -1099,7 +1089,6 @@ impl Job for LutJob<'_> {
 pub(crate) static LOOK: KindDef = KindDef {
     name: "look",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: true,
     plan: plan_look,
@@ -1132,7 +1121,6 @@ impl Job for LookJob<'_> {
 pub(crate) static PALETTE: KindDef = KindDef {
     name: "palette",
     extensions: &["hex", "gpl"],
-    types: &[],
     by_content: true,
     streams: true,
     plan: plan_palette,

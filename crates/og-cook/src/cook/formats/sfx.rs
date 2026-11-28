@@ -210,7 +210,6 @@ fn cook_desc(desc: &SfxDesc, stamp: u64) -> Result<(Vec<u8>, String), CookError>
 pub(crate) static SFX: KindDef = KindDef {
     name: "sound",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: true,
     plan: plan_sfx,

@@ -1,25 +1,23 @@
 //! A world server's configuration: the worlds it serves, the interest grid,
 //! the rates and caps, and the movement rules each avatar kind is held to.
-//! Read from a `world-server` `.ogt` file (`og world-server --config F`):
+//! Read from a JSON file (`og world-server --config F`):
 //!
-//! ```text
-//! type world-server
-//! ---
-//! worlds "main" "plaza"     # the worlds a client may join (empty: any name)
-//! cellSize 128              # the interest grid's cell, metres
-//! radius 2                  # cells around a client's own that it sees
-//! maxVisible 64             # the most avatars one client is sent
-//! tickHz 20                 # the server's snapshot rate
-//! bytesPerSecond 32768      # the most bytes a second one client is sent
-//! maxPlayers 2000           # the most clients at once
-//! teleport any              # any | none: whether a jump past the speed rule is taken
-//! bounds -1e7 -1e4 -1e7 1e7 1e4 1e7   # min x y z, max x y z
-//! kind 0 {                  # the rules of avatar kind 0
-//!   maxSpeed 60             # m/s
+//! ```json
+//! {
+//!   "worlds": ["main", "plaza"],
+//!   "cellSize": 128,
+//!   "radius": 2,
+//!   "maxVisible": 64,
+//!   "tickHz": 20,
+//!   "bytesPerSecond": 32768,
+//!   "maxPlayers": 2000,
+//!   "teleport": "any",
+//!   "bounds": [-1e7, -1e4, -1e7, 1e7, 1e4, 1e7],
+//!   "kinds": { "0": { "maxSpeed": 60 } }
 //! }
 //! ```
 
-use og_core::ogt;
+use serde_json::Value;
 
 /// The movement rules of one avatar kind.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,62 +90,99 @@ impl Config {
         self.worlds.is_empty() || self.worlds.iter().any(|w| w == world)
     }
 
-    /// Read a `world-server` document.
+    /// Read a `world-server` JSON configuration document.
     pub fn parse(text: &str) -> Result<Config, String> {
-        let doc = ogt::parse(text).map_err(|e| e.to_string())?;
-        if doc.ty != "world-server" {
-            return Err(format!("a `{}` file, not a `world-server` one", doc.ty));
-        }
+        let root: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let obj = root
+            .as_object()
+            .ok_or_else(|| "world-server config must be a JSON object".to_string())?;
         let mut c = Config::default();
-        let num = |e: &ogt::Entry, i| e.number(i).map(|n| n.as_f64()).map_err(|e| e.to_string());
-        for e in &doc.body.entries {
-            let at = |m: &str| format!("line {}: {} {m}", e.line, e.key);
-            match e.key.as_str() {
+        let num = |v: &Value, key: &str| -> Result<f64, String> {
+            v.as_f64()
+                .filter(|n| n.is_finite())
+                .ok_or_else(|| format!("{key} takes a finite number"))
+        };
+        for (key, value) in obj {
+            let at = |m: &str| format!("{key} {m}");
+            match key.as_str() {
                 "worlds" => {
-                    c.worlds = (0..e.values.len())
-                        .map(|i| e.string(i).map(str::to_string).map_err(|x| x.to_string()))
-                        .collect::<Result<_, _>>()?
+                    let arr = value
+                        .as_array()
+                        .ok_or_else(|| at("takes an array of strings"))?;
+                    c.worlds = arr
+                        .iter()
+                        .map(|v| {
+                            v.as_str()
+                                .map(str::to_string)
+                                .ok_or_else(|| at("takes an array of strings"))
+                        })
+                        .collect::<Result<_, _>>()?;
                 }
-                "cellSize" => c.cell_size = positive(num(e, 0)?, &at)?,
-                "radius" => c.radius = whole(num(e, 0)?, 0.0, 8.0, &at)? as i32,
-                "maxVisible" => c.max_visible = whole(num(e, 0)?, 1.0, 1024.0, &at)? as usize,
-                "tickHz" => c.tick_hz = whole(num(e, 0)?, 1.0, 60.0, &at)? as u32,
+                "cellSize" => c.cell_size = positive(num(value, key)?, &at)?,
+                "radius" => c.radius = whole(num(value, key)?, 0.0, 8.0, &at)? as i32,
+                "maxVisible" => c.max_visible = whole(num(value, key)?, 1.0, 1024.0, &at)? as usize,
+                "tickHz" => c.tick_hz = whole(num(value, key)?, 1.0, 60.0, &at)? as u32,
                 "bytesPerSecond" => {
-                    c.bytes_per_second = whole(num(e, 0)?, 1024.0, 1.0e8, &at)? as usize
+                    c.bytes_per_second = whole(num(value, key)?, 1024.0, 1.0e8, &at)? as usize
                 }
-                "maxPlayers" => c.max_players = whole(num(e, 0)?, 1.0, 1.0e6, &at)? as usize,
-                "lingerTicks" => c.linger_ticks = whole(num(e, 0)?, 0.0, 1.0e5, &at)? as u32,
+                "maxPlayers" => c.max_players = whole(num(value, key)?, 1.0, 1.0e6, &at)? as usize,
+                "lingerTicks" => c.linger_ticks = whole(num(value, key)?, 0.0, 1.0e5, &at)? as u32,
                 "eventsPerSecond" => {
-                    c.events_per_second = whole(num(e, 0)?, 0.0, 1000.0, &at)? as u32
+                    c.events_per_second = whole(num(value, key)?, 0.0, 1000.0, &at)? as u32
                 }
                 "teleport" => {
-                    c.teleport = match e.word(0).map_err(|x| x.to_string())? {
-                        "any" => TeleportPolicy::Any,
-                        "none" => TeleportPolicy::None,
-                        _ => return Err(at("takes `any` or `none`")),
+                    c.teleport = match value.as_str() {
+                        Some("any") => TeleportPolicy::Any,
+                        Some("none") => TeleportPolicy::None,
+                        _ => return Err(at("takes `\"any\"` or `\"none\"`")),
                     }
                 }
                 "bounds" => {
-                    let v = (0..6).map(|i| num(e, i)).collect::<Result<Vec<_>, _>>()?;
+                    let arr = value.as_array().ok_or_else(|| at("takes 6 numbers"))?;
+                    if arr.len() != 6 {
+                        return Err(at("takes 6 numbers"));
+                    }
+                    let v = arr
+                        .iter()
+                        .map(|x| num(x, key))
+                        .collect::<Result<Vec<_>, _>>()?;
                     c.bounds_min = [v[0], v[1], v[2]];
                     c.bounds_max = [v[3], v[4], v[5]];
                     if (0..3).any(|a| c.bounds_min[a] >= c.bounds_max[a]) {
                         return Err(at("takes a min below its max on every axis"));
                     }
                 }
-                "kind" => {
-                    let k = whole(num(e, 0)?, 0.0, f64::from(u32::MAX), &at)? as u32;
-                    let mut r = KindRules::default();
-                    for f in e.block.iter().flat_map(|b| &b.entries) {
-                        match f.key.as_str() {
-                            "maxSpeed" => r.max_speed = positive(num(f, 0)?, &at)? as f32,
-                            other => return Err(at(&format!("has no field `{other}`"))),
+                "kinds" => {
+                    let map = value
+                        .as_object()
+                        .ok_or_else(|| at("takes an object mapping kind id to rules"))?;
+                    for (k_str, rules_val) in map {
+                        let k: u32 = k_str
+                            .parse()
+                            .map_err(|_| at(&format!("invalid kind id `{k_str}`")))?;
+                        let rules_obj = rules_val
+                            .as_object()
+                            .ok_or_else(|| at(&format!("kind `{k_str}` must be an object")))?;
+                        let mut r = KindRules::default();
+                        for (field, fv) in rules_obj {
+                            match field.as_str() {
+                                "maxSpeed" => {
+                                    r.max_speed = positive(num(fv, "maxSpeed")?, &|m| {
+                                        format!("kinds.{k_str}.maxSpeed {m}")
+                                    })? as f32
+                                }
+                                other => {
+                                    return Err(at(&format!(
+                                        "kind `{k_str}` has no field `{other}`"
+                                    )));
+                                }
+                            }
                         }
+                        c.kinds.retain(|(n, _)| *n != k);
+                        c.kinds.push((k, r));
                     }
-                    c.kinds.retain(|(n, _)| *n != k);
-                    c.kinds.push((k, r));
                 }
-                _ => return Err(format!("line {}: no setting `{}`", e.line, e.key)),
+                _ => return Err(format!("no setting `{key}`")),
             }
         }
         Ok(c)

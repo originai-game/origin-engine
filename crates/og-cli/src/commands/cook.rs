@@ -298,7 +298,7 @@ pub fn slowest_lines(r: &Report) -> Vec<String> {
     let rows = r.slowest(10);
     let width = rows.iter().map(|a| a.source.len()).max().unwrap_or(0);
     let mut out = vec![format!(
-        "og cook: the slowest {} asset(s) by their last cook (cooked/{}):",
+        "og cook: the slowest {} asset(s) by their last cook ({}):",
         rows.len(),
         og_cook::COOK_TIMES
     )];

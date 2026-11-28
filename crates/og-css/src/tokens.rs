@@ -1,7 +1,5 @@
 //! The CSS value lexer: one declaration's value as tokens.
 
-use og_core::ogt::{self, Value};
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Tok {
     Ident(String),
@@ -187,7 +185,24 @@ pub fn tok_text(t: &Tok) -> String {
 }
 
 pub fn quoted(s: &str) -> String {
-    ogt::value_text(&Value::String(s.to_string())).unwrap_or_default()
+    let mut out = String::with_capacity(s.len() + 2);
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                use std::fmt::Write;
+                let _ = write!(out, "\\u{{{:x}}}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
 }
 
 pub fn camel(s: &str) -> String {

@@ -391,7 +391,7 @@ pub fn cook(
         paths.push((name.clone(), path));
     }
     if !paths.is_empty() {
-        writer.raw("paths", og_timeline::paths_to_text(&paths).into_bytes(), 1);
+        writer.raw("paths", og_timeline::paths_to_bytes(&paths), 1);
     }
     notes.push(format!(
         "{} entities, {} component table(s), {} model reference(s)",
@@ -405,7 +405,6 @@ pub fn cook(
 pub(crate) static SCENE: KindDef = KindDef {
     name: "scene",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_scene,
@@ -413,7 +412,6 @@ pub(crate) static SCENE: KindDef = KindDef {
 pub(crate) static PREFAB: KindDef = KindDef {
     name: "prefab",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_scene,

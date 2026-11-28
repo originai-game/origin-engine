@@ -65,28 +65,8 @@ fn kind_by_extension(ext: &str) -> Option<Kind> {
     kinds::by_extension(ext)
 }
 
-/// The kind an `.ogt` of this `type` cooks as; `None`: not an asset.
-fn ogt_kind(ty: &str) -> Option<Kind> {
-    kinds::by_type(ty)
-}
-
-/// The type an `.ogt`'s name says and does not hold: `<name>.<type>.ogt`
-/// names its type, so `menu.prefab.ogt` cooking as anything but a
-/// prefab is reported. A name whose last part is no type says nothing.
-pub(crate) fn misnamed(rel: &str, kind: Kind) -> Option<&str> {
-    let stem = rel.rsplit('/').next()?.strip_suffix(".ogt")?;
-    let (_, named) = stem.rsplit_once('.')?;
-    (ogt_kind(named)? != kind).then_some(named)
-}
-
-/// Whether an `.ogt` of type `ty` has lines of its own below its header
-/// (CSS declarations, a recipe), which `.ogt`'s reader leaves alone.
-pub fn own_lines(ty: &str) -> bool {
-    ty == "style"
-}
-
 /// The extensions of the texts the scan reads more than once.
-const TEXTS: [&str; 2] = ["ogt", "json"];
+const TEXTS: [&str; 1] = ["json"];
 
 pub(crate) fn scan_with(
     assets_dir: &Path,
@@ -422,48 +402,38 @@ pub(crate) fn scan_with(
             (None, "ogt") => {
                 let text = String::from_utf8(read(rel, path)?)
                     .map_err(|_| CookError(format!("{}: not UTF-8 text", path.display())))?;
-                // Styles and UI documents have lines of their own (CSS
-                // declarations): their header says what they are.
-                let own_lines = Document::parse_header(&text).is_ok_and(|h| own_lines(&h.ty));
-                let doc = if own_lines {
-                    Document::parse_header(&text)
-                } else {
-                    Document::parse(&text)
-                };
-                match doc {
-                    Ok(doc) if doc.ty == "import" => {
-                        early_errors.push((rel.clone(), "import", "OGT import settings and directory defaults are removed; declare content/**/*.ts with file.import({ kind, source, ...settings })".into()));
-                        continue;
-                    }
-                    Ok(doc) if doc.ty == "style" => {
-                        early_errors.push((rel.clone(), "style", "style.ogt is removed; export file.pack or file.theme from content/**/*.ts and load its canonical ID with og.load.style".into()));
-                        continue;
-                    }
-                    Ok(doc) if super::author::KINDS.iter().any(|(name, _)| *name == doc.ty) => {
+                let ty = text
+                    .lines()
+                    .map(str::trim)
+                    .find(|l| !l.is_empty() && !l.starts_with('#'))
+                    .and_then(|l| l.strip_prefix("type "))
+                    .and_then(|rest| rest.split_whitespace().next())
+                    .unwrap_or("");
+                match ty {
+                    "import" => early_errors.push((
+                        rel.clone(),
+                        "import",
+                        "OGT import settings and directory defaults are removed; declare content/**/*.ts with file.import({ kind, source, ...settings })".into(),
+                    )),
+                    "style" => early_errors.push((
+                        rel.clone(),
+                        "style",
+                        "style.ogt is removed; export file.pack or file.theme from content/**/*.ts and load its canonical ID with og.load.style".into(),
+                    )),
+                    t if super::author::KINDS.iter().any(|(name, _)| *name == t) => {
                         early_errors.push((
                             rel.clone(),
                             "author",
-                            format!("{} OGT authoring is removed; write content/**/*.ts exporting file[{:?}] from @origingame/engine/author", doc.ty, doc.ty),
+                            format!("{t} OGT authoring is removed; write content/**/*.ts exporting file[{t:?}] from @origingame/engine/author"),
                         ));
-                        continue;
                     }
-                    Ok(doc) if let Some(kind) = ogt_kind(&doc.ty) => kind,
-                    Ok(doc) => {
-                        early_errors.push((
-                            rel.clone(),
-                            "scene",
-                            format!(
-                                "an .ogt of type '{}' is not a cookable asset; use og api list --kind file to find the author entry for each domain",
-                                doc.ty
-                            ),
-                        ));
-                        continue;
-                    }
-                    Err(e) => {
-                        early_errors.push((rel.clone(), "scene", e.to_string()));
-                        continue;
-                    }
+                    _ => early_errors.push((
+                        rel.clone(),
+                        "scene",
+                        "OGT authoring is removed; write content/**/*.ts using @origingame/engine/author (`og api list --kind file` lists every domain)".into(),
+                    )),
                 }
+                continue;
             }
             _ => {
                 ignored.push(rel.clone());

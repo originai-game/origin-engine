@@ -195,12 +195,19 @@ fn inputs(root: &Path, code: &[PathBuf]) -> std::io::Result<BTreeMap<PathBuf, St
 fn outputs(root: &Path) -> std::io::Result<BTreeMap<PathBuf, Stat>> {
     let mut files = BTreeMap::new();
     tree(&root.join("cooked"), &mut files)?;
-    let plan = root.join(".og/publish-assets.json");
-    files.insert(plan.clone(), stat(&plan)?);
+    for file in [
+        ".og/publish-assets.json",
+        super::assets::SIDECAR,
+        super::assets::PUBLISH_MANIFEST,
+    ] {
+        let path = root.join(file);
+        files.insert(path.clone(), stat(&path)?);
+    }
     for file in [
         super::delivery::BUILD_MANIFEST,
         super::delivery::REPORT,
         super::look::REPORT,
+        super::report::CONFORM_LOG,
     ] {
         let path = root.join(file);
         if path.exists() {

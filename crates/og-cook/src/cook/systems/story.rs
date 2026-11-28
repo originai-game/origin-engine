@@ -283,7 +283,6 @@ pub(crate) fn check_flows(
 pub(crate) static DIALOGUE: KindDef = KindDef {
     name: "dialogue",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan: plan_dialogue,
@@ -292,7 +291,6 @@ pub(crate) static DIALOGUE: KindDef = KindDef {
 pub(crate) static QUEST: KindDef = KindDef {
     name: "quest",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan: plan_quest,

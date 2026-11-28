@@ -410,7 +410,6 @@ pub fn artboard(bytes: &[u8], name: &str) -> Result<og_rive::Artboard, String> {
 pub(crate) static RIVE: KindDef = KindDef {
     name: "rive",
     extensions: &["riv"],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_rive,

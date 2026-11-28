@@ -32,7 +32,7 @@ mod build;
 mod glb;
 pub(crate) mod grammar;
 pub(crate) mod parse;
-pub(super) mod terrain;
+pub(crate) mod terrain;
 mod texts;
 
 use super::*;
@@ -42,7 +42,6 @@ use super::*;
 pub(crate) static DISTRICT: KindDef = KindDef {
     name: "district",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_nothing,
@@ -52,7 +51,6 @@ pub(crate) static DISTRICT: KindDef = KindDef {
 pub(crate) static GRAMMAR: KindDef = KindDef {
     name: "grammar",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_nothing,
@@ -62,7 +60,6 @@ pub(crate) static GRAMMAR: KindDef = KindDef {
 pub(crate) static MATERIALS: KindDef = KindDef {
     name: "materials",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_check,
@@ -256,14 +253,13 @@ pub(crate) fn expand(
             extra.push(source);
         }
     }
-    for (id, carve) in carves {
+    for carve in carves {
         // Settings enter the cook stamp. A nav bake reading this terrain
         // needs the same carve and must invalidate when its streets move.
-        let carve = carve.with(og_core::ogt::Value::String(id.clone()));
         for s in sources.iter_mut() {
             // Navigation consumes the terrain's shared checked surface, so
             // only the owning terrain receives these native district stamps.
-            if s.rel != id {
+            if s.rel != carve.terrain {
                 continue;
             }
             s.settings.carves.push(carve.clone());

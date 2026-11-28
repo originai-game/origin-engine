@@ -167,7 +167,6 @@ fn bind_resources(
 pub(crate) static EMITTER: KindDef = KindDef {
     name: "emitter",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan,
@@ -175,7 +174,6 @@ pub(crate) static EMITTER: KindDef = KindDef {
 pub(crate) static EFFECT: KindDef = KindDef {
     name: "effect",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan,

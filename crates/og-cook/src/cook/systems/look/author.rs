@@ -30,9 +30,13 @@ pub(super) fn declaration(value: &Json, line: &dyn Fn(&str) -> usize) -> Result<
     }
     fn scalar(value: &Json, word: bool) -> Result<Value, String> {
         match value {
-            Json::Number(n) => Number::from_f64(n.as_f64().ok_or("look number is not finite")?)
-                .map(Value::Number)
-                .map_err(|e| e.to_string()),
+            Json::Number(n) => {
+                let x = n.as_f64().ok_or("look number is not finite")?;
+                if !x.is_finite() {
+                    return Err("look number is not finite".into());
+                }
+                Ok(Value::Number(x))
+            }
             Json::Bool(b) => Ok(Value::Word(b.to_string())),
             Json::String(s) if word => Ok(Value::Word(s.clone())),
             _ => identity(value)

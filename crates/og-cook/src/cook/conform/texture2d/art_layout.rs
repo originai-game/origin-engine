@@ -34,7 +34,7 @@ fn block<'a>(look: &'a LookFile, resource: &str, field: &str) -> Option<&'a [Val
 
 fn num(look: &LookFile, resource: &str, field: &str) -> f64 {
     match block(look, resource, field) {
-        Some([v, ..]) => v.as_number().map_or(0.0, |n| n.as_f64()),
+        Some([v, ..]) => v.as_f64().unwrap_or(0.0),
         _ => default(resource, field).first().copied().unwrap_or(0.0),
     }
 }
@@ -66,7 +66,7 @@ fn list(look: &LookFile, resource: &str, field: &str) -> Vec<u32> {
     block(look, resource, field)
         .unwrap_or_default()
         .iter()
-        .filter_map(|v| v.as_number().map(|n| n.as_f64() as u32))
+        .filter_map(|v| v.as_f64().map(|n| n as u32))
         .collect()
 }
 
@@ -84,7 +84,7 @@ fn named(assets: &Path, id: &str) -> Option<Vec<u8>> {
 /// none of them.
 pub(in crate::cook) fn paint_of(full: &LookFile, assets: &Path) -> Result<Paint, String> {
     let paper = match block(full, "Stylise", "watercolorPaper") {
-        Some(v) if v.len() == 3 => [0, 1, 2].map(|i| v[i].as_number().map_or(1.0, |n| n.as_f64())),
+        Some(v) if v.len() == 3 => [0, 1, 2].map(|i| v[i].as_f64().unwrap_or(1.0)),
         _ => [1.0; 3],
     };
     let mut paint = Paint {
@@ -139,9 +139,7 @@ impl Art {
             _ => None,
         };
         let line_rgb = match block(full, "ArtLine", "color") {
-            Some(v) if v.len() == 3 => {
-                [0, 1, 2].map(|i| v[i].as_number().map_or(0.0, |n| n.as_f64()))
-            }
+            Some(v) if v.len() == 3 => [0, 1, 2].map(|i| v[i].as_f64().unwrap_or(0.0)),
             _ => {
                 let d = default("ArtLine", "color");
                 [0, 1, 2].map(|i| d.get(i).copied().unwrap_or(0.0))

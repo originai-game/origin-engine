@@ -1460,7 +1460,6 @@ pub fn import_ldtk(
 pub(crate) static TILESET: KindDef = KindDef {
     name: "tileset",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_tileset,
@@ -1504,7 +1503,6 @@ impl Job for TilesetJob<'_> {
 pub(crate) static TILEMAP: KindDef = KindDef {
     name: "tilemap",
     extensions: &["tmj", "ldtk"],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_tilemap,

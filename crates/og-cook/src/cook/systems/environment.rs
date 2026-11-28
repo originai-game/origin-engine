@@ -567,7 +567,6 @@ pub(crate) fn environment_blob(
 pub(crate) static ENVIRONMENT: KindDef = KindDef {
     name: "environment",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: true,
     plan: plan_environment,

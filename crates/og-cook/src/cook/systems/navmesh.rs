@@ -607,7 +607,6 @@ fn navmesh_blob(
 pub(crate) static NAVMESH: KindDef = KindDef {
     name: "navmesh",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan: plan_nav_mesh,

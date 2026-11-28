@@ -1210,7 +1210,6 @@ fn influences(
 pub(crate) static RIG2D: KindDef = KindDef {
     name: "rig2d",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_rig2d,

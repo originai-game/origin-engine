@@ -2,7 +2,7 @@
 //! plain scene data. Nothing here touches the ECS or the GPU; the host spawns
 //! what [`SceneDesc`] describes and adds what [`CookedModel::add_to`] returns.
 //!
-//! A [`Bundle`] is the cook manifest (`cooked/.cook.ogt`) read as an index:
+//! A [`Bundle`] is the cook manifest (`cooked/bundle.ogb`) read as an index:
 //! asset id to output file, type and cook stamp. Every load names an asset id
 //! (the source path under `assets/`, `assets/` prefix optional; a glTF's
 //! textures are `<model>#tex<n>`, or [`gltf_texture_id`] where the cook
@@ -14,8 +14,7 @@
 use crate::format::{self, *};
 use crate::{ktx2, meshopt_codec, qoa};
 use glam::{Mat4, Quat, Vec3};
-use og_blob::{Blob, BlobError, Expect};
-use og_core::ogt::{Block, Document};
+use og_blob::{Blob, BlobError, BlobWriter, Expect, StrRef, StringPool};
 use og_render_data::{
     AlphaMode, ColorSpace, Material, MaterialHandle, MeshData, MeshHandle, Mips,
     PhysicalExtensions, SceneResources, StandardMaterial, TextureData, TextureDesc, TextureFormat,
@@ -70,7 +69,7 @@ pub use terrain::*;
 pub use uncooked::{UncookedGltf, leaf_season};
 
 /// The manifest's file name inside `cooked/`.
-pub const MANIFEST: &str = ".cook.ogt";
+pub const MANIFEST: &str = "bundle.ogb";
 
 /// The cooked file suffix of a font pack's face (`<id>.face.ogb`, docs/ui.md
 /// §3.4): the web boot leaves these out and the engine reads one when the
@@ -223,21 +222,18 @@ pub struct ManifestAsset {
     pub outputs: Vec<ManifestOutput>,
 }
 
-/// `cooked/.cook.ogt`: what was cooked from what.
+/// `cooked/bundle.ogb`: what was cooked from what.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Manifest {
     pub cooker: String,
-    /// The project's profile: project.ogt's creation form as
-    /// `look::project_profile` reads it (`profile "3d"` or `"2d"` in the
-    /// text). What the build, publish and the play page take the
-    /// profile from.
+    /// The project's profile: `project.ts`'s creation form (`3d` or `2d`).
+    /// What the build, publish and the play page take the profile from.
     pub profile: crate::look::Profile,
-    /// The engine wasm modules opening the bundle needs (`modules nav
-    /// physics`, sorted; empty: none, and no line): its boot scene's
-    /// (project.ogt `scene`, as [`ManifestAsset::modules`]) and its
-    /// project.ogt `flow` dialogue's, or every
-    /// asset's when the cook cannot name that scene. og build loads them
-    /// beside the primary; og.load.bundle fetches them once the bundle
+    /// The engine wasm modules opening the bundle needs (sorted; empty when
+    /// none): its boot scene's (`project.ts` `scene`, as
+    /// [`ManifestAsset::modules`]) and its `project.ts` `flow` dialogue's, or
+    /// every asset's when the cook cannot name that scene. `og build` loads
+    /// them beside the primary; `og.load.bundle` fetches them once the bundle
     /// opens.
     pub modules: Vec<String>,
     /// Per asset kind, the option text its stamps cover.
@@ -254,10 +250,10 @@ pub struct Manifest {
     /// the runtime reads it in the background once the bundle is open.
     pub motion: Option<ManifestFile>,
     /// Font-pack face files explicitly reachable outside the pack's index.
-    /// The web fetches these before start.
-    /// These are cooked output paths (bytes and integrity in `assets`),
-    /// not engine module names in `modules`: they must already be resident
-    /// when a synchronous loader runs, not best-effort code prefetch hints.
+    /// The web fetches these before start. These are cooked output paths
+    /// (bytes and integrity in `assets`), not engine module names in
+    /// `modules`: they must already be resident when a synchronous loader
+    /// runs, not best-effort code prefetch hints.
     pub preload: Vec<String>,
     /// Actual scene output ID to its unique lightmap output ID.
     pub lightmaps: BTreeMap<String, String>,
@@ -275,396 +271,416 @@ pub struct ManifestFile {
     pub integrity: String,
 }
 
-fn hex(v: u64) -> String {
-    format!("{v:016x}")
-}
-
-fn unhex(s: &str) -> Option<u64> {
-    (s.len() == 16)
-        .then(|| u64::from_str_radix(s, 16).ok())
-        .flatten()
-}
-
 impl Manifest {
-    /// Parses the manifest text.
-    pub fn parse(text: &str) -> Result<Manifest, LoadError> {
+    /// Decodes a binary `cooked/bundle.ogb` (`og.BundleManifest`) blob.
+    pub fn from_bytes(bytes: &[u8]) -> Result<Manifest, LoadError> {
         let bad = |r: String| LoadError::Manifest(r);
-        let doc = Document::parse(text).map_err(|e| bad(e.to_string()))?;
-        if doc.ty != "cook" {
+        let expect = Expect {
+            type_hash: format::BundleManifest::type_hash(),
+            stamp: None,
+        };
+        let blob = Blob::open(bytes, MANIFEST, &expect).map_err(|e| bad(e.to_string()))?;
+        let metas = blob
+            .table::<format::BundleManifestMeta>("meta", format::META_HASH)
+            .map_err(|e| bad(e.to_string()))?;
+        if metas.len() != 1 {
             return Err(bad(format!(
-                "expected a 'cook' document, got '{}' ",
-                doc.ty
+                "meta section has {} rows, expected 1",
+                metas.len()
             )));
         }
-        let mut m = Manifest {
-            cooker: doc
-                .body
-                .get("cooker")
-                .and_then(|e| e.string(0).ok())
-                .unwrap_or_default()
-                .to_string(),
-            profile: match doc.body.get("profile") {
-                Some(e) => e
-                    .string(0)
-                    .ok()
-                    .and_then(crate::look::Profile::from_name)
-                    .ok_or_else(|| {
-                        bad(format!(
-                            "line {}: profile is one of {}",
-                            e.line,
-                            crate::look::Profile::ALL
-                                .map(|p| format!("\"{}\"", p.name()))
-                                .join(", ")
-                        ))
-                    })?,
-                None => return Err(bad("no profile line: cook the project again".into())),
-            },
-            ..Default::default()
+        let meta = metas[0];
+        if meta.flags != 0 {
+            return Err(bad(format!("unsupported manifest flags {:#x}", meta.flags)));
+        }
+        let profile = match meta.profile {
+            0 => crate::look::Profile::ThreeD,
+            1 => crate::look::Profile::TwoD,
+            p => return Err(bad(format!("unknown profile code {p}"))),
         };
-        let words = |e: &og_core::ogt::Entry| -> Result<Vec<String>, LoadError> {
-            e.values
-                .iter()
-                .map(|v| v.as_word().map(str::to_string))
-                .collect::<Option<Vec<_>>>()
-                .ok_or_else(|| {
-                    bad(format!(
-                        "line {}: modules names engine modules, written bare",
-                        e.line
-                    ))
-                })
+        let asset_rows = blob
+            .table::<format::ManifestAssetRow>("assets", format::ASSET_HASH)
+            .map_err(|e| bad(e.to_string()))?;
+        let output_rows = blob
+            .table::<format::ManifestOutputRow>("outputs", format::OUTPUT_HASH)
+            .map_err(|e| bad(e.to_string()))?;
+        let stream_rows = blob
+            .table::<format::ManifestStreamRow>("streams", format::STREAM_HASH)
+            .map_err(|e| bad(e.to_string()))?;
+        let stream_sound_rows = blob
+            .table::<format::StreamSoundRow>("stream_sounds", format::STREAM_SOUND_HASH)
+            .map_err(|e| bad(e.to_string()))?;
+        let file_rows = blob
+            .table::<format::ManifestFileRow>("files", format::FILE_HASH)
+            .map_err(|e| bad(e.to_string()))?;
+        let kv_rows = blob
+            .table::<format::KeyValueRow>("kv", format::KV_HASH)
+            .map_err(|e| bad(e.to_string()))?;
+        let str_refs = blob
+            .table::<StrRef>("str_refs", format::STR_REF_HASH)
+            .map_err(|e| bad(e.to_string()))?;
+
+        let str_of = |r: StrRef| -> Result<String, LoadError> {
+            blob.str_ref(r)
+                .map(str::to_owned)
+                .map_err(|e| bad(e.to_string()))
         };
-        if let Some(e) = doc.body.get("modules") {
-            m.modules = words(e)?;
+        let opt_str_of = |r: og_blob::OptStrRef| -> Result<Option<String>, LoadError> {
+            blob.opt_str_ref(r)
+                .map(|o| o.map(str::to_owned))
+                .map_err(|e| bad(e.to_string()))
+        };
+        let str_list = |slice: og_blob::SliceRef| -> Result<Vec<String>, LoadError> {
+            let refs = blob
+                .slice_of("str_refs", &str_refs, slice)
+                .map_err(|e| bad(e.to_string()))?;
+            refs.iter().map(|&r| str_of(r)).collect()
+        };
+        let read_file = |row: &format::ManifestFileRow| -> Result<ManifestFile, LoadError> {
+            Ok(ManifestFile {
+                file: str_of(row.file)?,
+                bytes: format::join_u64(row.bytes_lo, row.bytes_hi),
+                hash: format::join_u64(row.hash_lo, row.hash_hi),
+                integrity: str_of(row.integrity)?,
+            })
+        };
+
+        let mut options = BTreeMap::new();
+        for kv in blob
+            .slice_of("kv", &kv_rows, meta.options)
+            .map_err(|e| bad(e.to_string()))?
+        {
+            options.insert(str_of(kv.key)?, str_of(kv.value)?);
         }
-        if let Some(block) = doc.body.get("options").and_then(|e| e.block.as_ref()) {
-            for e in &block.entries {
-                m.options.insert(
-                    e.key.clone(),
-                    e.string(0).map_err(|e| bad(e.to_string()))?.to_string(),
-                );
-            }
-        }
-        for e in doc.body.get_all("preload") {
-            m.preload
-                .push(e.string(0).map_err(|e| bad(e.to_string()))?.to_string());
-        }
-        for e in doc.body.get_all("lightmap") {
-            let scene = e.string(0).map_err(|e| bad(e.to_string()))?.to_string();
-            let id = e.string(1).map_err(|e| bad(e.to_string()))?.to_string();
-            if m.lightmaps.insert(scene, id).is_some() {
+        let mut lightmaps = BTreeMap::new();
+        for kv in blob
+            .slice_of("kv", &kv_rows, meta.lightmaps)
+            .map_err(|e| bad(e.to_string()))?
+        {
+            if lightmaps
+                .insert(str_of(kv.key)?, str_of(kv.value)?)
+                .is_some()
+            {
                 return Err(bad("a scene has more than one lightmap".into()));
             }
         }
-        let field = |b: &Block, key: &str, line: usize| -> Result<String, LoadError> {
-            let e = b
-                .get(key)
-                .ok_or_else(|| bad(format!("line {line}: missing '{key}'")))?;
-            e.values
-                .first()
-                .and_then(|v| {
-                    v.as_str()
-                        .or(v.as_word())
-                        .map(str::to_string)
-                        .or(v.as_number().map(|n| n.text().to_string()))
-                })
-                .ok_or_else(|| bad(format!("line {}: '{key}' has no value", e.line)))
+
+        let requires = blob
+            .slice_of("files", &file_rows, meta.requires)
+            .map_err(|e| bad(e.to_string()))?
+            .iter()
+            .map(read_file)
+            .collect::<Result<Vec<_>, _>>()?;
+
+        let motion_slice = blob
+            .slice_of("files", &file_rows, meta.motion)
+            .map_err(|e| bad(e.to_string()))?;
+        let motion = match motion_slice {
+            [] => None,
+            [row] => Some(read_file(row)?),
+            _ => return Err(bad("manifest has more than one motion entry".into())),
         };
-        let hexf = |b: &Block, key: &str, line: usize| -> Result<u64, LoadError> {
-            let s = field(b, key, line)?;
-            unhex(&s).ok_or_else(|| bad(format!("line {line}: '{key}' is not 16 hex digits")))
-        };
-        let num = |b: &Block, key: &str, line: usize| -> Result<u64, LoadError> {
-            field(b, key, line)?
-                .parse()
-                .map_err(|_| bad(format!("line {line}: '{key}' is not a number")))
-        };
-        for a in doc.body.get_all("asset") {
-            let block = a
-                .block
-                .as_ref()
-                .ok_or_else(|| bad(format!("line {}: asset without a block", a.line)))?;
-            let mut asset = ManifestAsset {
-                source: a.string(0).map_err(|e| bad(e.to_string()))?.to_string(),
-                kind: field(block, "kind", a.line)?,
-                source_hash: hexf(block, "source", a.line)?,
-                source_bytes: num(block, "bytes", a.line)?,
-                modules: block
-                    .get("modules")
-                    .map(words)
-                    .transpose()?
-                    .unwrap_or_default(),
-                dependencies: block
-                    .get("dependencies")
-                    .map(|e| {
-                        e.values
-                            .iter()
-                            .map(|v| {
-                                v.as_str().map(str::to_owned).ok_or_else(|| {
-                                    bad(format!(
-                                        "line {}: dependencies names quoted content IDs",
-                                        e.line
-                                    ))
-                                })
-                            })
-                            .collect::<Result<_, _>>()
-                    })
-                    .transpose()?
-                    .unwrap_or_default(),
-                outputs: Vec::new(),
-            };
-            for o in block.get_all("output") {
-                let ob = o
-                    .block
-                    .as_ref()
-                    .ok_or_else(|| bad(format!("line {}: output without a block", o.line)))?;
-                asset.outputs.push(ManifestOutput {
-                    id: o.string(0).map_err(|e| bad(e.to_string()))?.to_string(),
-                    ty: field(ob, "type", o.line)?,
-                    file: field(ob, "file", o.line)?,
-                    stamp: hexf(ob, "stamp", o.line)?,
-                    hash: hexf(ob, "hash", o.line)?,
-                    integrity: field(ob, "integrity", o.line)?,
-                    bytes: num(ob, "bytes", o.line)?,
-                    group: ob
-                        .get("group")
-                        .map(|_| field(ob, "group", o.line))
-                        .transpose()?,
+
+        let mut assets = Vec::with_capacity(asset_rows.len());
+        for a in asset_rows.iter() {
+            let outs = blob
+                .slice_of("outputs", &output_rows, a.outputs)
+                .map_err(|e| bad(e.to_string()))?;
+            let mut outputs = Vec::with_capacity(outs.len());
+            for o in outs {
+                outputs.push(ManifestOutput {
+                    id: str_of(o.id)?,
+                    ty: str_of(o.ty)?,
+                    file: str_of(o.file)?,
+                    stamp: format::join_u64(o.stamp_lo, o.stamp_hi),
+                    hash: format::join_u64(o.hash_lo, o.hash_hi),
+                    integrity: str_of(o.integrity)?,
+                    bytes: format::join_u64(o.bytes_lo, o.bytes_hi),
+                    group: opt_str_of(o.group)?,
                 });
             }
-            m.assets.push(asset);
+            assets.push(ManifestAsset {
+                source: str_of(a.source)?,
+                kind: str_of(a.kind)?,
+                source_hash: format::join_u64(a.source_hash_lo, a.source_hash_hi),
+                source_bytes: format::join_u64(a.source_bytes_lo, a.source_bytes_hi),
+                modules: str_list(a.modules)?,
+                dependencies: str_list(a.dependencies)?,
+                outputs,
+            });
         }
-        for st in doc.body.get_all("stream") {
-            let b = st
-                .block
-                .as_ref()
-                .ok_or_else(|| bad(format!("line {}: stream without a block", st.line)))?;
-            let t = b
-                .get("trigger")
-                .ok_or_else(|| bad(format!("line {}: stream without a trigger", st.line)))?;
-            let nums = |from: usize| -> Vec<f32> {
-                t.values[from.min(t.values.len())..]
-                    .iter()
-                    .filter_map(|v| v.as_number().map(|n| n.as_f32()))
-                    .collect()
-            };
-            let trigger = match t.values.first().and_then(|v| v.as_word()) {
-                Some("manual") => StreamTrigger::Manual,
-                Some("cell") => StreamTrigger::Cell,
-                Some("volume") => StreamTrigger::Volume(
-                    t.string(1)
-                        .map_err(|_| bad(format!("line {}: volume without a name", t.line)))?
-                        .to_string(),
-                ),
-                Some("distance") => match nums(1)[..] {
-                    [x, y, z, radius, unload] => StreamTrigger::Distance {
-                        anchor: [x, y, z],
-                        radius,
-                        unload,
-                    },
-                    _ => {
-                        return Err(bad(format!(
-                            "line {}: distance x y z radius unload",
-                            t.line
-                        )));
-                    }
+
+        let mut streams = Vec::with_capacity(stream_rows.len());
+        for st in stream_rows.iter() {
+            let trigger = match st.trigger_kind {
+                format::trigger_kind::MANUAL => StreamTrigger::Manual,
+                format::trigger_kind::CELL => StreamTrigger::Cell,
+                format::trigger_kind::VOLUME => StreamTrigger::Volume(str_of(st.trigger_volume)?),
+                format::trigger_kind::DISTANCE => StreamTrigger::Distance {
+                    anchor: [st.anchor_x, st.anchor_y, st.anchor_z],
+                    radius: st.radius,
+                    unload: st.unload,
                 },
-                _ => return Err(bad(format!("line {}: an unknown trigger", t.line))),
+                k => return Err(bad(format!("unknown stream trigger kind {k}"))),
             };
-            m.streams.push(ManifestStream {
-                name: st.string(0).map_err(|e| bad(e.to_string()))?.to_string(),
-                scene: field(b, "scene", st.line)?,
+            let sound_rows = blob
+                .slice_of("stream_sounds", &stream_sound_rows, st.sounds)
+                .map_err(|e| bad(e.to_string()))?;
+            let mut sounds = Vec::with_capacity(sound_rows.len());
+            for s in sound_rows {
+                sounds.push(StreamSound {
+                    id: str_of(s.id)?,
+                    sample_rate: s.sample_rate,
+                    channels: s.channels,
+                    frames: format::join_u64(s.frames_lo, s.frames_hi),
+                });
+            }
+            streams.push(ManifestStream {
+                name: str_of(st.name)?,
+                scene: str_of(st.scene)?,
                 trigger,
-                priority: field(b, "priority", st.line)?
-                    .parse()
-                    .map_err(|_| bad(format!("line {}: 'priority' is not a number", st.line)))?,
-                file: field(b, "file", st.line)?,
-                bytes: num(b, "bytes", st.line)?,
-                hash: hexf(b, "hash", st.line)?,
-                integrity: field(b, "integrity", st.line)?,
-                memory: num(b, "memory", st.line)?,
-                assets: b
-                    .get_all("asset")
-                    .map(|a| {
-                        a.string(0)
-                            .map(str::to_string)
-                            .map_err(|e| bad(e.to_string()))
-                    })
-                    .collect::<Result<_, _>>()?,
-                sounds: b
-                    .get_all("sound")
-                    .map(|a| {
-                        let n = |i: usize| {
-                            a.values
-                                .get(i)
-                                .and_then(|v| v.as_number())
-                                .map(|n| n.as_f64())
-                                .filter(|v| *v >= 0.0 && v.fract() == 0.0)
-                                .ok_or_else(|| {
-                                    bad(format!(
-                                        "line {}: sound \"<id>\" rate channels frames",
-                                        a.line
-                                    ))
-                                })
-                        };
-                        Ok(StreamSound {
-                            id: a.string(0).map_err(|e| bad(e.to_string()))?.to_string(),
-                            sample_rate: n(1)? as u32,
-                            channels: n(2)? as u32,
-                            frames: n(3)? as u64,
-                        })
-                    })
-                    .collect::<Result<_, LoadError>>()?,
+                priority: st.priority,
+                file: str_of(st.file)?,
+                bytes: format::join_u64(st.bytes_lo, st.bytes_hi),
+                hash: format::join_u64(st.hash_lo, st.hash_hi),
+                integrity: str_of(st.integrity)?,
+                memory: format::join_u64(st.memory_lo, st.memory_hi),
+                assets: str_list(st.assets)?,
+                sounds,
             });
         }
-        for e in doc.body.get_all("requires") {
-            let b = e
-                .block
-                .as_ref()
-                .ok_or_else(|| bad(format!("line {}: requires without a block", e.line)))?;
-            m.requires.push(ManifestFile {
-                file: e.string(0).map_err(|e| bad(e.to_string()))?.to_string(),
-                bytes: num(b, "bytes", e.line)?,
-                hash: hexf(b, "hash", e.line)?,
-                integrity: field(b, "integrity", e.line)?,
-            });
-        }
-        if let Some(e) = doc.body.get("motion") {
-            let b = e
-                .block
-                .as_ref()
-                .ok_or_else(|| bad(format!("line {}: motion without a block", e.line)))?;
-            m.motion = Some(ManifestFile {
-                file: e.string(0).map_err(|e| bad(e.to_string()))?.to_string(),
-                bytes: num(b, "bytes", e.line)?,
-                hash: hexf(b, "hash", e.line)?,
-                integrity: field(b, "integrity", e.line)?,
-            });
-        }
-        Ok(m)
+
+        Ok(Manifest {
+            cooker: str_of(meta.cooker)?,
+            profile,
+            modules: str_list(meta.modules)?,
+            options,
+            assets,
+            streams,
+            requires,
+            motion,
+            preload: str_list(meta.preload)?,
+            lightmaps,
+        })
     }
 
-    /// The canonical text (what the cook writes).
-    pub fn to_text(&self) -> String {
-        use og_core::ogt::{Entry, Number, Value};
-        let s = |v: &str| Value::String(v.to_string());
-        let w = |v: &str| Value::Word(v.to_string());
-        let n = |v: u64| Value::Number(Number::from(v));
-        let mut doc = Document::new("cook");
-        doc.body.push(Entry::new("cooker").with(s(&self.cooker)));
-        doc.body
-            .push(Entry::new("profile").with(s(self.profile.name())));
-        if !self.modules.is_empty() {
-            doc.body.push(
-                self.modules
-                    .iter()
-                    .fold(Entry::new("modules"), |e, m| e.with(w(m))),
-            );
-        }
-        let mut options = Block::new();
-        for (k, v) in &self.options {
-            options.push(Entry::new(k.clone()).with(s(v)));
-        }
-        doc.body.push(Entry::new("options").with_block(options));
-        for file in &self.preload {
-            doc.body.push(Entry::new("preload").with(s(file)));
-        }
-        for (scene, id) in &self.lightmaps {
-            doc.body
-                .push(Entry::new("lightmap").with(s(scene)).with(s(id)));
-        }
+    /// Encodes the manifest as a deterministic `og.BundleManifest` `.ogb` blob.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut pool = StringPool::new();
+        let mut str_refs = Vec::<StrRef>::new();
+        let mut kv_rows = Vec::<format::KeyValueRow>::new();
+        let mut file_rows = Vec::<format::ManifestFileRow>::new();
+        let mut output_rows = Vec::<format::ManifestOutputRow>::new();
+        let mut asset_rows = Vec::<format::ManifestAssetRow>::with_capacity(self.assets.len());
+        let mut stream_sound_rows = Vec::<format::StreamSoundRow>::new();
+        let mut stream_rows = Vec::<format::ManifestStreamRow>::with_capacity(self.streams.len());
+
+        let push_strs = |pool: &mut StringPool, out: &mut Vec<StrRef>, list: &[String]| {
+            let refs: Vec<StrRef> = list.iter().map(|s| pool.push(s)).collect();
+            StringPool::slice_push(out, refs)
+        };
+        let push_file = |pool: &mut StringPool, f: &ManifestFile| {
+            let (bytes_lo, bytes_hi) = format::split_u64(f.bytes);
+            let (hash_lo, hash_hi) = format::split_u64(f.hash);
+            format::ManifestFileRow {
+                file: pool.push(&f.file),
+                integrity: pool.push(&f.integrity),
+                bytes_lo,
+                bytes_hi,
+                hash_lo,
+                hash_hi,
+            }
+        };
+
+        let cooker = pool.push(&self.cooker);
+        let profile = match self.profile {
+            crate::look::Profile::ThreeD => 0,
+            crate::look::Profile::TwoD => 1,
+        };
+        let modules = push_strs(&mut pool, &mut str_refs, &self.modules);
+        let preload = push_strs(&mut pool, &mut str_refs, &self.preload);
+
+        let opt_items: Vec<_> = self
+            .options
+            .iter()
+            .map(|(k, v)| format::KeyValueRow {
+                key: pool.push(k),
+                value: pool.push(v),
+            })
+            .collect();
+        let options = StringPool::slice_push(&mut kv_rows, opt_items);
+
+        let lm_items: Vec<_> = self
+            .lightmaps
+            .iter()
+            .map(|(k, v)| format::KeyValueRow {
+                key: pool.push(k),
+                value: pool.push(v),
+            })
+            .collect();
+        let lightmaps = StringPool::slice_push(&mut kv_rows, lm_items);
+
+        let req_items: Vec<_> = self
+            .requires
+            .iter()
+            .map(|f| push_file(&mut pool, f))
+            .collect();
+        let requires = StringPool::slice_push(&mut file_rows, req_items);
+
+        let motion_items: Vec<_> = self
+            .motion
+            .iter()
+            .map(|f| push_file(&mut pool, f))
+            .collect();
+        let motion = StringPool::slice_push(&mut file_rows, motion_items);
         for a in &self.assets {
-            let mut b = Block::new()
-                .with(Entry::new("kind").with(w(&a.kind)))
-                .with(Entry::new("source").with(s(&hex(a.source_hash))))
-                .with(Entry::new("bytes").with(n(a.source_bytes)));
-            if !a.modules.is_empty() {
-                b.push(
-                    a.modules
-                        .iter()
-                        .fold(Entry::new("modules"), |e, m| e.with(w(m))),
-                );
-            }
-            if !a.dependencies.is_empty() {
-                b.push(
-                    a.dependencies
-                        .iter()
-                        .fold(Entry::new("dependencies"), |e, id| e.with(s(id))),
-                );
-            }
-            for o in &a.outputs {
-                let ob = Block::new()
-                    .with(Entry::new("type").with(w(&o.ty)))
-                    .with(Entry::new("file").with(s(&o.file)))
-                    .with(Entry::new("stamp").with(s(&hex(o.stamp))))
-                    .with(Entry::new("hash").with(s(&hex(o.hash))))
-                    .with(Entry::new("integrity").with(s(&o.integrity)))
-                    .with(Entry::new("bytes").with(n(o.bytes)));
-                let ob = match &o.group {
-                    Some(g) => ob.with(Entry::new("group").with(s(g))),
-                    None => ob,
-                };
-                b.push(Entry::new("output").with(s(&o.id)).with_block(ob));
-            }
-            doc.body
-                .push(Entry::new("asset").with(s(&a.source)).with_block(b));
+            let a_modules = push_strs(&mut pool, &mut str_refs, &a.modules);
+            let a_deps = push_strs(&mut pool, &mut str_refs, &a.dependencies);
+            let outs: Vec<_> = a
+                .outputs
+                .iter()
+                .map(|o| {
+                    let (stamp_lo, stamp_hi) = format::split_u64(o.stamp);
+                    let (hash_lo, hash_hi) = format::split_u64(o.hash);
+                    let (bytes_lo, bytes_hi) = format::split_u64(o.bytes);
+                    format::ManifestOutputRow {
+                        id: pool.push(&o.id),
+                        ty: pool.push(&o.ty),
+                        file: pool.push(&o.file),
+                        integrity: pool.push(&o.integrity),
+                        group: pool.push_opt(o.group.as_deref()),
+                        stamp_lo,
+                        stamp_hi,
+                        hash_lo,
+                        hash_hi,
+                        bytes_lo,
+                        bytes_hi,
+                    }
+                })
+                .collect();
+            let outputs = StringPool::slice_push(&mut output_rows, outs);
+            let (source_hash_lo, source_hash_hi) = format::split_u64(a.source_hash);
+            let (source_bytes_lo, source_bytes_hi) = format::split_u64(a.source_bytes);
+            asset_rows.push(format::ManifestAssetRow {
+                source: pool.push(&a.source),
+                kind: pool.push(&a.kind),
+                source_hash_lo,
+                source_hash_hi,
+                source_bytes_lo,
+                source_bytes_hi,
+                modules: a_modules,
+                dependencies: a_deps,
+                outputs,
+            });
         }
-        let f = |v: f32| Value::Number(Number::from_f32(v).unwrap_or_else(|_| Number::from(0u32)));
+
         for g in &self.streams {
-            let trigger = match &g.trigger {
-                StreamTrigger::Manual => Entry::new("trigger").with(w("manual")),
-                StreamTrigger::Cell => Entry::new("trigger").with(w("cell")),
-                StreamTrigger::Volume(e) => Entry::new("trigger").with(w("volume")).with(s(e)),
+            let (trigger_kind, trigger_volume, anchor, radius, unload) = match &g.trigger {
+                StreamTrigger::Manual => (
+                    format::trigger_kind::MANUAL,
+                    StrRef::EMPTY,
+                    [0.0; 3],
+                    0.0,
+                    0.0,
+                ),
+                StreamTrigger::Cell => (
+                    format::trigger_kind::CELL,
+                    StrRef::EMPTY,
+                    [0.0; 3],
+                    0.0,
+                    0.0,
+                ),
+                StreamTrigger::Volume(v) => (
+                    format::trigger_kind::VOLUME,
+                    pool.push(v),
+                    [0.0; 3],
+                    0.0,
+                    0.0,
+                ),
                 StreamTrigger::Distance {
                     anchor,
                     radius,
                     unload,
-                } => Entry::new("trigger")
-                    .with(w("distance"))
-                    .with(f(anchor[0]))
-                    .with(f(anchor[1]))
-                    .with(f(anchor[2]))
-                    .with(f(*radius))
-                    .with(f(*unload)),
+                } => (
+                    format::trigger_kind::DISTANCE,
+                    StrRef::EMPTY,
+                    *anchor,
+                    *radius,
+                    *unload,
+                ),
             };
-            let mut b = Block::new()
-                .with(Entry::new("scene").with(s(&g.scene)))
-                .with(trigger)
-                .with(Entry::new("priority").with(Value::Number(Number::from(g.priority))))
-                .with(Entry::new("file").with(s(&g.file)))
-                .with(Entry::new("bytes").with(n(g.bytes)))
-                .with(Entry::new("hash").with(s(&hex(g.hash))))
-                .with(Entry::new("integrity").with(s(&g.integrity)))
-                .with(Entry::new("memory").with(n(g.memory)));
-            for a in &g.assets {
-                b.push(Entry::new("asset").with(s(a)));
-            }
-            for x in &g.sounds {
-                b.push(
-                    Entry::new("sound")
-                        .with(s(&x.id))
-                        .with(n(u64::from(x.sample_rate)))
-                        .with(n(u64::from(x.channels)))
-                        .with(n(x.frames)),
-                );
-            }
-            doc.body
-                .push(Entry::new("stream").with(s(&g.name)).with_block(b));
+            let g_assets = push_strs(&mut pool, &mut str_refs, &g.assets);
+            let sound_items: Vec<_> = g
+                .sounds
+                .iter()
+                .map(|s| {
+                    let (frames_lo, frames_hi) = format::split_u64(s.frames);
+                    format::StreamSoundRow {
+                        id: pool.push(&s.id),
+                        sample_rate: s.sample_rate,
+                        channels: s.channels,
+                        frames_lo,
+                        frames_hi,
+                    }
+                })
+                .collect();
+            let sounds = StringPool::slice_push(&mut stream_sound_rows, sound_items);
+            let (bytes_lo, bytes_hi) = format::split_u64(g.bytes);
+            let (hash_lo, hash_hi) = format::split_u64(g.hash);
+            let (memory_lo, memory_hi) = format::split_u64(g.memory);
+            stream_rows.push(format::ManifestStreamRow {
+                name: pool.push(&g.name),
+                scene: pool.push(&g.scene),
+                file: pool.push(&g.file),
+                integrity: pool.push(&g.integrity),
+                trigger_volume,
+                trigger_kind,
+                priority: g.priority,
+                anchor_x: anchor[0],
+                anchor_y: anchor[1],
+                anchor_z: anchor[2],
+                radius,
+                unload,
+                reserved: 0,
+                bytes_lo,
+                bytes_hi,
+                hash_lo,
+                hash_hi,
+                memory_lo,
+                memory_hi,
+                assets: g_assets,
+                sounds,
+            });
         }
-        for (key, m) in self
-            .requires
-            .iter()
-            .map(|m| ("requires", m))
-            .chain(self.motion.iter().map(|m| ("motion", m)))
-        {
-            let b = Block::new()
-                .with(Entry::new("bytes").with(n(m.bytes)))
-                .with(Entry::new("hash").with(s(&hex(m.hash))))
-                .with(Entry::new("integrity").with(s(&m.integrity)));
-            doc.body
-                .push(Entry::new(key).with(s(&m.file)).with_block(b));
-        }
-        doc.to_text()
-            .expect("manifest keys and words are identifiers")
+
+        let meta = format::BundleManifestMeta {
+            cooker,
+            profile,
+            flags: 0,
+            modules,
+            preload,
+            options,
+            lightmaps,
+            requires,
+            motion,
+        };
+
+        let mut writer = BlobWriter::new(format::BundleManifest::type_hash(), 0);
+        writer
+            .table("meta", &[meta], format::META_HASH)
+            .table("assets", &asset_rows, format::ASSET_HASH)
+            .table("outputs", &output_rows, format::OUTPUT_HASH)
+            .table("streams", &stream_rows, format::STREAM_HASH)
+            .table(
+                "stream_sounds",
+                &stream_sound_rows,
+                format::STREAM_SOUND_HASH,
+            )
+            .table("files", &file_rows, format::FILE_HASH)
+            .table("kv", &kv_rows, format::KV_HASH)
+            .table("str_refs", &str_refs, format::STR_REF_HASH)
+            .strings(pool);
+        writer.finish()
     }
 
     /// Every output, by asset id.
@@ -700,9 +716,9 @@ pub struct Bundle {
 }
 
 impl Bundle {
-    /// A bundle from the manifest text (the host fetched `cooked/.cook.ogt`).
-    pub fn from_manifest(text: &str) -> Result<Bundle, LoadError> {
-        let manifest = Manifest::parse(text)?;
+    /// A bundle from the manifest blob (the host fetched `cooked/bundle.ogb`).
+    pub fn from_manifest(bytes: &[u8]) -> Result<Bundle, LoadError> {
+        let manifest = Manifest::from_bytes(bytes)?;
         let outputs: Vec<ManifestOutput> = manifest.outputs().cloned().collect();
         let mut identities = std::collections::BTreeSet::new();
         for output in &outputs {
@@ -745,13 +761,13 @@ impl Bundle {
         cooked: &std::path::Path,
         path: &std::path::Path,
     ) -> Result<Bundle, LoadError> {
-        let text = std::fs::read_to_string(path).map_err(|e| LoadError::Io {
+        let bytes = std::fs::read(path).map_err(|e| LoadError::Io {
             path: path.display().to_string(),
             reason: format!(
                 "{e}; og dev, run, build and test prepare project content automatically"
             ),
         })?;
-        let mut b = Bundle::from_manifest(&text)?;
+        let mut b = Bundle::from_manifest(&bytes)?;
         b.dir = Some(cooked.to_path_buf());
         Ok(b)
     }
@@ -1743,17 +1759,15 @@ impl Bundle {
             .to_vec())
     }
 
-    /// Decodes a timeline blob (`og.TimelineAsset`): the canonical text
-    /// the cook wrote, parsed by og-timeline.
+    /// Decodes a timeline blob (`og.TimelineAsset`): binary encoded by og-timeline.
     pub fn timeline(&self, id: &str, bytes: &[u8]) -> Result<og_timeline::Timeline, LoadError> {
         let blob = self.blob::<format::Timeline>(id, bytes)?;
         let meta = one::<format::TimelineMeta>(&blob)?;
-        let text = blob
-            .raw("text")?
-            .get(..meta.text_bytes as usize)
-            .and_then(|t| std::str::from_utf8(t).ok())
-            .ok_or_else(|| invalid(&blob, "the timeline text is cut short or not UTF-8"))?;
-        og_timeline::Timeline::parse(text).map_err(|e| invalid(&blob, e))
+        let data = blob
+            .raw("data")?
+            .get(..meta.data_bytes as usize)
+            .ok_or_else(|| invalid(&blob, "the timeline data is cut short"))?;
+        og_timeline::Timeline::from_bytes(data).map_err(|e| invalid(&blob, e))
     }
 
     /// A navmesh blob's agent profiles (G2-4: the `profiles` section, the

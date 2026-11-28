@@ -1,8 +1,50 @@
 //! Checked look values and native composition. Author inputs are typed TS;
 //! the cook validates reflected fields before encoding the runtime payload.
-use og_core::ogt::Value;
 
 mod cooked;
+
+/// One native scalar value inside a look block field.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LookValue {
+    Number(f64),
+    Word(String),
+    String(String),
+}
+
+impl LookValue {
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            LookValue::Number(n) => Some(*n),
+            _ => None,
+        }
+    }
+
+    pub fn as_f32(&self) -> Option<f32> {
+        self.as_f64().map(|n| n as f32)
+    }
+
+    pub fn as_word(&self) -> Option<&str> {
+        match self {
+            LookValue::Word(w) => Some(w.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            LookValue::String(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            LookValue::Word(w) if w == "true" => Some(true),
+            LookValue::Word(w) if w == "false" => Some(false),
+            _ => None,
+        }
+    }
+}
 
 /// The resources a look may set, by IDL name (each registers as `og.<name>`):
 /// the frame's render resources, then the art contract (the IDL's `art`
@@ -65,11 +107,11 @@ pub const UI_SEEDS: [&str; 8] = [
 #[derive(Clone, Debug, PartialEq)]
 pub struct LookBlock {
     pub resource: String,
-    pub fields: Vec<(String, Vec<Value>, usize)>,
+    pub fields: Vec<(String, Vec<LookValue>, usize)>,
 }
 
 impl LookBlock {
-    pub fn get(&self, field: &str) -> Option<&[Value]> {
+    pub fn get(&self, field: &str) -> Option<&[LookValue]> {
         self.fields
             .iter()
             .find(|(f, _, _)| f == field)
@@ -111,12 +153,12 @@ impl LookFile {
             .any(|b| {
                 b.fields.iter().any(|(_, v, _)| {
                     v.iter().any(|x| match x {
-                        Value::Number(n) => n.as_f64() != 0.0,
-                        Value::Word(w) => !matches!(
+                        LookValue::Number(n) => *n != 0.0,
+                        LookValue::Word(w) => !matches!(
                             w.as_str(),
                             "false" | "free" | "any" | "none" | "outside" | "diamond"
                         ),
-                        Value::String(_) => true,
+                        LookValue::String(_) => true,
                     })
                 })
             })

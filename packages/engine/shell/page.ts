@@ -106,7 +106,7 @@ export interface ShellConfig {
    * The asset base the build's package is served from (`og build
    * --assets`, project.ogt `publish { assets }`; docs/web-export.md §Asset
    * base): `base` holds `cooked/`, and `manifest` is the integrity of
-   * `cooked/.cook.ogt`. Absent: `cooked/` next to the page.
+   * `cooked/bundle.ogb`. Absent: `cooked/` next to the page.
    */
   readonly assets?: { readonly base: string; readonly manifest: string };
   /** The content base og.load.data reads catalogs from (`og build --content`, project.ogt `publish { content }`); absent: none. */

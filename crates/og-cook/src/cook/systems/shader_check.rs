@@ -249,7 +249,6 @@ fn user_lines(report: &str, first: usize, lines: usize) -> String {
 pub(crate) static SHADER: KindDef = KindDef {
     name: "shader",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan: plan_shader,
@@ -309,7 +308,6 @@ impl Job for ShaderJob<'_> {
 pub(crate) static POST: KindDef = KindDef {
     name: "post",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan: plan_post,
@@ -364,7 +362,6 @@ impl Job for PostJob<'_> {
 pub(crate) static UI_MATERIAL: KindDef = KindDef {
     name: "ui-material",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan: plan_ui_material,

@@ -54,7 +54,7 @@ pub enum Fetch<T> {
 }
 
 /// The manifest every bundle starts with.
-pub const MANIFEST: &str = ".cook.ogt";
+pub use og_bundle::runtime::MANIFEST;
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Status {

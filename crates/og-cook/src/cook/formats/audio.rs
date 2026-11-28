@@ -729,7 +729,6 @@ pub fn cook_chunk(e: &Encoded, n: u32, stamp: u64) -> Result<Vec<u8>, CookError>
 pub(crate) static SOUND: KindDef = KindDef {
     name: "sound",
     extensions: EXTENSIONS,
-    types: &[],
     by_content: true,
     streams: true,
     plan: plan_sound,

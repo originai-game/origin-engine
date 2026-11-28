@@ -115,7 +115,6 @@ pub(crate) fn check_strings(sources: &[(&str, &og_i18n::StringTable)]) -> Vec<(S
 pub(crate) static STRINGS: KindDef = KindDef {
     name: "strings",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan: plan_strings,

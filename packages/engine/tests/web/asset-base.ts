@@ -34,8 +34,8 @@ const here = dirname(fileURLToPath(import.meta.url));
 const pkg = join(here, "..", "..");
 const repo = join(pkg, "..", "..");
 const glueFile = join(pkg, "dist", "web", "origin-engine.js");
-if (!existsSync(glueFile) || !readFileSync(glueFile, "utf8").includes("og_web_bundle_integrity")) {
-  throw new Error(`${glueFile} has no og_web_bundle_integrity: build the web host (\`bun run build\` in packages/engine)`);
+if (!existsSync(glueFile) || !readFileSync(glueFile, "utf8").includes("og_web_put_file")) {
+  throw new Error(`${glueFile} has no og_web_put_file: build the web host (\`bun run build\` in packages/engine)`);
 }
 
 // The CDN: the build's cooked/, answering any origin. `/tampered/` serves
@@ -55,7 +55,7 @@ const cdn = Bun.serve({
     const file = m ? resolve(cooked, m[2]!) : "";
     if (!m || !file.startsWith(cooked) || !existsSync(file)) return new Response("not found", { status: 404, headers: cors });
     const bytes = new Uint8Array(readFileSync(file));
-    if ((m[1] === "tampered" && m[2] === victim) || (m[1] === "forged" && m[2] === ".cook.ogt")) bytes[bytes.length - 1] ^= 0x01;
+    if ((m[1] === "tampered" && m[2] === victim) || (m[1] === "forged" && m[2] === "bundle.ogb")) bytes[bytes.length - 1] ^= 0x01;
     return new Response(new Blob([bytes]), { headers: cors });
   },
 });
@@ -69,7 +69,7 @@ cooked = join(dist, "cooked");
 const config = JSON.parse(/<script type="application\/json" id="og-config">(.*?)<\/script>/s.exec(readFileSync(join(dist, "index.html"), "utf8"))![1]!) as { assets?: { base: string; manifest: string } };
 const listed = JSON.parse(readFileSync(join(dist, "og-build.json"), "utf8")) as { assets: { base: string; origin: string } | null; files: Array<{ path: string; bytes: number }> };
 // The first group's blobs, the largest of them the one changed.
-const firstGroup = listed.files.filter((f) => f.path.startsWith("cooked/") && f.path.endsWith(".ogb") && !f.path.startsWith("cooked/stream/")).sort((a, b) => b.bytes - a.bytes);
+const firstGroup = listed.files.filter((f) => f.path.startsWith("cooked/") && f.path.endsWith(".ogb") && f.path !== "cooked/bundle.ogb" && !f.path.startsWith("cooked/stream/")).sort((a, b) => b.bytes - a.bytes);
 victim = firstGroup[0]!.path.slice("cooked/".length);
 
 const boot = await Bun.build({ entrypoints: [join(pkg, "src", "web", "boot.ts")], target: "browser", format: "esm" });
@@ -84,8 +84,6 @@ globalThis.__boot = async (root, integrity) => {
   const puts = [];
   const fails = [];
   const g = {
-    og_web_bundle_files: glue.og_web_bundle_files,
-    og_web_bundle_integrity: glue.og_web_bundle_integrity,
     og_web_put_file: (path, bytes, integrity) => { puts.push(path); glue.og_web_put_file(path, bytes, integrity); },
     og_web_fail_file: (path, reason) => { fails.push({ path, reason }); glue.og_web_fail_file(path, reason); },
   };
@@ -124,7 +122,7 @@ try {
   check(tampered.fails.length === 1 && tampered.fails[0]!.path === `${base("tampered")}/cooked/${victim}` && /integrity/.test(tampered.fails[0]!.reason), "its failure names the file and its integrity", tampered.fails);
 
   const forged = await run("forged");
-  check(!forged.error && forged.files === 0 && forged.failed === 1 && forged.fails[0]?.path === `${base("forged")}/cooked/.cook.ogt`, "a changed manifest fails the boot before any file", forged);
+  check(!forged.error && forged.files === 0 && forged.failed === 1 && forged.fails[0]?.path === `${base("forged")}/cooked/bundle.ogb`, "a changed manifest fails the boot before any file", forged);
 } catch (e) {
   failures++;
   console.error(e instanceof Error ? e.stack : String(e));

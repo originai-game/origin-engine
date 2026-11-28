@@ -2,7 +2,6 @@
 //! not streets: subtract them before projecting onto the height field.
 
 use glam::{DVec2, Vec3};
-use og_core::ogt::{Block, Entry, Number, Value};
 use og_shape::generators::{
     earcut::earcut,
     layout::{Layout, Poly},
@@ -10,7 +9,15 @@ use og_shape::generators::{
 
 use super::{build, parse::District};
 
-pub(super) fn carve(d: &District, plan: &Layout, depth: f64) -> Entry {
+/// Native street carve emitted by a district for its owning terrain.
+#[derive(Clone, Debug)]
+pub(crate) struct DistrictCarve {
+    pub terrain: String,
+    pub depth: f32,
+    pub triangles: Vec<[Vec3; 3]>,
+}
+
+pub(super) fn carve(d: &District, plan: &Layout, terrain: String, depth: f64) -> DistrictCarve {
     let mut pieces: Vec<Poly> = build::roads(d, plan)
         .into_iter()
         // Start with convex pieces: a half-plane cut of a concave region
@@ -46,66 +53,47 @@ pub(super) fn carve(d: &District, plan: &Layout, depth: f64) -> Entry {
         }
         pieces = outside;
     }
-    let num = |x| Value::Number(Number::from_f64(x).expect("finite street coordinate"));
-    let mut entries = vec![Entry::new("depth").with(num(depth))];
+    let mut triangles = Vec::new();
     for p in pieces {
         let xy: Vec<f64> = p.points.iter().flat_map(|p| p.to_array()).collect();
         for t in earcut(&xy, &[]).as_chunks::<3>().0 {
-            let mut e = Entry::new("triangle");
-            for i in t {
-                let DVec2 { x, y: z } = p.points[*i];
-                e.values.extend([num(x), num(0.0), num(z)]);
-            }
-            entries.push(e);
+            let tri = t.map(|i| {
+                let DVec2 { x, y: z } = p.points[i];
+                Vec3::new(x as f32, 0.0, z as f32)
+            });
+            triangles.push(tri);
         }
     }
-    Entry::new("district-carve").with_block(Block { entries })
+    DistrictCarve {
+        terrain,
+        depth: depth as f32,
+        triangles,
+    }
 }
 
 /// Applies the scan's street stamps before quantisation and tile/LOD
 /// construction, so terrain sampling, collisions and rendering agree.
 pub(crate) fn apply(
-    settings: &Block,
+    carves: &[DistrictCarve],
     rel: &str,
     field: &mut super::super::terrain::Field,
 ) -> Result<(), String> {
-    for e in settings
-        .get_all("district-carve")
-        .filter(|e| e.values.first().and_then(Value::as_str) == Some(rel))
-    {
-        let b = e.block.as_ref().ok_or("a district carve takes a block")?;
-        let depth = b
-            .get("depth")
-            .and_then(|e| e.values.first())
-            .and_then(Value::as_number)
-            .map(|n| n.as_f64() as f32)
-            .ok_or("a district carve states its depth")?;
-        let triangles = b
-            .get_all("triangle")
-            .map(|e| {
-                let p: Vec<f32> = e
-                    .values
-                    .iter()
-                    .filter_map(Value::as_number)
-                    .map(|n| n.as_f64() as f32)
-                    .collect();
-                if p.len() != 9 || !p.iter().all(|x| x.is_finite()) {
-                    return Err("a district carve triangle has nine finite coordinates".to_string());
-                }
-                Ok([
-                    Vec3::from_slice(&p[..3]),
-                    Vec3::from_slice(&p[3..6]),
-                    Vec3::from_slice(&p[6..]),
-                ])
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+    for carve in carves.iter().filter(|c| c.terrain == rel) {
+        if !carve.depth.is_finite() {
+            return Err("a district carve depth must be finite".to_string());
+        }
+        for tri in &carve.triangles {
+            if !tri.iter().all(|v| v.is_finite()) {
+                return Err("a district carve triangle has nine finite coordinates".to_string());
+            }
+        }
         let grid = og_render_data::terrain_stamp::Grid {
             size: field.size.into(),
             columns: field.columns,
             rows: field.rows,
         };
         let Some(([c, r, w, _], values)) =
-            og_render_data::terrain_stamp::patch(grid, &triangles, false, depth)
+            og_render_data::terrain_stamp::patch(grid, &carve.triangles, false, carve.depth)
         else {
             return Err(format!(
                 "district streets cover no height samples of terrain `{}`",

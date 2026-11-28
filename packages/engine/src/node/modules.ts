@@ -6,6 +6,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { decodeBundleManifest, MANIFEST_FILE } from "../bundle-manifest.ts";
 import type { ModuleHost } from "../web/split.ts";
 
 /** The modules listed in `<dir>/modules[-lanes]/modules.json`; none (an unsplit module) when it is absent. */
@@ -32,26 +33,25 @@ const SOURCES = /\.(ts|tsx|mts|js|mjs|svelte|html)$/;
 const SKIP = new Set(["node_modules", "cooked", "dist", "og-out", ".og", ".git"]);
 
 /**
- * The engine modules opening a cooked bundle needs: its manifest's
- * top-level `modules` line (the boot scene's, og-cook's pipeline/needs.rs);
- * none when the line is absent.
+ * The engine modules opening a cooked bundle needs: its binary manifest's
+ * top-level `modules` list (the boot scene's, og-cook's pipeline/needs.rs);
+ * none when empty.
  */
 export function cookedModules(cooked: string): string[] {
   const report = join(cooked, "../.og/cook/delivery.json");
   const delivery: Array<{ directory: string; boot: boolean }> = existsSync(report) ? JSON.parse(readFileSync(report, "utf8")) : [];
-  const listings = delivery.length ? delivery.filter((p) => p.boot).map((p) => join(cooked, p.directory, ".cook.ogt")) : [join(cooked, ".cook.ogt")];
+  const listings = delivery.length ? delivery.filter((p) => p.boot).map((p) => join(cooked, p.directory, MANIFEST_FILE)) : [join(cooked, MANIFEST_FILE)];
   return [...new Set(listings.flatMap((listing) => {
     if (!existsSync(listing)) return [];
-    const line = /^modules((?: [a-z0-9]+)+)[ \t]*$/m.exec(readFileSync(listing, "utf8"));
-    return line ? line[1]!.trim().split(" ") : [];
+    return [...decodeBundleManifest(new Uint8Array(readFileSync(listing))).modules];
   }))].sort();
 }
 
-/** Whether a cooked bundle's project profile is 2D (`profile "2d"` in `.cook.ogt`). */
+/** Whether a cooked bundle's project profile is 2D (`profile === "2d"` in `bundle.ogb`). */
 function is2dProfile(cooked: string): boolean {
-  const listing = join(cooked, ".cook.ogt");
-  const text = existsSync(listing) ? readFileSync(listing, "utf8") : "";
-  return /^profile "2d"[ \t]*$/m.test(text);
+  const listing = join(cooked, MANIFEST_FILE);
+  if (!existsSync(listing)) return false;
+  return decodeBundleManifest(new Uint8Array(readFileSync(listing))).profile === "2d";
 }
 
 /** The words after which a `/` starts a regular expression, not a division. */

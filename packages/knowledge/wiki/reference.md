@@ -26,7 +26,6 @@
 - [`file:particles`](reference/file-particles.md)
 - [`file:post`](reference/file-post.md)
 - [`file:prefab`](reference/file-prefab.md)
-- [`file:probe-record`](reference/file-probe-record.md)
 - [`file:project`](reference/file-project.md)
 - [`file:quest`](reference/file-quest.md)
 - [`file:rig`](reference/file-rig.md)

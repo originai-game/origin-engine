@@ -11,10 +11,9 @@
 //! | [`qoa`] | the QOA audio codec |
 //! | [`opus`] | Opus sounds: Opus packets in self-contained blocks (music and long sounds) |
 //! | [`lightmap`] | native baked-lighting records and their KTX2 pages |
-//! | [`fx`] | particle emitter files (`.ogt` of `type particles`) and `.cube` colour tables |
-//! | [`grammar`] | parser line tables |
+//! | [`fx`] | cooked particle emitters, effects, and `.cube` colour tables |
 //! | [`look`] | native look values, inheritance, hex colours and `.hex`/`.gpl` palettes; no author parser |
-//! | [`shader`] | material shaders (`.ogt` of `type shader`): parsing and the cooked text (og-cook compiles them with naga) |
+//! | [`shader`] | cooked material shaders and post passes (og-cook compiles them with naga) |
 //!
 //! Without features it builds for `wasm32-unknown-unknown` (no C).
 //! `transcode` adds native Basis Universal transcoding to RGBA8; `basis`
@@ -24,7 +23,6 @@ pub mod effect;
 pub mod field;
 pub mod format;
 pub mod fx;
-pub mod grammar;
 pub mod hlod;
 pub mod ktx2;
 pub mod lightmap;

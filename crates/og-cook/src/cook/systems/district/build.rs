@@ -22,7 +22,7 @@ pub(super) struct Output {
         crate::cook::source_schemas::world::scene::SceneInput,
     )>,
     pub models: Vec<(String, Vec<u8>)>,
-    pub carve: Option<(String, og_core::ogt::Entry)>,
+    pub carve: Option<super::terrain::DistrictCarve>,
 }
 
 /// Triangles by material and detail level.
@@ -537,7 +537,7 @@ pub(super) fn build(
         carve: d
             .terrain
             .as_ref()
-            .map(|(id, depth)| (id.clone(), super::terrain::carve(d, &plan, *depth))),
+            .map(|(id, depth)| super::terrain::carve(d, &plan, id.clone(), *depth)),
     };
     let mut placed = Vec::new();
     let group = format!("district-{:08x}", hash_bytes(rel.as_bytes()) as u32);

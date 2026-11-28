@@ -6,7 +6,6 @@ use og_blob::BlobWriter;
 pub(crate) static GRAPH: KindDef = KindDef {
     name: "animgraph",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan,

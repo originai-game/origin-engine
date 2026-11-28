@@ -251,9 +251,9 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
       // A component's string table resolves here, ahead of the cache's
       // catch-all: an import that catch-all resolves (returning nothing) is
       // dropped from the bundle as unused, and its strings() call with it.
-      build.onResolve({ filter: /\.(?:ogt|ts)(?:\?asset)?$/ }, (a) => {
+      build.onResolve({ filter: /\.ts(?:\?asset)?$/ }, (a) => {
         const file = resolve(a.resolveDir || process.cwd(), a.path.replace(/\?asset$/, ""));
-        if (!a.path.endsWith(".ogt") && !a.path.endsWith(".strings.ts") && !a.path.endsWith(".particles.ts?asset") && !localeIds.has(file)) return undefined;
+        if (!a.path.endsWith(".strings.ts") && !a.path.endsWith(".particles.ts?asset") && !localeIds.has(file)) return undefined;
         if (cacheInputs && !(existsSync(file) && cacheInputs.has(realpathSync(file)))) cacheable = false;
         return { path: file };
       });
@@ -282,18 +282,15 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
       // import's default is its id, which og.load.emitter loads.
       const engineUi = join(ENGINE_ROOT, "src", "ui") + sep;
       const assets = join(project, "assets") + sep;
-      build.onLoad({ filter: /\.(?:ogt|ts)$/, namespace: "file" }, (a) => {
+      build.onLoad({ filter: /\.ts$/, namespace: "file" }, (a) => {
         const engineTable = a.path.startsWith(engineUi) && a.path.endsWith(".strings.ts");
         const engineEmitter = a.path.startsWith(engineUi) && a.path.endsWith(".particles.ts");
-        if (!a.path.endsWith(".ogt") && !engineTable && !engineEmitter && !localeIds.has(a.path)) return undefined;
+        if (!engineTable && !engineEmitter && !localeIds.has(a.path)) return undefined;
         const id = a.path.startsWith(engineUi)
           ? `@ui/${a.path.slice(engineUi.length)}`
           : localeIds.get(a.path) ?? relative(a.path.startsWith(assets) ? assets : project, a.path);
         const name = JSON.stringify(id.split(sep).join("/"));
         if (engineEmitter) return { contents: `export default ${name};\n`, loader: "js" };
-        if (a.path.endsWith(".ogt")) {
-          throw new Error(`${a.path}: OGT author imports are removed; import a checked TS declaration under content/`);
-        }
         // Only the project's languages bring an engine table's translations.
         // Explicit imports remain explicit; a sibling alone is not demand.
         const translations = engineTable && a.path.endsWith(".en.strings.ts")

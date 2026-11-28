@@ -18,7 +18,7 @@ pub(crate) struct Settings {
     /// An internally produced effect mesh has no prop face budget.
     pub effect_mesh: bool,
     /// District's internal native stamps, never an author settings document.
-    pub carves: og_core::ogt::Block,
+    pub carves: Vec<crate::cook::systems::district::terrain::DistrictCarve>,
     /// Imported animation libraries share the same captured model boundary.
     pub libraries: Arc<std::sync::OnceLock<BTreeMap<String, crate::cook::anim::Library>>>,
 }
@@ -153,11 +153,19 @@ impl Settings {
             h.write_str(path);
             h.write(bytes);
         }
-        // District already owns the stamp's native entries and ordering. This
-        // is an internal cache identity, not an author text or conversion path.
-        let mut doc = og_core::ogt::Document::new("district-stamps");
-        doc.body = self.carves.clone();
-        h.write_str(&doc.to_text().expect("native district stamps"));
+        h.write_u64(self.carves.len() as u64);
+        for carve in &self.carves {
+            h.write_str(&carve.terrain);
+            h.write_u32(carve.depth.to_bits());
+            h.write_u64(carve.triangles.len() as u64);
+            for tri in &carve.triangles {
+                for v in tri {
+                    for c in v.to_array() {
+                        h.write_u32(c.to_bits());
+                    }
+                }
+            }
+        }
         h.finish()
     }
 }

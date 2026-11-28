@@ -31,24 +31,24 @@ impl Provided {
 
     /// The bundles `cook.uses` names, read
     /// relative to the project `root`: each a cooked directory (one with
-    /// `.cook.ogt`) or a project whose `cooked/` has one. The first bundle
+    /// `bundle.ogb`) or a project whose `cooked/` has one. The first bundle
     /// naming an id provides it.
     pub(crate) fn read(root: &Path, uses: &[String]) -> Result<Provided, String> {
         let mut by_id = BTreeMap::new();
         for name in uses {
             let dir = root.join(name);
             let manifest = [dir.join(MANIFEST), dir.join("cooked").join(MANIFEST)]
-                    .into_iter()
-                    .find(|p| p.is_file())
-                    .ok_or_else(|| {
-                        format!(
-                            "project.ts: cook.uses \"{name}\" has no {MANIFEST} (name a cooked directory, or a project cooked first)"
-                        )
-                    })?;
-            let text = std::fs::read_to_string(&manifest)
+                .into_iter()
+                .find(|p| p.is_file())
+                .ok_or_else(|| {
+                    format!(
+                        "project.ts: cook.uses \"{name}\" has no {MANIFEST} (name a cooked directory, or a project cooked first)"
+                    )
+                })?;
+            let bytes =
+                std::fs::read(&manifest).map_err(|err| format!("{}: {err}", manifest.display()))?;
+            let parsed = Manifest::from_bytes(&bytes)
                 .map_err(|err| format!("{}: {err}", manifest.display()))?;
-            let parsed =
-                Manifest::parse(&text).map_err(|err| format!("{}: {err}", manifest.display()))?;
             for o in parsed.outputs() {
                 by_id
                     .entry(o.id.clone())

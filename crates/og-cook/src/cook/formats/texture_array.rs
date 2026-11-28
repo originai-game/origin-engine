@@ -179,7 +179,6 @@ pub fn dependencies(root: &Path, decl: &ArrayDecl) -> String {
 pub(crate) static TEXTURE_ARRAY: KindDef = KindDef {
     name: "texture-array",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: true,
     plan: plan_texture_array,
