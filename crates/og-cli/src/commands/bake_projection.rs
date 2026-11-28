@@ -87,6 +87,14 @@ impl<'a> Args<'a> {
                 .map_err(|_| format!("--{name}: not a number: {v}")),
         }
     }
+    fn only(&self, allowed: &[&str]) -> Result<(), String> {
+        for &(name, _) in &self.flags {
+            if !allowed.contains(&name) {
+                return Err(format!("unknown option --{name}"));
+            }
+        }
+        Ok(())
+    }
 }
 
 pub fn run(args: &[&str]) -> ExitCode {
@@ -101,6 +109,24 @@ pub fn run(args: &[&str]) -> ExitCode {
             return ExitCode::from(2);
         }
     };
+    let allowed: &[&str] = match step {
+        "init" => &["run", "threads", "size", "view-size", "ratio"],
+        "plan" => &[
+            "run", "threads", "views", "spacing", "aerial", "roofs", "seed",
+        ],
+        "prepare" => &["run", "threads", "view"],
+        "project" => &["run", "threads", "view", "image"],
+        "holes" => &["run", "threads", "max"],
+        "export" => &["run", "threads", "out", "padding"],
+        _ => {
+            eprintln!("og bake projection: unknown step {step}\n{USAGE}");
+            return ExitCode::from(2);
+        }
+    };
+    if let Err(e) = a.only(allowed) {
+        eprintln!("og bake projection {step}: {e}\n{USAGE}");
+        return ExitCode::from(2);
+    }
     let Some(dir) = a.get("run").map(PathBuf::from) else {
         eprintln!("og bake projection {step}: --run <dir> is required\n{USAGE}");
         return ExitCode::from(2);
@@ -112,10 +138,7 @@ pub fn run(args: &[&str]) -> ExitCode {
         "project" => project_step(&dir, &a),
         "holes" => holes_step(&dir, &a),
         "export" => export_step(&dir, &a),
-        _ => {
-            eprintln!("og bake projection: unknown step {step}\n{USAGE}");
-            return ExitCode::from(2);
-        }
+        _ => unreachable!(),
     };
     match result {
         Ok(v) => {
@@ -695,6 +718,10 @@ fn project_step(dir: &Path, a: &Args) -> Result<Value, String> {
 fn holes_step(dir: &Path, a: &Args) -> Result<Value, String> {
     let r = open_run(dir, a)?;
     let t0 = Instant::now();
+    let max_holes: Option<usize> = match a.get("max") {
+        None => None,
+        Some(v) => Some(v.parse().map_err(|_| format!("--max: not a number: {v}"))?),
+    };
     let mut doc = read_json(&dir.join("plan.json"))?;
     let level = r.level()?;
     let texels = r.texels()?;
@@ -715,6 +742,11 @@ fn holes_step(dir: &Path, a: &Args) -> Result<Value, String> {
         .flatten()
         .filter_map(|v| spec_from(v).ok())
         .collect();
+    if let Some(limit) = max_holes
+        && used.iter().filter(|v| v.kind == ViewKind::Fill).count() >= limit
+    {
+        return Ok(json!({"step": "holes", "view": null, "seconds": t0.elapsed().as_secs_f32()}));
+    }
     let probe = 128u32;
     let mut best: Option<(usize, ViewSpec)> = None;
     for c in hole_candidates(&level, &points, ring) {

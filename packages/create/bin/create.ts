@@ -16,7 +16,7 @@ export type { CreationCompat, CreationDocument, PreviewFile, PreviewSlot } from 
 export { canonicalTag, fontPackFor, isRtl, localeScript } from "./languages.ts";
 export type { FontPackLanguages, LocaleScript } from "./languages.ts";
 export { PSEUDO_LOCALE, pseudoMessage, pseudoTable } from "./pseudo-locale.ts";
-export { ART_KINDS, ART_RESOURCES, artBrief, authoredArt, colourName, MOODS, parseLook, parsePalette, presetLook, profileOf, readLook, styleArtBriefs } from "./knowledge.ts";
+export { ART_KINDS, ART_RESOURCES, artBrief, authoredArt, colourName, MOODS, parsePalette, presetLook, profileOf, readLook, styleArtBriefs } from "./knowledge.ts";
 export type { ArtBlocks, ArtBrief, ArtKind, ArtResource, ArtValue, AuthoredArt, BriefLook, BriefOptions, BriefPalette, BriefReference, BriefStyle, ImageParams, ModelParams, Mood, PaletteColour, ReadLookOptions, StyleArtBrief, StyleArtRequests } from "./knowledge.ts";
 export { audioBrief, MUSIC_STYLES, readAudioChoices, SFX_PRESETS } from "./knowledge.ts";
 export type { AudioBrief, AudioBriefInput, AudioFormat, MusicCueBrief, MusicRole, MusicStyle, SfxBrief, SfxPreset, SfxPresetBrief } from "./knowledge.ts";
@@ -167,10 +167,13 @@ export function resolveCreationChoices(premise: string, input: CreationInput = {
   // A look chosen without a form or view gives the form, when the inferred one is not one it draws.
   const chosen = input.look === undefined
     ? (pickStyle(premise, styles, profileOf(asked.form), asked.view)
-      ?? (input.form === undefined && input.view === undefined ? pickStyle(premise, styles, "2d") : null))?.style
+      ?? (input.form === undefined && input.view === undefined
+        ? (pickStyle(premise, styles, profileOf(asked.form)) ?? pickStyle(premise, styles, "2d"))
+        : null))?.style
     : styles.find(s => s.slug === input.look);
   if (chosen && input.form === undefined && input.view === undefined && asked.view !== undefined && !chosen.look.views.includes(asked.view)) {
-    asked = inferCreationChoices(premise, { ...input, form: formOf(chosen.look.views[0] as View) });
+    const preferred = (chosen.look.views.find(v => formOf(v as View) === asked.form) ?? chosen.look.views[0]) as View;
+    asked = inferCreationChoices(premise, { ...input, form: formOf(preferred), view: preferred });
   }
   const view = asked.view;
   const slug = input.look ?? chosen?.slug;
@@ -281,14 +284,15 @@ export function create(options: CreateOptions): Created {
       for (const [key,value] of Object.entries(entries)) messages.set(key, value);
     };
     read(english.entries);
+    const isSimplifiedZh = /^zh(?:$|[-_])/i.test(locale) && !/(?:^|[-_])(hant|tw|hk|mo)(?:$|[-_])/i.test(locale);
     for (const screen of ["title", "main-menu", "pause", "settings", "save-load", "confirm", "loading", "controls", "credits"]) {
       const en = builtinTables.find(t => t.path === `screens/${screen}.en.strings.ts`);
       if (!en) throw new Error(`no built-in ${screen} English table`);
       read(en.entries);
-      const translated = builtinTables.find(t => t.path === `screens/${screen}.${locale.startsWith("zh") && !/Hant|TW|HK/.test(locale) ? "zh-CN" : locale}.strings.ts`);
+      const translated = builtinTables.find(t => t.path === `screens/${screen}.${isSimplifiedZh ? "zh-CN" : locale}.strings.ts`);
       if (translated) read(translated.entries);
     }
-    if (locale.startsWith("zh") && !/Hant|TW|HK/.test(locale)) for (const [key, value] of Object.entries(chinese)) messages.set(key, value);
+    if (isSimplifiedZh) for (const [key, value] of Object.entries(chinese)) messages.set(key, value);
     const path = `content/strings/shell.${locale}.ts`;
     writeFileSync(join(dir, path), `import { file } from '@origingame/engine/author';\nexport default file.strings(${JSON.stringify({locale, entries: Object.fromEntries(messages)}, null, 2)});\n`);
     if (locale !== "en") written.push(path);

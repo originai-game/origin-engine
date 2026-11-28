@@ -32,8 +32,12 @@ fn fail(m: impl std::fmt::Display) -> ExitCode {
     ExitCode::from(2)
 }
 
-/// `--flag value` pairs and bare flags.
-fn flags<'a>(args: &[&'a str], bare: &[&str]) -> Result<Vec<(&'a str, &'a str)>, String> {
+/// `--flag value` pairs and bare flags, rejecting unknown options.
+fn flags<'a>(
+    args: &[&'a str],
+    bare: &[&str],
+    valued: &[&str],
+) -> Result<Vec<(&'a str, &'a str)>, String> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < args.len() {
@@ -41,9 +45,14 @@ fn flags<'a>(args: &[&'a str], bare: &[&str]) -> Result<Vec<(&'a str, &'a str)>,
         if bare.contains(&a) {
             out.push((a, ""));
             i += 1;
-        } else if a.starts_with("--") && i + 1 < args.len() {
-            out.push((a, args[i + 1]));
+        } else if valued.contains(&a) {
+            let Some(&v) = args.get(i + 1) else {
+                return Err(format!("{a} needs a value"));
+            };
+            out.push((a, v));
             i += 2;
+        } else if a.starts_with("--") {
+            return Err(format!("unknown option `{a}`"));
         } else {
             return Err(format!("unexpected `{a}`"));
         }
@@ -140,7 +149,26 @@ pub fn run(args: &[&str]) -> ExitCode {
 }
 
 fn serve(args: &[&str]) -> ExitCode {
-    let f = match flags(args, &["--dev", "--quiet"]) {
+    let f = match flags(
+        args,
+        &["--dev", "--quiet"],
+        &[
+            "--listen",
+            "--wt-listen",
+            "--cert",
+            "--key",
+            "--config",
+            "--auth",
+            "--secret-file",
+            "--jwks",
+            "--audience",
+            "--issuer",
+            "--max-lifetime",
+            "--max-players",
+            "--metrics",
+            "--store",
+        ],
+    ) {
         Ok(f) => f,
         Err(e) => return fail(e),
     };
@@ -403,7 +431,29 @@ impl Window {
 }
 
 fn load(args: &[&str]) -> ExitCode {
-    let f = match flags(args, &["--gate", "--json"]) {
+    let f = match flags(
+        args,
+        &["--gate", "--json"],
+        &[
+            "--url",
+            "--cert-hash",
+            "--bots",
+            "--area",
+            "--centre",
+            "--areas",
+            "--spacing",
+            "--speed",
+            "--warmup",
+            "--seconds",
+            "--secret-file",
+            "--audience",
+            "--world",
+            "--batch",
+            "--latency",
+            "--loss",
+            "--metrics",
+        ],
+    ) {
         Ok(f) => f,
         Err(e) => return fail(e),
     };
@@ -655,7 +705,7 @@ fn cert(args: &[&str]) -> ExitCode {
             i += 1;
         }
     }
-    let f = match flags(&rest, &[]) {
+    let f = match flags(&rest, &[], &["--out-cert", "--out-key", "--days"]) {
         Ok(f) => f,
         Err(e) => return fail(e),
     };
@@ -691,7 +741,18 @@ fn cert(args: &[&str]) -> ExitCode {
 }
 
 fn token(args: &[&str]) -> ExitCode {
-    let f = match flags(args, &[]) {
+    let f = match flags(
+        args,
+        &[],
+        &[
+            "--secret-file",
+            "--audience",
+            "--sub",
+            "--name",
+            "--world",
+            "--ttl",
+        ],
+    ) {
         Ok(f) => f,
         Err(e) => return fail(e),
     };
