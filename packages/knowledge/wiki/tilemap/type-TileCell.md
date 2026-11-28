@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ A cell of a map.
 | `y` | `number` | `0` | — | — | — | The row. |
 | `inside` | `boolean` | `false` | — | — | — | Whether the point was on the map. |
 
-```ogt
-struct TileCell {
-  doc "A cell of a map."
-  field x u32 "The column."
-  field y u32 "The row."
-  field inside bool "Whether the point was on the map."
+```rust
+/// A cell of a map.
+pub struct TileCell {
+    /// The column.
+    pub x: u32,
+    /// The row.
+    pub y: u32,
+    /// Whether the point was on the map.
+    pub inside: bool,
 }
 ```
 
-<sub>Module `tilemap` line 176</sub>
+<sub>Module `tilemap` line 224</sub>

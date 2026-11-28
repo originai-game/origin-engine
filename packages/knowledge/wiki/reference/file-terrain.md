@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt and checked input/component declarations by og api gen. -->
+<!-- Generated from crates/og-api/api/ and checked input/component declarations by og api gen. -->
 
 <a id="file-terrain"></a>
 ### `file:terrain`
@@ -330,7 +330,7 @@ readonly "frequency"?: ((number) | (null));
 readonly "noise"?: ((number) | (null));
 readonly "scale"?: ((number) | (null));
 });
-/** Ordered Path2 operations. These are structured calls, not embedded OGT. */
+/** Ordered Path2 operations. */
 readonly "Path2Command": ((({
 readonly "args": (ReadonlyArray<(number)> & { readonly length: 2 });
 readonly "op": ("moveTo") & (string);

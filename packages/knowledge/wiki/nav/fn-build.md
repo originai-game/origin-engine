@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.nav.build(world: World, desc?: NavMeshDesc): Result<NavMeshInfo>
 
 Binding symbol `og_nav_build` · publish builds: kept
 
-```ogt
-fn build {
-  doc "A navmesh over a flat floor with boxes carved out, built now: for procedural levels (a level with slopes and stairs is baked at cook time with og.nav.load)."
-  param world World "The world."
-  param desc NavMeshDesc "The floor, the boxes and the agent."
-  returns Result.NavMeshInfo "Refused for an empty floor."
+```rust
+/// A navmesh over a flat floor with boxes carved out, built now: for procedural levels (a level with slopes and stairs is baked at cook time with og.nav.load).
+#[og::returns("Refused for an empty floor.")]
+pub fn build(
+    /// The world.
+    world: World,
+    /// The floor, the boxes and the agent.
+    desc: NavMeshDesc,
+) -> Result<NavMeshInfo> {
 }
 ```
 
-<sub>Module `nav` line 577</sub>
+<sub>Module `nav` line 684</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.render.ringGeometry(world: World, desc?: RingGeometryDesc): Result<Geometry>
 
 Binding symbol `og_render_ring_geometry` · publish builds: kept
 
-```ogt
-fn ringGeometry {
-  doc "Make a ring geometry for og.Mesh (one-sided: give it a double-sided material to see it from behind)."
-  param world World "The world whose renderer owns the geometry."
-  param desc RingGeometryDesc "Its radii and tessellation."
-  returns Result.Geometry
+```rust
+/// Make a ring geometry for og.Mesh (one-sided: give it a double-sided material to see it from behind).
+pub fn ringGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// Its radii and tessellation.
+    desc: RingGeometryDesc,
+) -> Result<Geometry> {
 }
 ```
 
-<sub>Module `render` line 3548</sub>
+<sub>Module `render` line 4031</sub>

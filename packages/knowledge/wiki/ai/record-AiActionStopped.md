@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ai`](../ai.md) · [index](../index.md)
 
@@ -17,14 +17,19 @@ Token `og.AiActionStopped`, registered under the schema name `og.AiActionStopped
 | `name` | `string` | `""` | — | — | — | The action's name (at most 63 bytes). |
 | `result` | `number` | `0` | — | — | — | AI_SUCCESS or AI_FAILURE, as og.ai.finish said, or AI_INTERRUPTED. |
 
-```ogt
-event AiActionStopped {
-  doc "A game action stopped: the game finished it (og.ai.finish), or the behaviour moved on first (stop playing it). Read the tick after."
-  field entity Entity "The agent."
-  field node u32 "The action's node."
-  field name String "The action's name (at most 63 bytes)."
-  field result u32 "AI_SUCCESS or AI_FAILURE, as og.ai.finish said, or AI_INTERRUPTED."
+```rust
+/// A game action stopped: the game finished it (og.ai.finish), or the behaviour moved on first (stop playing it). Read the tick after.
+#[og::event]
+pub struct AiActionStopped {
+    /// The agent.
+    pub entity: Entity,
+    /// The action's node.
+    pub node: u32,
+    /// The action's name (at most 63 bytes).
+    pub name: String,
+    /// AI_SUCCESS or AI_FAILURE, as og.ai.finish said, or AI_INTERRUPTED.
+    pub result: u32,
 }
 ```
 
-<sub>Module `ai` line 147</sub>
+<sub>Module `ai` line 171</sub>

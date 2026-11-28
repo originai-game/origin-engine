@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`commands`](../commands.md) · [index](../index.md)
 
@@ -20,12 +20,14 @@ og.commands.parse(script: string): Result<readonly CommandStep[]>
 
 Binding symbol `og_commands_parse` · publish builds: dropped
 
-```ogt
-fn parse {
-  doc "Parse a script without scheduling it."
-  param script String "`t:action[:args];...` with t in simulation seconds."
-  returns Result.List.CommandStep "The steps, or the first malformed step."
+```rust
+/// Parse a script without scheduling it.
+#[og::returns("The steps, or the first malformed step.")]
+pub fn parse(
+    /// `t:action[:args];...` with t in simulation seconds.
+    script: String,
+) -> Result<List<CommandStep>> {
 }
 ```
 
-<sub>Module `commands` line 95</sub>
+<sub>Module `commands` line 148</sub>

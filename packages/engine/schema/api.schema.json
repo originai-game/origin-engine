@@ -1,5 +1,5 @@
 {
-  "$comment": "Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate.",
+  "$comment": "Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate.",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "urn:origingame:engine:api",
   "title": "@origingame/engine API",
@@ -7109,7 +7109,7 @@
         },
         {
           "name": "sound",
-          "doc": "Load a cooked sound for the audio module. Sounds are `.wav`, `.mp3`, `.ogg` (Vorbis) and `.flac` files under assets/ (and procedural `.ogt` presets): og cook decodes each to 16-bit PCM and encodes it to QOA, so every format plays, streams and loops the same. The asset id keeps the source's extension (`audio/theme.mp3`).\nA long sound can be cooked in chunks that follow the playheads (SoundInfo.chunks), so it is never resident whole; it plays sample for sample as the whole file would. A sound cooked in chunks cannot join a streaming group.",
+          "doc": "Load a cooked sound for the audio module. Sounds are `.wav`, `.mp3`, `.ogg` (Vorbis) and `.flac` files under assets/ (and procedural `file.sfx` declarations): og cook decodes each to 16-bit PCM and encodes it to QOA, so every format plays, streams and loops the same. The asset id keeps the source's extension (`audio/theme.mp3`).\nA long sound can be cooked in chunks that follow the playheads (SoundInfo.chunks), so it is never resident whole; it plays sample for sample as the whole file would. A sound cooked in chunks cannot join a streaming group.",
           "params": [
             {
               "name": "world",
@@ -7240,7 +7240,7 @@
         },
         {
           "name": "emitter",
-          "doc": "A particle emitter asset for ParticleSystem.emitter, from a cooked `.ogt` of `type particles`: its shape, emission, motion, look, rendering (billboards, meshes or 2D sprites), collision, sub-emitters and events. Every line runs the same in compute and on the CPU path. The textures, texture array, mesh model, effect material and sub-emitters it names are loaded with it (a sub-emitter that fires its parent is refused); while the array's streaming group is not resident its systems draw nothing. Loaded once per path.",
+          "doc": "A particle emitter asset for ParticleSystem.emitter, from a cooked `file.particles` declaration: its shape, emission, motion, look, rendering (billboards, meshes or 2D sprites), collision, sub-emitters and events. Every line runs the same in compute and on the CPU path. The textures, texture array, mesh model, effect material and sub-emitters it names are loaded with it (a sub-emitter that fires its parent is refused); while the array's streaming group is not resident its systems draw nothing. Loaded once per path.",
           "params": [
             {
               "name": "world",
@@ -7252,7 +7252,7 @@
               "name": "path",
               "type": "String",
               "optional": false,
-              "doc": "The asset id, such as `fx/sparks.ogt`."
+              "doc": "The asset id, such as `base/fx/sparks`."
             }
           ],
           "returns": "Result<ParticleEmitter>",
@@ -7261,7 +7261,7 @@
         },
         {
           "name": "effect",
-          "doc": "An effect material for og.Trail.effect and og.Beam.effect, from a cooked `.ogt` of `type effect` (the file emitters and composed effects name with `effect`): its textures, UV motion, erosion, fresnel and hook shader, loaded with it. Loaded once per path.",
+          "doc": "An effect material for og.Trail.effect and og.Beam.effect, from a cooked `file.effect` declaration (referenced by emitters and composed effects): its textures, UV motion, erosion, fresnel and hook shader, loaded with it. Loaded once per path.",
           "params": [
             {
               "name": "world",
@@ -7273,7 +7273,7 @@
               "name": "path",
               "type": "String",
               "optional": false,
-              "doc": "The asset id, such as `fx/slash.ogt`."
+              "doc": "The asset id, such as `base/fx/slash`."
             }
           ],
           "returns": "Result<EffectMaterial>",
@@ -7366,7 +7366,7 @@
         },
         {
           "name": "texture",
-          "doc": "Load a cooked texture for og.render.sprite and a document's `<img>`, as three.js TextureLoader.load.\nSources are PNG, JPEG or KTX2 files under assets/ (`texture { kind color|normal|linear|pixel }` in `<file>.ogt`). A KTX2's `KTXorientation` and `KTXswizzle` are honoured: one that is not `rd` and `rgba` is decoded, flipped to rows top to bottom and swizzled, and cooked again; one that is (Basis ETC1S or UASTC, or RGBA8, of a colour or linear kind) is taken as it is.",
+          "doc": "Load a cooked texture for og.render.sprite and a document's `<img>`, as three.js TextureLoader.load.\nSources are PNG, JPEG or KTX2 files imported with `file.import({ kind: \"texture\", ... })`. A KTX2's `KTXorientation` and `KTXswizzle` are honoured: one that is not `rd` and `rgba` is decoded, flipped to rows top to bottom and swizzled, and cooked again; one that is (Basis ETC1S or UASTC, or RGBA8, of a colour or linear kind) is taken as it is.",
           "params": [
             {
               "name": "world",
@@ -7658,7 +7658,7 @@
         },
         {
           "name": "tilemap",
-          "doc": "Load a cooked map (a tilemap `.ogt`, a Tiled `.tmj` or an LDtk `.ldtk`), its tilesets and their textures. Loading the same path again answers the same handles.",
+          "doc": "Load a cooked map (a `file.tilemap`, a Tiled `.tmj` or an LDtk `.ldtk`), its tilesets and their textures. Loading the same path again answers the same handles.",
           "params": [
             {
               "name": "world",
@@ -7721,7 +7721,7 @@
         },
         {
           "name": "timeline",
-          "doc": "Load a timeline: an `.ogt` of `type timeline` (the og.timeline module's file: duration, paths and tracks of keys), cooked with its caption files imported. Loaded once per path; play it with an og.Timeline whose asset is the handle, or `timeline:play:<name>` on the command channel.",
+          "doc": "Load a timeline: a `file.timeline` declaration (the og.timeline module's file: duration, paths and tracks of keys), cooked with its caption files imported. Loaded once per path; play it with an og.Timeline whose asset is the handle, or `timeline:play:<name>` on the command channel.",
           "params": [
             {
               "name": "world",
@@ -7733,7 +7733,7 @@
               "name": "path",
               "type": "String",
               "optional": false,
-              "doc": "The timeline's asset id, such as `timelines/intro.ogt`."
+              "doc": "The timeline's asset id, such as `base/timelines/intro`."
             }
           ],
           "returns": "Result<TimelineAsset>",
@@ -7742,7 +7742,7 @@
         },
         {
           "name": "vfx",
-          "doc": "Load a composed effect: an `.ogt` of `type vfx` (the og.vfx module's file) or an Effekseer effect (`.efkproj`, `.efkefc`) the cook converts, with every emitter, effect material, model, flipbook sheet and sound it names. Loaded once per path; play it with og.vfx.spawn or an og.Vfx whose asset is the handle.",
+          "doc": "Load a composed effect: a `file.vfx` declaration (the og.vfx module's file) or an Effekseer effect (`.efkproj`, `.efkefc`) the cook converts, with every emitter, effect material, model, flipbook sheet and sound it names. Loaded once per path; play it with og.vfx.spawn or an og.Vfx whose asset is the handle.",
           "params": [
             {
               "name": "world",
@@ -7754,7 +7754,7 @@
               "name": "path",
               "type": "String",
               "optional": false,
-              "doc": "The effect's asset id, such as `fx/fireball-impact.ogt` or `fx/slash.efkproj`."
+              "doc": "The effect's asset id, such as `base/fx/fireball-impact` or `base/fx/slash`."
             }
           ],
           "returns": "Result<VfxAsset>",
@@ -16857,7 +16857,7 @@
     },
     {
       "name": "vfx",
-      "doc": "Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in an `.ogt` of `type vfx`: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds.\nAn og.Vfx plays one from its startTick at its entity's MatrixWorld. Its visuals come from (asset, seed, startTick, the tick) alone, never world state, so a replay, restore or seek draws the same. In the tick the og.vfx system sends an og.VfxEvent for each `event` line, plays each `shake` and `sound`, and despawns an ended non-looping effect with its sounds (unless `despawn` is false).",
+      "doc": "Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds.\nAn og.Vfx plays one from its startTick at its entity's MatrixWorld. Its visuals come from (asset, seed, startTick, the tick) alone, never world state, so a replay, restore or seek draws the same. In the tick the og.vfx system sends an og.VfxEvent for each `event` line, plays each `shake` and `sound`, and despawns an ended non-looping effect with its sounds (unless `despawn` is false).",
       "place": "namespace",
       "publish": true,
       "types": [
@@ -19409,7 +19409,7 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Scene names to cooked asset IDs, as `{ harbor: \"scenes/harbor.ogt\" }`; left unset, checked project.ts startup scenes.",
+          "description": "Scene names to cooked asset IDs, as `{ harbor: \"base/scenes/harbor\" }`; left unset, checked project.ts startup scenes.",
           "default": {}
         },
         "scene": {
@@ -28023,14 +28023,14 @@
     "ParticleEmitter": {
       "x-og-kind": "handle",
       "x-og-module": "render",
-      "description": "A particle emitter asset for ParticleSystem.emitter, from og.load.emitter (an `.ogt` of `type particles`).",
+      "description": "A particle emitter asset for ParticleSystem.emitter, from og.load.emitter (a `file.particles` declaration).",
       "type": "integer",
       "minimum": 0
     },
     "EffectMaterial": {
       "x-og-kind": "handle",
       "x-og-module": "render",
-      "description": "An effect material for og.Trail.effect and og.Beam.effect, from og.load.effect (an `.ogt` of `type effect`).",
+      "description": "An effect material for og.Trail.effect and og.Beam.effect, from og.load.effect (a `file.effect` declaration).",
       "type": "integer",
       "minimum": 0
     },
@@ -29867,7 +29867,7 @@
         },
         "name": {
           "type": "string",
-          "description": "Its name (the file's `name`, else its file name without `.ogt`)."
+          "description": "Its name (the declaration's `name`, else its content stem)."
         },
         "extends": {
           "type": "array",
@@ -31950,7 +31950,7 @@
     "Shader": {
       "x-og-kind": "handle",
       "x-og-module": "render",
-      "description": "A material shader from og.load.shader (an `.ogt` of `type shader`): WGSL hooks of the lit shader, or with `mode full` its own vertex and fragment entries, and the parameters they read.",
+      "description": "A material shader from og.load.shader (a `file.shader` declaration): WGSL hooks of the lit shader, or with `mode full` its own vertex and fragment entries, and the parameters they read.",
       "type": "integer",
       "minimum": 0
     },
@@ -34090,7 +34090,7 @@
     "Post": {
       "x-og-kind": "handle",
       "x-og-module": "render",
-      "description": "A custom post pass from og.load.post (an `.ogt` of `type post`): a WGSL `post` function over the lit image and the parameters it reads.",
+      "description": "A custom post pass from og.load.post (a `file.post` declaration): a WGSL `post` function over the lit image and the parameters it reads.",
       "type": "integer",
       "minimum": 0
     },
@@ -34632,7 +34632,7 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "The icons of an icon set (an `.ogt` of `type icons`, SVGs cooked like a font for UiDesc.icons.font); 0 for a text font."
+          "description": "The icons of an icon set (a `file.icons` declaration of SVGs cooked like a font for UiDesc.icons.font); 0 for a text font."
         }
       },
       "required": [
@@ -45356,7 +45356,7 @@
         },
         "lit": {
           "type": "boolean",
-          "description": "Whether og.Lighting2D lights it when its sprite layer is in the lit range (true unless the Tiled layer's bool property `lit` or the `.ogt` layer's `lit` line says false)."
+          "description": "Whether og.Lighting2D lights it when its sprite layer is in the lit range (true unless the Tiled layer's bool property `lit` or the `file.tilemap` layer's `lit` field says false)."
         }
       },
       "required": [
@@ -45599,7 +45599,7 @@
           "items": {
             "type": "string"
           },
-          "description": "The tilesets' asset ids (tileset `.ogt` files, such as `tiles/dungeon.ogt`).",
+          "description": "The tilesets' asset ids (such as `base/tiles/dungeon`).",
           "default": []
         },
         "layers": {
@@ -52021,7 +52021,7 @@
               "type": "null"
             }
           ],
-          "description": "An icon set from og.load.font (an `.ogt` of `type icons` naming SVGs, such as the UI kit's iconoir set): its icons are distance-field glyphs, crisp at any size and tinted by their ink, named by the set; texture, columns, rows and names are then not used.",
+          "description": "An icon set from og.load.font (a `file.icons` naming SVGs, such as the UI kit's iconoir set): its icons are distance-field glyphs, crisp at any size and tinted by their ink, named by the set; texture, columns, rows and names are then not used.",
           "default": null
         },
         "texture": {
@@ -52423,7 +52423,7 @@
     "UiMaterial": {
       "x-og-kind": "handle",
       "x-og-module": "ui",
-      "description": "A custom UI material resource (an `.ogt` of `type ui-material`) from og.load.uiMaterial.",
+      "description": "A custom UI material resource (a `file.uiMaterial` declaration) from og.load.uiMaterial.",
       "type": "integer",
       "minimum": 0
     },

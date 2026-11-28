@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`video`](../video.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.video.setQuality(world: World, quality: VideoQuality): Result<void>
 
 Binding symbol `og_video_set_quality` · publish builds: kept
 
-```ogt
-fn setQuality {
-  doc "Presentation-only: choose the quality tier (`auto`, `high`, `medium`, `low`) for streamed videos. Never affects simulation ticks or world hashes."
-  param world World "The world."
-  param quality VideoQuality "The quality tier."
-  returns Result.Void "Refused for an unknown quality tier."
+```rust
+/// Presentation-only: choose the quality tier (`auto`, `high`, `medium`, `low`) for streamed videos. Never affects simulation ticks or world hashes.
+#[og::returns("Refused for an unknown quality tier.")]
+pub fn setQuality(
+    /// The world.
+    world: World,
+    /// The quality tier.
+    quality: VideoQuality,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `video` line 76</sub>
+<sub>Module `video` line 99</sub>

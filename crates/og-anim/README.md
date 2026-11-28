@@ -51,7 +51,7 @@ name (then by index), so clips of one rig play on another with the same node
 names; a rig with other names or proportions plays them retargeted
 (§Retargeting).
 
-## Records (for `api/anim.ogt`)
+## Records (for `api/anim.rs`)
 
 Field order, names and storage types are the layout; the IDL declares them
 exactly so. `u64` asset fields are handles registered with the system (0 is
@@ -696,7 +696,6 @@ back for drawing.
 schema (`og api show file:flipbook`) offers exclusive texture/atlas and
 animated-source branches. Texture references are canonical content IDs;
 raw inputs explicitly name module-relative assets/ or sources/ paths.
-There is no OGT parser, text writer or sibling-file lookup.
 
 The cook resolves grid, explicit rectangles and Aseprite/TexturePacker
 exchange JSON directly into `FlipbookSheet`. Atlas hashes use natural name

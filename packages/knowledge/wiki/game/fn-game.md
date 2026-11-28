@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`game`](../game.md) · [index](../index.md)
 
@@ -20,13 +20,14 @@ og.game(desc?: GameDesc): Game
 
 Binding symbol `og_game_game` · publish builds: kept
 
-```ogt
-fn game {
-  custom true
-  doc "Declare the game. The bundle's default export is its result."
-  param desc GameDesc "Tick, scenes, systems and commands."
-  returns Game
+```rust
+/// Declare the game. The bundle's default export is its result.
+#[og::custom]
+pub fn game(
+    /// Tick, scenes, systems and commands.
+    desc: GameDesc,
+) -> Game {
 }
 ```
 
-<sub>Module `game` line 141</sub>
+<sub>Module `game` line 177</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -15,19 +15,19 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `board` | `string` | `"main"` | — | — | — | The board (default `main`). |
 | `count` | `number` | `10` | 1 … 100 | — | — | How many entries: the top `count`, or `count` around the player. |
 
-```ogt
-struct LeaderboardQueryDesc {
-  doc "Which entries."
-  desc true
-  field board String "The board (default `main`)." {
-    default "main"
-  }
-  field count u32 "How many entries: the top `count`, or `count` around the player." {
-    default 10
-    min 1
-    max 100
-  }
+```rust
+/// Which entries.
+#[og::desc]
+pub struct LeaderboardQueryDesc {
+    /// The board (default `main`).
+    #[og::default("main")]
+    pub board: String,
+    /// How many entries: the top `count`, or `count` around the player.
+    #[og::default(10)]
+    #[og::min(1)]
+    #[og::max(100)]
+    pub count: u32,
 }
 ```
 
-<sub>Module `platform` line 42</sub>
+<sub>Module `platform` line 64</sub>

@@ -1,4 +1,4 @@
-//! Origin Engine input (design §2.2, IDL `input` in `crates/og-api/api/input.ogt`).
+//! Origin Engine input (design §2.2, IDL `input` in `crates/og-api/api/input.rs`).
 //!
 //! | module | what it owns |
 //! |---|---|

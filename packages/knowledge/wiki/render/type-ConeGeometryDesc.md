@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -19,33 +19,34 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `openEnded` | `boolean` | `false` | — | — | — | Leave the base open. |
 | `uvRepeat` | `Vector2` | `{ x: 1, y: 1 }` | — | — | — | How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). |
 
-```ogt
-struct ConeGeometryDesc {
-  doc "A cone along +Y centred at the origin, its tip up, as three.js ConeGeometry(radius, height, radialSegments, heightSegments, openEnded)."
-  desc true
-  field radius f32 "The base's radius." {
-    default 1
-    min 0
-    unit m
-  }
-  field height f32 "Its extent along y." {
-    default 1
-    min 0
-    unit m
-  }
-  field radialSegments u32 "Segments around." {
-    default 32
-    min 3
-  }
-  field heightSegments u32 "Rows along the height." {
-    default 1
-    min 1
-  }
-  field openEnded bool "Leave the base open."
-  field uvRepeat Vector2 "How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping)." {
-    default 1 1
-  }
+```rust
+/// A cone along +Y centred at the origin, its tip up, as three.js ConeGeometry(radius, height, radialSegments, heightSegments, openEnded).
+#[og::desc]
+pub struct ConeGeometryDesc {
+    /// The base's radius.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// Its extent along y.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub height: f32,
+    /// Segments around.
+    #[og::default(32)]
+    #[og::min(3)]
+    pub radialSegments: u32,
+    /// Rows along the height.
+    #[og::default(1)]
+    #[og::min(1)]
+    pub heightSegments: u32,
+    /// Leave the base open.
+    pub openEnded: bool,
+    /// How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping).
+    #[og::default(1, 1)]
+    pub uvRepeat: Vector2,
 }
 ```
 
-<sub>Module `render` line 3350</sub>
+<sub>Module `render` line 3822</sub>

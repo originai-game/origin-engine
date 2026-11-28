@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.physics.fluidParticles(world: World, entity: Entity): Result<readonly Vector2
 
 Binding symbol `og_physics_fluid_particles` · publish builds: kept
 
-```ogt
-fn fluidParticles {
-  doc "An og.Fluid2D's particle positions after the last step, in world space."
-  param world World "The world."
-  param entity Entity "The fluid's entity."
-  returns Result.List.Vector2 "Refused for an entity without an og.Fluid2D."
+```rust
+/// An og.Fluid2D's particle positions after the last step, in world space.
+#[og::returns("Refused for an entity without an og.Fluid2D.")]
+pub fn fluidParticles(
+    /// The world.
+    world: World,
+    /// The fluid's entity.
+    entity: Entity,
+) -> Result<List<Vector2>> {
 }
 ```
 
-<sub>Module `physics` line 2612</sub>
+<sub>Module `physics` line 2947</sub>

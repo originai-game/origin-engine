@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.render.circleGeometry(world: World, desc?: CircleGeometryDesc): Result<Geomet
 
 Binding symbol `og_render_circle_geometry` · publish builds: kept
 
-```ogt
-fn circleGeometry {
-  doc "Make a circle geometry for og.Mesh (one-sided, as ringGeometry)."
-  param world World "The world whose renderer owns the geometry."
-  param desc CircleGeometryDesc "Its radius and tessellation."
-  returns Result.Geometry
+```rust
+/// Make a circle geometry for og.Mesh (one-sided, as ringGeometry).
+pub fn circleGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// Its radius and tessellation.
+    desc: CircleGeometryDesc,
+) -> Result<Geometry> {
 }
 ```
 
-<sub>Module `render` line 3555</sub>
+<sub>Module `render` line 4040</sub>

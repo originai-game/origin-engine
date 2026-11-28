@@ -1,0 +1,438 @@
+//! Generated motion for humanoids: the engine's motion model moves a character between the game's goals, on the GPU. Give a humanoid og.Skeleton an og.MotionAgent, then queue goals (og.motion.walkTo, og.motion.jump, og.motion.pose, ...).
+//! Presentation only (docs/design.md §2.4): the generated pose replaces og.anim's joint palette when drawn, and nothing a tick reads depends on it. og.Transform is always the root. og.motion.status answers the goals by fixed rules; game logic never branches on og.motion.presentation. Until the weights are resident, og.anim's player or graph draws the agent.
+#![og::module(
+    motion,
+    split(motion),
+    core(
+        MotionAgent,
+        pose,
+        face,
+        walkTo,
+        jump,
+        PoseGoalDesc,
+        FaceGoalDesc,
+        WalkGoalDesc,
+        JumpGoalDesc
+    )
+)]
+
+/// What a goal asks for.
+pub enum MotionGoalKind {
+    /// No goal: the character holds where its last goal left it.
+    none,
+    /// A library pose where the character stands, keeping its facing.
+    pose,
+    /// A library pose at a place, facing a heading.
+    place,
+    /// Turn to a heading where the character stands.
+    face,
+    /// Walk or run to a point, then take a pose.
+    walkTo,
+    /// Jump: prepare, take off, fly the simulation's ballistic arc, land and recover.
+    jump,
+}
+
+/// A MotionGoalKind field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = MotionGoalKind)]
+pub struct MotionGoalKind;
+
+/// Where the motion model runs.
+pub enum MotionBackend {
+    /// Nowhere yet: the weights are not resident (still loading, or failed: MotionCapabilities.reason says why); agents draw og.anim's pose.
+    none,
+    /// On the GPU beside the renderer (the default): a result is applied when it comes back.
+    gpu,
+    /// On the CPU across the lanes (the opt-in): each generation spread over the ticks before it is due.
+    cpu,
+}
+
+/// A humanoid the motion model animates: the entity needs an og.Skeleton whose asset is a humanoid rig (og.anim.humanoid recognises its bone names, or `rig` names them). Goals queue with og.motion.pose, place, face and walkTo. The generated pose is drawn in place of og.anim's (presentation only); og.anim still poses the skeleton every tick for everything the simulation reads, and is what is drawn until the model is resident.
+#[og::component]
+pub struct MotionAgent {
+    /// The humanoid map of the skeleton (og.load.rig); 0 detects the bones from their names, as og.anim.humanoid does.
+    pub rig: Rig,
+    /// og.motion moves og.Transform to the goals in the tick (walkTo, place, face) with fixed math, and the pose is re-rooted onto it; off, the game moves the Transform and the motion follows it, and only pose goals are taken.
+    pub drive: bool,
+    /// How fast a driven character turns to its heading.
+    #[og::default(6)]
+    #[og::min(0.1)]
+    #[og::max(50)]
+    #[og::unit(radps)]
+    #[og::tunable]
+    pub turnSpeed: f32,
+    /// How much motion the model keeps generated ahead of what is drawn: more absorbs a slow GPU, less follows a changed goal sooner. Presentation only.
+    #[og::default(0.6)]
+    #[og::min(0.1)]
+    #[og::max(4)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub lookahead: f32,
+}
+
+/// A pose of the model's library where the character stands (og.motion.pose).
+#[og::desc]
+pub struct PoseGoalDesc {
+    /// The library pose (og.motion.poses); empty is `idle`.
+    pub pose: String,
+    /// How long the goal is current.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub duration: f32,
+}
+
+/// A pose of the library at a place (og.motion.place): the character's hips over `position`, facing `heading`.
+#[og::desc]
+pub struct PlaceGoalDesc {
+    /// The library pose; empty is `idle`.
+    pub pose: String,
+    /// Where the character stands (y is ignored: the ground is the Transform's).
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Its facing: 0 looks down +Z, π/2 down +X.
+    #[og::unit(rad)]
+    pub heading: f32,
+    /// How long the goal is current; a driven character moves there in a straight line over it.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub duration: f32,
+}
+
+/// Turn to a heading where the character stands (og.motion.face).
+#[og::desc]
+pub struct FaceGoalDesc {
+    /// The facing: 0 looks down +Z, π/2 down +X.
+    #[og::unit(rad)]
+    pub heading: f32,
+    /// How long the goal is current at least; a driven character's turn at turnSpeed may take longer.
+    #[og::default(0.8)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub duration: f32,
+}
+
+/// Walk or run to a point (og.motion.walkTo); needs og.MotionAgent.drive.
+#[og::desc]
+pub struct WalkGoalDesc {
+    /// Where to go (y is ignored).
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// How fast: the motion walks below 2.5 m/s and runs above.
+    #[og::default(1.4)]
+    #[og::min(0.1)]
+    #[og::max(10)]
+    #[og::unit(mps)]
+    pub speed: f32,
+    /// The pose taken on arrival; empty is `idle`.
+    pub pose: String,
+    /// Facing after arrival; omitted keeps the travel heading. The goal ends only after this turn completes.
+    #[og::unit(rad)]
+    pub arrivalHeading: f32,
+    /// Braking near the target; 0 uses 3 m/s². A CharacterController owns ground height and collision when present; otherwise motion keeps the Transform's height.
+    #[og::default(3)]
+    #[og::min(0)]
+    pub deceleration: f32,
+    /// How fast the walk gains speed; 0 uses 4 m/s². It starts from the speed the last walk or jump left, braking only to the next walk's speed (less by the corner it turns).
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::unit(mps2)]
+    pub acceleration: f32,
+}
+
+/// A jump (og.motion.jump); needs og.MotionAgent.drive. The simulation owns its whole arc: after `prepare` it takes off in the tick, through an og.CharacterController's jump when there is one (landing where the controller reaches ground), else on the fixed ballistic arc of `height` back to the takeoff height. The goal ends `recover` seconds after the landing tick. The generated jump is drawn in place on that flight (docs/design.md §2.7).
+#[og::desc]
+pub struct JumpGoalDesc {
+    /// The apex over the takeoff height, with gravity og.Physics.gravity (times the controller's gravityScale).
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(5)]
+    #[og::unit(m)]
+    pub height: f32,
+    /// How far it travels across the ground while in the air, along `heading`; 0 jumps in place.
+    #[og::default(0)]
+    #[og::min(0)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub distance: f32,
+    /// The way it faces and travels: 0 looks down +Z, π/2 down +X; omitted keeps its facing when the jump starts. It turns there at turnSpeed while preparing.
+    #[og::unit(rad)]
+    pub heading: f32,
+    /// Seconds of preparation (the crouch) before takeoff.
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub prepare: f32,
+    /// Seconds after the landing tick before the goal ends.
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub recover: f32,
+    /// The pose held after the jump; empty is `idle`.
+    pub pose: String,
+}
+
+/// A timed look over locomotion: spine, neck and head share the turn, never the hips or legs. An omitted target releases the look over blend seconds.
+#[og::desc]
+pub struct LookAtDesc {
+    /// World point to look at; omitted releases the current look.
+    #[og::unit(m)]
+    pub target: Vector3,
+    /// Seconds held after blending in, before blending out.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub duration: f32,
+    /// Seconds to enter and leave; 0 is immediate.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub blend: f32,
+    /// Maximum yaw from the animated forward.
+    #[og::default(1.92)]
+    #[og::min(0)]
+    #[og::max(3.141593)]
+    #[og::unit(rad)]
+    pub maxYaw: f32,
+    /// Maximum pitch from the animated forward.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1.570796)]
+    #[og::unit(rad)]
+    pub maxPitch: f32,
+    /// Contribution of the look.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub weight: f32,
+}
+
+/// An authored humanoid reaction over locomotion: entry, a held interval and exit from a cooked file['motion-action'] TS declaration (source, clip, optional rig, holdStart and holdEnd, optional hand and handTarget). Timing and strength belong to the tick; the generated pose is presentation only.
+#[og::desc]
+pub struct ReactionDesc {
+    /// The canonical motion-action content ID, such as base/actions/brace. Empty releases the current reaction.
+    pub action: String,
+    /// World direction the character reacts toward (toward the wind source for a brace); zero keeps the character's facing.
+    pub direction: Vector3,
+    /// Contribution of the authored reaction; 0 leaves locomotion unchanged.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub strength: f32,
+    /// Seconds to hold between the action's holdStart and holdEnd, after its entry; then play its exit.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub duration: f32,
+    /// Seconds to blend in and out; 0 is immediate.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub blend: f32,
+}
+
+/// An agent's goals, as the game set them: the current goal and how many wait. Deterministic: the same on every GPU, the model's progress never shows here.
+pub struct MotionStatus {
+    /// The current goal (none: the queue is empty and the character holds).
+    pub goal: MotionGoalKind,
+    /// The current goal's pose (walkTo's arrival pose), empty for none and face.
+    pub pose: String,
+    /// Where the current goal goes (pose and face: where the goal started; jump: its start plus its distance along its heading, on flat ground).
+    #[og::unit(m)]
+    pub target: Vector3,
+    /// The heading the current goal faces (walkTo: towards its target).
+    #[og::unit(rad)]
+    pub heading: f32,
+    /// How long the current goal has been current.
+    #[og::unit(s)]
+    pub elapsed: f32,
+    /// The current goal is a jump between its takeoff and its landing tick.
+    pub airborne: bool,
+    /// Goals waiting after the current one.
+    pub queued: u32,
+    /// Goals finished since the agent's first.
+    pub completed: u32,
+    /// A look is active, including its entry or release.
+    pub looking: bool,
+    /// A reaction is active, including its entry or release.
+    pub reacting: bool,
+}
+
+/// Presentation progress, dependent on GPU timing, never simulation state.
+pub enum MotionPresentationState {
+    /// Waiting for the model or renderer.
+    loading,
+    /// Weights are resident; this agent has no generated palette yet.
+    warming,
+    /// Generated frames and their palette are ready for the current rendered frame; authored fallback never counts.
+    ready,
+    /// Loading, inference or this agent's retarget failed; reason explains why.
+    failed,
+}
+
+/// Visual readiness only, outside snapshots and hashes.
+pub struct MotionPresentationStatus {
+    /// The agent's presentation progress.
+    pub state: MotionPresentationState,
+    /// Why it is loading, warming or failed; empty when ready.
+    pub reason: String,
+}
+
+/// Where the motion model runs and what it knows. Presentation: a frame's answer, not the tick's; never branch the simulation on it.
+pub struct MotionCapabilities {
+    /// gpu (or cpu with the opt-in) once the weights are resident; none before, or when they failed.
+    pub backend: MotionBackend,
+    /// Why the backend is none: loading, the reason a load failed, or no GPU adapter (empty otherwise).
+    pub reason: String,
+    /// The size of cooked/motion/model.ogb, once read (0 before).
+    #[og::unit(bytes)]
+    pub modelBytes: f64,
+}
+
+/// Queue a library pose where the character stands, after its other goals.
+#[og::aliases("emote, gesture, wave, wave hello, humanoid gesture, idle pose, play a pose")]
+#[og::returns(
+    "Refused for an entity without og.MotionAgent or a pose the library lacks (og.motion.poses)."
+)]
+pub fn pose(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+    /// The pose and how long it is current.
+    desc: PoseGoalDesc,
+) -> Result<Void> {
+}
+
+/// Queue a library pose at a place and heading; needs og.MotionAgent.drive (the mover takes the Transform there).
+#[og::returns(
+    "Refused for an entity without og.MotionAgent or without drive, a pose the library lacks, or a position that is not finite."
+)]
+pub fn place(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+    /// The pose, place, heading and duration.
+    desc: PlaceGoalDesc,
+) -> Result<Void> {
+}
+
+/// Queue a turn to a heading where the character stands; needs og.MotionAgent.drive.
+#[og::returns("Refused for an entity without og.MotionAgent or without drive.")]
+pub fn face(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+    /// The heading and the least time the goal is current.
+    desc: FaceGoalDesc,
+) -> Result<Void> {
+}
+
+/// Queue a walk (or a run, above 2.5 m/s) to a point; needs og.MotionAgent.drive. The mover travels in a straight line, gains speed at acceleration up to speed, brakes at deceleration to stop at the target (or to the speed the next queued walk or jump starts at), and turns at turnSpeed. With a CharacterController it writes the controller's move input before physics; collision and ground height remain the controller's. The goal ends on actual arrival and completion of arrivalHeading, when supplied.
+#[og::aliases("walk to, move to, go to, locomotion goal, natural movement, Unreal MoveTo")]
+#[og::returns(
+    "Refused for an entity without og.MotionAgent or without drive, or a position that is not finite."
+)]
+pub fn walkTo(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+    /// Where, how fast, and the pose on arrival.
+    desc: WalkGoalDesc,
+) -> Result<Void> {
+}
+
+/// Queue a jump after the agent's other goals; needs og.MotionAgent.drive. Takeoff, height, flight and landing are the simulation's (the controller's with an og.CharacterController, a fixed ballistic arc without one), deterministic and in snapshots; the motion model only draws it. A jump cleared in the air without a controller holds where it is.
+#[og::returns(
+    "Refused for an entity without og.MotionAgent or without drive, a pose the library lacks, or a height, distance, heading or time that is out of range or not finite."
+)]
+pub fn jump(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+    /// Height, travel, preparation and recovery.
+    desc: JumpGoalDesc,
+) -> Result<Void> {
+}
+
+/// Drop the agent's goals, the current one included: the character holds where it is.
+#[og::returns("Refused for an entity without og.MotionAgent.")]
+pub fn clear(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+) -> Result<Void> {
+}
+
+/// Replace the timed look overlay without interrupting locomotion. Empty desc releases it. State is snapshotted and advances only on ticks; the turn is applied after generated motion or the animation fallback, on both hosts.
+#[og::returns("Refused for a missing agent, skeleton or mapped head/spine, or invalid inputs.")]
+pub fn lookAt(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent and humanoid og.Skeleton.
+    entity: Entity,
+    /// Target, limits and timing.
+    desc: LookAtDesc,
+) -> Result<Void> {
+}
+
+/// Replace the authored reaction overlay without discarding locomotion goals. Empty desc releases it. A motion-action asset names a humanoid clip and rig, hold interval and optional head-local hand contact. The hand is solved after the look so it stays on the hood.
+#[og::returns(
+    "Refused for a missing agent, skeleton, action or required bones, an invalid hold interval, or invalid inputs."
+)]
+pub fn react(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent and humanoid og.Skeleton.
+    entity: Entity,
+    /// Action, direction, strength and timing.
+    desc: ReactionDesc,
+) -> Result<Void> {
+}
+
+/// The agent's current goal and queue.
+#[og::returns("Refused for an entity without og.MotionAgent.")]
+pub fn status(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+) -> Result<MotionStatus> {
+}
+
+/// Where the model runs: gpu (or cpu with the opt-in) once its weights are resident, none before (loading) or when they failed to load. Asking starts the load when no agent has yet.
+#[og::returns("Never refused.")]
+pub fn capabilities(
+    /// The world.
+    world: World,
+) -> MotionCapabilities {
+}
+
+/// Where the motion model runs: gpu (the default, beside the renderer, cheapest per character) or cpu (across the lanes, each generation spread over the ticks before it is due, for a few characters). A presentation setting of this engine, outside the world: a snapshot does not keep it. No tick waits for it; results apply when they come back. A change after the first agent loads the model again and every agent's generated motion starts again.
+#[og::returns("Refused for none.")]
+pub fn setBackend(
+    /// The world.
+    world: World,
+    /// cpu or gpu.
+    backend: MotionBackend,
+) -> Result<Void> {
+}
+
+/// Presentation-only readiness on both hosts, for a host's cover: ready once generated frames and their palette exist for the current rendered frame (authored fallback does not count), or failed with a reason. Game logic must not branch on it: it depends on GPU timing and is outside snapshots and hashes; a development build warns when a system reads it on the gpu backend.
+#[og::returns("Refused for an entity without og.MotionAgent.")]
+pub fn presentation(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+) -> Result<MotionPresentationStatus> {
+}
+
+/// The model's pose library, by name: idle, walk, run, jump, crouch, wave, cheer. Fixed by the engine's version, known before the weights are resident, so a goal's pose is checked the same everywhere.
+#[og::returns("The names.")]
+pub fn poses() -> List<String> {}

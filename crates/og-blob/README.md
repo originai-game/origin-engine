@@ -78,8 +78,10 @@ Nothing follows the last payload.
 - Fetch a blob into memory aligned to `max_align` (16 for every blob `og-cook`
   writes today; `AlignedBytes` does it natively) to view tables in place;
   misaligned bytes still load, by copy.
-- The expected stamp comes from the cook manifest (`cooked/.cook.ogt`), never
+- The expected stamp comes from the binary cook manifest (`cooked/bundle.ogb`), never
   from the blob itself.
+- Relative-pointer primitives (`RelSlice<T>`, `RelStr`, `RelPtr<T>`, `RelArena`, `rel_view`)
+  allow zero-copy nested structures inside aligned `.ogb` sections.
 - There is one current layout and no container or schema revision. Source-derived cook identities invalidate affected cache stamps, and reflected layout hashes identify the actual payload shape. Re-cook with the installed engine; no old reader is kept.
 
 ## Tests

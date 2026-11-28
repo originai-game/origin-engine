@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`net`](../net.md) · [index](../index.md)
 
@@ -16,19 +16,22 @@ One peer's hold on a seat.
 | `until` | `number \| null` | `null` | — | `ticks` | — | The last tick of its input, once it was dropped. |
 | `left` | `boolean` | `false` | — | — | — | Whether it was dropped because it left the room (else it stalled). |
 
-```ogt
-struct LockstepSeat {
-  doc "One peer's hold on a seat."
-  field seat u32 "The seat."
-  field peer u32 "The peer that holds (or held) it."
-  field since f64 "The first tick of its input." {
-    unit ticks
-  }
-  field until Option.f64 "The last tick of its input, once it was dropped." {
-    unit ticks
-  }
-  field left bool "Whether it was dropped because it left the room (else it stalled)."
+```rust
+/// One peer's hold on a seat.
+pub struct LockstepSeat {
+    /// The seat.
+    pub seat: u32,
+    /// The peer that holds (or held) it.
+    pub peer: u32,
+    /// The first tick of its input.
+    #[og::unit(ticks)]
+    pub since: f64,
+    /// The last tick of its input, once it was dropped.
+    #[og::unit(ticks)]
+    pub until: Option<f64>,
+    /// Whether it was dropped because it left the room (else it stalled).
+    pub left: bool,
 }
 ```
 
-<sub>Module `net` line 138</sub>
+<sub>Module `net` line 172</sub>

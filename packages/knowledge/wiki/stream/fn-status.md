@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`stream`](../stream.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.stream.status(world: World, group: string): Result<StreamStatus>
 
 Binding symbol `og_stream_status` · publish builds: kept
 
-```ogt
-fn status {
-  doc "One streaming group's state. Its ready field is a nondeterministic presentation query: worker progress, not simulation state. Never drive gameplay from ready; Resident and StreamEvent describe pack readiness, not texture completion."
-  param world World "The world."
-  param group String "The group's name, as its scene declares it."
-  returns Result.StreamStatus "Refused for a group no scene declares."
+```rust
+/// One streaming group's state. Its ready field is a nondeterministic presentation query: worker progress, not simulation state. Never drive gameplay from ready; Resident and StreamEvent describe pack readiness, not texture completion.
+#[og::returns("Refused for a group no scene declares.")]
+pub fn status(
+    /// The world.
+    world: World,
+    /// The group's name, as its scene declares it.
+    group: String,
+) -> Result<StreamStatus> {
 }
 ```
 
-<sub>Module `stream` line 123</sub>
+<sub>Module `stream` line 164</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -34,95 +34,101 @@ Token `og.NavAgent`, registered under the schema name `og.NavAgent`; its value t
 | `remaining` | `number` | `0` | — | `m` | read only | The path length left (written by og.nav). |
 | `plans` | `number` | `0` | — | — | read only | Paths planned so far (written by og.nav). |
 
-```ogt
-component NavAgent {
-  doc "An entity that moves itself towards `target` while `seeking`, by a path over `nav` (a grid, navmesh or flow field; 0 goes straight). og.nav re-plans when the target moved more than repathDistance, every repathTicks, or when the grid or navmesh changed, at most 32 plans a tick across agents."
-  aliases "NavMeshAgent, NavigationAgent, pathfinding agent, move to target, AI movement, obstacle avoidance"
-  field nav Navigation "The grid, navmesh or flow field it plans on (og.nav.grid, og.nav.load, og.nav.flowField); 0 moves straight at the target."
-  field target Vector3 "Where it goes while seeking." {
-    worldspace world
-  }
-  field seeking bool "Moves towards the target while true."
-  field speed f32 "Top speed." {
-    default 3.5
-    min 0
-    max 100
-    unit mps
-    tunable true
-  }
-  field acceleration f32 "How fast it changes velocity." {
-    default 20
-    min 0
-    max 1000
-    unit mps2
-    tunable true
-  }
-  field radius f32 "Its radius: grid paths keep this clear of walls; separation uses it." {
-    default 0.4
-    min 0
-    max 10
-    unit m
-    tunable true
-  }
-  field stopDistance f32 "It has arrived within this distance of the target." {
-    default 0.1
-    min 0
-    max 10
-    unit m
-    tunable true
-  }
-  field slowRadius f32 "It slows down inside this distance of the target." {
-    default 1
-    min 0
-    max 20
-    unit m
-    tunable true
-  }
-  field repathTicks u32 "Re-plans this often while seeking (0: only when the target moves)." {
-    default 30
-    min 0
-    max 3600
-    unit ticks
-  }
-  field repathDistance f32 "Re-plans when the target moved farther than this from the last plan." {
-    default 0.5
-    min 0
-    max 100
-    unit m
-  }
-  field smooth bool "Pulls grid paths straight where nothing is in the way." {
-    default true
-  }
-  field faceMovement bool "Turns the entity to face where it moves (3D: about +Y, its +Z forward; 2D: about +Z, its +X forward)."
-  field turnSpeed f32 "How fast it turns when facing its movement." {
-    default 10
-    min 0
-    max 100
-    unit radps
-  }
-  field drive bool "Moves the entity (its og.Velocity, or its og.Transform) while true; false keeps planning but leaves the motion to the game (a knock-back, a stun)." {
-    default true
-  }
-  field status u32 "NAV_IDLE, NAV_MOVING, NAV_ARRIVED, NAV_UNREACHABLE or NAV_PARTIAL (written by og.nav)." {
-    readonly true
-  }
-  field velocity Vector3 "Its velocity (written by og.nav)." {
-    unit mps
-    readonly true
-  }
-  field waypoint Vector3 "The path corner it heads for (written by og.nav)." {
-    worldspace world
-    unit m
-    readonly true
-  }
-  field remaining f32 "The path length left (written by og.nav)." {
-    unit m
-    readonly true
-  }
-  field plans u32 "Paths planned so far (written by og.nav)." {
-    readonly true
-  }
+```rust
+/// An entity that moves itself towards `target` while `seeking`, by a path over `nav` (a grid, navmesh or flow field; 0 goes straight). og.nav re-plans when the target moved more than repathDistance, every repathTicks, or when the grid or navmesh changed, at most 32 plans a tick across agents.
+#[og::aliases(
+    "NavMeshAgent, NavigationAgent, pathfinding agent, move to target, AI movement, obstacle avoidance"
+)]
+#[og::component]
+pub struct NavAgent {
+    /// The grid, navmesh or flow field it plans on (og.nav.grid, og.nav.load, og.nav.flowField); 0 moves straight at the target.
+    pub nav: Navigation,
+    /// Where it goes while seeking.
+    #[og::worldspace(world)]
+    pub target: Vector3,
+    /// Moves towards the target while true.
+    pub seeking: bool,
+    /// Top speed.
+    #[og::default(3.5)]
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub speed: f32,
+    /// How fast it changes velocity.
+    #[og::default(20)]
+    #[og::min(0)]
+    #[og::max(1000)]
+    #[og::unit(mps2)]
+    #[og::tunable]
+    pub acceleration: f32,
+    /// Its radius: grid paths keep this clear of walls; separation uses it.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub radius: f32,
+    /// It has arrived within this distance of the target.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub stopDistance: f32,
+    /// It slows down inside this distance of the target.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub slowRadius: f32,
+    /// Re-plans this often while seeking (0: only when the target moves).
+    #[og::default(30)]
+    #[og::min(0)]
+    #[og::max(3600)]
+    #[og::unit(ticks)]
+    pub repathTicks: u32,
+    /// Re-plans when the target moved farther than this from the last plan.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(m)]
+    pub repathDistance: f32,
+    /// Pulls grid paths straight where nothing is in the way.
+    #[og::default(true)]
+    pub smooth: bool,
+    /// Turns the entity to face where it moves (3D: about +Y, its +Z forward; 2D: about +Z, its +X forward).
+    pub faceMovement: bool,
+    /// How fast it turns when facing its movement.
+    #[og::default(10)]
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(radps)]
+    pub turnSpeed: f32,
+    /// Moves the entity (its og.Velocity, or its og.Transform) while true; false keeps planning but leaves the motion to the game (a knock-back, a stun).
+    #[og::default(true)]
+    pub drive: bool,
+    /// NAV_IDLE, NAV_MOVING, NAV_ARRIVED, NAV_UNREACHABLE or NAV_PARTIAL (written by og.nav).
+    #[og::readonly]
+    pub status: u32,
+    /// Its velocity (written by og.nav).
+    #[og::unit(mps)]
+    #[og::readonly]
+    pub velocity: Vector3,
+    /// The path corner it heads for (written by og.nav).
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub waypoint: Vector3,
+    /// The path length left (written by og.nav).
+    #[og::unit(m)]
+    #[og::readonly]
+    pub remaining: f32,
+    /// Paths planned so far (written by og.nav).
+    #[og::readonly]
+    pub plans: u32,
 }
 ```
 
-<sub>Module `nav` line 28</sub>
+<sub>Module `nav` line 39</sub>

@@ -383,7 +383,7 @@ step_size_gate() {
   "$OG_ROOT/scripts/size-gate.sh"
 }
 
-# `og api check` regenerates every IDL output (crates/og-api/api/<module>.ogt -> .d.ts,
+# `og api check` regenerates every IDL output (crates/og-api/api/<module>.rs -> .d.ts,
 # wiki, JSON schema, Rust glue) and fails when a committed copy differs. The
 # command counts as available when `og --help` lists an `api` subcommand.
 # It runs the og rust-build made, never `cargo run -p og-cli`: that resolves

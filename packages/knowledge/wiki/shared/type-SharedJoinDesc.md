@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -14,14 +14,14 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 |---|---|---|---|---|---|---|
 | `world` | `string` | `"main"` | — | — | — | The world's name on the server (at most 64 of letters, digits, `.`, `_` and `-`). |
 
-```ogt
-struct SharedJoinDesc {
-  doc "Which world to join (og.shared.join)."
-  desc true
-  field world String "The world's name on the server (at most 64 of letters, digits, `.`, `_` and `-`)." {
-    default "main"
-  }
+```rust
+/// Which world to join (og.shared.join).
+#[og::desc]
+pub struct SharedJoinDesc {
+    /// The world's name on the server (at most 64 of letters, digits, `.`, `_` and `-`).
+    #[og::default("main")]
+    pub world: String,
 }
 ```
 
-<sub>Module `shared` line 159</sub>
+<sub>Module `shared` line 204</sub>

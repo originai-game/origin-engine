@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.anim.humanoid(world: World, desc?: HumanoidDesc): Result<Humanoid>
 
 Binding symbol `og_anim_humanoid` · publish builds: kept
 
-```ogt
-fn humanoid {
-  doc "The standard humanoid bones of a skeleton, as retargeting sees them: to check a rig before retargeting onto it."
-  param world World "The world whose animation owns the skeleton."
-  param desc HumanoidDesc "The skeleton and its rig."
-  returns Result.Humanoid "Refused for an unregistered skeleton or rig, or a rig naming a node the skeleton lacks."
+```rust
+/// The standard humanoid bones of a skeleton, as retargeting sees them: to check a rig before retargeting onto it.
+#[og::returns(
+    "Refused for an unregistered skeleton or rig, or a rig naming a node the skeleton lacks."
+)]
+pub fn humanoid(
+    /// The world whose animation owns the skeleton.
+    world: World,
+    /// The skeleton and its rig.
+    desc: HumanoidDesc,
+) -> Result<Humanoid> {
 }
 ```
 
-<sub>Module `anim` line 835</sub>
+<sub>Module `anim` line 972</sub>

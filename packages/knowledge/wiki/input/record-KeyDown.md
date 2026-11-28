@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -16,16 +16,19 @@ Token `og.KeyDown`, registered under the schema name `og.KeyDown`; its value typ
 | `repeat` | `boolean` | `false` | — | — | — | Whether this is an auto-repeat. |
 | `at` | `number` | `0` | -1 … 1 | — | — | When it happened, in ticks from the start of the tick that reads it, -1 to 1 (0 when the host gave no time): its world time is `time.elapsed + at * time.dt`. Part of the event, so a replay carries it. |
 
-```ogt
-event KeyDown {
-  doc "A key went down (a down for a held key is a repeat and sets no edge). Input events are sent between ticks and read by the next tick's systems."
-  field key String "The physical key code."
-  field repeat bool "Whether this is an auto-repeat."
-  field at f32 "When it happened, in ticks from the start of the tick that reads it, -1 to 1 (0 when the host gave no time): its world time is `time.elapsed + at * time.dt`. Part of the event, so a replay carries it." {
-    min -1
-    max 1
-  }
+```rust
+/// A key went down (a down for a held key is a repeat and sets no edge). Input events are sent between ticks and read by the next tick's systems.
+#[og::event]
+pub struct KeyDown {
+    /// The physical key code.
+    pub key: String,
+    /// Whether this is an auto-repeat.
+    pub repeat: bool,
+    /// When it happened, in ticks from the start of the tick that reads it, -1 to 1 (0 when the host gave no time): its world time is `time.elapsed + at * time.dt`. Part of the event, so a replay carries it.
+    #[og::min(-1)]
+    #[og::max(1)]
+    pub at: f32,
 }
 ```
 
-<sub>Module `input` line 1203</sub>
+<sub>Module `input` line 1475</sub>

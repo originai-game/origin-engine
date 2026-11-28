@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`i18n`](../i18n.md) · [index](../index.md)
 
@@ -21,17 +21,25 @@ A string: one of the variants below. The zero value is `"medium"`.
 | `"weekday"` | The weekday name: `Monday`. |
 | `"weekdayShort"` | The abbreviated weekday: `Mon`. |
 
-```ogt
-enum DateStyle {
-  doc "How much of a date to write (CLDR's styles; en shown)."
-  variant medium "`Nov 2, 2026`."
-  variant short "`11/2/26`."
-  variant long "`November 2, 2026`."
-  variant full "`Monday, November 2, 2026`."
-  variant monthYear "A calendar heading: `November 2026`, `2026年11月`."
-  variant monthName "The stand-alone month name: `November`."
-  variant weekday "The weekday name: `Monday`."
-  variant weekdayShort "The abbreviated weekday: `Mon`."
+```rust
+/// How much of a date to write (CLDR's styles; en shown).
+pub enum DateStyle {
+    /// `Nov 2, 2026`.
+    medium,
+    /// `11/2/26`.
+    short,
+    /// `November 2, 2026`.
+    long,
+    /// `Monday, November 2, 2026`.
+    full,
+    /// A calendar heading: `November 2026`, `2026年11月`.
+    monthYear,
+    /// The stand-alone month name: `November`.
+    monthName,
+    /// The weekday name: `Monday`.
+    weekday,
+    /// The abbreviated weekday: `Mon`.
+    weekdayShort,
 }
 ```
 

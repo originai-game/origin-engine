@@ -1,5 +1,5 @@
 //! Project content enters the same source, plan, execute and output stages as
-//! file importers. Domain cutovers consume canonical author IR, never OGT text
+//! file importers, consuming canonical `OGAV\x01` author IR directly
 //! generated from TS. The scaffold catalogue is removed in P1/P2/P3.
 use super::*;
 use crate::cook::{source_content, source_index, source_project, source_records, source_schemas};

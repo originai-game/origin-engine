@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -15,22 +15,22 @@ A mark's box in the PNG's pixels.
 | `width` | `number` | `0` | — | `px` | — | Width. |
 | `height` | `number` | `0` | — | `px` | — | Height. |
 
-```ogt
-struct MarkRect {
-  doc "A mark's box in the PNG's pixels."
-  field x u32 "Left edge." {
-    unit px
-  }
-  field y u32 "Top edge." {
-    unit px
-  }
-  field width u32 "Width." {
-    unit px
-  }
-  field height u32 "Height." {
-    unit px
-  }
+```rust
+/// A mark's box in the PNG's pixels.
+pub struct MarkRect {
+    /// Left edge.
+    #[og::unit(px)]
+    pub x: u32,
+    /// Top edge.
+    #[og::unit(px)]
+    pub y: u32,
+    /// Width.
+    #[og::unit(px)]
+    pub width: u32,
+    /// Height.
+    #[og::unit(px)]
+    pub height: u32,
 }
 ```
 
-<sub>Module `probe` line 232</sub>
+<sub>Module `probe` line 314</sub>

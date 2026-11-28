@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`math`](../math.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`math`](../math.md) · [index](../index.md)
 
 Pure functions over Box3, as three.js Box3's methods, each returning a new value. The value `box3`.
 
-```ogt
-interface Box3Math {
-  doc "Pure functions over Box3, as three.js Box3's methods, each returning a new value. The value `box3`."
-  # members follow, each quoted below
+```rust
+/// Pure functions over Box3, as three.js Box3's methods, each returning a new value. The value `box3`.
+pub trait Box3Math {
+  // members follow, each quoted below
 ```
 
-<sub>Module `math` line 303</sub>
+<sub>Module `math` line 348</sub>
 
 <a id="member-Box3Math-empty"></a>
 
@@ -30,15 +30,13 @@ Box3Math.empty(): Box3
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn empty {
-  doc "The empty box (min +Infinity, max -Infinity), as new three.js Box3(): expandByPoint and union grow it."
-  host false
-  returns Box3
-}
+```rust
+/// The empty box (min +Infinity, max -Infinity), as new three.js Box3(): expandByPoint and union grow it.
+#[og::host(false)]
+fn empty() -> Box3;
 ```
 
-<sub>Module `math` line 305</sub>
+<sub>Module `math` line 350</sub>
 
 <a id="member-Box3Math-fromPoints"></a>
 
@@ -58,16 +56,16 @@ Box3Math.fromPoints(points: readonly Vector3[]): Box3
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn fromPoints {
-  doc "The smallest box holding every point, as three.js Box3.setFromPoints; no points is the empty box."
-  host false
-  param points List.Vector3 "The points."
-  returns Box3
-}
+```rust
+/// The smallest box holding every point, as three.js Box3.setFromPoints; no points is the empty box.
+#[og::host(false)]
+fn fromPoints(
+    /// The points.
+    points: List<Vector3>,
+) -> Box3;
 ```
 
-<sub>Module `math` line 310</sub>
+<sub>Module `math` line 353</sub>
 
 <a id="member-Box3Math-isEmpty"></a>
 
@@ -87,16 +85,16 @@ Box3Math.isEmpty(box: Box3): boolean
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn isEmpty {
-  doc "Whether the box holds no point (min above max on some axis), as three.js Box3.isEmpty."
-  host false
-  param box Box3 "The box."
-  returns bool
-}
+```rust
+/// Whether the box holds no point (min above max on some axis), as three.js Box3.isEmpty.
+#[og::host(false)]
+fn isEmpty(
+    /// The box.
+    r#box: Box3,
+) -> bool;
 ```
 
-<sub>Module `math` line 316</sub>
+<sub>Module `math` line 359</sub>
 
 <a id="member-Box3Math-containsPoint"></a>
 
@@ -117,17 +115,18 @@ Box3Math.containsPoint(box: Box3, p: Vector3): boolean
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn containsPoint {
-  doc "Whether p is inside or on the box, as three.js Box3.containsPoint."
-  host false
-  param box Box3 "The box."
-  param p Vector3 "The point."
-  returns bool
-}
+```rust
+/// Whether p is inside or on the box, as three.js Box3.containsPoint.
+#[og::host(false)]
+fn containsPoint(
+    /// The box.
+    r#box: Box3,
+    /// The point.
+    p: Vector3,
+) -> bool;
 ```
 
-<sub>Module `math` line 322</sub>
+<sub>Module `math` line 365</sub>
 
 <a id="member-Box3Math-containsBox"></a>
 
@@ -148,17 +147,18 @@ Box3Math.containsBox(box: Box3, other: Box3): boolean
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn containsBox {
-  doc "Whether other lies wholly inside box, as three.js Box3.containsBox."
-  host false
-  param box Box3 "The outer box."
-  param other Box3 "The inner box."
-  returns bool
-}
+```rust
+/// Whether other lies wholly inside box, as three.js Box3.containsBox.
+#[og::host(false)]
+fn containsBox(
+    /// The outer box.
+    r#box: Box3,
+    /// The inner box.
+    other: Box3,
+) -> bool;
 ```
 
-<sub>Module `math` line 329</sub>
+<sub>Module `math` line 373</sub>
 
 <a id="member-Box3Math-intersectsBox"></a>
 
@@ -179,17 +179,18 @@ Box3Math.intersectsBox(a: Box3, b: Box3): boolean
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn intersectsBox {
-  doc "Whether two boxes overlap or touch, as three.js Box3.intersectsBox."
-  host false
-  param a Box3 "The first box."
-  param b Box3 "The second box."
-  returns bool
-}
+```rust
+/// Whether two boxes overlap or touch, as three.js Box3.intersectsBox.
+#[og::host(false)]
+fn intersectsBox(
+    /// The first box.
+    a: Box3,
+    /// The second box.
+    b: Box3,
+) -> bool;
 ```
 
-<sub>Module `math` line 336</sub>
+<sub>Module `math` line 381</sub>
 
 <a id="member-Box3Math-intersectsSphere"></a>
 
@@ -210,17 +211,18 @@ Box3Math.intersectsSphere(box: Box3, sphere: Sphere): boolean
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn intersectsSphere {
-  doc "Whether the box and the sphere overlap, as three.js Box3.intersectsSphere."
-  host false
-  param box Box3 "The box."
-  param sphere Sphere "The sphere."
-  returns bool
-}
+```rust
+/// Whether the box and the sphere overlap, as three.js Box3.intersectsSphere.
+#[og::host(false)]
+fn intersectsSphere(
+    /// The box.
+    r#box: Box3,
+    /// The sphere.
+    sphere: Sphere,
+) -> bool;
 ```
 
-<sub>Module `math` line 343</sub>
+<sub>Module `math` line 389</sub>
 
 <a id="member-Box3Math-expandByPoint"></a>
 
@@ -241,17 +243,18 @@ Box3Math.expandByPoint(box: Box3, p: Vector3): Box3
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn expandByPoint {
-  doc "The box grown to hold p, as three.js Box3.expandByPoint."
-  host false
-  param box Box3 "The box."
-  param p Vector3 "The point."
-  returns Box3
-}
+```rust
+/// The box grown to hold p, as three.js Box3.expandByPoint.
+#[og::host(false)]
+fn expandByPoint(
+    /// The box.
+    r#box: Box3,
+    /// The point.
+    p: Vector3,
+) -> Box3;
 ```
 
-<sub>Module `math` line 350</sub>
+<sub>Module `math` line 397</sub>
 
 <a id="member-Box3Math-union"></a>
 
@@ -272,17 +275,18 @@ Box3Math.union(a: Box3, b: Box3): Box3
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn union {
-  doc "The smallest box holding both, as three.js Box3.union."
-  host false
-  param a Box3 "The first box."
-  param b Box3 "The second box."
-  returns Box3
-}
+```rust
+/// The smallest box holding both, as three.js Box3.union.
+#[og::host(false)]
+fn union(
+    /// The first box.
+    a: Box3,
+    /// The second box.
+    b: Box3,
+) -> Box3;
 ```
 
-<sub>Module `math` line 357</sub>
+<sub>Module `math` line 405</sub>
 
 <a id="member-Box3Math-getCenter"></a>
 
@@ -302,16 +306,16 @@ Box3Math.getCenter(box: Box3): Vector3
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn getCenter {
-  doc "The centre, as three.js Box3.getCenter; the empty box's is the origin."
-  host false
-  param box Box3 "The box."
-  returns Vector3
-}
+```rust
+/// The centre, as three.js Box3.getCenter; the empty box's is the origin.
+#[og::host(false)]
+fn getCenter(
+    /// The box.
+    r#box: Box3,
+) -> Vector3;
 ```
 
-<sub>Module `math` line 364</sub>
+<sub>Module `math` line 413</sub>
 
 <a id="member-Box3Math-getSize"></a>
 
@@ -331,16 +335,16 @@ Box3Math.getSize(box: Box3): Vector3
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn getSize {
-  doc "The size along each axis, as three.js Box3.getSize; the empty box's is zero."
-  host false
-  param box Box3 "The box."
-  returns Vector3
-}
+```rust
+/// The size along each axis, as three.js Box3.getSize; the empty box's is zero.
+#[og::host(false)]
+fn getSize(
+    /// The box.
+    r#box: Box3,
+) -> Vector3;
 ```
 
-<sub>Module `math` line 370</sub>
+<sub>Module `math` line 419</sub>
 
 <a id="member-Box3Math-applyMatrix4"></a>
 
@@ -361,14 +365,15 @@ Box3Math.applyMatrix4(box: Box3, m: Matrix4): Box3
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn applyMatrix4 {
-  doc "The box holding the eight corners transformed by m, as three.js Box3.applyMatrix4."
-  host false
-  param box Box3 "The box."
-  param m Matrix4 "The transform."
-  returns Box3
-}
+```rust
+/// The box holding the eight corners transformed by m, as three.js Box3.applyMatrix4.
+#[og::host(false)]
+fn applyMatrix4(
+    /// The box.
+    r#box: Box3,
+    /// The transform.
+    m: Matrix4,
+) -> Box3;
 ```
 
-<sub>Module `math` line 376</sub>
+<sub>Module `math` line 425</sub>

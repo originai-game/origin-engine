@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`math`](../math.md) · [index](../index.md)
 
@@ -15,16 +15,19 @@ A unit quaternion rotation, as three.js Quaternion. The zero value is the identi
 | `z` | `number` | `0` | — | — | — | The z component. |
 | `w` | `number` | `1` | — | — | — | The w (scalar) component. |
 
-```ogt
-struct Quaternion {
-  doc "A unit quaternion rotation, as three.js Quaternion. The zero value is the identity."
-  field x f32 "The x component."
-  field y f32 "The y component."
-  field z f32 "The z component."
-  field w f32 "The w (scalar) component." {
-    default 1
-  }
+```rust
+/// A unit quaternion rotation, as three.js Quaternion. The zero value is the identity.
+pub struct Quaternion {
+    /// The x component.
+    pub x: f32,
+    /// The y component.
+    pub y: f32,
+    /// The z component.
+    pub z: f32,
+    /// The w (scalar) component.
+    #[og::default(1)]
+    pub w: f32,
 }
 ```
 
-<sub>Module `math` line 18</sub>
+<sub>Module `math` line 22</sub>

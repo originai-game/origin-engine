@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -21,15 +21,19 @@ og.platform.quickPlay(world: World, desc?: QuickPlayDesc): Result<void>
 
 Binding symbol `og_platform_quick_play` · publish builds: kept
 
-```ogt
-fn quickPlay {
-  doc "Quick play: wait to be matched with other players asking for the same mode and number of players, then play in a room of their own. The answer is og.RoomJoined once the room has filled (every matched peer hears it at once, numbered in the order they asked), or ok false with `timeout` after timeoutMs. roomLeave stops waiting (og.RoomJoined with `cancelled`). Natively `og relay` matches the engines connected to it (`og run --room ws://127.0.0.1:<port>/`); on the web the platform's matchmaking does (platform ask 21: until then the Player answers `unavailable`)."
-  param world World "The world."
-  param desc QuickPlayDesc "The mode, the players, how long to wait and this player's name." {
-    optional true
-  }
-  returns Result.Void "Refused with no room host, while in or joining a room, or for a malformed mode or name."
+```rust
+/// Quick play: wait to be matched with other players asking for the same mode and number of players, then play in a room of their own. The answer is og.RoomJoined once the room has filled (every matched peer hears it at once, numbered in the order they asked), or ok false with `timeout` after timeoutMs. roomLeave stops waiting (og.RoomJoined with `cancelled`). Natively `og relay` matches the engines connected to it (`og run --room ws://127.0.0.1:<port>/`); on the web the platform's matchmaking does (platform ask 21: until then the Player answers `unavailable`).
+#[og::returns(
+    "Refused with no room host, while in or joining a room, or for a malformed mode or name."
+)]
+pub fn quickPlay(
+    /// The world.
+    world: World,
+    /// The mode, the players, how long to wait and this player's name.
+    #[og::optional]
+    desc: QuickPlayDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `platform` line 597</sub>
+<sub>Module `platform` line 849</sub>

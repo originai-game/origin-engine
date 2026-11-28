@@ -293,7 +293,7 @@ mod web {
     use std::collections::VecDeque;
     use std::rc::{Rc, Weak};
 
-    /// How the web host makes the cache's pipelines: project.ogt
+    /// How the web host makes the cache's pipelines: project.ts
     /// `publish { pipelines }`, or auto's pick at the adapter.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum PipelineMode {

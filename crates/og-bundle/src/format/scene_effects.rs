@@ -80,7 +80,7 @@ row!(
     /// 1-based line of its `entity` in the scene's text, or for a node an
     /// instance placed from a prefab the instance's own line; 0 for none.
     /// What the probe answers as a scene entity's source
-    /// (`scenes/main.ogt:12`) on every host, with no source text to read.
+    /// (`content/scenes/main.ts:12`) on every host, with no source text to read.
     SceneLineRow, "og.SceneLine" {
         line: u32,
     }
@@ -399,7 +399,7 @@ impl BlobKind for UiMaterial {
 }
 
 row!(
-    /// The root of a vector blob (an `.ogt` of `type vector`, `docs/ui.md`
+    /// The root of a vector blob (a `file.vector` declaration, `docs/ui.md`
     /// §5.1): its view box and counts.
     VectorMeta, "og.Vector" {
         x: f32, y: f32, width: f32, height: f32,

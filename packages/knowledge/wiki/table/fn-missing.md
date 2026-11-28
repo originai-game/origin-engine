@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`table`](../table.md) · [index](../index.md)
 
@@ -20,12 +20,14 @@ og.table.missing(world: World): readonly MissingRow[]
 
 Binding symbol `og_table_missing` · publish builds: kept
 
-```ogt
-fn missing {
-  doc "Every component and resource field holding a TableRow that no loaded table has, by entity then record and field: what a save from before a row was deleted still refers to. Ask after og.WorldRestored."
-  param world World "The world."
-  returns List.MissingRow "Empty when every row held is loaded."
+```rust
+/// Every component and resource field holding a TableRow that no loaded table has, by entity then record and field: what a save from before a row was deleted still refers to. Ask after og.WorldRestored.
+#[og::returns("Empty when every row held is loaded.")]
+pub fn missing(
+    /// The world.
+    world: World,
+) -> List<MissingRow> {
 }
 ```
 
-<sub>Module `table` line 87</sub>
+<sub>Module `table` line 121</sub>

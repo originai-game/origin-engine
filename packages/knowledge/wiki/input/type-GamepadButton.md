@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -30,27 +30,44 @@ A string: one of the variants below. The zero value is `"a"`.
 | `"right"` | The d-pad's right. |
 | `"home"` | The home or guide button. |
 
-```ogt
-enum GamepadButton {
-  doc "A gamepad button in the W3C standard mapping, in its index order (a is button 0)."
-  variant a "The bottom face button (A, Cross)."
-  variant b "The right face button (B, Circle)."
-  variant x "The left face button (X, Square)."
-  variant y "The top face button (Y, Triangle)."
-  variant leftBumper "The left shoulder button."
-  variant rightBumper "The right shoulder button."
-  variant leftTrigger "The left trigger, as a button (its analog value is the leftTrigger axis)."
-  variant rightTrigger "The right trigger, as a button."
-  variant back "Back, Select or View."
-  variant start "Start, Options or Menu."
-  variant leftStick "The left stick clicked in."
-  variant rightStick "The right stick clicked in."
-  variant up "The d-pad's up."
-  variant down "The d-pad's down."
-  variant left "The d-pad's left."
-  variant right "The d-pad's right."
-  variant home "The home or guide button."
+```rust
+/// A gamepad button in the W3C standard mapping, in its index order (a is button 0).
+pub enum GamepadButton {
+    /// The bottom face button (A, Cross).
+    a,
+    /// The right face button (B, Circle).
+    b,
+    /// The left face button (X, Square).
+    x,
+    /// The top face button (Y, Triangle).
+    y,
+    /// The left shoulder button.
+    leftBumper,
+    /// The right shoulder button.
+    rightBumper,
+    /// The left trigger, as a button (its analog value is the leftTrigger axis).
+    leftTrigger,
+    /// The right trigger, as a button.
+    rightTrigger,
+    /// Back, Select or View.
+    back,
+    /// Start, Options or Menu.
+    start,
+    /// The left stick clicked in.
+    leftStick,
+    /// The right stick clicked in.
+    rightStick,
+    /// The d-pad's up.
+    up,
+    /// The d-pad's down.
+    down,
+    /// The d-pad's left.
+    left,
+    /// The d-pad's right.
+    right,
+    /// The home or guide button.
+    home,
 }
 ```
 
-<sub>Module `input` line 570</sub>
+<sub>Module `input` line 746</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -22,16 +22,18 @@ og.tween.sequence(world: World, steps: readonly TweenDesc[], desc?: TweenGroupDe
 
 Binding symbol `og_tween_sequence` · publish builds: kept
 
-```ogt
-fn sequence {
-  doc "Start tweens one after another (each with its own delay, duration and repeat); the time one leaves over goes to the next."
-  param world World "The world."
-  param steps List.TweenDesc "The tweens, in order."
-  param desc TweenGroupDesc "Repeat, scaling and the tag." {
-    optional true
-  }
-  returns Result.Tween
+```rust
+/// Start tweens one after another (each with its own delay, duration and repeat); the time one leaves over goes to the next.
+pub fn sequence(
+    /// The world.
+    world: World,
+    /// The tweens, in order.
+    steps: List<TweenDesc>,
+    /// Repeat, scaling and the tag.
+    #[og::optional]
+    desc: TweenGroupDesc,
+) -> Result<Tween> {
 }
 ```
 
-<sub>Module `tween` line 423</sub>
+<sub>Module `tween` line 529</sub>

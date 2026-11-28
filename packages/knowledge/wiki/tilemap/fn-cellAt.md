@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -24,15 +24,20 @@ og.tilemap.cellAt(world: World, entity: Entity, point: Vector3): TileCell
 
 Binding symbol `og_tilemap_cell_at` · publish builds: kept
 
-```ogt
-fn cellAt {
-  doc "The cell under a world point (its xy), for a map at its entity's position."
-  aliases "world to cell, tile at position, pick a tile, Unity Tilemap.WorldToCell, Godot local_to_map"
-  param world World "The world."
-  param entity Entity "The entity with the og.Tilemap."
-  param point Vector3 "A world point."
-  returns TileCell
+```rust
+/// The cell under a world point (its xy), for a map at its entity's position.
+#[og::aliases(
+    "world to cell, tile at position, pick a tile, Unity Tilemap.WorldToCell, Godot local_to_map"
+)]
+pub fn cellAt(
+    /// The world.
+    world: World,
+    /// The entity with the og.Tilemap.
+    entity: Entity,
+    /// A world point.
+    point: Vector3,
+) -> TileCell {
 }
 ```
 
-<sub>Module `tilemap` line 242</sub>
+<sub>Module `tilemap` line 330</sub>

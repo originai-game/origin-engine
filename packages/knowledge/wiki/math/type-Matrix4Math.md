@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`math`](../math.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`math`](../math.md) · [index](../index.md)
 
 Pure functions over Matrix4 (column-major elements, as three.js), each returning a new value. The value `mat4`: `mat4.multiply(a, b)`.
 
-```ogt
-interface Matrix4Math {
-  doc "Pure functions over Matrix4 (column-major elements, as three.js), each returning a new value. The value `mat4`: `mat4.multiply(a, b)`."
-  # members follow, each quoted below
+```rust
+/// Pure functions over Matrix4 (column-major elements, as three.js), each returning a new value. The value `mat4`: `mat4.multiply(a, b)`.
+pub trait Matrix4Math {
+  // members follow, each quoted below
 ```
 
-<sub>Module `math` line 264</sub>
+<sub>Module `math` line 304</sub>
 
 <a id="member-Matrix4Math-multiply"></a>
 
@@ -35,17 +35,18 @@ Matrix4Math.multiply(a: Matrix4, b: Matrix4): Matrix4
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn multiply {
-  doc "a * b: b's transform, then a's, as three.js Matrix4.multiplyMatrices."
-  host false
-  param a Matrix4 "The transform applied second."
-  param b Matrix4 "The transform applied first."
-  returns Matrix4
-}
+```rust
+/// a * b: b's transform, then a's, as three.js Matrix4.multiplyMatrices.
+#[og::host(false)]
+fn multiply(
+    /// The transform applied second.
+    a: Matrix4,
+    /// The transform applied first.
+    b: Matrix4,
+) -> Matrix4;
 ```
 
-<sub>Module `math` line 266</sub>
+<sub>Module `math` line 306</sub>
 
 <a id="member-Matrix4Math-invert"></a>
 
@@ -65,16 +66,16 @@ Matrix4Math.invert(m: Matrix4): Matrix4
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn invert {
-  doc "The inverse, as three.js Matrix4.invert; a singular matrix inverts to all zeros, as three.js."
-  host false
-  param m Matrix4 "The matrix."
-  returns Matrix4
-}
+```rust
+/// The inverse, as three.js Matrix4.invert; a singular matrix inverts to all zeros, as three.js.
+#[og::host(false)]
+fn invert(
+    /// The matrix.
+    m: Matrix4,
+) -> Matrix4;
 ```
 
-<sub>Module `math` line 273</sub>
+<sub>Module `math` line 314</sub>
 
 <a id="member-Matrix4Math-transformPoint"></a>
 
@@ -95,17 +96,18 @@ Matrix4Math.transformPoint(m: Matrix4, p: Vector3): Vector3
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn transformPoint {
-  doc "The point p transformed by m with the perspective divide, as three.js Vector3.applyMatrix4."
-  host false
-  param m Matrix4 "The transform."
-  param p Vector3 "The point."
-  returns Vector3
-}
+```rust
+/// The point p transformed by m with the perspective divide, as three.js Vector3.applyMatrix4.
+#[og::host(false)]
+fn transformPoint(
+    /// The transform.
+    m: Matrix4,
+    /// The point.
+    p: Vector3,
+) -> Vector3;
 ```
 
-<sub>Module `math` line 279</sub>
+<sub>Module `math` line 320</sub>
 
 <a id="member-Matrix4Math-transformDirection"></a>
 
@@ -126,17 +128,18 @@ Matrix4Math.transformDirection(m: Matrix4, d: Vector3): Vector3
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn transformDirection {
-  doc "The direction d turned by m's upper 3x3 and normalised, as three.js Vector3.transformDirection (translation ignored)."
-  host false
-  param m Matrix4 "The transform."
-  param d Vector3 "The direction."
-  returns Vector3
-}
+```rust
+/// The direction d turned by m's upper 3x3 and normalised, as three.js Vector3.transformDirection (translation ignored).
+#[og::host(false)]
+fn transformDirection(
+    /// The transform.
+    m: Matrix4,
+    /// The direction.
+    d: Vector3,
+) -> Vector3;
 ```
 
-<sub>Module `math` line 286</sub>
+<sub>Module `math` line 328</sub>
 
 <a id="member-Matrix4Math-compose"></a>
 
@@ -158,15 +161,17 @@ Matrix4Math.compose(position: Vector3, quaternion: Quaternion, scale: Vector3): 
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn compose {
-  doc "The transform of a position, a rotation and a scale, as three.js Matrix4.compose: what og.Transform's fields make."
-  host false
-  param position Vector3 "The translation."
-  param quaternion Quaternion "The rotation."
-  param scale Vector3 "The scale."
-  returns Matrix4
-}
+```rust
+/// The transform of a position, a rotation and a scale, as three.js Matrix4.compose: what og.Transform's fields make.
+#[og::host(false)]
+fn compose(
+    /// The translation.
+    position: Vector3,
+    /// The rotation.
+    quaternion: Quaternion,
+    /// The scale.
+    scale: Vector3,
+) -> Matrix4;
 ```
 
-<sub>Module `math` line 293</sub>
+<sub>Module `math` line 336</sub>

@@ -63,18 +63,12 @@ impl fmt::Display for Diagnostic {
     }
 }
 
-/// Parse, load and validate IDL text. Every problem found is returned, in
-/// line order; an API is returned only when there are none.
+/// Parse, load and validate single-file Rust IDL text. Every problem found is
+/// returned, in line order; an API is returned only when there are none.
 pub fn parse(text: &str) -> Result<Api, Vec<Diagnostic>> {
-    let doc = og_core::ogt::parse(text).map_err(|e| vec![syntax_diagnostic(e.reason())])?;
-    if doc.ty != "api" {
-        return Err(vec![Diagnostic {
-            line: 1,
-            message: format!("this is a `{}` document; the IDL is `type api`", doc.ty),
-        }]);
-    }
-    let mut loader = load::Loader { diags: Vec::new() };
-    let mut api = loader.api(&doc.body.entries);
+    let mut loader = load::Loader::default();
+    let mut api = Api::default();
+    loader.load_file(text, 0, &mut api);
     api.source = text.lines().map(str::to_string).collect();
     let mut diags = loader.diags;
     diags.extend(validate::validate(&api));
@@ -83,24 +77,6 @@ pub fn parse(text: &str) -> Result<Api, Vec<Diagnostic>> {
         Ok(api)
     } else {
         Err(diags)
-    }
-}
-
-/// og-core's `.ogt` errors read `line N: reason`; a header error names no line.
-fn syntax_diagnostic(reason: &str) -> Diagnostic {
-    let parsed = reason.strip_prefix("line ").and_then(|rest| {
-        let (n, message) = rest.split_once(": ")?;
-        Some((n.parse().ok()?, message))
-    });
-    match parsed {
-        Some((line, message)) => Diagnostic {
-            line,
-            message: message.to_string(),
-        },
-        None => Diagnostic {
-            line: 1,
-            message: reason.to_string(),
-        },
     }
 }
 
@@ -133,34 +109,50 @@ impl fmt::Display for ReadError {
 
 impl std::error::Error for ReadError {}
 
-/// Read the parts listed in `parts.txt` and validate their concatenation.
-/// Model lines remain global for generated quotes; diagnostics name the
-/// part and its local line.
+/// Read the parts listed in `mod.rs` (`pub const PARTS: &[&str]`) and validate
+/// the whole API. Model lines remain global for generated quotes; diagnostics
+/// name the part file and its local 1-based line.
 pub fn read(path: &Path) -> Result<Api, ReadError> {
-    let manifest = path.join("parts.txt");
-    let parts = std::fs::read_to_string(&manifest).map_err(|e| ReadError::Io(manifest, e))?;
-    let mut text = String::new();
-    let mut sources = vec![(0, path.to_path_buf())];
-    let mut offset = 0;
-    for name in parts.lines() {
-        let part = path.join(name);
+    let manifest = path.join("mod.rs");
+    let manifest_src =
+        std::fs::read_to_string(&manifest).map_err(|e| ReadError::Io(manifest.clone(), e))?;
+    let part_names = load::read_parts_manifest(&manifest_src).map_err(|diags| {
+        ReadError::Invalid(
+            path.to_path_buf(),
+            diags.into_iter().map(|d| (manifest.clone(), d)).collect(),
+        )
+    })?;
+    let mut loader = load::Loader::default();
+    let mut api = Api::default();
+    let mut sources = vec![(0usize, path.to_path_buf())];
+    let mut offset = 0usize;
+    for name in part_names {
+        let part = path.join(&name);
         let source = std::fs::read_to_string(&part).map_err(|e| ReadError::Io(part.clone(), e))?;
         sources.push((offset, part));
-        offset += source.bytes().filter(|&b| b == b'\n').count();
-        text.push_str(&source);
+        loader.load_file(&source, offset, &mut api);
+        let line_count = source.lines().count();
+        api.source.extend(source.lines().map(str::to_string));
+        offset += line_count;
     }
-    let invalid = |diags: Vec<Diagnostic>| {
-        let diags = diags
+    let mut diags = loader.diags;
+    diags.extend(validate::validate(&api));
+    diags.sort_by_key(|d| d.line);
+    if !diags.is_empty() {
+        let mapped = diags
             .into_iter()
             .map(|mut d| {
-                let (offset, part) = sources.iter().rev().find(|(n, _)| *n < d.line).unwrap();
-                d.line -= offset;
+                let (off, part) = sources
+                    .iter()
+                    .rev()
+                    .find(|(n, _)| *n < d.line)
+                    .unwrap_or(&sources[0]);
+                d.line = d.line.saturating_sub(*off).max(1);
                 (part.clone(), d)
             })
             .collect();
-        ReadError::Invalid(path.to_path_buf(), diags)
-    };
-    let mut api = parse(&text).map_err(invalid)?;
+        return Err(ReadError::Invalid(path.to_path_buf(), mapped));
+    }
     api.parts = sources
         .iter()
         .skip(1)
@@ -381,11 +373,11 @@ impl fmt::Display for Drift {
             Drift::Missing(p) => write!(f, "{p}: missing; run `og api gen`"),
             Drift::Differs { path, line } => write!(
                 f,
-                "{path}: differs from what api.ogt generates, first at line {line}; generated files are not edited by hand: change {IDL_PATH} and run `og api gen`"
+                "{path}: differs from what {IDL_PATH}/ generates, first at line {line}; generated files are not edited by hand: change {IDL_PATH}/ and run `og api gen`"
             ),
             Drift::Unexpected(p) => write!(
                 f,
-                "{p}: not generated from api.ogt; delete it, or declare what it holds in {IDL_PATH}"
+                "{p}: not generated from {IDL_PATH}/; delete it, or declare what it holds in {IDL_PATH}/"
             ),
         }
     }

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -22,56 +22,56 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `evaporation` | `number` | `0.01` | 0 … 1 | — | — | Water evaporation fraction per step. |
 | `gravity` | `number` | `4` | 0 … 1000 | — | — | Downslope acceleration factor. |
 
-```ogt
-struct HydraulicErosionDesc {
-  doc "Droplet-based hydraulic erosion pass (deterministic seeded drops)."
-  desc true
-  field drops u32 "Number of simulated rain drops." {
-    default 40000
-    min 0
-    max 10000000
-  }
-  field lifetime u32 "Maximum simulation steps per drop." {
-    default 30
-    min 1
-    max 1000
-  }
-  field radius u32 "Erosion brush radius in height samples." {
-    default 3
-    min 1
-    max 16
-  }
-  field inertia f32 "Directional momentum retained per step." {
-    default 0.05
-    min 0
-    max 1
-  }
-  field capacity f32 "Sediment carrying capacity factor." {
-    default 4
-    min 0
-    max 1000
-  }
-  field deposition f32 "Excess sediment deposition speed." {
-    default 0.3
-    min 0
-    max 1
-  }
-  field erosion f32 "Terrain erosion speed." {
-    default 0.3
-    min 0
-    max 1
-  }
-  field evaporation f32 "Water evaporation fraction per step." {
-    default 0.01
-    min 0
-    max 1
-  }
-  field gravity f32 "Downslope acceleration factor." {
-    default 4
-    min 0
-    max 1000
-  }
+```rust
+/// Droplet-based hydraulic erosion pass (deterministic seeded drops).
+#[og::desc]
+pub struct HydraulicErosionDesc {
+    /// Number of simulated rain drops.
+    #[og::default(40000)]
+    #[og::min(0)]
+    #[og::max(10000000)]
+    pub drops: u32,
+    /// Maximum simulation steps per drop.
+    #[og::default(30)]
+    #[og::min(1)]
+    #[og::max(1000)]
+    pub lifetime: u32,
+    /// Erosion brush radius in height samples.
+    #[og::default(3)]
+    #[og::min(1)]
+    #[og::max(16)]
+    pub radius: u32,
+    /// Directional momentum retained per step.
+    #[og::default(0.05)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub inertia: f32,
+    /// Sediment carrying capacity factor.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(1000)]
+    pub capacity: f32,
+    /// Excess sediment deposition speed.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub deposition: f32,
+    /// Terrain erosion speed.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub erosion: f32,
+    /// Water evaporation fraction per step.
+    #[og::default(0.01)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub evaporation: f32,
+    /// Downslope acceleration factor.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(1000)]
+    pub gravity: f32,
 }
 ```
 
-<sub>Module `procgen` line 308</sub>
+<sub>Module `procgen` line 395</sub>

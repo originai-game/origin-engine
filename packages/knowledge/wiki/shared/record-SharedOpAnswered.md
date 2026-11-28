@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -16,13 +16,17 @@ Token `og.SharedOpAnswered`, registered under the schema name `og.SharedOpAnswer
 | `taken` | `boolean` | `false` | — | — | — | Whether the server applied it. |
 | `version` | `number` | `0` | — | — | — | The object's version now (0: there is none). |
 
-```ogt
-event SharedOpAnswered {
-  doc "The server's answer to this client's og.shared.put or og.shared.remove. Refused when the object's version was not the one expected, it lies outside this visitor's sight, or ops came faster than the server's events a second."
-  field op u32 "The op, as og.shared.put or og.shared.remove returned it."
-  field taken bool "Whether the server applied it."
-  field version u32 "The object's version now (0: there is none)."
+```rust
+/// The server's answer to this client's og.shared.put or og.shared.remove. Refused when the object's version was not the one expected, it lies outside this visitor's sight, or ops came faster than the server's events a second.
+#[og::event]
+pub struct SharedOpAnswered {
+    /// The op, as og.shared.put or og.shared.remove returned it.
+    pub op: u32,
+    /// Whether the server applied it.
+    pub taken: bool,
+    /// The object's version now (0: there is none).
+    pub version: u32,
 }
 ```
 
-<sub>Module `shared` line 128</sub>
+<sub>Module `shared` line 162</sub>

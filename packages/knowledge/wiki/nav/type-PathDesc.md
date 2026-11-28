@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -21,29 +21,33 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `areaCosts` | `readonly number[]` | `[]` | — | — | — | On a navmesh: per area id, the cost of a metre in it, as og.NavFilter's. |
 | `excluded` | `readonly number[]` | `[]` | — | — | — | On a navmesh: area ids the path never enters. |
 
-```ogt
-struct PathDesc {
-  doc "A path query."
-  desc true
-  field nav Navigation "The grid or navmesh."
-  field from Vector3 "The start." {
-    unit m
-  }
-  field to Vector3 "The end." {
-    unit m
-  }
-  field algorithm NavAlgorithm "The grid search."
-  field smooth bool "Pull a grid path straight where nothing is in the way." {
-    default true
-  }
-  field radius f32 "Keep this clear of grid walls when smoothing." {
-    min 0
-    max 10
-    unit m
-  }
-  field areaCosts List.f32 "On a navmesh: per area id, the cost of a metre in it, as og.NavFilter's."
-  field excluded List.u32 "On a navmesh: area ids the path never enters."
+```rust
+/// A path query.
+#[og::desc]
+pub struct PathDesc {
+    /// The grid or navmesh.
+    pub nav: Navigation,
+    /// The start.
+    #[og::unit(m)]
+    pub from: Vector3,
+    /// The end.
+    #[og::unit(m)]
+    pub to: Vector3,
+    /// The grid search.
+    pub algorithm: NavAlgorithm,
+    /// Pull a grid path straight where nothing is in the way.
+    #[og::default(true)]
+    pub smooth: bool,
+    /// Keep this clear of grid walls when smoothing.
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// On a navmesh: per area id, the cost of a metre in it, as og.NavFilter's.
+    pub areaCosts: List<f32>,
+    /// On a navmesh: area ids the path never enters.
+    pub excluded: List<u32>,
 }
 ```
 
-<sub>Module `nav` line 390</sub>
+<sub>Module `nav` line 442</sub>

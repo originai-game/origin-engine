@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -16,15 +16,20 @@ A choice in a dialogue's graph.
 | `tags` | `unknown` | `null` | — | — | — | Its hashtags, as ChoiceView.tags. |
 | `to` | `readonly string[]` | `[]` | — | — | — | The nodes it may lead to: every node its body may jump to, through a check's #fail too. |
 
-```ogt
-struct GraphChoice {
-  doc "A choice in a dialogue's graph."
-  field index u32 "Its ChoiceView.index."
-  field id String "Its id within the node."
-  field key String "Its i18n key."
-  field tags Json "Its hashtags, as ChoiceView.tags."
-  field to List.String "The nodes it may lead to: every node its body may jump to, through a check's #fail too."
+```rust
+/// A choice in a dialogue's graph.
+pub struct GraphChoice {
+    /// Its ChoiceView.index.
+    pub index: u32,
+    /// Its id within the node.
+    pub id: String,
+    /// Its i18n key.
+    pub key: String,
+    /// Its hashtags, as ChoiceView.tags.
+    pub tags: Json,
+    /// The nodes it may lead to: every node its body may jump to, through a check's #fail too.
+    pub to: List<String>,
 }
 ```
 
-<sub>Module `story` line 178</sub>
+<sub>Module `story` line 268</sub>

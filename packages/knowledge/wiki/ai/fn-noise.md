@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ai`](../ai.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.ai.noise(world: World, desc?: NoiseDesc): Result<void>
 
 Binding symbol `og_ai_noise` · publish builds: kept
 
-```ogt
-fn noise {
-  doc "Make a noise agents may hear next tick (a gunshot, a door, a thrown stone)."
-  param world World "The world."
-  param desc NoiseDesc "Where and how loud."
-  returns Result.Void "Refused for a world without og.ai."
+```rust
+/// Make a noise agents may hear next tick (a gunshot, a door, a thrown stone).
+#[og::returns("Refused for a world without og.ai.")]
+pub fn noise(
+    /// The world.
+    world: World,
+    /// Where and how loud.
+    desc: NoiseDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `ai` line 243</sub>
+<sub>Module `ai` line 315</sub>

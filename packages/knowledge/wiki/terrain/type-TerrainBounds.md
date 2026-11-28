@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`terrain`](../terrain.md) · [index](../index.md)
 
@@ -13,16 +13,16 @@ A terrain's box in world space.
 | `min` | `Vector3` | `{ x: 0, y: 0, z: 0 }` | — | `m` | — | The lowest corner. |
 | `max` | `Vector3` | `{ x: 0, y: 0, z: 0 }` | — | `m` | — | The highest corner. |
 
-```ogt
-struct TerrainBounds {
-  doc "A terrain's box in world space."
-  field min Vector3 "The lowest corner." {
-    unit m
-  }
-  field max Vector3 "The highest corner." {
-    unit m
-  }
+```rust
+/// A terrain's box in world space.
+pub struct TerrainBounds {
+    /// The lowest corner.
+    #[og::unit(m)]
+    pub min: Vector3,
+    /// The highest corner.
+    #[og::unit(m)]
+    pub max: Vector3,
 }
 ```
 
-<sub>Module `terrain` line 478</sub>
+<sub>Module `terrain` line 531</sub>

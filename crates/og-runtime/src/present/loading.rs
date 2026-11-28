@@ -1,5 +1,5 @@
 //! The loading screen (`og api show loading`): who draws it
-//! (project.ogt's `publish { loading }`), the stages the game reports and
+//! (project.ts's `publish { loading }`), the stages the game reports and
 //! whether it is done. Presentation only: nothing here is world state or
 //! reaches a tick. The host tells its page ([`crate::Hooks::loading`]); a
 //! native host has none, and keeps what was reported for og.loading.status
@@ -24,7 +24,7 @@ struct Reported {
     done: bool,
 }
 
-/// project.ogt's choice (`engine` without one).
+/// project.ts's choice (`engine` without one).
 fn screen(eng: &Engine) -> LoadingScreen {
     match eng.state.borrow().project.as_ref().and_then(|p| p.loading) {
         Some(LoadingScreen::Game) => LoadingScreen::Game,

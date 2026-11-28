@@ -380,7 +380,7 @@ impl FieldsTrack {
 #[derive(Clone, Debug, PartialEq)]
 pub struct NestedKey {
     pub time: f32,
-    /// The timeline's asset id (`timelines/door.ogt`).
+    /// The timeline's asset id (`base/timelines/door`).
     pub play: String,
     pub speed: f32,
     pub looping: bool,
@@ -406,7 +406,7 @@ pub struct ShotKey {
 #[derive(Clone, Debug, PartialEq)]
 pub struct VfxKey {
     pub time: f32,
-    /// The effect's asset id (`fx/hit.ogt`, an `.ogt` of `type vfx`).
+    /// The effect's asset id (`base/fx/hit`, a `file.vfx` declaration).
     pub effect: String,
     /// The entity it plays on (its name); empty: the world.
     pub at: String,

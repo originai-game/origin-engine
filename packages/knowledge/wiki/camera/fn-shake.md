@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`camera`](../camera.md) · [index](../index.md)
 
@@ -23,14 +23,18 @@ og.camera.shake(world: World, trauma: number): Result<void>
 
 Binding symbol `og_camera_shake` · publish builds: kept
 
-```ogt
-fn shake {
-  doc "Add screen shake: trauma, clamped to 1, which og.Camera decays by traumaDecay. The shake grows with trauma squared. Visual only. Systems may call it; it takes effect at the engine's og.camera system this tick."
-  aliases "screen shake, camera shake, screen trembles when hit, hit shake, trauma, Cinemachine impulse"
-  param world World "The world."
-  param trauma f32 "Trauma to add, 0 to 1."
-  returns Result.Void
+```rust
+/// Add screen shake: trauma, clamped to 1, which og.Camera decays by traumaDecay. The shake grows with trauma squared. Visual only. Systems may call it; it takes effect at the engine's og.camera system this tick.
+#[og::aliases(
+    "screen shake, camera shake, screen trembles when hit, hit shake, trauma, Cinemachine impulse"
+)]
+pub fn shake(
+    /// The world.
+    world: World,
+    /// Trauma to add, 0 to 1.
+    trauma: f32,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `camera` line 733</sub>
+<sub>Module `camera` line 806</sub>

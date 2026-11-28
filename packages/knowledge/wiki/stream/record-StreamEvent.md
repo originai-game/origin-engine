@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`stream`](../stream.md) · [index](../index.md)
 
@@ -15,12 +15,15 @@ Token `og.StreamEvent`, registered under the schema name `og.StreamEvent`; its v
 | `group` | `string` | `""` | — | — | — | The group's name (at most 63 bytes). |
 | `state` | `number` | `0` | — | — | — | Its new state: STREAM_UNLOADED, STREAM_QUEUED, STREAM_LOADING, STREAM_RESIDENT or STREAM_FAILED (StreamState's order). |
 
-```ogt
-event StreamEvent {
-  doc "A group changed state: sent by og.stream at the start of the tick after the change. When a pack lands is host input (StreamState resident): natively the same on every run, on the web not."
-  field group String "The group's name (at most 63 bytes)."
-  field state u32 "Its new state: STREAM_UNLOADED, STREAM_QUEUED, STREAM_LOADING, STREAM_RESIDENT or STREAM_FAILED (StreamState's order)."
+```rust
+/// A group changed state: sent by og.stream at the start of the tick after the change. When a pack lands is host input (StreamState resident): natively the same on every run, on the web not.
+#[og::event]
+pub struct StreamEvent {
+    /// The group's name (at most 63 bytes).
+    pub group: String,
+    /// Its new state: STREAM_UNLOADED, STREAM_QUEUED, STREAM_LOADING, STREAM_RESIDENT or STREAM_FAILED (StreamState's order).
+    pub state: u32,
 }
 ```
 
-<sub>Module `stream` line 68</sub>
+<sub>Module `stream` line 93</sub>

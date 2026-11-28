@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`play`](../play.md) · [index](../index.md)
 
@@ -15,18 +15,20 @@ An entity og.play.candidates found.
 | `angle` | `number` | `0` | — | `rad` | — | Between the forward direction and the direction to it, 0 to π. |
 | `visible` | `boolean` | `false` | — | — | — | No collider of the filter stands in between (true when sight was not asked). |
 
-```ogt
-struct Candidate {
-  doc "An entity og.play.candidates found."
-  field entity Entity "The entity."
-  field distance f32 "From the point to its world position." {
-    unit m
-  }
-  field angle f32 "Between the forward direction and the direction to it, 0 to π." {
-    unit rad
-  }
-  field visible bool "No collider of the filter stands in between (true when sight was not asked)."
+```rust
+/// An entity og.play.candidates found.
+pub struct Candidate {
+    /// The entity.
+    pub entity: Entity,
+    /// From the point to its world position.
+    #[og::unit(m)]
+    pub distance: f32,
+    /// Between the forward direction and the direction to it, 0 to π.
+    #[og::unit(rad)]
+    pub angle: f32,
+    /// No collider of the filter stands in between (true when sight was not asked).
+    pub visible: bool,
 }
 ```
 
-<sub>Module `play` line 129</sub>
+<sub>Module `play` line 154</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`math`](../math.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`math`](../math.md) · [index](../index.md)
 
 Pure functions over Plane, as three.js Plane's methods, each returning a new value. The value `plane`.
 
-```ogt
-interface PlaneMath {
-  doc "Pure functions over Plane, as three.js Plane's methods, each returning a new value. The value `plane`."
-  # members follow, each quoted below
+```rust
+/// Pure functions over Plane, as three.js Plane's methods, each returning a new value. The value `plane`.
+pub trait PlaneMath {
+  // members follow, each quoted below
 ```
 
-<sub>Module `math` line 436</sub>
+<sub>Module `math` line 491</sub>
 
 <a id="member-PlaneMath-fromNormalAndCoplanarPoint"></a>
 
@@ -35,17 +35,18 @@ PlaneMath.fromNormalAndCoplanarPoint(n: Vector3, p: Vector3): Plane
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn fromNormalAndCoplanarPoint {
-  doc "The plane through p with the normal n (normalised), as three.js Plane.setFromNormalAndCoplanarPoint."
-  host false
-  param n Vector3 "The normal."
-  param p Vector3 "A point on the plane."
-  returns Plane
-}
+```rust
+/// The plane through p with the normal n (normalised), as three.js Plane.setFromNormalAndCoplanarPoint.
+#[og::host(false)]
+fn fromNormalAndCoplanarPoint(
+    /// The normal.
+    n: Vector3,
+    /// A point on the plane.
+    p: Vector3,
+) -> Plane;
 ```
 
-<sub>Module `math` line 438</sub>
+<sub>Module `math` line 493</sub>
 
 <a id="member-PlaneMath-fromCoplanarPoints"></a>
 
@@ -67,18 +68,20 @@ PlaneMath.fromCoplanarPoints(a: Vector3, b: Vector3, c: Vector3): Plane
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn fromCoplanarPoints {
-  doc "The plane through a, b and c, its normal (b - a) x (c - a) normalised (counter-clockwise points face you), as three.js Plane.setFromCoplanarPoints."
-  host false
-  param a Vector3 "The first point."
-  param b Vector3 "The second point."
-  param c Vector3 "The third point."
-  returns Plane
-}
+```rust
+/// The plane through a, b and c, its normal (b - a) x (c - a) normalised (counter-clockwise points face you), as three.js Plane.setFromCoplanarPoints.
+#[og::host(false)]
+fn fromCoplanarPoints(
+    /// The first point.
+    a: Vector3,
+    /// The second point.
+    b: Vector3,
+    /// The third point.
+    c: Vector3,
+) -> Plane;
 ```
 
-<sub>Module `math` line 445</sub>
+<sub>Module `math` line 501</sub>
 
 <a id="member-PlaneMath-normalize"></a>
 
@@ -98,16 +101,16 @@ PlaneMath.normalize(plane: Plane): Plane
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn normalize {
-  doc "The same plane with a unit normal, as three.js Plane.normalize."
-  host false
-  param plane Plane "The plane."
-  returns Plane
-}
+```rust
+/// The same plane with a unit normal, as three.js Plane.normalize.
+#[og::host(false)]
+fn normalize(
+    /// The plane.
+    plane: Plane,
+) -> Plane;
 ```
 
-<sub>Module `math` line 453</sub>
+<sub>Module `math` line 511</sub>
 
 <a id="member-PlaneMath-distanceToPoint"></a>
 
@@ -128,17 +131,18 @@ PlaneMath.distanceToPoint(plane: Plane, p: Vector3): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn distanceToPoint {
-  doc "The signed distance from the plane to p, positive on the normal's side, as three.js Plane.distanceToPoint."
-  host false
-  param plane Plane "The plane."
-  param p Vector3 "The point."
-  returns f32
-}
+```rust
+/// The signed distance from the plane to p, positive on the normal's side, as three.js Plane.distanceToPoint.
+#[og::host(false)]
+fn distanceToPoint(
+    /// The plane.
+    plane: Plane,
+    /// The point.
+    p: Vector3,
+) -> f32;
 ```
 
-<sub>Module `math` line 459</sub>
+<sub>Module `math` line 517</sub>
 
 <a id="member-PlaneMath-projectPoint"></a>
 
@@ -159,17 +163,18 @@ PlaneMath.projectPoint(plane: Plane, p: Vector3): Vector3
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn projectPoint {
-  doc "The point of the plane nearest p, as three.js Plane.projectPoint."
-  host false
-  param plane Plane "The plane."
-  param p Vector3 "The point."
-  returns Vector3
-}
+```rust
+/// The point of the plane nearest p, as three.js Plane.projectPoint.
+#[og::host(false)]
+fn projectPoint(
+    /// The plane.
+    plane: Plane,
+    /// The point.
+    p: Vector3,
+) -> Vector3;
 ```
 
-<sub>Module `math` line 466</sub>
+<sub>Module `math` line 525</sub>
 
 <a id="member-PlaneMath-intersectsBox"></a>
 
@@ -190,17 +195,18 @@ PlaneMath.intersectsBox(plane: Plane, box: Box3): boolean
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn intersectsBox {
-  doc "Whether the plane passes through the box, as three.js Plane.intersectsBox."
-  host false
-  param plane Plane "The plane."
-  param box Box3 "The box."
-  returns bool
-}
+```rust
+/// Whether the plane passes through the box, as three.js Plane.intersectsBox.
+#[og::host(false)]
+fn intersectsBox(
+    /// The plane.
+    plane: Plane,
+    /// The box.
+    r#box: Box3,
+) -> bool;
 ```
 
-<sub>Module `math` line 473</sub>
+<sub>Module `math` line 533</sub>
 
 <a id="member-PlaneMath-intersectsSphere"></a>
 
@@ -221,14 +227,15 @@ PlaneMath.intersectsSphere(plane: Plane, sphere: Sphere): boolean
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn intersectsSphere {
-  doc "Whether the plane passes through the sphere, as three.js Plane.intersectsSphere."
-  host false
-  param plane Plane "The plane."
-  param sphere Sphere "The sphere."
-  returns bool
-}
+```rust
+/// Whether the plane passes through the sphere, as three.js Plane.intersectsSphere.
+#[og::host(false)]
+fn intersectsSphere(
+    /// The plane.
+    plane: Plane,
+    /// The sphere.
+    sphere: Sphere,
+) -> bool;
 ```
 
-<sub>Module `math` line 480</sub>
+<sub>Module `math` line 541</sub>

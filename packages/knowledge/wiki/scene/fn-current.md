@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`scene`](../scene.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.scene.current(world: World): string | null
 
 Binding symbol `og_scene_current` · publish builds: kept
 
-```ogt
-fn current {
-  doc "The asset id of the scene in place: the last og.scene.change's, else GameDesc.scene's; null when the world started without a scene."
-  param world World "The world."
-  returns Option.String
+```rust
+/// The asset id of the scene in place: the last og.scene.change's, else GameDesc.scene's; null when the world started without a scene.
+pub fn current(
+    /// The world.
+    world: World,
+) -> Option<String> {
 }
 ```
 
-<sub>Module `scene` line 80</sub>
+<sub>Module `scene` line 111</sub>

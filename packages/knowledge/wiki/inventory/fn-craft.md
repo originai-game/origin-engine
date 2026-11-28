@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`inventory`](../inventory.md) · [index](../index.md)
 
@@ -24,16 +24,20 @@ og.inventory.craft(world: World, container: Entity, desc: CraftDesc): Result<voi
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn craft {
-  doc "Take the inputs from a container and put the outputs in it, as one move: refused, changing nothing, when an input is short or the outputs do not fit once the inputs are taken."
-  aliases "craft item, recipe, combine items, cook, smelt, forge"
-  host false
-  param world World "The world."
-  param container Entity "The og.Container."
-  param desc CraftDesc "The inputs and outputs."
-  returns Result.Void "Refused, naming the first input short or the output that does not fit."
+```rust
+/// Take the inputs from a container and put the outputs in it, as one move: refused, changing nothing, when an input is short or the outputs do not fit once the inputs are taken.
+#[og::aliases("craft item, recipe, combine items, cook, smelt, forge")]
+#[og::host(false)]
+#[og::returns("Refused, naming the first input short or the output that does not fit.")]
+pub fn craft(
+    /// The world.
+    world: World,
+    /// The og.Container.
+    container: Entity,
+    /// The inputs and outputs.
+    desc: CraftDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `inventory` line 161</sub>
+<sub>Module `inventory` line 229</sub>

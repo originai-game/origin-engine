@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `render` module
 
@@ -9,10 +9,37 @@ What is drawn: meshes with materials. Draws are instanced by (geometry, material
 - **Core** (what most games use): `RenderOptions`, `StandardMaterialDesc`, `og.Mesh`, `og.DirectionalLight`, `og.SpotLight`, `og.RenderSettings`, `og.PostEffects`, `og.Lighting2D`, `og.Light2D`, `og.Occluder2D`, `og.LightMask2D`, `og.Decal`, `og.ParticleSystem`, `og.Sprite`, `BoxGeometryDesc`, `PlaneGeometryDesc`, `SphereGeometryDesc`, `og.render.boxGeometry`, `og.render.planeGeometry`, `og.render.sphereGeometry`, `og.render.standardMaterial`, `CylinderGeometryDesc`, `og.render.cylinderGeometry`; 201 more are advanced (`og api show render --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module render {
-  doc "What is drawn: meshes with materials. Draws are instanced by (geometry, material) automatically; there is no per-object draw call."
-  # declarations follow, each on its own page
+```rust
+//! What is drawn: meshes with materials. Draws are instanced by (geometry, material) automatically; there is no per-object draw call.
+#![og::module(
+    render,
+    core(
+        Mesh,
+        DirectionalLight,
+        SpotLight,
+        RenderSettings,
+        PostEffects,
+        Lighting2D,
+        Light2D,
+        Occluder2D,
+        LightMask2D,
+        Decal,
+        ParticleSystem,
+        Sprite,
+        boxGeometry,
+        planeGeometry,
+        sphereGeometry,
+        standardMaterial,
+        cylinderGeometry,
+        RenderOptions,
+        StandardMaterialDesc,
+        BoxGeometryDesc,
+        PlaneGeometryDesc,
+        SphereGeometryDesc,
+        CylinderGeometryDesc
+    )
+)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `render` line 1</sub>
@@ -63,8 +90,8 @@ module render {
 | [`og.render.reveal`](render/fn-reveal.md) | function | `(world: World, entity: Entity, seconds: number): Result<void>` | Set the fade-in of entity's og.Model or light when streaming brings it into view. |
 | [`Lut`](render/type-Lut.md) | handle |  | A colour lookup table for PostEffects.lut, from og.load.lut (a `.cube` file). |
 | [`EnvironmentMap`](render/type-EnvironmentMap.md) | handle |  | A prefiltered environment map for Environment.map, from og.load.environment (a TS file.environment declaration naming an equirectangular HDR/EXR or sRGB image, a KTX2 cube map, or six faces). |
-| [`ParticleEmitter`](render/type-ParticleEmitter.md) | handle |  | A particle emitter asset for ParticleSystem.emitter, from og.load.emitter (an `.ogt` of `type particles`). |
-| [`EffectMaterial`](render/type-EffectMaterial.md) | handle |  | An effect material for og.Trail.effect and og.Beam.effect, from og.load.effect (an `.ogt` of `type effect`). |
+| [`ParticleEmitter`](render/type-ParticleEmitter.md) | handle |  | A particle emitter asset for ParticleSystem.emitter, from og.load.emitter (a `file.particles` declaration). |
+| [`EffectMaterial`](render/type-EffectMaterial.md) | handle |  | An effect material for og.Trail.effect and og.Beam.effect, from og.load.effect (a `file.effect` declaration). |
 | [`Texture()`](#column-Texture) | column kind |  | A Texture handle field (0 is none). |
 | [`Lut()`](#column-Lut) | column kind |  | A Lut handle field (0 is none). |
 | [`EnvironmentMap()`](#column-EnvironmentMap) | column kind |  | An EnvironmentMap handle field (0 is none). |
@@ -152,7 +179,7 @@ module render {
 | [`og.ReflectionProbe`](render/record-ReflectionProbe.md) | component |  | A local reflection: a cube of what is around the entity's position, sampled by every lit surface inside its box with box projection (a room's walls reflect where they are, not at infinity), fading in… |
 | [`og.render.standardMaterial`](render/fn-standardMaterial.md) | function | `(world: World, desc?: StandardMaterialDesc): Result<Material>` | Create a standard material. |
 | [`og.render.updateMaterial`](render/fn-updateMaterial.md) | function | `(world: World, material: Material, desc?: StandardMaterialDesc): Result<void>` | Change some parameters of a standard material. |
-| [`Shader`](render/type-Shader.md) | handle |  | A material shader from og.load.shader (an `.ogt` of `type shader`): WGSL hooks of the lit shader, or with `mode full` its own vertex and fragment entries, and the parameters they read. |
+| [`Shader`](render/type-Shader.md) | handle |  | A material shader from og.load.shader (a `file.shader` declaration): WGSL hooks of the lit shader, or with `mode full` its own vertex and fragment entries, and the parameters they read. |
 | [`Shader()`](#column-Shader) | column kind |  | A Shader handle field (0 is none): a material shader og.load.shader answered, kept for og.render.shaderMaterial. |
 | [`og.render.shaderMaterial`](render/fn-shaderMaterial.md) | function | `(world: World, shader: Shader, desc?: StandardMaterialDesc): Result<Material>` | Create a standard material that draws with a material shader's hooks (vertex_offset, surface_color, surface_normal, surface_emissive), its parameters at their defaults. |
 | [`og.render.setMaterialShader`](render/fn-setMaterialShader.md) | function | `(world: World, material: Material, shader: Shader \| null): Result<void>` | Give an existing material a material shader, or take it away with null: a loaded model's material (GltfInfo.materials) draws its skinned or static meshes through the hooks, with the shader's paramete… |
@@ -234,7 +261,7 @@ module render {
 | [`og.render.renderTarget`](render/fn-renderTarget.md) | function | `(world: World, desc?: RenderTargetDesc): Result<RenderTargetInfo>` | Make a render target: a texture an og.CameraView or og.Mirror draws into, its colour (RenderTargetInfo.texture) usable by any map, sprite or UI image, as three.js WebGLRenderTarget and its texture. |
 | [`og.CameraView`](render/record-CameraView.md) | component |  | A secondary camera, as three.js's setRenderTarget or setViewport: it draws the scene from the entity's MatrixWorld (looking down its local -Z) into a render target, or without one into a viewport rec… |
 | [`og.Mirror`](render/record-Mirror.md) | component |  | A planar mirror: the main camera reflected in the entity's xy plane (its local +Z the mirror's facing side), drawn into target fitted to a width by height rect centred on the entity, as a mirrored og… |
-| [`Post`](render/type-Post.md) | handle |  | A custom post pass from og.load.post (an `.ogt` of `type post`): a WGSL `post` function over the lit image and the parameters it reads. |
+| [`Post`](render/type-Post.md) | handle |  | A custom post pass from og.load.post (a `file.post` declaration): a WGSL `post` function over the lit image and the parameters it reads. |
 | [`Post()`](#column-Post) | column kind |  | A Post handle field (0 is none). |
 | [`og.render.setPostParam`](render/fn-setPostParam.md) | function | `(world: World, post: Post, name: string, value: readonly number[]): Result<void>` | Set a parameter of a custom post pass, by the name its asset declares: a number for float, two to four for vec2, vec3, vec4 and color. |
 | [`PostError`](render/type-PostError.md) | struct |  | A custom post pass the device failed to compile. |
@@ -288,390 +315,285 @@ Each is a factory, `Geometry(value?, options?)`, that makes one field of a compo
 | <a id="column-RenderTarget"></a>`RenderTarget` | `RenderTarget` | `Uint32Array` | 2 | A RenderTarget handle field (0 is none). |
 | <a id="column-Post"></a>`Post` | `Post` | `Uint32Array` | 2 | A Post handle field (0 is none). |
 
-```ogt
-column Geometry {
-  doc "A Geometry handle field."
-  array Uint32Array
-  stride 2
-  value Geometry
-}
+```rust
+/// A Geometry handle field.
+#[og::column(array = Uint32Array, stride = 2, value = Geometry)]
+pub struct Geometry;
 ```
 
-<sub>Module `render` line 9</sub>
+<sub>Module `render` line 43</sub>
 
-```ogt
-column Material {
-  doc "A Material handle field."
-  array Uint32Array
-  stride 2
-  value Material
-}
+```rust
+/// A Material handle field.
+#[og::column(array = Uint32Array, stride = 2, value = Material)]
+pub struct Material;
 ```
 
-<sub>Module `render` line 16</sub>
+<sub>Module `render` line 47</sub>
 
-```ogt
-column Upscaler {
-  doc "An Upscaler field: the variant's index."
-  array Uint32Array
-  stride 1
-  value Upscaler
-}
+```rust
+/// An Upscaler field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = Upscaler)]
+pub struct Upscaler;
 ```
 
-<sub>Module `render` line 108</sub>
+<sub>Module `render` line 186</sub>
 
-```ogt
-column LightMobility {
-  doc "A LightMobility field: the variant's index."
-  array Uint32Array
-  stride 1
-  value LightMobility
-}
+```rust
+/// A LightMobility field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = LightMobility)]
+pub struct LightMobility;
 ```
 
-<sub>Module `render` line 543</sub>
+<sub>Module `render` line 704</sub>
 
-```ogt
-column ToneMapping {
-  doc "A ToneMapping field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ToneMapping
-}
+```rust
+/// A ToneMapping field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ToneMapping)]
+pub struct ToneMapping;
 ```
 
-<sub>Module `render` line 693</sub>
+<sub>Module `render` line 860</sub>
 
-```ogt
-column AoResolutionSetting {
-  doc "An AoResolutionSetting field: the variant's index."
-  array Uint32Array
-  stride 1
-  value AoResolutionSetting
-}
+```rust
+/// An AoResolutionSetting field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = AoResolutionSetting)]
+pub struct AoResolutionSetting;
 ```
 
-<sub>Module `render` line 714</sub>
+<sub>Module `render` line 884</sub>
 
-```ogt
-column QualityPreset {
-  doc "A QualityPreset field: the variant's index."
-  array Uint32Array
-  stride 1
-  value QualityPreset
-}
+```rust
+/// A QualityPreset field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = QualityPreset)]
+pub struct QualityPreset;
 ```
 
-<sub>Module `render` line 729</sub>
+<sub>Module `render` line 900</sub>
 
-```ogt
-column Texture {
-  doc "A Texture handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value Texture
-}
+```rust
+/// A Texture handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = Texture)]
+pub struct Texture;
 ```
 
-<sub>Module `render` line 955</sub>
+<sub>Module `render` line 1154</sub>
 
-```ogt
-column Lut {
-  doc "A Lut handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value Lut
-}
+```rust
+/// A Lut handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = Lut)]
+pub struct Lut;
 ```
 
-<sub>Module `render` line 962</sub>
+<sub>Module `render` line 1158</sub>
 
-```ogt
-column EnvironmentMap {
-  doc "An EnvironmentMap handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value EnvironmentMap
-}
+```rust
+/// An EnvironmentMap handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = EnvironmentMap)]
+pub struct EnvironmentMap;
 ```
 
-<sub>Module `render` line 969</sub>
+<sub>Module `render` line 1162</sub>
 
-```ogt
-column ParticleEmitter {
-  doc "A ParticleEmitter handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value ParticleEmitter
-}
+```rust
+/// A ParticleEmitter handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = ParticleEmitter)]
+pub struct ParticleEmitter;
 ```
 
-<sub>Module `render` line 1041</sub>
+<sub>Module `render` line 1235</sub>
 
-```ogt
-column EffectMaterial {
-  doc "An EffectMaterial handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value EffectMaterial
-}
+```rust
+/// An EffectMaterial handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = EffectMaterial)]
+pub struct EffectMaterial;
 ```
 
-<sub>Module `render` line 1048</sub>
+<sub>Module `render` line 1239</sub>
 
-```ogt
-column AoMethod {
-  doc "An AoMethod field: the variant's index."
-  array Uint32Array
-  stride 1
-  value AoMethod
-}
+```rust
+/// An AoMethod field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = AoMethod)]
+pub struct AoMethod;
 ```
 
-<sub>Module `render` line 1063</sub>
+<sub>Module `render` line 1255</sub>
 
-```ogt
-column AoResolution {
-  doc "An AoResolution field: the variant's index."
-  array Uint32Array
-  stride 1
-  value AoResolution
-}
+```rust
+/// An AoResolution field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = AoResolution)]
+pub struct AoResolution;
 ```
 
-<sub>Module `render` line 1076</sub>
+<sub>Module `render` line 1267</sub>
 
-```ogt
-column DofQuality {
-  doc "A DofQuality field: the variant's index."
-  array Uint32Array
-  stride 1
-  value DofQuality
-}
+```rust
+/// A DofQuality field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = DofQuality)]
+pub struct DofQuality;
 ```
 
-<sub>Module `render` line 1089</sub>
+<sub>Module `render` line 1279</sub>
 
-```ogt
-column ScreenBlur {
-  doc "A ScreenBlur field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ScreenBlur
-}
+```rust
+/// A ScreenBlur field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ScreenBlur)]
+pub struct ScreenBlur;
 ```
 
-<sub>Module `render` line 1104</sub>
+<sub>Module `render` line 1295</sub>
 
-```ogt
-column Blend {
-  doc "A Blend field: the variant's index."
-  array Uint32Array
-  stride 1
-  value Blend
-}
+```rust
+/// A Blend field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = Blend)]
+pub struct Blend;
 ```
 
-<sub>Module `render` line 1117</sub>
+<sub>Module `render` line 1307</sub>
 
-```ogt
-column SpriteFacing {
-  doc "A SpriteFacing field: the variant's index."
-  array Uint32Array
-  stride 1
-  value SpriteFacing
-}
+```rust
+/// A SpriteFacing field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = SpriteFacing)]
+pub struct SpriteFacing;
 ```
 
-<sub>Module `render` line 1131</sub>
+<sub>Module `render` line 1321</sub>
 
-```ogt
-column GiMethod {
-  doc "A GiMethod field: the variant's index."
-  array Uint32Array
-  stride 1
-  value GiMethod
-}
+```rust
+/// A GiMethod field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = GiMethod)]
+pub struct GiMethod;
 ```
 
-<sub>Module `render` line 1558</sub>
+<sub>Module `render` line 1766</sub>
 
-```ogt
-column Palette {
-  doc "A Palette handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value Palette
-}
+```rust
+/// A Palette handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = Palette)]
+pub struct Palette;
 ```
 
-<sub>Module `render` line 1631</sub>
+<sub>Module `render` line 1844</sub>
 
-```ogt
-column Look {
-  doc "A Look handle field (0 is none): a look og.load.look answered, kept for og.render.applyLook."
-  array Uint32Array
-  stride 2
-  value Look
-}
+```rust
+/// A Look handle field (0 is none): a look og.load.look answered, kept for og.render.applyLook.
+#[og::column(array = Uint32Array, stride = 2, value = Look)]
+pub struct Look;
 ```
 
-<sub>Module `render` line 1638</sub>
+<sub>Module `render` line 1848</sub>
 
-```ogt
-column DitherPattern {
-  doc "A DitherPattern field: the variant's index."
-  array Uint32Array
-  stride 1
-  value DitherPattern
-}
+```rust
+/// A DitherPattern field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = DitherPattern)]
+pub struct DitherPattern;
 ```
 
-<sub>Module `render` line 1655</sub>
+<sub>Module `render` line 1868</sub>
 
-```ogt
-column MaterialSurface {
-  doc "A MaterialSurface field: the variant's index."
-  array Uint32Array
-  stride 1
-  value MaterialSurface
-}
+```rust
+/// A MaterialSurface field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = MaterialSurface)]
+pub struct MaterialSurface;
 ```
 
-<sub>Module `render` line 1670</sub>
+<sub>Module `render` line 1884</sub>
 
-```ogt
-column OutlinePlace {
-  doc "An OutlinePlace field: the variant's index."
-  array Uint32Array
-  stride 1
-  value OutlinePlace
-}
+```rust
+/// An OutlinePlace field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = OutlinePlace)]
+pub struct OutlinePlace;
 ```
 
-<sub>Module `render` line 1684</sub>
+<sub>Module `render` line 1898</sub>
 
-```ogt
-column StyliseSpace {
-  doc "A StyliseSpace field: the variant's index."
-  array Uint32Array
-  stride 1
-  value StyliseSpace
-}
+```rust
+/// A StyliseSpace field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = StyliseSpace)]
+pub struct StyliseSpace;
 ```
 
-<sub>Module `render` line 1698</sub>
+<sub>Module `render` line 1912</sub>
 
-```ogt
-column PosterizeMode {
-  doc "A PosterizeMode field: the variant's index."
-  array Uint32Array
-  stride 1
-  value PosterizeMode
-}
+```rust
+/// A PosterizeMode field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = PosterizeMode)]
+pub struct PosterizeMode;
 ```
 
-<sub>Module `render` line 1711</sub>
+<sub>Module `render` line 1924</sub>
 
-```ogt
-column HalftoneMode {
-  doc "A HalftoneMode field: the variant's index."
-  array Uint32Array
-  stride 1
-  value HalftoneMode
-}
+```rust
+/// A HalftoneMode field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = HalftoneMode)]
+pub struct HalftoneMode;
 ```
 
-<sub>Module `render` line 1724</sub>
+<sub>Module `render` line 1936</sub>
 
-```ogt
-column HalftoneRegion {
-  doc "A HalftoneRegion field: the variant's index."
-  array Uint32Array
-  stride 1
-  value HalftoneRegion
-}
+```rust
+/// A HalftoneRegion field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = HalftoneRegion)]
+pub struct HalftoneRegion;
 ```
 
-<sub>Module `render` line 1738</sub>
+<sub>Module `render` line 1950</sub>
 
-```ogt
-column Light2DKind {
-  doc "A Light2DKind field: the variant's index."
-  array Uint32Array
-  stride 1
-  value Light2DKind
-}
+```rust
+/// A Light2DKind field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = Light2DKind)]
+pub struct Light2DKind;
 ```
 
-<sub>Module `render` line 2167</sub>
+<sub>Module `render` line 2407</sub>
 
-```ogt
-column ReflectionProbeMode {
-  doc "A ReflectionProbeMode field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ReflectionProbeMode
-}
+```rust
+/// A ReflectionProbeMode field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ReflectionProbeMode)]
+pub struct ReflectionProbeMode;
 ```
 
-<sub>Module `render` line 3033</sub>
+<sub>Module `render` line 3408</sub>
 
-```ogt
-column Shader {
-  doc "A Shader handle field (0 is none): a material shader og.load.shader answered, kept for og.render.shaderMaterial."
-  array Uint32Array
-  stride 2
-  value Shader
-}
+```rust
+/// A Shader handle field (0 is none): a material shader og.load.shader answered, kept for og.render.shaderMaterial.
+#[og::column(array = Uint32Array, stride = 2, value = Shader)]
+pub struct Shader;
 ```
 
-<sub>Module `render` line 3082</sub>
+<sub>Module `render` line 3465</sub>
 
-```ogt
-column LineMode {
-  doc "A LineMode field: the variant's index."
-  array Uint32Array
-  stride 1
-  value LineMode
-}
+```rust
+/// A LineMode field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = LineMode)]
+pub struct LineMode;
 ```
 
-<sub>Module `render` line 3886</sub>
+<sub>Module `render` line 4451</sub>
 
-```ogt
-column RenderTargetFormat {
-  doc "A RenderTargetFormat field: the variant's index."
-  array Uint32Array
-  stride 1
-  value RenderTargetFormat
-}
+```rust
+/// A RenderTargetFormat field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = RenderTargetFormat)]
+pub struct RenderTargetFormat;
 ```
 
-<sub>Module `render` line 4097</sub>
+<sub>Module `render` line 4697</sub>
 
-```ogt
-column RenderTarget {
-  doc "A RenderTarget handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value RenderTarget
-}
+```rust
+/// A RenderTarget handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = RenderTarget)]
+pub struct RenderTarget;
 ```
 
-<sub>Module `render` line 4106</sub>
+<sub>Module `render` line 4705</sub>
 
-```ogt
-column Post {
-  doc "A Post handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value Post
-}
+```rust
+/// A Post handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = Post)]
+pub struct Post;
 ```
 
-<sub>Module `render` line 4244</sub>
+<sub>Module `render` line 4858</sub>
 
 ## Constants
 
@@ -683,32 +605,37 @@ column Post {
 | <a id="const-UI_LAYER"></a>`UI_LAYER` | `number` | `1000` | The UI's layer among screen sprites and screen text (SpriteDesc and TextDesc with screen): those at or below it draw under every og.ui element, those above it over every one, modals, toasts and the screen transition included, in their layers' order either way. |
 | <a id="const-MAX_REFLECTION_PROBES"></a>`MAX_REFLECTION_PROBES` | `number` | `8` | The most og.ReflectionProbe components one frame samples, nearest the camera first; the rest are skipped. |
 
-```ogt
-const PARTICLES_ARMED u32 4294967295 "ParticleSystem.startTick's default: never written. A looping emitter emits as if started at tick 0; a one-shot (`looping false`) emits nothing until its startTick is written, so a burst spawned in `start` waits for its first use. Write it back to re-arm a one-shot without firing it."
+```rust
+/// ParticleSystem.startTick's default: never written. A looping emitter emits as if started at tick 0; a one-shot (`looping false`) emits nothing until its startTick is written, so a burst spawned in `start` waits for its first use. Write it back to re-arm a one-shot without firing it.
+pub const PARTICLES_ARMED: u32 = 4294967295;
 ```
 
-<sub>Module `render` line 2301</sub>
+<sub>Module `render` line 2547</sub>
 
-```ogt
-const MAX_LIGHTS u32 256 "The most point and spot lights one frame draws, among those in view; past it the ones brightest at the camera are kept."
+```rust
+/// The most point and spot lights one frame draws, among those in view; past it the ones brightest at the camera are kept.
+pub const MAX_LIGHTS: u32 = 256;
 ```
 
-<sub>Module `render` line 2957</sub>
+<sub>Module `render` line 3296</sub>
 
-```ogt
-const MAX_CLUSTER_LIGHTS u32 64 "The most point and spot lights that shade one screen cluster (a 1/16 by 1/9 tile of the view and one of 24 depth slices); past it the ones brightest at the camera are kept there."
+```rust
+/// The most point and spot lights that shade one screen cluster (a 1/16 by 1/9 tile of the view and one of 24 depth slices); past it the ones brightest at the camera are kept there.
+pub const MAX_CLUSTER_LIGHTS: u32 = 64;
 ```
 
-<sub>Module `render` line 2958</sub>
+<sub>Module `render` line 3299</sub>
 
-```ogt
-const UI_LAYER i32 1000 "The UI's layer among screen sprites and screen text (SpriteDesc and TextDesc with screen): those at or below it draw under every og.ui element, those above it over every one, modals, toasts and the screen transition included, in their layers' order either way."
+```rust
+/// The UI's layer among screen sprites and screen text (SpriteDesc and TextDesc with screen): those at or below it draw under every og.ui element, those above it over every one, modals, toasts and the screen transition included, in their layers' order either way.
+pub const UI_LAYER: i32 = 1000;
 ```
 
-<sub>Module `render` line 2959</sub>
+<sub>Module `render` line 3302</sub>
 
-```ogt
-const MAX_REFLECTION_PROBES u32 8 "The most og.ReflectionProbe components one frame samples, nearest the camera first; the rest are skipped."
+```rust
+/// The most og.ReflectionProbe components one frame samples, nearest the camera first; the rest are skipped.
+pub const MAX_REFLECTION_PROBES: u32 = 8;
 ```
 
-<sub>Module `render` line 3025</sub>
+<sub>Module `render` line 3397</sub>

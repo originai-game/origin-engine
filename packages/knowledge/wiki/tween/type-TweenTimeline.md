@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`tween`](../tween.md) · [index](../index.md)
 
 A GSAP timeline (og.tween.timeline): build it with to, from, fromTo, set, call, addLabel and add, each placed by a position and answering the timeline so calls chain; control it with play, pause, reverse, seek, progress, timeScale and kill.
 
-```ogt
-interface TweenTimeline {
-  doc "A GSAP timeline (og.tween.timeline): build it with to, from, fromTo, set, call, addLabel and add, each placed by a position and answering the timeline so calls chain; control it with play, pause, reverse, seek, progress, timeScale and kill."
-  # members follow, each quoted below
+```rust
+/// A GSAP timeline (og.tween.timeline): build it with to, from, fromTo, set, call, addLabel and add, each placed by a position and answering the timeline so calls chain; control it with play, pause, reverse, seek, progress, timeScale and kill.
+pub trait TweenTimeline {
+  // members follow, each quoted below
 ```
 
-<sub>Module `tween` line 229</sub>
+<sub>Module `tween` line 331</sub>
 
 <a id="member-TweenTimeline-tween"></a>
 
@@ -28,11 +28,13 @@ readonly tween: Tween
 
 Binding symbol `og_tween_timeline_get_tween` · publish builds: kept
 
-```ogt
-prop tween Tween "Its handle: og.TweenCompleted and og.TweenEvent carry it, og.tween.cancel and active take it."
+```rust
+/// Its handle: og.TweenCompleted and og.TweenEvent carry it, og.tween.cancel and active take it.
+#[og::prop]
+const tween: Tween;
 ```
 
-<sub>Module `tween` line 231</sub>
+<sub>Module `tween` line 333</sub>
 
 <a id="member-TweenTimeline-error"></a>
 
@@ -46,11 +48,13 @@ readonly error: string | null
 
 Binding symbol `og_tween_timeline_get_error` · publish builds: kept
 
-```ogt
-prop error Option.String "Why the last refused call added nothing; null when none was refused."
+```rust
+/// Why the last refused call added nothing; null when none was refused.
+#[og::prop]
+const error: Option<String>;
 ```
 
-<sub>Module `tween` line 232</sub>
+<sub>Module `tween` line 336</sub>
 
 <a id="member-TweenTimeline-to"></a>
 
@@ -72,19 +76,20 @@ TweenTimeline.to(targets: Entity | readonly Entity[], vars?: TimelineTweenVars, 
 
 Binding symbol `og_tween_timeline_to` · publish builds: kept
 
-```ogt
-fn to {
-  doc "Tween a field of every target to `vars.to` (or through `vars.keyframes`), from its value when the tween starts."
-  param targets OneOf.Entity.List.Entity "An entity or several (staggered by vars.stagger)."
-  param vars TimelineTweenVars "The field, the values and the timing."
-  param position OneOf.f64.String "Where: seconds or GSAP's position text; null appends." {
-    optional true
-  }
-  returns TweenTimeline
-}
+```rust
+/// Tween a field of every target to `vars.to` (or through `vars.keyframes`), from its value when the tween starts.
+fn to(
+    /// An entity or several (staggered by vars.stagger).
+    targets: OneOf<Entity, List<Entity>>,
+    /// The field, the values and the timing.
+    vars: TimelineTweenVars,
+    /// Where: seconds or GSAP's position text; null appends.
+    #[og::optional]
+    position: OneOf<f64, String>,
+) -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 233</sub>
+<sub>Module `tween` line 339</sub>
 
 <a id="member-TweenTimeline-from"></a>
 
@@ -106,19 +111,20 @@ TweenTimeline.from(targets: Entity | readonly Entity[], vars?: TimelineTweenVars
 
 Binding symbol `og_tween_timeline_from` · publish builds: kept
 
-```ogt
-fn from {
-  doc "Tween from `vars.from` to each target's value at this call (read now: a system needs read access to the component). The start value is written on the timeline's first render."
-  param targets OneOf.Entity.List.Entity "An entity or several."
-  param vars TimelineTweenVars "The field, the start value and the timing."
-  param position OneOf.f64.String "Where." {
-    optional true
-  }
-  returns TweenTimeline
-}
+```rust
+/// Tween from `vars.from` to each target's value at this call (read now: a system needs read access to the component). The start value is written on the timeline's first render.
+fn from(
+    /// An entity or several.
+    targets: OneOf<Entity, List<Entity>>,
+    /// The field, the start value and the timing.
+    vars: TimelineTweenVars,
+    /// Where.
+    #[og::optional]
+    position: OneOf<f64, String>,
+) -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 242</sub>
+<sub>Module `tween` line 349</sub>
 
 <a id="member-TweenTimeline-fromTo"></a>
 
@@ -140,19 +146,20 @@ TweenTimeline.fromTo(targets: Entity | readonly Entity[], vars?: TimelineTweenVa
 
 Binding symbol `og_tween_timeline_from_to` · publish builds: kept
 
-```ogt
-fn fromTo {
-  doc "Tween from `vars.from` to `vars.to`; both are required. The start value is written on the timeline's first render."
-  param targets OneOf.Entity.List.Entity "An entity or several."
-  param vars TimelineTweenVars "The field, both values and the timing."
-  param position OneOf.f64.String "Where." {
-    optional true
-  }
-  returns TweenTimeline
-}
+```rust
+/// Tween from `vars.from` to `vars.to`; both are required. The start value is written on the timeline's first render.
+fn fromTo(
+    /// An entity or several.
+    targets: OneOf<Entity, List<Entity>>,
+    /// The field, both values and the timing.
+    vars: TimelineTweenVars,
+    /// Where.
+    #[og::optional]
+    position: OneOf<f64, String>,
+) -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 251</sub>
+<sub>Module `tween` line 359</sub>
 
 <a id="member-TweenTimeline-set"></a>
 
@@ -174,19 +181,20 @@ TweenTimeline.set(targets: Entity | readonly Entity[], vars?: TimelineTweenVars,
 
 Binding symbol `og_tween_timeline_set` · publish builds: kept
 
-```ogt
-fn set {
-  doc "Set a field of every target to `vars.to` when the playhead reaches the position (a tween of no duration; going back before it restores the value it found)."
-  param targets OneOf.Entity.List.Entity "An entity or several."
-  param vars TimelineTweenVars "The field and the value."
-  param position OneOf.f64.String "Where." {
-    optional true
-  }
-  returns TweenTimeline
-}
+```rust
+/// Set a field of every target to `vars.to` when the playhead reaches the position (a tween of no duration; going back before it restores the value it found).
+fn set(
+    /// An entity or several.
+    targets: OneOf<Entity, List<Entity>>,
+    /// The field and the value.
+    vars: TimelineTweenVars,
+    /// Where.
+    #[og::optional]
+    position: OneOf<f64, String>,
+) -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 260</sub>
+<sub>Module `tween` line 369</sub>
 
 <a id="member-TweenTimeline-call"></a>
 
@@ -207,18 +215,18 @@ TweenTimeline.call(name: string, position?: number | string): TweenTimeline
 
 Binding symbol `og_tween_timeline_call` · publish builds: kept
 
-```ogt
-fn call {
-  doc "Send og.TweenEvent `name` when the playhead crosses the position, forwards or backwards (GSAP's call, named instead of a function)."
-  param name String "The event's name (at most 63 bytes)."
-  param position OneOf.f64.String "Where." {
-    optional true
-  }
-  returns TweenTimeline
-}
+```rust
+/// Send og.TweenEvent `name` when the playhead crosses the position, forwards or backwards (GSAP's call, named instead of a function).
+fn call(
+    /// The event's name (at most 63 bytes).
+    name: String,
+    /// Where.
+    #[og::optional]
+    position: OneOf<f64, String>,
+) -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 269</sub>
+<sub>Module `tween` line 379</sub>
 
 <a id="member-TweenTimeline-addLabel"></a>
 
@@ -239,18 +247,18 @@ TweenTimeline.addLabel(label: string, position?: number | string): TweenTimeline
 
 Binding symbol `og_tween_timeline_add_label` · publish builds: kept
 
-```ogt
-fn addLabel {
-  doc "Name a time, for positions (`\"label\"`, `\"label+=0.5\"`) and seek."
-  param label String "The label."
-  param position OneOf.f64.String "Where; null is the end." {
-    optional true
-  }
-  returns TweenTimeline
-}
+```rust
+/// Name a time, for positions (`"label"`, `"label+=0.5"`) and seek.
+fn addLabel(
+    /// The label.
+    label: String,
+    /// Where; null is the end.
+    #[og::optional]
+    position: OneOf<f64, String>,
+) -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 277</sub>
+<sub>Module `tween` line 387</sub>
 
 <a id="member-TweenTimeline-add"></a>
 
@@ -271,19 +279,19 @@ TweenTimeline.add(child: Tween | string, position?: number | string): TweenTimel
 
 Binding symbol `og_tween_timeline_add` · publish builds: kept
 
-```ogt
-fn add {
-  custom true
-  doc "Nest a running tween, sequence, parallel group or timeline (its `tween` handle) at the position: it stops running on its own and plays as part of this one. A string adds a label."
-  param child OneOf.Tween.String "The handle to nest, or a label."
-  param position OneOf.f64.String "Where." {
-    optional true
-  }
-  returns TweenTimeline
-}
+```rust
+/// Nest a running tween, sequence, parallel group or timeline (its `tween` handle) at the position: it stops running on its own and plays as part of this one. A string adds a label.
+#[og::custom]
+fn add(
+    /// The handle to nest, or a label.
+    child: OneOf<Tween, String>,
+    /// Where.
+    #[og::optional]
+    position: OneOf<f64, String>,
+) -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 285</sub>
+<sub>Module `tween` line 395</sub>
 
 <a id="member-TweenTimeline-play"></a>
 
@@ -303,17 +311,16 @@ TweenTimeline.play(from?: number | string): TweenTimeline
 
 Binding symbol `og_tween_timeline_play` · publish builds: kept
 
-```ogt
-fn play {
-  doc "Play forwards, from a time or label when given."
-  param from OneOf.f64.String "Where to start." {
-    optional true
-  }
-  returns TweenTimeline
-}
+```rust
+/// Play forwards, from a time or label when given.
+fn play(
+    /// Where to start.
+    #[og::optional]
+    from: OneOf<f64, String>,
+) -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 294</sub>
+<sub>Module `tween` line 404</sub>
 
 <a id="member-TweenTimeline-pause"></a>
 
@@ -333,17 +340,16 @@ TweenTimeline.pause(at?: number | string): TweenTimeline
 
 Binding symbol `og_tween_timeline_pause` · publish builds: kept
 
-```ogt
-fn pause {
-  doc "Hold the playhead, at a time or label when given."
-  param at OneOf.f64.String "Where to hold." {
-    optional true
-  }
-  returns TweenTimeline
-}
+```rust
+/// Hold the playhead, at a time or label when given.
+fn pause(
+    /// Where to hold.
+    #[og::optional]
+    at: OneOf<f64, String>,
+) -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 301</sub>
+<sub>Module `tween` line 410</sub>
 
 <a id="member-TweenTimeline-resume"></a>
 
@@ -359,14 +365,12 @@ TweenTimeline.resume(): TweenTimeline
 
 Binding symbol `og_tween_timeline_resume` · publish builds: kept
 
-```ogt
-fn resume {
-  doc "Play on in the direction it had."
-  returns TweenTimeline
-}
+```rust
+/// Play on in the direction it had.
+fn resume() -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 308</sub>
+<sub>Module `tween` line 416</sub>
 
 <a id="member-TweenTimeline-reverse"></a>
 
@@ -386,17 +390,16 @@ TweenTimeline.reverse(from?: number | string): TweenTimeline
 
 Binding symbol `og_tween_timeline_reverse` · publish builds: kept
 
-```ogt
-fn reverse {
-  doc "Play backwards towards the start, from a time or label when given."
-  param from OneOf.f64.String "Where to start." {
-    optional true
-  }
-  returns TweenTimeline
-}
+```rust
+/// Play backwards towards the start, from a time or label when given.
+fn reverse(
+    /// Where to start.
+    #[og::optional]
+    from: OneOf<f64, String>,
+) -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 312</sub>
+<sub>Module `tween` line 418</sub>
 
 <a id="member-TweenTimeline-restart"></a>
 
@@ -412,14 +415,12 @@ TweenTimeline.restart(): TweenTimeline
 
 Binding symbol `og_tween_timeline_restart` · publish builds: kept
 
-```ogt
-fn restart {
-  doc "Play forwards from the start (callbacks fire again)."
-  returns TweenTimeline
-}
+```rust
+/// Play forwards from the start (callbacks fire again).
+fn restart() -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 319</sub>
+<sub>Module `tween` line 424</sub>
 
 <a id="member-TweenTimeline-seek"></a>
 
@@ -439,15 +440,15 @@ TweenTimeline.seek(position: number | string): TweenTimeline
 
 Binding symbol `og_tween_timeline_seek` · publish builds: kept
 
-```ogt
-fn seek {
-  doc "Jump the playhead to a time or label without sending callbacks; it keeps playing or holding."
-  param position OneOf.f64.String "Seconds or a label."
-  returns TweenTimeline
-}
+```rust
+/// Jump the playhead to a time or label without sending callbacks; it keeps playing or holding.
+fn seek(
+    /// Seconds or a label.
+    position: OneOf<f64, String>,
+) -> TweenTimeline;
 ```
 
-<sub>Module `tween` line 323</sub>
+<sub>Module `tween` line 426</sub>
 
 <a id="member-TweenTimeline-progress"></a>
 
@@ -467,17 +468,16 @@ TweenTimeline.progress(value?: number): number
 
 Binding symbol `og_tween_timeline_progress` · publish builds: kept
 
-```ogt
-fn progress {
-  doc "How far through its cycle the playhead is, 0 to 1; given a value, jumps there first (without callbacks)."
-  param value f64 "The progress to jump to." {
-    optional true
-  }
-  returns f64
-}
+```rust
+/// How far through its cycle the playhead is, 0 to 1; given a value, jumps there first (without callbacks).
+fn progress(
+    /// The progress to jump to.
+    #[og::optional]
+    value: f64,
+) -> f64;
 ```
 
-<sub>Module `tween` line 328</sub>
+<sub>Module `tween` line 431</sub>
 
 <a id="member-TweenTimeline-time"></a>
 
@@ -493,14 +493,12 @@ TweenTimeline.time(): number
 
 Binding symbol `og_tween_timeline_time` · publish builds: kept
 
-```ogt
-fn time {
-  doc "The playhead's time within its cycle, in seconds."
-  returns f64
-}
+```rust
+/// The playhead's time within its cycle, in seconds.
+fn time() -> f64;
 ```
 
-<sub>Module `tween` line 335</sub>
+<sub>Module `tween` line 437</sub>
 
 <a id="member-TweenTimeline-duration"></a>
 
@@ -516,14 +514,12 @@ TweenTimeline.duration(): number
 
 Binding symbol `og_tween_timeline_duration` · publish builds: kept
 
-```ogt
-fn duration {
-  doc "One cycle, in seconds: where its last child ends."
-  returns f64
-}
+```rust
+/// One cycle, in seconds: where its last child ends.
+fn duration() -> f64;
 ```
 
-<sub>Module `tween` line 339</sub>
+<sub>Module `tween` line 439</sub>
 
 <a id="member-TweenTimeline-timeScale"></a>
 
@@ -543,17 +539,16 @@ TweenTimeline.timeScale(value?: number): number
 
 Binding symbol `og_tween_timeline_time_scale` · publish builds: kept
 
-```ogt
-fn timeScale {
-  doc "The playback rate; given a value, sets it first (2 twice as fast, 0 holds)."
-  param value f64 "The new rate, 0 or more." {
-    optional true
-  }
-  returns f64
-}
+```rust
+/// The playback rate; given a value, sets it first (2 twice as fast, 0 holds).
+fn timeScale(
+    /// The new rate, 0 or more.
+    #[og::optional]
+    value: f64,
+) -> f64;
 ```
 
-<sub>Module `tween` line 343</sub>
+<sub>Module `tween` line 441</sub>
 
 <a id="member-TweenTimeline-isActive"></a>
 
@@ -569,14 +564,12 @@ TweenTimeline.isActive(): boolean
 
 Binding symbol `og_tween_timeline_is_active` · publish builds: kept
 
-```ogt
-fn isActive {
-  doc "Whether it is running and not paused."
-  returns bool
-}
+```rust
+/// Whether it is running and not paused.
+fn isActive() -> bool;
 ```
 
-<sub>Module `tween` line 350</sub>
+<sub>Module `tween` line 447</sub>
 
 <a id="member-TweenTimeline-kill"></a>
 
@@ -592,11 +585,9 @@ TweenTimeline.kill(): boolean
 
 Binding symbol `og_tween_timeline_kill` · publish builds: kept
 
-```ogt
-fn kill {
-  doc "Stop and remove it where it is (no events); its fields keep their values."
-  returns bool
-}
+```rust
+/// Stop and remove it where it is (no events); its fields keep their values.
+fn kill() -> bool;
 ```
 
-<sub>Module `tween` line 354</sub>
+<sub>Module `tween` line 449</sub>

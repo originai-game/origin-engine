@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -16,13 +16,17 @@ Token `og.FlowSegment`, registered under the schema name `og.FlowSegment`; its v
 | `node` | `string` | `""` | — | — | — | The node (at most 63 bytes). |
 | `segment` | `string` | `""` | — | — | — | Its segment's asset id (at most 63 bytes). |
 
-```ogt
-event FlowSegment {
-  doc "A flow began a node's segment."
-  field flow Entity "The flow."
-  field node String "The node (at most 63 bytes)."
-  field segment String "Its segment's asset id (at most 63 bytes)."
+```rust
+/// A flow began a node's segment.
+#[og::event]
+pub struct FlowSegment {
+    /// The flow.
+    pub flow: Entity,
+    /// The node (at most 63 bytes).
+    pub node: String,
+    /// Its segment's asset id (at most 63 bytes).
+    pub segment: String,
 }
 ```
 
-<sub>Module `flow` line 268</sub>
+<sub>Module `flow` line 348</sub>

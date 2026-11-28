@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -23,61 +23,61 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `angle` | `number` | `50` | 0 … 175 | `deg` | — | Branching angle from parent. |
 | `start` | `number` | `0.3` | 0 … 1 | `ratio` | — | Fractional distance along parent where children begin (0..1). |
 
-```ogt
-struct PlantLevelDesc {
-  doc "Growth parameters for one branch level (level 0 is the trunk)."
-  desc true
-  field length f32 "Branch length." {
-    default 1
-    min 0
-    unit m
-  }
-  field radius f32 "Trunk base radius in metres, or child radius as a share of parent radius." {
-    default 0.6
-    min 0
-  }
-  field sections u32 "Segments along the branch length." {
-    default 4
-    min 1
-    max 32
-  }
-  field segments u32 "Radial sides around the branch." {
-    default 4
-    min 3
-    max 32
-  }
-  field taper f32 "Radius loss towards branch tip (0..1)." {
-    default 0.6
-    min 0
-    max 1
-    unit ratio
-  }
-  field gnarliness f32 "Random angular wander per section (radians)." {
-    default 0.1
-    min 0
-    max 2
-  }
-  field twist f32 "Axial twist per section (radians)." {
-    min -3.1416
-    max 3.1416
-  }
-  field children u32 "Child branches spawned per parent branch." {
-    default 3
-    max 64
-  }
-  field angle f32 "Branching angle from parent." {
-    default 50
-    min 0
-    max 175
-    unit deg
-  }
-  field start f32 "Fractional distance along parent where children begin (0..1)." {
-    default 0.3
-    min 0
-    max 1
-    unit ratio
-  }
+```rust
+/// Growth parameters for one branch level (level 0 is the trunk).
+#[og::desc]
+pub struct PlantLevelDesc {
+    /// Branch length.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub length: f32,
+    /// Trunk base radius in metres, or child radius as a share of parent radius.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    pub radius: f32,
+    /// Segments along the branch length.
+    #[og::default(4)]
+    #[og::min(1)]
+    #[og::max(32)]
+    pub sections: u32,
+    /// Radial sides around the branch.
+    #[og::default(4)]
+    #[og::min(3)]
+    #[og::max(32)]
+    pub segments: u32,
+    /// Radius loss towards branch tip (0..1).
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub taper: f32,
+    /// Random angular wander per section (radians).
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(2)]
+    pub gnarliness: f32,
+    /// Axial twist per section (radians).
+    #[og::min(-3.1416)]
+    #[og::max(3.1416)]
+    pub twist: f32,
+    /// Child branches spawned per parent branch.
+    #[og::default(3)]
+    #[og::max(64)]
+    pub children: u32,
+    /// Branching angle from parent.
+    #[og::default(50)]
+    #[og::min(0)]
+    #[og::max(175)]
+    #[og::unit(deg)]
+    pub angle: f32,
+    /// Fractional distance along parent where children begin (0..1).
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub start: f32,
 }
 ```
 
-<sub>Module `procgen` line 627</sub>
+<sub>Module `procgen` line 736</sub>

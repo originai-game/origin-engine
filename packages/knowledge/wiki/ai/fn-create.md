@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ai`](../ai.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.ai.create(world: World, definition: unknown): Result<BehaviourInfo>
 
 Binding symbol `og_ai_create` · publish builds: kept
 
-```ogt
-fn create {
-  doc "Compile a structured behaviour now. Uses file.behaviour's definition shape, except subtree source values are canonical cooked behaviour ID strings rather than author ref tokens. Uses the same native compiler and validation as cook; no text parser."
-  param world World "The world."
-  param definition Json "{name, keys?, routes?, root}; root is {kind:'tree',node} or {kind:'machine',initial,states}. See file:behaviour for the generated definition schema."
-  returns Result.BehaviourInfo "Refused for invalid definitions or missing cooked subtrees."
+```rust
+/// Compile a structured behaviour now. Uses file.behaviour's definition shape, except subtree source values are canonical cooked behaviour ID strings rather than author ref tokens. Uses the same native compiler and validation as cook; no text parser.
+#[og::returns("Refused for invalid definitions or missing cooked subtrees.")]
+pub fn create(
+    /// The world.
+    world: World,
+    /// {name, keys?, routes?, root}; root is {kind:'tree',node} or {kind:'machine',initial,states}. See file:behaviour for the generated definition schema.
+    definition: Json,
+) -> Result<BehaviourInfo> {
 }
 ```
 
-<sub>Module `ai` line 201</sub>
+<sub>Module `ai` line 250</sub>

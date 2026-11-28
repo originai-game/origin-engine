@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `nav` module
 
@@ -10,11 +10,11 @@ Agents are entities with an og.NavAgent (and an og.Transform): the og.nav system
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module nav {
-  doc "Navigation: grids (A* and jump point search, eight-way moves that never cut a blocked corner, line-of-sight smoothing), flow fields for crowds, and navmeshes (cooked, or built at runtime) with funnel paths and box obstacles that rebuild only the tiles they touch."
-  doc "Agents are entities with an og.NavAgent (and an og.Transform): the og.nav system, after the game's systems and before physics, plans and follows their paths with og.Steering; an og.Velocity gets its velocity written, else the Transform moves. All of it is deterministic and in snapshots. Agents move on x and y in 2D, x and z in 3D."
-  # declarations follow, each on its own page
+```rust
+//! Navigation: grids (A* and jump point search, eight-way moves that never cut a blocked corner, line-of-sight smoothing), flow fields for crowds, and navmeshes (cooked, or built at runtime) with funnel paths and box obstacles that rebuild only the tiles they touch.
+//! Agents are entities with an og.NavAgent (and an og.Transform): the og.nav system, after the game's systems and before physics, plans and follows their paths with og.Steering; an og.Velocity gets its velocity written, else the Transform moves. All of it is deterministic and in snapshots. Agents move on x and y in 2D, x and z in 3D.
+#![og::module(nav, split(nav))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `nav` line 1</sub>
@@ -79,16 +79,13 @@ Each is a factory, `Navigation(value?, options?)`, that makes one field of a com
 |---|---|---|---|---|
 | <a id="column-Navigation"></a>`Navigation` | `Navigation` | `Uint32Array` | 2 | A Navigation handle field. |
 
-```ogt
-column Navigation {
-  doc "A Navigation handle field."
-  array Uint32Array
-  stride 2
-  value Navigation
-}
+```rust
+/// A Navigation handle field.
+#[og::column(array = Uint32Array, stride = 2, value = Navigation)]
+pub struct Navigation;
 ```
 
-<sub>Module `nav` line 8</sub>
+<sub>Module `nav` line 9</sub>
 
 ## Constants
 
@@ -101,38 +98,44 @@ column Navigation {
 | <a id="const-NAV_PARTIAL"></a>`NAV_PARTIAL` | `number` | `4` | NavAgent.status: the target is cut off; moving to the reachable point nearest it. |
 | <a id="const-NAV_ON_LINK"></a>`NAV_ON_LINK` | `number` | `5` | NavAgent.status: crossing an off-mesh link (a jump, a ladder, a door, a teleport). |
 
-```ogt
-const NAV_IDLE u32 0 "NavAgent.status: not seeking."
+```rust
+/// NavAgent.status: not seeking.
+pub const NAV_IDLE: u32 = 0;
 ```
 
-<sub>Module `nav` line 15</sub>
+<sub>Module `nav` line 13</sub>
 
-```ogt
-const NAV_MOVING u32 1 "NavAgent.status: following a path or a flow field."
+```rust
+/// NavAgent.status: following a path or a flow field.
+pub const NAV_MOVING: u32 = 1;
 ```
 
 <sub>Module `nav` line 16</sub>
 
-```ogt
-const NAV_ARRIVED u32 2 "NavAgent.status: within stopDistance of the target."
-```
-
-<sub>Module `nav` line 17</sub>
-
-```ogt
-const NAV_UNREACHABLE u32 3 "NavAgent.status: no path reaches the target, or the agent is off its grid or navmesh."
-```
-
-<sub>Module `nav` line 18</sub>
-
-```ogt
-const NAV_PARTIAL u32 4 "NavAgent.status: the target is cut off; moving to the reachable point nearest it."
+```rust
+/// NavAgent.status: within stopDistance of the target.
+pub const NAV_ARRIVED: u32 = 2;
 ```
 
 <sub>Module `nav` line 19</sub>
 
-```ogt
-const NAV_ON_LINK u32 5 "NavAgent.status: crossing an off-mesh link (a jump, a ladder, a door, a teleport)."
+```rust
+/// NavAgent.status: no path reaches the target, or the agent is off its grid or navmesh.
+pub const NAV_UNREACHABLE: u32 = 3;
 ```
 
-<sub>Module `nav` line 20</sub>
+<sub>Module `nav` line 22</sub>
+
+```rust
+/// NavAgent.status: the target is cut off; moving to the reachable point nearest it.
+pub const NAV_PARTIAL: u32 = 4;
+```
+
+<sub>Module `nav` line 25</sub>
+
+```rust
+/// NavAgent.status: crossing an off-mesh link (a jump, a ladder, a door, a teleport).
+pub const NAV_ON_LINK: u32 = 5;
+```
+
+<sub>Module `nav` line 28</sub>

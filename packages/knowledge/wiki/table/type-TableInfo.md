@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`table`](../table.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ A loaded table.
 | `locale` | `string` | `""` | — | — | — | The language of its `text` fields' base text. |
 | `rows` | `readonly string[]` | `[]` | — | — | — | Its row ids, in file order. |
 
-```ogt
-struct TableInfo {
-  doc "A loaded table."
-  field path String "Its asset id, which og.table.row and og.table.rows take."
-  field schema String "The component its rows are read as."
-  field locale String "The language of its `text` fields' base text."
-  field rows List.String "Its row ids, in file order."
+```rust
+/// A loaded table.
+pub struct TableInfo {
+    /// Its asset id, which og.table.row and og.table.rows take.
+    pub path: String,
+    /// The component its rows are read as.
+    pub schema: String,
+    /// The language of its `text` fields' base text.
+    pub locale: String,
+    /// Its row ids, in file order.
+    pub rows: List<String>,
 }
 ```
 
-<sub>Module `table` line 13</sub>
+<sub>Module `table` line 12</sub>

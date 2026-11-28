@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -23,15 +23,19 @@ og.tilemap.cellCenter(world: World, entity: Entity, x: number, y: number): Vecto
 
 Binding symbol `og_tilemap_cell_center` · publish builds: kept
 
-```ogt
-fn cellCenter {
-  doc "A cell's centre in world coordinates (z of the map)."
-  param world World "The world."
-  param entity Entity "The entity with the og.Tilemap."
-  param x u32 "The column."
-  param y u32 "The row."
-  returns Vector3
+```rust
+/// A cell's centre in world coordinates (z of the map).
+pub fn cellCenter(
+    /// The world.
+    world: World,
+    /// The entity with the og.Tilemap.
+    entity: Entity,
+    /// The column.
+    x: u32,
+    /// The row.
+    y: u32,
+) -> Vector3 {
 }
 ```
 
-<sub>Module `tilemap` line 251</sub>
+<sub>Module `tilemap` line 344</sub>

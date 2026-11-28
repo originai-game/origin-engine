@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -22,16 +22,18 @@ og.input.sensitivity(world: World, action: string, device?: InputDevice): Sensit
 
 Binding symbol `og_input_sensitivity` · publish builds: kept
 
-```ogt
-fn sensitivity {
-  doc "An action's sensitivity on a device class (the device used last when omitted): the player's, else scale 1 and nothing inverted."
-  param world World "The world."
-  param action String "The action."
-  param device InputDevice "The device class; omitted is the one used last." {
-    optional true
-  }
-  returns SensitivityDesc
+```rust
+/// An action's sensitivity on a device class (the device used last when omitted): the player's, else scale 1 and nothing inverted.
+pub fn sensitivity(
+    /// The world.
+    world: World,
+    /// The action.
+    action: String,
+    /// The device class; omitted is the one used last.
+    #[og::optional]
+    device: InputDevice,
+) -> SensitivityDesc {
 }
 ```
 
-<sub>Module `input` line 527</sub>
+<sub>Module `input` line 694</sub>

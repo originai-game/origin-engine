@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -16,13 +16,17 @@ Token `og.TweenCompleted`, registered under the schema name `og.TweenCompleted`;
 | `entity` | `Entity` | `0` | — | — | — | The entity of its (first) tween. |
 | `tag` | `number` | `0` | — | — | — | Its tag. |
 
-```ogt
-event TweenCompleted {
-  doc "A tween or group ended on its own (read in the tick after)."
-  field tween Tween "The handle og.tween.to, sequence, parallel, squash or flash answered."
-  field entity Entity "The entity of its (first) tween."
-  field tag u32 "Its tag."
+```rust
+/// A tween or group ended on its own (read in the tick after).
+#[og::event]
+pub struct TweenCompleted {
+    /// The handle og.tween.to, sequence, parallel, squash or flash answered.
+    pub tween: Tween,
+    /// The entity of its (first) tween.
+    pub entity: Entity,
+    /// Its tag.
+    pub tag: u32,
 }
 ```
 
-<sub>Module `tween` line 112</sub>
+<sub>Module `tween` line 175</sub>

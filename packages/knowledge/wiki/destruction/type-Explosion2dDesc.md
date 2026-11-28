@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`destruction`](../destruction.md) · [index](../index.md)
 
@@ -18,33 +18,33 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `pieceCells` | `number` | `24` | ≥ 4 | — | — | About how many cells each thrown piece has. |
 | `speed` | `number` | `8` | ≥ 0 | `mps` | — | How fast it throws the pieces it cuts and the islands it cuts loose outwards, at its centre, falling linearly to nothing at radius plus debris; the og.PixelPiece entities already in reach take the same push on their og.Velocity. |
 
-```ogt
-struct Explosion2dDesc {
-  doc "A blast for og.destruction.explode2d."
-  desc true
-  field point Vector3 "Its centre, in world space (its xy)." {
-    unit m
-  }
-  field radius f32 "The hole it blows in every og.PixelTerrain in reach." {
-    default 1.5
-    min 0
-    unit m
-  }
-  field debris f32 "The width of the ring of ground round the hole that it breaks into pieces and throws (0 none): the ground there is cut into Voronoi pieces of about pieceCells cells, each an og.PixelPiece." {
-    default 0.4
-    min 0
-    unit m
-  }
-  field pieceCells u32 "About how many cells each thrown piece has." {
-    default 24
-    min 4
-  }
-  field speed f32 "How fast it throws the pieces it cuts and the islands it cuts loose outwards, at its centre, falling linearly to nothing at radius plus debris; the og.PixelPiece entities already in reach take the same push on their og.Velocity." {
-    default 8
-    min 0
-    unit mps
-  }
+```rust
+/// A blast for og.destruction.explode2d.
+#[og::desc]
+pub struct Explosion2dDesc {
+    /// Its centre, in world space (its xy).
+    #[og::unit(m)]
+    pub point: Vector3,
+    /// The hole it blows in every og.PixelTerrain in reach.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// The width of the ring of ground round the hole that it breaks into pieces and throws (0 none): the ground there is cut into Voronoi pieces of about pieceCells cells, each an og.PixelPiece.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub debris: f32,
+    /// About how many cells each thrown piece has.
+    #[og::default(24)]
+    #[og::min(4)]
+    pub pieceCells: u32,
+    /// How fast it throws the pieces it cuts and the islands it cuts loose outwards, at its centre, falling linearly to nothing at radius plus debris; the og.PixelPiece entities already in reach take the same push on their og.Velocity.
+    #[og::default(8)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    pub speed: f32,
 }
 ```
 
-<sub>Module `destruction` line 449</sub>
+<sub>Module `destruction` line 550</sub>

@@ -1,7 +1,7 @@
 // How often game code uses each member of the engine API, counted by the
 // symbol the TypeScript checker resolves (not by name: `color` and `size`
 // are fields of dozens of types). The input for the API's core/advanced
-// tiers (`core` lines in crates/og-api/api/*.ogt) and the list of members
+// tiers (`core(...)` in crates/og-api/api/*.rs) and the list of members
 // no fixture exercises. A member nobody uses is not a removal candidate.
 //
 //   bun scripts/api-usage.ts              per module: items used, zero-use items

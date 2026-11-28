@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`table`](../table.md) · [index](../index.md)
 
@@ -23,16 +23,20 @@ og.table.replace<C extends AnyComponent>(world: World, path: string, data: unkno
 
 Binding symbol `og_table_replace` · publish builds: kept
 
-```ogt
-fn replace {
-  doc "Atomically replace a table with structured runtime rows. Values use the component's runtime shapes and numeric asset/row handles, not author ref tokens. Omitted fields take their component defaults. Refusal preserves the previous table. Author files go through file.table and cook instead."
-  generic C AnyComponent
-  param world World "The world."
-  param path String "The canonical identity to install, such as base/items."
-  param data Json "{locale?: string, strings?: {[key: string]: string}, rows: [{id: string, values: {...}}]}; row IDs must be unique and nonempty; strings supplies localized base messages."
-  param schema C "The game component each row is read as."
-  returns Result.TableInfo "Refused as og.table.load is."
+```rust
+/// Atomically replace a table with structured runtime rows. Values use the component's runtime shapes and numeric asset/row handles, not author ref tokens. Omitted fields take their component defaults. Refusal preserves the previous table. Author files go through file.table and cook instead.
+#[og::returns("Refused as og.table.load is.")]
+pub fn replace<C: AnyComponent>(
+    /// The world.
+    world: World,
+    /// The canonical identity to install, such as base/items.
+    path: String,
+    /// {locale?: string, strings?: {[key: string]: string}, rows: [{id: string, values: {...}}]}; row IDs must be unique and nonempty; strings supplies localized base messages.
+    data: Json,
+    /// The game component each row is read as.
+    schema: C,
+) -> Result<TableInfo> {
 }
 ```
 
-<sub>Module `table` line 46</sub>
+<sub>Module `table` line 63</sub>

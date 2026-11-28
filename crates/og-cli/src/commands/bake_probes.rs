@@ -13,7 +13,7 @@
 //! by the probe's position, box and face size and its room's content (the
 //! meshes, materials, textures, terrain and lights in its box), so a probe
 //! that moves, changes size or whose room changes draws its own capture
-//! until it is baked again. Each bake's record (`cooked/probes/<key>.ogt`)
+//! until it is baked again. Each bake's record (`cooked/probes/<key>.ogb`)
 //! names the model assets in its room and, when the game's code built
 //! part of it, the source's hash: `og doctor --project` reports the bakes
 //! whose assets or code changed since.

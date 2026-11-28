@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`scene`](../scene.md) · [index](../index.md)
 
@@ -17,22 +17,23 @@ Token `og.SceneState`, registered under the schema name `og.SceneState`; its val
 | `root` | `Entity` | `0` | — | — | read only | The root the current scene's entities are under (0: the boot scene's, at the top level). |
 | `changes` | `number` | `0` | — | — | read only | How many changes have been put in place. |
 
-```ogt
-resource SceneState {
-  doc "The scene og.scene.change put in place and the one it waits to put in place: world state, saved, restored and hashed. Registered at the first og.scene.change; a world that never changes scene keeps its type table, saves and hash."
-  field current str.256 "The asset id of the scene in place (empty: the boot scene, GameDesc.scene, which spawned at the top level)." {
-    readonly true
-  }
-  field pending str.256 "The asset id of the scene og.scene.change asked for, put in place as the next tick starts (empty: none waits)." {
-    readonly true
-  }
-  field root Entity "The root the current scene's entities are under (0: the boot scene's, at the top level)." {
-    readonly true
-  }
-  field changes u32 "How many changes have been put in place." {
-    readonly true
-  }
+```rust
+/// The scene og.scene.change put in place and the one it waits to put in place: world state, saved, restored and hashed. Registered at the first og.scene.change; a world that never changes scene keeps its type table, saves and hash.
+#[og::resource]
+pub struct SceneState {
+    /// The asset id of the scene in place (empty: the boot scene, GameDesc.scene, which spawned at the top level).
+    #[og::readonly]
+    pub current: str<256>,
+    /// The asset id of the scene og.scene.change asked for, put in place as the next tick starts (empty: none waits).
+    #[og::readonly]
+    pub pending: str<256>,
+    /// The root the current scene's entities are under (0: the boot scene's, at the top level).
+    #[og::readonly]
+    pub root: Entity,
+    /// How many changes have been put in place.
+    #[og::readonly]
+    pub changes: u32,
 }
 ```
 
-<sub>Module `scene` line 6</sub>
+<sub>Module `scene` line 5</sub>

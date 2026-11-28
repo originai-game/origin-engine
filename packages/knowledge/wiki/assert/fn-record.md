@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`assert`](../assert.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.assert.record(world: World, record: AssertRecord | null): number
 
 Binding symbol `og_assert_record` · publish builds: dropped
 
-```ogt
-fn record {
-  doc "The one call the members above make into the engine: a site's first call, a violation or a first firing. Game code calls those, not this. With null, it only answers the report's epoch."
-  param world World "The world the assertion was called in."
-  param record Option.AssertRecord "The call, or null."
-  returns u32 "The report's epoch: it moves on each time the probe's assertions member starts a new report."
+```rust
+/// The one call the members above make into the engine: a site's first call, a violation or a first firing. Game code calls those, not this. With null, it only answers the report's epoch.
+#[og::returns(
+    "The report's epoch: it moves on each time the probe's assertions member starts a new report."
+)]
+pub fn record(
+    /// The world the assertion was called in.
+    world: World,
+    /// The call, or null.
+    record: Option<AssertRecord>,
+) -> u32 {
 }
 ```
 
-<sub>Module `assert` line 214</sub>
+<sub>Module `assert` line 296</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -23,65 +23,66 @@ Token `og.WaterSurface`, registered under the schema name `og.WaterSurface`; its
 | `buoyancy` | `number` | `9.81` | ≥ 0 | — | tunable | Upward force per displaced cubic metre. Planar convex hulls and oriented boxes use clipped volume; other shapes approximate the immersed fraction. Zero disables lift. |
 | `drag` | `number` | `1.5` | ≥ 0 | `perSecond` | tunable | How much a submerged body's velocity is slowed. |
 
-```ogt
-component WaterSurface {
-  doc "3D height-field water centred on the entity at its rest level. Waves travel at waveSpeed with CFL substeps; moving hulls raise wakes. Finite-depth volumes merge by the highest enclosing level. og.Water on the same entity draws its heights."
-  field resolution u32 "Grid points along each side." {
-    default 64
-    min 8
-    max 256
-  }
-  field size f32 "The side of the square of water." {
-    default 16
-    min 0.1
-    unit m
-    tunable true
-  }
-  field depth f32 "Vertical depth below the surface; zero disables the water volume." {
-    min 0
-    unit m
-    tunable true
-  }
-  field waveSpeed f32 "How fast waves travel." {
-    default 3
-    min 0
-    unit mps
-    tunable true
-  }
-  field damping f32 "Exponential wave velocity damping per second; zero preserves motion." {
-    default 0.9
-    min 0
-    max 100
-    unit perSecond
-    tunable true
-  }
-  field spongeWidth f32 "Width of the absorbing border; zero disables it." {
-    min 0
-    unit m
-    tunable true
-  }
-  field spongeDamping f32 "Extra exponential damping at the outer edge; zero disables it." {
-    min 0
-    unit perSecond
-    tunable true
-  }
-  field splash f32 "How strongly bodies push waves." {
-    default 1
-    min 0
-    tunable true
-  }
-  field buoyancy f32 "Upward force per displaced cubic metre. Planar convex hulls and oriented boxes use clipped volume; other shapes approximate the immersed fraction. Zero disables lift." {
-    default 9.81
-    min 0
-    tunable true
-  }
-  field drag f32 "How much a submerged body's velocity is slowed." {
-    default 1.5
-    min 0
-    unit perSecond
-    tunable true
-  }
+```rust
+/// 3D height-field water centred on the entity at its rest level. Waves travel at waveSpeed with CFL substeps; moving hulls raise wakes. Finite-depth volumes merge by the highest enclosing level. og.Water on the same entity draws its heights.
+#[og::component]
+pub struct WaterSurface {
+    /// Grid points along each side.
+    #[og::default(64)]
+    #[og::min(8)]
+    #[og::max(256)]
+    pub resolution: u32,
+    /// The side of the square of water.
+    #[og::default(16)]
+    #[og::min(0.1)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub size: f32,
+    /// Vertical depth below the surface; zero disables the water volume.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub depth: f32,
+    /// How fast waves travel.
+    #[og::default(3)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub waveSpeed: f32,
+    /// Exponential wave velocity damping per second; zero preserves motion.
+    #[og::default(0.9)]
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub damping: f32,
+    /// Width of the absorbing border; zero disables it.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub spongeWidth: f32,
+    /// Extra exponential damping at the outer edge; zero disables it.
+    #[og::min(0)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub spongeDamping: f32,
+    /// How strongly bodies push waves.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub splash: f32,
+    /// Upward force per displaced cubic metre. Planar convex hulls and oriented boxes use clipped volume; other shapes approximate the immersed fraction. Zero disables lift.
+    #[og::default(9.81)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub buoyancy: f32,
+    /// How much a submerged body's velocity is slowed.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub drag: f32,
 }
 ```
 
-<sub>Module `physics` line 1976</sub>
+<sub>Module `physics` line 2151</sub>

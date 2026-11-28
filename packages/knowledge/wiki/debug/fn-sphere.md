@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`debug`](../debug.md) · [index](../index.md)
 
@@ -23,14 +23,19 @@ og.debug.sphere(world: World, center: Vector3, radius: number, desc?: DebugDrawD
 
 Binding symbol `og_debug_sphere` · publish builds: dropped
 
-```ogt
-fn sphere {
-  doc "A sphere as its three great circles."
-  param world World "The world drawn in."
-  param center Vector3 "Its centre."
-  param radius f32 "Its radius."
-  param desc DebugDrawDesc "Colour, width, duration, rotation."
+```rust
+/// A sphere as its three great circles.
+pub fn sphere(
+    /// The world drawn in.
+    world: World,
+    /// Its centre.
+    center: Vector3,
+    /// Its radius.
+    radius: f32,
+    /// Colour, width, duration, rotation.
+    desc: DebugDrawDesc,
+) {
 }
 ```
 
-<sub>Module `debug` line 38</sub>
+<sub>Module `debug` line 48</sub>

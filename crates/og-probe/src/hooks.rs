@@ -437,7 +437,7 @@ pub struct UiElement {
     pub height: f32,
     /// What the UI module knows of it beyond the above, each an optional
     /// field of its JSON (docs/ui.md §6): `layer` (the screen whose
-    /// layer it is in), `source` (`ui/shop.ogt:42`, the document line that
+    /// layer it is in), `source` (`src/ui/shop.tsx:42`, the source line that
     /// built it), `bindings` (`[{prop, expr, value}]`), `visualStates`
     /// (`{group: state}`), `edits` (`{prop: value}`, the probe's
     /// presentation edits on it), `motion` (`{moving, plays, leaving}`),

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -18,16 +18,21 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `clips` | `readonly ClipInfo[]` | `[]` | — | — | — | Clip leaves resolve by ClipInfo.name, usually og.load.animation's clips. |
 | `sprite` | `boolean` | `false` | — | — | — | Resolve clip names on an entity's flipbook or 2D rig at playback instead; clips is not read. |
 
-```ogt
-struct GraphDesc {
-  doc "A blend-tree graph to register."
-  desc true
-  field params List.String "At most eight unique parameter names, in AnimationGraph p0..p7 order."
-  field motions Map.GraphMotion "Named clip and blend motions; cycles are rejected."
-  field layers List.GraphLayer "At least one layer, in playback order."
-  field clips List.ClipInfo "Clip leaves resolve by ClipInfo.name, usually og.load.animation's clips."
-  field sprite bool "Resolve clip names on an entity's flipbook or 2D rig at playback instead; clips is not read."
+```rust
+/// A blend-tree graph to register.
+#[og::desc]
+pub struct GraphDesc {
+    /// At most eight unique parameter names, in AnimationGraph p0..p7 order.
+    pub params: List<String>,
+    /// Named clip and blend motions; cycles are rejected.
+    pub motions: Map<GraphMotion>,
+    /// At least one layer, in playback order.
+    pub layers: List<GraphLayer>,
+    /// Clip leaves resolve by ClipInfo.name, usually og.load.animation's clips.
+    pub clips: List<ClipInfo>,
+    /// Resolve clip names on an entity's flipbook or 2D rig at playback instead; clips is not read.
+    pub sprite: bool,
 }
 ```
 
-<sub>Module `anim` line 790</sub>
+<sub>Module `anim` line 914</sub>

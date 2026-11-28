@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`transform`](../transform.md) · [index](../index.md)
 
@@ -14,11 +14,13 @@ Token `og.Parent`, registered under the schema name `og.Parent`; its value type 
 |---|---|---|---|---|---|---|
 | `entity` | `Entity` | `0` | — | — | — | The parent. |
 
-```ogt
-component Parent {
-  doc "The entity this one's Transform is relative to. Set by SpawnDesc.parent."
-  field entity Entity "The parent."
+```rust
+/// The entity this one's Transform is relative to. Set by SpawnDesc.parent.
+#[og::component]
+pub struct Parent {
+    /// The parent.
+    pub entity: Entity,
 }
 ```
 
-<sub>Module `transform` line 17</sub>
+<sub>Module `transform` line 21</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -19,16 +19,22 @@ A string: one of the variants below. The zero value is `"keyboardMouse"`.
 | `"gamepad"` | A generic pad: glyphs name positions (South, East). |
 | `"touch"` | A touch screen. |
 
-```ogt
-enum InputDevice {
-  doc "A kind of input device: the set a glyph is drawn from, the device used last, and what a pad is."
-  variant keyboardMouse "Keyboard and mouse."
-  variant xbox "An Xbox pad (and the family a pad whose kind the host could not tell is drawn as)."
-  variant playstation "A PlayStation pad."
-  variant switch "A Nintendo Switch pad (its south button is B)."
-  variant gamepad "A generic pad: glyphs name positions (South, East)."
-  variant touch "A touch screen."
+```rust
+/// A kind of input device: the set a glyph is drawn from, the device used last, and what a pad is.
+pub enum InputDevice {
+    /// Keyboard and mouse.
+    keyboardMouse,
+    /// An Xbox pad (and the family a pad whose kind the host could not tell is drawn as).
+    xbox,
+    /// A PlayStation pad.
+    playstation,
+    /// A Nintendo Switch pad (its south button is B).
+    switch,
+    /// A generic pad: glyphs name positions (South, East).
+    gamepad,
+    /// A touch screen.
+    touch,
 }
 ```
 
-<sub>Module `input` line 50</sub>
+<sub>Module `input` line 60</sub>

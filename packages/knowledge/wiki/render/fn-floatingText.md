@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.render.floatingText(world: World, desc?: FloatingTextDesc): Result<void>
 
 Binding symbol `og_render_floating_text` · publish builds: kept
 
-```ogt
-fn floatingText {
-  doc "Spawn a floating text (damage numbers, +coins, `blocked`). It lives `lifetime` seconds of scaled time on its own; systems and commands may call it."
-  param world World "The world whose renderer draws it."
-  param desc FloatingTextDesc "The text, the point and the style."
-  returns Result.Void "Refused for a dead font, or no font when the UI has none."
+```rust
+/// Spawn a floating text (damage numbers, +coins, `blocked`). It lives `lifetime` seconds of scaled time on its own; systems and commands may call it.
+#[og::returns("Refused for a dead font, or no font when the UI has none.")]
+pub fn floatingText(
+    /// The world whose renderer draws it.
+    world: World,
+    /// The text, the point and the style.
+    desc: FloatingTextDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `render` line 2859</sub>
+<sub>Module `render` line 3186</sub>

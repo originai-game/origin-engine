@@ -11,9 +11,8 @@ pub mod wire;
 use crate::index::{Index, TypeDecl};
 use crate::json::Json;
 use crate::model::*;
-use og_core::ogt::Value;
 
-pub const GENERATED_BY: &str = "Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate.";
+pub const GENERATED_BY: &str = "Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate.";
 
 /// The schema name an engine-owned record registers under: dotted, so it
 /// is the TypeScript token's path (`og.Transform`) and never collides with a
@@ -140,7 +139,7 @@ pub fn bindings<'a>(ix: &Index<'a>) -> Vec<Binding<'a>> {
 
 /// The default of a value of `ty` as JSON: the explicit literal when given,
 /// else the type's zero value. `None` when the type has no zero value.
-pub fn default_json(ix: &Index<'_>, ty: &TypeRef, explicit: Option<&[Value]>) -> Option<Json> {
+pub fn default_json(ix: &Index<'_>, ty: &TypeRef, explicit: Option<&[Literal]>) -> Option<Json> {
     if let Some(values) = explicit {
         return Some(literal_json(ix, ty, values));
     }
@@ -181,11 +180,11 @@ pub fn default_json(ix: &Index<'_>, ty: &TypeRef, explicit: Option<&[Value]>) ->
     })
 }
 
-fn literal_json(ix: &Index<'_>, ty: &TypeRef, values: &[Value]) -> Json {
-    // A List.String const's (or default's) value is its members,
+fn literal_json(ix: &Index<'_>, ty: &TypeRef, values: &[Literal]) -> Json {
+    // A List<String> const's (or default's) value is its members,
     // whitespace-separated in one string.
     if ty.is_string_list()
-        && let [Value::String(s)] = values
+        && let [Literal::String(s)] = values
     {
         return Json::Arr(
             s.split_whitespace()
@@ -198,21 +197,21 @@ fn literal_json(ix: &Index<'_>, ty: &TypeRef, values: &[Value]) -> Json {
             return Json::Bool(b);
         }
         match single {
-            Value::Word(w) if w == "null" => {
+            Literal::Word(w) if w == "null" => {
                 return if matches!(ix.decl(ty.name()), Some(TypeDecl::Handle(_))) {
                     Json::num(0)
                 } else {
                     Json::Null
                 };
             }
-            Value::Word(w) => return Json::str(w.clone()),
-            Value::String(s) => return Json::str(s.clone()),
-            Value::Number(n)
+            Literal::Word(w) => return Json::str(w.clone()),
+            Literal::String(s) => return Json::str(s.clone()),
+            Literal::Number { text, .. }
                 if ix.flat(ty).is_some_and(|f| f.len() == 1)
                     || ty.name() == "Option"
                     || ty.name() == "Json" =>
             {
-                return Json::Num(n.text().to_string());
+                return Json::Num(text.clone());
             }
             _ => {}
         }
@@ -225,7 +224,7 @@ fn literal_json(ix: &Index<'_>, ty: &TypeRef, values: &[Value]) -> Json {
 fn build_flat<'v>(
     ix: &Index<'_>,
     ty: &TypeRef,
-    values: &mut impl Iterator<Item = &'v Value>,
+    values: &mut impl Iterator<Item = &'v Literal>,
 ) -> Json {
     let name = ty.name();
     if name == "Option" {
@@ -245,8 +244,8 @@ fn build_flat<'v>(
     }
     match values.next() {
         Some(v) if v.as_bool().is_some() => Json::Bool(v.as_bool() == Some(true)),
-        Some(Value::Number(n)) => Json::Num(n.text().to_string()),
-        Some(Value::String(s)) => Json::str(s.clone()),
+        Some(Literal::Number { text, .. }) => Json::Num(text.clone()),
+        Some(Literal::String(s)) => Json::str(s.clone()),
         _ => Json::Null,
     }
 }

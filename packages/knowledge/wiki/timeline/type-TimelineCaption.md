@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`timeline`](../timeline.md) · [index](../index.md)
 
@@ -16,15 +16,20 @@ A caption a playing timeline is saying.
 | `spans` | `readonly TextSpan[]` | `[]` | — | — | — | Inline style spans (`emphasis`, `strong`, `color`) in Unicode scalar offsets over `text`. |
 | `position` | `string` | `""` | — | — | — | Placement hint: `bottom` (default) or `top` (`{\an8}` or WebVTT `line:0`). |
 
-```ogt
-struct TimelineCaption {
-  doc "A caption a playing timeline is saying."
-  field id String "Stable while it shows: the timeline's entity, its track and its key."
-  field text String "Its words, in the player's locale."
-  field speaker String "The speaker name, if authored (WebVTT `<v Speaker>` or caption `speaker` field); empty otherwise."
-  field spans List.TextSpan "Inline style spans (`emphasis`, `strong`, `color`) in Unicode scalar offsets over `text`."
-  field position String "Placement hint: `bottom` (default) or `top` (`{\\an8}` or WebVTT `line:0`)."
+```rust
+/// A caption a playing timeline is saying.
+pub struct TimelineCaption {
+    /// Stable while it shows: the timeline's entity, its track and its key.
+    pub id: String,
+    /// Its words, in the player's locale.
+    pub text: String,
+    /// The speaker name, if authored (WebVTT `<v Speaker>` or caption `speaker` field); empty otherwise.
+    pub speaker: String,
+    /// Inline style spans (`emphasis`, `strong`, `color`) in Unicode scalar offsets over `text`.
+    pub spans: List<TextSpan>,
+    /// Placement hint: `bottom` (default) or `top` (`{\an8}` or WebVTT `line:0`).
+    pub position: String,
 }
 ```
 
-<sub>Module `timeline` line 83</sub>
+<sub>Module `timeline` line 106</sub>

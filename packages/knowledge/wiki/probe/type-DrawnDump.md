@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ What the main camera's cull kept of the last frame drawn (dump_drawn, as Visibil
 | `notDrawn` | `number` | `0` | — | — | — | Entities not drawn (untracked ones are neither). |
 | `entities` | `readonly DrawnEntity[]` | `[]` | — | — | — | The entities. |
 
-```ogt
-struct DrawnDump {
-  doc "What the main camera's cull kept of the last frame drawn (dump_drawn, as Visibility): every entity with something to draw, in entity order."
-  field tick u32 "The tick."
-  field drawn u32 "Entities drawn (drawn or hlod)."
-  field notDrawn u32 "Entities not drawn (untracked ones are neither)."
-  field entities List.DrawnEntity "The entities."
+```rust
+/// What the main camera's cull kept of the last frame drawn (dump_drawn, as Visibility): every entity with something to draw, in entity order.
+pub struct DrawnDump {
+    /// The tick.
+    pub tick: u32,
+    /// Entities drawn (drawn or hlod).
+    pub drawn: u32,
+    /// Entities not drawn (untracked ones are neither).
+    pub notDrawn: u32,
+    /// The entities.
+    pub entities: List<DrawnEntity>,
 }
 ```
 
-<sub>Module `probe` line 524</sub>
+<sub>Module `probe` line 707</sub>

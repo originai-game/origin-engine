@@ -4,11 +4,13 @@ version = "0.9.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
-description = "Origin Engine IDL: crates/og-api/api/<module>.ogt, its model, validator and generators (TypeScript, binding table, schema, wiki, host traits and glue), behind `og api gen` and `og api check`."
+description = "Origin Engine IDL: crates/og-api/api/<module>.rs, its model, validator and generators (TypeScript, binding table, schema, wiki, host traits and glue), behind `og api gen` and `og api check`."
 autotests = false
 
 [dependencies]
 og-core = { path = "../og-core" }
+proc-macro2 = { version = "1", features = ["span-locations"] }
+syn = { version = "2", features = ["full"] }
 
 [[test]]
 name = "tests"

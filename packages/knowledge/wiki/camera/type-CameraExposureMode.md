@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`camera`](../camera.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"artistic"`.
 | `"settings"` | Derive exposure from aperture, shutterSpeed and iso. |
 | `"ev100"` | Use explicit ev100, including zero EV. |
 
-```ogt
-enum CameraExposureMode {
-  doc "Manual exposure source; existing artistic multipliers remain compensation."
-  variant artistic "Keep existing artistic exposure."
-  variant settings "Derive exposure from aperture, shutterSpeed and iso."
-  variant ev100 "Use explicit ev100, including zero EV."
+```rust
+/// Manual exposure source; existing artistic multipliers remain compensation.
+pub enum CameraExposureMode {
+    /// Keep existing artistic exposure.
+    artistic,
+    /// Derive exposure from aperture, shutterSpeed and iso.
+    settings,
+    /// Use explicit ev100, including zero EV.
+    ev100,
 }
 ```
 
-<sub>Module `camera` line 220</sub>
+<sub>Module `camera` line 247</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -22,14 +22,17 @@ og.input.setToggle(world: World, action: string, on: boolean): Result<void>
 
 Binding symbol `og_input_set_toggle` · publish builds: kept
 
-```ogt
-fn setToggle {
-  doc "The player's choice for a button action: a press turns it on and the next off (true), or it is down while held (false)."
-  param world World "The world."
-  param action String "The action."
-  param on bool "Toggle."
-  returns Result.Void
+```rust
+/// The player's choice for a button action: a press turns it on and the next off (true), or it is down while held (false).
+pub fn setToggle(
+    /// The world.
+    world: World,
+    /// The action.
+    action: String,
+    /// Toggle.
+    on: bool,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `input` line 421</sub>
+<sub>Module `input` line 557</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`table`](../table.md) · [index](../index.md)
 
@@ -22,15 +22,18 @@ og.table.get<C extends AnyComponent>(world: World, row: TableRow, schema: C): Re
 
 Binding symbol `og_table_get` · publish builds: kept
 
-```ogt
-fn get {
-  doc "A row's values, as the component its table was loaded as."
-  generic C AnyComponent
-  param world World "The world."
-  param row TableRow "The row."
-  param schema C "The component its table was loaded as."
-  returns Result.Value.C "Refused for a row no loaded table has, or a table loaded as another component."
+```rust
+/// A row's values, as the component its table was loaded as.
+#[og::returns("Refused for a row no loaded table has, or a table loaded as another component.")]
+pub fn get<C: AnyComponent>(
+    /// The world.
+    world: World,
+    /// The row.
+    row: TableRow,
+    /// The component its table was loaded as.
+    schema: C,
+) -> Result<Value<C>> {
 }
 ```
 
-<sub>Module `table` line 71</sub>
+<sub>Module `table` line 99</sub>

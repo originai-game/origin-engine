@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `loading` module
 
@@ -9,10 +9,10 @@ The loading screen: who draws it (project.ts `publish.loading`: engine, game or 
 - **Core** (what most games use): `og.loading.stage`, `og.loading.done`, `og.loading.idle`; 4 more are advanced (`og api show loading --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module loading {
-  doc "The loading screen: who draws it (project.ts `publish.loading`: engine, game or page), the stages the game reports while it loads, and when it is done. Every host answers the same calls; the web page also tells whatever page frames or hosts it (window events and, when framed, postMessage), so any site can draw its own loader."
-  # declarations follow, each on its own page
+```rust
+//! The loading screen: who draws it (project.ts `publish.loading`: engine, game or page), the stages the game reports while it loads, and when it is done. Every host answers the same calls; the web page also tells whatever page frames or hosts it (window events and, when framed, postMessage), so any site can draw its own loader.
+#![og::module(loading, core(stage, done, idle))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `loading` line 1</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`world`](../world.md) · [index](../index.md)
 
@@ -18,12 +18,14 @@ type MigrateFn = (save: SaveEdit) => Result<void>
 |---|---|---|---|
 | `save` | `SaveEdit` | no | The save, open for editing. |
 
-```ogt
-callback MigrateFn {
-  doc "One step of a game's save migration: changes the save from SaveMigration.from to the next version."
-  param save SaveEdit "The save, open for editing."
-  returns Result.Void "Refused (or a throw): the restore is refused with the reason, and the world is left as it was."
+```rust
+/// One step of a game's save migration: changes the save from SaveMigration.from to the next version.
+#[og::callback]
+pub fn MigrateFn(
+    /// The save, open for editing.
+    save: SaveEdit,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `world` line 94</sub>
+<sub>Module `world` line 112</sub>

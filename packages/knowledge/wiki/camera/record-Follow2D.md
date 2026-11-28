@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`camera`](../camera.md) · [index](../index.md)
 
@@ -27,62 +27,64 @@ Token `og.Follow2D`, registered under the schema name `og.Follow2D`; its value t
 | `boundsMin` | `Vector2` | `{ x: 0, y: 0 }` | — | `m` | worldspace `world` | The smallest x and y the camera centre takes with clamp. |
 | `boundsMax` | `Vector2` | `{ x: 0, y: 0 }` | — | `m` | worldspace `world` | The largest x and y the camera centre takes with clamp. |
 
-```ogt
-component Follow2D {
-  doc "Keeps og.Camera on the entity carrying it in the xy plane, for 2D games: the camera moves only when the entity leaves the dead zone, eases by smoothTime (smoothTimeY for y when set) and, with clamp, stays inside the bounds; lookAhead leads it in the direction the entity moves. The camera keeps its z, rotation and projection. Driven by og.systems.cameras; og.CameraZone entities then keep the view inside the zone the entity is in."
-  aliases "follow camera, 2D camera, side-scroller camera, Cinemachine follow, Godot Camera2D"
-  field offset Vector2 "Where the camera centre sits relative to the entity." {
-    unit m
-  }
-  field deadZone Vector2 "Half the width and height of the box around the camera centre inside which the entity moves without moving the camera." {
-    unit m
-  }
-  field smoothTime f32 "Roughly how long the camera takes to catch up; 0 snaps it every tick." {
-    default 0.15
-    min 0
-    unit s
-    tunable true
-  }
-  field smoothTimeY f32 "The same for y alone (a platformer follows jumps more lazily than runs); below 0 uses smoothTime." {
-    default -1
-    unit s
-    tunable true
-  }
-  field lookAhead f32 "Lead the entity by its velocity times this many seconds (0: no look-ahead)." {
-    min 0
-    unit s
-    tunable true
-  }
-  field lookAheadMax Vector2 "The largest lead along x and y." {
-    default 3 1.5
-    min 0
-    unit m
-  }
-  field lookAheadSmoothing f32 "Roughly how long the lead takes to turn when the entity does." {
-    default 0.4
-    min 0
-    unit s
-    tunable true
-  }
-  field lead Vector2 "Controller state: the current lead." {
-    readonly true
-    unit m
-  }
-  field last Vector2 "Controller state: the entity's position on the previous tick." {
-    worldspace root
-    readonly true
-    unit m
-  }
-  field clamp bool "Keep the camera centre between boundsMin and boundsMax."
-  field boundsMin Vector2 "The smallest x and y the camera centre takes with clamp." {
-    worldspace world
-    unit m
-  }
-  field boundsMax Vector2 "The largest x and y the camera centre takes with clamp." {
-    worldspace world
-    unit m
-  }
+```rust
+/// Keeps og.Camera on the entity carrying it in the xy plane, for 2D games: the camera moves only when the entity leaves the dead zone, eases by smoothTime (smoothTimeY for y when set) and, with clamp, stays inside the bounds; lookAhead leads it in the direction the entity moves. The camera keeps its z, rotation and projection. Driven by og.systems.cameras; og.CameraZone entities then keep the view inside the zone the entity is in.
+#[og::aliases("follow camera, 2D camera, side-scroller camera, Cinemachine follow, Godot Camera2D")]
+#[og::component]
+pub struct Follow2D {
+    /// Where the camera centre sits relative to the entity.
+    #[og::unit(m)]
+    pub offset: Vector2,
+    /// Half the width and height of the box around the camera centre inside which the entity moves without moving the camera.
+    #[og::unit(m)]
+    pub deadZone: Vector2,
+    /// Roughly how long the camera takes to catch up; 0 snaps it every tick.
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub smoothTime: f32,
+    /// The same for y alone (a platformer follows jumps more lazily than runs); below 0 uses smoothTime.
+    #[og::default(-1)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub smoothTimeY: f32,
+    /// Lead the entity by its velocity times this many seconds (0: no look-ahead).
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub lookAhead: f32,
+    /// The largest lead along x and y.
+    #[og::default(3, 1.5)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub lookAheadMax: Vector2,
+    /// Roughly how long the lead takes to turn when the entity does.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub lookAheadSmoothing: f32,
+    /// Controller state: the current lead.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub lead: Vector2,
+    /// Controller state: the entity's position on the previous tick.
+    #[og::unit(m)]
+    #[og::worldspace(root)]
+    #[og::readonly]
+    pub last: Vector2,
+    /// Keep the camera centre between boundsMin and boundsMax.
+    pub clamp: bool,
+    /// The smallest x and y the camera centre takes with clamp.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub boundsMin: Vector2,
+    /// The largest x and y the camera centre takes with clamp.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub boundsMax: Vector2,
 }
 ```
 
-<sub>Module `camera` line 348</sub>
+<sub>Module `camera` line 392</sub>

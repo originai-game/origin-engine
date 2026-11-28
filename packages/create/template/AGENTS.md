@@ -1,7 +1,7 @@
 # Origin Engine game project
 
 Everything you edit is TypeScript. The engine is a prebuilt binary; never
-write Rust or `.ogt` files.
+write Rust.
 
 ## Layout
 

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ The UI layer stack alone (docs/ui.md §6).
 | `tick` | `number` | `0` | — | — | — | The tick. |
 | `layers` | `unknown` | `null` | — | — | — | The layer stack; empty without a UI module. |
 
-```ogt
-struct LayersDump {
-  doc "The UI layer stack alone (docs/ui.md §6)."
-  field tick u32 "The tick."
-  field layers Json "The layer stack; empty without a UI module."
+```rust
+/// The UI layer stack alone (docs/ui.md §6).
+pub struct LayersDump {
+    /// The tick.
+    pub tick: u32,
+    /// The layer stack; empty without a UI module.
+    pub layers: Json,
 }
 ```
 
-<sub>Module `probe` line 605</sub>
+<sub>Module `probe` line 817</sub>

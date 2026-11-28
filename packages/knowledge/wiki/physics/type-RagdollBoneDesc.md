@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -26,45 +26,49 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `twistMin` | `number` | `0` | — | `rad` | — | Least twist or hinge angle; both bounds zero disables the override. |
 | `twistMax` | `number` | `0` | — | `rad` | — | Greatest twist or hinge angle; both bounds zero disables the override. |
 
-```ogt
-struct RagdollBoneDesc {
-  doc "A rest-pose bone: a shaped collider along axis for length, with explicit mass and joint constraints."
-  desc true
-  field parent i32 "The parent bone's index (it must come earlier); -1 for the root." {
-    default -1
-  }
-  field position Vector3 "The bone's rest position relative to the entity." {
-    unit m
-  }
-  field quaternion Quaternion "The bone's rest rotation relative to the entity; a zero quaternion is no rotation."
-  field length f32 "How long the bone is (to its child)." {
-    default 0.25
-    unit m
-  }
-  field axis Vector3 "The direction the bone points in its own frame (towards its child)." {
-    default 0 1 0
-  }
-  field joint i32 "The skeleton joint (its index in the skin) the bone stands for, so the model is drawn with it; -1 for none." {
-    default -1
-  }
-  field mass f32 "Per-bone mass in kg; zero disables the override and uses Ragdoll.mass distributed by length." {
-    min 0
-    unit kg
-  }
-  field shape RagdollBoneShape "Collider shape along the bone."
-  field jointKind RagdollJointKind "Cone/twist about axis, or hinge about hingeAxis."
-  field hingeAxis Vector3 "Hinge axis in the bone's rest-local frame; required for a hinge."
-  field swing f32 "Per-bone swing half-angle; zero disables the override and uses Ragdoll.jointLimit." {
-    min 0
-    unit rad
-  }
-  field twistMin f32 "Least twist or hinge angle; both bounds zero disables the override." {
-    unit rad
-  }
-  field twistMax f32 "Greatest twist or hinge angle; both bounds zero disables the override." {
-    unit rad
-  }
+```rust
+/// A rest-pose bone: a shaped collider along axis for length, with explicit mass and joint constraints.
+#[og::desc]
+pub struct RagdollBoneDesc {
+    /// The parent bone's index (it must come earlier); -1 for the root.
+    #[og::default(-1)]
+    pub parent: i32,
+    /// The bone's rest position relative to the entity.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// The bone's rest rotation relative to the entity; a zero quaternion is no rotation.
+    pub quaternion: Quaternion,
+    /// How long the bone is (to its child).
+    #[og::default(0.25)]
+    #[og::unit(m)]
+    pub length: f32,
+    /// The direction the bone points in its own frame (towards its child).
+    #[og::default(0, 1, 0)]
+    pub axis: Vector3,
+    /// The skeleton joint (its index in the skin) the bone stands for, so the model is drawn with it; -1 for none.
+    #[og::default(-1)]
+    pub joint: i32,
+    /// Per-bone mass in kg; zero disables the override and uses Ragdoll.mass distributed by length.
+    #[og::min(0)]
+    #[og::unit(kg)]
+    pub mass: f32,
+    /// Collider shape along the bone.
+    pub shape: RagdollBoneShape,
+    /// Cone/twist about axis, or hinge about hingeAxis.
+    pub jointKind: RagdollJointKind,
+    /// Hinge axis in the bone's rest-local frame; required for a hinge.
+    pub hingeAxis: Vector3,
+    /// Per-bone swing half-angle; zero disables the override and uses Ragdoll.jointLimit.
+    #[og::min(0)]
+    #[og::unit(rad)]
+    pub swing: f32,
+    /// Least twist or hinge angle; both bounds zero disables the override.
+    #[og::unit(rad)]
+    pub twistMin: f32,
+    /// Greatest twist or hinge angle; both bounds zero disables the override.
+    #[og::unit(rad)]
+    pub twistMax: f32,
 }
 ```
 
-<sub>Module `physics` line 2524</sub>
+<sub>Module `physics` line 2836</sub>

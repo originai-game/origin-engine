@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.physics.ragdollPose(world: World, entity: Entity): Result<readonly BonePose[]
 
 Binding symbol `og_physics_ragdoll_pose` · publish builds: kept
 
-```ogt
-fn ragdollPose {
-  doc "An og.Ragdoll's bones after the last step, in rig order (empty before its first step)."
-  param world World "The world."
-  param entity Entity "The ragdoll's entity."
-  returns Result.List.BonePose "Refused for an entity without a ragdoll."
+```rust
+/// An og.Ragdoll's bones after the last step, in rig order (empty before its first step).
+#[og::returns("Refused for an entity without a ragdoll.")]
+pub fn ragdollPose(
+    /// The world.
+    world: World,
+    /// The ragdoll's entity.
+    entity: Entity,
+) -> Result<List<BonePose>> {
 }
 ```
 
-<sub>Module `physics` line 2649</sub>
+<sub>Module `physics` line 3001</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -27,53 +27,59 @@ Token `og.IkChain`, registered under the schema name `og.IkChain`; its value typ
 | `reached` | `boolean` | `false` | — | — | read only | Written: the tip is within `tolerance` of the target after solving. |
 | `error` | `number` | `0` | — | `m` | read only | Written: the tip's distance from the target after solving, in model units. |
 
-```ogt
-component IkChain {
-  doc "An inverse-kinematics constraint on a skeleton, applied after its clips and graph: the chain of `bones` bones ending at joint `tip` turns so the tip reaches `target`. Put it on its own entity (a skeleton can have many chains); chains apply in query order."
-  aliases "inverse kinematics, IK, reach, two-bone IK, FABRIK, CCD, hand IK, Unity Two Bone IK constraint"
-  field skeleton Entity "The entity with the og.Skeleton this chain bends."
-  field tip u32 "The end joint (an index into the skin's joints): the foot or the hand." {
-    min 0
-  }
-  field bones u32 "How many bones above the tip turn (two-bone always uses 2)." {
-    default 2
-    min 1
-    max 32
-  }
-  field solver IkSolver "twoBone (analytic, with a pole) or fabrik (iterative, any length)."
-  field target Vector3 "Where the tip should be, in `space`. For `world`: the skeleton Transform's frame (true world without a parent, parent-local otherwise). Fixed targets and poles follow the parent's translation, rotation and scale, keeping a child rider's targets on a moving platform." {
-    worldspace hook
-    unit m
-  }
-  field pole Vector3 "A point the middle joint bends towards (two-bone); the zero vector keeps the animated bend." {
-    worldspace hook
-    unit m
-  }
-  field space IkSpace "What `target` and `pole` are relative to: world (the frame the skeleton entity's og.Transform is in, so its parent's frame for a child entity, not true world) or model."
-  field weight f32 "How much of the solved rotation is applied (0 = the animated pose, 1 = fully solved)." {
-    default 1
-    min 0
-    max 1
-    tunable true
-  }
-  field iterations u32 "FABRIK iterations at most." {
-    default 10
-    min 1
-    max 64
-  }
-  field tolerance f32 "The tip distance (model units) at which the target counts as reached." {
-    default 0.001
-    min 0
-    unit m
-  }
-  field reached bool "Written: the tip is within `tolerance` of the target after solving." {
-    readonly true
-  }
-  field error f32 "Written: the tip's distance from the target after solving, in model units." {
-    unit m
-    readonly true
-  }
+```rust
+/// An inverse-kinematics constraint on a skeleton, applied after its clips and graph: the chain of `bones` bones ending at joint `tip` turns so the tip reaches `target`. Put it on its own entity (a skeleton can have many chains); chains apply in query order.
+#[og::aliases(
+    "inverse kinematics, IK, reach, two-bone IK, FABRIK, CCD, hand IK, Unity Two Bone IK constraint"
+)]
+#[og::component]
+pub struct IkChain {
+    /// The entity with the og.Skeleton this chain bends.
+    pub skeleton: Entity,
+    /// The end joint (an index into the skin's joints): the foot or the hand.
+    #[og::min(0)]
+    pub tip: u32,
+    /// How many bones above the tip turn (two-bone always uses 2).
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(32)]
+    pub bones: u32,
+    /// twoBone (analytic, with a pole) or fabrik (iterative, any length).
+    pub solver: IkSolver,
+    /// Where the tip should be, in `space`. For `world`: the skeleton Transform's frame (true world without a parent, parent-local otherwise). Fixed targets and poles follow the parent's translation, rotation and scale, keeping a child rider's targets on a moving platform.
+    #[og::unit(m)]
+    #[og::worldspace(hook)]
+    pub target: Vector3,
+    /// A point the middle joint bends towards (two-bone); the zero vector keeps the animated bend.
+    #[og::unit(m)]
+    #[og::worldspace(hook)]
+    pub pole: Vector3,
+    /// What `target` and `pole` are relative to: world (the frame the skeleton entity's og.Transform is in, so its parent's frame for a child entity, not true world) or model.
+    pub space: IkSpace,
+    /// How much of the solved rotation is applied (0 = the animated pose, 1 = fully solved).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+    /// FABRIK iterations at most.
+    #[og::default(10)]
+    #[og::min(1)]
+    #[og::max(64)]
+    pub iterations: u32,
+    /// The tip distance (model units) at which the target counts as reached.
+    #[og::default(0.001)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub tolerance: f32,
+    /// Written: the tip is within `tolerance` of the target after solving.
+    #[og::readonly]
+    pub reached: bool,
+    /// Written: the tip's distance from the target after solving, in model units.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub error: f32,
 }
 ```
 
-<sub>Module `anim` line 299</sub>
+<sub>Module `anim` line 327</sub>

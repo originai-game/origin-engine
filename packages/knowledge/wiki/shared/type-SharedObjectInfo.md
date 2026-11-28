@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ Which shared object an og.SharedObject entity is.
 | `key` | `string` | `""` | — | — | — | Its key. |
 | `version` | `number` | `0` | — | — | — | Its version. |
 
-```ogt
-struct SharedObjectInfo {
-  doc "Which shared object an og.SharedObject entity is."
-  field key String "Its key."
-  field version u32 "Its version."
+```rust
+/// Which shared object an og.SharedObject entity is.
+pub struct SharedObjectInfo {
+    /// Its key.
+    pub key: String,
+    /// Its version.
+    pub version: u32,
 }
 ```
 
-<sub>Module `shared` line 145</sub>
+<sub>Module `shared` line 185</sub>

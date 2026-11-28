@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -15,16 +15,19 @@ Who an og.RemoteAvatar is.
 | `kind` | `number` | `0` | — | — | — | Its kind. |
 | `sinceTick` | `number` | `0` | — | `ticks` | — | The tick it came into sight. |
 
-```ogt
-struct SharedRemote {
-  doc "Who an og.RemoteAvatar is."
-  field player String "Its opaque player id."
-  field name String "Its display name."
-  field kind u32 "Its kind."
-  field sinceTick f64 "The tick it came into sight." {
-    unit ticks
-  }
+```rust
+/// Who an og.RemoteAvatar is.
+pub struct SharedRemote {
+    /// Its opaque player id.
+    pub player: String,
+    /// Its display name.
+    pub name: String,
+    /// Its kind.
+    pub kind: u32,
+    /// The tick it came into sight.
+    #[og::unit(ticks)]
+    pub sinceTick: f64,
 }
 ```
 
-<sub>Module `shared` line 167</sub>
+<sub>Module `shared` line 212</sub>

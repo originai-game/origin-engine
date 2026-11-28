@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.flow.inspect(world: World, flow: Entity, hotspot: string): Result<void>
 
 Binding symbol `og_flow_inspect` · publish builds: kept
 
-```ogt
-fn inspect {
-  doc "Trigger an active `inspect` hotspot by id without cutting: marks it inspected and sends og.FlowInspected. Systems may call it."
-  param world World "The world."
-  param flow Entity "The flow."
-  param hotspot String "The hotspot's id."
-  returns Result.Void "Refused for an entity that is no flow, or an unknown/inactive inspect hotspot."
+```rust
+/// Trigger an active `inspect` hotspot by id without cutting: marks it inspected and sends og.FlowInspected. Systems may call it.
+#[og::returns("Refused for an entity that is no flow, or an unknown/inactive inspect hotspot.")]
+pub fn inspect(
+    /// The world.
+    world: World,
+    /// The flow.
+    flow: Entity,
+    /// The hotspot's id.
+    hotspot: String,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `flow` line 389</sub>
+<sub>Module `flow` line 539</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`transform`](../transform.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.transform.decompose(matrix: Matrix4): Transform
 
 Binding symbol `og_transform_decompose` · publish builds: kept
 
-```ogt
-fn decompose {
-  doc "Position, rotation and scale from a matrix, as three.js Matrix4.decompose."
-  param matrix Matrix4 "An affine matrix."
-  returns Transform
+```rust
+/// Position, rotation and scale from a matrix, as three.js Matrix4.decompose.
+pub fn decompose(
+    /// An affine matrix.
+    matrix: Matrix4,
+) -> Transform {
 }
 ```
 
-<sub>Module `transform` line 115</sub>
+<sub>Module `transform` line 133</sub>

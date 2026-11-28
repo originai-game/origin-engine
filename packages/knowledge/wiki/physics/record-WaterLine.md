@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -20,49 +20,50 @@ Token `og.WaterLine`, registered under the schema name `og.WaterLine`; its value
 | `buoyancy` | `number` | `12` | ≥ 0 | — | tunable | The upward force on a submerged body per square metre of its box under water (0: bodies sink). |
 | `drag` | `number` | `2` | ≥ 0 | `perSecond` | tunable | How much a submerged body's velocity is slowed. |
 
-```ogt
-component WaterLine {
-  doc "2D shallow water: a width × depth pool at the entity's y, centred on its x. Waves travel at sqrt(gravity × depth), with CFL substeps and reflecting walls. Bodies crossing splash it and float by buoyancy; og.Water2D draws it."
-  field width f32 "The pool's width." {
-    default 12
-    min 0.1
-    unit m
-    tunable true
-  }
-  field depth f32 "The pool's depth below the surface." {
-    default 3
-    min 0
-    unit m
-    tunable true
-  }
-  field columns u32 "Grid points along the surface." {
-    default 96
-    min 4
-    max 512
-  }
-  field damping f32 "Exponential horizontal momentum damping per second; zero preserves motion." {
-    default 2.5
-    min 0
-    unit perSecond
-    tunable true
-  }
-  field splash f32 "How strongly crossing bodies splash." {
-    default 0.04
-    min 0
-    tunable true
-  }
-  field buoyancy f32 "The upward force on a submerged body per square metre of its box under water (0: bodies sink)." {
-    default 12
-    min 0
-    tunable true
-  }
-  field drag f32 "How much a submerged body's velocity is slowed." {
-    default 2
-    min 0
-    unit perSecond
-    tunable true
-  }
+```rust
+/// 2D shallow water: a width × depth pool at the entity's y, centred on its x. Waves travel at sqrt(gravity × depth), with CFL substeps and reflecting walls. Bodies crossing splash it and float by buoyancy; og.Water2D draws it.
+#[og::component]
+pub struct WaterLine {
+    /// The pool's width.
+    #[og::default(12)]
+    #[og::min(0.1)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub width: f32,
+    /// The pool's depth below the surface.
+    #[og::default(3)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub depth: f32,
+    /// Grid points along the surface.
+    #[og::default(96)]
+    #[og::min(4)]
+    #[og::max(512)]
+    pub columns: u32,
+    /// Exponential horizontal momentum damping per second; zero preserves motion.
+    #[og::default(2.5)]
+    #[og::min(0)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub damping: f32,
+    /// How strongly crossing bodies splash.
+    #[og::default(0.04)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub splash: f32,
+    /// The upward force on a submerged body per square metre of its box under water (0: bodies sink).
+    #[og::default(12)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub buoyancy: f32,
+    /// How much a submerged body's velocity is slowed.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub drag: f32,
 }
 ```
 
-<sub>Module `physics` line 2035</sub>
+<sub>Module `physics` line 2211</sub>

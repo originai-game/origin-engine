@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `interact` module
 
@@ -8,10 +8,10 @@ The records og.systems.interact carries out: an og.Interactor focuses one og.Int
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module interact {
-  doc "The records og.systems.interact carries out: an og.Interactor focuses one og.Interactable among og.play.candidates by its own rule (nearest, most centred, priority then nearest), uses it on a press of its action or after holding it, and reports og.Interacted. Using an og.Door opens or closes it and its navmesh link, an og.Toggle flips, an og.Grab is picked up and later thrown. Every number is the game's: a zero range focuses nothing."
-  # declarations follow, each on its own page
+```rust
+//! The records og.systems.interact carries out: an og.Interactor focuses one og.Interactable among og.play.candidates by its own rule (nearest, most centred, priority then nearest), uses it on a press of its action or after holding it, and reports og.Interacted. Using an og.Door opens or closes it and its navmesh link, an og.Toggle flips, an og.Grab is picked up and later thrown. Every number is the game's: a zero range focuses nothing.
+#![og::module(interact)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `interact` line 1</sub>
@@ -38,13 +38,10 @@ Each is a factory, `InteractRule(value?, options?)`, that makes one field of a c
 |---|---|---|---|---|
 | <a id="column-InteractRule"></a>`InteractRule` | `InteractRule` | `Uint32Array` | 1 | An InteractRule field: the variant's index. |
 
-```ogt
-column InteractRule {
-  doc "An InteractRule field: the variant's index."
-  array Uint32Array
-  stride 1
-  value InteractRule
-}
+```rust
+/// An InteractRule field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = InteractRule)]
+pub struct InteractRule;
 ```
 
-<sub>Module `interact` line 11</sub>
+<sub>Module `interact` line 14</sub>

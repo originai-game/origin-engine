@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`inventory`](../inventory.md) · [index](../index.md)
 
@@ -23,15 +23,18 @@ og.inventory.roll(world: World, desc: RollDesc): readonly ItemCount[]
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn roll {
-  doc "Draw from a loot table on og.Rng: each draw picks an entry in proportion to its weight (og.Rng.weighted) and a count from min to max (og.Rng.integer). The same seed draws the same loot; nothing is added anywhere."
-  aliases "loot table, drop table, random loot, gacha, chest loot, weighted drop"
-  host false
-  param world World "The world; a system that calls this lists og.Rng in its writes."
-  param desc RollDesc "The entries and how many draws."
-  returns List.ItemCount "One per draw that picked an entry, in draw order."
+```rust
+/// Draw from a loot table on og.Rng: each draw picks an entry in proportion to its weight (og.Rng.weighted) and a count from min to max (og.Rng.integer). The same seed draws the same loot; nothing is added anywhere.
+#[og::aliases("loot table, drop table, random loot, gacha, chest loot, weighted drop")]
+#[og::host(false)]
+#[og::returns("One per draw that picked an entry, in draw order.")]
+pub fn roll(
+    /// The world; a system that calls this lists og.Rng in its writes.
+    world: World,
+    /// The entries and how many draws.
+    desc: RollDesc,
+) -> List<ItemCount> {
 }
 ```
 
-<sub>Module `inventory` line 171</sub>
+<sub>Module `inventory` line 243</sub>

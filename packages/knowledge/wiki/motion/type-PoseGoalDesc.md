@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`motion`](../motion.md) · [index](../index.md)
 
@@ -15,17 +15,18 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `pose` | `string` | `""` | — | — | — | The library pose (og.motion.poses); empty is `idle`. |
 | `duration` | `number` | `1.5` | ≥ 0 | `s` | — | How long the goal is current. |
 
-```ogt
-struct PoseGoalDesc {
-  doc "A pose of the model's library where the character stands (og.motion.pose)."
-  desc true
-  field pose String "The library pose (og.motion.poses); empty is `idle`."
-  field duration f32 "How long the goal is current." {
-    default 1.5
-    min 0
-    unit s
-  }
+```rust
+/// A pose of the model's library where the character stands (og.motion.pose).
+#[og::desc]
+pub struct PoseGoalDesc {
+    /// The library pose (og.motion.poses); empty is `idle`.
+    pub pose: String,
+    /// How long the goal is current.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub duration: f32,
 }
 ```
 
-<sub>Module `motion` line 51</sub>
+<sub>Module `motion` line 72</sub>

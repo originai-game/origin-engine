@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -12,11 +12,12 @@ A sweep's frames, one per value.
 |---|---|---|---|---|---|---|
 | `frames` | `readonly SweepFrame[]` | `[]` | — | — | — | The frames. |
 
-```ogt
-struct SweepResult {
-  doc "A sweep's frames, one per value."
-  field frames List.SweepFrame "The frames."
+```rust
+/// A sweep's frames, one per value.
+pub struct SweepResult {
+    /// The frames.
+    pub frames: List<SweepFrame>,
 }
 ```
 
-<sub>Module `probe` line 390</sub>
+<sub>Module `probe` line 522</sub>

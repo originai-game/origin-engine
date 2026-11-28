@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -18,30 +18,30 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `thetaLength` | `number` | `6.283185307179586` | — | `rad` | — | How far around it goes. |
 | `uvRepeat` | `Vector2` | `{ x: 1, y: 1 }` | — | — | — | How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). |
 
-```ogt
-struct CircleGeometryDesc {
-  doc "A disc (or a sector) in the xy plane facing +Z, as three.js CircleGeometry(radius, segments, thetaStart, thetaLength): a 2D polygon's simplest shape."
-  desc true
-  field radius f32 "The radius." {
-    default 1
-    min 0
-    unit m
-  }
-  field segments u32 "Segments around." {
-    default 32
-    min 3
-  }
-  field thetaStart f32 "Where it starts, from +X towards +Y." {
-    unit rad
-  }
-  field thetaLength f32 "How far around it goes." {
-    default 6.283185307179586
-    unit rad
-  }
-  field uvRepeat Vector2 "How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping)." {
-    default 1 1
-  }
+```rust
+/// A disc (or a sector) in the xy plane facing +Z, as three.js CircleGeometry(radius, segments, thetaStart, thetaLength): a 2D polygon's simplest shape.
+#[og::desc]
+pub struct CircleGeometryDesc {
+    /// The radius.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// Segments around.
+    #[og::default(32)]
+    #[og::min(3)]
+    pub segments: u32,
+    /// Where it starts, from +X towards +Y.
+    #[og::unit(rad)]
+    pub thetaStart: f32,
+    /// How far around it goes.
+    #[og::default(6.283185307179586)]
+    #[og::unit(rad)]
+    pub thetaLength: f32,
+    /// How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping).
+    #[og::default(1, 1)]
+    pub uvRepeat: Vector2,
 }
 ```
 
-<sub>Module `render` line 3470</sub>
+<sub>Module `render` line 3943</sub>

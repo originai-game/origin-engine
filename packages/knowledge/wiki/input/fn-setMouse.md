@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.input.setMouse(world: World, desc?: MouseDesc): Result<void>
 
 Binding symbol `og_input_set_mouse` · publish builds: kept
 
-```ogt
-fn setMouse {
-  doc "Set how the host reads the mouse (MouseDesc: raw input). Host only, never world state; fields left out keep their values."
-  param world World "The world."
-  param desc MouseDesc "The settings."
-  returns Result.Void "Refused for a world that is not alive."
+```rust
+/// Set how the host reads the mouse (MouseDesc: raw input). Host only, never world state; fields left out keep their values.
+#[og::returns("Refused for a world that is not alive.")]
+pub fn setMouse(
+    /// The world.
+    world: World,
+    /// The settings.
+    desc: MouseDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `input` line 548</sub>
+<sub>Module `input` line 716</sub>

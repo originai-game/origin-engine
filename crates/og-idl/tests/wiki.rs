@@ -42,12 +42,12 @@ fn wiki() -> Wiki {
     }
 }
 
-/// Every ```ogt quote on a page with the line its `<sub>` cites.
+/// Every ```rust quote on a page with the line its `<sub>` cites.
 fn quotes(page: &str, api: &og_idl::Api) -> Vec<(Vec<String>, usize)> {
     let mut out = Vec::new();
     let mut lines = page.lines().peekable();
     while let Some(l) = lines.next() {
-        if l != "```ogt" {
+        if l != "```rust" {
             continue;
         }
         let mut body = Vec::new();
@@ -81,7 +81,7 @@ fn every_quote_is_the_idl_text_at_the_line_it_cites() {
         for (body, line) in quotes(page, &w.api) {
             let marker = body
                 .last()
-                .is_some_and(|l| l.trim_start().starts_with("# ") && l.contains("follow"));
+                .is_some_and(|l| l.trim_start().starts_with("// ") && l.contains("follow"));
             let quoted = if marker {
                 &body[..body.len() - 1]
             } else {
@@ -91,14 +91,15 @@ fn every_quote_is_the_idl_text_at_the_line_it_cites() {
             let indent = src[0].len() - src[0].trim_start().len();
             for (q, s) in quoted.iter().zip(src) {
                 let s = s.get(indent..).unwrap_or(s.trim_start()).trim_end();
-                assert_eq!(q, s, "{name}: the quote cited at api.ogt:{line} differs");
+                assert_eq!(q, s, "{name}: the quote cited at api:{line} differs");
             }
             // A whole block is balanced; a header (with the marker) is open.
-            let opens = quoted
+            let code_lines: Vec<&str> = quoted
                 .iter()
-                .filter(|l| l.trim_end().ends_with('{'))
-                .count();
-            let closes = quoted.iter().filter(|l| l.trim() == "}").count();
+                .map(|l| l.split("//").next().unwrap_or("").trim())
+                .collect();
+            let opens = code_lines.iter().filter(|l| l.ends_with('{')).count();
+            let closes = code_lines.iter().filter(|l| **l == "}").count();
             if marker {
                 assert_eq!(closes, 0, "{name}: header at {line} closes");
             } else {
@@ -172,7 +173,7 @@ fn every_module_has_a_page_and_every_link_lands() {
             .pages
             .get(&format!("{}.md", m.name))
             .unwrap_or_else(|| panic!("no page for module {}", m.name));
-        assert!(page.starts_with("<!-- Generated from crates/og-api/api.ogt"));
+        assert!(page.starts_with("<!-- Generated from crates/og-api/api/"));
         assert!(
             index.contains(&format!("[`{}`]({}.md)", m.name, m.name)),
             "the index does not list module {}",

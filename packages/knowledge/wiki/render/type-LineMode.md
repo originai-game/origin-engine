@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"strip"`.
 | `"segments"` | Pairs of points, each its own segment, as three.js LineSegments. |
 | `"loop"` | A polyline closed back to its first point, as three.js LineLoop. |
 
-```ogt
-enum LineMode {
-  doc "How a line set's points join, as three.js's three line objects."
-  variant strip "One polyline through every point, as three.js Line."
-  variant segments "Pairs of points, each its own segment, as three.js LineSegments."
-  variant loop "A polyline closed back to its first point, as three.js LineLoop."
+```rust
+/// How a line set's points join, as three.js's three line objects.
+pub enum LineMode {
+    /// One polyline through every point, as three.js Line.
+    strip,
+    /// Pairs of points, each its own segment, as three.js LineSegments.
+    segments,
+    /// A polyline closed back to its first point, as three.js LineLoop.
+    r#loop,
 }
 ```
 
-<sub>Module `render` line 3879</sub>
+<sub>Module `render` line 4441</sub>

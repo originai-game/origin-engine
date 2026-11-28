@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -15,12 +15,14 @@ A string: one of the variants below. The zero value is `"dark"`.
 | `"dark"` | The dark palette. |
 | `"light"` | The light palette. |
 
-```ogt
-enum Scheme {
-  doc "The palette: games run on a stage, so dark is the default."
-  variant dark "The dark palette."
-  variant light "The light palette."
+```rust
+/// The palette: games run on a stage, so dark is the default.
+pub enum Scheme {
+    /// The dark palette.
+    dark,
+    /// The light palette.
+    light,
 }
 ```
 
-<sub>Module `ui` line 12</sub>
+<sub>Module `ui` line 15</sub>

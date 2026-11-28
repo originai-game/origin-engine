@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -24,16 +24,21 @@ og.tilemap.getTile(world: World, entity: Entity, layer: string, x: number, y: nu
 
 Binding symbol `og_tilemap_get_tile` · publish builds: kept
 
-```ogt
-fn getTile {
-  doc "A cell's tile id, -1 when empty: on a terrain layer the tile auto-tiling resolved from the neighbours (setTile writes 1 or 0 there; the id changes with them). -1 outside the map or before the map is adopted."
-  param world World "The world."
-  param entity Entity "The entity with the og.Tilemap."
-  param layer String "The layer's name."
-  param x u32 "The column."
-  param y u32 "The row."
-  returns i32
+```rust
+/// A cell's tile id, -1 when empty: on a terrain layer the tile auto-tiling resolved from the neighbours (setTile writes 1 or 0 there; the id changes with them). -1 outside the map or before the map is adopted.
+pub fn getTile(
+    /// The world.
+    world: World,
+    /// The entity with the og.Tilemap.
+    entity: Entity,
+    /// The layer's name.
+    layer: String,
+    /// The column.
+    x: u32,
+    /// The row.
+    y: u32,
+) -> i32 {
 }
 ```
 
-<sub>Module `tilemap` line 232</sub>
+<sub>Module `tilemap` line 315</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -16,13 +16,17 @@ Token `og.StoryEvent`, registered under the schema name `og.StoryEvent`; its val
 | `name` | `string` | `""` | — | — | — | The command name. |
 | `arg` | `string` | `""` | — | — | — | Its argument, evaluated and written as text (empty without one). |
 
-```ogt
-event StoryEvent {
-  doc "A Yarn command such as `<<give_sword {$amount}>>`: open the shop, give the sword, play the cutscene. Sent the tick after."
-  field conversation u32 "The conversation that emitted it."
-  field name String "The command name."
-  field arg String "Its argument, evaluated and written as text (empty without one)."
+```rust
+/// A Yarn command such as `<<give_sword {$amount}>>`: open the shop, give the sword, play the cutscene. Sent the tick after.
+#[og::event]
+pub struct StoryEvent {
+    /// The conversation that emitted it.
+    pub conversation: u32,
+    /// The command name.
+    pub name: String,
+    /// Its argument, evaluated and written as text (empty without one).
+    pub arg: String,
 }
 ```
 
-<sub>Module `story` line 69</sub>
+<sub>Module `story` line 96</sub>

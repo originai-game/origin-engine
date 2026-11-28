@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -18,17 +18,24 @@ A capture with numbered boxes drawn over its UI elements and entities, and what 
 | `marks` | `readonly Mark[]` | `[]` | — | — | — | Each number on the image: the UI elements first in reading order (top to bottom, then left to right), then the entities nearest first. |
 | `omitted` | `number` | `0` | — | — | — | Marks left out beyond max. |
 
-```ogt
-struct MarkedCapture {
-  doc "A capture with numbered boxes drawn over its UI elements and entities, and what each number is."
-  field tick u32 "The tick the frame shows."
-  field width u32 "Width in pixels."
-  field height u32 "Height in pixels."
-  field scale f32 "The PNG's pixels per CSS pixel of the play surface."
-  field png String "The PNG with the marks drawn, base64."
-  field marks List.Mark "Each number on the image: the UI elements first in reading order (top to bottom, then left to right), then the entities nearest first."
-  field omitted u32 "Marks left out beyond max."
+```rust
+/// A capture with numbered boxes drawn over its UI elements and entities, and what each number is.
+pub struct MarkedCapture {
+    /// The tick the frame shows.
+    pub tick: u32,
+    /// Width in pixels.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// The PNG's pixels per CSS pixel of the play surface.
+    pub scale: f32,
+    /// The PNG with the marks drawn, base64.
+    pub png: String,
+    /// Each number on the image: the UI elements first in reading order (top to bottom, then left to right), then the entities nearest first.
+    pub marks: List<Mark>,
+    /// Marks left out beyond max.
+    pub omitted: u32,
 }
 ```
 
-<sub>Module `probe` line 285</sub>
+<sub>Module `probe` line 380</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -18,18 +18,22 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `everyTicks` | `number` | `600` | — | — | — | Ticks between asks (0 stops it). |
 | `jitterTicks` | `number` | `0` | — | — | — | Up to this many ticks more each time, drawn on the story's stream. |
 
-```ogt
-struct AmbientDesc {
-  doc "An entity that barks on its own."
-  desc true
-  field entity Entity "Who barks."
-  field topic String "The topic it asks for."
-  field dialogue String "Only this dialogue's barks (empty: any)."
-  field everyTicks u32 "Ticks between asks (0 stops it)." {
-    default 600
-  }
-  field jitterTicks u32 "Up to this many ticks more each time, drawn on the story's stream."
+```rust
+/// An entity that barks on its own.
+#[og::desc]
+pub struct AmbientDesc {
+    /// Who barks.
+    pub entity: Entity,
+    /// The topic it asks for.
+    pub topic: String,
+    /// Only this dialogue's barks (empty: any).
+    pub dialogue: String,
+    /// Ticks between asks (0 stops it).
+    #[og::default(600)]
+    pub everyTicks: u32,
+    /// Up to this many ticks more each time, drawn on the story's stream.
+    pub jitterTicks: u32,
 }
 ```
 
-<sub>Module `story` line 217</sub>
+<sub>Module `story` line 329</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.load.soundInfo(world: World, sound: Sound): Result<SoundInfo>
 
 Binding symbol `og_load_sound_info` · publish builds: kept
 
-```ogt
-fn soundInfo {
-  doc "A loaded sound's format and length."
-  param world World "The world that owns the sound."
-  param sound Sound "The sound."
-  returns Result.SoundInfo "Refused for a dead sound."
+```rust
+/// A loaded sound's format and length.
+#[og::returns("Refused for a dead sound.")]
+pub fn soundInfo(
+    /// The world that owns the sound.
+    world: World,
+    /// The sound.
+    sound: Sound,
+) -> Result<SoundInfo> {
 }
 ```
 
-<sub>Module `load` line 445</sub>
+<sub>Module `load` line 601</sub>

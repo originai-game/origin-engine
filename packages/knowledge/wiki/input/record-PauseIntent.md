@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -14,14 +14,15 @@ Token `og.PauseIntent`, registered under the schema name `og.PauseIntent`; its v
 |---|---|---|---|---|---|---|
 | `scale` | `number` | `0` | 0 … 10 | — | — | Simulation time scale; zero pauses. |
 
-```ogt
-event PauseIntent {
-  doc "An engine gameplay intent: apply scale at the next tick boundary. UI pause layers send this through the same recorded intent path as game controls."
-  field scale f32 "Simulation time scale; zero pauses." {
-    min 0
-    max 10
-  }
+```rust
+/// An engine gameplay intent: apply scale at the next tick boundary. UI pause layers send this through the same recorded intent path as game controls.
+#[og::event]
+pub struct PauseIntent {
+    /// Simulation time scale; zero pauses.
+    #[og::min(0)]
+    #[og::max(10)]
+    pub scale: f32,
 }
 ```
 
-<sub>Module `input` line 40</sub>
+<sub>Module `input` line 51</sub>

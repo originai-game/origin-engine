@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `abilities` module
 
@@ -8,10 +8,10 @@ The records og.systems.abilities carries out: an og.Ability is used on a press o
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module abilities {
-  doc "The records og.systems.abilities carries out: an og.Ability is used on a press of its action or by og.abilities.use when it has a charge, its lock has run out and its pool holds its cost; its charges return one by one. An og.Status on a target merges with one of the same kind by its stacking rule and runs out after its ticks; an og.Stat's value is its base with the og.Modifier entities naming it applied in a fixed order. Every number is the game's: an ability of 0 charges is never used."
-  # declarations follow, each on its own page
+```rust
+//! The records og.systems.abilities carries out: an og.Ability is used on a press of its action or by og.abilities.use when it has a charge, its lock has run out and its pool holds its cost; its charges return one by one. An og.Status on a target merges with one of the same kind by its stacking rule and runs out after its ticks; an og.Stat's value is its base with the og.Modifier entities naming it applied in a fixed order. Every number is the game's: an ability of 0 charges is never used.
+#![og::module(abilities)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `abilities` line 1</sub>
@@ -42,24 +42,18 @@ Each is a factory, `StatusStacking(value?, options?)`, that makes one field of a
 | <a id="column-StatusStacking"></a>`StatusStacking` | `StatusStacking` | `Uint32Array` | 1 | A StatusStacking field: the variant's index. |
 | <a id="column-ModifierOp"></a>`ModifierOp` | `ModifierOp` | `Uint32Array` | 1 | A ModifierOp field: the variant's index. |
 
-```ogt
-column StatusStacking {
-  doc "A StatusStacking field: the variant's index."
-  array Uint32Array
-  stride 1
-  value StatusStacking
-}
+```rust
+/// A StatusStacking field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = StatusStacking)]
+pub struct StatusStacking;
 ```
 
-<sub>Module `abilities` line 11</sub>
+<sub>Module `abilities` line 14</sub>
 
-```ogt
-column ModifierOp {
-  doc "A ModifierOp field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ModifierOp
-}
+```rust
+/// A ModifierOp field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ModifierOp)]
+pub struct ModifierOp;
 ```
 
-<sub>Module `abilities` line 25</sub>
+<sub>Module `abilities` line 28</sub>

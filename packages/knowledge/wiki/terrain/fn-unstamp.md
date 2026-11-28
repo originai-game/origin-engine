@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`terrain`](../terrain.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.terrain.unstamp(world: World, data: TerrainData, stamp: number): Result<Terra
 
 Binding symbol `og_terrain_unstamp` · publish builds: kept
 
-```ogt
-fn unstamp {
-  doc "Take a stamp back: the terrain is rebuilt from its initial heights with every other edit and stamp replayed in order, as if it had never been made."
-  param world World "The world."
-  param data TerrainData "The terrain."
-  param stamp u32 "The id og.terrain.stamp answered."
-  returns Result.TerrainEdit "Refused for an unknown terrain or a stamp it does not hold."
+```rust
+/// Take a stamp back: the terrain is rebuilt from its initial heights with every other edit and stamp replayed in order, as if it had never been made.
+#[og::returns("Refused for an unknown terrain or a stamp it does not hold.")]
+pub fn unstamp(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// The id og.terrain.stamp answered.
+    stamp: u32,
+) -> Result<TerrainEdit> {
 }
 ```
 
-<sub>Module `terrain` line 743</sub>
+<sub>Module `terrain` line 837</sub>

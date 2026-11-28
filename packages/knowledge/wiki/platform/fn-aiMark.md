@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.platform.aiMark(world: World, desc?: AiMarkDesc): Result<number>
 
 Binding symbol `og_platform_ai_mark` · publish builds: kept
 
-```ogt
-fn aiMark {
-  doc "Disclose AI-generated content the game shows."
-  param world World "The world."
-  param desc AiMarkDesc "What was generated."
-  returns Result.u32 "Refused for an empty kind or label. The answer's data is `{ marked: true }`."
+```rust
+/// Disclose AI-generated content the game shows.
+#[og::returns("Refused for an empty kind or label. The answer's data is `{ marked: true }`.")]
+pub fn aiMark(
+    /// The world.
+    world: World,
+    /// What was generated.
+    desc: AiMarkDesc,
+) -> Result<u32> {
 }
 ```
 
-<sub>Module `platform` line 192</sub>
+<sub>Module `platform` line 272</sub>

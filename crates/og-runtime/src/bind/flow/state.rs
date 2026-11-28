@@ -109,7 +109,7 @@ pub(super) struct Saved {
     pub history: BTreeMap<u64, FlowHistory>,
     /// Cross-segment persistent BGM per flow entity.
     pub music: BTreeMap<u64, MusicState>,
-    /// The flow project.ogt's `flow` started (`og.flow.current`).
+    /// The flow project.ts's `flow` started (`og.flow.current`).
     pub declared: Option<u64>,
 }
 

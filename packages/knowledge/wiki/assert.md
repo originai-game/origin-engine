@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `assert` module
 
@@ -11,12 +11,11 @@ Beside them, every tick of a development or test build checks the default invari
 - **Core** (what most games use): `og.assert.always`, `og.assert.sometimes`, `og.assert.reachable`; 15 more are advanced (`og api show assert --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module assert {
-  doc "Assertions: properties of the game checked as it runs, after the Antithesis SDK's (AssertKind: always, sometimes, reachable, unreachable, each). Each is identified by its name and the place it is called from, which the build records. Nothing an assertion does reaches the world, so a run with them hashes and replays as one without. Violations and coverage go through the probe (`assertions`) into `og run --json` and `og test`."
-  doc "Beside them, every tick of a development or test build checks the default invariants from reflection. Not in publish builds: every member does nothing there."
-  publish false
-  # declarations follow, each on its own page
+```rust
+//! Assertions: properties of the game checked as it runs, after the Antithesis SDK's (AssertKind: always, sometimes, reachable, unreachable, each). Each is identified by its name and the place it is called from, which the build records. Nothing an assertion does reaches the world, so a run with them hashes and replays as one without. Violations and coverage go through the probe (`assertions`) into `og run --json` and `og test`.
+//! Beside them, every tick of a development or test build checks the default invariants from reflection. Not in publish builds: every member does nothing there.
+#![og::module(assert, publish = false, core(always, sometimes, reachable))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `assert` line 1</sub>

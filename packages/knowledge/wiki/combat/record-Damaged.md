@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`combat`](../combat.md) · [index](../index.md)
 
@@ -23,24 +23,31 @@ Token `og.Damaged`, registered under the schema name `og.Damaged`; its value typ
 | `point` | `Vector3` | `{ x: 0, y: 0, z: 0 }` | — | `m` | worldspace `world` | Where they met (og.HitEvent.point). |
 | `knockback` | `Vector3` | `{ x: 0, y: 0, z: 0 }` | — | `mps` | — | og.Hurt.knockback along the hit, away from the volume: zero without og.Hurt or a knockback. |
 
-```ogt
-event Damaged {
-  aliases "on damage, took damage, hit landed, damage event, damage number"
-  doc "A hit took damage from a target's og.Health: sent by og.systems.combat the tick it read the og.HitEvent, in event order."
-  field target Entity "The entity with the og.Health."
-  field source Entity "The attacker (og.HitEvent.owner), or the og.Projectile's shooter."
-  field move Entity "The og.AttackMove whose swing it was; 0 for an og.Projectile."
-  field swing u32 "The attacker's swing (og.HitEvent.swing)."
-  field amount f32 "The damage taken (the move's or the projectile's, whatever was left)."
-  field health f32 "What the target has left."
-  field point Vector3 "Where they met (og.HitEvent.point)." {
-    unit m
-    worldspace world
-  }
-  field knockback Vector3 "og.Hurt.knockback along the hit, away from the volume: zero without og.Hurt or a knockback." {
-    unit mps
-  }
+```rust
+/// A hit took damage from a target's og.Health: sent by og.systems.combat the tick it read the og.HitEvent, in event order.
+#[og::aliases("on damage, took damage, hit landed, damage event, damage number")]
+#[og::event]
+pub struct Damaged {
+    /// The entity with the og.Health.
+    pub target: Entity,
+    /// The attacker (og.HitEvent.owner), or the og.Projectile's shooter.
+    pub source: Entity,
+    /// The og.AttackMove whose swing it was; 0 for an og.Projectile.
+    pub r#move: Entity,
+    /// The attacker's swing (og.HitEvent.swing).
+    pub swing: u32,
+    /// The damage taken (the move's or the projectile's, whatever was left).
+    pub amount: f32,
+    /// What the target has left.
+    pub health: f32,
+    /// Where they met (og.HitEvent.point).
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub point: Vector3,
+    /// og.Hurt.knockback along the hit, away from the volume: zero without og.Hurt or a knockback.
+    #[og::unit(mps)]
+    pub knockback: Vector3,
 }
 ```
 
-<sub>Module `combat` line 138</sub>
+<sub>Module `combat` line 162</sub>

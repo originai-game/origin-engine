@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`game`](../game.md) · [index](../index.md)
 
@@ -13,14 +13,15 @@ The dialogue started before GameDesc.start; no source code or pack metadata.
 | `dialogue` | `string` | `""` | — | — | — | The dialogue's physical cooked ID, resolved by og project from its checked project ref. |
 | `screen` | `ProjectFlowScreen` | `"engine"` | — | — | optional | Who draws the flow; omitted means engine. |
 
-```ogt
-struct ProjectStartupFlow {
-  doc "The dialogue started before GameDesc.start; no source code or pack metadata."
-  field dialogue String "The dialogue's physical cooked ID, resolved by og project from its checked project ref."
-  field screen ProjectFlowScreen "Who draws the flow; omitted means engine." {
-    optional true
-  }
+```rust
+/// The dialogue started before GameDesc.start; no source code or pack metadata.
+pub struct ProjectStartupFlow {
+    /// The dialogue's physical cooked ID, resolved by og project from its checked project ref.
+    pub dialogue: String,
+    /// Who draws the flow; omitted means engine.
+    #[og::optional]
+    pub screen: ProjectFlowScreen,
 }
 ```
 
-<sub>Module `game` line 18</sub>
+<sub>Module `game` line 22</sub>

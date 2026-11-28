@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.platform.granted(world: World, purchase: string): boolean
 
 Binding symbol `og_platform_granted` · publish builds: kept
 
-```ogt
-fn granted {
-  doc "Whether this world granted purchase `purchase` (og.platform.grant). Inside a system, declare og.PlatformGrants among its reads."
-  param world World "The world."
-  param purchase String "The purchase id."
-  returns bool
+```rust
+/// Whether this world granted purchase `purchase` (og.platform.grant). Inside a system, declare og.PlatformGrants among its reads.
+pub fn granted(
+    /// The world.
+    world: World,
+    /// The purchase id.
+    purchase: String,
+) -> bool {
 }
 ```
 
-<sub>Module `platform` line 365</sub>
+<sub>Module `platform` line 513</sub>

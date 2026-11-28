@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.flow.play(world: World, flow: Entity): Result<void>
 
 Binding symbol `og_flow_play` · publish builds: kept
 
-```ogt
-fn play {
-  doc "Play a paused flow from where it is. Systems may call it."
-  param world World "The world."
-  param flow Entity "The flow."
-  returns Result.Void "Refused for an entity that is no flow."
+```rust
+/// Play a paused flow from where it is. Systems may call it.
+#[og::returns("Refused for an entity that is no flow.")]
+pub fn play(
+    /// The world.
+    world: World,
+    /// The flow.
+    flow: Entity,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `flow` line 359</sub>
+<sub>Module `flow` line 493</sub>

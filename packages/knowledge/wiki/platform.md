@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `platform` module
 
@@ -9,10 +9,13 @@ Platform services as host capabilities: the cloud store and save slots, leaderbo
 - **Core** (what most games use): `PlatformResult`, `og.platform.storeGet`, `og.platform.result`, `QuickPlayDesc`, `og.platform.quickPlay`; 78 more are advanced (`og api show platform --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module platform {
-  doc "Platform services as host capabilities: the cloud store and save slots, leaderboards, telemetry, Origin Point, AI marks, purchases, ads, achievements, the player, friends, invites, share and rooms. Game code names a method and its arguments, never a credential, a URL or a cookie: the host owns them; every id it hands back is opaque and scoped to this game. Calls are asynchronous: each returns a request number at once and its answer arrives at the start of a later tick (og.PlatformAnswered, og.platform.result), host input like key presses. A host that lacks a method answers it `unavailable`."
-  # declarations follow, each on its own page
+```rust
+//! Platform services as host capabilities: the cloud store and save slots, leaderboards, telemetry, Origin Point, AI marks, purchases, ads, achievements, the player, friends, invites, share and rooms. Game code names a method and its arguments, never a credential, a URL or a cookie: the host owns them; every id it hands back is opaque and scoped to this game. Calls are asynchronous: each returns a request number at once and its answer arrives at the start of a later tick (og.PlatformAnswered, og.platform.result), host input like key presses. A host that lacks a method answers it `unavailable`.
+#![og::module(
+    platform,
+    core(storeGet, result, quickPlay, PlatformResult, QuickPlayDesc)
+)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `platform` line 1</sub>
@@ -115,32 +118,37 @@ module platform {
 | <a id="const-ERROR_CODES"></a>`ERROR_CODES` | `readonly string[]` | `"offline timeout invalid unauthorized not_found conflict too_large rate_limited unavailable failed cancelled no_fill"` | Every error code an answer may carry (PlatformError.code); a call may be retried later for RETRYABLE_CODES. |
 | <a id="const-RETRYABLE_CODES"></a>`RETRYABLE_CODES` | `readonly string[]` | `"offline timeout unavailable rate_limited no_fill"` | The error codes whose call may succeed later (`retryable: true`). |
 
-```ogt
-const CORE_ONLY_METHODS List.String "store.get store.set store.list leaderboard.submit leaderboard.top leaderboard.around telemetry catalog.head" "The core methods that are not service methods: the store and its save slots, the leaderboards, telemetry and the catalog's head — what any host answers from its own storage. The provider's CORE_METHODS is these plus SERVICE_METHODS; capabilities is these, the services and the extensions."
-```
-
-<sub>Module `platform` line 5</sub>
-
-```ogt
-const SERVICE_METHODS List.String "purchase.products purchase.buy purchase.entitlements purchase.consume ad.ready ad.show achievement.unlock achievement.progress achievement.list player.get friends.list invite.send invite.list share" "The service methods: purchases, ads, achievements, the player, friends, invites and share (docs/platform-asks.md #19). They need the platform's services, so a host without one answers it `unavailable`."
-```
-
-<sub>Module `platform` line 6</sub>
-
-```ogt
-const HOST_EXTENSIONS List.String "point ai.mark" "Methods one host defines: `point` (Origin Point) and `ai.mark` are OriginGame's, not core methods (docs/platform-asks.md)."
+```rust
+/// The core methods that are not service methods: the store and its save slots, the leaderboards, telemetry and the catalog's head — what any host answers from its own storage. The provider's CORE_METHODS is these plus SERVICE_METHODS; capabilities is these, the services and the extensions.
+pub const CORE_ONLY_METHODS: List<String> = "store.get store.set store.list leaderboard.submit leaderboard.top leaderboard.around telemetry catalog.head";
 ```
 
 <sub>Module `platform` line 7</sub>
 
-```ogt
-const ERROR_CODES List.String "offline timeout invalid unauthorized not_found conflict too_large rate_limited unavailable failed cancelled no_fill" "Every error code an answer may carry (PlatformError.code); a call may be retried later for RETRYABLE_CODES."
+```rust
+/// The service methods: purchases, ads, achievements, the player, friends, invites and share (docs/platform-asks.md #19). They need the platform's services, so a host without one answers it `unavailable`.
+pub const SERVICE_METHODS: List<String> = "purchase.products purchase.buy purchase.entitlements purchase.consume ad.ready ad.show achievement.unlock achievement.progress achievement.list player.get friends.list invite.send invite.list share";
 ```
 
-<sub>Module `platform` line 8</sub>
+<sub>Module `platform` line 10</sub>
 
-```ogt
-const RETRYABLE_CODES List.String "offline timeout unavailable rate_limited no_fill" "The error codes whose call may succeed later (`retryable: true`)."
+```rust
+/// Methods one host defines: `point` (Origin Point) and `ai.mark` are OriginGame's, not core methods (docs/platform-asks.md).
+pub const HOST_EXTENSIONS: List<String> = "point ai.mark";
 ```
 
-<sub>Module `platform` line 9</sub>
+<sub>Module `platform` line 13</sub>
+
+```rust
+/// Every error code an answer may carry (PlatformError.code); a call may be retried later for RETRYABLE_CODES.
+pub const ERROR_CODES: List<String> = "offline timeout invalid unauthorized not_found conflict too_large rate_limited unavailable failed cancelled no_fill";
+```
+
+<sub>Module `platform` line 16</sub>
+
+```rust
+/// The error codes whose call may succeed later (`retryable: true`).
+pub const RETRYABLE_CODES: List<String> = "offline timeout unavailable rate_limited no_fill";
+```
+
+<sub>Module `platform` line 19</sub>

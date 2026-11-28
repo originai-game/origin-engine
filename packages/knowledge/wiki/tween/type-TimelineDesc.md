@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -26,32 +26,42 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `onComplete` | `string \| null` | `null` | — | — | — | The og.TweenEvent sent when it reaches its end going forward. |
 | `onRepeat` | `string \| null` | `null` | — | — | — | The og.TweenEvent sent when a cycle begins again. |
 
-```ogt
-struct TimelineDesc {
-  doc "How a timeline plays (og.tween.timeline)."
-  desc true
-  field defaults TweenDefaults "What its tweens take when they leave it out."
-  field repeat i32 "Extra cycles of the whole timeline: 0 once, -1 forever." {
-    min -1
-  }
-  field yoyo bool "Every other cycle plays backwards."
-  field repeatDelay f32 "Seconds held between cycles." {
-    min 0
-    unit s
-  }
-  field paused bool "Created paused: play() starts it. Its from() values are still written."
-  field timeScale f32 "Playback rate: 2 twice as fast, 0.5 half." {
-    default 1
-    min 0
-  }
-  field autoKill bool "Removed when it completes, instead of staying to be reversed or restarted."
-  field unscaled bool "Advance by real ticks, ignoring Time.scale and hit stop (UI motion)."
-  field tag u32 "A number of yours, carried by og.TweenCompleted and og.TweenEvent."
-  field onStart Option.String "The og.TweenEvent sent when the playhead leaves the start."
-  field onUpdate Option.String "The og.TweenEvent sent every run the playhead moves."
-  field onComplete Option.String "The og.TweenEvent sent when it reaches its end going forward."
-  field onRepeat Option.String "The og.TweenEvent sent when a cycle begins again."
+```rust
+/// How a timeline plays (og.tween.timeline).
+#[og::desc]
+pub struct TimelineDesc {
+    /// What its tweens take when they leave it out.
+    pub defaults: TweenDefaults,
+    /// Extra cycles of the whole timeline: 0 once, -1 forever.
+    #[og::min(-1)]
+    pub repeat: i32,
+    /// Every other cycle plays backwards.
+    pub yoyo: bool,
+    /// Seconds held between cycles.
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub repeatDelay: f32,
+    /// Created paused: play() starts it. Its from() values are still written.
+    pub paused: bool,
+    /// Playback rate: 2 twice as fast, 0.5 half.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub timeScale: f32,
+    /// Removed when it completes, instead of staying to be reversed or restarted.
+    pub autoKill: bool,
+    /// Advance by real ticks, ignoring Time.scale and hit stop (UI motion).
+    pub unscaled: bool,
+    /// A number of yours, carried by og.TweenCompleted and og.TweenEvent.
+    pub tag: u32,
+    /// The og.TweenEvent sent when the playhead leaves the start.
+    pub onStart: Option<String>,
+    /// The og.TweenEvent sent every run the playhead moves.
+    pub onUpdate: Option<String>,
+    /// The og.TweenEvent sent when it reaches its end going forward.
+    pub onComplete: Option<String>,
+    /// The og.TweenEvent sent when a cycle begins again.
+    pub onRepeat: Option<String>,
 }
 ```
 
-<sub>Module `tween` line 141</sub>
+<sub>Module `tween` line 216</sub>

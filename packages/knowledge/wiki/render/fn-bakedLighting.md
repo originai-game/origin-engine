@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.render.bakedLighting(world: World): readonly BakedScene[]
 
 Binding symbol `og_render_baked_lighting` · publish builds: kept
 
-```ogt
-fn bakedLighting {
-  doc "The baked lighting of every scene instantiated in the world, in instantiation order: whether it is drawn, and why not. A scene with no static model and no LightVolume is not listed."
-  param world World "The world asked."
-  returns List.BakedScene
+```rust
+/// The baked lighting of every scene instantiated in the world, in instantiation order: whether it is drawn, and why not. A scene with no static model and no LightVolume is not listed.
+pub fn bakedLighting(
+    /// The world asked.
+    world: World,
+) -> List<BakedScene> {
 }
 ```
 
-<sub>Module `render` line 4349</sub>
+<sub>Module `render` line 4981</sub>

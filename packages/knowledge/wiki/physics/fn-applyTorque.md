@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.physics.applyTorque(world: World, entity: Entity, torque: Vector3): Result<vo
 
 Binding symbol `og_physics_apply_torque` · publish builds: kept
 
-```ogt
-fn applyTorque {
-  doc "Turn a dynamic body with a torque (N·m about each world axis; 2D uses z) over the next physics step, as applyForce: call it every tick for a steady twist."
-  param world World "The world."
-  param entity Entity "The body's entity (an og.RigidBody)."
-  param torque Vector3 "The torque in newton-metres."
-  returns Result.Void "Refused for an entity without an og.RigidBody, or a torque that is not finite."
+```rust
+/// Turn a dynamic body with a torque (N·m about each world axis; 2D uses z) over the next physics step, as applyForce: call it every tick for a steady twist.
+#[og::returns("Refused for an entity without an og.RigidBody, or a torque that is not finite.")]
+pub fn applyTorque(
+    /// The world.
+    world: World,
+    /// The body's entity (an og.RigidBody).
+    entity: Entity,
+    /// The torque in newton-metres.
+    torque: Vector3,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `physics` line 2462</sub>
+<sub>Module `physics` line 2749</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.render.cylinderGeometry(world: World, desc?: CylinderGeometryDesc): Result<Ge
 
 Binding symbol `og_render_cylinder_geometry` · publish builds: kept
 
-```ogt
-fn cylinderGeometry {
-  doc "Make a cylinder geometry for og.Mesh (give its body a cylinder-like Collider: a capsule, a convex Collider.mesh of it, or the geometry itself)."
-  param world World "The world whose renderer owns the geometry."
-  param desc CylinderGeometryDesc "Its radii, height and tessellation."
-  returns Result.Geometry
+```rust
+/// Make a cylinder geometry for og.Mesh (give its body a cylinder-like Collider: a capsule, a convex Collider.mesh of it, or the geometry itself).
+pub fn cylinderGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// Its radii, height and tessellation.
+    desc: CylinderGeometryDesc,
+) -> Result<Geometry> {
 }
 ```
 
-<sub>Module `render` line 3520</sub>
+<sub>Module `render` line 3995</sub>

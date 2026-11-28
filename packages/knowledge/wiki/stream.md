@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `stream` module
 
@@ -10,11 +10,11 @@ World cells (og.StreamCell) stream entities: a cell's sub-scene spawns while an 
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module stream {
-  doc "Named groups load one pack each, by priority within a memory budget (256 MiB by default). Resident means pack readiness. Models stay hidden until textures are prepared; StreamStatus.ready is presentation-only and nondeterministic. Physics keeps proxy meshes, independent of texture progress."
-  doc "World cells (og.StreamCell) stream entities: a cell's sub-scene spawns while an og.StreamAnchor is near and despawns when none is, decided from world state as each tick starts; its state is world state."
-  # declarations follow, each on its own page
+```rust
+//! Named groups load one pack each, by priority within a memory budget (256 MiB by default). Resident means pack readiness. Models stay hidden until textures are prepared; StreamStatus.ready is presentation-only and nondeterministic. Physics keeps proxy meshes, independent of texture progress.
+//! World cells (og.StreamCell) stream entities: a cell's sub-scene spawns while an og.StreamAnchor is near and despawns when none is, decided from world state as each tick starts; its state is world state.
+#![og::module(stream)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `stream` line 1</sub>
@@ -52,32 +52,37 @@ module stream {
 | <a id="const-STREAM_RESIDENT"></a>`STREAM_RESIDENT` | `number` | `3` | `StreamEvent.state`: the group's pack is available (StreamState resident), independently of texture worker progress. |
 | <a id="const-STREAM_FAILED"></a>`STREAM_FAILED` | `number` | `4` | `StreamEvent.state`: the group failed (StreamState failed; og.stream.status says why). |
 
-```ogt
-const STREAM_UNLOADED u32 0 "`StreamEvent.state`: the group is unloaded (StreamState unloaded)."
+```rust
+/// `StreamEvent.state`: the group is unloaded (StreamState unloaded).
+pub const STREAM_UNLOADED: u32 = 0;
 ```
 
-<sub>Module `stream` line 62</sub>
+<sub>Module `stream` line 78</sub>
 
-```ogt
-const STREAM_QUEUED u32 1 "`StreamEvent.state`: the group waits for room in the budget (StreamState queued)."
+```rust
+/// `StreamEvent.state`: the group waits for room in the budget (StreamState queued).
+pub const STREAM_QUEUED: u32 = 1;
 ```
 
-<sub>Module `stream` line 63</sub>
+<sub>Module `stream` line 81</sub>
 
-```ogt
-const STREAM_LOADING u32 2 "`StreamEvent.state`: the group's pack is being read (StreamState loading)."
+```rust
+/// `StreamEvent.state`: the group's pack is being read (StreamState loading).
+pub const STREAM_LOADING: u32 = 2;
 ```
 
-<sub>Module `stream` line 64</sub>
+<sub>Module `stream` line 84</sub>
 
-```ogt
-const STREAM_RESIDENT u32 3 "`StreamEvent.state`: the group's pack is available (StreamState resident), independently of texture worker progress."
+```rust
+/// `StreamEvent.state`: the group's pack is available (StreamState resident), independently of texture worker progress.
+pub const STREAM_RESIDENT: u32 = 3;
 ```
 
-<sub>Module `stream` line 65</sub>
+<sub>Module `stream` line 87</sub>
 
-```ogt
-const STREAM_FAILED u32 4 "`StreamEvent.state`: the group failed (StreamState failed; og.stream.status says why)."
+```rust
+/// `StreamEvent.state`: the group failed (StreamState failed; og.stream.status says why).
+pub const STREAM_FAILED: u32 = 4;
 ```
 
-<sub>Module `stream` line 66</sub>
+<sub>Module `stream` line 90</sub>

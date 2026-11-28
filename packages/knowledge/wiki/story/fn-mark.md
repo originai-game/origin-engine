@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.story.mark(world: World, id: string, desc?: MarkerDesc): boolean
 
 Binding symbol `og_story_mark` · publish builds: kept
 
-```ogt
-fn mark {
-  doc "Point a quest at an entity or a point (the map, compass and tracker read QuestView.marker), over its objectives' own markers."
-  param world World "The world."
-  param id String "The quest's id."
-  param desc MarkerDesc "The entity or point; both zero clears it."
-  returns bool "False for a quest not started."
+```rust
+/// Point a quest at an entity or a point (the map, compass and tracker read QuestView.marker), over its objectives' own markers.
+#[og::returns("False for a quest not started.")]
+pub fn mark(
+    /// The world.
+    world: World,
+    /// The quest's id.
+    id: String,
+    /// The entity or point; both zero clears it.
+    desc: MarkerDesc,
+) -> bool {
 }
 ```
 
-<sub>Module `story` line 477</sub>
+<sub>Module `story` line 711</sub>

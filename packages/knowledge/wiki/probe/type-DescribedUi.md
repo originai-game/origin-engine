@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -20,19 +20,28 @@ One UI element as describe lists it (the tree dump_ui writes).
 | `opaque` | `boolean` | `false` | — | — | — | It draws an opaque background over its whole box: the entities under it count it in their occlusion. |
 | `box` | `ScreenBox` | `{ x: 0, y: 0, width: 0, height: 0 }` | — | — | — | Its rect. |
 
-```ogt
-struct DescribedUi {
-  doc "One UI element as describe lists it (the tree dump_ui writes)."
-  field id String "Its id."
-  field parent String "Its parent's id."
-  field kind String "What made it."
-  field role String "Its accessibility role."
-  field text String "The text it shows."
-  field value String "Its value as text."
-  field states List.String "Its states."
-  field opaque bool "It draws an opaque background over its whole box: the entities under it count it in their occlusion."
-  field box ScreenBox "Its rect."
+```rust
+/// One UI element as describe lists it (the tree dump_ui writes).
+pub struct DescribedUi {
+    /// Its id.
+    pub id: String,
+    /// Its parent's id.
+    pub parent: String,
+    /// What made it.
+    pub kind: String,
+    /// Its accessibility role.
+    pub role: String,
+    /// The text it shows.
+    pub text: String,
+    /// Its value as text.
+    pub value: String,
+    /// Its states.
+    pub states: List<String>,
+    /// It draws an opaque background over its whole box: the entities under it count it in their occlusion.
+    pub opaque: bool,
+    /// Its rect.
+    pub r#box: ScreenBox,
 }
 ```
 
-<sub>Module `probe` line 706</sub>
+<sub>Module `probe` line 949</sub>

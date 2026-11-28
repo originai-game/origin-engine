@@ -11,7 +11,7 @@
 // game, it answers each call once (telemetry never), a method it does not
 // list is answered `unavailable`, and a published page never fakes money.
 
-// The vocabulary is the IDL's (crates/og-api/api/platform.ogt), generated into
+// The vocabulary is the IDL's (crates/og-api/api/platform.rs), generated into
 // ./generated/vocabulary.ts by `og api gen` and re-exported here: a method or
 // an error code the IDL gains is this module's without a hand edit.
 
@@ -37,7 +37,7 @@ export type PlatformMethod = CoreMethod | HostExtension;
 /** The one-way method: never answered. */
 export const ONE_WAY_METHODS: readonly PlatformMethod[] = ["telemetry"];
 
-/** Every error code an answer may carry (crates/og-api/api/platform.ogt). */
+/** Every error code an answer may carry (crates/og-api/api/platform.rs). */
 export { ERROR_CODES };
 export type ErrorCode = (typeof ERROR_CODES)[number];
 

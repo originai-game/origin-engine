@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `camera` module
 
@@ -11,11 +11,11 @@ Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingC
 - **Core** (what most games use): `og.Camera`, `og.Follow2D`, `og.camera.shake`; 20 more are advanced (`og api show camera --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module camera {
-  doc "The main camera, as a resource with three.js PerspectiveCamera and OrthographicCamera parameter names."
-  doc "Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingCamera) on the entity the camera orbits, follows or frames; the systems that drive them ship in TypeScript as og.systems.cameras."
-  # declarations follow, each on its own page
+```rust
+//! The main camera, as a resource with three.js PerspectiveCamera and OrthographicCamera parameter names.
+//! Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingCamera) on the entity the camera orbits, follows or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
+#![og::module(camera, core(Camera, Follow2D, shake))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `camera` line 1</sub>
@@ -59,49 +59,37 @@ Each is a factory, `CameraLensMode(value?, options?)`, that makes one field of a
 | <a id="column-CameraExposureMode"></a>`CameraExposureMode` | `CameraExposureMode` | `Uint32Array` | 1 | A CameraExposureMode field. |
 | <a id="column-CameraLensStatus"></a>`CameraLensStatus` | `CameraLensStatus` | `Uint32Array` | 1 | A CameraLensStatus field. |
 
-```ogt
-column CameraLensMode {
-  doc "A CameraLensMode field."
-  array Uint32Array
-  stride 1
-  value CameraLensMode
-}
+```rust
+/// A CameraLensMode field.
+#[og::column(array = Uint32Array, stride = 1, value = CameraLensMode)]
+pub struct CameraLensMode;
 ```
 
-<sub>Module `camera` line 201</sub>
+<sub>Module `camera` line 227</sub>
 
-```ogt
-column CameraGateFit {
-  doc "A CameraGateFit field."
-  array Uint32Array
-  stride 1
-  value CameraGateFit
-}
+```rust
+/// A CameraGateFit field.
+#[og::column(array = Uint32Array, stride = 1, value = CameraGateFit)]
+pub struct CameraGateFit;
 ```
 
-<sub>Module `camera` line 214</sub>
+<sub>Module `camera` line 243</sub>
 
-```ogt
-column CameraExposureMode {
-  doc "A CameraExposureMode field."
-  array Uint32Array
-  stride 1
-  value CameraExposureMode
-}
+```rust
+/// A CameraExposureMode field.
+#[og::column(array = Uint32Array, stride = 1, value = CameraExposureMode)]
+pub struct CameraExposureMode;
 ```
 
-<sub>Module `camera` line 226</sub>
+<sub>Module `camera` line 257</sub>
 
-```ogt
-column CameraLensStatus {
-  doc "A CameraLensStatus field."
-  array Uint32Array
-  stride 1
-  value CameraLensStatus
-}
+```rust
+/// A CameraLensStatus field.
+#[og::column(array = Uint32Array, stride = 1, value = CameraLensStatus)]
+pub struct CameraLensStatus;
 ```
 
-<sub>Module `camera` line 239</sub>
+<sub>Module `camera` line 273</sub>
 
 ## Constants
 
@@ -109,8 +97,9 @@ column CameraLensStatus {
 |---|---|---|---|
 | <a id="const-MAX_CAMERA_COC_SOURCES"></a>`MAX_CAMERA_COC_SOURCES` | `number` | `4` | Maximum distinct primitive CoC sources in an interrupted camera blend; identical sources coalesce before overflow selection. |
 
-```ogt
-const MAX_CAMERA_COC_SOURCES u32 4 "Maximum distinct primitive CoC sources in an interrupted camera blend; identical sources coalesce before overflow selection."
+```rust
+/// Maximum distinct primitive CoC sources in an interrupted camera blend; identical sources coalesce before overflow selection.
+pub const MAX_CAMERA_COC_SOURCES: u32 = 4;
 ```
 
-<sub>Module `camera` line 245</sub>
+<sub>Module `camera` line 278</sub>

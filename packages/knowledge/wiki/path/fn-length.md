@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`path`](../path.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.path.length(world: World, path: Path): Result<number>
 
 Binding symbol `og_path_length` · publish builds: kept
 
-```ogt
-fn length {
-  doc "Its length along the curve."
-  param world World "The world."
-  param path Path "The path."
-  returns Result.f32 "Metres; refused for a dead path."
+```rust
+/// Its length along the curve.
+#[og::returns("Metres; refused for a dead path.")]
+pub fn length(
+    /// The world.
+    world: World,
+    /// The path.
+    path: Path,
+) -> Result<f32> {
 }
 ```
 
-<sub>Module `path` line 111</sub>
+<sub>Module `path` line 130</sub>

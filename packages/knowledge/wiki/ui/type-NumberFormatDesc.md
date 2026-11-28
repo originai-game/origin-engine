@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -21,19 +21,27 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `group` | `string \| null` | `null` | — | — | — | Explicit custom thousands separator; null follows the active locale. |
 | `point` | `string \| null` | `null` | — | — | — | Explicit custom decimal point; null follows the active locale. |
 
-```ogt
-struct NumberFormatDesc {
-  doc "How og.ui.formatNumber and the counters write a number."
-  desc true
-  field notation Notation "The notation."
-  field decimals Option.u32 "Fixed digits after the point; null uses whole grouped numbers, CLDR compact precision, or three significant digits for extended notations."
-  field exponent i32 "The value is value × 10^exponent: numbers past 1e308 (an idle game's 1.5e420 is value 1.5, exponent 420)."
-  field sign bool "A + before positive values."
-  field prefix String "Text before it ($)."
-  field suffix String "Text after it ( XP, %)."
-  field group Option.String "Explicit custom thousands separator; null follows the active locale."
-  field point Option.String "Explicit custom decimal point; null follows the active locale."
+```rust
+/// How og.ui.formatNumber and the counters write a number.
+#[og::desc]
+pub struct NumberFormatDesc {
+    /// The notation.
+    pub notation: Notation,
+    /// Fixed digits after the point; null uses whole grouped numbers, CLDR compact precision, or three significant digits for extended notations.
+    pub decimals: Option<u32>,
+    /// The value is value × 10^exponent: numbers past 1e308 (an idle game's 1.5e420 is value 1.5, exponent 420).
+    pub exponent: i32,
+    /// A + before positive values.
+    pub sign: bool,
+    /// Text before it ($).
+    pub prefix: String,
+    /// Text after it ( XP, %).
+    pub suffix: String,
+    /// Explicit custom thousands separator; null follows the active locale.
+    pub group: Option<String>,
+    /// Explicit custom decimal point; null follows the active locale.
+    pub point: Option<String>,
 }
 ```
 
-<sub>Module `ui` line 434</sub>
+<sub>Module `ui` line 559</sub>

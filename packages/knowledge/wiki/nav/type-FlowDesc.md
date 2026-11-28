@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -15,13 +15,15 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `grid` | `Navigation` | `0` | — | — | — | The grid. |
 | `targets` | `readonly Vector3[]` | `[]` | — | — | — | Where agents go: each point's cell is a target. |
 
-```ogt
-struct FlowDesc {
-  doc "A flow field over a grid."
-  desc true
-  field grid Navigation "The grid."
-  field targets List.Vector3 "Where agents go: each point's cell is a target."
+```rust
+/// A flow field over a grid.
+#[og::desc]
+pub struct FlowDesc {
+    /// The grid.
+    pub grid: Navigation,
+    /// Where agents go: each point's cell is a target.
+    pub targets: List<Vector3>,
 }
 ```
 
-<sub>Module `nav` line 425</sub>
+<sub>Module `nav` line 486</sub>

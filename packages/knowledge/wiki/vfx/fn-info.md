@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`vfx`](../vfx.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.vfx.info(world: World, asset: VfxAsset): Result<VfxInfo>
 
 Binding symbol `og_vfx_info` · publish builds: kept
 
-```ogt
-fn info {
-  doc "What a loaded composed effect holds."
-  param world World "The world."
-  param asset VfxAsset "The effect."
-  returns Result.VfxInfo "Refused for an effect not loaded in this world."
+```rust
+/// What a loaded composed effect holds.
+#[og::returns("Refused for an effect not loaded in this world.")]
+pub fn info(
+    /// The world.
+    world: World,
+    /// The effect.
+    asset: VfxAsset,
+) -> Result<VfxInfo> {
 }
 ```
 
-<sub>Module `vfx` line 114</sub>
+<sub>Module `vfx` line 137</sub>

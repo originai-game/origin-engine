@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ One child of a Cartesian blend.
 | `motion` | `string` | `""` | — | — | — | A key in GraphDesc.motions. |
 | `point` | `[number, number]` | `[0, 0]` | — | — | — | The child's x and y parameter values. |
 
-```ogt
-struct GraphPoint {
-  doc "One child of a Cartesian blend."
-  field motion String "A key in GraphDesc.motions."
-  field point Array.f32.2 "The child's x and y parameter values."
+```rust
+/// One child of a Cartesian blend.
+pub struct GraphPoint {
+    /// A key in GraphDesc.motions.
+    pub motion: String,
+    /// The child's x and y parameter values.
+    pub point: Array<f32, 2>,
 }
 ```
 
-<sub>Module `anim` line 717</sub>
+<sub>Module `anim` line 818</sub>

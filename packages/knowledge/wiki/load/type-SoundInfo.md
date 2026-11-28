@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -16,20 +16,22 @@ A loaded sound.
 | `seconds` | `number` | `0` | — | `s` | — | Its length. |
 | `chunks` | `number` | `0` | — | — | — | The chunks it was cooked in, the first included; 0 when it was cooked whole. A chunked sound is never resident whole: the engine reads its chunks from about half a second behind each playhead to four seconds ahead and drops the rest. |
 
-```ogt
-struct SoundInfo {
-  doc "A loaded sound."
-  field rate u32 "Samples per second." {
-    unit hz
-  }
-  field channels u32 "Interleaved channels."
-  field frames u32 "Samples per channel."
-  field seconds f32 "Its length." {
-    unit s
-  }
-  field chunks u32 "The chunks it was cooked in, the first included; 0 when it was cooked whole. A chunked sound is never resident whole: the engine reads its chunks from about half a second behind each playhead to four seconds ahead and drops the rest." {
-  }
+```rust
+/// A loaded sound.
+pub struct SoundInfo {
+    /// Samples per second.
+    #[og::unit(hz)]
+    pub rate: u32,
+    /// Interleaved channels.
+    pub channels: u32,
+    /// Samples per channel.
+    pub frames: u32,
+    /// Its length.
+    #[og::unit(s)]
+    pub seconds: f32,
+    /// The chunks it was cooked in, the first included; 0 when it was cooked whole. A chunked sound is never resident whole: the engine reads its chunks from about half a second behind each playhead to four seconds ahead and drops the rest.
+    pub chunks: u32,
 }
 ```
 
-<sub>Module `load` line 132</sub>
+<sub>Module `load` line 169</sub>

@@ -1,4 +1,4 @@
-// Burn (burn.ogt). Two octaves of value noise against the progress give the
+// Burn. Two octaves of value noise against the progress give the
 // front. Its distance in CSS px comes from the noise's gradient, measured
 // by finite difference, so the rim keeps the same width wherever the noise
 // is steep or flat. Going from the paper into the hole, the rim grades from

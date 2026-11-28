@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.input.saveBindings(world: World): string
 
 Binding symbol `og_input_save_bindings` · publish builds: kept
 
-```ogt
-fn saveBindings {
-  doc "The player's settings as text to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults."
-  param world World "The world."
-  returns String
+```rust
+/// The player's settings as text to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults.
+pub fn saveBindings(
+    /// The world.
+    world: World,
+) -> String {
 }
 ```
 
-<sub>Module `input` line 429</sub>
+<sub>Module `input` line 568</sub>

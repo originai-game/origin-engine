@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`world`](../world.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ One saved value of a type: a component of an entity, or (entity null) the type's
 | `entity` | `Entity \| null` | `null` | — | — | — | The saved entity, or null for the resource. |
 | `value` | `unknown` | `null` | — | — | — | The value's fields by name, as saved. |
 
-```ogt
-struct SaveRecord {
-  doc "One saved value of a type: a component of an entity, or (entity null) the type's resource."
-  field entity Option.Entity "The saved entity, or null for the resource."
-  field value Json "The value's fields by name, as saved."
+```rust
+/// One saved value of a type: a component of an entity, or (entity null) the type's resource.
+pub struct SaveRecord {
+    /// The saved entity, or null for the resource.
+    pub entity: Option<Entity>,
+    /// The value's fields by name, as saved.
+    pub value: Json,
 }
 ```
 
-<sub>Module `world` line 54</sub>
+<sub>Module `world` line 59</sub>

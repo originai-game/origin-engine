@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`transform`](../transform.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.transform.fromAxisAngle(axis: Vector3, angle: number): Quaternion
 
 Binding symbol `og_transform_from_axis_angle` · publish builds: kept
 
-```ogt
-fn fromAxisAngle {
-  doc "A rotation about an axis, as three.js Quaternion.setFromAxisAngle."
-  param axis Vector3 "A unit axis."
-  param angle f32 "The angle in radians."
-  returns Quaternion
+```rust
+/// A rotation about an axis, as three.js Quaternion.setFromAxisAngle.
+pub fn fromAxisAngle(
+    /// A unit axis.
+    axis: Vector3,
+    /// The angle in radians.
+    angle: f32,
+) -> Quaternion {
 }
 ```
 
-<sub>Module `transform` line 229</sub>
+<sub>Module `transform` line 285</sub>

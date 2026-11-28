@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -23,31 +23,39 @@ A wheel of an og.Vehicle as the last step left it, for drawing.
 | `groundEntity` | `Entity` | `0` | — | — | — | Ground collider entity; zero airborne. |
 | `angularVelocity` | `number` | `0` | — | — | — | Wheel angular speed in rad/s, positive forwards in either profile. |
 
-```ogt
-struct WheelPose {
-  doc "A wheel of an og.Vehicle as the last step left it, for drawing."
-  field position Vector3 "The wheel's centre in world space." {
-    unit m
-  }
-  field quaternion Quaternion "Its rotation (steering and spin) in world space."
-  field contact bool "Whether it touches the ground."
-  field slip f32 "Regularised combined slip in either profile: zero gripping, towards one sliding; zero airborne." {
-    min 0
-    max 1
-  }
-  field sideSpeed f32 "How fast the tyre's contact moves sideways over the ground (along its axle; 0 in the air and in 2D): a slide's speed, for the squeal's pitch or a skid mark's darkness." {
-    unit mps
-  }
-  field entity Entity "The wheel's og.VehicleWheel entity; 0 for a vehicle's implicit wheels."
-  field suspensionCompression f32 "Rest length minus current suspension length in metres; negative at droop." {
-    unit m
-  }
-  field load f32 "Normal load in newtons; zero airborne."
-  field contactPoint Vector3 "Contact point in world space; zero airborne."
-  field contactNormal Vector3 "Ground normal in world space; zero airborne."
-  field groundEntity Entity "Ground collider entity; zero airborne."
-  field angularVelocity f32 "Wheel angular speed in rad/s, positive forwards in either profile."
+```rust
+/// A wheel of an og.Vehicle as the last step left it, for drawing.
+pub struct WheelPose {
+    /// The wheel's centre in world space.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Its rotation (steering and spin) in world space.
+    pub quaternion: Quaternion,
+    /// Whether it touches the ground.
+    pub contact: bool,
+    /// Regularised combined slip in either profile: zero gripping, towards one sliding; zero airborne.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub slip: f32,
+    /// How fast the tyre's contact moves sideways over the ground (along its axle; 0 in the air and in 2D): a slide's speed, for the squeal's pitch or a skid mark's darkness.
+    #[og::unit(mps)]
+    pub sideSpeed: f32,
+    /// The wheel's og.VehicleWheel entity; 0 for a vehicle's implicit wheels.
+    pub entity: Entity,
+    /// Rest length minus current suspension length in metres; negative at droop.
+    #[og::unit(m)]
+    pub suspensionCompression: f32,
+    /// Normal load in newtons; zero airborne.
+    pub load: f32,
+    /// Contact point in world space; zero airborne.
+    pub contactPoint: Vector3,
+    /// Ground normal in world space; zero airborne.
+    pub contactNormal: Vector3,
+    /// Ground collider entity; zero airborne.
+    pub groundEntity: Entity,
+    /// Wheel angular speed in rad/s, positive forwards in either profile.
+    pub angularVelocity: f32,
 }
 ```
 
-<sub>Module `physics` line 2486</sub>
+<sub>Module `physics` line 2785</sub>

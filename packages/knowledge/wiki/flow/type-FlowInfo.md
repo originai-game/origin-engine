@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ What og.flow.load prepared.
 | `chapters` | `readonly string[]` | `[]` | — | — | — | Its chapters' i18n keys (`og-flow-chapter`), in file order. |
 | `endings` | `readonly string[]` | `[]` | — | — | — | Its endings (`og-flow-ending`), in file order. |
 
-```ogt
-struct FlowInfo {
-  doc "What og.flow.load prepared."
-  field dialogue String "The dialogue."
-  field segments List.String "Its flow nodes (those with `og-flow`), in file order."
-  field chapters List.String "Its chapters' i18n keys (`og-flow-chapter`), in file order."
-  field endings List.String "Its endings (`og-flow-ending`), in file order."
+```rust
+/// What og.flow.load prepared.
+pub struct FlowInfo {
+    /// The dialogue.
+    pub dialogue: String,
+    /// Its flow nodes (those with `og-flow`), in file order.
+    pub segments: List<String>,
+    /// Its chapters' i18n keys (`og-flow-chapter`), in file order.
+    pub chapters: List<String>,
+    /// Its endings (`og-flow-ending`), in file order.
+    pub endings: List<String>,
 }
 ```
 
-<sub>Module `flow` line 17</sub>
+<sub>Module `flow` line 19</sub>

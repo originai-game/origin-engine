@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -21,33 +21,35 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `duration` | `number` | `0` | ≥ 0 | `s` | — | Seconds a crossing takes; 0 is the kind's own. |
 | `game` | `boolean` | `false` | — | — | — | The game moves the agent across (an animation, a cutscene): og.nav holds it at the start until og.nav.finishLink, then lands it at the end. |
 
-```ogt
-struct NavLinkDesc {
-  doc "An off-mesh link: a way between two points of a navmesh its surface does not join (a gap to jump, a ladder, a door, a teleporter). Each end snaps to the polygon under it within 1 m."
-  desc true
-  field start Vector3 "Where the agent leaves the surface." {
-    unit m
-  }
-  field end Vector3 "Where it lands." {
-    unit m
-  }
-  field kind NavLinkKind "How it crosses."
-  field bidirectional bool "Crossed both ways; false: from start to end only." {
-    default true
-  }
-  field cost f32 "What crossing costs a path, in metres of walking; 0 is the link's length. A dear link loses to a shorter walk round." {
-    min 0
-    unit m
-  }
-  field open bool "A closed link is never planned across (a shut door); agents re-plan when it opens or closes." {
-    default true
-  }
-  field duration f32 "Seconds a crossing takes; 0 is the kind's own." {
-    min 0
-    unit s
-  }
-  field game bool "The game moves the agent across (an animation, a cutscene): og.nav holds it at the start until og.nav.finishLink, then lands it at the end."
+```rust
+/// An off-mesh link: a way between two points of a navmesh its surface does not join (a gap to jump, a ladder, a door, a teleporter). Each end snaps to the polygon under it within 1 m.
+#[og::desc]
+pub struct NavLinkDesc {
+    /// Where the agent leaves the surface.
+    #[og::unit(m)]
+    pub start: Vector3,
+    /// Where it lands.
+    #[og::unit(m)]
+    pub end: Vector3,
+    /// How it crosses.
+    pub kind: NavLinkKind,
+    /// Crossed both ways; false: from start to end only.
+    #[og::default(true)]
+    pub bidirectional: bool,
+    /// What crossing costs a path, in metres of walking; 0 is the link's length. A dear link loses to a shorter walk round.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub cost: f32,
+    /// A closed link is never planned across (a shut door); agents re-plan when it opens or closes.
+    #[og::default(true)]
+    pub open: bool,
+    /// Seconds a crossing takes; 0 is the kind's own.
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub duration: f32,
+    /// The game moves the agent across (an animation, a cutscene): og.nav holds it at the start until og.nav.finishLink, then lands it at the end.
+    pub game: bool,
 }
 ```
 
-<sub>Module `nav` line 257</sub>
+<sub>Module `nav` line 288</sub>

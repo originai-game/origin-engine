@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -19,33 +19,35 @@ Token `og.Afterimage`, registered under the schema name `og.Afterimage`; its val
 | `additive` | `boolean` | `false` | — | — | — | Add the ghosts instead of blending them. |
 | `active` | `boolean` | `true` | — | — | — | Record new ghosts; false lets the existing ones fade out. |
 
-```ogt
-component Afterimage {
-  doc "Ghosts of the entity's og.Sprite: every `intervalTicks` ticks its pose (position, rotation, scale, frame, flips) is kept, and the last `count` are drawn behind it, fading from `opacity` to 0, tinted by color. A dash, a speed-up, a teleport. The history is world state (the og.sprite state block)."
-  field count u32 "How many ghosts." {
-    default 4
-    min 0
-    max 16
-  }
-  field intervalTicks u32 "Ticks between ghosts." {
-    default 3
-    min 1
-    unit ticks
-  }
-  field opacity f32 "The newest ghost's alpha." {
-    default 0.5
-    min 0
-    max 1
-    tunable true
-  }
-  field color Color "A linear tint (above 1 with additive, a glow)." {
-    default 1 1 1
-  }
-  field additive bool "Add the ghosts instead of blending them."
-  field active bool "Record new ghosts; false lets the existing ones fade out." {
-    default true
-  }
+```rust
+/// Ghosts of the entity's og.Sprite: every `intervalTicks` ticks its pose (position, rotation, scale, frame, flips) is kept, and the last `count` are drawn behind it, fading from `opacity` to 0, tinted by color. A dash, a speed-up, a teleport. The history is world state (the og.sprite state block).
+#[og::component]
+pub struct Afterimage {
+    /// How many ghosts.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(16)]
+    pub count: u32,
+    /// Ticks between ghosts.
+    #[og::default(3)]
+    #[og::min(1)]
+    #[og::unit(ticks)]
+    pub intervalTicks: u32,
+    /// The newest ghost's alpha.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub opacity: f32,
+    /// A linear tint (above 1 with additive, a glow).
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// Add the ghosts instead of blending them.
+    pub additive: bool,
+    /// Record new ghosts; false lets the existing ones fade out.
+    #[og::default(true)]
+    pub active: bool,
 }
 ```
 
-<sub>Module `render` line 2773</sub>
+<sub>Module `render` line 3094</sub>

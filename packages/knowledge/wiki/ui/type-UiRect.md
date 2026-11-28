@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -15,22 +15,22 @@ A rectangle of the play surface.
 | `width` | `number` | `0` | — | `cssPx` | — | Its width. |
 | `height` | `number` | `0` | — | `cssPx` | — | Its height. |
 
-```ogt
-struct UiRect {
-  doc "A rectangle of the play surface."
-  field x f32 "Its left edge." {
-    unit cssPx
-  }
-  field y f32 "Its top edge." {
-    unit cssPx
-  }
-  field width f32 "Its width." {
-    unit cssPx
-  }
-  field height f32 "Its height." {
-    unit cssPx
-  }
+```rust
+/// A rectangle of the play surface.
+pub struct UiRect {
+    /// Its left edge.
+    #[og::unit(cssPx)]
+    pub x: f32,
+    /// Its top edge.
+    #[og::unit(cssPx)]
+    pub y: f32,
+    /// Its width.
+    #[og::unit(cssPx)]
+    pub width: f32,
+    /// Its height.
+    #[og::unit(cssPx)]
+    pub height: f32,
 }
 ```
 
-<sub>Module `ui` line 222</sub>
+<sub>Module `ui` line 299</sub>

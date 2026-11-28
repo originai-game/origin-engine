@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -17,14 +17,18 @@ A string: one of the variants below. The zero value is `"none"`.
 | `"medium"` | og.render.applyQuality(world, "medium"). |
 | `"high"` | og.render.applyQuality(world, "high"). |
 
-```ogt
-enum QualityPreset {
-  doc "The preset RenderSettings' quality fields were last written with (RenderSettings.quality)."
-  variant none "No preset applied: the fields are their defaults or the game's own."
-  variant low "og.render.applyQuality(world, \"low\")."
-  variant medium "og.render.applyQuality(world, \"medium\")."
-  variant high "og.render.applyQuality(world, \"high\")."
+```rust
+/// The preset RenderSettings' quality fields were last written with (RenderSettings.quality).
+pub enum QualityPreset {
+    /// No preset applied: the fields are their defaults or the game's own.
+    none,
+    /// og.render.applyQuality(world, "low").
+    low,
+    /// og.render.applyQuality(world, "medium").
+    medium,
+    /// og.render.applyQuality(world, "high").
+    high,
 }
 ```
 
-<sub>Module `render` line 721</sub>
+<sub>Module `render` line 888</sub>

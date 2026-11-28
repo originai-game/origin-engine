@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -22,22 +22,30 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `cellColliders` | `boolean` | `false` | — | — | — | Off the orthogonal grid, one collider per solid cell (a diamond or hexagon) instead of one per connected solid region (its outline, the default). |
 | `visible` | `boolean` | `true` | — | — | — | Whether it is drawn. |
 
-```ogt
-struct TileLayerDesc {
-  doc "One layer of a map og.tilemap.create makes (empty)."
-  desc true
-  field name String "Its name (unique in the map)."
-  field tileset u32 "The index of its tileset in TilemapDesc.tilesets."
-  field terrain String "An auto-tiling terrain of that tileset: a terrain layer (cells 1 or 0); empty for a tile layer."
-  field z i32 "Its sprite-layer offset from Tilemap.layer."
-  field collision bool "Its solid tiles collide."
-  field colliderLayers u32 "Its colliders' collision layers (0: Tilemap.colliderLayers)."
-  field colliderMask u32 "The layers its colliders collide with (0: every layer)."
-  field cellColliders bool "Off the orthogonal grid, one collider per solid cell (a diamond or hexagon) instead of one per connected solid region (its outline, the default)."
-  field visible bool "Whether it is drawn." {
-    default true
-  }
+```rust
+/// One layer of a map og.tilemap.create makes (empty).
+#[og::desc]
+pub struct TileLayerDesc {
+    /// Its name (unique in the map).
+    pub name: String,
+    /// The index of its tileset in TilemapDesc.tilesets.
+    pub tileset: u32,
+    /// An auto-tiling terrain of that tileset: a terrain layer (cells 1 or 0); empty for a tile layer.
+    pub terrain: String,
+    /// Its sprite-layer offset from Tilemap.layer.
+    pub z: i32,
+    /// Its solid tiles collide.
+    pub collision: bool,
+    /// Its colliders' collision layers (0: Tilemap.colliderLayers).
+    pub colliderLayers: u32,
+    /// The layers its colliders collide with (0: every layer).
+    pub colliderMask: u32,
+    /// Off the orthogonal grid, one collider per solid cell (a diamond or hexagon) instead of one per connected solid region (its outline, the default).
+    pub cellColliders: bool,
+    /// Whether it is drawn.
+    #[og::default(true)]
+    pub visible: bool,
 }
 ```
 
-<sub>Module `tilemap` line 104</sub>
+<sub>Module `tilemap` line 134</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -17,14 +17,19 @@ Token `og.FlowChoice`, registered under the schema name `og.FlowChoice`; its val
 | `index` | `number` | `0` | — | — | — | The ChoiceView.index taken. |
 | `timedOut` | `boolean` | `false` | — | — | — | Nothing was chosen in the window: the default was taken. |
 
-```ogt
-event FlowChoice {
-  doc "A flow took a choice at its cut (before og.story ran it)."
-  field flow Entity "The flow."
-  field node String "The node (at most 63 bytes)."
-  field index u32 "The ChoiceView.index taken."
-  field timedOut bool "Nothing was chosen in the window: the default was taken."
+```rust
+/// A flow took a choice at its cut (before og.story ran it).
+#[og::event]
+pub struct FlowChoice {
+    /// The flow.
+    pub flow: Entity,
+    /// The node (at most 63 bytes).
+    pub node: String,
+    /// The ChoiceView.index taken.
+    pub index: u32,
+    /// Nothing was chosen in the window: the default was taken.
+    pub timedOut: bool,
 }
 ```
 
-<sub>Module `flow` line 275</sub>
+<sub>Module `flow` line 359</sub>

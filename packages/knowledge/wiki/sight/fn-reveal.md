@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`sight`](../sight.md) · [index](../index.md)
 
@@ -25,16 +25,23 @@ og.sight.reveal(world: World, team: number, point: Vector3, radius: number): Res
 
 Binding symbol `og_sight_reveal` · publish builds: kept
 
-```ogt
-fn reveal {
-  doc "Mark the ground within a radius of a point as explored by a team without anyone seeing it: a map bought, a scout's report, the start area. Lasts until og.sight.forget."
-  aliases "reveal map, uncover fog, explore area, show map, remove fog of war"
-  param world World "The world."
-  param team u32 "The team (0 to 31)."
-  param point Vector3 "The centre, in world space."
-  param radius f32 "How far around it, in metres."
-  returns Result.Void "Refused for a world without an og.SightMap, a team over 31, or a point or radius that is not finite."
+```rust
+/// Mark the ground within a radius of a point as explored by a team without anyone seeing it: a map bought, a scout's report, the start area. Lasts until og.sight.forget.
+#[og::aliases("reveal map, uncover fog, explore area, show map, remove fog of war")]
+#[og::returns(
+    "Refused for a world without an og.SightMap, a team over 31, or a point or radius that is not finite."
+)]
+pub fn reveal(
+    /// The world.
+    world: World,
+    /// The team (0 to 31).
+    team: u32,
+    /// The centre, in world space.
+    point: Vector3,
+    /// How far around it, in metres.
+    radius: f32,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `sight` line 84</sub>
+<sub>Module `sight` line 106</sub>

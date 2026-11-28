@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `audio` module
 
@@ -11,11 +11,11 @@ The stream, not the PCM, is world state: snapshots, restore and the world hash c
 - **Core** (what most games use): `og.AudioSource`, `SoundDesc`, `og.audio.createSound`; 35 more are advanced (`og api show audio --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module audio {
-  doc "Sound: inside the tick, the engine's og.audio system (after the game's systems and physics) turns AudioSource changes into a deterministic, time-stamped command stream; outside the tick the host's mixer renders it (an AudioWorklet on the web, the output device, a capture or a null sink natively)."
-  doc "The stream, not the PCM, is world state: snapshots, restore and the world hash cover it, and nothing a sink does reaches the world. Spatial sound is computed in the tick, from world transforms (og.Transform down og.Parent), so it is in the stream."
-  # declarations follow, each on its own page
+```rust
+//! Sound: inside the tick, the engine's og.audio system (after the game's systems and physics) turns AudioSource changes into a deterministic, time-stamped command stream; outside the tick the host's mixer renders it (an AudioWorklet on the web, the output device, a capture or a null sink natively).
+//! The stream, not the PCM, is world state: snapshots, restore and the world hash cover it, and nothing a sink does reaches the world. Spatial sound is computed in the tick, from world transforms (og.Transform down og.Parent), so it is in the stream.
+#![og::module(audio, core(AudioSource, createSound, SoundDesc))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `audio` line 1</sub>
@@ -74,49 +74,37 @@ Each is a factory, `AudioBus(value?, options?)`, that makes one field of a compo
 | <a id="column-PanningModel"></a>`PanningModel` | `PanningModel` | `Uint32Array` | 1 | A PanningModel field: the variant's index. |
 | <a id="column-AudioEventOrder"></a>`AudioEventOrder` | `AudioEventOrder` | `Uint32Array` | 1 | A AudioEventOrder field: the variant's index. |
 
-```ogt
-column AudioBus {
-  doc "An AudioBus field: the variant's index."
-  array Uint32Array
-  stride 1
-  value AudioBus
-}
+```rust
+/// An AudioBus field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = AudioBus)]
+pub struct AudioBus;
 ```
 
-<sub>Module `audio` line 21</sub>
+<sub>Module `audio` line 35</sub>
 
-```ogt
-column AudioResampler {
-  doc "An AudioResampler field: the variant's index."
-  array Uint32Array
-  stride 1
-  value AudioResampler
-}
+```rust
+/// An AudioResampler field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = AudioResampler)]
+pub struct AudioResampler;
 ```
 
-<sub>Module `audio` line 40</sub>
+<sub>Module `audio` line 55</sub>
 
-```ogt
-column PanningModel {
-  doc "A PanningModel field: the variant's index."
-  array Uint32Array
-  stride 1
-  value PanningModel
-}
+```rust
+/// A PanningModel field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = PanningModel)]
+pub struct PanningModel;
 ```
 
-<sub>Module `audio` line 47</sub>
+<sub>Module `audio` line 59</sub>
 
-```ogt
-column AudioEventOrder {
-  doc "A AudioEventOrder field: the variant's index."
-  array Uint32Array
-  stride 1
-  value AudioEventOrder
-}
+```rust
+/// A AudioEventOrder field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = AudioEventOrder)]
+pub struct AudioEventOrder;
 ```
 
-<sub>Module `audio` line 497</sub>
+<sub>Module `audio` line 528</sub>
 
 ## Constants
 
@@ -129,38 +117,44 @@ column AudioEventOrder {
 | <a id="const-SOUND_CULLED"></a>`SOUND_CULLED` | `number` | `4` | SoundEnded.reason: more sources played than Audio.maxVoices and this one stood lowest (priority, then volume, then age). |
 | <a id="const-SOUND_RETRIGGERED"></a>`SOUND_RETRIGGERED` | `number` | `5` | SoundEnded.reason: AudioSource.retrigger started the sound again from the top; a new voice plays it. |
 
-```ogt
-const SOUND_FINISHED u32 0 "SoundEnded.reason: a one-shot played to its end."
+```rust
+/// SoundEnded.reason: a one-shot played to its end.
+pub const SOUND_FINISHED: u32 = 0;
 ```
 
-<sub>Module `audio` line 6</sub>
+<sub>Module `audio` line 5</sub>
 
-```ogt
-const SOUND_STOPPED u32 1 "SoundEnded.reason: `playing` was set to false."
-```
-
-<sub>Module `audio` line 7</sub>
-
-```ogt
-const SOUND_REMOVED u32 2 "SoundEnded.reason: the AudioSource was removed from a living entity."
+```rust
+/// SoundEnded.reason: `playing` was set to false.
+pub const SOUND_STOPPED: u32 = 1;
 ```
 
 <sub>Module `audio` line 8</sub>
 
-```ogt
-const SOUND_REPLACED u32 3 "SoundEnded.reason: `sound` changed while it played."
-```
-
-<sub>Module `audio` line 9</sub>
-
-```ogt
-const SOUND_CULLED u32 4 "SoundEnded.reason: more sources played than Audio.maxVoices and this one stood lowest (priority, then volume, then age)."
-```
-
-<sub>Module `audio` line 10</sub>
-
-```ogt
-const SOUND_RETRIGGERED u32 5 "SoundEnded.reason: AudioSource.retrigger started the sound again from the top; a new voice plays it."
+```rust
+/// SoundEnded.reason: the AudioSource was removed from a living entity.
+pub const SOUND_REMOVED: u32 = 2;
 ```
 
 <sub>Module `audio` line 11</sub>
+
+```rust
+/// SoundEnded.reason: `sound` changed while it played.
+pub const SOUND_REPLACED: u32 = 3;
+```
+
+<sub>Module `audio` line 14</sub>
+
+```rust
+/// SoundEnded.reason: more sources played than Audio.maxVoices and this one stood lowest (priority, then volume, then age).
+pub const SOUND_CULLED: u32 = 4;
+```
+
+<sub>Module `audio` line 17</sub>
+
+```rust
+/// SoundEnded.reason: AudioSource.retrigger started the sound again from the top; a new voice plays it.
+pub const SOUND_RETRIGGERED: u32 = 5;
+```
+
+<sub>Module `audio` line 20</sub>

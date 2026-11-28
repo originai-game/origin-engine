@@ -81,7 +81,7 @@ dates, no absolute paths, files in sorted order
 - `worker`, `wasm` and `lanes` are the served names; `names` maps each
   content-hashed file's own name to its served one (`{}` in a dev build).
 - `engine.version` is the engine that built it; `engine.pinned` is
-  project.ogt's `engine`. `probe` is read from the copied wasm's own
+  `og-project.json`'s `engine`. `probe` is read from the copied wasm's own
   `hello` (`build` `publish`, or `release` for a dev build).
 - `variant` is `publish`, or `full` for a dev build (§Variants); the game's profile is `game.profile`.
 - `assets` is `null`, or `{ "base", "origin" }` for a build whose package
@@ -121,8 +121,8 @@ dates, no absolute paths, files in sorted order
 ### Delivery bundles
 
 `project.ts.packs` partitions the cook into ordinary runtime bundles. The base
-manifest is `cooked/.cook.ogt`; each other manifest is
-`cooked/delivery/<id>/.cook.ogt`. A manifest's `requires` entries name dependency
+manifest is `cooked/bundle.ogb`; each other manifest is
+`cooked/delivery/<id>/bundle.ogb`. A manifest's `requires` entries name dependency
 manifests relative to its directory, with byte size, content hash and SHA-384
 integrity. Boot preloads the base dependency closure once and checks the pins.
 Later `og.load.bundle` and catalog loads use the same dependency loader. A bundle
@@ -192,14 +192,14 @@ chunked sound's later chunks are fetched ahead of its playheads.
 ### Asset base
 
 A build can boot its package from another origin, a CDN, instead of the
-page's directory: `og build --assets <url>`, else project.ogt `publish {
-assets "<url>" }`. The URL is the directory holding `cooked/`: absolute
+page's directory: `og build --assets <url>`, else `project.ts` `publish.assets`.
+The URL is the directory holding `cooked/`: absolute
 `https://` (`http://` only on localhost), without credentials, query or
 fragment (`crates/og-cli/src/publish.rs` `asset_base`).
 
 - **The cook** writes each output's, streaming pack's and og.motion
-  model's Subresource Integrity, `integrity "sha384-…"`, in
-  `cooked/.cook.ogt` beside its FNV hash.
+  model's Subresource Integrity (`sha384-…`) in
+  `cooked/bundle.ogb` beside its FNV hash.
 - **The build** writes the page's configuration `assets: { base,
   manifest }` (the manifest's own integrity) and og-build.json's `assets:
   { base, origin }`, and points the service worker's `cooked/` files at the
@@ -249,7 +249,7 @@ Chrome, intact, with one byte changed and with its manifest changed.
 
 og.load.data reads a game's content catalogs
 from a content base, which is not the asset base: `og build
---content <url>`, else project.ogt `publish { content "<url>" }`, under
+--content <url>`, else `project.ts` `publish.content`, under
 the asset base's rules for the URL. The build writes the page's
 configuration `content` and og-build.json's `content: { base, origin }`;
 the Worker reads `<base>/<catalog>/<version>/manifest.json` (against the
@@ -320,8 +320,8 @@ One engine module per download. Every publish build ships the same
 publish module, single-threaded and lanes, whatever the game's profile:
 its capabilities are split modules a page fetches on first use (§Modules),
 so a 2D game downloads no 3D world and a 3D game or a film can hold a 2D
-minigame. The cook records the profile in cooked/.cook.ogt (`profile
-"3d"` or `"2d"`, from project.ogt's `create { form }`: og-bundle's
+minigame. The cook records the profile in `cooked/bundle.ogb` (`"3d"` or
+`"2d"`, from `project.ts`'s `create.form`: og-bundle's
 `look::Profile`) as the project's default, which picks the physics
 simulation a world starts with; it walls nothing off:
 
@@ -449,15 +449,15 @@ for a CDN build, the copied file's for a local one), so the browser
 refuses other bytes; a module a call loads synchronously and a lanes pool
 Worker's own fetch are not checked.
 
-**What content needs.** The cook records in cooked/.cook.ogt the modules
-each asset needs, `modules nav physics` in its block (sorted, absent when
-none): its own records' (the IDL's `split` line on a module or a record:
-`RigidBody` is in `physics`, which adds the simulation of the scene's
-`resource og.Physics { profile }`, else of the project's profile), its
-kind's (a dialogue `story`, a video `video`, a navmesh `nav`), and those of every asset it places or plays (a
-scene's sub-scenes, prefabs and models, a timeline's clips and scenes).
-A top-level `modules` line is the bundle's: its boot scene's (project.ogt
-`scene` through `scenes`), or every asset's when project.ogt names none.
+**What content needs.** The cook records in `cooked/bundle.ogb` the modules
+each asset needs (sorted, absent when none): its own records' (the IDL's
+`split(...)` attribute on a module or a record: `RigidBody` is in `physics`,
+which adds the simulation of the scene's `og.Physics` resource, else of the
+project's profile), its kind's (a dialogue `story`, a video `video`, a
+navmesh `nav`), and those of every asset it places or plays (a scene's
+sub-scenes, prefabs and models, a timeline's clips and scenes). The
+bundle's top-level `modules` list is its boot scene's (`project.ts` `scene`
+through `scenes`), or every asset's when `project.ts` names none.
 The engine asks its host for them as content is prepared (og-runtime's
 `world::needs`, the `prefetch_modules` hook): og.load.bundle as the bundle
 opens; og.load.scene, og.scene.preload, og.scene.change and a sub-scene
@@ -572,15 +572,15 @@ with at most 20 load failures a sample and 100 a session.
 build's `sourcemaps/` privately under `sourcemaps.build`, and map a
 crash's `stack` with `mapStack` when they show it.
 
-## project.ogt `publish`
+## `project.ts` `publish`
 
-The `publish` block's keys, values and defaults are in the doc comment of
+The `publish` object's keys, values and defaults are in the doc comment of
 `crates/og-cli/src/publish.rs`, which checks every value before a build
 and names the line of a bad one. `probe` is checked but chooses nothing: a
 `--publish` build serves the player members and a dev build every member.
 
 A build replaces its output directory whole, so it refuses one that is the
-project or an ancestor of it, holds a `project.ogt`, or is not empty and
+project or an ancestor of it, holds an `og-project.json`, or is not empty and
 holds no `og-build.json` from an earlier build; a build that fails removes
 what it wrote.
 
@@ -718,14 +718,14 @@ the game (any site, any origin) hears the same as messages.
   `{ source: "origin-engine", type, detail }` with target origin `*`:
   the details carry no secret, and the host checks `event.source` is the
   game's iframe and `data.source` is `origin-engine`.
-- project.ogt `publish { loading engine | game | page }` picks who draws
+- `project.ts` `publish.loading` (`"engine" | "game" | "page"`) picks who draws
   the loading screen (`og api show loading`): `engine` the splash;
   `game` the splash until the first frame, then the game's own frames,
   the clock running, until og.loading.done (then the gate, with
   `gate tap`); `page` no splash and the canvas hidden, the clock
   running and its frames preparing, until og.loading.done (then the
   gate, with `gate tap`), the host drawing its loader from the events
-  above. `publish { loading_labels { fetch "…" … } }` names the
+  above. `publish.loadingLabels` names the
   splash's caption per stage. og build writes them into the page's
   configuration as `bootScreen` and `stageLabels`, and og-build.json's
   `display.loading` says which.
@@ -880,7 +880,7 @@ answer, link)`, optional `poll`; the shapes `PlatformCall`,
 `PlatformAnswer`, `PlatformNotice`, `PlatformLink`) and a `RoomProvider`
 (`host`, `handle(ops, deliver)`, optional `attach(deliver)`; `RoomOp` and
 `RoomEvent` are og-net's protocol). The vocabulary is the IDL's:
-`platform.ogt`'s list constants (`SERVICE_METHODS`, `CORE_ONLY_METHODS`,
+`platform.rs`'s list constants (`SERVICE_METHODS`, `CORE_ONLY_METHODS`,
 `HOST_EXTENSIONS`, `ERROR_CODES` and `RETRYABLE_CODES`) are generated into
 `src/generated/vocabulary.ts` by `og api gen` and re-exported by
 `provider.ts` (`CORE_METHODS` is the core-only methods plus the service
@@ -1004,7 +1004,7 @@ and prints one line on stdout when ready:
 - **`GET _dev/status`** answers
   `{ready, build, error, last?: {kind: "files"|"code"|"reload", ms, at, steps}}`.
   `build` changes only on a cold restart (the first build, a
-  `project.ogt` change); `error` is the current cook, bundle or type
+  `project.ts` or `og-project.json` change); `error` is the current cook, bundle or type
   error, else null.
 - **`_dev/socket`** (`new URL("_dev/socket", document.baseURI)`, ws or
   wss): text JSON, each message well under 1 MiB, since file bytes are

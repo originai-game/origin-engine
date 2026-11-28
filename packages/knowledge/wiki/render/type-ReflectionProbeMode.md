@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -15,12 +15,14 @@ A string: one of the variants below. The zero value is `"baked"`.
 | `"baked"` | Once: read from the project's cook cache when `og bake probes` wrote it there, otherwise rendered on its first frame and kept. Static rooms. |
 | `"realtime"` | Again every `interval` ticks, so moving things show in it (a cost per update of six faces). |
 
-```ogt
-enum ReflectionProbeMode {
-  doc "When a reflection probe's cube is rendered."
-  variant baked "Once: read from the project's cook cache when `og bake probes` wrote it there, otherwise rendered on its first frame and kept. Static rooms."
-  variant realtime "Again every `interval` ticks, so moving things show in it (a cost per update of six faces)."
+```rust
+/// When a reflection probe's cube is rendered.
+pub enum ReflectionProbeMode {
+    /// Once: read from the project's cook cache when `og bake probes` wrote it there, otherwise rendered on its first frame and kept. Static rooms.
+    baked,
+    /// Again every `interval` ticks, so moving things show in it (a cost per update of six faces).
+    realtime,
 }
 ```
 
-<sub>Module `render` line 3027</sub>
+<sub>Module `render` line 3400</sub>

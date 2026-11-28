@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.render.applyLook(world: World, look: Look): Result<void>
 
 Binding symbol `og_render_apply_look` · publish builds: kept
 
-```ogt
-fn applyLook {
-  doc "Apply a look: every resource the look names is replaced whole (the fields it sets take its values, the rest their defaults; PostEffects.flash and PostEffects.shakeTrauma keep theirs), and the UI is configured with its style, keeping the rest of the last UiDesc. Resources it does not name are left as they are. Inside a system, the system must declare those resources among its writes, except the art contract's, which are left as they are when undeclared. A look that switches the stylisation starts TAA's history over."
-  param world World "The world whose look changes."
-  param look Look "The look, from og.load.look."
-  returns Result.Void "Refused for a look not loaded in this world, one in a streaming group that is not resident (the reason names it), or a resource the system did not declare."
+```rust
+/// Apply a look: every resource the look names is replaced whole (the fields it sets take its values, the rest their defaults; PostEffects.flash and PostEffects.shakeTrauma keep theirs), and the UI is configured with its style, keeping the rest of the last UiDesc. Resources it does not name are left as they are. Inside a system, the system must declare those resources among its writes, except the art contract's, which are left as they are when undeclared. A look that switches the stylisation starts TAA's history over.
+#[og::returns(
+    "Refused for a look not loaded in this world, one in a streaming group that is not resident (the reason names it), or a resource the system did not declare."
+)]
+pub fn applyLook(
+    /// The world whose look changes.
+    world: World,
+    /// The look, from og.load.look.
+    look: Look,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `render` line 3114</sub>
+<sub>Module `render` line 3509</sub>

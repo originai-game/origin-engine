@@ -1190,7 +1190,7 @@ function main(argv: string[]): number {
 
 /**
  * The art a generated UI style asks for: `art-requests.json`, written by
- * `og style new` beside its `style.ogt` (og-ui's `style_gen::art_requests_json`,
+ * `og style new` beside its style declaration (og-ui's `style_gen::art_requests_json`,
  * docs/ui.md §3.3).
  */
 export interface StyleArtRequests {

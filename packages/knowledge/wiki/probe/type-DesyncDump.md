@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -16,15 +16,20 @@ The first desync of this peer's lockstep session (og.net), as `dump_desync` writ
 | `remote` | `unknown` | `null` | — | — | — | The other peer: `{ peer, player, hash }`. |
 | `diff` | `unknown` | `null` | — | — | — | What differs: `{ components: [{ entity, component, fields: [{ field, local, remote }] }], entities: { onlyLocal, onlyRemote }, resources, events, blocks, allocator }`, in the local world's entity order; `{ pending }` until the other peer's snapshot arrived. |
 
-```ogt
-struct DesyncDump {
-  doc "The first desync of this peer's lockstep session (og.net), as `dump_desync` writes it."
-  field desync bool "Whether a desync happened; false lists the ticks compared with each peer so far."
-  field tick Option.u32 "The first divergent tick: og.Time.tick of the two worlds that differ."
-  field local Json "This peer: `{ peer, player, hash }`."
-  field remote Json "The other peer: `{ peer, player, hash }`."
-  field diff Json "What differs: `{ components: [{ entity, component, fields: [{ field, local, remote }] }], entities: { onlyLocal, onlyRemote }, resources, events, blocks, allocator }`, in the local world's entity order; `{ pending }` until the other peer's snapshot arrived."
+```rust
+/// The first desync of this peer's lockstep session (og.net), as `dump_desync` writes it.
+pub struct DesyncDump {
+    /// Whether a desync happened; false lists the ticks compared with each peer so far.
+    pub desync: bool,
+    /// The first divergent tick: og.Time.tick of the two worlds that differ.
+    pub tick: Option<u32>,
+    /// This peer: `{ peer, player, hash }`.
+    pub local: Json,
+    /// The other peer: `{ peer, player, hash }`.
+    pub remote: Json,
+    /// What differs: `{ components: [{ entity, component, fields: [{ field, local, remote }] }], entities: { onlyLocal, onlyRemote }, resources, events, blocks, allocator }`, in the local world's entity order; `{ pending }` until the other peer's snapshot arrived.
+    pub diff: Json,
 }
 ```
 
-<sub>Module `probe` line 596</sub>
+<sub>Module `probe` line 803</sub>

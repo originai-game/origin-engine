@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `motion` module
 
@@ -11,11 +11,25 @@ Presentation only (docs/design.md §2.4): the generated pose replaces og.anim's 
 - **Core** (what most games use): `og.MotionAgent`, `PoseGoalDesc`, `FaceGoalDesc`, `WalkGoalDesc`, `JumpGoalDesc`, `og.motion.pose`, `og.motion.face`, `og.motion.walkTo`, `og.motion.jump`; 19 more are advanced (`og api show motion --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module motion {
-  doc "Generated motion for humanoids: the engine's motion model moves a character between the game's goals, on the GPU. Give a humanoid og.Skeleton an og.MotionAgent, then queue goals (og.motion.walkTo, og.motion.jump, og.motion.pose, ...)."
-  doc "Presentation only (docs/design.md §2.4): the generated pose replaces og.anim's joint palette when drawn, and nothing a tick reads depends on it. og.Transform is always the root. og.motion.status answers the goals by fixed rules; game logic never branches on og.motion.presentation. Until the weights are resident, og.anim's player or graph draws the agent."
-  # declarations follow, each on its own page
+```rust
+//! Generated motion for humanoids: the engine's motion model moves a character between the game's goals, on the GPU. Give a humanoid og.Skeleton an og.MotionAgent, then queue goals (og.motion.walkTo, og.motion.jump, og.motion.pose, ...).
+//! Presentation only (docs/design.md §2.4): the generated pose replaces og.anim's joint palette when drawn, and nothing a tick reads depends on it. og.Transform is always the root. og.motion.status answers the goals by fixed rules; game logic never branches on og.motion.presentation. Until the weights are resident, og.anim's player or graph draws the agent.
+#![og::module(
+    motion,
+    split(motion),
+    core(
+        MotionAgent,
+        pose,
+        face,
+        walkTo,
+        jump,
+        PoseGoalDesc,
+        FaceGoalDesc,
+        WalkGoalDesc,
+        JumpGoalDesc
+    )
+)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `motion` line 1</sub>
@@ -61,13 +75,10 @@ Each is a factory, `MotionGoalKind(value?, options?)`, that makes one field of a
 |---|---|---|---|---|
 | <a id="column-MotionGoalKind"></a>`MotionGoalKind` | `MotionGoalKind` | `Uint32Array` | 1 | A MotionGoalKind field: the variant's index. |
 
-```ogt
-column MotionGoalKind {
-  doc "A MotionGoalKind field: the variant's index."
-  array Uint32Array
-  stride 1
-  value MotionGoalKind
-}
+```rust
+/// A MotionGoalKind field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = MotionGoalKind)]
+pub struct MotionGoalKind;
 ```
 
-<sub>Module `motion` line 17</sub>
+<sub>Module `motion` line 35</sub>

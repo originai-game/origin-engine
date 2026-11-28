@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`math`](../math.md) · [index](../index.md)
 
@@ -10,14 +10,14 @@ JavaScript's Math functions whose results differ between JavaScript engines (Mat
 
 Math.sqrt, Math.abs, Math.floor, Math.round, Math.min and Math.max are exact everywhere; math.sqrt is Math.sqrt.
 
-```ogt
-interface ScalarMath {
-  doc "JavaScript's Math functions whose results differ between JavaScript engines (Math.sin, Math.pow and the rest are only approximations, and V8, JavaScriptCore and SpiderMonkey round them differently), written with + - * / and sqrt only: the same bits on every host and every browser. The value `math`: `math.sin(a)`. A system whose result reaches the world (lockstep, replays, saves) uses these; `og check` names each Math call that should be one in a game with og.Lockstep."
-  doc "Math.sqrt, Math.abs, Math.floor, Math.round, Math.min and Math.max are exact everywhere; math.sqrt is Math.sqrt."
-  # members follow, each quoted below
+```rust
+/// JavaScript's Math functions whose results differ between JavaScript engines (Math.sin, Math.pow and the rest are only approximations, and V8, JavaScriptCore and SpiderMonkey round them differently), written with + - * / and sqrt only: the same bits on every host and every browser. The value `math`: `math.sin(a)`. A system whose result reaches the world (lockstep, replays, saves) uses these; `og check` names each Math call that should be one in a game with og.Lockstep.
+/// Math.sqrt, Math.abs, Math.floor, Math.round, Math.min and Math.max are exact everywhere; math.sqrt is Math.sqrt.
+pub trait ScalarMath {
+  // members follow, each quoted below
 ```
 
-<sub>Module `math` line 610</sub>
+<sub>Module `math` line 688</sub>
 
 <a id="member-ScalarMath-sin"></a>
 
@@ -37,16 +37,16 @@ ScalarMath.sin(x: number): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn sin {
-  doc "The sine of x radians, as Math.sin."
-  host false
-  param x f64 "The angle, in radians."
-  returns f64
-}
+```rust
+/// The sine of x radians, as Math.sin.
+#[og::host(false)]
+fn sin(
+    /// The angle, in radians.
+    x: f64,
+) -> f64;
 ```
 
-<sub>Module `math` line 613</sub>
+<sub>Module `math` line 691</sub>
 
 <a id="member-ScalarMath-cos"></a>
 
@@ -66,16 +66,16 @@ ScalarMath.cos(x: number): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn cos {
-  doc "The cosine of x radians, as Math.cos."
-  host false
-  param x f64 "The angle, in radians."
-  returns f64
-}
+```rust
+/// The cosine of x radians, as Math.cos.
+#[og::host(false)]
+fn cos(
+    /// The angle, in radians.
+    x: f64,
+) -> f64;
 ```
 
-<sub>Module `math` line 619</sub>
+<sub>Module `math` line 697</sub>
 
 <a id="member-ScalarMath-tan"></a>
 
@@ -95,16 +95,16 @@ ScalarMath.tan(x: number): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn tan {
-  doc "The tangent of x radians, as Math.tan."
-  host false
-  param x f64 "The angle, in radians."
-  returns f64
-}
+```rust
+/// The tangent of x radians, as Math.tan.
+#[og::host(false)]
+fn tan(
+    /// The angle, in radians.
+    x: f64,
+) -> f64;
 ```
 
-<sub>Module `math` line 625</sub>
+<sub>Module `math` line 703</sub>
 
 <a id="member-ScalarMath-asin"></a>
 
@@ -124,16 +124,16 @@ ScalarMath.asin(x: number): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn asin {
-  doc "The arcsine, as Math.asin: -pi/2 to pi/2, NaN outside -1 to 1."
-  host false
-  param x f64 "The sine."
-  returns f64
-}
+```rust
+/// The arcsine, as Math.asin: -pi/2 to pi/2, NaN outside -1 to 1.
+#[og::host(false)]
+fn asin(
+    /// The sine.
+    x: f64,
+) -> f64;
 ```
 
-<sub>Module `math` line 631</sub>
+<sub>Module `math` line 709</sub>
 
 <a id="member-ScalarMath-acos"></a>
 
@@ -153,16 +153,16 @@ ScalarMath.acos(x: number): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn acos {
-  doc "The arccosine, as Math.acos: 0 to pi, NaN outside -1 to 1."
-  host false
-  param x f64 "The cosine."
-  returns f64
-}
+```rust
+/// The arccosine, as Math.acos: 0 to pi, NaN outside -1 to 1.
+#[og::host(false)]
+fn acos(
+    /// The cosine.
+    x: f64,
+) -> f64;
 ```
 
-<sub>Module `math` line 637</sub>
+<sub>Module `math` line 715</sub>
 
 <a id="member-ScalarMath-atan"></a>
 
@@ -182,16 +182,16 @@ ScalarMath.atan(x: number): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn atan {
-  doc "The arctangent, as Math.atan: -pi/2 to pi/2."
-  host false
-  param x f64 "The tangent."
-  returns f64
-}
+```rust
+/// The arctangent, as Math.atan: -pi/2 to pi/2.
+#[og::host(false)]
+fn atan(
+    /// The tangent.
+    x: f64,
+) -> f64;
 ```
 
-<sub>Module `math` line 643</sub>
+<sub>Module `math` line 721</sub>
 
 <a id="member-ScalarMath-atan2"></a>
 
@@ -212,17 +212,18 @@ ScalarMath.atan2(y: number, x: number): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn atan2 {
-  doc "The angle of the point (x, y) from +x, as Math.atan2: -pi to pi, 0 at the origin."
-  host false
-  param y f64 "The y coordinate."
-  param x f64 "The x coordinate."
-  returns f64
-}
+```rust
+/// The angle of the point (x, y) from +x, as Math.atan2: -pi to pi, 0 at the origin.
+#[og::host(false)]
+fn atan2(
+    /// The y coordinate.
+    y: f64,
+    /// The x coordinate.
+    x: f64,
+) -> f64;
 ```
 
-<sub>Module `math` line 649</sub>
+<sub>Module `math` line 727</sub>
 
 <a id="member-ScalarMath-exp"></a>
 
@@ -242,16 +243,16 @@ ScalarMath.exp(x: number): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn exp {
-  doc "e to the x, as Math.exp."
-  host false
-  param x f64 "The exponent."
-  returns f64
-}
+```rust
+/// e to the x, as Math.exp.
+#[og::host(false)]
+fn exp(
+    /// The exponent.
+    x: f64,
+) -> f64;
 ```
 
-<sub>Module `math` line 656</sub>
+<sub>Module `math` line 735</sub>
 
 <a id="member-ScalarMath-log"></a>
 
@@ -271,16 +272,16 @@ ScalarMath.log(x: number): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn log {
-  doc "The natural logarithm, as Math.log: -Infinity at 0, NaN below."
-  host false
-  param x f64 "The value."
-  returns f64
-}
+```rust
+/// The natural logarithm, as Math.log: -Infinity at 0, NaN below.
+#[og::host(false)]
+fn log(
+    /// The value.
+    x: f64,
+) -> f64;
 ```
 
-<sub>Module `math` line 662</sub>
+<sub>Module `math` line 741</sub>
 
 <a id="member-ScalarMath-sqrt"></a>
 
@@ -300,16 +301,16 @@ ScalarMath.sqrt(x: number): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn sqrt {
-  doc "The square root, as Math.sqrt (correctly rounded on every host, so the same bits): NaN below 0. Here so that every Math function a system uses has its `math` name."
-  host false
-  param x f64 "The value."
-  returns f64
-}
+```rust
+/// The square root, as Math.sqrt (correctly rounded on every host, so the same bits): NaN below 0. Here so that every Math function a system uses has its `math` name.
+#[og::host(false)]
+fn sqrt(
+    /// The value.
+    x: f64,
+) -> f64;
 ```
 
-<sub>Module `math` line 668</sub>
+<sub>Module `math` line 747</sub>
 
 <a id="member-ScalarMath-pow"></a>
 
@@ -330,14 +331,15 @@ ScalarMath.pow(x: number, y: number): number
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn pow {
-  doc "x to the y, as Math.pow and `**`: an integer y is multiplication by squaring (x * x for 2), any other y exp(y log x), NaN for a negative x."
-  host false
-  param x f64 "The base."
-  param y f64 "The exponent."
-  returns f64
-}
+```rust
+/// x to the y, as Math.pow and `**`: an integer y is multiplication by squaring (x * x for 2), any other y exp(y log x), NaN for a negative x.
+#[og::host(false)]
+fn pow(
+    /// The base.
+    x: f64,
+    /// The exponent.
+    y: f64,
+) -> f64;
 ```
 
-<sub>Module `math` line 674</sub>
+<sub>Module `math` line 753</sub>

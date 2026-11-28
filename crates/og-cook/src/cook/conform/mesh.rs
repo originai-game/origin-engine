@@ -176,7 +176,7 @@ pub struct Conform {
     /// the flattened look, `texture2d::paint_of`).
     pub(in crate::cook) paint: Option<Paint>,
     /// The assets kept as made, by asset id, with why: their own `conform
-    /// off` or project.ogt's `conform { off ... }` (set by the cook).
+    /// off` or project.ts's `conform { off ... }` (set by the cook).
     pub(in crate::cook) off: BTreeMap<String, String>,
     /// The textures that are a mesh's though no model names them
     /// (`super::TextureRole::Mesh`, set by the cook).

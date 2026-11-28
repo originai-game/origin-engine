@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -23,15 +23,20 @@ og.render.setPostParam(world: World, post: Post, name: string, value: readonly n
 
 Binding symbol `og_render_set_post_param` · publish builds: kept
 
-```ogt
-fn setPostParam {
-  doc "Set a parameter of a custom post pass, by the name its asset declares: a number for float, two to four for vec2, vec3, vec4 and color. Every frame it runs in reads it."
-  param world World "The world whose renderer owns the pass."
-  param post Post "The pass, from og.load.post."
-  param name String "The parameter's name."
-  param value List.f32 "Its value; missing components are 0."
-  returns Result.Void "Refused for a pass not loaded in this world or a parameter it does not declare."
+```rust
+/// Set a parameter of a custom post pass, by the name its asset declares: a number for float, two to four for vec2, vec3, vec4 and color. Every frame it runs in reads it.
+#[og::returns("Refused for a pass not loaded in this world or a parameter it does not declare.")]
+pub fn setPostParam(
+    /// The world whose renderer owns the pass.
+    world: World,
+    /// The pass, from og.load.post.
+    post: Post,
+    /// The parameter's name.
+    name: String,
+    /// Its value; missing components are 0.
+    value: List<f32>,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `render` line 4251</sub>
+<sub>Module `render` line 4862</sub>

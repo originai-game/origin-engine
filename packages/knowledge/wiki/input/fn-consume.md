@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -23,14 +23,17 @@ og.input.consume(world: World, name: string): boolean
 
 Binding symbol `og_input_consume` · publish builds: kept
 
-```ogt
-fn consume {
-  doc "Take an action's buffered press: true once per press, in the tick it went down or the ActionDesc.bufferTicks after it, then false until the next press. What a combo, a jump or a cancel window calls when it can act on the press, so one press starts one move."
-  aliases "input buffer, buffered input, consume input, jump buffer, combo buffer"
-  param world World "The world."
-  param name String "The action."
-  returns bool "Whether a press was waiting; false for an unknown action."
+```rust
+/// Take an action's buffered press: true once per press, in the tick it went down or the ActionDesc.bufferTicks after it, then false until the next press. What a combo, a jump or a cancel window calls when it can act on the press, so one press starts one move.
+#[og::aliases("input buffer, buffered input, consume input, jump buffer, combo buffer")]
+#[og::returns("Whether a press was waiting; false for an unknown action.")]
+pub fn consume(
+    /// The world.
+    world: World,
+    /// The action.
+    name: String,
+) -> bool {
 }
 ```
 
-<sub>Module `input` line 323</sub>
+<sub>Module `input` line 426</sub>

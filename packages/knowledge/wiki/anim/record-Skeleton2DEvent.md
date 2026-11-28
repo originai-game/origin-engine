@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -18,17 +18,22 @@ Token `og.Skeleton2DEvent`, registered under the schema name `og.Skeleton2DEvent
 | `time` | `number` | `0` | — | `s` | — | The event's time in the clip. |
 | `armature` | `string` | `""` | — | — | — | Empty for the skeleton's own clip; for an event of a child armature shown in one of its slots, that armature's name (`clip` and `time` are then the child's clip and its time): a flame's crackle apart from the keeper's footsteps (at most 63 bytes). |
 
-```ogt
-event Skeleton2DEvent {
-  doc "A 2D skeleton's clip, or the clip a child armature in one of its slots plays, passed one of its events (`event 0.2 \"step\"` in the rig) in the last tick: footsteps, the frame a swing lands. Read in the tick after, like every event; a clip started at 0 fires its events at 0, a looping clip fires each once per pass."
-  field entity Entity "The entity with the og.Skeleton2D."
-  field clip u32 "The clip index."
-  field name String "The event's name (at most 63 bytes)."
-  field time f32 "The event's time in the clip." {
-    unit s
-  }
-  field armature String "Empty for the skeleton's own clip; for an event of a child armature shown in one of its slots, that armature's name (`clip` and `time` are then the child's clip and its time): a flame's crackle apart from the keeper's footsteps (at most 63 bytes)."
+```rust
+/// A 2D skeleton's clip, or the clip a child armature in one of its slots plays, passed one of its events (`event 0.2 "step"` in the rig) in the last tick: footsteps, the frame a swing lands. Read in the tick after, like every event; a clip started at 0 fires its events at 0, a looping clip fires each once per pass.
+#[og::event]
+pub struct Skeleton2DEvent {
+    /// The entity with the og.Skeleton2D.
+    pub entity: Entity,
+    /// The clip index.
+    pub clip: u32,
+    /// The event's name (at most 63 bytes).
+    pub name: String,
+    /// The event's time in the clip.
+    #[og::unit(s)]
+    pub time: f32,
+    /// Empty for the skeleton's own clip; for an event of a child armature shown in one of its slots, that armature's name (`clip` and `time` are then the child's clip and its time): a flame's crackle apart from the keeper's footsteps (at most 63 bytes).
+    pub armature: String,
 }
 ```
 
-<sub>Module `anim` line 1029</sub>
+<sub>Module `anim` line 1218</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.platform.consume(world: World, purchase: string): Result<number>
 
 Binding symbol `og_platform_consume` · publish builds: kept
 
-```ogt
-fn consume {
-  doc "Tell the host a consumable purchase was delivered: it leaves the entitlements. Grant it first (og.platform.grant)."
-  param world World "The world."
-  param purchase String "The purchase id an answer, an entitlement or a notice carried."
-  returns Result.u32 "Refused for a malformed id (1 to 128 of letters, digits, `.`, `_`, `-` and `:`). The answer's data is `{ purchase, product, consumed: true }`; `not_found` for a purchase not owned or already consumed."
+```rust
+/// Tell the host a consumable purchase was delivered: it leaves the entitlements. Grant it first (og.platform.grant).
+#[og::returns(
+    "Refused for a malformed id (1 to 128 of letters, digits, `.`, `_`, `-` and `:`). The answer's data is `{ purchase, product, consumed: true }`; `not_found` for a purchase not owned or already consumed."
+)]
+pub fn consume(
+    /// The world.
+    world: World,
+    /// The purchase id an answer, an entitlement or a notice carried.
+    purchase: String,
+) -> Result<u32> {
 }
 ```
 
-<sub>Module `platform` line 351</sub>
+<sub>Module `platform` line 489</sub>

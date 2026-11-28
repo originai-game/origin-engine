@@ -1,6 +1,6 @@
 # og-host-c
 
-The engine's third host: every binding symbol of `crates/og-api/api/*.ogt`
+The engine's third host: every binding symbol of `crates/og-api/api/*.rs`
 as an `extern "C"` entry over tagged values (`include/og_host.h`), for a
 native shell that embeds its own JavaScript engine. `src/generated/glue.rs`
 is `og api gen`'s; every binding is `og_runtime::host_impl`'s, as on the web
@@ -36,7 +36,7 @@ cargo build --release -p og-host-c
 ```
 
 The package is the shell, `libhermesvm` and `og_host_c` beside it, the
-game as `game.hbc`, `project.ogt`, `cooked/` and `shell.env` (title and
+game as `game.hbc`, `og-project.json`, `cooked/` and `shell.env` (title and
 size). `OG_SHELL_FRAMES=<n>` closes it after n frames and prints the frame
 times; `OG_SHELL_CAPTURE=<file.png>` writes the last frame.
 

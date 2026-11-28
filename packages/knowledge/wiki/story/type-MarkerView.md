@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -13,14 +13,15 @@ Where a quest points: the marker og.story.mark set, else the current stage's fir
 | `entity` | `Entity` | `0` | — | — | — | An entity (0: none). |
 | `position` | `Vector3` | `{ x: 0, y: 0, z: 0 }` | — | `m` | — | A point. |
 
-```ogt
-struct MarkerView {
-  doc "Where a quest points: the marker og.story.mark set, else the current stage's first undone objective's `marker`."
-  field entity Entity "An entity (0: none)."
-  field position Vector3 "A point." {
-    unit m
-  }
+```rust
+/// Where a quest points: the marker og.story.mark set, else the current stage's first undone objective's `marker`.
+pub struct MarkerView {
+    /// An entity (0: none).
+    pub entity: Entity,
+    /// A point.
+    #[og::unit(m)]
+    pub position: Vector3,
 }
 ```
 
-<sub>Module `story` line 255</sub>
+<sub>Module `story` line 385</sub>

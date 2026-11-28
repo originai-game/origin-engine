@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`i18n`](../i18n.md) · [index](../index.md)
 
@@ -22,16 +22,18 @@ og.i18n.formatDuration(world: World, seconds: number, style?: DurationStyle): st
 
 Binding symbol `og_i18n_format_duration` · publish builds: kept
 
-```ogt
-fn formatDuration {
-  doc "A length of time as a clock face, `1:02:03` from an hour and `2:05` below, in the locale's digits; whole seconds, rounded down. og.ui's `duration` and `clock` formats are the in-document equivalents."
-  param world World "The world (its active locale)."
-  param seconds f64 "The length in seconds; negative is written with a minus."
-  param style DurationStyle "Clock face (default) or a narrow cooldown label." {
-    optional true
-  }
-  returns String
+```rust
+/// A length of time as a clock face, `1:02:03` from an hour and `2:05` below, in the locale's digits; whole seconds, rounded down. og.ui's `duration` and `clock` formats are the in-document equivalents.
+pub fn formatDuration(
+    /// The world (its active locale).
+    world: World,
+    /// The length in seconds; negative is written with a minus.
+    seconds: f64,
+    /// Clock face (default) or a narrow cooldown label.
+    #[og::optional]
+    style: DurationStyle,
+) -> String {
 }
 ```
 
-<sub>Module `i18n` line 147</sub>
+<sub>Module `i18n` line 197</sub>

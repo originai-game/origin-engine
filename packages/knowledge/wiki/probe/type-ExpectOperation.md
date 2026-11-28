@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -12,11 +12,12 @@ The expect operation's payload.
 |---|---|---|---|---|---|---|
 | `what` | `string` | `""` | — | — | — | The expectation, as after `expect:` in a script, such as `state:started==true`. |
 
-```ogt
-struct ExpectOperation {
-  doc "The expect operation's payload."
-  field what String "The expectation, as after `expect:` in a script, such as `state:started==true`."
+```rust
+/// The expect operation's payload.
+pub struct ExpectOperation {
+    /// The expectation, as after `expect:` in a script, such as `state:started==true`.
+    pub what: String,
 }
 ```
 
-<sub>Module `probe` line 134</sub>
+<sub>Module `probe` line 178</sub>

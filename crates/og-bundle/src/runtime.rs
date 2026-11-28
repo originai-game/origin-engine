@@ -781,7 +781,7 @@ impl Bundle {
         &self.manifest.streams
     }
 
-    /// The manifest entry of a source asset (`scenes/hall.ogt`; the
+    /// The manifest entry of a source asset (`base/scenes/hall`; the
     /// `assets/` prefix optional): its source hash and its outputs.
     pub fn asset(&self, source: &str) -> Result<&ManifestAsset, LoadError> {
         let source = asset_id(source);

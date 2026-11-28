@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`terrain`](../terrain.md) · [index](../index.md)
 
@@ -24,22 +24,25 @@ og.terrain.bounds(world: World, data: TerrainData, origin?: Vector3, quaternion?
 
 Binding symbol `og_terrain_bounds` · publish builds: kept
 
-```ogt
-fn bounds {
-  doc "A terrain's box in world space when it stands at `origin`, turned by `quaternion` and scaled by `scale` (its entity's world transform): the box around its turned corners."
-  param world World "The world."
-  param data TerrainData "The terrain."
-  param origin Vector3 "Where it stands." {
-    optional true
-  }
-  param quaternion Quaternion "How it is turned." {
-    optional true
-  }
-  param scale Vector3 "How it is scaled." {
-    optional true
-  }
-  returns Result.TerrainBounds "Refused for an unknown terrain."
+```rust
+/// A terrain's box in world space when it stands at `origin`, turned by `quaternion` and scaled by `scale` (its entity's world transform): the box around its turned corners.
+#[og::returns("Refused for an unknown terrain.")]
+pub fn bounds(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// Where it stands.
+    #[og::optional]
+    origin: Vector3,
+    /// How it is turned.
+    #[og::optional]
+    quaternion: Quaternion,
+    /// How it is scaled.
+    #[og::optional]
+    scale: Vector3,
+) -> Result<TerrainBounds> {
 }
 ```
 
-<sub>Module `terrain` line 711</sub>
+<sub>Module `terrain` line 791</sub>

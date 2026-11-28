@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.render.mergeGeometries(world: World, desc?: MergeGeometriesDesc): Result<Geom
 
 Binding symbol `og_render_merge_geometries` · publish builds: kept
 
-```ogt
-fn mergeGeometries {
-  doc "Make one geometry of several placed ones for og.Mesh: one draw instead of many, mirrored halves, arrays."
-  param world World "The world whose renderer owns the geometry."
-  param desc MergeGeometriesDesc "The parts and their placements."
-  returns Result.Geometry "Refused for no parts, a dead geometry, or a placement with a zero scale."
+```rust
+/// Make one geometry of several placed ones for og.Mesh: one draw instead of many, mirrored halves, arrays.
+#[og::returns("Refused for no parts, a dead geometry, or a placement with a zero scale.")]
+pub fn mergeGeometries(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// The parts and their placements.
+    desc: MergeGeometriesDesc,
+) -> Result<Geometry> {
 }
 ```
 
-<sub>Module `render` line 3872</sub>
+<sub>Module `render` line 4431</sub>

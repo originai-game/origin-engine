@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -12,11 +12,12 @@ The advance operation's payload.
 |---|---|---|---|---|---|---|
 | `steps` | `number` | `0` | — | — | — | Fixed steps to take. |
 
-```ogt
-struct AdvanceOperation {
-  doc "The advance operation's payload."
-  field steps u32 "Fixed steps to take."
+```rust
+/// The advance operation's payload.
+pub struct AdvanceOperation {
+    /// Fixed steps to take.
+    pub steps: u32,
 }
 ```
 
-<sub>Module `probe` line 113</sub>
+<sub>Module `probe` line 152</sub>

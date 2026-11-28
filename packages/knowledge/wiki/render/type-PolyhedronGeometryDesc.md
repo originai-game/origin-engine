@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -20,28 +20,31 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `physics` | `boolean` | `true` | — | — | — | Register it as a physics mesh too. |
 | `dynamic` | `boolean` | `false` | — | — | — | Whether og.render.updateGeometry may rewrite it later. |
 
-```ogt
-struct PolyhedronGeometryDesc {
-  doc "A polyhedron from vertices and faces, every face subdivided `detail` times and every vertex pushed onto the sphere of `radius`, as three.js PolyhedronGeometry(vertices, indices, radius, detail): unindexed, flat normals at detail 0 and the sphere's above, three.js's spherical uvs."
-  desc true
-  field vertices List.f32 "The corners, x y z each (three.js's flat array)."
-  field indices List.u32 "The faces, three corner indices each, counter-clockwise seen from outside."
-  field radius f32 "The sphere the vertices are pushed onto." {
-    default 1
-    min 0
-    unit m
-  }
-  field detail u32 "Subdivisions of each face: (detail + 1)² triangles a face." {
-    max 64
-  }
-  field uvRepeat Vector2 "How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping)." {
-    default 1 1
-  }
-  field physics bool "Register it as a physics mesh too." {
-    default true
-  }
-  field dynamic bool "Whether og.render.updateGeometry may rewrite it later."
+```rust
+/// A polyhedron from vertices and faces, every face subdivided `detail` times and every vertex pushed onto the sphere of `radius`, as three.js PolyhedronGeometry(vertices, indices, radius, detail): unindexed, flat normals at detail 0 and the sphere's above, three.js's spherical uvs.
+#[og::desc]
+pub struct PolyhedronGeometryDesc {
+    /// The corners, x y z each (three.js's flat array).
+    pub vertices: List<f32>,
+    /// The faces, three corner indices each, counter-clockwise seen from outside.
+    pub indices: List<u32>,
+    /// The sphere the vertices are pushed onto.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// Subdivisions of each face: (detail + 1)² triangles a face.
+    #[og::max(64)]
+    pub detail: u32,
+    /// How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping).
+    #[og::default(1, 1)]
+    pub uvRepeat: Vector2,
+    /// Register it as a physics mesh too.
+    #[og::default(true)]
+    pub physics: bool,
+    /// Whether og.render.updateGeometry may rewrite it later.
+    pub dynamic: bool,
 }
 ```
 
-<sub>Module `render` line 3665</sub>
+<sub>Module `render` line 4164</sub>

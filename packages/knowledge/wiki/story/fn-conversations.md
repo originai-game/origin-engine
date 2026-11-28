@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.story.conversations(world: World): readonly number[]
 
 Binding symbol `og_story_conversations` · publish builds: kept
 
-```ogt
-fn conversations {
-  doc "The conversations that exist (started and not stopped), oldest first."
-  param world World "The world."
-  returns List.u32
+```rust
+/// The conversations that exist (started and not stopped), oldest first.
+pub fn conversations(
+    /// The world.
+    world: World,
+) -> List<u32> {
 }
 ```
 
-<sub>Module `story` line 339</sub>
+<sub>Module `story` line 514</sub>

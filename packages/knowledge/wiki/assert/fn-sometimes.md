@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`assert`](../assert.md) · [index](../index.md)
 
@@ -22,16 +22,19 @@ og.assert.sometimes(condition: boolean, name: string, details?: unknown | null):
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn sometimes {
-  doc "The condition holds on at least one call in the run; one that never held is listed as uncovered when the run ends."
-  host false
-  param condition bool "What must hold at least once."
-  param name String "What it means: `boss reaches phase 2`."
-  param details Option.Json "Values worth seeing at the first time it holds." {
-    optional true
-  }
+```rust
+/// The condition holds on at least one call in the run; one that never held is listed as uncovered when the run ends.
+#[og::host(false)]
+pub fn sometimes(
+    /// What must hold at least once.
+    condition: bool,
+    /// What it means: `boss reaches phase 2`.
+    name: String,
+    /// Values worth seeing at the first time it holds.
+    #[og::optional]
+    details: Option<Json>,
+) {
 }
 ```
 
-<sub>Module `assert` line 177</sub>
+<sub>Module `assert` line 248</sub>

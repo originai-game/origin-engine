@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.ui.previewViewport(world: World, viewport: Viewport | null): void
 
 Binding symbol `og_ui_preview_viewport` · publish builds: kept
 
-```ogt
-fn previewViewport {
-  doc "Lay the UI out for another play surface (a phone in portrait at 3x, a notch) until cleared with null: for headless previews and playtests of responsive layouts. Render at width x dpr by height x dpr (`og run --size`)."
-  param world World "The world."
-  param viewport Option.Viewport "The surface to lay out for; null returns to the host's."
-  returns Void
+```rust
+/// Lay the UI out for another play surface (a phone in portrait at 3x, a notch) until cleared with null: for headless previews and playtests of responsive layouts. Render at width x dpr by height x dpr (`og run --size`).
+pub fn previewViewport(
+    /// The world.
+    world: World,
+    /// The surface to lay out for; null returns to the host's.
+    viewport: Option<Viewport>,
+) {
 }
 ```
 
-<sub>Module `ui` line 377</sub>
+<sub>Module `ui` line 458</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`loading`](../loading.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.loading.status(world: World): LoadingStatus
 
 Binding symbol `og_loading_status` · publish builds: kept
 
-```ogt
-fn status {
-  doc "The screen, the last stage reported and whether loading is done."
-  param world World "The world."
-  returns LoadingStatus
+```rust
+/// The screen, the last stage reported and whether loading is done.
+pub fn status(
+    /// The world.
+    world: World,
+) -> LoadingStatus {
 }
 ```
 
-<sub>Module `loading` line 54</sub>
+<sub>Module `loading` line 71</sub>

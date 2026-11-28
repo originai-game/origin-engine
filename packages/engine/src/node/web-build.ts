@@ -128,7 +128,7 @@ export interface SizeRow {
   readonly codec: "brotli-11" | "brotli-5" | "gzip-9";
 }
 
-/** project.ogt's `publish` block as og checked it (crates/og-cli/src/project.rs). */
+/** project.ts's `publish` block as og checked it (crates/og-cli/src/project.rs). */
 export interface PublishSettings {
   readonly probe: "player" | "all";
   readonly isolation: "required" | "preferred" | "off";
@@ -181,13 +181,13 @@ export interface PublishSettings {
    * The asset base (docs/web-export.md §Asset base): the URL whose
    * `cooked/` the page boots from instead of its own directory, an https
    * origin (a CDN) or http on localhost; `og build --assets`, else
-   * project.ogt `publish { assets }`, as og checked it. Null: next to the page.
+   * project.ts `publish { assets }`, as og checked it. Null: next to the page.
    */
   readonly assets: string | null;
   /**
    * The content base og.load.data reads catalogs from (guide loading §14),
    * an https origin or http on localhost; `og build --content`, else
-   * project.ogt `publish { content }`. Null: a data load fails `unavailable`.
+   * project.ts `publish { content }`. Null: a data load fails `unavailable`.
    */
   readonly content: string | null;
   /**
@@ -963,7 +963,7 @@ const FONT_FACE = /^cooked\/.*\.face\.ogb$/;
 /**
  * Why `out` may not be wiped for a build, or null. A build replaces its
  * output directory whole, so it refuses the project itself, any ancestor of
- * it, a directory holding a project.ogt, and any non-empty directory that a
+ * it, a directory holding a project.ts, and any non-empty directory that a
  * previous build did not write (no og-build.json in it).
  */
 function outRefusal(project: string, out: string): string | null {

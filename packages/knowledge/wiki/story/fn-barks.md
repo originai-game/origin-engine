@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.story.barks(world: World): readonly BarkView[]
 
 Binding symbol `og_story_barks` · publish builds: kept
 
-```ogt
-fn barks {
-  doc "The barks being said, by entity: draw each over its entity (a speech bubble) until it ends."
-  param world World "The world."
-  returns List.BarkView
+```rust
+/// The barks being said, by entity: draw each over its entity (a speech bubble) until it ends.
+pub fn barks(
+    /// The world.
+    world: World,
+) -> List<BarkView> {
 }
 ```
 
-<sub>Module `story` line 382</sub>
+<sub>Module `story` line 576</sub>

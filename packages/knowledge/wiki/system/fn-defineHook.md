@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`system`](../system.md) · [index](../index.md)
 
@@ -23,17 +23,20 @@ defineHook<C extends AnyComponent>(name: string, component: C, desc: HookDesc, r
 
 Binding symbol `og_system_define_hook` · publish builds: kept
 
-```ogt
-fn defineHook {
-  custom true
-  doc "Declare a hook on a component; list it in GameDesc.hooks."
-  generic C AnyComponent
-  param name String "The hook's unique name."
-  param component C "The component it reacts to."
-  param desc HookDesc "Add or remove, and its access."
-  param run HookRun "The body."
-  returns Hook
+```rust
+/// Declare a hook on a component; list it in GameDesc.hooks.
+#[og::custom]
+pub fn defineHook<C: AnyComponent>(
+    /// The hook's unique name.
+    name: String,
+    /// The component it reacts to.
+    component: C,
+    /// Add or remove, and its access.
+    desc: HookDesc,
+    /// The body.
+    run: HookRun,
+) -> Hook {
 }
 ```
 
-<sub>Module `system` line 72</sub>
+<sub>Module `system` line 100</sub>

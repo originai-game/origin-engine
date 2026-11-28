@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -24,23 +24,36 @@ A bark being said.
 | `ticksLeft` | `number` | `0` | — | — | — | Ticks it still shows. |
 | `priority` | `number` | `0` | — | — | — | Its priority: only a higher one interrupts it. |
 
-```ogt
-struct BarkView {
-  doc "A bark being said."
-  field entity Entity "Who says it."
-  field dialogue String "Its dialogue."
-  field bark String "Its id."
-  field seq u32 "The line's number: a new number is a new bark."
-  field key String "The line's i18n key."
-  field args Json "The arguments it was resolved with (evaluated when it was said, world reads included)."
-  field text String "The line, resolved in the active locale."
-  field spans List.TextSpan "Localized Yarn attributes in Unicode scalar offsets."
-  field speaker SpeakerView "The bark's speaker (entity: who says it)."
-  field voice String "Its voice clip (empty: none), played as a conversation's."
-  field voiceTicksLeft u32 "Ticks of its voice still to play."
-  field ticksLeft u32 "Ticks it still shows."
-  field priority i32 "Its priority: only a higher one interrupts it."
+```rust
+/// A bark being said.
+pub struct BarkView {
+    /// Who says it.
+    pub entity: Entity,
+    /// Its dialogue.
+    pub dialogue: String,
+    /// Its id.
+    pub bark: String,
+    /// The line's number: a new number is a new bark.
+    pub seq: u32,
+    /// The line's i18n key.
+    pub key: String,
+    /// The arguments it was resolved with (evaluated when it was said, world reads included).
+    pub args: Json,
+    /// The line, resolved in the active locale.
+    pub text: String,
+    /// Localized Yarn attributes in Unicode scalar offsets.
+    pub spans: List<TextSpan>,
+    /// The bark's speaker (entity: who says it).
+    pub speaker: SpeakerView,
+    /// Its voice clip (empty: none), played as a conversation's.
+    pub voice: String,
+    /// Ticks of its voice still to play.
+    pub voiceTicksLeft: u32,
+    /// Ticks it still shows.
+    pub ticksLeft: u32,
+    /// Its priority: only a higher one interrupts it.
+    pub priority: i32,
 }
 ```
 
-<sub>Module `story` line 229</sub>
+<sub>Module `story` line 345</sub>

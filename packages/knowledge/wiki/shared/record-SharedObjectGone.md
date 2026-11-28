@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -15,12 +15,15 @@ Token `og.SharedObjectGone`, registered under the schema name `og.SharedObjectGo
 | `entity` | `Entity` | `0` | — | — | — | The entity it had. |
 | `key` | `string` | `""` | — | — | — | Its key (at most 63 bytes). |
 
-```ogt
-event SharedObjectGone {
-  doc "A shared object left sight or was removed: its og.SharedObject entity was despawned this tick."
-  field entity Entity "The entity it had."
-  field key String "Its key (at most 63 bytes)."
+```rust
+/// A shared object left sight or was removed: its og.SharedObject entity was despawned this tick.
+#[og::event]
+pub struct SharedObjectGone {
+    /// The entity it had.
+    pub entity: Entity,
+    /// Its key (at most 63 bytes).
+    pub key: String,
 }
 ```
 
-<sub>Module `shared` line 122</sub>
+<sub>Module `shared` line 153</sub>

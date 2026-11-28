@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"dev"`.
 | `"release"` | An optimised build with every member. |
 | `"publish"` | A published game: hello, tick, state, pick, entity, input and capture only. |
 
-```ogt
-enum BuildProfile {
-  doc "The build configuration; publish builds keep only the player-facing probe members."
-  variant dev "A development build: every member, the command channel, dumps."
-  variant release "An optimised build with every member."
-  variant publish "A published game: hello, tick, state, pick, entity, input and capture only."
+```rust
+/// The build configuration; publish builds keep only the player-facing probe members.
+pub enum BuildProfile {
+    /// A development build: every member, the command channel, dumps.
+    dev,
+    /// An optimised build with every member.
+    release,
+    /// A published game: hello, tick, state, pick, entity, input and capture only.
+    publish,
 }
 ```
 
-<sub>Module `probe` line 174</sub>
+<sub>Module `probe` line 238</sub>

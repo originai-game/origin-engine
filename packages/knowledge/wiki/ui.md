@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `ui` module
 
@@ -10,11 +10,11 @@ Lengths are CSS pixels of the play surface (origin top left, y down), the unit o
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module ui {
-  doc "The engine's UI: TSX components (@origingame/engine/ui's mount) styled by Tailwind classes and the style pack, laid out and drawn over the frame, and answered to the probe (dump_ui, touch_move_to). These calls configure it and read it back."
-  doc "Lengths are CSS pixels of the play surface (origin top left, y down), the unit of og.Input and the probe. Input is decided against the previous tick's boxes, so a scripted touch_move_to and a click agree."
-  # declarations follow, each on its own page
+```rust
+//! The engine's UI: TSX components (@origingame/engine/ui's mount) styled by Tailwind classes and the style pack, laid out and drawn over the frame, and answered to the probe (dump_ui, touch_move_to). These calls configure it and read it back.
+//! Lengths are CSS pixels of the play surface (origin top left, y down), the unit of og.Input and the probe. Input is decided against the previous tick's boxes, so a scripted touch_move_to and a click agree.
+#![og::module(ui)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `ui` line 1</sub>
@@ -63,7 +63,7 @@ module ui {
 | [`NumberFormatDesc`](ui/type-NumberFormatDesc.md) | desc struct |  | How og.ui.formatNumber and the counters write a number. |
 | [`og.ui.formatNumber`](ui/fn-formatNumber.md) | function | `(value: number, format?: NumberFormatDesc): string` | A number written in a notation: grouped, compact, idle letters, scientific or engineering, with a sign, prefix and suffix and the locale's separators, and past 1e308 through its exponent. |
 | [`VectorArt`](ui/type-VectorArt.md) | handle |  | A cooked SVG subset from a TS file.vector declaration, loaded by og.load.vector. |
-| [`UiMaterial`](ui/type-UiMaterial.md) | handle |  | A custom UI material resource (an `.ogt` of `type ui-material`) from og.load.uiMaterial. |
+| [`UiMaterial`](ui/type-UiMaterial.md) | handle |  | A custom UI material resource (a `file.uiMaterial` declaration) from og.load.uiMaterial. |
 | [`VectorArt()`](#column-VectorArt) | column kind |  | A VectorArt handle field (0 is none): a vector handle og.load.vector answered. |
 | [`UiMaterial()`](#column-UiMaterial) | column kind |  | A UiMaterial handle field (0 is none): a UI material handle og.load.uiMaterial answered. |
 | [`UiSource`](ui/type-UiSource.md) | interface |  | A store's stable checkpoint identity. |
@@ -80,24 +80,18 @@ Each is a factory, `VectorArt(value?, options?)`, that makes one field of a comp
 | <a id="column-VectorArt"></a>`VectorArt` | `VectorArt` | `Uint32Array` | 2 | A VectorArt handle field (0 is none): a vector handle og.load.vector answered. |
 | <a id="column-UiMaterial"></a>`UiMaterial` | `UiMaterial` | `Uint32Array` | 2 | A UiMaterial handle field (0 is none): a UI material handle og.load.uiMaterial answered. |
 
-```ogt
-column VectorArt {
-  doc "A VectorArt handle field (0 is none): a vector handle og.load.vector answered."
-  array Uint32Array
-  stride 2
-  value VectorArt
-}
+```rust
+/// A VectorArt handle field (0 is none): a vector handle og.load.vector answered.
+#[og::column(array = Uint32Array, stride = 2, value = VectorArt)]
+pub struct VectorArt;
 ```
 
-<sub>Module `ui` line 459</sub>
+<sub>Module `ui` line 599</sub>
 
-```ogt
-column UiMaterial {
-  doc "A UiMaterial handle field (0 is none): a UI material handle og.load.uiMaterial answered."
-  array Uint32Array
-  stride 2
-  value UiMaterial
-}
+```rust
+/// A UiMaterial handle field (0 is none): a UI material handle og.load.uiMaterial answered.
+#[og::column(array = Uint32Array, stride = 2, value = UiMaterial)]
+pub struct UiMaterial;
 ```
 
-<sub>Module `ui` line 466</sub>
+<sub>Module `ui` line 603</sub>

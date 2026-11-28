@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`timeline`](../timeline.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.timeline.seek(world: World, entity: Entity, time: number): Result<void>
 
 Binding symbol `og_timeline_seek` · publish builds: kept
 
-```ogt
-fn seek {
-  doc "Jump to a time: this tick evaluates every track there exactly as playing to it would, without sending the markers or running the events passed (except `retroactive` ones)."
-  param world World "The world."
-  param entity Entity "The entity with the og.Timeline."
-  param time f32 "Seconds, 0 to the duration."
-  returns Result.Void "Refused for an entity without og.Timeline or a time outside 0 to its duration."
+```rust
+/// Jump to a time: this tick evaluates every track there exactly as playing to it would, without sending the markers or running the events passed (except `retroactive` ones).
+#[og::returns("Refused for an entity without og.Timeline or a time outside 0 to its duration.")]
+pub fn seek(
+    /// The world.
+    world: World,
+    /// The entity with the og.Timeline.
+    entity: Entity,
+    /// Seconds, 0 to the duration.
+    time: f32,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `timeline` line 120</sub>
+<sub>Module `timeline` line 161</sub>

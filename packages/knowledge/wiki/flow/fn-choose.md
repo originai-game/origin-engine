@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -22,14 +22,20 @@ og.flow.choose(world: World, flow: Entity, index: number): Result<void>
 
 Binding symbol `og_flow_choose` · publish builds: kept
 
-```ogt
-fn choose {
-  doc "Take a choice while the window is open: recorded now (FlowView.window.pending; a later call replaces it) and taken at the cut (or immediately when tagged `#immediate`, held, or in a choice loop). Systems may call it; og.flow applies it this tick."
-  param world World "The world."
-  param flow Entity "The flow."
-  param index u32 "ChoiceView.index."
-  returns Result.Void "Refused outside an open window, or for a choice that is hidden, disabled or an `#outcome`."
+```rust
+/// Take a choice while the window is open: recorded now (FlowView.window.pending; a later call replaces it) and taken at the cut (or immediately when tagged `#immediate`, held, or in a choice loop). Systems may call it; og.flow applies it this tick.
+#[og::returns(
+    "Refused outside an open window, or for a choice that is hidden, disabled or an `#outcome`."
+)]
+pub fn choose(
+    /// The world.
+    world: World,
+    /// The flow.
+    flow: Entity,
+    /// ChoiceView.index.
+    index: u32,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `flow` line 340</sub>
+<sub>Module `flow` line 461</sub>

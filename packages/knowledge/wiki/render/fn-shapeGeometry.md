@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,14 +21,17 @@ og.render.shapeGeometry(world: World, desc?: ShapeGeometryDesc): Result<Geometry
 
 Binding symbol `og_render_shape_geometry` · publish builds: kept
 
-```ogt
-fn shapeGeometry {
-  custom true
-  doc "Make a flat shape for og.Mesh (one-sided, as circleGeometry): an og.Shape with holes, or a points array. Physics can use it as a triangle-mesh Collider.mesh."
-  param world World "The world whose renderer owns the geometry."
-  param desc ShapeGeometryDesc "The shapes and their tessellation."
-  returns Result.Geometry "Refused for a shape whose points are not finite or that triangulates to nothing."
+```rust
+/// Make a flat shape for og.Mesh (one-sided, as circleGeometry): an og.Shape with holes, or a points array. Physics can use it as a triangle-mesh Collider.mesh.
+#[og::custom]
+#[og::returns("Refused for a shape whose points are not finite or that triangulates to nothing.")]
+pub fn shapeGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// The shapes and their tessellation.
+    desc: ShapeGeometryDesc,
+) -> Result<Geometry> {
 }
 ```
 
-<sub>Module `render` line 3799</sub>
+<sub>Module `render` line 4324</sub>

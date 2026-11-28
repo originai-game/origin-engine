@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`assert`](../assert.md) · [index](../index.md)
 
@@ -17,18 +17,23 @@ What the default invariants cost, measured outside the tick.
 | `meanUs` | `number` | `0` | — | — | — | Their mean time a tick, in microseconds. |
 | `maxUs` | `number` | `0` | — | — | — | Their slowest tick, in microseconds. |
 
-```ogt
-struct AssertCost {
-  doc "What the default invariants cost, measured outside the tick."
-  field fields u32 "The reflected fields they check."
-  field ticks u32 "The ticks they checked in this report."
-  field values f64 "The values they read in this report."
-  field totalMs f64 "Their time in this report." {
-    unit ms
-  }
-  field meanUs f64 "Their mean time a tick, in microseconds."
-  field maxUs f64 "Their slowest tick, in microseconds."
+```rust
+/// What the default invariants cost, measured outside the tick.
+pub struct AssertCost {
+    /// The reflected fields they check.
+    pub fields: u32,
+    /// The ticks they checked in this report.
+    pub ticks: u32,
+    /// The values they read in this report.
+    pub values: f64,
+    /// Their time in this report.
+    #[og::unit(ms)]
+    pub totalMs: f64,
+    /// Their mean time a tick, in microseconds.
+    pub meanUs: f64,
+    /// Their slowest tick, in microseconds.
+    pub maxUs: f64,
 }
 ```
 
-<sub>Module `assert` line 91</sub>
+<sub>Module `assert` line 133</sub>

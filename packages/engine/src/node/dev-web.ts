@@ -233,7 +233,7 @@ function startCooker(): void {
         }
         const st = performance.now();
         const now = stamps(cookedDir);
-        const files = changed(me.cooked, now).filter((f) => !/^\.(cook-times|conform|assets)\.ogt$/.test(f));
+        const files = changed(me.cooked, now);
         me.cooked = now;
         const stampMs = round(performance.now() - st);
         const hadError = errors.cook !== null;
@@ -287,7 +287,7 @@ function sourceEdit(ws: Socket, message: Record<string, unknown>): void {
         const event = { ...result, type: "source_changed" };
         tell(event);
         process.stdout.write(JSON.stringify(event) + "\n");
-        const files = changed(before, stamps(cookedDir)).filter(f => !/^\.(cook-times|conform|assets)\.ogt$/.test(f));
+        const files = changed(before, stamps(cookedDir));
         sendFiles(files, [String(result["file"])], { cookMs: round(performance.now() - start) });
       }
       send(ws, { ...result, type: "edit_result", id: message["id"], ok: exit === 0, ...(exit !== 0 && !result["error"] ? { error: stderr } : {}) });
@@ -302,12 +302,11 @@ function sourceEdit(ws: Socket, message: Record<string, unknown>): void {
 
 // ── warming: the other style packs, cooked once into the shared cook cache ──
 //
-// A look's `ui "<pack>"` edit cooks the new pack: its CSS, art and fonts, a few seconds the first
-// time on a machine (a font's atlas is about a second). After the cold build, each built-in pack
-// the project does not use is cooked once in the background, at the lowest priority, in a scratch
-// project with the project's own project.ogt and look (so the cook's options, and with them the
-// shared cache's keys, are the project's) and its `ui` line naming that pack. A later switch to it
-// finds its outputs in the cache (og-cook's own-input actions) and cooks in a fraction of a second.
+// Switching a look's `ui` pack cooks the new pack's CSS, art and fonts once.
+// After the cold build, each built-in pack the project does not use is cooked
+// once in the background, at the lowest priority, in a scratch project with
+// the project's own project.ts and look options so a later switch hits the
+// shared cook cache.
 
 let warming: Promise<void> | null = null;
 function warmPacks(stylesDir: string | null): Promise<void> {
@@ -317,11 +316,10 @@ function warmPacks(stylesDir: string | null): Promise<void> {
     const metadata = readProjectMetadata(project);
     const look = metadata.look;
     if (!look || typeof look === "string" || !look.$ogRef.startsWith("base/")) return;
-    // Removed with the scanned look catalogue in P1, not a project DSL reader.
-    const lookRel = `${look.$ogRef.slice("base/".length)}.ogt`;
-    const lookFile = join(project, "assets", lookRel);
+    const lookRel = `${look.$ogRef.slice("base/".length)}.ts`;
+    const lookFile = join(project, "content", lookRel);
     const lookText = stat(lookFile)?.isFile() ? readFileSync(lookFile, "utf8") : "";
-    const current = /^\s*ui\s+"([^"]+)"/m.exec(lookText)?.[1] ?? "default";
+    const current = /ui\s*:\s*["'](?:@themes\/)?([^"']+)["']/.exec(lookText)?.[1] ?? "default";
     const packs = readdirSync(stylesDir)
       .filter((d) => d !== "shared" && d !== current && stat(join(stylesDir, d))?.isDirectory() && readdirSync(join(stylesDir, d)).some((f) => f.endsWith(".css")))
       .sort();
@@ -329,14 +327,14 @@ function warmPacks(stylesDir: string | null): Promise<void> {
     for (const pack of packs) {
       const dir = join(project, "og-out", "dev-web-warm", pack);
       rmSync(dir, { recursive: true, force: true });
-      mkdirSync(dirname(join(dir, "assets", lookRel)), { recursive: true });
+      mkdirSync(dirname(join(dir, "content", lookRel)), { recursive: true });
       mkdirSync(dirname(join(dir, entryRel)), { recursive: true });
       writeFileSync(join(dir, "og-project.json"), JSON.stringify(metadata));
       const { entry: _entry, modules: _modules, packs: _packs, dependsOn: _dependsOn,
         roots: _roots, scenes: _scenes, scene: _scene, flow: _flow, schemas: _schemas, ...input } = checked.input;
       writeFileSync(join(dir, "project.ts"), `import {defineProject} from '@origingame/engine/author';\nexport default defineProject(${JSON.stringify({ ...input, entry: entryRel })});\n`);
-      const ui = /^\s*ui\s+"[^"]*"/m.test(lookText) ? lookText.replace(/^(\s*)ui\s+"[^"]*"/m, `$1ui "${pack}"`) : `${lookText.trimEnd()}\nui "${pack}"\n`;
-      writeFileSync(join(dir, "assets", lookRel), ui);
+      const uiValue = pack === "default" ? "default" : `@themes/${pack}`;
+      writeFileSync(join(dir, "content", lookRel), `import {file} from '@origingame/engine/author';\nexport default file.look({ ui: ${JSON.stringify(uiValue)} });\n`);
       writeFileSync(join(dir, entryRel), "export default null;\n");
       const t0 = performance.now();
       const cmd = [og, "cook", dir, "--threads", "2"];
@@ -366,7 +364,7 @@ async function check(edits: string[]): Promise<void> {
 let seenSrc = new Map<string, string>();
 function projectInputs(): Map<string, string> {
   return new Map([...stamps(project, new Map(), project, true)].filter(([p]) =>
-    p !== "project.ogt" && !p.startsWith("assets/") && !/(?:^|\/)content\//.test(p) && (!p.startsWith("src/") || p.startsWith("src/schema/"))));
+    !p.startsWith("assets/") && !/(?:^|\/)content\//.test(p) && (!p.startsWith("src/") || p.startsWith("src/schema/"))));
 }
 let seenProject = projectInputs();
 let bundling = false;

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`math`](../math.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ A linear RGB colour, as three.js Color with colour management on. Components are
 | `g` | `number` | `0` | — | — | — | The green component. |
 | `b` | `number` | `0` | — | — | — | The blue component. |
 
-```ogt
-struct Color {
-  doc "A linear RGB colour, as three.js Color with colour management on. Components are usually between 0 and 1; above 1 is HDR."
-  field r f32 "The red component."
-  field g f32 "The green component."
-  field b f32 "The blue component."
+```rust
+/// A linear RGB colour, as three.js Color with colour management on. Components are usually between 0 and 1; above 1 is HDR.
+pub struct Color {
+    /// The red component.
+    pub r: f32,
+    /// The green component.
+    pub g: f32,
+    /// The blue component.
+    pub b: f32,
 }
 ```
 
-<sub>Module `math` line 35</sub>
+<sub>Module `math` line 42</sub>

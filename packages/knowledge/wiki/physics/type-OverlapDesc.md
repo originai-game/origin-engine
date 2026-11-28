@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -17,17 +17,20 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `quaternion` | `Quaternion` | `{ x: 0, y: 0, z: 0, w: 1 }` | — | — | — | Its rotation; a zero quaternion is no rotation. |
 | `filter` | `QueryFilter` | `{}` | — | — | — | Which colliders count. |
 
-```ogt
-struct OverlapDesc {
-  doc "A shape placed in the world for og.physics.overlap."
-  desc true
-  field shape ShapeDesc "The shape."
-  field position Vector3 "Where it is." {
-    unit m
-  }
-  field quaternion Quaternion "Its rotation; a zero quaternion is no rotation."
-  field filter QueryFilter "Which colliders count."
+```rust
+/// A shape placed in the world for og.physics.overlap.
+#[og::desc]
+pub struct OverlapDesc {
+    /// The shape.
+    pub shape: ShapeDesc,
+    /// Where it is.
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Its rotation; a zero quaternion is no rotation.
+    pub quaternion: Quaternion,
+    /// Which colliders count.
+    pub filter: QueryFilter,
 }
 ```
 
-<sub>Module `physics` line 2326</sub>
+<sub>Module `physics` line 2555</sub>

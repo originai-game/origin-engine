@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shapes`](../shapes.md) · [index](../index.md)
 
@@ -12,13 +12,14 @@ Also known as: three.js Shape, 2D path, polygon with holes, outline, Godot Path2
 
 Extends [`Path2`](../shapes/type-Path2.md#type-Path2): every member of it is a member here.
 
-```ogt
-interface Shape {
-  doc "An outline with holes, as three.js Shape."
-  # members follow, each quoted below
+```rust
+/// An outline with holes, as three.js Shape.
+#[og::aliases("three.js Shape, 2D path, polygon with holes, outline, Godot Path2D, vector shape")]
+pub trait Shape: Path2 {
+  // members follow, each quoted below
 ```
 
-<sub>Module `shapes` line 142</sub>
+<sub>Module `shapes` line 167</sub>
 
 <a id="member-Shape-holes"></a>
 
@@ -30,13 +31,14 @@ The holes: `shape.holes.push(hole)`.
 readonly holes: PathList
 ```
 
-```ogt
-prop holes PathList "The holes: `shape.holes.push(hole)`." {
-  host false
-}
+```rust
+/// The holes: `shape.holes.push(hole)`.
+#[og::prop]
+#[og::host(false)]
+const holes: PathList;
 ```
 
-<sub>Module `shapes` line 146</sub>
+<sub>Module `shapes` line 170</sub>
 
 <a id="member-Shape-extractPoints"></a>
 
@@ -56,15 +58,14 @@ Shape.extractPoints(divisions?: number): ShapePoints
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn extractPoints {
-  doc "The outline's and the holes' points, as three.js Shape.extractPoints."
-  host false
-  param divisions u32 "Divisions per curve." {
-    default 12
-  }
-  returns ShapePoints
-}
+```rust
+/// The outline's and the holes' points, as three.js Shape.extractPoints.
+#[og::host(false)]
+fn extractPoints(
+    /// Divisions per curve.
+    #[og::default(12)]
+    divisions: u32,
+) -> ShapePoints;
 ```
 
-<sub>Module `shapes` line 149</sub>
+<sub>Module `shapes` line 174</sub>

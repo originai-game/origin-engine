@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -8,14 +8,14 @@ Module [`probe`](../probe.md) · [index](../index.md)
 
 the current RuntimeProbe contract, member for member. Every member answers synchronously with JSON-serialisable values.
 
-```ogt
-interface RuntimeProbe {
-  doc "the current RuntimeProbe contract, member for member. Every member answers synchronously with JSON-serialisable values."
-  publish false
-  # members follow, each quoted below
+```rust
+/// the current RuntimeProbe contract, member for member. Every member answers synchronously with JSON-serialisable values.
+#[og::publish(false)]
+pub trait RuntimeProbe {
+  // members follow, each quoted below
 ```
 
-<sub>Module `probe` line 820</sub>
+<sub>Module `probe` line 1106</sub>
 
 <a id="member-RuntimeProbe-engineBuild"></a>
 
@@ -29,13 +29,14 @@ readonly engineBuild: string
 
 Binding symbol `og_runtime_probe_get_engine_build` · publish builds: kept
 
-```ogt
-prop engineBuild String "Exact source-derived engine build identity (SHA-256), shared by native and web. No layout or protocol revision." {
-  publish true
-}
+```rust
+/// Exact source-derived engine build identity (SHA-256), shared by native and web. No layout or protocol revision.
+#[og::prop]
+#[og::publish(true)]
+const engineBuild: String;
 ```
 
-<sub>Module `probe` line 824</sub>
+<sub>Module `probe` line 1109</sub>
 
 <a id="member-RuntimeProbe-tick"></a>
 
@@ -51,15 +52,13 @@ RuntimeProbe.tick(): number
 
 Binding symbol `og_runtime_probe_tick` · publish builds: kept
 
-```ogt
-fn tick {
-  doc "Fixed steps the world has taken since load."
-  publish true
-  returns u32
-}
+```rust
+/// Fixed steps the world has taken since load.
+#[og::publish(true)]
+fn tick() -> u32;
 ```
 
-<sub>Module `probe` line 827</sub>
+<sub>Module `probe` line 1113</sub>
 
 <a id="member-RuntimeProbe-state"></a>
 
@@ -75,15 +74,13 @@ RuntimeProbe.state(): ProbeState
 
 Binding symbol `og_runtime_probe_state` · publish builds: kept
 
-```ogt
-fn state {
-  doc "A JSON snapshot: the fixed timings head, then the game's own facts."
-  publish true
-  returns ProbeState
-}
+```rust
+/// A JSON snapshot: the fixed timings head, then the game's own facts.
+#[og::publish(true)]
+fn state() -> ProbeState;
 ```
 
-<sub>Module `probe` line 832</sub>
+<sub>Module `probe` line 1116</sub>
 
 <a id="member-RuntimeProbe-advance"></a>
 
@@ -103,16 +100,17 @@ RuntimeProbe.advance(steps: number): number
 
 Binding symbol `og_runtime_probe_advance` · publish builds: dropped
 
-```ogt
-fn advance {
-  custom true
-  doc "Take whole fixed steps regardless of the wall clock."
-  param steps u32 "Fixed steps, at most PLAYTEST_MAX_TICKS."
-  returns u32 "The tick after the steps."
-}
+```rust
+/// Take whole fixed steps regardless of the wall clock.
+#[og::custom]
+#[og::returns("The tick after the steps.")]
+fn advance(
+    /// Fixed steps, at most PLAYTEST_MAX_TICKS.
+    steps: u32,
+) -> u32;
 ```
 
-<sub>Module `probe` line 837</sub>
+<sub>Module `probe` line 1119</sub>
 
 <a id="member-RuntimeProbe-pause"></a>
 
@@ -128,14 +126,12 @@ RuntimeProbe.pause(): boolean
 
 Binding symbol `og_runtime_probe_pause` · publish builds: dropped
 
-```ogt
-fn pause {
-  doc "Hold the wall-clock loop; advance still steps."
-  returns bool
-}
+```rust
+/// Hold the wall-clock loop; advance still steps.
+fn pause() -> bool;
 ```
 
-<sub>Module `probe` line 843</sub>
+<sub>Module `probe` line 1126</sub>
 
 <a id="member-RuntimeProbe-resume"></a>
 
@@ -151,14 +147,12 @@ RuntimeProbe.resume(): boolean
 
 Binding symbol `og_runtime_probe_resume` · publish builds: dropped
 
-```ogt
-fn resume {
-  doc "Release the wall-clock loop."
-  returns bool
-}
+```rust
+/// Release the wall-clock loop.
+fn resume() -> bool;
 ```
 
-<sub>Module `probe` line 847</sub>
+<sub>Module `probe` line 1128</sub>
 
 <a id="member-RuntimeProbe-input"></a>
 
@@ -178,16 +172,17 @@ RuntimeProbe.input(event: InjectedInput): boolean
 
 Binding symbol `og_runtime_probe_input` · publish builds: kept
 
-```ogt
-fn input {
-  doc "One event through the input layer's own path."
-  publish true
-  param event InjectedInput "The event."
-  returns bool "False is a refusal."
-}
+```rust
+/// One event through the input layer's own path.
+#[og::publish(true)]
+#[og::returns("False is a refusal.")]
+fn input(
+    /// The event.
+    event: InjectedInput,
+) -> bool;
 ```
 
-<sub>Module `probe` line 851</sub>
+<sub>Module `probe` line 1130</sub>
 
 <a id="member-RuntimeProbe-accepted"></a>
 
@@ -203,14 +198,12 @@ RuntimeProbe.accepted(): number
 
 Binding symbol `og_runtime_probe_accepted` · publish builds: dropped
 
-```ogt
-fn accepted {
-  doc "Page events (keyboard, pointer, wheel) the input layer accepted since load."
-  returns u32
-}
+```rust
+/// Page events (keyboard, pointer, wheel) the input layer accepted since load.
+fn accepted() -> u32;
 ```
 
-<sub>Module `probe` line 857</sub>
+<sub>Module `probe` line 1137</sub>
 
 <a id="member-RuntimeProbe-pick"></a>
 
@@ -231,17 +224,19 @@ RuntimeProbe.pick(x: number, y: number): PickResult | null
 
 Binding symbol `og_runtime_probe_pick` · publish builds: kept
 
-```ogt
-fn pick {
-  doc "The scene entity under a point of the play surface, and the UI element over it (pickUi's answer) outside a publish build."
-  publish true
-  param x f32 "Horizontal position in CSS pixels."
-  param y f32 "Vertical position in CSS pixels."
-  returns Option.PickResult "Null when nothing is under the point."
-}
+```rust
+/// The scene entity under a point of the play surface, and the UI element over it (pickUi's answer) outside a publish build.
+#[og::publish(true)]
+#[og::returns("Null when nothing is under the point.")]
+fn pick(
+    /// Horizontal position in CSS pixels.
+    x: f32,
+    /// Vertical position in CSS pixels.
+    y: f32,
+) -> Option<PickResult>;
 ```
 
-<sub>Module `probe` line 861</sub>
+<sub>Module `probe` line 1139</sub>
 
 <a id="member-RuntimeProbe-entity"></a>
 
@@ -261,16 +256,17 @@ RuntimeProbe.entity(id: string): Readonly<Record<string, unknown>> | null
 
 Binding symbol `og_runtime_probe_entity` · publish builds: kept
 
-```ogt
-fn entity {
-  doc "One entity's published parameters: its tunable fields as `Component.field` keys."
-  publish true
-  param id String "The probe id."
-  returns Option.Map.Json "Null for an unknown entity."
-}
+```rust
+/// One entity's published parameters: its tunable fields as `Component.field` keys.
+#[og::publish(true)]
+#[og::returns("Null for an unknown entity.")]
+fn entity(
+    /// The probe id.
+    id: String,
+) -> Option<Map<Json>>;
 ```
 
-<sub>Module `probe` line 868</sub>
+<sub>Module `probe` line 1148</sub>
 
 <a id="member-RuntimeProbe-bounds"></a>
 
@@ -290,15 +286,16 @@ RuntimeProbe.bounds(id: string): Readonly<Record<string, ProbeTunable>> | null
 
 Binding symbol `og_runtime_probe_bounds` · publish builds: dropped
 
-```ogt
-fn bounds {
-  doc "The ranges and authored source-edit targets of one entity's tunable fields. Targets are development-only; the probe never writes source."
-  param id String "The probe id."
-  returns Option.Map.ProbeTunable "Null for an unknown entity."
-}
+```rust
+/// The ranges and authored source-edit targets of one entity's tunable fields. Targets are development-only; the probe never writes source.
+#[og::returns("Null for an unknown entity.")]
+fn bounds(
+    /// The probe id.
+    id: String,
+) -> Option<Map<ProbeTunable>>;
 ```
 
-<sub>Module `probe` line 874</sub>
+<sub>Module `probe` line 1155</sub>
 
 <a id="member-RuntimeProbe-patch"></a>
 
@@ -320,17 +317,20 @@ RuntimeProbe.patch(id: string, parameter: string, value: unknown): boolean
 
 Binding symbol `og_runtime_probe_patch` · publish builds: dropped
 
-```ogt
-fn patch {
-  doc "Move one tunable field for this run only; it applies within one frame. The probe never writes project files."
-  param id String "The probe id."
-  param parameter String "The field, as `Health.hp`."
-  param value Json "The new value."
-  returns bool "False is a refusal."
-}
+```rust
+/// Move one tunable field for this run only; it applies within one frame. The probe never writes project files.
+#[og::returns("False is a refusal.")]
+fn patch(
+    /// The probe id.
+    id: String,
+    /// The field, as `Health.hp`.
+    parameter: String,
+    /// The new value.
+    value: Json,
+) -> bool;
 ```
 
-<sub>Module `probe` line 879</sub>
+<sub>Module `probe` line 1161</sub>
 
 <a id="member-RuntimeProbe-run"></a>
 
@@ -350,13 +350,13 @@ RuntimeProbe.run(program: readonly ProbeOperation[]): ProbeProgramResult
 
 Binding symbol `og_runtime_probe_run` · publish builds: dropped
 
-```ogt
-fn run {
-  custom true
-  doc "Run a program of the members above in order, stopping at the first refusal."
-  param program List.ProbeOperation "At most PROBE_PROGRAM_MAX_OPERATIONS operations."
-  returns ProbeProgramResult
-}
+```rust
+/// Run a program of the members above in order, stopping at the first refusal.
+#[og::custom]
+fn run(
+    /// At most PROBE_PROGRAM_MAX_OPERATIONS operations.
+    program: List<ProbeOperation>,
+) -> ProbeProgramResult;
 ```
 
-<sub>Module `probe` line 886</sub>
+<sub>Module `probe` line 1171</sub>

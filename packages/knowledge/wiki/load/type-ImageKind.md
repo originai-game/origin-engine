@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"color"`.
 | `"linear"` | Data stored linearly (masks, roughness). |
 | `"pixel"` | sRGB colour sampled nearest (pixel art). |
 
-```ogt
-enum ImageKind {
-  doc "How an uncooked image's texels are read, as a cooked texture's `kind`."
-  variant color "sRGB colour (albedo, UI art), sampled linear."
-  variant linear "Data stored linearly (masks, roughness)."
-  variant pixel "sRGB colour sampled nearest (pixel art)."
+```rust
+/// How an uncooked image's texels are read, as a cooked texture's `kind`.
+pub enum ImageKind {
+    /// sRGB colour (albedo, UI art), sampled linear.
+    color,
+    /// Data stored linearly (masks, roughness).
+    linear,
+    /// sRGB colour sampled nearest (pixel art).
+    pixel,
 }
 ```
 
-<sub>Module `load` line 566</sub>
+<sub>Module `load` line 775</sub>

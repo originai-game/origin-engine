@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"ray"`.
 | `"sphere"` | Sphere sweep through full droop. |
 | `"cylinder"` | Steered cylinder sweep through full droop. |
 
-```ogt
-enum VehicleWheelCast {
-  doc "The 3D wheel contact cast shape."
-  variant ray "Ray through full droop plus wheel radius."
-  variant sphere "Sphere sweep through full droop."
-  variant cylinder "Steered cylinder sweep through full droop."
+```rust
+/// The 3D wheel contact cast shape.
+pub enum VehicleWheelCast {
+    /// Ray through full droop plus wheel radius.
+    ray,
+    /// Sphere sweep through full droop.
+    sphere,
+    /// Steered cylinder sweep through full droop.
+    cylinder,
 }
 ```
 
-<sub>Module `physics` line 1231</sub>
+<sub>Module `physics` line 1368</sub>

@@ -1,0 +1,1331 @@
+//! Skeletal animation over og-anim: glTF skins and clips (loaded with og.load.animation), blend-tree graphs with layered state machines, root motion, two-bone and FABRIK IK and blendshapes, evaluated by the engine's og.anim system after the game's systems and before physics.
+//! Game code sets players, graph parameters and IK targets; og.anim writes the pose (world state, the `og.anim` state block), the joint palette, root motion into og.Transform and the fields marked written. Asset handles (og.load.animation, og.anim.graph): 0 is none.
+//! Clips bind to nodes by name; assets are not world state.
+#![og::module(
+    anim,
+    core(
+        Skeleton,
+        AnimationPlayer,
+        AnimationGraph,
+        Flipbook,
+        FlipbookEvent,
+        graph,
+        clip,
+        ClipInfo,
+        Animation,
+        GraphDesc,
+        FlipbookInfo
+    )
+)]
+
+/// A rig: a glTF's nodes in topological order with their rest transforms, and its skins (joints and inverse bind matrices).
+#[og::handle]
+pub struct SkeletonAsset;
+
+/// An animation clip, resampled at the cook's rate, with its markers.
+#[og::handle]
+pub struct ClipAsset;
+
+/// A structured blend-tree graph whose clip references were resolved to clip handles.
+#[og::handle]
+pub struct GraphAsset;
+
+/// A SkeletonAsset handle field.
+#[og::column(array = Uint32Array, stride = 2, value = SkeletonAsset)]
+pub struct SkeletonAsset;
+
+/// A ClipAsset handle field.
+#[og::column(array = Uint32Array, stride = 2, value = ClipAsset)]
+pub struct ClipAsset;
+
+/// A GraphAsset handle field.
+#[og::column(array = Uint32Array, stride = 2, value = GraphAsset)]
+pub struct GraphAsset;
+
+/// What the root joint's motion does to the entity.
+pub enum RootMotion {
+    /// The root animates in place; the entity does not move. The root joint's horizontal (xz) travel is held at its rest place, so a travelling clip (a run, a swing on a rope) plays on the spot; its height and turns still animate.
+    off,
+    /// The root's horizontal (xz) travel and yaw move og.Transform.
+    planar,
+    /// The root's whole translation and rotation move og.Transform.
+    full,
+}
+
+/// A RootMotion field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = RootMotion)]
+pub struct RootMotion;
+
+/// Where extracted root motion is applied.
+pub enum RootMotionMode {
+    /// Write the entity Transform directly.
+    transform,
+    /// Pass world displacement to CharacterController for collision-safe sweeping.
+    controller,
+}
+
+/// A RootMotionMode field.
+#[og::column(array = Uint32Array, stride = 1, value = RootMotionMode)]
+pub struct RootMotionMode;
+
+/// Who decides blendshape weights.
+pub enum BlendshapeSource {
+    /// Game code writes w0...w7.
+    component,
+    /// The playing clips' weight channels write them.
+    clips,
+}
+
+/// A BlendshapeSource field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = BlendshapeSource)]
+pub struct BlendshapeSource;
+
+/// How an IK chain is solved.
+pub enum IkSolver {
+    /// Analytic two-bone (thigh, shin, foot), bending towards the pole.
+    twoBone,
+    /// FABRIK over `bones` bones, iteratively.
+    fabrik,
+}
+
+/// An IkSolver field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = IkSolver)]
+pub struct IkSolver;
+
+/// What an IK chain's target and pole are relative to.
+pub enum IkSpace {
+    /// Positions in the frame the skeleton entity's og.Transform is written in (its position, rotation and scale are undone): true world for a skeleton entity without a parent, its parent's frame for a child.
+    world,
+    /// The skeleton's model space.
+    model,
+}
+
+/// An IkSpace field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = IkSpace)]
+pub struct IkSpace;
+
+/// A posed skeleton: the entity is drawn skinned by the joint palette og.anim writes each tick. The pose itself (every node's local transform) is world state kept by the `og.anim` state block.
+#[og::component]
+pub struct Skeleton {
+    /// The skeleton asset (og.load.animation's `skeleton`); 0 is none.
+    pub asset: SkeletonAsset,
+    /// Which of the asset's skins the joint palette is for (glTF skin index).
+    #[og::min(0)]
+    pub skin: u32,
+    /// Root motion extraction: off (the root's xz travel is held in place and the entity stays), planar (xz travel and yaw move og.Transform) or full.
+    pub rootMotion: RootMotion,
+    /// Apply extracted motion to Transform or to the CharacterController sweep. Controller mode requires that component.
+    pub rootMotionMode: RootMotionMode,
+    /// Written: extracted world-space displacement this tick.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub rootDelta: Vector3,
+    /// Written: extracted yaw this tick.
+    #[og::unit(rad)]
+    #[og::readonly]
+    pub rootYawDelta: f32,
+    /// The joint whose motion is extracted (an index into the skin's joints; 0 is its first joint, usually the hips).
+    #[og::min(0)]
+    pub rootJoint: u32,
+    /// Written: the number of joints in the palette (0 until the first tick).
+    #[og::readonly]
+    pub jointCount: u32,
+}
+
+/// An entity parented to an animated bone, as a child of a three.js Bone. Its og.Parent must name an entity with og.Skeleton. Its og.Transform is the offset in that bone's frame; the engine composes MatrixWorld as the parent's world matrix times the posed node's model matrix times that offset. Children use the normal parent chain. Dynamic rigid bodies cannot own an attached transform; use a kinematic body instead.
+/// Game systems read the previous completed tick's final FootLock/IK/LookAt/spring pose, not the interpolated draw. Before tick 1: rest bone frame, but no MatrixWorld; use getNodeMatrix.
+#[og::aliases(
+    "attach to bone, bone socket, Unreal socket, Unity parent to bone, three.js bone.add"
+)]
+#[og::component]
+pub struct BoneAttachment {
+    /// A node index in Animation.nodes, not a skin.joints index used by FootLock, IkChain, LookAt, SpringBone and SpringCollider. Non-joint glTF socket helpers work here. Use Animation.nodes.indexOf(name); 0 selects the first node.
+    #[og::min(0)]
+    pub node: u32,
+}
+
+/// Plays a clip on a model on the GPU, for crowds: on an entity with og.Model and no og.Skeleton (which og.anim would pose on the CPU), the model is drawn skinned by `clip` baked into joint palettes, shared by every entity playing that clip on that skeleton. Nothing reads the pose (no markers, root motion, IK, blendshapes or joint attachments) and a change of `clip` cuts without a fade.
+/// The clip's time is `offset` plus `speed` times the world's time. Drawn only, never fed back; TAA takes its motion vectors from the frame before.
+#[og::component]
+#[og::split(render3d)]
+pub struct CrowdAnimation {
+    /// The skeleton asset of the model (og.load.animation's `skeleton`); 0 draws nothing posed.
+    pub skeleton: SkeletonAsset,
+    /// Which of the skeleton's skins poses the model (glTF skin index).
+    #[og::min(0)]
+    pub skin: u32,
+    /// The clip played (og.load.animation's `clips`); 0 holds the rest pose.
+    pub clip: ClipAsset,
+    /// Seconds into the clip at the world's time 0.
+    #[og::unit(s)]
+    #[og::tunable]
+    pub offset: f32,
+    /// Playback rate (1 = as authored, negative plays backwards).
+    #[og::default(1)]
+    #[og::min(-10)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub speed: f32,
+    /// Wrap at the end of the clip; otherwise hold its last frame.
+    #[og::default(true)]
+    pub r#loop: bool,
+    /// Frames per second the clip is baked at (the GPU blends between them): more is smoother and costs more memory, `rate` × the clip's seconds × its joints × 64 bytes, once per clip.
+    #[og::default(30)]
+    #[og::min(1)]
+    #[og::max(120)]
+    pub rate: f32,
+}
+
+/// Plays one clip on a skeleton. Alone it poses the skeleton from its rest pose; with an og.AnimationGraph it plays over the graph's result with `weight`. Changing `clip` cross-fades from the previous one over `fade`; a clip change starts the new clip at 0 (or at `time` if the game wrote it in the same tick).
+#[og::aliases("play animation, Animator, AnimationPlayer, clip playback")]
+#[og::component]
+pub struct AnimationPlayer {
+    /// The clip asset; 0 plays nothing.
+    pub clip: ClipAsset,
+    /// The playback position; written every tick, set it to seek (no markers fire across a seek).
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub time: f32,
+    /// Playback rate (1 = as authored, negative plays backwards).
+    #[og::default(1)]
+    #[og::min(-10)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub speed: f32,
+    /// Wrap at the end of the clip; otherwise hold the last frame and set `finished`.
+    #[og::default(true)]
+    pub r#loop: bool,
+    /// How much of the pose this player decides (0 = none, 1 = all).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+    /// Cross-fade duration when `clip` changes.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub fade: f32,
+    /// Stepped playback: each pose is held for 1/stepFps seconds, the clip sampled at its time floored to that step (12 is stop motion "on twos", 8 on threes), the same on every tick rate; 0 samples every tick. `time`, markers and root motion stay continuous; a one-shot still ends on its last frame.
+    #[og::min(0)]
+    #[og::max(60)]
+    #[og::tunable]
+    pub stepFps: f32,
+    /// Written: a non-looping clip reached its end.
+    #[og::readonly]
+    pub finished: bool,
+}
+
+/// Runs a blend-tree graph (og.anim.graph) on a skeleton: its layers' state machines pick motions by the parameters p0...p7, named in the graph's `param` order (`param speed` is p0).
+/// On an og.Flipbook or og.Skeleton2D entity a GraphDesc.sprite graph drives it instead. A flipbook shows the heaviest clip (an upper override layer at weight 0.5 or more wins) at its rate, cutting on frame ends and keeping the phase within a state or sync group; a 2D skeleton blends the two heaviest clips and cross-fades over a transition's `fade`. Additive layers and masks are skeleton-only.
+#[og::component]
+pub struct AnimationGraph {
+    /// The graph asset; 0 is none.
+    pub asset: GraphAsset,
+    /// How much of the pose the graph decides over the rest pose.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+    /// A playback-rate multiplier for every layer.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub speed: f32,
+    /// Parameter 0 (the graph's first `param`).
+    #[og::tunable]
+    pub p0: f32,
+    /// Parameter 1.
+    #[og::tunable]
+    pub p1: f32,
+    /// Parameter 2.
+    #[og::tunable]
+    pub p2: f32,
+    /// Parameter 3.
+    #[og::tunable]
+    pub p3: f32,
+    /// Parameter 4.
+    #[og::tunable]
+    pub p4: f32,
+    /// Parameter 5.
+    #[og::tunable]
+    pub p5: f32,
+    /// Parameter 6.
+    #[og::tunable]
+    pub p6: f32,
+    /// Parameter 7.
+    #[og::tunable]
+    pub p7: f32,
+    /// Written: the base layer's current state (its index in the graph file).
+    #[og::readonly]
+    pub state: u32,
+    /// Written: seconds since the base layer entered `state`.
+    #[og::unit(s)]
+    #[og::readonly]
+    pub stateTime: f32,
+}
+
+/// Morph-target weights of the skeleton entity's mesh, in the order of the glTF mesh's targets, up to 64 targets (w0...w7, then `influences`). With `source` clips the playing clips' weight channels write them; with `component` game code does. Under TAA a morphing mesh has motion vectors from its previous weights, so a talking face does not ghost.
+#[og::aliases(
+    "morph targets, shape keys, facial expression, face expression, smile, blend shapes, three.js morphTargetInfluences"
+)]
+#[og::component]
+pub struct Blendshapes {
+    /// Who decides the weights: component (game code writes w0...w7) or clips (the animation writes them).
+    pub source: BlendshapeSource,
+    /// The glTF mesh index whose targets the weights drive (0 is the first mesh).
+    #[og::min(0)]
+    pub mesh: u32,
+    /// Weight of target 0.
+    #[og::min(-1)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub w0: f32,
+    /// Weight of target 1.
+    #[og::min(-1)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub w1: f32,
+    /// Weight of target 2.
+    #[og::min(-1)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub w2: f32,
+    /// Weight of target 3.
+    #[og::min(-1)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub w3: f32,
+    /// Weight of target 4.
+    #[og::min(-1)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub w4: f32,
+    /// Weight of target 5.
+    #[og::min(-1)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub w5: f32,
+    /// Weight of target 6.
+    #[og::min(-1)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub w6: f32,
+    /// Weight of target 7.
+    #[og::min(-1)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub w7: f32,
+    /// Weights of targets 8 to 63, as three.js morphTargetInfluences past the first eight (w0...w7): influences[k] drives target 8 + k; past the list's length 0. A face rig's 52 ARKit shapes fit. Clips write it with `source` clips, as they write w0...w7.
+    pub influences: List<f32, 56>,
+}
+
+/// An inverse-kinematics constraint on a skeleton, applied after its clips and graph: the chain of `bones` bones ending at joint `tip` turns so the tip reaches `target`. Put it on its own entity (a skeleton can have many chains); chains apply in query order.
+#[og::aliases(
+    "inverse kinematics, IK, reach, two-bone IK, FABRIK, CCD, hand IK, Unity Two Bone IK constraint"
+)]
+#[og::component]
+pub struct IkChain {
+    /// The entity with the og.Skeleton this chain bends.
+    pub skeleton: Entity,
+    /// The end joint (an index into the skin's joints): the foot or the hand.
+    #[og::min(0)]
+    pub tip: u32,
+    /// How many bones above the tip turn (two-bone always uses 2).
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(32)]
+    pub bones: u32,
+    /// twoBone (analytic, with a pole) or fabrik (iterative, any length).
+    pub solver: IkSolver,
+    /// Where the tip should be, in `space`. For `world`: the skeleton Transform's frame (true world without a parent, parent-local otherwise). Fixed targets and poles follow the parent's translation, rotation and scale, keeping a child rider's targets on a moving platform.
+    #[og::unit(m)]
+    #[og::worldspace(hook)]
+    pub target: Vector3,
+    /// A point the middle joint bends towards (two-bone); the zero vector keeps the animated bend.
+    #[og::unit(m)]
+    #[og::worldspace(hook)]
+    pub pole: Vector3,
+    /// What `target` and `pole` are relative to: world (the frame the skeleton entity's og.Transform is in, so its parent's frame for a child entity, not true world) or model.
+    pub space: IkSpace,
+    /// How much of the solved rotation is applied (0 = the animated pose, 1 = fully solved).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+    /// FABRIK iterations at most.
+    #[og::default(10)]
+    #[og::min(1)]
+    #[og::max(64)]
+    pub iterations: u32,
+    /// The tip distance (model units) at which the target counts as reached.
+    #[og::default(0.001)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub tolerance: f32,
+    /// Written: the tip is within `tolerance` of the target after solving.
+    #[og::readonly]
+    pub reached: bool,
+    /// Written: the tip's distance from the target after solving, in model units.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub error: f32,
+}
+
+/// An aim constraint on a skeleton, applied after its clips, graph and IK chains: `joint` turns so its `axis` points at `target` and its `upAxis` leans towards `up` (three.js Object3D.lookAt: +Z at the target, +Y up). The direction is held within maxYaw and maxPitch of the animated forward; with `bones` above 1 the joint's parents share the turn. Put it on its own entity (a head, the eyes, a turret's barrel); constraints apply in query order, and og.JointLimit clamps the joints it turns.
+#[og::aliases(
+    "head look, aim constraint, head tracking, Unity LookAt constraint, Multi-Aim constraint, Unreal Look At node"
+)]
+#[og::component]
+pub struct LookAt {
+    /// The entity with the og.Skeleton this constraint turns.
+    pub skeleton: Entity,
+    /// The joint that aims (an index into the skin's joints): the head, an eye.
+    #[og::min(0)]
+    pub joint: u32,
+    /// How many joints share the turn: `joint` and its parents (3 spreads a look over neck, chest and spine), each parent taking an even share and `joint` the rest.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub bones: u32,
+    /// The point to look at, in `space`.
+    #[og::unit(m)]
+    #[og::worldspace(hook)]
+    pub target: Vector3,
+    /// What `target` and `up` are relative to: world (the frame the skeleton entity's og.Transform is in) or model.
+    pub space: IkSpace,
+    /// The joint's forward, in its own frame: the axis turned onto the target.
+    #[og::default(0, 0, 1)]
+    pub axis: Vector3,
+    /// The joint's up, in its own frame: yaw turns about it, pitch towards it, and it rolls towards `up`.
+    #[og::default(0, 1, 0)]
+    pub upAxis: Vector3,
+    /// The up hint, a direction in `space` the joint's `upAxis` leans to (three.js Object3D.up); the zero vector keeps the animated roll.
+    #[og::default(0, 1, 0)]
+    pub up: Vector3,
+    /// The largest turn about `upAxis`, left or right of the animated forward.
+    #[og::default(3.1416)]
+    #[og::min(0)]
+    #[og::max(3.1416)]
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub maxYaw: f32,
+    /// The largest turn towards or away from `upAxis`, from the animated forward.
+    #[og::default(1.5708)]
+    #[og::min(0)]
+    #[og::max(1.5708)]
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub maxPitch: f32,
+    /// How much of the turn is applied (0 = the animated pose, 1 = aimed).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+    /// Written: the target lay outside maxYaw or maxPitch, so the joint aims at the nearest direction inside them.
+    #[og::readonly]
+    pub clamped: bool,
+    /// Rear seam dead band in radians; zero disables hysteresis.
+    #[og::min(0)]
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub flipHysteresis: f32,
+    /// Written: retained rear seam side, -1 or 1; zero uninitialised.
+    #[og::readonly]
+    pub yawSide: f32,
+}
+
+/// How far a joint may turn from its rest rotation when og.anim's solvers (og.IkChain, og.LookAt, og.FootLock) turn it: a swing of `axis` within a cone and a twist about it within a range. A hinge (a knee, an elbow) is `axis` along the hinge, `swing` 0 (or a little play) and the bend range as twistMin...twistMax. Put it on its own entity, one per joint; the animated pose itself is never clamped.
+#[og::component]
+pub struct JointLimit {
+    /// The entity with the og.Skeleton whose joint this limits.
+    pub skeleton: Entity,
+    /// The limited joint (an index into the skin's joints).
+    #[og::min(0)]
+    pub joint: u32,
+    /// The twist axis in the joint's rest frame: along the bone for a ball joint, along the hinge for a hinge.
+    #[og::default(0, 1, 0)]
+    pub axis: Vector3,
+    /// The cone half-angle the axis may swing away from its rest direction (0 locks it: a hinge; pi is free).
+    #[og::default(3.1416)]
+    #[og::min(0)]
+    #[og::max(3.1416)]
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub swing: f32,
+    /// The least twist about `axis` from rest (a hinge's bend one way).
+    #[og::default(-3.1416)]
+    #[og::min(-3.1416)]
+    #[og::max(3.1416)]
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub twistMin: f32,
+    /// The most twist about `axis` from rest (a hinge's bend the other way).
+    #[og::default(3.1416)]
+    #[og::min(-3.1416)]
+    #[og::max(3.1416)]
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub twistMax: f32,
+}
+
+/// Foot locking: while the playing clips plant `foot`, it stays where it touched the ground through blends and root motion, its leg bent by two-bone IK, keeping its animated orientation; when the clips lift it, it rejoins its animation over `release`. One entity per foot. World state (the `og.anim` state block).
+#[og::component]
+pub struct FootLock {
+    /// The entity with the og.Skeleton whose foot this holds.
+    pub skeleton: Entity,
+    /// The foot joint (an index into the skin's joints); the two bones above it are the leg that bends.
+    #[og::min(0)]
+    pub foot: u32,
+    /// How much of the lock is applied (0 = the animated foot, 1 = held).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+    /// Seconds the foot takes to rejoin its animation once lifted (0: at once).
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub release: f32,
+    /// Farther than this from where the animation puts the foot, the lock lets go (a leg cannot stretch).
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub maxDistance: f32,
+    /// Ground ray reach above and below the foot; zero disables grounding. Uses physics colliders, excluding the skeleton owner.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub groundReach: f32,
+    /// Maximum pelvis lowering towards the ground; zero disables it.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub pelvisDrop: f32,
+    /// Written: the playing clips plant the foot this tick.
+    #[og::readonly]
+    pub planted: bool,
+    /// Written: the foot is held at its lock this tick.
+    #[og::readonly]
+    pub locked: bool,
+}
+
+/// A hang on a rope: og.anim places the skeleton entity's og.Transform so the `grip` joint, as this tick's clips pose it, sits at `point`, its +Y running from the grip towards `anchor` by `lay` and its front (+Z) towards `facing`; then each of `limbs` (og.IkChain entities) gets its target on the rope, `reach` metres from the grip. After root motion, before og.FootLock and og.IkChain. One entity per hang; the game copies the rope's points in each tick.
+#[og::aliases(
+    "rope swing, hang from rope, grab ledge, hold bar, grip constraint, monkey bars, zipline"
+)]
+#[og::component]
+pub struct Hang {
+    /// The entity with the og.Skeleton that hangs; it needs an og.Transform.
+    pub skeleton: Entity,
+    /// The gripping joint (an index into the skin's joints): the hand on the rope.
+    #[og::min(0)]
+    pub grip: u32,
+    /// Where the grip is held, in the frame the skeleton entity's og.Transform is written in (world without a parent): the rope's end (og.physics.ropePoints' last).
+    #[og::unit(m)]
+    #[og::worldspace(hook)]
+    pub point: Vector3,
+    /// Where the rope is tied, in the same frame: the body lies along the line from here through `point`.
+    #[og::unit(m)]
+    #[og::worldspace(hook)]
+    pub anchor: Vector3,
+    /// The way the body's front (+Z) turns, in the same frame (0 -1 0: chest to the ground); the zero vector keeps the entity's.
+    pub facing: Vector3,
+    /// How far the body lies along the rope: 0 upright (its +Y up), 1 its +Y along the rope; ease it in and out as the swing starts and ends.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub lay: f32,
+    /// How much of the hang is applied (0 = the entity's own Transform, 1 = hung).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+    /// og.IkChain entities on the same skeleton whose targets the hang sets each tick on the rope, in world space: the free hand, the feet.
+    pub limbs: List<Entity, 4>,
+    /// Per limb, its target's distance along the rope from the grip, towards the anchor above 0 (the other hand higher up), below it under 0; past the list's length 0.
+    #[og::unit(m)]
+    pub reach: List<f32, 4>,
+    /// Written: the hang placed the skeleton this tick.
+    #[og::readonly]
+    pub held: bool,
+}
+
+/// Where a spring bone's tails move.
+pub enum SpringSpace {
+    /// The frame the skeleton entity's og.Transform is written in: the chain lags behind the entity's motion (walking, root motion, a jump).
+    world,
+    /// The skeleton's model space: only the animation moves the chain (a teleport or a vehicle carrying the entity does not).
+    model,
+}
+
+/// A SpringSpace field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = SpringSpace)]
+pub struct SpringSpace;
+
+/// A spring chain: joint and its parents swing towards animated tails under independent stiffness, drag, gravity and optional wind. tailOffset defines a leaf tail. Full Parent transforms, segment collision and JointLimit constrain the result. Applied after IK and look-at, top first. Tails and velocities are saved; a changed chain or detected teleport resets them.
+#[og::component]
+pub struct SpringBone {
+    /// The entity with the og.Skeleton whose joints this swings.
+    pub skeleton: Entity,
+    /// The chain's last joint (an index into the skin's joints): the tip of a tail, an ear.
+    #[og::min(0)]
+    pub joint: u32,
+    /// How many joints swing: `joint` and its parents (1 is the joint alone).
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(16)]
+    pub bones: u32,
+    /// Restoring acceleration per metre of displacement; zero disables restoring force.
+    #[og::min(0)]
+    #[og::tunable]
+    pub stiffness: f32,
+    /// Linear velocity decay per second, independent of stiffness; zero disables drag.
+    #[og::min(0)]
+    #[og::tunable]
+    pub drag: f32,
+    /// Explicit last joint tail in its local frame; zero uses its child.
+    #[og::unit(m)]
+    pub tailOffset: Vector3,
+    /// Root displacement that resets the chain; zero disables teleport detection.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub teleportDistance: f32,
+    /// Maximum tail velocity; zero disables the cap.
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub maxSpeed: f32,
+    /// Coupling to world wind velocity; zero disables wind.
+    #[og::min(0)]
+    #[og::tunable]
+    pub wind: f32,
+    /// An acceleration on every tail, in `space` (three-vrm's gravityDir times gravityPower): (0, -9.8, 0) makes a chain droop.
+    #[og::unit(mps2)]
+    pub gravity: Vector3,
+    /// World (including all Parent transforms, so the chain lags behind entity and parent motion) or model (only animation moves it).
+    pub space: SpringSpace,
+    /// How much of the swing is applied (0 = the animated pose, 1 = the spring's).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+    /// Bone segment radius in joint-local metres, scaled with the joint and skeleton for spring and world collisions (0: a line).
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub radius: f32,
+    /// The og.SpringCollider layers the tails are pushed out of, as bits: a collider on the same skeleton counts when its `layers` meet these.
+    #[og::default(4294967295)]
+    pub colliders: u32,
+    /// World collider layers tested against each bone segment; zero disables world collision.
+    pub worldColliders: u32,
+    /// Written: the farthest a tail is from its animated place this tick.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub lag: f32,
+}
+
+/// The shape of a spring collider.
+pub enum SpringColliderShape {
+    /// A ball of `radius` about `offset`.
+    sphere,
+    /// A capsule of `radius` about the segment from `offset` to `tail`.
+    capsule,
+    /// A plane through offset with tail as its local normal.
+    plane,
+}
+
+/// A SpringColliderShape field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = SpringColliderShape)]
+pub struct SpringColliderShape;
+
+/// A joint-local sphere, capsule or plane that keeps whole SpringBone segments out of the body. Matching layers are projected in query order, preserving bone length. Radius follows joint and skeleton scale; a plane uses tail as its normal. One entity per shape, placed from the pose when the chain swings.
+#[og::component]
+pub struct SpringCollider {
+    /// The entity with the og.Skeleton whose spring bones this keeps out.
+    pub skeleton: Entity,
+    /// The joint the collider rides on (an index into the skin's joints).
+    #[og::min(0)]
+    pub joint: u32,
+    /// Sphere about offset, capsule from offset to tail, or plane through offset.
+    pub shape: SpringColliderShape,
+    /// The sphere's centre, or the capsule's first end, in the joint's frame.
+    #[og::unit(m)]
+    pub offset: Vector3,
+    /// Capsule endpoint or plane normal in the joint's frame; ignored by a sphere.
+    #[og::unit(m)]
+    pub tail: Vector3,
+    /// The radius in the joint's local frame, scaled with the joint and skeleton.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub radius: f32,
+    /// The layers this collider is on, as bits (a spring bone's `colliders` picks them).
+    #[og::default(1)]
+    pub layers: u32,
+}
+
+/// A named marker of a clip that playback passed in the last tick (read in the tick after it fired, like every event). Cross-fades and blends fire every contributing clip's markers; each says where it came from (`state`, `layer`) and whether its clip weighed most of its layer (`dominant`), and the game decides which to act on.
+#[og::event]
+pub struct AnimationEvent {
+    /// The skeleton entity.
+    pub entity: Entity,
+    /// The clip asset the marker belongs to.
+    pub clip: ClipAsset,
+    /// The marker's name (at most 63 bytes).
+    pub name: String,
+    /// The marker's time in the clip.
+    #[og::unit(s)]
+    pub time: f32,
+    /// The clip's blend weight when it fired.
+    pub weight: f32,
+    /// The graph state that played the clip: its index in its layer in the graph file, as og.AnimationGraph.state numbers the base layer's; 0 for an og.AnimationPlayer's clip.
+    pub state: u32,
+    /// The graph layer that played it, in file order (0 is the base); 0 for a player's clip.
+    pub layer: u32,
+    /// Its clip weighed most of its layer this tick (a player's clips count as one layer). One clip per layer is dominant each tick, whether or not it fired; a tie goes to the state entered, then to the later clip of a blend.
+    pub dominant: bool,
+}
+
+/// One clip of a loaded animation.
+pub struct ClipInfo {
+    /// Its handle, what AnimationPlayer.clip takes.
+    pub clip: ClipAsset,
+    /// The glTF animation's name.
+    pub name: String,
+    /// Its length.
+    #[og::unit(s)]
+    pub duration: f32,
+    /// Its markers' names, in time order.
+    pub markers: List<String>,
+}
+
+/// What og.load.animation registered from a model's `#anim` blob.
+pub struct Animation {
+    /// The rig, what Skeleton.asset takes.
+    pub skeleton: SkeletonAsset,
+    /// Its clips, in glTF order.
+    pub clips: List<ClipInfo>,
+    /// The rig's node names, in topological order.
+    pub nodes: List<String>,
+    /// Each skin's joint count, in glTF order.
+    pub skins: List<u32>,
+    /// Each skin's joints, in glTF skin/joint order, as Animation.nodes indices (not original glTF node indices). skinJoints[skin].indexOf(node) gives the skin joint index for joint-based constraints and Skeleton.rootJoint; -1 means not a joint of that skin.
+    pub skinJoints: List<List<u32>>,
+    /// Morph targets across the model's meshes.
+    pub morphTargets: u32,
+}
+
+/// A node's matrix in the skeleton entity's frame, including node ancestors, as three.js Bone.matrixWorld relative to its SkinnedMesh; no entity/parent transforms. Game systems run before og.anim: reads see the previous completed animation tick's final FootLock/IK/LookAt/spring pose, never the interpolated draw or this tick's new inputs. Rest before the first tick or after an asset change. Reads never advance animation; snapshot restore is immediate. Declare read access to og.Skeleton.
+#[og::returns(
+    "Refused for an invalid entity, missing og.Skeleton, unloaded asset or out-of-range node."
+)]
+pub fn getNodeMatrix(
+    /// The world whose animation poses the entity.
+    world: World,
+    /// The entity with og.Skeleton.
+    entity: Entity,
+    /// An Animation.nodes index, not a skin joint index: skinJoints[skin][joint] converts one. Non-joint socket helpers work too.
+    node: u32,
+) -> Result<Matrix4> {
+}
+
+/// A named clip leaf or blend; the kind selects its fields.
+#[og::union(tag = "kind")]
+pub enum GraphMotion {
+    /// A named clip leaf.
+    clip(GraphClip),
+    /// Linear interpolation between threshold children.
+    blend1d(GraphBlend1d),
+    /// Gradient-band interpolation between points.
+    blend2d(GraphBlend2d),
+}
+
+/// How a graph layer combines poses.
+pub enum GraphLayerMode {
+    /// Replace the pose below by the layer weight.
+    r#override,
+    /// Add the difference from the motion's first frame.
+    additive,
+}
+
+/// Compare a graph parameter to a number.
+pub enum GraphComparison {
+    /// Greater than.
+    gt,
+    /// Greater than or equal.
+    ge,
+    /// Less than.
+    lt,
+    /// Less than or equal.
+    le,
+    /// Equal.
+    eq,
+    /// Not equal.
+    ne,
+}
+
+/// Which transitions may interrupt a cross-fade.
+pub enum GraphInterrupt {
+    /// Any eligible transition from the new state, including any-state transitions.
+    any,
+    /// Complete this fade first.
+    none,
+    /// Only transitions from the state being left.
+    source,
+    /// Only transitions from the new state itself.
+    next,
+}
+
+/// A named clip leaf.
+pub struct GraphClip {
+    /// ClipInfo.name, or a sheet/2D rig clip name for sprite graphs.
+    pub clip: String,
+    /// Positive playback rate; omitted is one.
+    #[og::optional]
+    pub speed: f32,
+    /// Loop playback; omitted is true.
+    #[og::optional]
+    pub looping: bool,
+    /// Mirror a skeletal pose; omitted is false.
+    #[og::optional]
+    pub mirror: bool,
+}
+
+/// One child of a threshold blend.
+pub struct GraphThreshold {
+    /// A key in GraphDesc.motions.
+    pub motion: String,
+    /// Parameter value at this child. Children sort by threshold.
+    pub threshold: f32,
+}
+
+/// One child of a Cartesian blend.
+pub struct GraphPoint {
+    /// A key in GraphDesc.motions.
+    pub motion: String,
+    /// The child's x and y parameter values.
+    pub point: Array<f32, 2>,
+}
+
+/// Threshold interpolation, clamped at the ends.
+pub struct GraphBlend1d {
+    /// Declared parameter name.
+    pub param: String,
+    /// At least one child; forward motion references are allowed.
+    pub children: List<GraphThreshold>,
+}
+
+/// Freeform Cartesian gradient-band interpolation.
+pub struct GraphBlend2d {
+    /// Declared x parameter name.
+    pub x: String,
+    /// Declared y parameter name.
+    pub y: String,
+    /// At least one child.
+    pub children: List<GraphPoint>,
+}
+
+/// A state in a graph layer.
+pub struct GraphState {
+    /// Unique within the layer.
+    pub name: String,
+    /// A key in GraphDesc.motions.
+    pub motion: String,
+    /// Nonnegative playback multiplier; omitted is one.
+    #[og::optional]
+    pub speed: f32,
+    /// Phase synchronization group; omitted means independent.
+    #[og::optional]
+    pub sync: String,
+}
+
+/// A transition's parameter comparison; all its conditions must hold.
+pub struct GraphCondition {
+    /// Declared parameter name.
+    pub param: String,
+    /// Comparison.
+    pub op: GraphComparison,
+    /// Finite comparison value.
+    pub value: f32,
+}
+
+/// A prioritized transition; requires at least one condition or exit.
+pub struct GraphTransition {
+    /// Source state; omitted means any state except the target.
+    #[og::optional]
+    pub from: String,
+    /// Target state.
+    pub to: String,
+    /// All must hold; omitted means no parameter conditions.
+    #[og::optional]
+    pub conditions: List<GraphCondition>,
+    /// Minimum source phase in cycles, nonnegative.
+    #[og::optional]
+    pub exit: f32,
+    /// Nonnegative cross-fade seconds; omitted is 0.2.
+    #[og::optional]
+    pub fade: f32,
+    /// Fade interruption policy; omitted is any.
+    #[og::optional]
+    pub interrupt: GraphInterrupt,
+}
+
+/// A named state machine. The first layer supplies root motion and AnimationGraph.state.
+pub struct GraphLayer {
+    /// Unique layer name.
+    pub name: String,
+    /// Pose combination; omitted is override.
+    #[og::optional]
+    pub mode: GraphLayerMode,
+    /// Fixed weight in 0..1; omitted is one. Exclusive with weightParam.
+    #[og::optional]
+    pub weight: f32,
+    /// Parameter-driven weight, clamped to 0..1 at playback.
+    #[og::optional]
+    pub weightParam: String,
+    /// At least one state, in state-index order.
+    pub states: List<GraphState>,
+    /// Initial state name.
+    pub entry: String,
+    /// Priority order; first eligible transition fires.
+    #[og::optional]
+    pub transitions: List<GraphTransition>,
+    /// Skeleton node names to subtree weights in 0..1; omitted means all joints.
+    #[og::optional]
+    pub mask: Map<f32>,
+}
+
+/// A blend-tree graph to register.
+#[og::desc]
+pub struct GraphDesc {
+    /// At most eight unique parameter names, in AnimationGraph p0..p7 order.
+    pub params: List<String>,
+    /// Named clip and blend motions; cycles are rejected.
+    pub motions: Map<GraphMotion>,
+    /// At least one layer, in playback order.
+    pub layers: List<GraphLayer>,
+    /// Clip leaves resolve by ClipInfo.name, usually og.load.animation's clips.
+    pub clips: List<ClipInfo>,
+    /// Resolve clip names on an entity's flipbook or 2D rig at playback instead; clips is not read.
+    pub sprite: bool,
+}
+
+/// Register a typed blend-tree graph for AnimationGraph.asset. Clip motions resolve by name against clips.
+#[og::returns("Refused for unknown names, cycles, invalid numbers or clip names clips lacks.")]
+pub fn graph(
+    /// The world whose animation owns the graph.
+    world: World,
+    /// Named motions, layers, parameters and the clips they may name.
+    desc: GraphDesc,
+) -> Result<GraphAsset> {
+}
+
+/// A humanoid map from og.load.rig (a checked file.rig TS declaration): the naming scheme a skeleton's node names follow, the standard bones it names outright and, with footHeight, how high its ankles stand above the ground.
+#[og::handle]
+pub struct Rig;
+
+/// A Rig handle field (0 is none): a humanoid map og.load.rig answered.
+#[og::column(array = Uint32Array, stride = 2, value = Rig)]
+pub struct Rig;
+
+/// One standard humanoid bone of a skeleton. The bones, by VRM 1.0 name: hips, spine, chest, upperChest, neck, head, then leftShoulder, leftUpperArm, leftLowerArm, leftHand, the right arm, leftUpperLeg, leftLowerLeg, leftFoot, leftToes and the right leg, then each hand's fingers: leftThumbMetacarpal, leftThumbProximal, leftThumbDistal, leftIndexProximal, leftIndexIntermediate, leftIndexDistal, the same for Middle, Ring and Little, and the right hand's.
+pub struct HumanBone {
+    /// The standard bone, by its VRM 1.0 name (listed above).
+    pub bone: String,
+    /// The skeleton node that is that bone.
+    pub node: String,
+}
+
+/// Which node of a skeleton is each standard humanoid bone (what retargeting maps).
+pub struct Humanoid {
+    /// The naming scheme the bones were read in: mixamo, vrm, unity, rigify, ue, blender or soma; custom when a rig named them, none when nothing matched.
+    pub scheme: String,
+    /// The bones found, in the standard order (hips first).
+    pub bones: List<HumanBone>,
+}
+
+/// A skeleton and, optionally, the rig that says how its bones are named.
+#[og::desc]
+pub struct HumanoidDesc {
+    /// The skeleton (og.load.animation's `skeleton`).
+    pub skeleton: SkeletonAsset,
+    /// A humanoid map from og.load.rig; 0 detects the bones from the node names (Mixamo, VRM, Unity, Rigify, Unreal, Blender or SOMA names).
+    pub rig: Rig,
+}
+
+/// The standard humanoid bones of a skeleton, as retargeting sees them: to check a rig before retargeting onto it.
+#[og::returns(
+    "Refused for an unregistered skeleton or rig, or a rig naming a node the skeleton lacks."
+)]
+pub fn humanoid(
+    /// The world whose animation owns the skeleton.
+    world: World,
+    /// The skeleton and its rig.
+    desc: HumanoidDesc,
+) -> Result<Humanoid> {
+}
+
+/// A clip made for one skeleton, to play on another (other proportions, rest pose or bone names).
+#[og::desc]
+pub struct RetargetDesc {
+    /// The clip, made for `source`.
+    pub clip: ClipAsset,
+    /// The skeleton the clip was made for (og.load.animation's `skeleton`: a character's, or an animation library's).
+    pub source: SkeletonAsset,
+    /// The skeleton that will play it.
+    pub target: SkeletonAsset,
+    /// How the source's bones are named (og.load.rig); 0 detects them.
+    pub sourceRig: Rig,
+    /// How the target's bones are named; 0 detects them.
+    pub targetRig: Rig,
+    /// Solve the legs so a planted foot stays planted on the target's ground (and the hips lower when a leg cannot reach).
+    #[og::default(true)]
+    pub footIk: bool,
+}
+
+/// A new clip for `target` from a clip of `source`: a source facing another way is first turned to face as the target does, then each animated humanoid bone turns as the source's does from its rest pose (after a rest correction; fingers from their hand), bone lengths stay the target's, the hips travel the source's distance scaled by the leg ratio (root motion kept, hip height scaled), and with footIk the feet land where the source's do, scaled, on the ground each rig's `footHeight` names (else its rest foot heights). Twist bones share a limb's twist. Same name, duration and markers.
+#[og::returns(
+    "The new clip (what AnimationPlayer.clip takes). Refused for an unregistered clip, skeleton or rig, a skeleton without recognisable hips (name them in file.rig), or a rig naming a missing node."
+)]
+pub fn retarget(
+    /// The world whose animation owns the skeletons and the clip.
+    world: World,
+    /// The clip, the two skeletons and their rigs.
+    desc: RetargetDesc,
+) -> Result<ClipInfo> {
+}
+
+/// A clip to play on the other side of the skeleton it was made for.
+#[og::desc]
+pub struct MirrorDesc {
+    /// The clip, made for `skeleton`.
+    pub clip: ClipAsset,
+    /// The skeleton the clip was made for (og.load.animation's `skeleton`); its left and right nodes are paired by name, the side tokens every rig naming scheme writes swapped (LeftArm and RightArm, thigh.L and thigh.R, J_Bip_L_ and J_Bip_R_, calf_l and calf_r).
+    pub skeleton: SkeletonAsset,
+}
+
+/// A new clip that plays `clip` on the other side: every frame reflected in the skeleton's x = 0 plane, each node taking its counterpart's motion (a left swing becomes the right's), rotations moved in model space so left and right bone frames need not mirror each other, root motion's sideways travel and turns flipped. Assumes a symmetric rest pose; a sided node without a counterpart keeps its rest pose. Same name, duration and markers. Mirroring twice gives the clip back.
+#[og::returns(
+    "The new clip (what AnimationPlayer.clip takes). Refused for an unregistered clip or skeleton."
+)]
+pub fn mirror(
+    /// The world whose animation owns the skeleton and the clip.
+    world: World,
+    /// The clip and its skeleton.
+    desc: MirrorDesc,
+) -> Result<ClipInfo> {
+}
+
+/// A sprite sheet's native frames and clips, including checked file.vfx2d recipe output, from og.load.flipbook.
+#[og::handle]
+pub struct FlipbookSheet;
+
+/// A FlipbookSheet handle field.
+#[og::column(array = Uint32Array, stride = 2, value = FlipbookSheet)]
+pub struct FlipbookSheet;
+
+/// How a flipbook clip runs past its last frame.
+pub enum FlipMode {
+    /// Back to the first frame.
+    r#loop,
+    /// Back and forth, without repeating the end frames.
+    pingPong,
+    /// Hold the last frame and set Flipbook.finished.
+    once,
+}
+
+/// Plays a clip of a flipbook sheet on the entity's og.Sprite: extraction draws the sprite with the sheet's texture and the current frame's region and pivot, or the frame's layer of an `array true` sheet's texture array. Played by og.flipbook by scaled time (Time.scaledDt), after the game's systems.
+/// Changing clip restarts at the clip's first frame (or at `time`, written in the same tick); writing a different time is a seek. Frame events are og.FlipbookEvent; the playback position is world state (the og.flipbook state block). A sprite graph on the entity writes clip, time and speed.
+#[og::component]
+pub struct Flipbook {
+    /// The sheet (og.load.flipbook's `sheet`); 0 is none.
+    pub sheet: FlipbookSheet,
+    /// The clip: an index into FlipbookInfo.clips (og.anim.clip finds one by name).
+    #[og::min(0)]
+    pub clip: u32,
+    /// The playback rate: 1 as authored, 2 twice as fast, 0 holds the frame.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub speed: f32,
+    /// Whether time advances.
+    #[og::default(true)]
+    pub playing: bool,
+    /// Written: the clip frame shown (an index into the clip's frames).
+    #[og::readonly]
+    pub frame: u32,
+    /// Seconds into the current cycle; written every tick, set it to seek (no events fire across a seek).
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub time: f32,
+    /// Written: a `once` clip reached and holds its last frame.
+    #[og::readonly]
+    pub finished: bool,
+    /// Written: cycles completed by a looping or ping-pong clip.
+    #[og::readonly]
+    pub loops: u32,
+}
+
+/// A flipbook entered a frame its clip names in an `event` line (`event 2 "step"`): footsteps, the frame a hit lands, a pickup's sparkle. Read in the tick after, like every event; a clip started at 0 fires its first frame's events.
+#[og::event]
+pub struct FlipbookEvent {
+    /// The entity with the og.Flipbook.
+    pub entity: Entity,
+    /// The clip index.
+    pub clip: u32,
+    /// The clip frame entered.
+    pub frame: u32,
+    /// The event's name (at most 63 bytes).
+    pub name: String,
+}
+
+/// One clip of a loaded flipbook sheet.
+pub struct FlipbookClipInfo {
+    /// Its index, what Flipbook.clip takes.
+    pub clip: u32,
+    /// Its name in the sheet.
+    pub name: String,
+    /// How many frames.
+    pub frames: u32,
+    /// Seconds of one cycle (a ping-pong cycle goes there and back).
+    #[og::unit(s)]
+    pub duration: f32,
+    /// How it runs past its end.
+    pub mode: FlipMode,
+    /// Its events' names, in frame order.
+    pub events: List<String>,
+}
+
+/// What og.load.flipbook registered.
+pub struct FlipbookInfo {
+    /// What Flipbook.sheet takes.
+    pub sheet: FlipbookSheet,
+    /// The sheet's texture (loaded with it; sampled nearest unless the sheet says `filter linear`); 0 for an `array true` sheet.
+    pub texture: Texture,
+    /// An `array true` sheet's texture array (its frames as layers, loaded with it); 0 otherwise.
+    pub array: TextureArray,
+    /// Its clips, in sheet order.
+    pub clips: List<FlipbookClipInfo>,
+    /// Frames in the sheet.
+    pub frames: u32,
+    /// The first frame's width in pixels.
+    pub frameWidth: u32,
+    /// The first frame's height in pixels.
+    pub frameHeight: u32,
+}
+
+/// The index of a flipbook clip by name, for Flipbook.clip: `og.anim.clip(hero, "walk_down")`. -1 when the sheet has no such clip.
+#[og::host(false)]
+pub fn clip(
+    /// What og.load.flipbook answered.
+    info: FlipbookInfo,
+    /// The clip's name.
+    name: String,
+) -> i32 {
+}
+
+/// A loaded model's clip by name, for AnimationPlayer.clip: `og.anim.clip(og.load.animation(world, "models/slime.glb").value, "chase")`, the same lookup as a flipbook's (Animation.clips by ClipInfo.name). A skinned glTF's clips are its animations' names; an animated `.vox`'s are `frames` or its `voxClip` names. 0 (plays nothing) when the model has no such clip.
+#[og::host(false)]
+pub fn clip(
+    /// What og.load.animation answered.
+    info: Animation,
+    /// The clip's name.
+    name: String,
+) -> ClipAsset {
+}
+
+/// The index of a 2D rig's clip by name, for Skeleton2D.clip: `og.anim.clip(og.load.rig2d(world, "base/rigs/hero").value, "walk")`. -1 when the rig has no such clip.
+#[og::host(false)]
+pub fn clip(
+    /// What og.load.rig2d or og.anim.rig2dInfo answered.
+    info: Rig2DInfo,
+    /// The clip's name.
+    name: String,
+) -> i32 {
+}
+
+/// A native 2D rig from a checked file.rig2d TS declaration: bones, slots, attachments, constraints, skins, child armatures and clips, loaded by canonical content ID through og.load.rig2d.
+#[og::handle]
+pub struct Rig2D;
+
+/// A Rig2D handle field.
+#[og::column(array = Uint32Array, stride = 2, value = Rig2D)]
+pub struct Rig2D;
+
+/// Plays a clip of a 2D rig at the entity: og.skeleton2d advances it by Time.scaledDt after the game's systems and fires og.Skeleton2DEvent; its slots draw in order as sprite-batch triangles at `layer`, lit as a sprite there is. `unit` rig pixels make a world unit, +y up; the entity's og.Transform places, turns (about z) and scales it.
+/// Changing `clip` restarts at 0 (or at `time` written that tick); another time is a seek, firing no events. The pose follows these fields, the Transform and its og.IkTarget2D; the playback position is world state (the og.skeleton2d state block).
+#[og::component]
+pub struct Skeleton2D {
+    /// The rig (og.load.rig2d's `rig`); 0 is none.
+    pub rig: Rig2D,
+    /// The clip: an index into Rig2DInfo.clips (og.anim.clip finds one by name).
+    #[og::min(0)]
+    pub clip: u32,
+    /// Seconds into the clip; written every tick, set it to seek.
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub time: f32,
+    /// The playback rate: 1 as authored, 2 twice as fast, negative backwards.
+    #[og::default(1)]
+    #[og::min(-10)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub speed: f32,
+    /// Wrap at the clip's end; otherwise hold the last pose and set `finished`. Rig2DInfo.clips says what the rig's author meant.
+    #[og::default(true)]
+    pub r#loop: bool,
+    /// Mirror the rig left to right about the entity's position (a character facing left).
+    pub flipX: bool,
+    /// The sprite layer it draws in, sorted with the sprites there (after them when they share the layer).
+    pub layer: i32,
+    /// The skin it wears: an index into Rig2DInfo.skins (0 is the rig's default). A skin shows its own attachment wherever the setup pose or a clip shows the default's; a slot the skin leaves alone shows the default's. Change it any tick: the pose is drawn from it.
+    #[og::min(0)]
+    pub skin: u32,
+    /// Written: a clip that does not loop reached its end (or its start, played backwards).
+    #[og::readonly]
+    pub finished: bool,
+    /// A second clip blended over `clip` by `blend`: an index into Rig2DInfo.clips. Bone offsets from the setup pose (turns the short way), slot colours and mesh deforms mix by `blend`; attachments, draw order and IK bends come from the heavier clip. Only `clip`'s events fire.
+    #[og::min(0)]
+    pub blendClip: u32,
+    /// Seconds into blendClip; advanced with `time` (by `speed`, wrapping when `loop`), set it to seek.
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub blendTime: f32,
+    /// How much of the pose blendClip decides: 0 none (the default), 1 all of it. An og.AnimationGraph writes clip, blendClip, their times and blend each tick.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub blend: f32,
+}
+
+/// A 2D skeleton's clip, or the clip a child armature in one of its slots plays, passed one of its events (`event 0.2 "step"` in the rig) in the last tick: footsteps, the frame a swing lands. Read in the tick after, like every event; a clip started at 0 fires its events at 0, a looping clip fires each once per pass.
+#[og::event]
+pub struct Skeleton2DEvent {
+    /// The entity with the og.Skeleton2D.
+    pub entity: Entity,
+    /// The clip index.
+    pub clip: u32,
+    /// The event's name (at most 63 bytes).
+    pub name: String,
+    /// The event's time in the clip.
+    #[og::unit(s)]
+    pub time: f32,
+    /// Empty for the skeleton's own clip; for an event of a child armature shown in one of its slots, that armature's name (`clip` and `time` are then the child's clip and its time): a flame's crackle apart from the keeper's footsteps (at most 63 bytes).
+    pub armature: String,
+}
+
+/// Moves one IK constraint of a 2D skeleton (Rig2DInfo.constraints) to a point: a foot planted on the ground under it, a hand on a ledge, a tail's tip. A constraint is a chain of any length: one bone points at the target, two are solved exactly (bending the way the rig says), three or more by FABRIK from the animated pose, curling the way the rig says. Put it on its own entity, one per constraint; og.skeleton2d writes `reached` and `error`, and the drawn pose solves the same way.
+#[og::component]
+pub struct IkTarget2D {
+    /// The entity with the og.Skeleton2D.
+    pub skeleton: Entity,
+    /// The constraint: an index into Rig2DInfo.constraints.
+    #[og::min(0)]
+    pub constraint: u32,
+    /// Where the chain's tip should be, in the frame the skeleton entity's og.Transform is written in (the world for an entity without a parent).
+    #[og::unit(m)]
+    #[og::worldspace(hook)]
+    pub target: Vector2,
+    /// How much of the solve applies (0 is the animated pose, 1 fully solved), times the constraint's own weight (its `weight` line, or its clip's IK keys).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub weight: f32,
+    /// The distance at which the target counts as reached.
+    #[og::default(0.01)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub tolerance: f32,
+    /// Written: the tip is within `tolerance` of the target after solving.
+    #[og::readonly]
+    pub reached: bool,
+    /// Written: the tip's distance from the target after solving (for a one-bone constraint, how far the target lies off the bone's line).
+    #[og::unit(m)]
+    #[og::readonly]
+    pub error: f32,
+}
+
+/// One clip of a loaded 2D rig.
+pub struct Rig2DClipInfo {
+    /// Its index, what Skeleton2D.clip takes.
+    pub clip: u32,
+    /// Its name in the rig.
+    pub name: String,
+    /// Its length.
+    #[og::unit(s)]
+    pub duration: f32,
+    /// Whether the rig's author meant it to loop (its `loop` line): copy it into Skeleton2D.loop.
+    pub r#loop: bool,
+    /// Its events' names, in time order.
+    pub events: List<String>,
+}
+
+/// What og.load.rig2d registered, or og.anim.rig2dInfo reads back from a handle.
+pub struct Rig2DInfo {
+    /// What Skeleton2D.rig takes.
+    pub rig: Rig2D,
+    /// The rig's texture (loaded with it).
+    pub texture: Texture,
+    /// Pixels of the rig per world unit.
+    pub unit: f32,
+    /// The bones' names, parents first.
+    pub bones: List<String>,
+    /// The slots' names, in draw order.
+    pub slots: List<String>,
+    /// The IK constraints' names: an index here is IkTarget2D.constraint.
+    pub constraints: List<String>,
+    /// Its skins' names, `default` (the rig's own attachments) first: an index here is Skeleton2D.skin.
+    pub skins: List<String>,
+    /// Its clips, in file order.
+    pub clips: List<Rig2DClipInfo>,
+}
+
+/// What a loaded 2D rig holds: its bones, slots, IK constraints and clips, by the handle Skeleton2D.rig keeps (og.load.rig2d answers the same on load).
+#[og::returns("Refused for a handle og.load.rig2d did not answer.")]
+pub fn rig2dInfo(
+    /// The world whose animation owns the rig.
+    world: World,
+    /// The rig.
+    rig: Rig2D,
+) -> Result<Rig2DInfo> {
+}
+
+/// A bounding box a 2D skeleton's pose shows: a `box` attachment of its rig (or of a child armature in one of its slots) while its slot shows it.
+pub struct Skeleton2DBox {
+    /// The slot showing it (`slot/child-slot` inside a child armature).
+    pub slot: String,
+    /// The box's name in the rig.
+    pub name: String,
+    /// Its polygon, moved by its bones (IK included), in the frame the skeleton entity's og.Transform is written in (the world for an entity without a parent).
+    pub points: List<Vector2>,
+}
+
+/// The bounding boxes an og.Skeleton2D's pose showed when og.skeleton2d last ran (after the game's systems, so a system reads the previous tick's): hurt and hit boxes a clip switches on and off with its slots' attachments, to test against points or other shapes. Empty for a rig without boxes or when no slot shows one. They are part of the og.skeleton2d state block, so a restored snapshot answers what it saved.
+#[og::returns(
+    "Refused for an entity og.skeleton2d has not posed: no og.Skeleton2D with a loaded rig, or before its first tick."
+)]
+pub fn skeleton2dBoxes(
+    /// The world whose animation poses the skeleton.
+    world: World,
+    /// The entity with the og.Skeleton2D.
+    entity: Entity,
+) -> Result<List<Skeleton2DBox>> {
+}

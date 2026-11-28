@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -22,14 +22,17 @@ og.nav.flowAt(world: World, field: Navigation, point: Vector3): Vector3
 
 Binding symbol `og_nav_flow_at` · publish builds: kept
 
-```ogt
-fn flowAt {
-  doc "The direction a flow field gives at a point (unit length, or zero at a target or where nothing is reachable)."
-  param world World "The world."
-  param field Navigation "The flow field."
-  param point Vector3 "A world point."
-  returns Vector3
+```rust
+/// The direction a flow field gives at a point (unit length, or zero at a target or where nothing is reachable).
+pub fn flowAt(
+    /// The world.
+    world: World,
+    /// The flow field.
+    field: Navigation,
+    /// A world point.
+    point: Vector3,
+) -> Vector3 {
 }
 ```
 
-<sub>Module `nav` line 559</sub>
+<sub>Module `nav` line 658</sub>

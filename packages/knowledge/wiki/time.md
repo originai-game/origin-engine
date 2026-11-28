@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `time` module
 
@@ -13,12 +13,12 @@ Every time is counted from the integer tick rate and the tick, exact to f64.
 - **Core** (what most games use): `og.Time`; 6 more are advanced (`og api show time --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module time {
-  doc "Simulation time. Game code never reads the wall clock; it reads Time."
-  doc "Time groups slow or freeze some entities and not others (a bullet-time enemy beside a player at full speed, a frozen boss, a paused UI diorama): put an entity in a group with og.TimeGroup and set the group's scale with og.time.setGroupScale. Physics stays on the global scale, and timelines and the UI keep their own pace."
-  doc "Every time is counted from the integer tick rate and the tick, exact to f64."
-  # declarations follow, each on its own page
+```rust
+//! Simulation time. Game code never reads the wall clock; it reads Time.
+//! Time groups slow or freeze some entities and not others (a bullet-time enemy beside a player at full speed, a frozen boss, a paused UI diorama): put an entity in a group with og.TimeGroup and set the group's scale with og.time.setGroupScale. Physics stays on the global scale, and timelines and the UI keep their own pace.
+//! Every time is counted from the integer tick rate and the tick, exact to f64.
+#![og::module(time, core(Time))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `time` line 1</sub>

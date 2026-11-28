@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`rng`](../rng.md) · [index](../index.md)
 
@@ -15,68 +15,20 @@ Token `og.Rng`, registered under the schema name `og.Rng`; its value type is `Rn
 | `seed` | `number` | `0` | — | — | read only | The seed the stream started from. |
 | `state` | `number` | `0` | — | — | read only | The generator state; snapshot and restore carry it. |
 
-```ogt
-resource Rng {
-  doc "The world's main random stream, seeded from GameDesc.seed (or the replay seed). Its state is part of every snapshot."
-  field seed u32 "The seed the stream started from." {
-    readonly true
-  }
-  field state u32 "The generator state; snapshot and restore carry it." {
-    readonly true
-  }
-  fn next {
-    custom true
-    doc "Uniform in [0, 1)."
-    returns f64
-  }
-  fn range {
-    custom true
-    doc "Uniform in [low, high)."
-    param low f64 "The inclusive lower bound."
-    param high f64 "The exclusive upper bound."
-    returns f64
-  }
-  fn integer {
-    custom true
-    doc "A uniform integer in [low, high]."
-    param low i32 "The inclusive lower bound."
-    param high i32 "The inclusive upper bound."
-    returns i32
-  }
-  fn chance {
-    custom true
-    doc "True with probability p."
-    param p f64 "The probability, between 0 and 1."
-    returns bool
-  }
-  fn weighted {
-    custom true
-    doc "An index drawn in proportion to its weight (one draw): `weighted([1, 3])` is 1 three times in four. Zero, negative and non-finite weights are never drawn; -1 when none is positive."
-    param weights List.f64 "One weight per choice."
-    returns i32
-  }
-  fn permutation {
-    custom true
-    doc "0 to n - 1 in a drawn order (Fisher-Yates, n - 1 draws). A shuffled copy of an array is `rng.permutation(a.length).map((i) => a[i])`."
-    aliases "shuffle, random order, Fisher-Yates, shuffle a deck"
-    param n u32 "How many indices."
-    returns List.u32
-  }
-  fn fork {
-    custom true
-    doc "A stream for a subsystem, derived from the seed and a label, so drawing from it leaves the main sequence alone. The same label gives the same stream every time, on every host, wherever the main stream is; og.Rng among a system's reads is enough."
-    param label String "The subsystem's name, such as `spawner`."
-    returns RngStream
-  }
-  fn reset {
-    custom true
-    doc "Return the stream to its seed's first draw, as a fresh start has it: a game's restart (Retry, Play again) calls it so the restarted world draws what a fresh start draws, which a playtest's `restart` check holds it to. Moves the state, so it needs og.Rng among the writes."
-    aliases "reseed, restart the random sequence, rewind rng"
-  }
+```rust
+/// The world's main random stream, seeded from GameDesc.seed (or the replay seed). Its state is part of every snapshot.
+#[og::resource]
+pub struct Rng {
+    /// The seed the stream started from.
+    #[og::readonly]
+    pub seed: u32,
+    /// The generator state; snapshot and restore carry it.
+    #[og::readonly]
+    pub state: u32,
 }
 ```
 
-<sub>Module `rng` line 47</sub>
+<sub>Module `rng` line 48</sub>
 
 <a id="member-Rng-next"></a>
 
@@ -92,15 +44,13 @@ Rng.next(): number
 
 Binding symbol `og_rng_next` · publish builds: kept
 
-```ogt
-fn next {
-  custom true
-  doc "Uniform in [0, 1)."
-  returns f64
-}
+```rust
+/// Uniform in [0, 1).
+#[og::custom]
+pub fn next() -> f64 {}
 ```
 
-<sub>Module `rng` line 55</sub>
+<sub>Module `rng` line 60</sub>
 
 <a id="member-Rng-range"></a>
 
@@ -121,17 +71,19 @@ Rng.range(low: number, high: number): number
 
 Binding symbol `og_rng_range` · publish builds: kept
 
-```ogt
-fn range {
-  custom true
-  doc "Uniform in [low, high)."
-  param low f64 "The inclusive lower bound."
-  param high f64 "The exclusive upper bound."
-  returns f64
+```rust
+/// Uniform in [low, high).
+#[og::custom]
+pub fn range(
+    /// The inclusive lower bound.
+    low: f64,
+    /// The exclusive upper bound.
+    high: f64,
+) -> f64 {
 }
 ```
 
-<sub>Module `rng` line 60</sub>
+<sub>Module `rng` line 63</sub>
 
 <a id="member-Rng-integer"></a>
 
@@ -152,17 +104,19 @@ Rng.integer(low: number, high: number): number
 
 Binding symbol `og_rng_integer` · publish builds: kept
 
-```ogt
-fn integer {
-  custom true
-  doc "A uniform integer in [low, high]."
-  param low i32 "The inclusive lower bound."
-  param high i32 "The inclusive upper bound."
-  returns i32
+```rust
+/// A uniform integer in [low, high].
+#[og::custom]
+pub fn integer(
+    /// The inclusive lower bound.
+    low: i32,
+    /// The inclusive upper bound.
+    high: i32,
+) -> i32 {
 }
 ```
 
-<sub>Module `rng` line 67</sub>
+<sub>Module `rng` line 72</sub>
 
 <a id="member-Rng-chance"></a>
 
@@ -182,16 +136,17 @@ Rng.chance(p: number): boolean
 
 Binding symbol `og_rng_chance` · publish builds: kept
 
-```ogt
-fn chance {
-  custom true
-  doc "True with probability p."
-  param p f64 "The probability, between 0 and 1."
-  returns bool
+```rust
+/// True with probability p.
+#[og::custom]
+pub fn chance(
+    /// The probability, between 0 and 1.
+    p: f64,
+) -> bool {
 }
 ```
 
-<sub>Module `rng` line 74</sub>
+<sub>Module `rng` line 81</sub>
 
 <a id="member-Rng-weighted"></a>
 
@@ -211,16 +166,17 @@ Rng.weighted(weights: readonly number[]): number
 
 Binding symbol `og_rng_weighted` · publish builds: kept
 
-```ogt
-fn weighted {
-  custom true
-  doc "An index drawn in proportion to its weight (one draw): `weighted([1, 3])` is 1 three times in four. Zero, negative and non-finite weights are never drawn; -1 when none is positive."
-  param weights List.f64 "One weight per choice."
-  returns i32
+```rust
+/// An index drawn in proportion to its weight (one draw): `weighted([1, 3])` is 1 three times in four. Zero, negative and non-finite weights are never drawn; -1 when none is positive.
+#[og::custom]
+pub fn weighted(
+    /// One weight per choice.
+    weights: List<f64>,
+) -> i32 {
 }
 ```
 
-<sub>Module `rng` line 80</sub>
+<sub>Module `rng` line 88</sub>
 
 <a id="member-Rng-permutation"></a>
 
@@ -242,17 +198,18 @@ Rng.permutation(n: number): readonly number[]
 
 Binding symbol `og_rng_permutation` · publish builds: kept
 
-```ogt
-fn permutation {
-  custom true
-  doc "0 to n - 1 in a drawn order (Fisher-Yates, n - 1 draws). A shuffled copy of an array is `rng.permutation(a.length).map((i) => a[i])`."
-  aliases "shuffle, random order, Fisher-Yates, shuffle a deck"
-  param n u32 "How many indices."
-  returns List.u32
+```rust
+/// 0 to n - 1 in a drawn order (Fisher-Yates, n - 1 draws). A shuffled copy of an array is `rng.permutation(a.length).map((i) => a[i])`.
+#[og::aliases("shuffle, random order, Fisher-Yates, shuffle a deck")]
+#[og::custom]
+pub fn permutation(
+    /// How many indices.
+    n: u32,
+) -> List<u32> {
 }
 ```
 
-<sub>Module `rng` line 86</sub>
+<sub>Module `rng` line 95</sub>
 
 <a id="member-Rng-fork"></a>
 
@@ -272,16 +229,17 @@ Rng.fork(label: string): RngStream
 
 Binding symbol `og_rng_fork` · publish builds: kept
 
-```ogt
-fn fork {
-  custom true
-  doc "A stream for a subsystem, derived from the seed and a label, so drawing from it leaves the main sequence alone. The same label gives the same stream every time, on every host, wherever the main stream is; og.Rng among a system's reads is enough."
-  param label String "The subsystem's name, such as `spawner`."
-  returns RngStream
+```rust
+/// A stream for a subsystem, derived from the seed and a label, so drawing from it leaves the main sequence alone. The same label gives the same stream every time, on every host, wherever the main stream is; og.Rng among a system's reads is enough.
+#[og::custom]
+pub fn fork(
+    /// The subsystem's name, such as `spawner`.
+    label: String,
+) -> RngStream {
 }
 ```
 
-<sub>Module `rng` line 93</sub>
+<sub>Module `rng` line 103</sub>
 
 <a id="member-Rng-reset"></a>
 
@@ -299,12 +257,11 @@ Rng.reset(): void
 
 Binding symbol `og_rng_reset` · publish builds: kept
 
-```ogt
-fn reset {
-  custom true
-  doc "Return the stream to its seed's first draw, as a fresh start has it: a game's restart (Retry, Play again) calls it so the restarted world draws what a fresh start draws, which a playtest's `restart` check holds it to. Moves the state, so it needs og.Rng among the writes."
-  aliases "reseed, restart the random sequence, rewind rng"
-}
+```rust
+/// Return the stream to its seed's first draw, as a fresh start has it: a game's restart (Retry, Play again) calls it so the restarted world draws what a fresh start draws, which a playtest's `restart` check holds it to. Moves the state, so it needs og.Rng among the writes.
+#[og::aliases("reseed, restart the random sequence, rewind rng")]
+#[og::custom]
+pub fn reset() {}
 ```
 
-<sub>Module `rng` line 99</sub>
+<sub>Module `rng` line 110</sub>

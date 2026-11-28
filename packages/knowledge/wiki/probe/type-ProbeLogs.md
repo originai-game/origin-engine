@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ Recent probe logs and warnings (up to 512 entries).
 | `entries` | `readonly ProbeLogEntry[]` | `[]` | — | — | — | Entries in chronological order. |
 | `dropped` | `number` | `0` | — | — | — | Older entries evicted before this read. |
 
-```ogt
-struct ProbeLogs {
-  doc "Recent probe logs and warnings (up to 512 entries)."
-  field entries List.ProbeLogEntry "Entries in chronological order."
-  field dropped u32 "Older entries evicted before this read."
+```rust
+/// Recent probe logs and warnings (up to 512 entries).
+pub struct ProbeLogs {
+    /// Entries in chronological order.
+    pub entries: List<ProbeLogEntry>,
+    /// Older entries evicted before this read.
+    pub dropped: u32,
 }
 ```
 
-<sub>Module `probe` line 795</sub>
+<sub>Module `probe` line 1077</sub>

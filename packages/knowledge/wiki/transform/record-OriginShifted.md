@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`transform`](../transform.md) · [index](../index.md)
 
@@ -17,23 +17,24 @@ Token `og.OriginShifted`, registered under the schema name `og.OriginShifted`; i
 | `y` | `number` | `0` | — | `m` | — | Along y. |
 | `z` | `number` | `0` | — | `m` | — | Along z. |
 
-```ogt
-event OriginShifted {
-  doc "og.WorldOrigin shifted the world as this tick started, before any system ran: every marked place moved by `delta`. Values a game keeps outside the marked fields (a world position in its own component, a key it set in an og.ai blackboard) are its own: add `delta` to them."
-  field delta Vector3 "How far every place moved (a whole multiple of og.WorldOrigin.step along each axis of its plane)." {
-    worldspace none
-    unit m
-  }
-  field x f64 "Where the zero is now in the world, along x (og.WorldOrigin.x)." {
-    unit m
-  }
-  field y f64 "Along y." {
-    unit m
-  }
-  field z f64 "Along z." {
-    unit m
-  }
+```rust
+/// og.WorldOrigin shifted the world as this tick started, before any system ran: every marked place moved by `delta`. Values a game keeps outside the marked fields (a world position in its own component, a key it set in an og.ai blackboard) are its own: add `delta` to them.
+#[og::event]
+pub struct OriginShifted {
+    /// How far every place moved (a whole multiple of og.WorldOrigin.step along each axis of its plane).
+    #[og::unit(m)]
+    #[og::worldspace(none)]
+    pub delta: Vector3,
+    /// Where the zero is now in the world, along x (og.WorldOrigin.x).
+    #[og::unit(m)]
+    pub x: f64,
+    /// Along y.
+    #[og::unit(m)]
+    pub y: f64,
+    /// Along z.
+    #[og::unit(m)]
+    pub z: f64,
 }
 ```
 
-<sub>Module `transform` line 90</sub>
+<sub>Module `transform` line 104</sub>

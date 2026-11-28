@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -21,20 +21,30 @@ A flow node on og.flow.chart's layout.
 | `x` | `number` | `0` | — | — | — | Its centre across, graph units (NodeGraph's). |
 | `y` | `number` | `0` | — | — | — | Its centre down. |
 
-```ogt
-struct FlowChartNode {
-  doc "A flow node on og.flow.chart's layout."
-  field node String "Its title."
-  field title String "Its display title: `og-flow-title` translated when a string table has it, else as written; `node` without one."
-  field segment String "Its segment's asset id."
-  field poster Texture "Its segment's first video's poster texture handle (0 for live-only segments)."
-  field kind String "`footage`, `live`, or `both`."
-  field chapter String "Its `og-flow-chapter`, if any."
-  field ending String "Its `og-flow-ending`, if any."
-  field depth u32 "Its column: the fewest flow nodes from the start before it (unreached nodes after the deepest)."
-  field x f32 "Its centre across, graph units (NodeGraph's)."
-  field y f32 "Its centre down."
+```rust
+/// A flow node on og.flow.chart's layout.
+pub struct FlowChartNode {
+    /// Its title.
+    pub node: String,
+    /// Its display title: `og-flow-title` translated when a string table has it, else as written; `node` without one.
+    pub title: String,
+    /// Its segment's asset id.
+    pub segment: String,
+    /// Its segment's first video's poster texture handle (0 for live-only segments).
+    pub poster: Texture,
+    /// `footage`, `live`, or `both`.
+    pub kind: String,
+    /// Its `og-flow-chapter`, if any.
+    pub chapter: String,
+    /// Its `og-flow-ending`, if any.
+    pub ending: String,
+    /// Its column: the fewest flow nodes from the start before it (unreached nodes after the deepest).
+    pub depth: u32,
+    /// Its centre across, graph units (NodeGraph's).
+    pub x: f32,
+    /// Its centre down.
+    pub y: f32,
 }
 ```
 
-<sub>Module `flow` line 235</sub>
+<sub>Module `flow` line 294</sub>

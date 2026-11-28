@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`destruction`](../destruction.md) · [index](../index.md)
 
@@ -14,16 +14,16 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 |---|---|---|---|---|---|---|
 | `pieces` | `number` | `8` | 1 … 256 | — | — | How many Voronoi pieces (fewer when some are under the terrain's minPiece cells). |
 
-```ogt
-struct Fracture2dDesc {
-  doc "How og.destruction.fracture2d breaks a piece."
-  desc true
-  field pieces u32 "How many Voronoi pieces (fewer when some are under the terrain's minPiece cells)." {
-    default 8
-    min 1
-    max 256
-  }
+```rust
+/// How og.destruction.fracture2d breaks a piece.
+#[og::desc]
+pub struct Fracture2dDesc {
+    /// How many Voronoi pieces (fewer when some are under the terrain's minPiece cells).
+    #[og::default(8)]
+    #[og::min(1)]
+    #[og::max(256)]
+    pub pieces: u32,
 }
 ```
 
-<sub>Module `destruction` line 476</sub>
+<sub>Module `destruction` line 577</sub>

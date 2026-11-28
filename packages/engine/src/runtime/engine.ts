@@ -65,7 +65,7 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
       const outerRegistration = rt.uiRegistrationErrors;
       rt.uiRegistrationErrors = errors;
       try {
-        // "flow": project.ogt's `flow`, drawn by the built-in FlowScreen under the game's own UI
+        // "flow": project.ts's `flow`, drawn by the built-in FlowScreen under the game's own UI
         // (a bundle of a project with the line holds it: node/build.ts).
         const result = uiReactor(world).registerPresentation(() => {
           runPresentationMounts(engine, () => {
@@ -286,7 +286,7 @@ export class Engine {
     engines.set(id, this);
   }
 
-  /** The fixed tick rate the engine runs at, in hertz (GameDesc.tick, else project.ogt's `tick`, else 60). */
+  /** The fixed tick rate the engine runs at, in hertz (GameDesc.tick, else project.ts's `tick`, else 60). */
   get rate(): number {
     return rateOf(this.id);
   }

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.input.startCapture(world: World, desc?: CaptureDesc): Result<void>
 
 Binding symbol `og_input_start_capture` · publish builds: kept
 
-```ogt
-fn startCapture {
-  doc "Start capturing the player's next input for a slot of an action (a controls screen's \"press a key\"): read og.input.capture each tick until it is done or cancelled, then og.input.applyCapture."
-  param world World "The world."
-  param desc CaptureDesc "The action, slot, part and the devices it takes."
-  returns Result.Void "Refused for an unknown or locked action, a slot or part a rebinding would refuse, or a cancel control that names none."
+```rust
+/// Start capturing the player's next input for a slot of an action (a controls screen's "press a key"): read og.input.capture each tick until it is done or cancelled, then og.input.applyCapture.
+#[og::returns(
+    "Refused for an unknown or locked action, a slot or part a rebinding would refuse, or a cancel control that names none."
+)]
+pub fn startCapture(
+    /// The world.
+    world: World,
+    /// The action, slot, part and the devices it takes.
+    desc: CaptureDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `input` line 442</sub>
+<sub>Module `input` line 587</sub>

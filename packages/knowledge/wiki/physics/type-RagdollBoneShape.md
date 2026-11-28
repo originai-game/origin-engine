@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"capsule"`.
 | `"box"` | Box along the bone axis. |
 | `"sphere"` | Sphere at the bone's midpoint. |
 
-```ogt
-enum RagdollBoneShape {
-  doc "The collider fitted along a ragdoll bone."
-  variant capsule "Capsule along the bone axis."
-  variant box "Box along the bone axis."
-  variant sphere "Sphere at the bone's midpoint."
+```rust
+/// The collider fitted along a ragdoll bone.
+pub enum RagdollBoneShape {
+    /// Capsule along the bone axis.
+    capsule,
+    /// Box along the bone axis.
+    r#box,
+    /// Sphere at the bone's midpoint.
+    sphere,
 }
 ```
 
-<sub>Module `physics` line 2511</sub>
+<sub>Module `physics` line 2818</sub>

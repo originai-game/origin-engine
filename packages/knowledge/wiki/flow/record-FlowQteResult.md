@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -17,14 +17,19 @@ Token `og.FlowQteResult`, registered under the schema name `og.FlowQteResult`; i
 | `choice` | `number` | `0` | — | — | — | The ChoiceView.index. |
 | `grade` | `string` | `""` | — | — | — | `perfect`, `good`, or `miss` (at most 63 bytes). |
 
-```ogt
-event FlowQteResult {
-  doc "A quick-time event resolved with a grade (`perfect`, `good`, or `miss`)."
-  field flow Entity "The flow."
-  field node String "The node (at most 63 bytes)."
-  field choice u32 "The ChoiceView.index."
-  field grade String "`perfect`, `good`, or `miss` (at most 63 bytes)."
+```rust
+/// A quick-time event resolved with a grade (`perfect`, `good`, or `miss`).
+#[og::event]
+pub struct FlowQteResult {
+    /// The flow.
+    pub flow: Entity,
+    /// The node (at most 63 bytes).
+    pub node: String,
+    /// The ChoiceView.index.
+    pub choice: u32,
+    /// `perfect`, `good`, or `miss` (at most 63 bytes).
+    pub grade: String,
 }
 ```
 
-<sub>Module `flow` line 304</sub>
+<sub>Module `flow` line 405</sub>

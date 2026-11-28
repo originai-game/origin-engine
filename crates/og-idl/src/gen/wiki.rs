@@ -2,10 +2,10 @@
 //! `index.md` of the modules, one overview page per module (its
 //! contents with signatures and one-line summaries, its values, column kinds
 //! and constants) and one small page per function, record, interface and
-//! type under `<module>/`, so an agent reads kilobytes, not a module. Every declaration is quoted from `api.ogt` exactly as written,
+//! type under `<module>/`, so an agent reads kilobytes, not a module. Every declaration is quoted from `crates/og-api/api/` exactly as written,
 //! next to its TypeScript form, its docs and, for callables, its binding
 //! symbol, so the wiki cannot drift from the IDL. Nothing here names a
-//! module: pages follow whatever `api.ogt` declares, in its order.
+//! module: pages follow whatever the IDL declares, in its order.
 
 use super::{Binding, GENERATED_BY, bindings, default_json, schema_name, ts};
 use crate::index::Index;
@@ -24,75 +24,159 @@ pub fn pages(ix: &Index<'_>) -> Vec<(String, String)> {
     out
 }
 
-// ── quoting api.ogt ─────────────────────────────────────────────────────────
+// ── quoting crates/og-api/api/*.rs ──────────────────────────────────────────
 
-/// The line without a trailing `#` comment (a `#` that starts a token
-/// outside a string).
+/// The line without a trailing `//` comment (outside string literals).
 fn code_part(line: &str) -> &str {
+    let bytes = line.as_bytes();
     let mut in_string = false;
     let mut escaped = false;
-    let mut prev_space = true;
-    for (i, c) in line.char_indices() {
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
         if in_string {
             if escaped {
                 escaped = false;
-            } else if c == '\\' {
+            } else if b == b'\\' {
                 escaped = true;
-            } else if c == '"' {
+            } else if b == b'"' {
                 in_string = false;
             }
-        } else if c == '"' {
+        } else if b == b'"' {
             in_string = true;
-        } else if c == '#' && prev_space {
+        } else if b == b'/' && bytes.get(i + 1) == Some(&b'/') {
             return &line[..i];
         }
-        prev_space = c == ' ' || c == '\t';
+        i += 1;
     }
     line
 }
 
-fn opens(line: &str) -> bool {
-    code_part(line).trim_end().ends_with('{')
+/// Update delimiter depths across `code`, ignoring characters inside string literals.
+fn scan_delims(code: &str, braces: &mut i32, brackets: &mut i32, parens: &mut i32) {
+    let mut in_string = false;
+    let mut escaped = false;
+    for b in code.bytes() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if b == b'\\' {
+                escaped = true;
+            } else if b == b'"' {
+                in_string = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'{' => *braces += 1,
+            b'}' => *braces -= 1,
+            b'[' => *brackets += 1,
+            b']' => *brackets -= 1,
+            b'(' => *parens += 1,
+            b')' => *parens -= 1,
+            _ => {}
+        }
+    }
 }
 
-fn closes(line: &str) -> bool {
-    code_part(line).trim() == "}"
-}
-
-/// The declaration starting at 1-based `line` with its whole block.
+/// The Rust declaration starting at 1-based `line` (including leading doc comments
+/// and outer attributes) through its closing `}` or `;`.
 fn block(src: &[String], line: usize) -> Vec<&str> {
-    let Some(first) = line.checked_sub(1).and_then(|i| src.get(i)) else {
+    let Some(start) = line.checked_sub(1) else {
         return Vec::new();
     };
-    let mut out = vec![first.as_str()];
-    if !opens(first) {
-        return out;
+    if start >= src.len() {
+        return Vec::new();
     }
-    let mut depth = 1;
-    for l in &src[line..] {
-        out.push(l);
-        if opens(l) {
-            depth += 1;
-        } else if closes(l) {
-            depth -= 1;
-            if depth == 0 {
+    let mut out = Vec::new();
+    let mut braces = 0i32;
+    let mut brackets = 0i32;
+    let mut parens = 0i32;
+    let mut in_item = false;
+    let mut in_attr = false;
+    let mut opened_brace = false;
+    for l in &src[start..] {
+        out.push(l.as_str());
+        let code = code_part(l).trim();
+        if code.is_empty() {
+            continue;
+        }
+        if !in_item {
+            if !in_attr && code.starts_with("#[") {
+                in_attr = true;
+            }
+            if in_attr {
+                scan_delims(code, &mut braces, &mut brackets, &mut parens);
+                if brackets <= 0 {
+                    in_attr = false;
+                    brackets = 0;
+                }
+                continue;
+            }
+            in_item = true;
+        }
+        let prev_braces = braces;
+        scan_delims(code, &mut braces, &mut brackets, &mut parens);
+        if braces > prev_braces || code.contains('{') {
+            opened_brace = true;
+        }
+        if opened_brace {
+            if braces <= 0 {
                 break;
             }
+        } else if braces == 0 && brackets == 0 && parens == 0 && code.ends_with(';') {
+            break;
         }
     }
     out
 }
 
-/// The declaration line and the `doc`/`place`/`publish`/`extends` lines
-/// that follow it: a container's header without its members.
+/// A container's header without its members:
+/// - for a file-level module: leading `//!` docs and `#![...]` attributes;
+/// - for a `pub trait` or inline `pub mod`: leading `///`/`#[...]` lines and the
+///   opening `{` signature line(s).
 fn header(src: &[String], line: usize) -> Vec<&str> {
-    let all = block(src, line);
+    let Some(start) = line.checked_sub(1) else {
+        return Vec::new();
+    };
+    let Some(first) = src.get(start) else {
+        return Vec::new();
+    };
+    let trimmed = first.trim_start();
+    if trimmed.starts_with("//!") || trimmed.starts_with("#![") {
+        let mut out = Vec::new();
+        let mut brackets = 0i32;
+        let mut in_attr = false;
+        for l in &src[start..] {
+            let t = l.trim_start();
+            if in_attr {
+                out.push(l.as_str());
+                let (mut b, mut p) = (0, 0);
+                scan_delims(code_part(l), &mut b, &mut brackets, &mut p);
+                if brackets <= 0 {
+                    in_attr = false;
+                    brackets = 0;
+                }
+            } else if t.starts_with("//!") {
+                out.push(l.as_str());
+            } else if t.starts_with("#![") {
+                out.push(l.as_str());
+                let (mut b, mut p) = (0, 0);
+                scan_delims(code_part(l), &mut b, &mut brackets, &mut p);
+                if brackets > 0 {
+                    in_attr = true;
+                }
+            } else {
+                break;
+            }
+        }
+        return out;
+    }
     let mut out = Vec::new();
-    for (i, l) in all.iter().enumerate() {
-        let key = code_part(l).split_whitespace().next().unwrap_or("");
-        if i == 0 || (matches!(key, "doc" | "place" | "publish" | "extends") && !opens(l)) {
-            out.push(*l);
-        } else {
+    for l in &src[start..] {
+        out.push(l.as_str());
+        if code_part(l).trim_end().ends_with('{') {
             break;
         }
     }
@@ -110,13 +194,13 @@ fn quote(out: &mut String, ix: &Index<'_>, lines: &[&str], line: usize, more: Op
         .map(|l| l.len() - l.trim_start().len())
         .min()
         .unwrap_or(0);
-    out.push_str("```ogt\n");
+    out.push_str("```rust\n");
     for l in lines {
         out.push_str(l.get(indent..).unwrap_or(l.trim_start()).trim_end());
         out.push('\n');
     }
     if let Some(m) = more {
-        let _ = writeln!(out, "  # {m}");
+        let _ = writeln!(out, "  // {m}");
     }
     out.push_str("```\n");
     let module = ix
@@ -940,7 +1024,7 @@ fn index(ix: &Index<'_>) -> String {
     let _ = writeln!(out, "# The Origin Engine API\n");
     let _ = writeln!(
         out,
-        "`{}`, API: {} modules, generated from `crates/og-api/api.ogt`. Each module has an overview page and every function, component and type a page of its own under `<module>/`; every signature is quoted from the IDL. `og api find <words>` ranks every entry; `og api show <name>` prints one.\n",
+        "`{}`, API: {} modules, generated from `crates/og-api/api/`. Each module has an overview page and every function, component and type a page of its own under `<module>/`; every signature is quoted from the IDL. `og api find <words>` ranks every entry; `og api show <name>` prints one.\n",
         api.package,
         api.modules.len()
     );

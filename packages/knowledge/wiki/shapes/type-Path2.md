@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shapes`](../shapes.md) · [index](../index.md)
 
@@ -8,10 +8,10 @@ Module [`shapes`](../shapes.md) · [index](../index.md)
 
 An outline of curves, as three.js Path: each call adds a curve from the current point (moveTo only moves it). Every method but getPoints returns the path, so calls chain.
 
-```ogt
-interface Path2 {
-  doc "An outline of curves, as three.js Path: each call adds a curve from the current point (moveTo only moves it). Every method but getPoints returns the path, so calls chain."
-  # members follow, each quoted below
+```rust
+/// An outline of curves, as three.js Path: each call adds a curve from the current point (moveTo only moves it). Every method but getPoints returns the path, so calls chain.
+pub trait Path2 {
+  // members follow, each quoted below
 ```
 
 <sub>Module `shapes` line 19</sub>
@@ -35,14 +35,15 @@ Path2.moveTo(x: number, y: number): this
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn moveTo {
-  doc "Move the current point without drawing, as three.js Path.moveTo."
-  host false
-  param x f32 "x."
-  param y f32 "y."
-  returns This
-}
+```rust
+/// Move the current point without drawing, as three.js Path.moveTo.
+#[og::host(false)]
+fn moveTo(
+    /// x.
+    x: f32,
+    /// y.
+    y: f32,
+) -> This;
 ```
 
 <sub>Module `shapes` line 21</sub>
@@ -66,17 +67,18 @@ Path2.lineTo(x: number, y: number): this
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn lineTo {
-  doc "A straight line to (x, y), as three.js Path.lineTo."
-  host false
-  param x f32 "x."
-  param y f32 "y."
-  returns This
-}
+```rust
+/// A straight line to (x, y), as three.js Path.lineTo.
+#[og::host(false)]
+fn lineTo(
+    /// x.
+    x: f32,
+    /// y.
+    y: f32,
+) -> This;
 ```
 
-<sub>Module `shapes` line 28</sub>
+<sub>Module `shapes` line 29</sub>
 
 <a id="member-Path2-quadraticCurveTo"></a>
 
@@ -99,19 +101,22 @@ Path2.quadraticCurveTo(cpX: number, cpY: number, x: number, y: number): this
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn quadraticCurveTo {
-  doc "A quadratic Bézier curve through one control point to (x, y), as three.js Path.quadraticCurveTo."
-  host false
-  param cpX f32 "The control point's x."
-  param cpY f32 "The control point's y."
-  param x f32 "The end's x."
-  param y f32 "The end's y."
-  returns This
-}
+```rust
+/// A quadratic Bézier curve through one control point to (x, y), as three.js Path.quadraticCurveTo.
+#[og::host(false)]
+fn quadraticCurveTo(
+    /// The control point's x.
+    cpX: f32,
+    /// The control point's y.
+    cpY: f32,
+    /// The end's x.
+    x: f32,
+    /// The end's y.
+    y: f32,
+) -> This;
 ```
 
-<sub>Module `shapes` line 35</sub>
+<sub>Module `shapes` line 37</sub>
 
 <a id="member-Path2-bezierCurveTo"></a>
 
@@ -136,21 +141,26 @@ Path2.bezierCurveTo(cp1X: number, cp1Y: number, cp2X: number, cp2Y: number, x: n
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn bezierCurveTo {
-  doc "A cubic Bézier curve through two control points to (x, y), as three.js Path.bezierCurveTo."
-  host false
-  param cp1X f32 "The first control point's x."
-  param cp1Y f32 "The first control point's y."
-  param cp2X f32 "The second control point's x."
-  param cp2Y f32 "The second control point's y."
-  param x f32 "The end's x."
-  param y f32 "The end's y."
-  returns This
-}
+```rust
+/// A cubic Bézier curve through two control points to (x, y), as three.js Path.bezierCurveTo.
+#[og::host(false)]
+fn bezierCurveTo(
+    /// The first control point's x.
+    cp1X: f32,
+    /// The first control point's y.
+    cp1Y: f32,
+    /// The second control point's x.
+    cp2X: f32,
+    /// The second control point's y.
+    cp2Y: f32,
+    /// The end's x.
+    x: f32,
+    /// The end's y.
+    y: f32,
+) -> This;
 ```
 
-<sub>Module `shapes` line 44</sub>
+<sub>Module `shapes` line 49</sub>
 
 <a id="member-Path2-splineThru"></a>
 
@@ -170,16 +180,16 @@ Path2.splineThru(points: readonly Vector2[]): this
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn splineThru {
-  doc "A Catmull-Rom spline from the current point through the points, as three.js Path.splineThru (a SplineCurve)."
-  host false
-  param points List.Vector2 "The points it passes through, in order."
-  returns This
-}
+```rust
+/// A Catmull-Rom spline from the current point through the points, as three.js Path.splineThru (a SplineCurve).
+#[og::host(false)]
+fn splineThru(
+    /// The points it passes through, in order.
+    points: List<Vector2>,
+) -> This;
 ```
 
-<sub>Module `shapes` line 55</sub>
+<sub>Module `shapes` line 65</sub>
 
 <a id="member-Path2-arc"></a>
 
@@ -204,23 +214,27 @@ Path2.arc(x: number, y: number, radius: number, startAngle: number, endAngle: nu
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn arc {
-  doc "A circular arc centred at (x, y) from the current point, as three.js Path.arc."
-  host false
-  param x f32 "The centre's x, from the current point."
-  param y f32 "The centre's y, from the current point."
-  param radius f32 "The radius."
-  param startAngle f32 "Where it starts, from +x towards +y."
-  param endAngle f32 "Where it ends."
-  param clockwise bool "Go clockwise." {
-    default false
-  }
-  returns This
-}
+```rust
+/// A circular arc centred at (x, y) from the current point, as three.js Path.arc.
+#[og::host(false)]
+fn arc(
+    /// The centre's x, from the current point.
+    x: f32,
+    /// The centre's y, from the current point.
+    y: f32,
+    /// The radius.
+    radius: f32,
+    /// Where it starts, from +x towards +y.
+    startAngle: f32,
+    /// Where it ends.
+    endAngle: f32,
+    /// Go clockwise.
+    #[og::default(false)]
+    clockwise: bool,
+) -> This;
 ```
 
-<sub>Module `shapes` line 61</sub>
+<sub>Module `shapes` line 71</sub>
 
 <a id="member-Path2-absarc"></a>
 
@@ -245,23 +259,27 @@ Path2.absarc(x: number, y: number, radius: number, startAngle: number, endAngle:
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn absarc {
-  doc "A circular arc centred at (x, y), as three.js Path.absarc: a line joins it to the current point when they differ."
-  host false
-  param x f32 "The centre's x."
-  param y f32 "The centre's y."
-  param radius f32 "The radius."
-  param startAngle f32 "Where it starts, from +x towards +y."
-  param endAngle f32 "Where it ends."
-  param clockwise bool "Go clockwise." {
-    default false
-  }
-  returns This
-}
+```rust
+/// A circular arc centred at (x, y), as three.js Path.absarc: a line joins it to the current point when they differ.
+#[og::host(false)]
+fn absarc(
+    /// The centre's x.
+    x: f32,
+    /// The centre's y.
+    y: f32,
+    /// The radius.
+    radius: f32,
+    /// Where it starts, from +x towards +y.
+    startAngle: f32,
+    /// Where it ends.
+    endAngle: f32,
+    /// Go clockwise.
+    #[og::default(false)]
+    clockwise: bool,
+) -> This;
 ```
 
-<sub>Module `shapes` line 74</sub>
+<sub>Module `shapes` line 88</sub>
 
 <a id="member-Path2-ellipse"></a>
 
@@ -288,27 +306,32 @@ Path2.ellipse(x: number, y: number, xRadius: number, yRadius: number, startAngle
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn ellipse {
-  doc "An elliptic arc centred at (x, y) from the current point, as three.js Path.ellipse."
-  host false
-  param x f32 "The centre's x, from the current point."
-  param y f32 "The centre's y, from the current point."
-  param xRadius f32 "The radius along x."
-  param yRadius f32 "The radius along y."
-  param startAngle f32 "Where it starts."
-  param endAngle f32 "Where it ends."
-  param clockwise bool "Go clockwise." {
-    default false
-  }
-  param rotation f32 "The ellipse's turn round its centre." {
-    default 0
-  }
-  returns This
-}
+```rust
+/// An elliptic arc centred at (x, y) from the current point, as three.js Path.ellipse.
+#[og::host(false)]
+fn ellipse(
+    /// The centre's x, from the current point.
+    x: f32,
+    /// The centre's y, from the current point.
+    y: f32,
+    /// The radius along x.
+    xRadius: f32,
+    /// The radius along y.
+    yRadius: f32,
+    /// Where it starts.
+    startAngle: f32,
+    /// Where it ends.
+    endAngle: f32,
+    /// Go clockwise.
+    #[og::default(false)]
+    clockwise: bool,
+    /// The ellipse's turn round its centre.
+    #[og::default(0)]
+    rotation: f32,
+) -> This;
 ```
 
-<sub>Module `shapes` line 87</sub>
+<sub>Module `shapes` line 105</sub>
 
 <a id="member-Path2-absellipse"></a>
 
@@ -335,27 +358,32 @@ Path2.absellipse(x: number, y: number, xRadius: number, yRadius: number, startAn
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn absellipse {
-  doc "An elliptic arc centred at (x, y), as three.js Path.absellipse."
-  host false
-  param x f32 "The centre's x."
-  param y f32 "The centre's y."
-  param xRadius f32 "The radius along x."
-  param yRadius f32 "The radius along y."
-  param startAngle f32 "Where it starts."
-  param endAngle f32 "Where it ends."
-  param clockwise bool "Go clockwise." {
-    default false
-  }
-  param rotation f32 "The ellipse's turn round its centre." {
-    default 0
-  }
-  returns This
-}
+```rust
+/// An elliptic arc centred at (x, y), as three.js Path.absellipse.
+#[og::host(false)]
+fn absellipse(
+    /// The centre's x.
+    x: f32,
+    /// The centre's y.
+    y: f32,
+    /// The radius along x.
+    xRadius: f32,
+    /// The radius along y.
+    yRadius: f32,
+    /// Where it starts.
+    startAngle: f32,
+    /// Where it ends.
+    endAngle: f32,
+    /// Go clockwise.
+    #[og::default(false)]
+    clockwise: bool,
+    /// The ellipse's turn round its centre.
+    #[og::default(0)]
+    rotation: f32,
+) -> This;
 ```
 
-<sub>Module `shapes` line 104</sub>
+<sub>Module `shapes` line 127</sub>
 
 <a id="member-Path2-setFromPoints"></a>
 
@@ -375,16 +403,16 @@ Path2.setFromPoints(points: readonly Vector2[]): this
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn setFromPoints {
-  doc "Start at the first point and draw lines through the rest, as three.js Path.setFromPoints."
-  host false
-  param points List.Vector2 "The points."
-  returns This
-}
+```rust
+/// Start at the first point and draw lines through the rest, as three.js Path.setFromPoints.
+#[og::host(false)]
+fn setFromPoints(
+    /// The points.
+    points: List<Vector2>,
+) -> This;
 ```
 
-<sub>Module `shapes` line 121</sub>
+<sub>Module `shapes` line 149</sub>
 
 <a id="member-Path2-closePath"></a>
 
@@ -400,15 +428,13 @@ Path2.closePath(): this
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn closePath {
-  doc "A line back to the first point when the outline does not end there, as three.js CurvePath.closePath."
-  host false
-  returns This
-}
+```rust
+/// A line back to the first point when the outline does not end there, as three.js CurvePath.closePath.
+#[og::host(false)]
+fn closePath() -> This;
 ```
 
-<sub>Module `shapes` line 127</sub>
+<sub>Module `shapes` line 155</sub>
 
 <a id="member-Path2-getPoints"></a>
 
@@ -428,15 +454,14 @@ Path2.getPoints(divisions?: number): readonly Vector2[]
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn getPoints {
-  doc "The outline as points, as three.js CurvePath.getPoints: each curve divided into `divisions` (an ellipse twice as many, a spline as many per point, a line one), repeated points dropped."
-  host false
-  param divisions u32 "Divisions per curve." {
-    default 12
-  }
-  returns List.Vector2
-}
+```rust
+/// The outline as points, as three.js CurvePath.getPoints: each curve divided into `divisions` (an ellipse twice as many, a spline as many per point, a line one), repeated points dropped.
+#[og::host(false)]
+fn getPoints(
+    /// Divisions per curve.
+    #[og::default(12)]
+    divisions: u32,
+) -> List<Vector2>;
 ```
 
-<sub>Module `shapes` line 132</sub>
+<sub>Module `shapes` line 158</sub>

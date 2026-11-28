@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -17,26 +17,27 @@ A prioritized transition; requires at least one condition or exit.
 | `fade` | `number` | `0` | — | — | optional | Nonnegative cross-fade seconds; omitted is 0.2. |
 | `interrupt` | `GraphInterrupt` | `"any"` | — | — | optional | Fade interruption policy; omitted is any. |
 
-```ogt
-struct GraphTransition {
-  doc "A prioritized transition; requires at least one condition or exit."
-  field from String "Source state; omitted means any state except the target." {
-    optional true
-  }
-  field to String "Target state."
-  field conditions List.GraphCondition "All must hold; omitted means no parameter conditions." {
-    optional true
-  }
-  field exit f32 "Minimum source phase in cycles, nonnegative." {
-    optional true
-  }
-  field fade f32 "Nonnegative cross-fade seconds; omitted is 0.2." {
-    optional true
-  }
-  field interrupt GraphInterrupt "Fade interruption policy; omitted is any." {
-    optional true
-  }
+```rust
+/// A prioritized transition; requires at least one condition or exit.
+pub struct GraphTransition {
+    /// Source state; omitted means any state except the target.
+    #[og::optional]
+    pub from: String,
+    /// Target state.
+    pub to: String,
+    /// All must hold; omitted means no parameter conditions.
+    #[og::optional]
+    pub conditions: List<GraphCondition>,
+    /// Minimum source phase in cycles, nonnegative.
+    #[og::optional]
+    pub exit: f32,
+    /// Nonnegative cross-fade seconds; omitted is 0.2.
+    #[og::optional]
+    pub fade: f32,
+    /// Fade interruption policy; omitted is any.
+    #[og::optional]
+    pub interrupt: GraphInterrupt,
 }
 ```
 
-<sub>Module `anim` line 750</sub>
+<sub>Module `anim` line 868</sub>

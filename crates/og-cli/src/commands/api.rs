@@ -271,7 +271,7 @@ fn presets(root: &Path) -> Result<Presets, String> {
 fn reference_pages(root: &Path) -> Result<Vec<og_idl::Generated>, String> {
     let mut files = Vec::new();
     let mut index = String::from(
-        "<!-- Generated from crates/og-api/api.ogt and checked input/component declarations by og api gen. -->\n\n# File and component reference\n\n",
+        "<!-- Generated from crates/og-api/api/ and checked input/component declarations by og api gen. -->\n\n# File and component reference\n\n",
     );
     for (kind, entries) in [
         ("file", og_cook::cook::file_types::entries()?),
@@ -288,7 +288,7 @@ fn reference_pages(root: &Path) -> Result<Vec<og_idl::Generated>, String> {
             index.push_str(&format!("- [`{query}`]({path})\n"));
             files.push(og_idl::Generated {
                 path: format!("{}/{path}", og_idl::WIKI_DIR),
-                contents: format!("<!-- Generated from crates/og-api/api.ogt and checked input/component declarations by og api gen. -->\n\n<a id=\"{kind}-{name}\"></a>\n### `{query}`\n\n{body}"),
+                contents: format!("<!-- Generated from crates/og-api/api/ and checked input/component declarations by og api gen. -->\n\n<a id=\"{kind}-{name}\"></a>\n### `{query}`\n\n{body}"),
             });
         }
     }
@@ -302,7 +302,7 @@ fn reference_pages(root: &Path) -> Result<Vec<og_idl::Generated>, String> {
         let path = format!("reference/vfx-{name}.md");
         index.push_str(&format!("- [`og vfx add {name}`]({path})\n"));
         let mut body = format!(
-            "<!-- Generated from crates/og-api/api.ogt and checked effect pack catalogues by og api gen. -->\n\n<a id=\"pack-{name}\"></a>\n### `vfx:{name}`\n\n{} {} pack. Install with `og vfx add {name}`; list every effect with `og vfx list`.\n\n",
+            "<!-- Generated from crates/og-api/api/ and checked effect pack catalogues by og api gen. -->\n\n<a id=\"pack-{name}\"></a>\n### `vfx:{name}`\n\n{} {} pack. Install with `og vfx add {name}`; list every effect with `og vfx list`.\n\n",
             pack.manifest.description,
             if pack.bundled {
                 "Bundled"

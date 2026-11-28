@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -21,14 +21,17 @@ og.platform.roomMessage(world: World, message: number): RoomMessageData | null
 
 Binding symbol `og_platform_room_message` · publish builds: kept
 
-```ogt
-fn roomMessage {
-  custom true
-  doc "A message og.RoomMessage announced: who sent it and what it carries. The engine keeps the last 256."
-  param world World "The world."
-  param message u32 "og.RoomMessage.message."
-  returns Option.RoomMessageData "Null for a number never given, or a message older than the last 256."
+```rust
+/// A message og.RoomMessage announced: who sent it and what it carries. The engine keeps the last 256.
+#[og::custom]
+#[og::returns("Null for a number never given, or a message older than the last 256.")]
+pub fn roomMessage(
+    /// The world.
+    world: World,
+    /// og.RoomMessage.message.
+    message: u32,
+) -> Option<RoomMessageData> {
 }
 ```
 
-<sub>Module `platform` line 635</sub>
+<sub>Module `platform` line 898</sub>

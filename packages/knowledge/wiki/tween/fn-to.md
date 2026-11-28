@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -23,14 +23,19 @@ og.tween.to(world: World, desc?: TweenDesc): Result<Tween>
 
 Binding symbol `og_tween_to` · publish builds: kept
 
-```ogt
-fn to {
-  doc "Start a tween. Systems may call it; it first moves in this tick's og.tween run."
-  aliases "animate a value, DOTween, Godot Tween, LeanTween, GSAP, lerp over time, ease"
-  param world World "The world."
-  param desc TweenDesc "The field, the values and the timing."
-  returns Result.Tween "Refused for a dead entity, a component it lacks, a field that is not numeric, or values of the wrong length."
+```rust
+/// Start a tween. Systems may call it; it first moves in this tick's og.tween run.
+#[og::aliases("animate a value, DOTween, Godot Tween, LeanTween, GSAP, lerp over time, ease")]
+#[og::returns(
+    "Refused for a dead entity, a component it lacks, a field that is not numeric, or values of the wrong length."
+)]
+pub fn to(
+    /// The world.
+    world: World,
+    /// The field, the values and the timing.
+    desc: TweenDesc,
+) -> Result<Tween> {
 }
 ```
 
-<sub>Module `tween` line 401</sub>
+<sub>Module `tween` line 496</sub>

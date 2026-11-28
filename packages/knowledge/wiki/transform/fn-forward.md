@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`transform`](../transform.md) · [index](../index.md)
 
@@ -22,13 +22,16 @@ og.transform.forward(quaternion: Quaternion): Vector3
 
 Binding symbol `og_transform_forward` · publish builds: kept
 
-```ogt
-fn forward {
-  doc "The way an object with this rotation faces: its local +Z, as a unit vector. A camera's or a light's is og.transform.cameraForward."
-  aliases "front, facing direction, heading vector, Unity transform.forward, three.js getWorldDirection"
-  param quaternion Quaternion "The object's rotation."
-  returns Vector3
+```rust
+/// The way an object with this rotation faces: its local +Z, as a unit vector. A camera's or a light's is og.transform.cameraForward.
+#[og::aliases(
+    "front, facing direction, heading vector, Unity transform.forward, three.js getWorldDirection"
+)]
+pub fn forward(
+    /// The object's rotation.
+    quaternion: Quaternion,
+) -> Vector3 {
 }
 ```
 
-<sub>Module `transform` line 151</sub>
+<sub>Module `transform` line 183</sub>

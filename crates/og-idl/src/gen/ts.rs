@@ -856,7 +856,7 @@ pub fn vocabulary_ts(ix: &Index<'_>) -> String {
             .iter()
             .filter_map(|i| match i {
                 Item::Const(c) if c.ty.is_string_list() => {
-                    if let og_core::ogt::Value::String(s) = &c.value {
+                    if let Literal::String(s) = &c.value {
                         Some((c, s.as_str()))
                     } else {
                         None
@@ -885,7 +885,7 @@ pub fn vocabulary_ts(ix: &Index<'_>) -> String {
 /// A constant's value as a TypeScript literal (its declared type too).
 fn const_literal(c: &Const) -> String {
     match &c.value {
-        og_core::ogt::Value::String(s) => Json::str(s.clone()).render().trim_end().to_string(),
+        Literal::String(s) => Json::str(s.clone()).render().trim_end().to_string(),
         v => crate::values::show(v),
     }
 }
@@ -902,7 +902,7 @@ fn list_members(s: &str) -> Vec<String> {
 /// constant's members a readonly tuple.
 fn const_type(c: &Const) -> String {
     if c.ty.is_string_list()
-        && let og_core::ogt::Value::String(s) = &c.value
+        && let Literal::String(s) = &c.value
     {
         return format!("readonly [{}]", list_members(s).join(", "));
     }

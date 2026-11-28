@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -18,15 +18,21 @@ Token `og.RoomJoined`, registered under the schema name `og.RoomJoined`; its val
 | `peers` | `number` | `0` | — | — | — | How many peers are in the room, this one included. |
 | `reason` | `string` | `""` | — | — | — | Why it failed: `unavailable` (no rooms here), `not_found`, `full`, `invalid`, `offline`, `timeout` (quick play matched nobody in time) or `cancelled` (roomLeave while joining), then a colon and the host's words; empty when ok. |
 
-```ogt
-event RoomJoined {
-  doc "roomCreate, roomJoin or quickPlay finished, or the host put this engine in a room (`og run --room`, a Play link to a room): sent at the start of the tick after the host answered. It arrives again, ok true with a new peer number, when the host took the room back after a lost connection. With ok false the engine is in no room and `reason` says why."
-  field ok bool "Whether this engine is in the room now."
-  field room String "The room's id (at most 63 bytes); empty when not ok."
-  field peer u32 "This engine's peer number."
-  field peers u32 "How many peers are in the room, this one included."
-  field reason String "Why it failed: `unavailable` (no rooms here), `not_found`, `full`, `invalid`, `offline`, `timeout` (quick play matched nobody in time) or `cancelled` (roomLeave while joining), then a colon and the host's words; empty when ok."
+```rust
+/// roomCreate, roomJoin or quickPlay finished, or the host put this engine in a room (`og run --room`, a Play link to a room): sent at the start of the tick after the host answered. It arrives again, ok true with a new peer number, when the host took the room back after a lost connection. With ok false the engine is in no room and `reason` says why.
+#[og::event]
+pub struct RoomJoined {
+    /// Whether this engine is in the room now.
+    pub ok: bool,
+    /// The room's id (at most 63 bytes); empty when not ok.
+    pub room: String,
+    /// This engine's peer number.
+    pub peer: u32,
+    /// How many peers are in the room, this one included.
+    pub peers: u32,
+    /// Why it failed: `unavailable` (no rooms here), `not_found`, `full`, `invalid`, `offline`, `timeout` (quick play matched nobody in time) or `cancelled` (roomLeave while joining), then a colon and the host's words; empty when ok.
+    pub reason: String,
 }
 ```
 
-<sub>Module `platform` line 552</sub>
+<sub>Module `platform` line 781</sub>

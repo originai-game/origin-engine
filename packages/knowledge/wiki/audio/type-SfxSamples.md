@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`audio`](../audio.md) · [index](../index.md)
 
@@ -14,15 +14,17 @@ Synthesised PCM audio samples (og.audio.synth), returned as a native Float32Arra
 | `rate` | `number` | `0` | — | `hz` | — | Sample rate. |
 | `channels` | `number` | `0` | — | — | — | Channel count (1 mono). |
 
-```ogt
-struct SfxSamples {
-  doc "Synthesised PCM audio samples (og.audio.synth), returned as a native Float32Array over binary wire."
-  field samples Float32Array "Mono floating-point PCM samples in [-1, 1]."
-  field rate u32 "Sample rate." {
-    unit hz
-  }
-  field channels u32 "Channel count (1 mono)."
+```rust
+/// Synthesised PCM audio samples (og.audio.synth), returned as a native Float32Array over binary wire.
+pub struct SfxSamples {
+    /// Mono floating-point PCM samples in [-1, 1].
+    pub samples: Float32Array,
+    /// Sample rate.
+    #[og::unit(hz)]
+    pub rate: u32,
+    /// Channel count (1 mono).
+    pub channels: u32,
 }
 ```
 
-<sub>Module `audio` line 905</sub>
+<sub>Module `audio` line 974</sub>

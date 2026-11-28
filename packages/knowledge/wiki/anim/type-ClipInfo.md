@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -15,16 +15,19 @@ One clip of a loaded animation.
 | `duration` | `number` | `0` | — | `s` | — | Its length. |
 | `markers` | `readonly string[]` | `[]` | — | — | — | Its markers' names, in time order. |
 
-```ogt
-struct ClipInfo {
-  doc "One clip of a loaded animation."
-  field clip ClipAsset "Its handle, what AnimationPlayer.clip takes."
-  field name String "The glTF animation's name."
-  field duration f32 "Its length." {
-    unit s
-  }
-  field markers List.String "Its markers' names, in time order."
+```rust
+/// One clip of a loaded animation.
+pub struct ClipInfo {
+    /// Its handle, what AnimationPlayer.clip takes.
+    pub clip: ClipAsset,
+    /// The glTF animation's name.
+    pub name: String,
+    /// Its length.
+    #[og::unit(s)]
+    pub duration: f32,
+    /// Its markers' names, in time order.
+    pub markers: List<String>,
 }
 ```
 
-<sub>Module `anim` line 643</sub>
+<sub>Module `anim` line 705</sub>

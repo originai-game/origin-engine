@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`motion`](../motion.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.motion.presentation(world: World, entity: Entity): Result<MotionPresentationS
 
 Binding symbol `og_motion_presentation` · publish builds: kept
 
-```ogt
-fn presentation {
-  doc "Presentation-only readiness on both hosts, for a host's cover: ready once generated frames and their palette exist for the current rendered frame (authored fallback does not count), or failed with a reason. Game logic must not branch on it: it depends on GPU timing and is outside snapshots and hashes; a development build warns when a system reads it on the gpu backend."
-  param world World "The world."
-  param entity Entity "An entity with an og.MotionAgent."
-  returns Result.MotionPresentationStatus "Refused for an entity without og.MotionAgent."
+```rust
+/// Presentation-only readiness on both hosts, for a host's cover: ready once generated frames and their palette exist for the current rendered frame (authored fallback does not count), or failed with a reason. Game logic must not branch on it: it depends on GPU timing and is outside snapshots and hashes; a development build warns when a system reads it on the gpu backend.
+#[og::returns("Refused for an entity without og.MotionAgent.")]
+pub fn presentation(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent.
+    entity: Entity,
+) -> Result<MotionPresentationStatus> {
 }
 ```
 
-<sub>Module `motion` line 335</sub>
+<sub>Module `motion` line 426</sub>

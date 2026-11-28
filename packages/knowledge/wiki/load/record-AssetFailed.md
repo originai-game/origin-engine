@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -16,13 +16,17 @@ Token `og.AssetFailed`, registered under the schema name `og.AssetFailed`; its v
 | `path` | `string` | `""` | — | — | — | The path it was loaded from. |
 | `reason` | `string` | `""` | — | — | — | Why, naming the fix. |
 
-```ogt
-event AssetFailed {
-  doc "A load failed."
-  field asset Asset "The handle."
-  field path String "The path it was loaded from."
-  field reason String "Why, naming the fix."
+```rust
+/// A load failed.
+#[og::event]
+pub struct AssetFailed {
+    /// The handle.
+    pub asset: Asset,
+    /// The path it was loaded from.
+    pub path: String,
+    /// Why, naming the fix.
+    pub reason: String,
 }
 ```
 
-<sub>Module `load` line 750</sub>
+<sub>Module `load` line 1047</sub>

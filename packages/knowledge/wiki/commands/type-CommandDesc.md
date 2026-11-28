@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`commands`](../commands.md) · [index](../index.md)
 
@@ -15,13 +15,15 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `usage` | `string` | `""` | — | — | — | The argument form, such as `<count>`. |
 | `doc` | `string` | `""` | — | — | — | One sentence on what it does. |
 
-```ogt
-struct CommandDesc {
-  doc "How a registered action describes itself in `og run --help` and the wiki."
-  desc true
-  field usage String "The argument form, such as `<count>`."
-  field doc String "One sentence on what it does."
+```rust
+/// How a registered action describes itself in `og run --help` and the wiki.
+#[og::desc]
+pub struct CommandDesc {
+    /// The argument form, such as `<count>`.
+    pub usage: String,
+    /// One sentence on what it does.
+    pub doc: String,
 }
 ```
 
-<sub>Module `commands` line 54</sub>
+<sub>Module `commands` line 92</sub>

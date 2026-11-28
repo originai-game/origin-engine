@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`net`](../net.md) · [index](../index.md)
 
@@ -21,14 +21,16 @@ og.net.commands<C extends AnyComponent>(world: World, component: C): Result<read
 
 Binding symbol `og_net_commands` · publish builds: kept
 
-```ogt
-fn commands {
-  doc "The commands every seat gave for the tick now running, the same list on every peer: by seat, then in the order given, each with `player` set to its seat. Empty without a command shape. Callable from a system."
-  generic C AnyComponent
-  param world World "The world."
-  param component C "The command component og.net.shape named."
-  returns Result.List.Value.C "Refused for another component than the shape's."
+```rust
+/// The commands every seat gave for the tick now running, the same list on every peer: by seat, then in the order given, each with `player` set to its seat. Empty without a command shape. Callable from a system.
+#[og::returns("Refused for another component than the shape's.")]
+pub fn commands<C: AnyComponent>(
+    /// The world.
+    world: World,
+    /// The command component og.net.shape named.
+    component: C,
+) -> Result<List<Value<C>>> {
 }
 ```
 
-<sub>Module `net` line 224</sub>
+<sub>Module `net` line 290</sub>

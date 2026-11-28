@@ -1,4 +1,4 @@
-// Holo (holo.ogt): fine iridescent stripes, many periods across the
+// Holo: fine iridescent stripes, many periods across the
 // element, whose hue shifts with the position across it (the view angle a
 // flat card cannot have) and the clock. They are laid on at low strength as
 // a hue shift and a thin bright line, weighted towards the art, so the art

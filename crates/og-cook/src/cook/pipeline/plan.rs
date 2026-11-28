@@ -27,18 +27,18 @@ pub(crate) struct Cx<'a> {
     pub(crate) story_functions_stamp: &'a [u8],
     /// The project's profile (its creation form's): the manifest's.
     pub(crate) profile: crate::look::Profile,
-    /// The boot scene's asset id (project.ogt `scene` through `scenes`), or
-    /// `None` when project.ogt names none: the manifest's `modules` are
+    /// The boot scene's asset id (project.ts `scene` through `scenes`), or
+    /// `None` when project.ts names none: the manifest's `modules` are
     /// then every asset's.
     pub(crate) boot: Option<&'a str>,
-    /// project.ogt's `flow` dialogue, which the bundle needs beside its boot
+    /// project.ts's `flow` dialogue, which the bundle needs beside its boot
     /// scene.
     pub(crate) flow: Option<&'a str>,
     /// The shared action cache and the project's key in it
     /// (`action_cache`), which a plan may read before anything cooks.
     pub(crate) texture_cache: Option<&'a Path>,
     pub(crate) project_key: Option<&'a str>,
-    /// project.ogt's `cook { uses }`: the assets other cooked bundles provide.
+    /// project.ts's `cook { uses }`: the assets other cooked bundles provide.
     pub(crate) provided: &'a provided::Provided,
 }
 

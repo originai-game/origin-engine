@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`stream`](../stream.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.stream.setBudget(world: World, bytes: number): Result<void>
 
 Binding symbol `og_stream_set_budget` · publish builds: kept
 
-```ogt
-fn setBudget {
-  doc "Set the memory budget from the next tick boundary; a lower one evicts the lowest-priority groups until the rest fit."
-  param world World "The world."
-  param bytes f64 "The bytes resident groups may take."
-  returns Result.Void "Refused for a negative or non-finite size."
+```rust
+/// Set the memory budget from the next tick boundary; a lower one evicts the lowest-priority groups until the rest fit.
+#[og::returns("Refused for a negative or non-finite size.")]
+pub fn setBudget(
+    /// The world.
+    world: World,
+    /// The bytes resident groups may take.
+    bytes: f64,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `stream` line 150</sub>
+<sub>Module `stream` line 202</sub>

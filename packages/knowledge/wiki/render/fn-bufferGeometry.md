@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.render.bufferGeometry(world: World, desc?: BufferGeometryDesc): Result<Geomet
 
 Binding symbol `og_render_buffer_geometry` · publish builds: kept
 
-```ogt
-fn bufferGeometry {
-  doc "Make a geometry from attribute arrays (three.js BufferGeometry): procedural levels, 2D polygons, meshes a tool made. It draws as any geometry (og.Mesh), its BVH is built for og.render.raycast, and (desc.physics) it is a Collider.mesh at once."
-  param world World "The world whose renderer owns the geometry."
-  param desc BufferGeometryDesc "The attributes."
-  returns Result.Geometry "Refused for an attribute whose length does not fit the vertex count, an index past the vertices, or a number that is not finite (the reason names the attribute)."
+```rust
+/// Make a geometry from attribute arrays (three.js BufferGeometry): procedural levels, 2D polygons, meshes a tool made. It draws as any geometry (og.Mesh), its BVH is built for og.render.raycast, and (desc.physics) it is a Collider.mesh at once.
+#[og::returns(
+    "Refused for an attribute whose length does not fit the vertex count, an index past the vertices, or a number that is not finite (the reason names the attribute)."
+)]
+pub fn bufferGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// The attributes.
+    desc: BufferGeometryDesc,
+) -> Result<Geometry> {
 }
 ```
 
-<sub>Module `render` line 3289</sub>
+<sub>Module `render` line 3746</sub>

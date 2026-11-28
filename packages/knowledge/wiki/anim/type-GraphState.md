@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -15,18 +15,20 @@ A state in a graph layer.
 | `speed` | `number` | `0` | — | — | optional | Nonnegative playback multiplier; omitted is one. |
 | `sync` | `string` | `""` | — | — | optional | Phase synchronization group; omitted means independent. |
 
-```ogt
-struct GraphState {
-  doc "A state in a graph layer."
-  field name String "Unique within the layer."
-  field motion String "A key in GraphDesc.motions."
-  field speed f32 "Nonnegative playback multiplier; omitted is one." {
-    optional true
-  }
-  field sync String "Phase synchronization group; omitted means independent." {
-    optional true
-  }
+```rust
+/// A state in a graph layer.
+pub struct GraphState {
+    /// Unique within the layer.
+    pub name: String,
+    /// A key in GraphDesc.motions.
+    pub motion: String,
+    /// Nonnegative playback multiplier; omitted is one.
+    #[og::optional]
+    pub speed: f32,
+    /// Phase synchronization group; omitted means independent.
+    #[og::optional]
+    pub sync: String,
 }
 ```
 
-<sub>Module `anim` line 733</sub>
+<sub>Module `anim` line 844</sub>

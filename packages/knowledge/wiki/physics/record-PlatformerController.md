@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -64,233 +64,237 @@ Token `og.PlatformerController`, registered under the schema name `og.Platformer
 | `jumpWasHeld` | `boolean` | `false` | — | — | read only | Written: `jump` as the last step saw it. |
 | `ground` | `Entity` | `0` | — | — | read only | Written: the entity it stands on (0 in the air); a moving one carries it. |
 
-```ogt
-component PlatformerController {
-  doc "A 2D platformer character (the 2D profile): run, jump and fall with designer units (jump height and time to apex, not gravity), coyote time, jump buffering, variable jump height, apex hang, air jumps, wall slide and wall jump, one-way platforms (`oneWayMask`; hold `down` to drop through), moving platforms and corner correction. What blocks it is every solid collider its og.Collider's `layers` and `mask` interact with, as for bodies. It needs an og.Transform and an og.Collider (a box or capsule); it becomes a kinematic body that pushes dynamic bodies (`pushBodies`, `pushStrength`)."
-  field mass f32 "Virtual mass in kg for contact-point pushing and weight. Zero pushes nothing." {
-    min 0
-    unit kg
-  }
-  field platformInherit f32 "Share of supporting platform velocity retained on leaving it; zero inherits none." {
-    min 0
-    max 1
-  }
-  field wallCoyoteTime f32 "Seconds a wall jump remains available after leaving the wall; zero disables it." {
-    min 0
-    unit s
-  }
-  field wallCoyote f32 "Written: wall coyote time remaining." {
-    readonly true
-  }
-  field lastWall i32 "Written: last contacted wall side, for wall coyote time." {
-    readonly true
-  }
-  field groundBody Entity "Written: supporting collider parent body." {
-    readonly true
-  }
-  field groundPoint Vector3 "Written: supporting contact point in world space." {
-    readonly true
-    worldspace world
-  }
-  field groundPosition Vector3 "Written: supporting frame position at the last controller move." {
-    readonly true
-    worldspace world
-  }
-  field groundQuaternion Quaternion "Written: supporting frame rotation at the last controller move." {
-    readonly true
-  }
-  field droppingThrough Entity "Written: only this one-way entity is ignored until the character bounds clear it; replaces dropTime." {
-    readonly true
-  }
-  field run f32 "The run input, -1 (left) to 1 (right). Set it every tick." {
-    min -1
-    max 1
-  }
-  field jump bool "Held to jump: a press is buffered for jumpBuffer; releasing while rising cuts the jump."
-  field down bool "Held to drop through a one-way platform."
-  field addVelocity Vector2 "A velocity change to take on the next step (a knock-back, a spring, a recoil): added to `velocity`, then set back to zero. One with an upward y leaves the ground; the run's acceleration and gravity act on the result from then on." {
-    unit mps
-  }
-  field maxSpeed f32 "The top running speed." {
-    default 8
-    min 0
-    unit mps
-    tunable true
-  }
-  field acceleration f32 "How fast it reaches maxSpeed on the ground." {
-    default 70
-    min 0
-    unit mps2
-    tunable true
-  }
-  field deceleration f32 "How fast it stops on the ground without input." {
-    default 80
-    min 0
-    unit mps2
-    tunable true
-  }
-  field airAcceleration f32 "Acceleration in the air." {
-    default 45
-    min 0
-    unit mps2
-    tunable true
-  }
-  field airDeceleration f32 "Deceleration in the air without input." {
-    default 25
-    min 0
-    unit mps2
-    tunable true
-  }
-  field jumpHeight f32 "How high a full jump goes." {
-    default 3.2
-    min 0
-    unit m
-    tunable true
-  }
-  field timeToApex f32 "How long a full jump takes to reach its height (sets gravity and the jump speed)." {
-    default 0.4
-    min 0.05
-    unit s
-    tunable true
-  }
-  field fallGravity f32 "Gravity multiplier while falling (snappier landings above 1)." {
-    default 1.8
-    min 0
-    tunable true
-  }
-  field jumpCut f32 "Gravity multiplier while rising with jump released (variable jump height; 1 disables it)." {
-    default 2.5
-    min 1
-    tunable true
-  }
-  field apexGravity f32 "Gravity multiplier near the apex while jump is held (hang time; 1 disables it)." {
-    default 0.6
-    min 0
-    max 1
-    tunable true
-  }
-  field apexThreshold f32 "The vertical speed below which the apex multiplier applies." {
-    default 1.5
-    min 0
-    unit mps
-    tunable true
-  }
-  field maxFallSpeed f32 "The fastest fall." {
-    default 20
-    min 0
-    unit mps
-    tunable true
-  }
-  field coyoteTime f32 "After running off an edge, a jump still starts within this time." {
-    default 0.1
-    min 0
-    unit s
-    tunable true
-  }
-  field jumpBuffer f32 "A jump pressed this long before landing starts on landing." {
-    default 0.12
-    min 0
-    unit s
-    tunable true
-  }
-  field airJumps u32 "Extra jumps in the air (1: a double jump)." {
-    min 0
-    max 8
-  }
-  field wallJumps bool "Slide down walls it pushes against (and jump off them)." {
-    default true
-  }
-  field wallSlideSpeed f32 "The fastest slide down a wall." {
-    default 3
-    min 0
-    unit mps
-    tunable true
-  }
-  field wallJump Vector2 "A wall jump's velocity: x away from the wall, y up." {
-    default 8 12
-    unit mps
-    tunable true
-  }
-  field wallJumpLock f32 "After a wall jump, the run input is ignored for this long (so it leaves the wall)." {
-    default 0.14
-    min 0
-    unit s
-    tunable true
-  }
-  field oneWayMask u32 "The collision layers that are one-way platforms (solid from above only), as bits."
-  field cornerCorrection f32 "How far a rising jump that clips a ceiling corner is nudged sideways past it (0: never)." {
-    default 0.15
-    min 0
-    unit m
-    tunable true
-  }
-  field maxSlope f32 "The steepest slope it runs up." {
-    default 50
-    min 0
-    max 89
-    unit deg
-    tunable true
-  }
-  field snapDistance f32 "How far below it the ground still holds it (slopes, small drops)." {
-    default 0.1
-    min 0
-    unit m
-    tunable true
-  }
-  field skin f32 "The gap kept between it and every surface." {
-    default 0.01
-    min 0.001
-    unit m
-  }
-  field pushBodies bool "Push dynamic bodies it runs into, with at most `pushStrength`." {
-    default true
-  }
-  field pushStrength f32 "The most force it pushes with: each tick the bodies it runs into share an impulse of at most this times the tick's length (mass times the speed it asks of them, capped). 0 leaves every body where it is, as `pushBodies` false does." {
-    default 1000
-    min 0
-    unit newton
-    tunable true
-  }
-  field grounded bool "Written: standing on ground after the step." {
-    readonly true
-  }
-  field onWall i32 "Written: -1 sliding on a wall to its left, 1 to its right, 0 none." {
-    min -1
-    max 1
-    readonly true
-  }
-  field facing i32 "Written: -1 facing left, 1 right (the last run direction)." {
-    default 1
-    min -1
-    max 1
-    readonly true
-  }
-  field velocity Vector3 "Written: the velocity after the step (the platform's carry excluded)." {
-    unit mps
-    readonly true
-  }
-  field jumping bool "Written: rising from a jump (until the apex or a release cut)." {
-    readonly true
-  }
-  field airJumpsLeft u32 "Written: air jumps left before landing." {
-    readonly true
-  }
-  field coyote f32 "Written: seconds of coyote time left." {
-    readonly true
-  }
-  field buffer f32 "Written: seconds a buffered jump press stays valid." {
-    readonly true
-  }
-  field wallLock f32 "Written: seconds the run input stays locked after a wall jump." {
-    readonly true
-  }
-  field jumpWasHeld bool "Written: `jump` as the last step saw it." {
-    readonly true
-  }
-  field ground Entity "Written: the entity it stands on (0 in the air); a moving one carries it." {
-    readonly true
-  }
+```rust
+/// A 2D platformer character (the 2D profile): run, jump and fall with designer units (jump height and time to apex, not gravity), coyote time, jump buffering, variable jump height, apex hang, air jumps, wall slide and wall jump, one-way platforms (`oneWayMask`; hold `down` to drop through), moving platforms and corner correction. What blocks it is every solid collider its og.Collider's `layers` and `mask` interact with, as for bodies. It needs an og.Transform and an og.Collider (a box or capsule); it becomes a kinematic body that pushes dynamic bodies (`pushBodies`, `pushStrength`).
+#[og::component]
+pub struct PlatformerController {
+    /// Virtual mass in kg for contact-point pushing and weight. Zero pushes nothing.
+    #[og::min(0)]
+    #[og::unit(kg)]
+    pub mass: f32,
+    /// Share of supporting platform velocity retained on leaving it; zero inherits none.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub platformInherit: f32,
+    /// Seconds a wall jump remains available after leaving the wall; zero disables it.
+    #[og::min(0)]
+    #[og::unit(s)]
+    pub wallCoyoteTime: f32,
+    /// Written: wall coyote time remaining.
+    #[og::readonly]
+    pub wallCoyote: f32,
+    /// Written: last contacted wall side, for wall coyote time.
+    #[og::readonly]
+    pub lastWall: i32,
+    /// Written: supporting collider parent body.
+    #[og::readonly]
+    pub groundBody: Entity,
+    /// Written: supporting contact point in world space.
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub groundPoint: Vector3,
+    /// Written: supporting frame position at the last controller move.
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub groundPosition: Vector3,
+    /// Written: supporting frame rotation at the last controller move.
+    #[og::readonly]
+    pub groundQuaternion: Quaternion,
+    /// Written: only this one-way entity is ignored until the character bounds clear it; replaces dropTime.
+    #[og::readonly]
+    pub droppingThrough: Entity,
+    /// The run input, -1 (left) to 1 (right). Set it every tick.
+    #[og::min(-1)]
+    #[og::max(1)]
+    pub run: f32,
+    /// Held to jump: a press is buffered for jumpBuffer; releasing while rising cuts the jump.
+    pub jump: bool,
+    /// Held to drop through a one-way platform.
+    pub down: bool,
+    /// A velocity change to take on the next step (a knock-back, a spring, a recoil): added to `velocity`, then set back to zero. One with an upward y leaves the ground; the run's acceleration and gravity act on the result from then on.
+    #[og::unit(mps)]
+    pub addVelocity: Vector2,
+    /// The top running speed.
+    #[og::default(8)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub maxSpeed: f32,
+    /// How fast it reaches maxSpeed on the ground.
+    #[og::default(70)]
+    #[og::min(0)]
+    #[og::unit(mps2)]
+    #[og::tunable]
+    pub acceleration: f32,
+    /// How fast it stops on the ground without input.
+    #[og::default(80)]
+    #[og::min(0)]
+    #[og::unit(mps2)]
+    #[og::tunable]
+    pub deceleration: f32,
+    /// Acceleration in the air.
+    #[og::default(45)]
+    #[og::min(0)]
+    #[og::unit(mps2)]
+    #[og::tunable]
+    pub airAcceleration: f32,
+    /// Deceleration in the air without input.
+    #[og::default(25)]
+    #[og::min(0)]
+    #[og::unit(mps2)]
+    #[og::tunable]
+    pub airDeceleration: f32,
+    /// How high a full jump goes.
+    #[og::default(3.2)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub jumpHeight: f32,
+    /// How long a full jump takes to reach its height (sets gravity and the jump speed).
+    #[og::default(0.4)]
+    #[og::min(0.05)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub timeToApex: f32,
+    /// Gravity multiplier while falling (snappier landings above 1).
+    #[og::default(1.8)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub fallGravity: f32,
+    /// Gravity multiplier while rising with jump released (variable jump height; 1 disables it).
+    #[og::default(2.5)]
+    #[og::min(1)]
+    #[og::tunable]
+    pub jumpCut: f32,
+    /// Gravity multiplier near the apex while jump is held (hang time; 1 disables it).
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub apexGravity: f32,
+    /// The vertical speed below which the apex multiplier applies.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub apexThreshold: f32,
+    /// The fastest fall.
+    #[og::default(20)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub maxFallSpeed: f32,
+    /// After running off an edge, a jump still starts within this time.
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub coyoteTime: f32,
+    /// A jump pressed this long before landing starts on landing.
+    #[og::default(0.12)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub jumpBuffer: f32,
+    /// Extra jumps in the air (1: a double jump).
+    #[og::min(0)]
+    #[og::max(8)]
+    pub airJumps: u32,
+    /// Slide down walls it pushes against (and jump off them).
+    #[og::default(true)]
+    pub wallJumps: bool,
+    /// The fastest slide down a wall.
+    #[og::default(3)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub wallSlideSpeed: f32,
+    /// A wall jump's velocity: x away from the wall, y up.
+    #[og::default(8, 12)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub wallJump: Vector2,
+    /// After a wall jump, the run input is ignored for this long (so it leaves the wall).
+    #[og::default(0.14)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub wallJumpLock: f32,
+    /// The collision layers that are one-way platforms (solid from above only), as bits.
+    pub oneWayMask: u32,
+    /// How far a rising jump that clips a ceiling corner is nudged sideways past it (0: never).
+    #[og::default(0.15)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub cornerCorrection: f32,
+    /// The steepest slope it runs up.
+    #[og::default(50)]
+    #[og::min(0)]
+    #[og::max(89)]
+    #[og::unit(deg)]
+    #[og::tunable]
+    pub maxSlope: f32,
+    /// How far below it the ground still holds it (slopes, small drops).
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub snapDistance: f32,
+    /// The gap kept between it and every surface.
+    #[og::default(0.01)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub skin: f32,
+    /// Push dynamic bodies it runs into, with at most `pushStrength`.
+    #[og::default(true)]
+    pub pushBodies: bool,
+    /// The most force it pushes with: each tick the bodies it runs into share an impulse of at most this times the tick's length (mass times the speed it asks of them, capped). 0 leaves every body where it is, as `pushBodies` false does.
+    #[og::default(1000)]
+    #[og::min(0)]
+    #[og::unit(newton)]
+    #[og::tunable]
+    pub pushStrength: f32,
+    /// Written: standing on ground after the step.
+    #[og::readonly]
+    pub grounded: bool,
+    /// Written: -1 sliding on a wall to its left, 1 to its right, 0 none.
+    #[og::min(-1)]
+    #[og::max(1)]
+    #[og::readonly]
+    pub onWall: i32,
+    /// Written: -1 facing left, 1 right (the last run direction).
+    #[og::default(1)]
+    #[og::min(-1)]
+    #[og::max(1)]
+    #[og::readonly]
+    pub facing: i32,
+    /// Written: the velocity after the step (the platform's carry excluded).
+    #[og::unit(mps)]
+    #[og::readonly]
+    pub velocity: Vector3,
+    /// Written: rising from a jump (until the apex or a release cut).
+    #[og::readonly]
+    pub jumping: bool,
+    /// Written: air jumps left before landing.
+    #[og::readonly]
+    pub airJumpsLeft: u32,
+    /// Written: seconds of coyote time left.
+    #[og::readonly]
+    pub coyote: f32,
+    /// Written: seconds a buffered jump press stays valid.
+    #[og::readonly]
+    pub buffer: f32,
+    /// Written: seconds the run input stays locked after a wall jump.
+    #[og::readonly]
+    pub wallLock: f32,
+    /// Written: `jump` as the last step saw it.
+    #[og::readonly]
+    pub jumpWasHeld: bool,
+    /// Written: the entity it stands on (0 in the air); a moving one carries it.
+    #[og::readonly]
+    pub ground: Entity,
 }
 ```
 
-<sub>Module `physics` line 644</sub>
+<sub>Module `physics` line 747</sub>

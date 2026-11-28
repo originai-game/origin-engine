@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `transform` module
 
@@ -9,10 +9,13 @@ Transforms in the three.js vocabulary: position, quaternion and scale, composed 
 - **Core** (what most games use): `og.Transform`, `og.MatrixWorld`, `og.transform.matrixWorld`, `og.transform.lookAt`, `og.transform.fromAxisAngle`; 20 more are advanced (`og api show transform --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module transform {
-  doc "Transforms in the three.js vocabulary: position, quaternion and scale, composed into matrixWorld down the parent chain."
-  # declarations follow, each on its own page
+```rust
+//! Transforms in the three.js vocabulary: position, quaternion and scale, composed into matrixWorld down the parent chain.
+#![og::module(
+    transform,
+    core(Transform, MatrixWorld, matrixWorld, lookAt, fromAxisAngle)
+)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `transform` line 1</sub>
@@ -55,13 +58,10 @@ Each is a factory, `WorldOriginPlane(value?, options?)`, that makes one field of
 |---|---|---|---|---|
 | <a id="column-WorldOriginPlane"></a>`WorldOriginPlane` | `WorldOriginPlane` | `Uint32Array` | 1 | A WorldOriginPlane field: the variant's index. |
 
-```ogt
-column WorldOriginPlane {
-  doc "A WorldOriginPlane field: the variant's index."
-  array Uint32Array
-  stride 1
-  value WorldOriginPlane
-}
+```rust
+/// A WorldOriginPlane field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = WorldOriginPlane)]
+pub struct WorldOriginPlane;
 ```
 
-<sub>Module `transform` line 55</sub>
+<sub>Module `transform` line 68</sub>

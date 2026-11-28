@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -18,19 +18,23 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `y` | `number` | `0` | — | — | — | The row (0 is the top). |
 | `tile` | `number` | `-1` | ≥ -1 | — | — | A tile layer: the tile id, -1 empty. A terrain layer: 1 fills, 0 clears, and the neighbours re-tile. |
 
-```ogt
-struct SetTileDesc {
-  doc "One cell to change."
-  desc true
-  field entity Entity "The entity with the og.Tilemap."
-  field layer String "The layer's name."
-  field x u32 "The column (0 is the left)."
-  field y u32 "The row (0 is the top)."
-  field tile i32 "A tile layer: the tile id, -1 empty. A terrain layer: 1 fills, 0 clears, and the neighbours re-tile." {
-    default -1
-    min -1
-  }
+```rust
+/// One cell to change.
+#[og::desc]
+pub struct SetTileDesc {
+    /// The entity with the og.Tilemap.
+    pub entity: Entity,
+    /// The layer's name.
+    pub layer: String,
+    /// The column (0 is the left).
+    pub x: u32,
+    /// The row (0 is the top).
+    pub y: u32,
+    /// A tile layer: the tile id, -1 empty. A terrain layer: 1 fills, 0 clears, and the neighbours re-tile.
+    #[og::default(-1)]
+    #[og::min(-1)]
+    pub tile: i32,
 }
 ```
 
-<sub>Module `tilemap` line 163</sub>
+<sub>Module `tilemap` line 207</sub>

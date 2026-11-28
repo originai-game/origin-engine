@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"all"`.
 | `"shade"` | The shade only: Ben-Day dots in the shadows while lit tones keep their colour (Hi-Fi Rush, Spider-Verse). |
 | `"highlight"` | The highlights only. |
 
-```ogt
-enum HalftoneRegion {
-  doc "Which tones Stylise.halftone prints on."
-  variant all "Every tone."
-  variant shade "The shade only: Ben-Day dots in the shadows while lit tones keep their colour (Hi-Fi Rush, Spider-Verse)."
-  variant highlight "The highlights only."
+```rust
+/// Which tones Stylise.halftone prints on.
+pub enum HalftoneRegion {
+    /// Every tone.
+    all,
+    /// The shade only: Ben-Day dots in the shadows while lit tones keep their colour (Hi-Fi Rush, Spider-Verse).
+    shade,
+    /// The highlights only.
+    highlight,
 }
 ```
 
-<sub>Module `render` line 1731</sub>
+<sub>Module `render` line 1940</sub>

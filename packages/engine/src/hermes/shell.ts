@@ -8,7 +8,7 @@
 // `__og_report()` (the engine's performance record) and calls `__og_close()`.
 //
 // The shell supplies `__og_env`: OG_ROOT (the package's directory: cooked/
-// and project.ogt), OG_PROJECT (project.ogt's text), OG_TITLE, OG_SIZE
+// and project.ts), OG_PROJECT (project.ts's text), OG_TITLE, OG_SIZE
 // (`1280x720`, CSS pixels), OG_LOCALE (the OS's locale: og.i18n's), OG_SHELL_CAPTURE (keep frames for a capture),
 // OG_BIN (the shell's directory) and a provider's OG_PROVIDER_LIB. og.platform
 // is platform.ts's.

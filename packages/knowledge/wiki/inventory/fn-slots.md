@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`inventory`](../inventory.md) · [index](../index.md)
 
@@ -21,14 +21,17 @@ og.inventory.slots(world: World, container: Entity): readonly Entity[]
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn slots {
-  doc "A container's slots in slot order (og.ItemStack entities, empty ones too): what a backpack screen lists. A system that calls this or another og.inventory function lists og.Container and og.ItemStack in its writes."
-  host false
-  param world World "The world."
-  param container Entity "The og.Container."
-  returns List.Entity "Empty for an entity without og.Container, or before its slots are placed."
+```rust
+/// A container's slots in slot order (og.ItemStack entities, empty ones too): what a backpack screen lists. A system that calls this or another og.inventory function lists og.Container and og.ItemStack in its writes.
+#[og::host(false)]
+#[og::returns("Empty for an entity without og.Container, or before its slots are placed.")]
+pub fn slots(
+    /// The world.
+    world: World,
+    /// The og.Container.
+    container: Entity,
+) -> List<Entity> {
 }
 ```
 
-<sub>Module `inventory` line 81</sub>
+<sub>Module `inventory` line 110</sub>

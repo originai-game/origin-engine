@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -22,13 +22,15 @@ og.procgen.fracture(desc?: FractureDesc): Result<FractureResult>
 
 Binding symbol `og_procgen_fracture` · publish builds: kept
 
-```ogt
-fn fracture {
-  doc "Fracture a closed mesh deterministically into solid Voronoi shards and contact bonds, returned as TypedArrays."
-  aliases "voronoi fracture, shatter mesh, breakable chunks, destructible pieces"
-  param desc FractureDesc "Input closed mesh buffers and fracture settings."
-  returns Result.FractureResult "Refused for an open/zero-volume mesh, invalid indices or out-of-range settings."
+```rust
+/// Fracture a closed mesh deterministically into solid Voronoi shards and contact bonds, returned as TypedArrays.
+#[og::aliases("voronoi fracture, shatter mesh, breakable chunks, destructible pieces")]
+#[og::returns("Refused for an open/zero-volume mesh, invalid indices or out-of-range settings.")]
+pub fn fracture(
+    /// Input closed mesh buffers and fracture settings.
+    desc: FractureDesc,
+) -> Result<FractureResult> {
 }
 ```
 
-<sub>Module `procgen` line 929</sub>
+<sub>Module `procgen` line 1079</sub>

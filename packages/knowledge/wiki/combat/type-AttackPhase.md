@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`combat`](../combat.md) · [index](../index.md)
 
@@ -17,13 +17,17 @@ A string: one of the variants below. The zero value is `"idle"`.
 | `"active"` | In its active window: its hit volumes strike. |
 | `"recovery"` | After the active window, until the move ends. |
 
-```ogt
-enum AttackPhase {
-  doc "Where an og.Attack is in its move."
-  variant idle "No move."
-  variant startup "Before the move's active window."
-  variant active "In its active window: its hit volumes strike."
-  variant recovery "After the active window, until the move ends."
+```rust
+/// Where an og.Attack is in its move.
+pub enum AttackPhase {
+    /// No move.
+    idle,
+    /// Before the move's active window.
+    startup,
+    /// In its active window: its hit volumes strike.
+    active,
+    /// After the active window, until the move ends.
+    recovery,
 }
 ```
 

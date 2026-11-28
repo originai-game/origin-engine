@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.tween.active(world: World, tween: Tween): boolean
 
 Binding symbol `og_tween_active` · publish builds: kept
 
-```ogt
-fn active {
-  doc "Whether a tween is still running."
-  param world World "The world."
-  param tween Tween "The handle."
-  returns bool
+```rust
+/// Whether a tween is still running.
+pub fn active(
+    /// The world.
+    world: World,
+    /// The handle.
+    tween: Tween,
+) -> bool {
 }
 ```
 
-<sub>Module `tween` line 468</sub>
+<sub>Module `tween` line 588</sub>

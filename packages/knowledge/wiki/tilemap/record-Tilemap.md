@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -23,38 +23,42 @@ Token `og.Tilemap`, registered under the schema name `og.Tilemap`; its value typ
 | `palette` | `Texture` | `0` | — | — | — | A palette swap of every layer (og.Sprite.palette): the tile sets' index textures (the cook's `<id>#index`) drawn through row paletteRow of this texture of N rows; 0 is none. |
 | `paletteRow` | `number` | `0` | — | — | — | The row of `palette` drawn (past the last, the last). |
 
-```ogt
-component Tilemap {
-  doc "Draws a loaded map with its top-left corner at the entity's position (z included) and gives its collision layers static colliders. The og.tilemap system adopts it in the first tick it exists: from then on og.tilemap.setTile and getTile reach it."
-  field map TilemapAsset "The map (og.load.tilemap's `map`); 0 is none."
-  field layer i32 "The sprite layer of the map's layer 0; every layer draws at this plus its z (default: its index)." {
-    default -10
-  }
-  field color Color "A linear tint." {
-    default 1 1 1
-  }
-  field opacity f32 "The alpha, times each layer's." {
-    default 1
-    min 0
-    max 1
-  }
-  field visible bool "Whether it is drawn." {
-    default true
-  }
-  field collision bool "Give the layers marked collision static colliders (rectangles merged from the solid tiles)." {
-    default true
-  }
-  field colliderLayers u32 "The collision layers of those colliders, as bits (Collider.layers), for every collision layer of the map that names none of its own (a map layer's `colliderLayers`, with its `colliderMask`, puts a layer of grates on a one-way layer while the walls stay here)." {
-    default 1
-  }
-  field friction f32 "The colliders' friction." {
-    default 0.5
-    min 0
-    max 2
-  }
-  field palette Texture "A palette swap of every layer (og.Sprite.palette): the tile sets' index textures (the cook's `<id>#index`) drawn through row paletteRow of this texture of N rows; 0 is none."
-  field paletteRow u32 "The row of `palette` drawn (past the last, the last)."
+```rust
+/// Draws a loaded map with its top-left corner at the entity's position (z included) and gives its collision layers static colliders. The og.tilemap system adopts it in the first tick it exists: from then on og.tilemap.setTile and getTile reach it.
+#[og::component]
+pub struct Tilemap {
+    /// The map (og.load.tilemap's `map`); 0 is none.
+    pub map: TilemapAsset,
+    /// The sprite layer of the map's layer 0; every layer draws at this plus its z (default: its index).
+    #[og::default(-10)]
+    pub layer: i32,
+    /// A linear tint.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// The alpha, times each layer's.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub opacity: f32,
+    /// Whether it is drawn.
+    #[og::default(true)]
+    pub visible: bool,
+    /// Give the layers marked collision static colliders (rectangles merged from the solid tiles).
+    #[og::default(true)]
+    pub collision: bool,
+    /// The collision layers of those colliders, as bits (Collider.layers), for every collision layer of the map that names none of its own (a map layer's `colliderLayers`, with its `colliderMask`, puts a layer of grates on a one-way layer while the walls stay here).
+    #[og::default(1)]
+    pub colliderLayers: u32,
+    /// The colliders' friction.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(2)]
+    pub friction: f32,
+    /// A palette swap of every layer (og.Sprite.palette): the tile sets' index textures (the cook's `<id>#index`) drawn through row paletteRow of this texture of N rows; 0 is none.
+    pub palette: Texture,
+    /// The row of `palette` drawn (past the last, the last).
+    pub paletteRow: u32,
 }
 ```
 
-<sub>Module `tilemap` line 16</sub>
+<sub>Module `tilemap` line 17</sub>

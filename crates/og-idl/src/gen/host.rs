@@ -6,11 +6,11 @@
 //! Every binding crosses the boundary in one wire form, the same on both
 //! hosts (`Wire` below): numbers and booleans as themselves, handles as exact
 //! JavaScript numbers, strings as strings, every structured value (structs,
-//! lists, maps, options, results, unions) as JSON text, interface objects as
-//! `u32` handles, game callbacks as `u32` ids into the runtime's callback
-//! table, component and resource tokens by schema name. Only what aliases
-//! engine memory differs per host, so it is an associated type of the host's
-//! `Wire` implementation: `ArchetypeView.entities` (`Array`),
+//! lists, maps, options, results, unions, typed arrays) as OGWire binary bytes,
+//! interface objects as `u32` handles, game callbacks as `u32` ids into the
+//! runtime's callback table, component and resource tokens by schema name. Only
+//! what aliases engine memory differs per host, so it is an associated type of
+//! the host's `Wire` implementation: `ArchetypeView.entities` (`Array`),
 //! `ArchetypeView.column` (`Views`) and the dispatcher (`Function`).
 
 use super::{Binding, GENERATED_BY, bindings, default_json, schema_name, snake};
@@ -39,7 +39,7 @@ pub fn consts_rs(ix: &Index<'_>) -> String {
                 let _ = writeln!(out, "/// {line}");
             }
             let (ty, value) = match &c.value {
-                og_core::ogt::Value::String(s) => {
+                Literal::String(s) => {
                     ("&str", Json::str(s.clone()).render().trim_end().to_string())
                 }
                 v => {
@@ -645,7 +645,7 @@ pub fn host_rs(ix: &Index<'_>) -> String {
          //! the methods, so a member missing on either host is a build error.\n\
          //!\n\
          //! The IDL's prose is not repeated here: a method names its TypeScript\n\
-         //! path, documented in api.ogt and packages/knowledge/wiki/<module>.md.\n\
+         //! path, documented in crates/og-api/api/ and packages/knowledge/wiki/<module>.md.\n\
          //! An edit to the docs alone then leaves this file, and so the hosts\n\
          //! and the wasm, unchanged; field docs stay in RECORDS, which the\n\
          //! runtime's reflection serves.\n\n",

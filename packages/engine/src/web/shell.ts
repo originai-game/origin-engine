@@ -129,7 +129,7 @@ export interface ShellOptions {
   readonly onProgress?: (value: number, stage: string, fraction?: number, count?: readonly [number, number]) => void;
   /** A loading stage the game reported (og.loading.stage; `done` for og.loading.done), from the boot on. */
   readonly onStage?: (id: string, fraction: number, label: string) => void;
-  /** The page draws the loading screen (project.ogt `loading page`): the canvas stays hidden, its frames preparing, until og.loading.done. */
+  /** The page draws the loading screen (project.ts `loading page`): the canvas stays hidden, its frames preparing, until og.loading.done. */
   readonly cover?: boolean;
   /** The highest device pixel ratio the canvas is drawn at (default 2). */
   readonly dprCap?: number;
@@ -156,7 +156,7 @@ export interface ShellOptions {
   readonly trace?: boolean;
   /** Record the played frames for field telemetry (`call("telemetry")` takes them binned: shell/telemetry.ts FrameStats). */
   readonly telemetry?: boolean;
-  /** Fork s60: project.ogt `publish { pipelines }` (src/web/worker/device.ts `choose`): `sync`, `async` or `prewarm`; absent: auto, picked at the adapter. */
+  /** Fork s60: project.ts `publish { pipelines }` (src/web/worker/device.ts `choose`): `sync`, `async` or `prewarm`; absent: auto, picked at the adapter. */
   readonly pipelines?: "sync" | "async" | "prewarm";
   /**
    * A test harness's: `compat` makes the renderer for its compatibility tier (og-render `Tier::Compat`,

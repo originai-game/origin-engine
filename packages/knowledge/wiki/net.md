@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `net` module
 
@@ -11,11 +11,15 @@ Systems read og.PlayerInput and give this peer's input with og.net.submit; og.De
 - **Core** (what most games use): `og.Lockstep`, `og.PlayerInput`, `og.SeatDropped`, `og.SeatRejoined`, `og.net.submit`; 16 more are advanced (`og api show net --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module net {
-  doc "Deterministic lockstep over a room (docs/design.md §2.10): every peer runs the whole world, and what crosses the room is each player's input, one per tick, and the world's hash. Turn it on with og.Lockstep and join a room (og.platform.roomJoin); once the room holds `players` peers the authority (the lowest peer number) starts, and tick t runs when every seated player's input for t is in (in rollback, on a prediction re-run when the input differs)."
-  doc "Systems read og.PlayerInput and give this peer's input with og.net.submit; og.Desync reports the first tick whose hashes differ."
-  # declarations follow, each on its own page
+```rust
+//! Deterministic lockstep over a room (docs/design.md §2.10): every peer runs the whole world, and what crosses the room is each player's input, one per tick, and the world's hash. Turn it on with og.Lockstep and join a room (og.platform.roomJoin); once the room holds `players` peers the authority (the lowest peer number) starts, and tick t runs when every seated player's input for t is in (in rollback, on a prediction re-run when the input differs).
+//! Systems read og.PlayerInput and give this peer's input with og.net.submit; og.Desync reports the first tick whose hashes differ.
+#![og::module(
+    net,
+    split(net),
+    core(Lockstep, PlayerInput, SeatDropped, SeatRejoined, submit)
+)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `net` line 1</sub>
@@ -54,13 +58,10 @@ Each is a factory, `NetMode(value?, options?)`, that makes one field of a compon
 |---|---|---|---|---|
 | <a id="column-NetMode"></a>`NetMode` | `NetMode` | `Uint32Array` | 1 | A NetMode field: the variant's index. |
 
-```ogt
-column NetMode {
-  doc "A NetMode field: the variant's index."
-  array Uint32Array
-  stride 1
-  value NetMode
-}
+```rust
+/// A NetMode field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = NetMode)]
+pub struct NetMode;
 ```
 
-<sub>Module `net` line 13</sub>
+<sub>Module `net` line 17</sub>

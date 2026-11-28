@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`abilities`](../abilities.md) · [index](../index.md)
 
@@ -17,13 +17,16 @@ Token `og.AbilityUsed`, registered under the schema name `og.AbilityUsed`; its v
 | `ability` | `Entity` | `0` | — | — | — | The og.Ability. |
 | `owner` | `Entity` | `0` | — | — | — | Its owner. |
 
-```ogt
-event AbilityUsed {
-  aliases "on cast, ability cast, skill used, spell cast"
-  doc "An og.Ability was used: sent the tick it was."
-  field ability Entity "The og.Ability."
-  field owner Entity "Its owner."
+```rust
+/// An og.Ability was used: sent the tick it was.
+#[og::aliases("on cast, ability cast, skill used, spell cast")]
+#[og::event]
+pub struct AbilityUsed {
+    /// The og.Ability.
+    pub ability: Entity,
+    /// Its owner.
+    pub owner: Entity,
 }
 ```
 
-<sub>Module `abilities` line 67</sub>
+<sub>Module `abilities` line 74</sub>

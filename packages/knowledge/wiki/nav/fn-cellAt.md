@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -22,14 +22,17 @@ og.nav.cellAt(world: World, grid: Navigation, point: Vector3): NavCell
 
 Binding symbol `og_nav_cell_at` · publish builds: kept
 
-```ogt
-fn cellAt {
-  doc "The grid cell under a world point, counted as the grid counts its rows (NavCell)."
-  param world World "The world."
-  param grid Navigation "The grid."
-  param point Vector3 "A world point."
-  returns NavCell
+```rust
+/// The grid cell under a world point, counted as the grid counts its rows (NavCell).
+pub fn cellAt(
+    /// The world.
+    world: World,
+    /// The grid.
+    grid: Navigation,
+    /// A world point.
+    point: Vector3,
+) -> NavCell {
 }
 ```
 
-<sub>Module `nav` line 527</sub>
+<sub>Module `nav` line 609</sub>

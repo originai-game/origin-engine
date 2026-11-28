@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.shared.remote(world: World, entity: Entity): SharedRemote | null
 
 Binding symbol `og_shared_remote` · publish builds: kept
 
-```ogt
-fn remote {
-  doc "Who an og.RemoteAvatar is: its player id, name and kind. Null for an entity that is not one."
-  param world World "The world."
-  param entity Entity "The og.RemoteAvatar entity."
-  returns Option.SharedRemote
+```rust
+/// Who an og.RemoteAvatar is: its player id, name and kind. Null for an entity that is not one.
+pub fn remote(
+    /// The world.
+    world: World,
+    /// The og.RemoteAvatar entity.
+    entity: Entity,
+) -> Option<SharedRemote> {
 }
 ```
 
-<sub>Module `shared` line 273</sub>
+<sub>Module `shared` line 370</sub>

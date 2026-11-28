@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`camera`](../camera.md) · [index](../index.md)
 
@@ -61,113 +61,115 @@ Token `og.CameraBrain`, registered under the schema name `og.CameraBrain`; its v
 | `heldFocusDistance` | `number` | `0` | — | `m` | read only | og.PostEffects.dofFocusDistance as the brain found it. |
 | `heldFocusRange` | `number` | `0` | — | `m` | read only | og.PostEffects.dofFocusRange as the brain found it. |
 
-```ogt
-resource CameraBrain {
-  doc "Picks the live og.VirtualCamera every tick and blends og.Camera to it, as Cinemachine's brain: the solo shot if one is set, else the enabled one with the highest priority. A change of live camera blends from the previous camera (still moving) over the incoming one's blendTime by its blendEase; a change during a blend starts from the blended pose, so the view never jumps. The first live camera of a world cuts. With no live camera og.Camera is left where it is."
-  doc "Registered with og.VirtualCamera. Its state fields are world state, so a replay or a restore mid-blend continues the same blend."
-  group "Blending"
-  field enabled bool "Drive og.Camera; false leaves it to the game (the vcams' state still updates)." {
-    default true
-  }
-  field blendTime f32 "Seconds of a blend to a camera whose blendTime is below 0." {
-    default 1
-    min 0
-    unit s
-    tunable true
-  }
-  field blendEase Ease "The curve of those blends." {
-    default power2.inOut
-  }
-  group "Solo"
-  field solo Entity "A shot that outranks every priority while it is set (a cutscene or a dialogue close-up): an entity with an og.VirtualCamera, live even when it is not enabled; 0 releases it and the brain blends back to the highest priority. Anything else is ignored."
-  field soloBlend f32 "Seconds of the blend to the solo shot when it goes live (0 cuts); below 0 the solo camera's own blendTime and blendEase (then the brain's)." {
-    default -1
-    unit s
-  }
-  field soloEase Ease "The curve of that blend when soloBlend is 0 or more." {
-    default power2.inOut
-  }
-  group "State"
-  field live Entity "The live camera (0: none)." {
-    readonly true
-  }
-  field from Entity "The camera being blended from; 0 when the blend starts from a held pose (an interrupted blend)." {
-    readonly true
-  }
-  field blend f32 "How far the blend has come, 0 to 1 (1: settled on the live camera); the weight is the curve at this time." {
-    default 1
-    readonly true
-  }
-  field blendDuration f32 "The current blend's length." {
-    readonly true
-    unit s
-  }
-  field blendCurve Ease "The current blend's curve." {
-    readonly true
-  }
-  field fromPosition Vector3 "A held pose to blend from: its position, in world space (a floating-origin rebase shifts it)." {
-    readonly true
-    worldspace world
-    unit m
-  }
-  field fromQuaternion Quaternion "Its rotation." {
-    readonly true
-  }
-  field fromFov f32 "Its field of view." {
-    readonly true
-    unit deg
-  }
-  field fromFocus f32 "Its focus distance (0: none)." {
-    readonly true
-    unit m
-  }
-  field fromFocusRange f32 "Its focus range." {
-    readonly true
-    unit m
-  }
-  field fromLensProjection Vector3 "Held resolved projection: vertical focal factor and shift x/y, before zoom, at the last evaluated aspect. An interrupted blend holds its exact displayed projection." {
-    readonly true
-  }
-  field fromCocSources List.f32.36 "Held outgoing CoC: at most four sources, nine numbers each in CameraCocDropped.source order. Survives shot removal and nested interruptions." {
-    readonly true
-  }
-  field fromPost Vector2 "Held outgoing shutter: x seconds, y artistic frame fraction. Survives interruption and restore." {
-    readonly true
-  }
-  field fromPostPhysical bool "The held post channels contain a physical source; false preserves the legacy artistic shutter path even across nested artistic interruptions." {
-    readonly true
-  }
-  field cocExcluded u32 "Capacity-completed slots for this transition: bits 0–3 held sources, bit 4 incoming. A dropped source stays excluded until the transition ends; resets on the next shot change." {
-    readonly true
-  }
-  field cocDropCount u32 "Number of CoC capacity drops; each is also a CameraCocDropped event. A drop completes the lowest-weight source immediately rather than fitting a curve." {
-    readonly true
-  }
-  field lastCocDrop List.f32.9 "Latest dropped primitive in CameraCocDropped.source order; valid when cocDropCount is nonzero. Inspect through the probe or dump." {
-    readonly true
-  }
-  field lastCocDropFrame u32 "Fixed simulation frame (tick) of lastCocDrop; valid when cocDropCount is nonzero." {
-    readonly true
-  }
-  field activations u32 "How many times a virtual camera has been enabled (og.VirtualCamera.activated)." {
-    readonly true
-  }
-  group "Depth of field held"
-  field focusHeld bool "The brain is driving og.PostEffects' depth of field and holds what it found: heldDepthOfField, heldFocusDistance and heldFocusRange, handed back when no live camera has focus." {
-    readonly true
-  }
-  field heldDepthOfField bool "og.PostEffects.depthOfField as the brain found it." {
-    readonly true
-  }
-  field heldFocusDistance f32 "og.PostEffects.dofFocusDistance as the brain found it." {
-    readonly true
-    unit m
-  }
-  field heldFocusRange f32 "og.PostEffects.dofFocusRange as the brain found it." {
-    readonly true
-    unit m
-  }
+```rust
+/// Picks the live og.VirtualCamera every tick and blends og.Camera to it, as Cinemachine's brain: the solo shot if one is set, else the enabled one with the highest priority. A change of live camera blends from the previous camera (still moving) over the incoming one's blendTime by its blendEase; a change during a blend starts from the blended pose, so the view never jumps. The first live camera of a world cuts. With no live camera og.Camera is left where it is.
+/// Registered with og.VirtualCamera. Its state fields are world state, so a replay or a restore mid-blend continues the same blend.
+#[og::resource]
+pub struct CameraBrain {
+    #[og::group("Blending")]
+    /// Drive og.Camera; false leaves it to the game (the vcams' state still updates).
+    #[og::default(true)]
+    pub enabled: bool,
+    /// Seconds of a blend to a camera whose blendTime is below 0.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub blendTime: f32,
+    /// The curve of those blends.
+    #[og::default(power2.inOut)]
+    pub blendEase: Ease,
+    #[og::group("Solo")]
+    /// A shot that outranks every priority while it is set (a cutscene or a dialogue close-up): an entity with an og.VirtualCamera, live even when it is not enabled; 0 releases it and the brain blends back to the highest priority. Anything else is ignored.
+    pub solo: Entity,
+    /// Seconds of the blend to the solo shot when it goes live (0 cuts); below 0 the solo camera's own blendTime and blendEase (then the brain's).
+    #[og::default(-1)]
+    #[og::unit(s)]
+    pub soloBlend: f32,
+    /// The curve of that blend when soloBlend is 0 or more.
+    #[og::default(power2.inOut)]
+    pub soloEase: Ease,
+    #[og::group("State")]
+    /// The live camera (0: none).
+    #[og::readonly]
+    pub live: Entity,
+    /// The camera being blended from; 0 when the blend starts from a held pose (an interrupted blend).
+    #[og::readonly]
+    pub from: Entity,
+    /// How far the blend has come, 0 to 1 (1: settled on the live camera); the weight is the curve at this time.
+    #[og::default(1)]
+    #[og::readonly]
+    pub blend: f32,
+    /// The current blend's length.
+    #[og::unit(s)]
+    #[og::readonly]
+    pub blendDuration: f32,
+    /// The current blend's curve.
+    #[og::readonly]
+    pub blendCurve: Ease,
+    /// A held pose to blend from: its position, in world space (a floating-origin rebase shifts it).
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    #[og::readonly]
+    pub fromPosition: Vector3,
+    /// Its rotation.
+    #[og::readonly]
+    pub fromQuaternion: Quaternion,
+    /// Its field of view.
+    #[og::unit(deg)]
+    #[og::readonly]
+    pub fromFov: f32,
+    /// Its focus distance (0: none).
+    #[og::unit(m)]
+    #[og::readonly]
+    pub fromFocus: f32,
+    /// Its focus range.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub fromFocusRange: f32,
+    /// Held resolved projection: vertical focal factor and shift x/y, before zoom, at the last evaluated aspect. An interrupted blend holds its exact displayed projection.
+    #[og::readonly]
+    pub fromLensProjection: Vector3,
+    /// Held outgoing CoC: at most four sources, nine numbers each in CameraCocDropped.source order. Survives shot removal and nested interruptions.
+    #[og::readonly]
+    pub fromCocSources: List<f32, 36>,
+    /// Held outgoing shutter: x seconds, y artistic frame fraction. Survives interruption and restore.
+    #[og::readonly]
+    pub fromPost: Vector2,
+    /// The held post channels contain a physical source; false preserves the legacy artistic shutter path even across nested artistic interruptions.
+    #[og::readonly]
+    pub fromPostPhysical: bool,
+    /// Capacity-completed slots for this transition: bits 0–3 held sources, bit 4 incoming. A dropped source stays excluded until the transition ends; resets on the next shot change.
+    #[og::readonly]
+    pub cocExcluded: u32,
+    /// Number of CoC capacity drops; each is also a CameraCocDropped event. A drop completes the lowest-weight source immediately rather than fitting a curve.
+    #[og::readonly]
+    pub cocDropCount: u32,
+    /// Latest dropped primitive in CameraCocDropped.source order; valid when cocDropCount is nonzero. Inspect through the probe or dump.
+    #[og::readonly]
+    pub lastCocDrop: List<f32, 9>,
+    /// Fixed simulation frame (tick) of lastCocDrop; valid when cocDropCount is nonzero.
+    #[og::readonly]
+    pub lastCocDropFrame: u32,
+    /// How many times a virtual camera has been enabled (og.VirtualCamera.activated).
+    #[og::readonly]
+    pub activations: u32,
+    #[og::group("Depth of field held")]
+    /// The brain is driving og.PostEffects' depth of field and holds what it found: heldDepthOfField, heldFocusDistance and heldFocusRange, handed back when no live camera has focus.
+    #[og::readonly]
+    pub focusHeld: bool,
+    /// og.PostEffects.depthOfField as the brain found it.
+    #[og::readonly]
+    pub heldDepthOfField: bool,
+    /// og.PostEffects.dofFocusDistance as the brain found it.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub heldFocusDistance: f32,
+    /// og.PostEffects.dofFocusRange as the brain found it.
+    #[og::unit(m)]
+    #[og::readonly]
+    pub heldFocusRange: f32,
 }
 ```
 
-<sub>Module `camera` line 617</sub>
+<sub>Module `camera` line 685</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `art` module
 
@@ -10,11 +10,11 @@ Every field is no constraint at its zero value, so a look without these blocks c
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module art {
-  doc "A game's art contract: what every asset of its style holds, as seven resources a look sets beside the render ones (docs/art.md §2.1): ArtPalette, ArtPixels, ArtTexels, ArtShape, ArtLine, ArtMotion and ArtCamera. A style is the assets, not a filter on the frame."
-  doc "Every field is no constraint at its zero value, so a look without these blocks cooks and draws as before. Writing them changes neither the frame nor the simulation; the cook reads the contract of og-project.json's `look`."
-  # declarations follow, each on its own page
+```rust
+//! A game's art contract: what every asset of its style holds, as seven resources a look sets beside the render ones (docs/art.md §2.1): ArtPalette, ArtPixels, ArtTexels, ArtShape, ArtLine, ArtMotion and ArtCamera. A style is the assets, not a filter on the frame.
+//! Every field is no constraint at its zero value, so a look without these blocks cooks and draws as before. Writing them changes neither the frame nor the simulation; the cook reads the contract of og-project.json's `look`.
+#![og::module(art)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `art` line 1</sub>
@@ -59,79 +59,58 @@ Each is a factory, `ArtRotation(value?, options?)`, that makes one field of a co
 | <a id="column-ArtBrush"></a>`ArtBrush` | `ArtBrush` | `Uint32Array` | 1 | An ArtBrush field: the variant's index. |
 | <a id="column-ArtProjection"></a>`ArtProjection` | `ArtProjection` | `Uint32Array` | 1 | An ArtProjection field: the variant's index. |
 
-```ogt
-column ArtRotation {
-  doc "An ArtRotation field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ArtRotation
-}
+```rust
+/// An ArtRotation field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ArtRotation)]
+pub struct ArtRotation;
 ```
 
-<sub>Module `art` line 13</sub>
+<sub>Module `art` line 17</sub>
 
-```ogt
-column ArtFilter {
-  doc "An ArtFilter field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ArtFilter
-}
+```rust
+/// An ArtFilter field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ArtFilter)]
+pub struct ArtFilter;
 ```
 
-<sub>Module `art` line 27</sub>
+<sub>Module `art` line 31</sub>
 
-```ogt
-column ArtMips {
-  doc "An ArtMips field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ArtMips
-}
+```rust
+/// An ArtMips field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ArtMips)]
+pub struct ArtMips;
 ```
 
-<sub>Module `art` line 41</sub>
+<sub>Module `art` line 45</sub>
 
-```ogt
-column ArtNormals {
-  doc "An ArtNormals field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ArtNormals
-}
+```rust
+/// An ArtNormals field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ArtNormals)]
+pub struct ArtNormals;
 ```
 
-<sub>Module `art` line 56</sub>
+<sub>Module `art` line 61</sub>
 
-```ogt
-column ArtLinePlace {
-  doc "An ArtLinePlace field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ArtLinePlace
-}
+```rust
+/// An ArtLinePlace field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ArtLinePlace)]
+pub struct ArtLinePlace;
 ```
 
-<sub>Module `art` line 70</sub>
+<sub>Module `art` line 75</sub>
 
-```ogt
-column ArtBrush {
-  doc "An ArtBrush field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ArtBrush
-}
+```rust
+/// An ArtBrush field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ArtBrush)]
+pub struct ArtBrush;
 ```
 
-<sub>Module `art` line 84</sub>
+<sub>Module `art` line 89</sub>
 
-```ogt
-column ArtProjection {
-  doc "An ArtProjection field: the variant's index."
-  array Uint32Array
-  stride 1
-  value ArtProjection
-}
+```rust
+/// An ArtProjection field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = ArtProjection)]
+pub struct ArtProjection;
 ```
 
-<sub>Module `art` line 98</sub>
+<sub>Module `art` line 103</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`anim`](../anim.md) · [index](../index.md)
 
@@ -10,8 +10,10 @@ A rig: a glTF's nodes in topological order with their rest transforms, and its s
 
 A generational handle: a number the engine hands out. A dead handle is an error value, never a crash.
 
-```ogt
-handle SkeletonAsset "A rig: a glTF's nodes in topological order with their rest transforms, and its skins (joints and inverse bind matrices)."
+```rust
+/// A rig: a glTF's nodes in topological order with their rest transforms, and its skins (joints and inverse bind matrices).
+#[og::handle]
+pub struct SkeletonAsset;
 ```
 
-<sub>Module `anim` line 7</sub>
+<sub>Module `anim` line 21</sub>

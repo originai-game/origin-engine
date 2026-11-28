@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -20,18 +20,25 @@ Tagged by `kind`.
 | `kind: "a11y"` | [`A11yRequest`](../input/type-A11yRequest.md#type-A11yRequest) | A screen reader's request on a UI control. |
 | `kind: "pointerLock"` | [`PointerLockReport`](../input/type-PointerLockReport.md#type-PointerLockReport) | The host's word on the pointer lock (og.PointerLock.locked). |
 
-```ogt
-union InjectedInput {
-  doc "One input event in the game's own vocabulary, as the probe's input() and playtest scripts carry it."
-  tag kind
-  case key KeyInput "A key event."
-  case pointer PointerInput "A pointer event."
-  case wheel WheelInput "A wheel event."
-  case gamepad GamepadInput "A gamepad's state."
-  case text TextEntry "Typed or composed text."
-  case a11y A11yRequest "A screen reader's request on a UI control."
-  case pointerLock PointerLockReport "The host's word on the pointer lock (og.PointerLock.locked)."
+```rust
+/// One input event in the game's own vocabulary, as the probe's input() and playtest scripts carry it.
+#[og::union(tag = "kind")]
+pub enum InjectedInput {
+    /// A key event.
+    key(KeyInput),
+    /// A pointer event.
+    pointer(PointerInput),
+    /// A wheel event.
+    wheel(WheelInput),
+    /// A gamepad's state.
+    gamepad(GamepadInput),
+    /// Typed or composed text.
+    text(TextEntry),
+    /// A screen reader's request on a UI control.
+    a11y(A11yRequest),
+    /// The host's word on the pointer lock (og.PointerLock.locked).
+    pointerLock(PointerLockReport),
 }
 ```
 
-<sub>Module `input` line 755</sub>
+<sub>Module `input` line 987</sub>

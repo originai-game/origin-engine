@@ -30,12 +30,12 @@
 //!   frames against `maxFrames`; each flipbook clip's frame durations
 //!   (whole steps of `stepFps`) and frame count.
 //!
-//! Every opt-out (`conform off`, project.ogt's `conform { off ... }`, and
+//! Every opt-out (`conform off`, project.ts's `conform { off ... }`, and
 //! what the cook leaves alone by kind) is listed: an opted-out asset is
 //! still measured and judged, since it is still the game's art.
 //!
 //! Frames: every screen the project declares is captured by `og run
-//! --headless --commands`: project.ogt's `screens { title "<commands>"
+//! --headless --commands`: project.ts's `screens { title "<commands>"
 //! play ... results ... shop ... }` (title, play and results first, each
 //! replaceable by `--title`, `--play`, `--results`; any other name a
 //! screen of the game's own, such as a shop or a map), then the `ui {
@@ -55,11 +55,11 @@
 //! `ArtCamera`: the projection, the pitch and yaw with `fixedAngle`, a
 //! perspective camera's field of view against `fovMin` and `fovMax`; a
 //! camera off the contract makes the exit status 3. The coverage line
-//! names each scene project.ogt declares with no capture script (a screen
+//! names each scene project.ts declares with no capture script (a screen
 //! of its name; the start scene is covered by `play`). `--json` prints one JSON document, its `contract` the flattened art
 //! blocks the frames were judged against.
 //!
-//! A project with no look in project.ogt or GameDesc has no contract: it says so
+//! A project with no look in project.ts or GameDesc has no contract: it says so
 //! and exits 0. Otherwise the exit status is 0 when every asset meets the
 //! contract, 3 when one does not (the check says what), 1 when the cook or
 //! a capture failed. Numbers cannot judge a style: `og
@@ -425,7 +425,7 @@ pub fn measure_frame(
     })
 }
 
-/// The scripts that reach each screen: project.ogt's `screens { title
+/// The scripts that reach each screen: project.ts's `screens { title
 /// "<commands>" play "..." results "..." }` (title, play and results first,
 /// each replaced by its flag, then the block's other screens in order),
 /// then the `ui { screen "<name>" "<commands>" }` entries not named there.
@@ -451,7 +451,7 @@ pub fn screens(
     Ok(out)
 }
 
-/// The scenes project.ogt declares (`scenes { <name> "<path>" }`) that no
+/// The scenes project.ts declares (`scenes { <name> "<path>" }`) that no
 /// capture script reaches: no screen of their name, and for the start
 /// scene (`scene <name>`) no `play` either.
 pub fn uncovered_scenes(root: &Path, captured: &[String]) -> Result<Vec<String>, String> {

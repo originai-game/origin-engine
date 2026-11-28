@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -17,14 +17,19 @@ Token `og.PresenceEntered`, registered under the schema name `og.PresenceEntered
 | `name` | `string` | `""` | — | — | — | Its display name (at most 63 bytes). |
 | `kind` | `number` | `0` | — | — | — | Its kind. |
 
-```ogt
-event PresenceEntered {
-  doc "A visitor came into sight: its og.RemoteAvatar entity exists from this tick."
-  field entity Entity "Its og.RemoteAvatar entity."
-  field player String "Its opaque player id (at most 63 bytes)."
-  field name String "Its display name (at most 63 bytes)."
-  field kind u32 "Its kind."
+```rust
+/// A visitor came into sight: its og.RemoteAvatar entity exists from this tick.
+#[og::event]
+pub struct PresenceEntered {
+    /// Its og.RemoteAvatar entity.
+    pub entity: Entity,
+    /// Its opaque player id (at most 63 bytes).
+    pub player: String,
+    /// Its display name (at most 63 bytes).
+    pub name: String,
+    /// Its kind.
+    pub kind: u32,
 }
 ```
 
-<sub>Module `shared` line 96</sub>
+<sub>Module `shared` line 113</sub>

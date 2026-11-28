@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`game`](../game.md) · [index](../index.md)
 
@@ -18,11 +18,14 @@ type StartFn = (world: World) => void
 |---|---|---|---|
 | `world` | `World` | no | The world. |
 
-```ogt
-callback StartFn {
-  doc "The game's setup: called once before the first tick, after GameDesc.scene has spawned. Spawn, insert, load and set resources here; systems then only read and write their views."
-  param world World "The world."
+```rust
+/// The game's setup: called once before the first tick, after GameDesc.scene has spawned. Spawn, insert, load and set resources here; systems then only read and write their views.
+#[og::callback]
+pub fn StartFn(
+    /// The world.
+    world: World,
+) {
 }
 ```
 
-<sub>Module `game` line 66</sub>
+<sub>Module `game` line 73</sub>

@@ -9,7 +9,6 @@
 //! | [`half`] | [`half::f32_to_f16`] and [`half::f16_to_f32`]: IEEE half floats, the one copy |
 //! | [`handle`] | generational handles: [`RawHandle`], [`HandleAllocator`], [`Handle`], [`Pool`] |
 //! | [`reflect`] | [`Reflect`] and `#[derive(Reflect)]`, [`Schema`] and its JSON, packed [`Layout`]s |
-//! | [`ogt`] | the `.ogt` text format: [`ogt::Document`] reader and canonical writer |
 //! | [`rng`] | [`Rng`], the deterministic generator shared with the platform scaffolds |
 //! | [`facing`] | which way things face: the axes of an object, a camera and the 2D plane, headings, look rotations and [`facing::move_relative`], the one statement |
 //! | [`math`] | glam re-exported, plus deterministic `sin`/`cos`/`atan2`/`exp`/`ln`/`pow`, and [`math::world_pose`] down a parent chain |
@@ -48,7 +47,6 @@ pub mod hash;
 pub mod idmap;
 pub mod math;
 pub mod noise;
-pub mod ogt;
 pub mod procgen;
 pub mod reflect;
 pub mod rng;

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `tween` module
 
@@ -12,12 +12,12 @@ Timelines (og.tween.timeline) are GSAP's, over entity fields, rendered from the 
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module tween {
-  doc "Tweens: animate any numeric field of a component (og.Transform.position, a game's own f32) to a target over time with an easing curve, a delay, repeat and yoyo, in sequences or in parallel. Advanced by og.tween after the game's systems, before og.anim and physics, by scaled time unless unscaled."
-  doc "Running tweens are world state (the og.tween state block). og.TweenCompleted reports one that ends on its own. og.tween.squash and og.tween.flash are feel presets."
-  doc "Timelines (og.tween.timeline) are GSAP's, over entity fields, rendered from the playhead; callbacks are names sent as og.TweenEvent."
-  # declarations follow, each on its own page
+```rust
+//! Tweens: animate any numeric field of a component (og.Transform.position, a game's own f32) to a target over time with an easing curve, a delay, repeat and yoyo, in sequences or in parallel. Advanced by og.tween after the game's systems, before og.anim and physics, by scaled time unless unscaled.
+//! Running tweens are world state (the og.tween state block). og.TweenCompleted reports one that ends on its own. og.tween.squash and og.tween.flash are feel presets.
+//! Timelines (og.tween.timeline) are GSAP's, over entity fields, rendered from the playhead; callbacks are names sent as og.TweenEvent.
+#![og::module(tween)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `tween` line 1</sub>
@@ -64,24 +64,18 @@ Each is a factory, `Tween(value?, options?)`, that makes one field of a componen
 | <a id="column-Tween"></a>`Tween` | `Tween` | `Uint32Array` | 2 | A Tween handle field. |
 | <a id="column-Ease"></a>`Ease` | `Ease` | `Uint32Array` | 5 | A shared timing value: a tag and four payload words (20 bytes), hashed and snapshotted with its record. Accepts every named or parameterized Ease string. Raw views contain the canonical tag/payload, not string indices. |
 
-```ogt
-column Tween {
-  doc "A Tween handle field."
-  array Uint32Array
-  stride 2
-  value Tween
-}
+```rust
+/// A Tween handle field.
+#[og::column(array = Uint32Array, stride = 2, value = Tween)]
+pub struct Tween;
 ```
 
-<sub>Module `tween` line 8</sub>
+<sub>Module `tween` line 10</sub>
 
-```ogt
-column Ease {
-  doc "A shared timing value: a tag and four payload words (20 bytes), hashed and snapshotted with its record. Accepts every named or parameterized Ease string. Raw views contain the canonical tag/payload, not string indices."
-  array Uint32Array
-  stride 5
-  value Ease
-}
+```rust
+/// A shared timing value: a tag and four payload words (20 bytes), hashed and snapshotted with its record. Accepts every named or parameterized Ease string. Raw views contain the canonical tag/payload, not string indices.
+#[og::column(array = Uint32Array, stride = 5, value = Ease)]
+pub struct Ease;
 ```
 
-<sub>Module `tween` line 43</sub>
+<sub>Module `tween` line 89</sub>

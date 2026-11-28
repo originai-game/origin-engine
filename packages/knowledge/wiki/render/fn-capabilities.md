@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.render.capabilities(world: World): RenderCapabilities
 
 Binding symbol `og_render_capabilities` · publish builds: kept
 
-```ogt
-fn capabilities {
-  doc "The renderer's tier and limits on this device."
-  param world World "The world whose renderer is asked."
-  returns RenderCapabilities
+```rust
+/// The renderer's tier and limits on this device.
+pub fn capabilities(
+    /// The world whose renderer is asked.
+    world: World,
+) -> RenderCapabilities {
 }
 ```
 
-<sub>Module `render` line 3245</sub>
+<sub>Module `render` line 3688</sub>

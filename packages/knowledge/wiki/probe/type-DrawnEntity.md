@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -18,19 +18,25 @@ One entity of dump_drawn.
 | `drawn` | `number` | `0` | — | — | — | As Visibility.drawn. |
 | `culled` | `number` | `0` | — | — | — | As Visibility.culled. |
 
-```ogt
-struct DrawnEntity {
-  doc "One entity of dump_drawn."
-  field id String "Its probe id."
-  field name Option.String "Its name."
-  field visible Option.bool "As Visibility.visible."
-  field reason DrawReason "As Visibility.reason."
-  field detail String "As Visibility.detail." {
-    optional true
-  }
-  field drawn u32 "As Visibility.drawn."
-  field culled u32 "As Visibility.culled."
+```rust
+/// One entity of dump_drawn.
+pub struct DrawnEntity {
+    /// Its probe id.
+    pub id: String,
+    /// Its name.
+    pub name: Option<String>,
+    /// As Visibility.visible.
+    pub visible: Option<bool>,
+    /// As Visibility.reason.
+    pub reason: DrawReason,
+    /// As Visibility.detail.
+    #[og::optional]
+    pub detail: String,
+    /// As Visibility.drawn.
+    pub drawn: u32,
+    /// As Visibility.culled.
+    pub culled: u32,
 }
 ```
 
-<sub>Module `probe` line 511</sub>
+<sub>Module `probe` line 688</sub>

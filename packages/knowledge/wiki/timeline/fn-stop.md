@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`timeline`](../timeline.md) · [index](../index.md)
 
@@ -23,14 +23,17 @@ og.timeline.stop(world: World, entity: Entity): Result<void>
 
 Binding symbol `og_timeline_stop` · publish builds: kept
 
-```ogt
-fn stop {
-  doc "Stop at 0: the camera is handed back, its sounds and music stop, its caption and cover go."
-  aliases "stop cutscene, end sequence, skip cutscene"
-  param world World "The world."
-  param entity Entity "The entity with the og.Timeline."
-  returns Result.Void "Refused for an entity without og.Timeline."
+```rust
+/// Stop at 0: the camera is handed back, its sounds and music stop, its caption and cover go.
+#[og::aliases("stop cutscene, end sequence, skip cutscene")]
+#[og::returns("Refused for an entity without og.Timeline.")]
+pub fn stop(
+    /// The world.
+    world: World,
+    /// The entity with the og.Timeline.
+    entity: Entity,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `timeline` line 128</sub>
+<sub>Module `timeline` line 173</sub>

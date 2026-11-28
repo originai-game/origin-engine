@@ -57,7 +57,7 @@ export interface ShellConfig {
   readonly engine: string;
   /** The build's id (og-build.json `sourcemaps.build`): a crash report's `build`. */
   readonly buildId: string;
-  /** project.ogt `publish { telemetry }`: `off` measures and sends nothing beyond the session's lifecycle. */
+  /** project.ts `publish { telemetry }`: `off` measures and sends nothing beyond the session's lifecycle. */
   readonly telemetry: "on" | "off";
   readonly build: "publish" | "dev";
   readonly name: string;
@@ -84,14 +84,14 @@ export interface ShellConfig {
   /** Fork s61: the progress caption per boot stage (`fetch`, `transcode`, `prime`, `present`); absent: "Loading". */
   readonly stageLabels?: Readonly<Record<string, string>>;
   /**
-   * Who draws the loading screen (project.ogt `publish { loading }`, docs/web-export.md §Loading events):
+   * Who draws the loading screen (project.ts `publish { loading }`, docs/web-export.md §Loading events):
    * absent or "engine", the splash until the first frame; "game", the splash while the engine boots, then
    * the game's own frames, the clock running, until og.loading.done (then the gate, with `gate tap`);
    * "page" (fork s61), no splash and the canvas hidden, the clock running, until og.loading.done (then
    * the gate, with `gate tap`), the page drawing its loader from the window events.
    */
   readonly bootScreen?: "engine" | "game" | "page";
-  /** project.ogt `publish { pipelines }` (src/web/pipelines.ts): "sync"; "async", the frame pipelines with createRenderPipelineAsync; "prewarm", only the warm-up behind the gate's; absent: auto, picked at the adapter. */
+  /** project.ts `publish { pipelines }` (src/web/pipelines.ts): "sync"; "async", the frame pipelines with createRenderPipelineAsync; "prewarm", only the warm-up behind the gate's; absent: auto, picked at the adapter. */
   readonly pipelines?: "sync" | "async" | "prewarm";
   /** Bytes the boot fetches; `lanes` is the lanes variant's module, 0 when the build ships none. */
   readonly expect: { readonly wasm: number; readonly cooked: number; readonly lanes: number };
@@ -104,12 +104,12 @@ export interface ShellConfig {
   readonly files: Readonly<Record<string, string>>;
   /**
    * The asset base the build's package is served from (`og build
-   * --assets`, project.ogt `publish { assets }`; docs/web-export.md §Asset
+   * --assets`, project.ts `publish { assets }`; docs/web-export.md §Asset
    * base): `base` holds `cooked/`, and `manifest` is the integrity of
    * `cooked/bundle.ogb`. Absent: `cooked/` next to the page.
    */
   readonly assets?: { readonly base: string; readonly manifest: string };
-  /** The content base og.load.data reads catalogs from (`og build --content`, project.ogt `publish { content }`); absent: none. */
+  /** The content base og.load.data reads catalogs from (`og build --content`, project.ts `publish { content }`); absent: none. */
   readonly content?: string;
   /**
    * A split engine's modules (docs/web-export.md §Modules), for the

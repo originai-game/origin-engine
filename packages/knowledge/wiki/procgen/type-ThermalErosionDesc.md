@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -16,27 +16,27 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `iterations` | `number` | `20` | 0 … 10000 | — | — | Relaxation passes. |
 | `rate` | `number` | `0.5` | 0 … 1 | — | — | Fraction of excess height moved per pass. |
 
-```ogt
-struct ThermalErosionDesc {
-  doc "CFL-stable mass-conserving talus thermal erosion pass."
-  desc true
-  field talus f32 "Angle of repose above which rock/soil slumps." {
-    default 35
-    min 0
-    max 89
-    unit deg
-  }
-  field iterations u32 "Relaxation passes." {
-    default 20
-    min 0
-    max 10000
-  }
-  field rate f32 "Fraction of excess height moved per pass." {
-    default 0.5
-    min 0
-    max 1
-  }
+```rust
+/// CFL-stable mass-conserving talus thermal erosion pass.
+#[og::desc]
+pub struct ThermalErosionDesc {
+    /// Angle of repose above which rock/soil slumps.
+    #[og::default(35)]
+    #[og::min(0)]
+    #[og::max(89)]
+    #[og::unit(deg)]
+    pub talus: f32,
+    /// Relaxation passes.
+    #[og::default(20)]
+    #[og::min(0)]
+    #[og::max(10000)]
+    pub iterations: u32,
+    /// Fraction of excess height moved per pass.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub rate: f32,
 }
 ```
 
-<sub>Module `procgen` line 358</sub>
+<sub>Module `procgen` line 445</sub>

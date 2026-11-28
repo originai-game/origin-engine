@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"pass"`.
 | `"fail"` | It did not: the result carries the tick and the observed value. |
 | `"unchecked"` | It reads a frame and the host has no renderer. |
 
-```ogt
-enum ExpectStatus {
-  doc "How an expectation came out."
-  variant pass "It held."
-  variant fail "It did not: the result carries the tick and the observed value."
-  variant unchecked "It reads a frame and the host has no renderer."
+```rust
+/// How an expectation came out.
+pub enum ExpectStatus {
+    /// It held.
+    pass,
+    /// It did not: the result carries the tick and the observed value.
+    fail,
+    /// It reads a frame and the host has no renderer.
+    unchecked,
 }
 ```
 
-<sub>Module `probe` line 759</sub>
+<sub>Module `probe` line 1024</sub>

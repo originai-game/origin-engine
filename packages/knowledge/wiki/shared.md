@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `shared` module
 
@@ -11,11 +11,11 @@ The host supplies the connection; game code names no URL or token. What the sess
 - **Core** (what most games use): `og.SharedAvatar`, `og.RemoteAvatar`, `og.shared.join`, `og.shared.status`; 27 more are advanced (`og api show shared --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module shared {
-  doc "Shared worlds: visitors of one large world see each other's avatars in real time, near them only. Each client runs its own world; a world server (`og world-server`) holds the avatars, checks each move and sends each client those near it. The game marks its avatar with og.SharedAvatar and moves it as always; every other visitor in sight is an og.RemoteAvatar entity the engine spawns, moves and despawns."
-  doc "The host supplies the connection; game code names no URL or token. What the session delivers is host input, journaled with og.platform.journal."
-  # declarations follow, each on its own page
+```rust
+//! Shared worlds: visitors of one large world see each other's avatars in real time, near them only. Each client runs its own world; a world server (`og world-server`) holds the avatars, checks each move and sends each client those near it. The game marks its avatar with og.SharedAvatar and moves it as always; every other visitor in sight is an og.RemoteAvatar entity the engine spawns, moves and despawns.
+//! The host supplies the connection; game code names no URL or token. What the session delivers is host input, journaled with og.platform.journal.
+#![og::module(shared, split(shared), core(SharedAvatar, RemoteAvatar, join, status))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `shared` line 1</sub>
@@ -64,13 +64,10 @@ Each is a factory, `SharedState(value?, options?)`, that makes one field of a co
 |---|---|---|---|---|
 | <a id="column-SharedState"></a>`SharedState` | `SharedState` | `Uint32Array` | 1 | A SharedState field: the variant's index. |
 
-```ogt
-column SharedState {
-  doc "A SharedState field: the variant's index."
-  array Uint32Array
-  stride 1
-  value SharedState
-}
+```rust
+/// A SharedState field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = SharedState)]
+pub struct SharedState;
 ```
 
-<sub>Module `shared` line 16</sub>
+<sub>Module `shared` line 19</sub>

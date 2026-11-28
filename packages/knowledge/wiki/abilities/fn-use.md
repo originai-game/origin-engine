@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`abilities`](../abilities.md) · [index](../index.md)
 
@@ -23,15 +23,20 @@ og.abilities.use(world: World, ability: Entity): Result<void>
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn use {
-  doc "Use an ability now: a charge, its lock and its cost, then og.AbilityUsed. A system that calls this lists og.Ability, og.Stat and og.AbilityUsed in its writes."
-  aliases "cast, activate ability, trigger skill"
-  host false
-  param world World "The world."
-  param ability Entity "The og.Ability."
-  returns Result.Void "Refused, changing nothing, without a charge, while locked or when its pool holds less than its cost, naming which."
+```rust
+/// Use an ability now: a charge, its lock and its cost, then og.AbilityUsed. A system that calls this lists og.Ability, og.Stat and og.AbilityUsed in its writes.
+#[og::aliases("cast, activate ability, trigger skill")]
+#[og::host(false)]
+#[og::returns(
+    "Refused, changing nothing, without a charge, while locked or when its pool holds less than its cost, naming which."
+)]
+pub fn r#use(
+    /// The world.
+    world: World,
+    /// The og.Ability.
+    ability: Entity,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `abilities` line 128</sub>
+<sub>Module `abilities` line 162</sub>

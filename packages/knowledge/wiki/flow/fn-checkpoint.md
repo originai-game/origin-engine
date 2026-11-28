@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.flow.checkpoint(world: World, flow: Entity): Result<FlowCheckpoint>
 
 Binding symbol `og_flow_checkpoint` · publish builds: kept
 
-```ogt
-fn checkpoint {
-  doc "Capture a lightweight branch-rewind checkpoint: the current dialogue, flow node, and story variables."
-  param world World "The world."
-  param flow Entity "The flow."
-  returns Result.FlowCheckpoint "Refused for an entity that is no flow or has no active node."
+```rust
+/// Capture a lightweight branch-rewind checkpoint: the current dialogue, flow node, and story variables.
+#[og::returns("Refused for an entity that is no flow or has no active node.")]
+pub fn checkpoint(
+    /// The world.
+    world: World,
+    /// The flow.
+    flow: Entity,
+) -> Result<FlowCheckpoint> {
 }
 ```
 
-<sub>Module `flow` line 420</sub>
+<sub>Module `flow` line 585</sub>

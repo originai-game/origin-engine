@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -14,12 +14,13 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 |---|---|---|---|---|---|---|
 | `budget` | `LoadBudget` | `{}` | — | — | — | The limits it is held to. |
 
-```ogt
-struct GltfDataDesc {
-  doc "How og.load.gltfData reads a model."
-  desc true
-  field budget LoadBudget "The limits it is held to."
+```rust
+/// How og.load.gltfData reads a model.
+#[og::desc]
+pub struct GltfDataDesc {
+    /// The limits it is held to.
+    pub budget: LoadBudget,
 }
 ```
 
-<sub>Module `load` line 573</sub>
+<sub>Module `load` line 785</sub>

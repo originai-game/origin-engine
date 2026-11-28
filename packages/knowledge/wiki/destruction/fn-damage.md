@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`destruction`](../destruction.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.destruction.damage(world: World, entity: Entity, desc?: DamageDesc): Result<v
 
 Binding symbol `og_destruction_damage` · publish builds: kept
 
-```ogt
-fn damage {
-  doc "Damage a destructible at a point: every bond, anchor and chunk within reach takes the amount, all of it within innerRadius and falling to nothing at radius. Applied by og.destruction after the game's systems this tick (in the order called), so a bond broken now splits the prop before this tick's physics step. Naming a chunk from a system needs read access to og.Chunk."
-  param world World "The world."
-  param entity Entity "An entity with og.Destructible, or one of its chunks."
-  param desc DamageDesc "Where, how far and how much."
-  returns Result.Void "Refused for an entity that is neither, or a point that is not finite."
+```rust
+/// Damage a destructible at a point: every bond, anchor and chunk within reach takes the amount, all of it within innerRadius and falling to nothing at radius. Applied by og.destruction after the game's systems this tick (in the order called), so a bond broken now splits the prop before this tick's physics step. Naming a chunk from a system needs read access to og.Chunk.
+#[og::returns("Refused for an entity that is neither, or a point that is not finite.")]
+pub fn damage(
+    /// The world.
+    world: World,
+    /// An entity with og.Destructible, or one of its chunks.
+    entity: Entity,
+    /// Where, how far and how much.
+    desc: DamageDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `destruction` line 266</sub>
+<sub>Module `destruction` line 336</sub>

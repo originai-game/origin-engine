@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -27,43 +27,48 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `dashSize` | `number` | `3` | ≥ 0 | — | — | A dash's length: world units (CSS pixels for screen lines). |
 | `gapSize` | `number` | `1` | ≥ 0 | — | — | A gap's length. |
 
-```ogt
-struct LinesDesc {
-  doc "Lines through points, drawn this frame only (immediate mode, as og.render.sprite): submit them every tick they should show. three.js Line, LineSegments and LineLoop with a LineBasicMaterial or LineDashedMaterial, but any width (each segment is a quad in screen space with a feathered edge; WebGPU has no line width)."
-  doc "World lines are drawn in the scene after the transparent meshes and particles, exposed, bloomed and tone mapped with it; screen lines over the finished frame, after every post effect and under the UI."
-  desc true
-  field points List.Vector3 "The points, in order: world positions, or with screen CSS pixels from the top left of the play surface with y down (z ignored)." {
-    unit m
-  }
-  field colors List.Color "Per point linear colours, blended along each segment (three.js vertexColors); empty is `color` for all."
-  field color Color "The linear colour." {
-    default 1 1 1
-  }
-  field opacity f32 "The alpha." {
-    default 1
-    min 0
-    max 1
-  }
-  field mode LineMode "How the points join."
-  field width f32 "The width: CSS pixels, or world units with worldUnits." {
-    default 1
-    min 0
-  }
-  field worldUnits bool "Measure width in world units (a line that thins with distance) instead of CSS pixels (as wide at any distance)."
-  field depthTest bool "Hidden behind nearer geometry, as three.js Material.depthTest; false draws it over the scene. Screen lines are never depth tested." {
-    default true
-  }
-  field screen bool "Draw in screen space over the finished frame: points in CSS pixels, width in CSS pixels."
-  field dashed bool "Dashes, as three.js LineDashedMaterial: dashSize on, gapSize off, along the line from its first point."
-  field dashSize f32 "A dash's length: world units (CSS pixels for screen lines)." {
-    default 3
-    min 0
-  }
-  field gapSize f32 "A gap's length." {
-    default 1
-    min 0
-  }
+```rust
+/// Lines through points, drawn this frame only (immediate mode, as og.render.sprite): submit them every tick they should show. three.js Line, LineSegments and LineLoop with a LineBasicMaterial or LineDashedMaterial, but any width (each segment is a quad in screen space with a feathered edge; WebGPU has no line width).
+/// World lines are drawn in the scene after the transparent meshes and particles, exposed, bloomed and tone mapped with it; screen lines over the finished frame, after every post effect and under the UI.
+#[og::desc]
+pub struct LinesDesc {
+    /// The points, in order: world positions, or with screen CSS pixels from the top left of the play surface with y down (z ignored).
+    #[og::unit(m)]
+    pub points: List<Vector3>,
+    /// Per point linear colours, blended along each segment (three.js vertexColors); empty is `color` for all.
+    pub colors: List<Color>,
+    /// The linear colour.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// The alpha.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub opacity: f32,
+    /// How the points join.
+    pub mode: LineMode,
+    /// The width: CSS pixels, or world units with worldUnits.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub width: f32,
+    /// Measure width in world units (a line that thins with distance) instead of CSS pixels (as wide at any distance).
+    pub worldUnits: bool,
+    /// Hidden behind nearer geometry, as three.js Material.depthTest; false draws it over the scene. Screen lines are never depth tested.
+    #[og::default(true)]
+    pub depthTest: bool,
+    /// Draw in screen space over the finished frame: points in CSS pixels, width in CSS pixels.
+    pub screen: bool,
+    /// Dashes, as three.js LineDashedMaterial: dashSize on, gapSize off, along the line from its first point.
+    pub dashed: bool,
+    /// A dash's length: world units (CSS pixels for screen lines).
+    #[og::default(3)]
+    #[og::min(0)]
+    pub dashSize: f32,
+    /// A gap's length.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub gapSize: f32,
 }
 ```
 
-<sub>Module `render` line 3893</sub>
+<sub>Module `render` line 4455</sub>

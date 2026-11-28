@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`assert`](../assert.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.assert.each(key: unknown, condition: boolean, name: string): void
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn each {
-  doc "One bucket per distinct key (a level, a weapon, an enemy kind): each bucket the run saw must hold its condition once (Antithesis's SOMETIMES_EACH). Buckets seen that never held are listed as uncovered, and every bucket is in the probe's report, the hints a search of the game's states starts from."
-  host false
-  param key Json "The bucket: a string, a number, or a small object of either (`{ level, weapon }`)."
-  param condition bool "What must hold once in the bucket."
-  param name String "What it means: `each level cleared`."
+```rust
+/// One bucket per distinct key (a level, a weapon, an enemy kind): each bucket the run saw must hold its condition once (Antithesis's SOMETIMES_EACH). Buckets seen that never held are listed as uncovered, and every bucket is in the probe's report, the hints a search of the game's states starts from.
+#[og::host(false)]
+pub fn each(
+    /// The bucket: a string, a number, or a small object of either (`{ level, weapon }`).
+    key: Json,
+    /// What must hold once in the bucket.
+    condition: bool,
+    /// What it means: `each level cleared`.
+    name: String,
+) {
 }
 ```
 
-<sub>Module `assert` line 206</sub>
+<sub>Module `assert` line 284</sub>

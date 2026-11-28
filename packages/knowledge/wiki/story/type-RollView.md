@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ An active check's roll.
 | `roll` | `number` | `0` | — | — | — | The d20, 1 to 20. |
 | `passed` | `boolean` | `false` | — | — | — | Whether it passed. |
 
-```ogt
-struct RollView {
-  doc "An active check's roll."
-  field stat String "The variable read as the stat."
-  field target f32 "What the roll plus the stat had to reach."
-  field roll u32 "The d20, 1 to 20."
-  field passed bool "Whether it passed."
+```rust
+/// An active check's roll.
+pub struct RollView {
+    /// The variable read as the stat.
+    pub stat: String,
+    /// What the roll plus the stat had to reach.
+    pub target: f32,
+    /// The d20, 1 to 20.
+    pub roll: u32,
+    /// Whether it passed.
+    pub passed: bool,
 }
 ```
 
-<sub>Module `story` line 139</sub>
+<sub>Module `story` line 206</sub>

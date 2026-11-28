@@ -10,7 +10,6 @@ host floating-point library; every fallible call returns `Result<_, Error>`.
 | `error` | `Error { kind, reason }`, `ErrorKind`, `Result<T>` | `kind` to branch on, `reason` to read; the probe shows `{ok:false, reason}` |
 | `handle` | `RawHandle` (`#[repr(C)]`: index, generation), `HandleAllocator`, `Handle<T>`, `Pool<T>`, `RETIRED_GENERATION`, `MAX_GENERATION` | generational; a dead handle is `ErrorKind::DeadHandle` |
 | `reflect` | `Reflect` + `#[derive(Reflect)]`, `Schema` (`check_packed`, `default_bytes`), `FieldSchema` (`variants`, `enumeration`, `default_bytes`, `check_value`), `FieldType`, `FieldValue` (column views), `ReflectField` (derive fields), `Bool8`, `Str<N>` (`Str64`, `Str256`), `pack_str`/`unpack_str`, `Layout`, `schemas_to_json` | the one schema (fields, types, docs, labels, units, min/max, default, `tunable`, enum variants) |
-| `ogt` | `parse`, `Document { ty, version, body }`, `Block`, `Entry`, `Value`, `Number`, `Document::to_text` | the `.ogt` text format, grammar in the module docs |
 | `rng` | `Rng::new(seed)`, `next_u32`, `next_f64`, `range`, `range_f32`, `integer`, `fork(label)`, `save`/`restore` | bit-identical to the platform's `rng.ts`/`rng.rs`; schema `og.Rng` |
 | `math` | `glam::*` (built with `scalar-math`), `sin`, `cos`, `sin_cos`, `atan`, `atan2`, `exp`, `ln`, `pow`, `quat_from_axis_angle` | deterministic f32 on every host |
 | `time` | `Time { tick, dt, elapsed }`, `Time::from_rate(hz)`, `advance()` | `elapsed = tick · dt`, never accumulated; schema `og.Time` |
@@ -85,11 +84,6 @@ game types use plain names.
   `MAX_GENERATION` (2^21 - 1) and `to_bits()` (`generation << 32 | index`) is
   at most 2^53 - 1: every handle and entity id is an exact JavaScript number.
   Freed slots are reused last-freed-first.
-- `.ogt`: `parse(d.to_text()) == d` for every document; `to_text(parse(t)) == t`
-  for canonical text (two spaces per level, single spaces, `\n`, final
-  newline). Numbers keep their source text. Comments and blank lines are not
-  data and are not written back. `Entry::line` is the source line, ignored by
-  `==`.
 - Deterministic math uses only `+ - * /`, comparisons, `floor`, integer
   operations and bit casts (no `libm`, no FMA), evaluates in f64 and rounds
   once: within 1 ulp, almost always correctly rounded; argument reduction is
@@ -109,14 +103,8 @@ game types use plain names.
 
 ## Tests
 
-`cargo test -p og-core`: `tests/math.rs` (fixed-input vectors from an
-independent oracle, C99 special values, a 1-ulp sweep), `tests/glam_scalar.rs`
-(glam `Vec3A`/`Vec4`/`Quat`/`Mat3A`/`Mat4`/`Affine3A` results equal an
-explicit scalar reference bit for bit; fails without `scalar-math`),
-`tests/rng.rs` (the
-platform vectors), `tests/ogt.rs` (nested round trips, refusals with line
-numbers, every `.ogt` file in the repository), `tests/reflect.rs`,
-`tests/handle.rs` (including a slot cycled to retirement).
+`cargo test -p og-core`: `tests/layers.rs` (workspace crate layer direction),
+`tests/source.rs` (with `--features source`, structural author schemas).
 
 Across targets: `tools/wasm-determinism/run.sh` builds a digest of 1.4M
 `og_core::math` and glam results and the bouncing-boxes world hash for the

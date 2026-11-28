@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.nav.setFlowTargets(world: World, field: Navigation, targets: readonly Vector3
 
 Binding symbol `og_nav_set_flow_targets` · publish builds: kept
 
-```ogt
-fn setFlowTargets {
-  doc "Move a flow field's targets (rebuilds it)."
-  param world World "The world."
-  param field Navigation "The flow field."
-  param targets List.Vector3 "The new targets."
-  returns Result.Void "Refused for an unknown flow field."
+```rust
+/// Move a flow field's targets (rebuilds it).
+#[og::returns("Refused for an unknown flow field.")]
+pub fn setFlowTargets(
+    /// The world.
+    world: World,
+    /// The flow field.
+    field: Navigation,
+    /// The new targets.
+    targets: List<Vector3>,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `nav` line 551</sub>
+<sub>Module `nav` line 646</sub>

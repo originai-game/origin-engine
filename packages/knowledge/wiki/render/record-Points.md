@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,37 +21,39 @@ Token `og.Points`, registered under the schema name `og.Points`; its value type 
 | `visible` | `boolean` | `true` | — | — | — | Whether it is drawn. |
 | `layers` | `number` | `1` | — | — | — | Three.js layers, as Mesh.layers: drawn by every camera whose mask shares a bit with it (og.Camera, og.CameraView, og.Mirror). |
 
-```ogt
-component Points {
-  doc "Draws a geometry's vertices as a point cloud at the entity's MatrixWorld, every frame (three.js Points over a BufferGeometry): star fields, scanned surfaces, sparse markers kept as data. Vertex colours times color."
-  field geometry Geometry "The vertices."
-  field color Color "The linear colour, times the vertex colours." {
-    default 1 1 1
-  }
-  field opacity f32 "The alpha." {
-    default 1
-    min 0
-    max 1
-    tunable true
-  }
-  field size f32 "World units with sizeAttenuation, else CSS pixels." {
-    default 1
-    min 0
-    tunable true
-  }
-  field sizeAttenuation bool "Size in world units, smaller with distance." {
-    default true
-  }
-  field depthTest bool "Hidden behind nearer geometry." {
-    default true
-  }
-  field visible bool "Whether it is drawn." {
-    default true
-  }
-  field layers u32 "Three.js layers, as Mesh.layers: drawn by every camera whose mask shares a bit with it (og.Camera, og.CameraView, og.Mirror)." {
-    default 1
-  }
+```rust
+/// Draws a geometry's vertices as a point cloud at the entity's MatrixWorld, every frame (three.js Points over a BufferGeometry): star fields, scanned surfaces, sparse markers kept as data. Vertex colours times color.
+#[og::component]
+pub struct Points {
+    /// The vertices.
+    pub geometry: Geometry,
+    /// The linear colour, times the vertex colours.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// The alpha.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub opacity: f32,
+    /// World units with sizeAttenuation, else CSS pixels.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub size: f32,
+    /// Size in world units, smaller with distance.
+    #[og::default(true)]
+    pub sizeAttenuation: bool,
+    /// Hidden behind nearer geometry.
+    #[og::default(true)]
+    pub depthTest: bool,
+    /// Whether it is drawn.
+    #[og::default(true)]
+    pub visible: bool,
+    /// Three.js layers, as Mesh.layers: drawn by every camera whose mask shares a bit with it (og.Camera, og.CameraView, og.Mirror).
+    #[og::default(1)]
+    pub layers: u32,
 }
 ```
 
-<sub>Module `render` line 4009</sub>
+<sub>Module `render` line 4590</sub>

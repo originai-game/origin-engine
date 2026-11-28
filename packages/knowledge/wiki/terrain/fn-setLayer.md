@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`terrain`](../terrain.md) · [index](../index.md)
 
@@ -23,15 +23,20 @@ og.terrain.setLayer(world: World, data: TerrainData, index: number, layer?: Terr
 
 Binding symbol `og_terrain_set_layer` · publish builds: kept
 
-```ogt
-fn setLayer {
-  doc "Replace a terrain's layer look and rules (its textures stay). Drawn from the next frame."
-  param world World "The world."
-  param data TerrainData "The terrain."
-  param index u32 "The layer, from 0."
-  param layer TerrainLayerDesc "The layer."
-  returns Result.Void "Refused for an unknown terrain or layer."
+```rust
+/// Replace a terrain's layer look and rules (its textures stay). Drawn from the next frame.
+#[og::returns("Refused for an unknown terrain or layer.")]
+pub fn setLayer(
+    /// The world.
+    world: World,
+    /// The terrain.
+    data: TerrainData,
+    /// The layer, from 0.
+    index: u32,
+    /// The layer.
+    layer: TerrainLayerDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `terrain` line 759</sub>
+<sub>Module `terrain` line 861</sub>

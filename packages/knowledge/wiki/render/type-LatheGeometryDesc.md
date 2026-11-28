@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -20,32 +20,33 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `physics` | `boolean` | `true` | — | — | — | Register it as a physics mesh too. |
 | `dynamic` | `boolean` | `false` | — | — | — | Whether og.render.updateGeometry may rewrite it later. |
 
-```ogt
-struct LatheGeometryDesc {
-  doc "A profile turned round +Y, as three.js LatheGeometry(points, segments, phiStart, phiLength): vases, bottles, columns, wheels. three.js's vertices, indices and smooth normals; u round the axis, v along the profile (flipped to run down the image). A whole turn's seam meets exactly."
-  desc true
-  field points List.Vector2 "The profile, x the distance from the axis and y the height, in order (at least two). Without it, three.js's default (0, -0.5), (0.5, 0), (0, 0.5)." {
-    unit m
-  }
-  field segments u32 "Segments round the axis." {
-    default 12
-    min 1
-  }
-  field phiStart f32 "Where the turn starts, from +Z towards +X." {
-    unit rad
-  }
-  field phiLength f32 "How far it turns; 2 pi is whole (clamped to it)." {
-    default 6.283185307179586
-    unit rad
-  }
-  field uvRepeat Vector2 "How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping)." {
-    default 1 1
-  }
-  field physics bool "Register it as a physics mesh too." {
-    default true
-  }
-  field dynamic bool "Whether og.render.updateGeometry may rewrite it later."
+```rust
+/// A profile turned round +Y, as three.js LatheGeometry(points, segments, phiStart, phiLength): vases, bottles, columns, wheels. three.js's vertices, indices and smooth normals; u round the axis, v along the profile (flipped to run down the image). A whole turn's seam meets exactly.
+#[og::desc]
+pub struct LatheGeometryDesc {
+    /// The profile, x the distance from the axis and y the height, in order (at least two). Without it, three.js's default (0, -0.5), (0.5, 0), (0, 0.5).
+    #[og::unit(m)]
+    pub points: List<Vector2>,
+    /// Segments round the axis.
+    #[og::default(12)]
+    #[og::min(1)]
+    pub segments: u32,
+    /// Where the turn starts, from +Z towards +X.
+    #[og::unit(rad)]
+    pub phiStart: f32,
+    /// How far it turns; 2 pi is whole (clamped to it).
+    #[og::default(6.283185307179586)]
+    #[og::unit(rad)]
+    pub phiLength: f32,
+    /// How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping).
+    #[og::default(1, 1)]
+    pub uvRepeat: Vector2,
+    /// Register it as a physics mesh too.
+    #[og::default(true)]
+    pub physics: bool,
+    /// Whether og.render.updateGeometry may rewrite it later.
+    pub dynamic: bool,
 }
 ```
 
-<sub>Module `render` line 3639</sub>
+<sub>Module `render` line 4137</sub>

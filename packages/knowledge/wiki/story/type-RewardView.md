@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ A quest's reward.
 | `image` | `string` | `""` | — | — | — | Its image's asset path (empty: none). |
 | `rarity` | `string` | `""` | — | — | — | The game's rarity word (empty: none). |
 
-```ogt
-struct RewardView {
-  doc "A quest's reward."
-  field name String "Its name, resolved in the active locale."
-  field amount f64 "How many."
-  field image String "Its image's asset path (empty: none)."
-  field rarity String "The game's rarity word (empty: none)."
+```rust
+/// A quest's reward.
+pub struct RewardView {
+    /// Its name, resolved in the active locale.
+    pub name: String,
+    /// How many.
+    pub amount: f64,
+    /// Its image's asset path (empty: none).
+    pub image: String,
+    /// The game's rarity word (empty: none).
+    pub rarity: String,
 }
 ```
 
-<sub>Module `story` line 263</sub>
+<sub>Module `story` line 394</sub>

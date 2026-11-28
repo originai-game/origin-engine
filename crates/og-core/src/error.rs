@@ -11,7 +11,7 @@ pub enum ErrorKind {
     DeadHandle,
     /// A name, type, resource, component or field that is not there.
     NotFound,
-    /// Text or bytes that do not follow their format (`.ogt`, snapshot, JSON).
+    /// Text or bytes that do not follow their format (binary blob, snapshot, JSON).
     Parse,
     /// A schema that is invalid, or two layouts that do not match.
     Schema,

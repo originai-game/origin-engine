@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`destruction`](../destruction.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.destruction.info(world: World, entity: Entity): Result<DestructibleInfo>
 
 Binding symbol `og_destruction_info` · publish builds: kept
 
-```ogt
-fn info {
-  doc "How much of a destructible stands. From a system, declare read access to og.Model."
-  param world World "The world."
-  param entity Entity "An entity with og.Destructible."
-  returns Result.DestructibleInfo "Refused for an entity without one, or one whose model is not loaded or has no fracture."
+```rust
+/// How much of a destructible stands. From a system, declare read access to og.Model.
+#[og::returns(
+    "Refused for an entity without one, or one whose model is not loaded or has no fracture."
+)]
+pub fn info(
+    /// The world.
+    world: World,
+    /// An entity with og.Destructible.
+    entity: Entity,
+) -> Result<DestructibleInfo> {
 }
 ```
 
-<sub>Module `destruction` line 289</sub>
+<sub>Module `destruction` line 369</sub>

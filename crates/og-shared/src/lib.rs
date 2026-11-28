@@ -6,7 +6,7 @@
 //!   interest grid, rate tiers under the byte cap, delta baselines.
 //! - [`view`]: a client's side: remote avatars, acknowledgements, proposals.
 //! - [`auth`]: token verifiers (`none`, `hs256`, `jwks`), offline.
-//! - [`config`]: the `world-server` `.ogt` file.
+//! - [`config`]: the `world-server` configuration.
 //! - `store` (native): where the server keeps shared objects across restarts.
 //! - `server` and `bots` (native): `og world-server` over WebSocket and
 //!   WebTransport, and the load test; `cert` a self-signed WebTransport

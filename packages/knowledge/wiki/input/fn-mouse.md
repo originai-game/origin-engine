@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.input.mouse(world: World): MouseInfo
 
 Binding symbol `og_input_mouse` · publish builds: kept
 
-```ogt
-fn mouse {
-  doc "How the host reads the mouse: raw input asked for, granted or refused by the browser."
-  param world World "The world."
-  returns MouseInfo
+```rust
+/// How the host reads the mouse: raw input asked for, granted or refused by the browser.
+pub fn mouse(
+    /// The world.
+    world: World,
+) -> MouseInfo {
 }
 ```
 
-<sub>Module `input` line 555</sub>
+<sub>Module `input` line 726</sub>

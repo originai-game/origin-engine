@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ A node's choice timer.
 | `ticksTotal` | `number` | `0` | — | — | — | Its length in ticks. |
 | `defaultChoice` | `number` | `0` | — | — | — | The ChoiceView.index taken when it runs out. |
 
-```ogt
-struct TimerView {
-  doc "A node's choice timer."
-  field ticksLeft u32 "Ticks until it runs out."
-  field ticksTotal u32 "Its length in ticks."
-  field defaultChoice u32 "The ChoiceView.index taken when it runs out."
+```rust
+/// A node's choice timer.
+pub struct TimerView {
+    /// Ticks until it runs out.
+    pub ticksLeft: u32,
+    /// Its length in ticks.
+    pub ticksTotal: u32,
+    /// The ChoiceView.index taken when it runs out.
+    pub defaultChoice: u32,
 }
 ```
 
-<sub>Module `story` line 132</sub>
+<sub>Module `story` line 196</sub>

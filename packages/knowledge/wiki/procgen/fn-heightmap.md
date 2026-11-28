@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -22,13 +22,17 @@ og.procgen.heightmap(desc?: HeightmapDesc): Result<HeightmapResult>
 
 Binding symbol `og_procgen_heightmap` · publish builds: kept
 
-```ogt
-fn heightmap {
-  doc "Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create)."
-  aliases "generate terrain, hydraulic erosion, thermal erosion, procedural heightmap, biome map"
-  param desc HeightmapDesc "Size, noise, erosion, river and biome rules."
-  returns Result.HeightmapResult "Refused for invalid dimensions or non-finite parameters."
+```rust
+/// Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create).
+#[og::aliases(
+    "generate terrain, hydraulic erosion, thermal erosion, procedural heightmap, biome map"
+)]
+#[og::returns("Refused for invalid dimensions or non-finite parameters.")]
+pub fn heightmap(
+    /// Size, noise, erosion, river and biome rules.
+    desc: HeightmapDesc,
+) -> Result<HeightmapResult> {
 }
 ```
 
-<sub>Module `procgen` line 605</sub>
+<sub>Module `procgen` line 707</sub>

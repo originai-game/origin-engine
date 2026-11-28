@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -15,15 +15,17 @@ Token `og.KeyUp`, registered under the schema name `og.KeyUp`; its value type is
 | `key` | `string` | `""` | — | — | — | The physical key code. |
 | `at` | `number` | `0` | -1 … 1 | — | — | When it happened, in ticks from the start of the tick that reads it, -1 to 1 (0 when the host gave no time): its world time is `time.elapsed + at * time.dt`. Part of the event, so a replay carries it. |
 
-```ogt
-event KeyUp {
-  doc "A key went up."
-  field key String "The physical key code."
-  field at f32 "When it happened, in ticks from the start of the tick that reads it, -1 to 1 (0 when the host gave no time): its world time is `time.elapsed + at * time.dt`. Part of the event, so a replay carries it." {
-    min -1
-    max 1
-  }
+```rust
+/// A key went up.
+#[og::event]
+pub struct KeyUp {
+    /// The physical key code.
+    pub key: String,
+    /// When it happened, in ticks from the start of the tick that reads it, -1 to 1 (0 when the host gave no time): its world time is `time.elapsed + at * time.dt`. Part of the event, so a replay carries it.
+    #[og::min(-1)]
+    #[og::max(1)]
+    pub at: f32,
 }
 ```
 
-<sub>Module `input` line 1220</sub>
+<sub>Module `input` line 1499</sub>

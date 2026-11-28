@@ -89,7 +89,7 @@ pub fn resolve(base: &str, rel: &str) -> String {
 
 // ── cooking ──────────────────────────────────────────────────────────────
 
-/// A checked declaration becomes native fields, never generated OGT.
+/// A checked declaration becomes native fields directly.
 pub(crate) fn declaration(
     input: super::source_schemas::media::tiles::Tileset,
 ) -> Result<Tileset, String> {
@@ -1018,7 +1018,7 @@ pub fn tiled_unread(text: &str) -> Vec<String> {
     );
     for t in tiled_list(&j, "tilesets") {
         if !st(t, "source").is_empty() {
-            continue; // an external tileset's .ogt says what it holds
+            continue; // an external tileset declaration says what it holds
         }
         let what = format!("embedded tileset '{}'", st(t, "name"));
         unread(

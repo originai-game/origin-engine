@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.input.cancelCapture(world: World): void
 
 Binding symbol `og_input_cancel_capture` · publish builds: kept
 
-```ogt
-fn cancelCapture {
-  doc "Stop a capture without taking anything."
-  param world World "The world."
-  returns Void
+```rust
+/// Stop a capture without taking anything.
+pub fn cancelCapture(
+    /// The world.
+    world: World,
+) {
 }
 ```
 
-<sub>Module `input` line 455</sub>
+<sub>Module `input` line 606</sub>

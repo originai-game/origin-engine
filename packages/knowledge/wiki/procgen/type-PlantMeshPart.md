@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -18,17 +18,24 @@ One mesh part of a procedural plant (wood or foliage) with vertex and foliage-wi
 | `windPivot` | `Float32Array` | — | — | — | — | Limb sway pivot and stiffness (px py pz stiffness per vertex). |
 | `windLeaf` | `Float32Array` | — | — | — | — | Leaf attachment anchor and flutter weight (ax ay az flutter per vertex). |
 
-```ogt
-struct PlantMeshPart {
-  doc "One mesh part of a procedural plant (wood or foliage) with vertex and foliage-wind TypedArrays ready for og.render.bufferGeometry."
-  field positions Float32Array "Vertex positions, x y z per vertex."
-  field normals Float32Array "Unit normals, x y z per vertex."
-  field uvs Float32Array "UV coordinates, u v per vertex."
-  field colors Float32Array "Linear RGBA vertex colours (r g b a per vertex; empty when uniform white)."
-  field indices Uint32Array "Counter-clockwise triangle indices."
-  field windPivot Float32Array "Limb sway pivot and stiffness (px py pz stiffness per vertex)."
-  field windLeaf Float32Array "Leaf attachment anchor and flutter weight (ax ay az flutter per vertex)."
+```rust
+/// One mesh part of a procedural plant (wood or foliage) with vertex and foliage-wind TypedArrays ready for og.render.bufferGeometry.
+pub struct PlantMeshPart {
+    /// Vertex positions, x y z per vertex.
+    pub positions: Float32Array,
+    /// Unit normals, x y z per vertex.
+    pub normals: Float32Array,
+    /// UV coordinates, u v per vertex.
+    pub uvs: Float32Array,
+    /// Linear RGBA vertex colours (r g b a per vertex; empty when uniform white).
+    pub colors: Float32Array,
+    /// Counter-clockwise triangle indices.
+    pub indices: Uint32Array,
+    /// Limb sway pivot and stiffness (px py pz stiffness per vertex).
+    pub windPivot: Float32Array,
+    /// Leaf attachment anchor and flutter weight (ax ay az flutter per vertex).
+    pub windLeaf: Float32Array,
 }
 ```
 
-<sub>Module `procgen` line 840</sub>
+<sub>Module `procgen` line 963</sub>

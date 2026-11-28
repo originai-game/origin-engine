@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.tween.squash(world: World, desc?: SquashDesc): Result<Tween>
 
 Binding symbol `og_tween_squash` · publish builds: kept
 
-```ogt
-fn squash {
-  doc "Squash and stretch the entity's og.Transform.scale (cancels its earlier squash)."
-  param world World "The world."
-  param desc SquashDesc "The entity and the impact."
-  returns Result.Tween "Refused for an entity without og.Transform."
+```rust
+/// Squash and stretch the entity's og.Transform.scale (cancels its earlier squash).
+#[og::returns("Refused for an entity without og.Transform.")]
+pub fn squash(
+    /// The world.
+    world: World,
+    /// The entity and the impact.
+    desc: SquashDesc,
+) -> Result<Tween> {
 }
 ```
 
-<sub>Module `tween` line 475</sub>
+<sub>Module `tween` line 597</sub>

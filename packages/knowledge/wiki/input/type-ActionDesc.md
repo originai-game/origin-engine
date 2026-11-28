@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -24,37 +24,43 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `locked` | `boolean` | `false` | — | — | — | The player cannot rebind it (pause, a debug key). |
 | `toggle` | `boolean` | `false` | — | — | — | A button whose press turns it on and the next press off (a hold's alternative, XAG 107); the player may change it (og.input.setToggle). |
 
-```ogt
-struct ActionDesc {
-  doc "A gameplay action: a name the game reads instead of keys (`jump`, `move`, `look`), its kind and default bindings over keys, the mouse, pads and touch. Read once per tick, before the game's systems, from og.Input, og.Pointers and og.Gamepad."
-  desc true
-  field name String "Its name."
-  field kind ActionKind "Button, one axis or two."
-  field actionMap String "Its action map (og.input.setActionMaps): `gameplay`, `menu`, `vehicle`, or the game's own." {
-    default "gameplay"
-  }
-  field label String "What a settings screen and prompts call it (empty: its name)."
-  field bindings List.InputBinding "The default bindings, in slot order: the player's rebinding replaces a slot, reset brings these back."
-  field threshold f32 "Where an analog value presses it (a button; and an axis's down)." {
-    default 0.5
-    min 0.01
-    max 1
-  }
-  field deadzone f32 "A dead zone on its combined value (radial for two axes), after each binding's own." {
-    min 0
-    max 0.95
-  }
-  field holdMs f32 "How long it is down before `held` (0: never), counted in ticks." {
-    min 0
-    unit ms
-  }
-  field bufferTicks u32 "How many ticks after its press og.input.consume still takes it (0: only in the tick it went down): a press made just before the game can act on it is not lost. Each press is taken once." {
-    min 0
-    max 600
-  }
-  field locked bool "The player cannot rebind it (pause, a debug key)."
-  field toggle bool "A button whose press turns it on and the next press off (a hold's alternative, XAG 107); the player may change it (og.input.setToggle)."
+```rust
+/// A gameplay action: a name the game reads instead of keys (`jump`, `move`, `look`), its kind and default bindings over keys, the mouse, pads and touch. Read once per tick, before the game's systems, from og.Input, og.Pointers and og.Gamepad.
+#[og::desc]
+pub struct ActionDesc {
+    /// Its name.
+    pub name: String,
+    /// Button, one axis or two.
+    pub kind: ActionKind,
+    /// Its action map (og.input.setActionMaps): `gameplay`, `menu`, `vehicle`, or the game's own.
+    #[og::default("gameplay")]
+    pub actionMap: String,
+    /// What a settings screen and prompts call it (empty: its name).
+    pub label: String,
+    /// The default bindings, in slot order: the player's rebinding replaces a slot, reset brings these back.
+    pub bindings: List<InputBinding>,
+    /// Where an analog value presses it (a button; and an axis's down).
+    #[og::default(0.5)]
+    #[og::min(0.01)]
+    #[og::max(1)]
+    pub threshold: f32,
+    /// A dead zone on its combined value (radial for two axes), after each binding's own.
+    #[og::min(0)]
+    #[og::max(0.95)]
+    pub deadzone: f32,
+    /// How long it is down before `held` (0: never), counted in ticks.
+    #[og::min(0)]
+    #[og::unit(ms)]
+    pub holdMs: f32,
+    /// How many ticks after its press og.input.consume still takes it (0: only in the tick it went down): a press made just before the game can act on it is not lost. Each press is taken once.
+    #[og::min(0)]
+    #[og::max(600)]
+    pub bufferTicks: u32,
+    /// The player cannot rebind it (pause, a debug key).
+    pub locked: bool,
+    /// A button whose press turns it on and the next press off (a hold's alternative, XAG 107); the player may change it (og.input.setToggle).
+    pub toggle: bool,
 }
 ```
 
-<sub>Module `input` line 88</sub>
+<sub>Module `input` line 115</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -17,16 +17,22 @@ The probe's state(): a fixed head, then the game's own facts.
 | `entities` | `readonly ProbeEntityRef[]` | `[]` | — | — | — | The named entities. |
 | `facts` | `unknown` | `null` | — | — | — | What GameDesc.facts returned, or null. |
 
-```ogt
-struct ProbeState {
-  doc "The probe's state(): a fixed head, then the game's own facts."
-  field tick u32 "Fixed steps since load."
-  field paused bool "Whether the clock is held."
-  field seed u32 "The seed the world was assembled from."
-  field timings ProbeTimings "The last tick's timings."
-  field entities List.ProbeEntityRef "The named entities."
-  field facts Json "What GameDesc.facts returned, or null."
+```rust
+/// The probe's state(): a fixed head, then the game's own facts.
+pub struct ProbeState {
+    /// Fixed steps since load.
+    pub tick: u32,
+    /// Whether the clock is held.
+    pub paused: bool,
+    /// The seed the world was assembled from.
+    pub seed: u32,
+    /// The last tick's timings.
+    pub timings: ProbeTimings,
+    /// The named entities.
+    pub entities: List<ProbeEntityRef>,
+    /// What GameDesc.facts returned, or null.
+    pub facts: Json,
 }
 ```
 
-<sub>Module `probe` line 103</sub>
+<sub>Module `probe` line 136</sub>

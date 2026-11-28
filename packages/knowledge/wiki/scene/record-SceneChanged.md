@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`scene`](../scene.md) · [index](../index.md)
 
@@ -17,13 +17,18 @@ Token `og.SceneChanged`, registered under the schema name `og.SceneChanged`; its
 | `root` | `Entity` | `0` | — | — | — | The root the new scene's entities are under. |
 | `entities` | `number` | `0` | — | — | — | How many entities it spawned. |
 
-```ogt
-event SceneChanged {
-  doc "A scene change was put in place: sent as the tick starts, before any system runs, with the previous scene's entities despawned and the new one's spawned."
-  field scene Asset "The scene now in place."
-  field previous Asset "The scene it replaced (0: the boot scene)."
-  field root Entity "The root the new scene's entities are under."
-  field entities u32 "How many entities it spawned."
+```rust
+/// A scene change was put in place: sent as the tick starts, before any system runs, with the previous scene's entities despawned and the new one's spawned.
+#[og::event]
+pub struct SceneChanged {
+    /// The scene now in place.
+    pub scene: Asset,
+    /// The scene it replaced (0: the boot scene).
+    pub previous: Asset,
+    /// The root the new scene's entities are under.
+    pub root: Entity,
+    /// How many entities it spawned.
+    pub entities: u32,
 }
 ```
 

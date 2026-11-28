@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.flow.view(world: World, flow: Entity): FlowView | null
 
 Binding symbol `og_flow_view` · publish builds: kept
 
-```ogt
-fn view {
-  doc "What a flow shows now: its picture, segment time, choices and window."
-  param world World "The world."
-  param flow Entity "The flow."
-  returns Option.FlowView "Null for an entity that is no flow."
+```rust
+/// What a flow shows now: its picture, segment time, choices and window.
+#[og::returns("Null for an entity that is no flow.")]
+pub fn view(
+    /// The world.
+    world: World,
+    /// The flow.
+    flow: Entity,
+) -> Option<FlowView> {
 }
 ```
 
-<sub>Module `flow` line 333</sub>
+<sub>Module `flow` line 451</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`motion`](../motion.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ Visual readiness only, outside snapshots and hashes.
 | `state` | `MotionPresentationState` | `"loading"` | — | — | — | The agent's presentation progress. |
 | `reason` | `string` | `""` | — | — | — | Why it is loading, warming or failed; empty when ready. |
 
-```ogt
-struct MotionPresentationStatus {
-  doc "Visual readiness only, outside snapshots and hashes."
-  field state MotionPresentationState "The agent's presentation progress."
-  field reason String "Why it is loading, warming or failed; empty when ready."
+```rust
+/// Visual readiness only, outside snapshots and hashes.
+pub struct MotionPresentationStatus {
+    /// The agent's presentation progress.
+    pub state: MotionPresentationState,
+    /// Why it is loading, warming or failed; empty when ready.
+    pub reason: String,
 }
 ```
 
-<sub>Module `motion` line 235</sub>
+<sub>Module `motion` line 273</sub>

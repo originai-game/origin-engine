@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`destruction`](../destruction.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.destruction.capabilities(world: World): DestructionCapabilities
 
 Binding symbol `og_destruction_capabilities` · publish builds: kept
 
-```ogt
-fn capabilities {
-  doc "What destruction does on this device."
-  param world World "The world."
-  returns DestructionCapabilities
+```rust
+/// What destruction does on this device.
+pub fn capabilities(
+    /// The world.
+    world: World,
+) -> DestructionCapabilities {
 }
 ```
 
-<sub>Module `destruction` line 303</sub>
+<sub>Module `destruction` line 391</sub>

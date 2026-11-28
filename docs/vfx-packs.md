@@ -12,7 +12,7 @@ This is the contract agreed with the platform's importer
 ## 1. The pack
 
 One directory, named as the pack, which `og vfx add <dir> [project]`
-installs into `assets/vfx/<name>/` and `content/vfx/<name>/` (hidden files skipped, symlinks refused, either existing root refuses the whole install). A pack's `content/` subtree contains checked TS declarations and is installed under the content root; raw textures and models stay under the assets root. Installation rolls back both roots on failure. Every effect loads by canonical ID `base/vfx/<name>/<content-relative-stem>`; references use `ref(...)`, never sibling-file guessing. One `content/<stem>.ts` owns one declaration. The cook evaluates its checked data directly to native fields and resource bindings, without OGT text.
+installs into `assets/vfx/<name>/` and `content/vfx/<name>/` (hidden files skipped, symlinks refused, either existing root refuses the whole install). A pack's `content/` subtree contains checked TS declarations and is installed under the content root; raw textures and models stay under the assets root. Installation rolls back both roots on failure. Every effect loads by canonical ID `base/vfx/<name>/<content-relative-stem>`; references use `ref(...)`, never sibling-file guessing. One `content/<stem>.ts` owns one declaration. The cook evaluates its checked data directly to native fields and resource bindings.
 
 A pack is whole in its directory: nothing it draws or plays needs a line
 in the game. The marks its effects leave (a scorch, a bullet hole, a wet

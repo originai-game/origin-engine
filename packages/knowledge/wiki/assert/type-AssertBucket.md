@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`assert`](../assert.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ One bucket of an each.
 | `fired` | `boolean` | `false` | — | — | — | Whether its condition held once. |
 | `firstTick` | `number \| null` | `null` | — | — | — | The first tick it held. |
 
-```ogt
-struct AssertBucket {
-  doc "One bucket of an each."
-  field key String "The bucket's key, as text."
-  field fired bool "Whether its condition held once."
-  field firstTick Option.u32 "The first tick it held."
+```rust
+/// One bucket of an each.
+pub struct AssertBucket {
+    /// The bucket's key, as text.
+    pub key: String,
+    /// Whether its condition held once.
+    pub fired: bool,
+    /// The first tick it held.
+    pub firstTick: Option<u32>,
 }
 ```
 
-<sub>Module `assert` line 35</sub>
+<sub>Module `assert` line 49</sub>

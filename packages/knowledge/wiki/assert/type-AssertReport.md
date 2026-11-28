@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`assert`](../assert.md) · [index](../index.md)
 
@@ -18,17 +18,24 @@ The run's assertions since the report began (the probe's assertions member).
 | `sitesDropped` | `number` | `0` | — | — | — | Sites past the 4,096 kept. |
 | `defaults` | `AssertCost` | `{ fields: 0, ticks: 0, values: 0, totalMs: 0, meanUs: 0, maxUs: 0 }` | — | — | — | The default invariants' cost. |
 
-```ogt
-struct AssertReport {
-  doc "The run's assertions since the report began (the probe's assertions member)."
-  field epoch u32 "The report's number: take moves it on."
-  field failures u32 "Violating calls, summed over the sites."
-  field violations List.AssertViolation "Each violated site's first violation, in the order they happened."
-  field uncovered List.AssertUncovered "What never fired: a run whose sometimes never held did not test what it names."
-  field sites List.AssertSite "Every site seen or declared (default invariants once they fail), each with its buckets: the hints a search of the game's states starts from."
-  field sitesDropped u32 "Sites past the 4,096 kept."
-  field defaults AssertCost "The default invariants' cost."
+```rust
+/// The run's assertions since the report began (the probe's assertions member).
+pub struct AssertReport {
+    /// The report's number: take moves it on.
+    pub epoch: u32,
+    /// Violating calls, summed over the sites.
+    pub failures: u32,
+    /// Each violated site's first violation, in the order they happened.
+    pub violations: List<AssertViolation>,
+    /// What never fired: a run whose sometimes never held did not test what it names.
+    pub uncovered: List<AssertUncovered>,
+    /// Every site seen or declared (default invariants once they fail), each with its buckets: the hints a search of the game's states starts from.
+    pub sites: List<AssertSite>,
+    /// Sites past the 4,096 kept.
+    pub sitesDropped: u32,
+    /// The default invariants' cost.
+    pub defaults: AssertCost,
 }
 ```
 
-<sub>Module `assert` line 139</sub>
+<sub>Module `assert` line 196</sub>

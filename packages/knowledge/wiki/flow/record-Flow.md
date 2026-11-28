@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -30,65 +30,66 @@ Token `og.Flow`, registered under the schema name `og.Flow`; its value type is `
 | `speed` | `number` | `1` | 0.25 … 4 | — | read only | Playback speed set by og.flow.setSpeed (1: normal). |
 | `looping` | `boolean` | `false` | — | — | read only | True while holding inside the segment's `flow.loopStart`..`flow.loopEnd` idle loop. |
 
-```ogt
-component Flow {
-  doc "A flow og.flow.start made: the conversation it paces and its decks. og.flow writes it; read og.flow.view."
-  field conversation u32 "Its og.story conversation." {
-    readonly true
-  }
-  field decks u32 "Its decks." {
-    readonly true
-  }
-  field current Entity "The deck playing now (an og.FlowDeck)." {
-    readonly true
-  }
-  field node u32 "The flow node playing, as its id (a hash of its title; og.flow.view names it); 0 before the first." {
-    readonly true
-  }
-  field pending i32 "The choice taken in the window (ChoiceView.index); -1: none yet." {
-    default -1
-    readonly true
-  }
-  field window u32 "0 closed, 1 open (choices shown), 2 locked (past flow.lock: the cut takes pending, else the default)." {
-    readonly true
-  }
-  field paused bool "Held by og.flow.pause (or FlowStartDesc.paused) until og.flow.play." {
-    readonly true
-  }
-  field chapter u32 "The node of the last chapter entered (its id, as `node`); 0: none." {
-    readonly true
-  }
-  field ended bool "The last segment played to its cut and the conversation ended." {
-    readonly true
-  }
-  field held bool "The segment playing stopped at its `flow.hold` marker: it waits for og.flow.advance (or a choice), its window open without time running out." {
-    readonly true
-  }
-  field previous Entity "The deck dissolving out (`og-flow-dissolve`), playing on under the current one; 0: none." {
-    readonly true
-  }
-  field dissolve u32 "The dissolve's length, ticks." {
-    readonly true
-  }
-  field dissolveLeft u32 "Ticks left of the dissolve; 0: none." {
-    readonly true
-  }
-  field qte List.u32.8 "Per choice (ChoiceView.index, the first 8): a quick-time event's progress this window, ticks held, presses or timing tick." {
-    readonly true
-  }
-  field qteState List.u32.8 "Per choice (first 8): QTE bitflags and sub-step state (fresh-press latch, sequence step, result grade)." {
-    readonly true
-  }
-  field speed f32 "Playback speed set by og.flow.setSpeed (1: normal)." {
-    default 1
-    min 0.25
-    max 4
-    readonly true
-  }
-  field looping bool "True while holding inside the segment's `flow.loopStart`..`flow.loopEnd` idle loop." {
-    readonly true
-  }
+```rust
+/// A flow og.flow.start made: the conversation it paces and its decks. og.flow writes it; read og.flow.view.
+#[og::component]
+pub struct Flow {
+    /// Its og.story conversation.
+    #[og::readonly]
+    pub conversation: u32,
+    /// Its decks.
+    #[og::readonly]
+    pub decks: u32,
+    /// The deck playing now (an og.FlowDeck).
+    #[og::readonly]
+    pub current: Entity,
+    /// The flow node playing, as its id (a hash of its title; og.flow.view names it); 0 before the first.
+    #[og::readonly]
+    pub node: u32,
+    /// The choice taken in the window (ChoiceView.index); -1: none yet.
+    #[og::default(-1)]
+    #[og::readonly]
+    pub pending: i32,
+    /// 0 closed, 1 open (choices shown), 2 locked (past flow.lock: the cut takes pending, else the default).
+    #[og::readonly]
+    pub window: u32,
+    /// Held by og.flow.pause (or FlowStartDesc.paused) until og.flow.play.
+    #[og::readonly]
+    pub paused: bool,
+    /// The node of the last chapter entered (its id, as `node`); 0: none.
+    #[og::readonly]
+    pub chapter: u32,
+    /// The last segment played to its cut and the conversation ended.
+    #[og::readonly]
+    pub ended: bool,
+    /// The segment playing stopped at its `flow.hold` marker: it waits for og.flow.advance (or a choice), its window open without time running out.
+    #[og::readonly]
+    pub held: bool,
+    /// The deck dissolving out (`og-flow-dissolve`), playing on under the current one; 0: none.
+    #[og::readonly]
+    pub previous: Entity,
+    /// The dissolve's length, ticks.
+    #[og::readonly]
+    pub dissolve: u32,
+    /// Ticks left of the dissolve; 0: none.
+    #[og::readonly]
+    pub dissolveLeft: u32,
+    /// Per choice (ChoiceView.index, the first 8): a quick-time event's progress this window, ticks held, presses or timing tick.
+    #[og::readonly]
+    pub qte: List<u32, 8>,
+    /// Per choice (first 8): QTE bitflags and sub-step state (fresh-press latch, sequence step, result grade).
+    #[og::readonly]
+    pub qteState: List<u32, 8>,
+    /// Playback speed set by og.flow.setSpeed (1: normal).
+    #[og::default(1)]
+    #[og::min(0.25)]
+    #[og::max(4)]
+    #[og::readonly]
+    pub speed: f32,
+    /// True while holding inside the segment's `flow.loopStart`..`flow.loopEnd` idle loop.
+    #[og::readonly]
+    pub looping: bool,
 }
 ```
 
-<sub>Module `flow` line 25</sub>
+<sub>Module `flow` line 31</sub>

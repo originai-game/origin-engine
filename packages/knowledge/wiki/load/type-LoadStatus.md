@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -16,13 +16,16 @@ A string: one of the variants below. The zero value is `"pending"`.
 | `"ready"` | Loaded; it can be instantiated. |
 | `"failed"` | Failed; og.load.error gives the reason. |
 
-```ogt
-enum LoadStatus {
-  doc "Where a load is."
-  variant pending "Still loading."
-  variant ready "Loaded; it can be instantiated."
-  variant failed "Failed; og.load.error gives the reason."
+```rust
+/// Where a load is.
+pub enum LoadStatus {
+    /// Still loading.
+    pending,
+    /// Loaded; it can be instantiated.
+    ready,
+    /// Failed; og.load.error gives the reason.
+    failed,
 }
 ```
 
-<sub>Module `load` line 64</sub>
+<sub>Module `load` line 73</sub>

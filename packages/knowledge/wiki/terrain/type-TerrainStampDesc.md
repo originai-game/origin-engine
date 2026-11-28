@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`terrain`](../terrain.md) · [index](../index.md)
 
@@ -23,33 +23,38 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `mode` | `TerrainStampMode` | `"carve"` | — | — | — | What it does to the ground. |
 | `depth` | `number` | `0.25` | ≥ 0 | `m` | — | carve: how far below the mesh's underside the ground goes, so it stays hidden under the mesh. |
 
-```ogt
-struct TerrainStampDesc {
-  doc "One stamp of a mesh into a terrain (og.terrain.stamp)."
-  desc true
-  field data TerrainData "The terrain."
-  field origin Vector3 "Where the terrain stands: its og.Terrain entity's world position." {
-    unit m
-  }
-  field quaternion Quaternion "How it is turned: its og.Terrain entity's world rotation."
-  field scale Vector3 "How it is scaled: its og.Terrain entity's world scale." {
-    default 1 1 1
-  }
-  field geometry Geometry "The mesh (its og.TerrainStamp's geometry)."
-  field meshPosition Vector3 "Where the mesh stands: its og.TerrainStamp entity's world position." {
-    unit m
-  }
-  field meshQuaternion Quaternion "How the mesh is turned: its entity's world rotation."
-  field meshScale Vector3 "How the mesh is scaled: its entity's world scale." {
-    default 1 1 1
-  }
-  field mode TerrainStampMode "What it does to the ground."
-  field depth f32 "carve: how far below the mesh's underside the ground goes, so it stays hidden under the mesh." {
-    default 0.25
-    min 0
-    unit m
-  }
+```rust
+/// One stamp of a mesh into a terrain (og.terrain.stamp).
+#[og::desc]
+pub struct TerrainStampDesc {
+    /// The terrain.
+    pub data: TerrainData,
+    /// Where the terrain stands: its og.Terrain entity's world position.
+    #[og::unit(m)]
+    pub origin: Vector3,
+    /// How it is turned: its og.Terrain entity's world rotation.
+    pub quaternion: Quaternion,
+    /// How it is scaled: its og.Terrain entity's world scale.
+    #[og::default(1, 1, 1)]
+    pub scale: Vector3,
+    /// The mesh (its og.TerrainStamp's geometry).
+    pub geometry: Geometry,
+    /// Where the mesh stands: its og.TerrainStamp entity's world position.
+    #[og::unit(m)]
+    pub meshPosition: Vector3,
+    /// How the mesh is turned: its entity's world rotation.
+    pub meshQuaternion: Quaternion,
+    /// How the mesh is scaled: its entity's world scale.
+    #[og::default(1, 1, 1)]
+    pub meshScale: Vector3,
+    /// What it does to the ground.
+    pub mode: TerrainStampMode,
+    /// carve: how far below the mesh's underside the ground goes, so it stays hidden under the mesh.
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub depth: f32,
 }
 ```
 
-<sub>Module `terrain` line 534</sub>
+<sub>Module `terrain` line 591</sub>

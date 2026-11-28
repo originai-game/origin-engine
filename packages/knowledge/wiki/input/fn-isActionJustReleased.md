@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.input.isActionJustReleased(world: World, name: string): boolean
 
 Binding symbol `og_input_is_action_just_released` · publish builds: kept
 
-```ogt
-fn isActionJustReleased {
-  doc "Whether an action went up this tick."
-  param world World "The world."
-  param name String "The action."
-  returns bool
+```rust
+/// Whether an action went up this tick.
+pub fn isActionJustReleased(
+    /// The world.
+    world: World,
+    /// The action.
+    name: String,
+) -> bool {
 }
 ```
 
-<sub>Module `input` line 346</sub>
+<sub>Module `input` line 456</sub>

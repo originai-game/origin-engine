@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`inventory`](../inventory.md) · [index](../index.md)
 
@@ -23,16 +23,20 @@ og.inventory.canFit(world: World, container: Entity, item: TableRow, count: numb
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn canFit {
-  doc "Whether `count` of a row fit in a container now: onto its stacks of that row up to the row's stack limit, then into its empty slots."
-  host false
-  param world World "The world."
-  param container Entity "The og.Container."
-  param item TableRow "The row."
-  param count u32 "How many."
-  returns bool
+```rust
+/// Whether `count` of a row fit in a container now: onto its stacks of that row up to the row's stack limit, then into its empty slots.
+#[og::host(false)]
+pub fn canFit(
+    /// The world.
+    world: World,
+    /// The og.Container.
+    container: Entity,
+    /// The row.
+    item: TableRow,
+    /// How many.
+    count: u32,
+) -> bool {
 }
 ```
 
-<sub>Module `inventory` line 98</sub>
+<sub>Module `inventory` line 133</sub>

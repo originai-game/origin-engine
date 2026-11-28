@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `terrain` module
 
@@ -11,11 +11,24 @@ Load it with og.terrain.load, then place it with an og.Terrain and an og.Collide
 - **Core** (what most games use): `og.Terrain`, `TerrainInfo`, `TerrainSampleDesc`, `TerrainSample`, `TerrainBrush`, `og.terrain.load`, `og.terrain.sample`, `og.terrain.edit`; 21 more are advanced (`og api show terrain --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module terrain {
-  doc "Terrain: a height field over a rectangle, cooked by og cook from a TS file.terrain declaration (an image, noise or evaluated heightfield source, control maps, up to sixteen layered materials and a holes map) into tiles; drawn as a clipmap around the camera, collided with as a height field, baked into navmeshes."
-  doc "Load it with og.terrain.load, then place it with an og.Terrain and an og.Collider of shape heightfield naming TerrainInfo.geometry. Edits are world state. Its tiles stream; no tick reads which are resident."
-  # declarations follow, each on its own page
+```rust
+//! Terrain: a height field over a rectangle, cooked by og cook from a TS file.terrain declaration (an image, noise or evaluated heightfield source, control maps, up to sixteen layered materials and a holes map) into tiles; drawn as a clipmap around the camera, collided with as a height field, baked into navmeshes.
+//! Load it with og.terrain.load, then place it with an og.Terrain and an og.Collider of shape heightfield naming TerrainInfo.geometry. Edits are world state. Its tiles stream; no tick reads which are resident.
+#![og::module(
+    terrain,
+    split(world3d),
+    core(
+        Terrain,
+        load,
+        sample,
+        edit,
+        TerrainInfo,
+        TerrainSampleDesc,
+        TerrainSample,
+        TerrainBrush
+    )
+)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `terrain` line 1</sub>
@@ -62,13 +75,10 @@ Each is a factory, `TerrainData(value?, options?)`, that makes one field of a co
 |---|---|---|---|---|
 | <a id="column-TerrainData"></a>`TerrainData` | `TerrainData` | `Uint32Array` | 2 | A TerrainData handle field. |
 
-```ogt
-column TerrainData {
-  doc "A TerrainData handle field."
-  array Uint32Array
-  stride 2
-  value TerrainData
-}
+```rust
+/// A TerrainData handle field.
+#[og::column(array = Uint32Array, stride = 2, value = TerrainData)]
+pub struct TerrainData;
 ```
 
-<sub>Module `terrain` line 9</sub>
+<sub>Module `terrain` line 22</sub>

@@ -1,5 +1,5 @@
 //! Checked TS timelines become native tracks. Text exists only in the internal
-//! blob codec shared with the runtime; author OGT and path fallbacks are gone.
+//! blob codec shared with the runtime.
 use super::{
     CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, hash_bytes, stamp,
 };

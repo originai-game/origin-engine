@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`transform`](../transform.md) · [index](../index.md)
 
@@ -22,13 +22,14 @@ og.transform.right(quaternion: Quaternion): Vector3
 
 Binding symbol `og_transform_right` · publish builds: kept
 
-```ogt
-fn right {
-  doc "An object's right: its local -X, as a unit vector (forward × up). A camera's or a light's is og.transform.cameraRight."
-  aliases "strafe direction, side vector, Unity transform.right"
-  param quaternion Quaternion "The object's rotation."
-  returns Vector3
+```rust
+/// An object's right: its local -X, as a unit vector (forward × up). A camera's or a light's is og.transform.cameraRight.
+#[og::aliases("strafe direction, side vector, Unity transform.right")]
+pub fn right(
+    /// The object's rotation.
+    quaternion: Quaternion,
+) -> Vector3 {
 }
 ```
 
-<sub>Module `transform` line 158</sub>
+<sub>Module `transform` line 193</sub>

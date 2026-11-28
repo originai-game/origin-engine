@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`terrain`](../terrain.md) · [index](../index.md)
 
@@ -19,25 +19,27 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `x` | `number` | `0` | — | `m` | — | The world x. |
 | `z` | `number` | `0` | — | `m` | — | The world z. |
 
-```ogt
-struct TerrainSampleDesc {
-  doc "Where og.terrain.sample looks."
-  desc true
-  field data TerrainData "The terrain."
-  field origin Vector3 "Where it stands: its og.Terrain entity's world position." {
-    unit m
-  }
-  field quaternion Quaternion "How it is turned: its og.Terrain entity's world rotation (the zero value: along world x and z)."
-  field scale Vector3 "How it is scaled: its og.Terrain entity's world scale." {
-    default 1 1 1
-  }
-  field x f32 "The world x." {
-    unit m
-  }
-  field z f32 "The world z." {
-    unit m
-  }
+```rust
+/// Where og.terrain.sample looks.
+#[og::desc]
+pub struct TerrainSampleDesc {
+    /// The terrain.
+    pub data: TerrainData,
+    /// Where it stands: its og.Terrain entity's world position.
+    #[og::unit(m)]
+    pub origin: Vector3,
+    /// How it is turned: its og.Terrain entity's world rotation (the zero value: along world x and z).
+    pub quaternion: Quaternion,
+    /// How it is scaled: its og.Terrain entity's world scale.
+    #[og::default(1, 1, 1)]
+    pub scale: Vector3,
+    /// The world x.
+    #[og::unit(m)]
+    pub x: f32,
+    /// The world z.
+    #[og::unit(m)]
+    pub z: f32,
 }
 ```
 
-<sub>Module `terrain` line 445</sub>
+<sub>Module `terrain` line 492</sub>

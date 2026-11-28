@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`terrain`](../terrain.md) · [index](../index.md)
 
@@ -15,18 +15,20 @@ What an edit changed.
 | `maxHeight` | `number` | `0` | — | `m` | — | Its highest now. |
 | `stamp` | `number` | `0` | — | — | — | og.terrain.stamp: the stamp's id, for og.terrain.unstamp (from 1). 0 for every other edit. |
 
-```ogt
-struct TerrainEdit {
-  doc "What an edit changed."
-  field samples u32 "Height or control-map samples it touched."
-  field minHeight f32 "The terrain's lowest point now." {
-    unit m
-  }
-  field maxHeight f32 "Its highest now." {
-    unit m
-  }
-  field stamp u32 "og.terrain.stamp: the stamp's id, for og.terrain.unstamp (from 1). 0 for every other edit."
+```rust
+/// What an edit changed.
+pub struct TerrainEdit {
+    /// Height or control-map samples it touched.
+    pub samples: u32,
+    /// The terrain's lowest point now.
+    #[og::unit(m)]
+    pub minHeight: f32,
+    /// Its highest now.
+    #[og::unit(m)]
+    pub maxHeight: f32,
+    /// og.terrain.stamp: the stamp's id, for og.terrain.unstamp (from 1). 0 for every other edit.
+    pub stamp: u32,
 }
 ```
 
-<sub>Module `terrain` line 522</sub>
+<sub>Module `terrain` line 577</sub>

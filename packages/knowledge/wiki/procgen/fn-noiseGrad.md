@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -23,15 +23,19 @@ og.procgen.noiseGrad(desc: FbmDesc, x: number, y: number, z: number): NoiseGrad
 
 Binding symbol `og_procgen_noise_grad` · publish builds: kept
 
-```ogt
-fn noiseGrad {
-  doc "Analytical value and gradient of Perlin FBM at one point (exact chain-rule derivatives, no finite-difference jitter)."
-  param desc FbmDesc "The seed and fractal settings."
-  param x f32 "x."
-  param y f32 "y."
-  param z f32 "z (3D only)."
-  returns NoiseGrad
+```rust
+/// Analytical value and gradient of Perlin FBM at one point (exact chain-rule derivatives, no finite-difference jitter).
+pub fn noiseGrad(
+    /// The seed and fractal settings.
+    desc: FbmDesc,
+    /// x.
+    x: f32,
+    /// y.
+    y: f32,
+    /// z (3D only).
+    z: f32,
+) -> NoiseGrad {
 }
 ```
 
-<sub>Module `procgen` line 94</sub>
+<sub>Module `procgen` line 114</sub>

@@ -11,7 +11,6 @@ Games export `file.behaviour` from `content/**/*.ts` using
 `@origingame/engine/author`. The generated `file:behaviour` schema lists
 the complete input. Subtrees use canonical `ref('base/ai/patrol')` tokens;
 all reached declarations and helper imports participate in cook invalidation.
-There are no OGT behaviour files, directory lookups or text parsers.
 
 The same `definition::Behaviour<R>` shape compiles through
 `Behaviour::from_definition`. The reference resolver supplies native trees;

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ A lightweight branch-rewind checkpoint: the dialogue, node and story variables (
 | `node` | `string` | `""` | — | — | — | The flow node to resume at. |
 | `vars` | `unknown` | `null` | — | — | — | Snapshot of story variables at this node. |
 
-```ogt
-struct FlowCheckpoint {
-  doc "A lightweight branch-rewind checkpoint: the dialogue, node and story variables (og.flow.checkpoint / og.flow.jump)."
-  field dialogue String "The dialogue name."
-  field node String "The flow node to resume at."
-  field vars Json "Snapshot of story variables at this node."
+```rust
+/// A lightweight branch-rewind checkpoint: the dialogue, node and story variables (og.flow.checkpoint / og.flow.jump).
+pub struct FlowCheckpoint {
+    /// The dialogue name.
+    pub dialogue: String,
+    /// The flow node to resume at.
+    pub node: String,
+    /// Snapshot of story variables at this node.
+    pub vars: Json,
 }
 ```
 
-<sub>Module `flow` line 221</sub>
+<sub>Module `flow` line 275</sub>

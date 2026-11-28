@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.render.look(world: World): LookInfo | null
 
 Binding symbol `og_render_look` · publish builds: kept
 
-```ogt
-fn look {
-  doc "The look last applied (by og.render.applyLook or GameDesc.look), as og.load.lookInfo describes it; null before any."
-  param world World "The world asked."
-  returns Option.LookInfo
+```rust
+/// The look last applied (by og.render.applyLook or GameDesc.look), as og.load.lookInfo describes it; null before any.
+pub fn look(
+    /// The world asked.
+    world: World,
+) -> Option<LookInfo> {
 }
 ```
 
-<sub>Module `render` line 3239</sub>
+<sub>Module `render` line 3681</sub>

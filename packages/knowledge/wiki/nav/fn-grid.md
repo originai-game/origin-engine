@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.nav.grid(world: World, desc?: NavGridDesc): Result<Navigation>
 
 Binding symbol `og_nav_grid` · publish builds: kept
 
-```ogt
-fn grid {
-  doc "A grid agents and path queries plan on. Runtime edits (og.nav.setCost) are world state."
-  param world World "The world."
-  param desc NavGridDesc "Its size, cell size, origin and costs."
-  returns Result.Navigation "Refused for costs of the wrong length."
+```rust
+/// A grid agents and path queries plan on. Runtime edits (og.nav.setCost) are world state.
+#[og::returns("Refused for costs of the wrong length.")]
+pub fn grid(
+    /// The world.
+    world: World,
+    /// Its size, cell size, origin and costs.
+    desc: NavGridDesc,
+) -> Result<Navigation> {
 }
 ```
 
-<sub>Module `nav` line 502</sub>
+<sub>Module `nav` line 572</sub>

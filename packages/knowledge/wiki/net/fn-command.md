@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`net`](../net.md) · [index](../index.md)
 
@@ -22,15 +22,20 @@ og.net.command<C extends AnyComponent>(world: World, component: C, value: Partia
 
 Binding symbol `og_net_command` · publish builds: kept
 
-```ogt
-fn command {
-  doc "Give a command for this peer's player: in lockstep, for the tick inputDelayTicks ticks on (with this tick's input), sent once and read on every peer by og.net.commands at that tick; alone, or with lockstep off, at the next tick. Given while a rollback re-simulates a tick it is ignored (its first run gave it already). Callable from a system."
-  generic C AnyComponent
-  param world World "The world."
-  param component C "The command component og.net.shape named."
-  param value Partial.Value.C "Its fields (`player` is the engine's)."
-  returns Result.Void "Refused with no command shape, for another component, or past maxCommands this tick."
+```rust
+/// Give a command for this peer's player: in lockstep, for the tick inputDelayTicks ticks on (with this tick's input), sent once and read on every peer by og.net.commands at that tick; alone, or with lockstep off, at the next tick. Given while a rollback re-simulates a tick it is ignored (its first run gave it already). Callable from a system.
+#[og::returns(
+    "Refused with no command shape, for another component, or past maxCommands this tick."
+)]
+pub fn command<C: AnyComponent>(
+    /// The world.
+    world: World,
+    /// The command component og.net.shape named.
+    component: C,
+    /// Its fields (`player` is the engine's).
+    value: Partial<Value<C>>,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `net` line 215</sub>
+<sub>Module `net` line 276</sub>

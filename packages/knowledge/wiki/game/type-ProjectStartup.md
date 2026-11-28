@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`game`](../game.md) · [index](../index.md)
 
@@ -20,40 +20,40 @@ Checked project.ts startup data for CreateOptions.project on both hosts. Not pro
 | `flow` | `ProjectStartupFlow` | `{ dialogue: "" }` | — | — | optional | Dialogue to start before GameDesc.start. |
 | `profile` | `ProjectProfile` | `"3d"` | — | — | optional | Normalized profile; omitted means 3d. Tools always emit this field. |
 
-```ogt
-struct ProjectStartup {
-  doc "Checked project.ts startup data for CreateOptions.project on both hosts. Not project source text or the full manifest. Omitted simulation fields retain GameDesc defaults; conflicting explicit values refuse creation."
-  field tick u32 "Fixed ticks per second, 1 to 240." {
-    optional true
-    min 1
-    max 240
-  }
-  field seed u32 "The project's deterministic seed; CreateOptions.seed is a separate replay override." {
-    optional true
-  }
-  field scenes Map.String "Startup scene names to physical cooked IDs, resolved by og project from checked project refs; no scene contents or pack assembly." {
-    optional true
-  }
-  field scene String "Initial scene name." {
-    optional true
-  }
-  field look String "The look's physical cooked ID, resolved by og project from its checked project ref." {
-    optional true
-  }
-  field saveVersion u32 "The game's save version, at least 1." {
-    optional true
-    min 1
-  }
-  field loading LoadingScreen "Who draws the loader; omitted means engine." {
-    optional true
-  }
-  field flow ProjectStartupFlow "Dialogue to start before GameDesc.start." {
-    optional true
-  }
-  field profile ProjectProfile "Normalized profile; omitted means 3d. Tools always emit this field." {
-    optional true
-  }
+```rust
+/// Checked project.ts startup data for CreateOptions.project on both hosts. Not project source text or the full manifest. Omitted simulation fields retain GameDesc defaults; conflicting explicit values refuse creation.
+pub struct ProjectStartup {
+    /// Fixed ticks per second, 1 to 240.
+    #[og::min(1)]
+    #[og::max(240)]
+    #[og::optional]
+    pub tick: u32,
+    /// The project's deterministic seed; CreateOptions.seed is a separate replay override.
+    #[og::optional]
+    pub seed: u32,
+    /// Startup scene names to physical cooked IDs, resolved by og project from checked project refs; no scene contents or pack assembly.
+    #[og::optional]
+    pub scenes: Map<String>,
+    /// Initial scene name.
+    #[og::optional]
+    pub scene: String,
+    /// The look's physical cooked ID, resolved by og project from its checked project ref.
+    #[og::optional]
+    pub look: String,
+    /// The game's save version, at least 1.
+    #[og::min(1)]
+    #[og::optional]
+    pub saveVersion: u32,
+    /// Who draws the loader; omitted means engine.
+    #[og::optional]
+    pub loading: LoadingScreen,
+    /// Dialogue to start before GameDesc.start.
+    #[og::optional]
+    pub flow: ProjectStartupFlow,
+    /// Normalized profile; omitted means 3d. Tools always emit this field.
+    #[og::optional]
+    pub profile: ProjectProfile,
 }
 ```
 
-<sub>Module `game` line 26</sub>
+<sub>Module `game` line 31</sub>

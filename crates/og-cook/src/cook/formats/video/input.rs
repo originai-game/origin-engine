@@ -95,7 +95,7 @@ fn media_path(root: &Path, file: &str) -> Result<PathBuf, String> {
 
 /// Read a canonical video ID or project-relative declaration for source tools, using the cook's
 /// discovery, closed evaluator, schema and module-relative path rules.
-/// Returns the owning module's root and normalized declaration, not OGT.
+/// Returns the owning module's root and normalized declaration.
 pub fn read(root: &Path, id: &str) -> Result<(PathBuf, VideoDecl), String> {
     let project = source_project::Project::open(root).map_err(|e| e.to_string())?;
     let index = source_index::Index::open(root, &project).map_err(|e| e.to_string())?;

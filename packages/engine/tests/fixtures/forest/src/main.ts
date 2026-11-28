@@ -1,5 +1,5 @@
 // R6's forest: rows of palms from 6 m to 300 m down -z, the far ones drawn
-// as the palm's octahedral impostor (assets/models/palm.glb.ogt: from
+// as the palm's octahedral impostor (content/models/palm.ts: from
 // about 26 m, where a 128 px frame's texel covers a pixel; `dump_entity
 // far` reports lod 1, the level after the full mesh), and `bias 0`
 // drawing every one as its full mesh to compare.

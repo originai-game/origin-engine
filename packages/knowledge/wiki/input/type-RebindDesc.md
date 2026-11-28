@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -18,16 +18,21 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `binding` | `InputBinding` | `{}` | — | — | — | The new binding; for a part, its control is the part's. |
 | `policy` | `ConflictPolicy` | `"refuse"` | — | — | — | What to do with a control another action holds. |
 
-```ogt
-struct RebindDesc {
-  doc "A player's rebinding of one slot of an action."
-  desc true
-  field action String "The action."
-  field slot u32 "Which binding: 0 the first; one past the last adds one."
-  field part String "A composite's part to change (`up`, `down`, `left`, `right`, `negative`, `positive`); empty sets the whole binding."
-  field binding InputBinding "The new binding; for a part, its control is the part's."
-  field policy ConflictPolicy "What to do with a control another action holds."
+```rust
+/// A player's rebinding of one slot of an action.
+#[og::desc]
+pub struct RebindDesc {
+    /// The action.
+    pub action: String,
+    /// Which binding: 0 the first; one past the last adds one.
+    pub slot: u32,
+    /// A composite's part to change (`up`, `down`, `left`, `right`, `negative`, `positive`); empty sets the whole binding.
+    pub part: String,
+    /// The new binding; for a part, its control is the part's.
+    pub binding: InputBinding,
+    /// What to do with a control another action holds.
+    pub policy: ConflictPolicy,
 }
 ```
 
-<sub>Module `input` line 163</sub>
+<sub>Module `input` line 221</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`terrain`](../terrain.md) · [index](../index.md)
 
@@ -17,20 +17,24 @@ The terrain under a point.
 | `hole` | `boolean` | `false` | — | — | — | Whether the point is over one of its holes: nothing collides there, and `height` is the surface the hole was cut from. |
 | `layer` | `number` | `0` | — | — | — | The dominant material layer index at this point from the control map (0 when the terrain has no control map). |
 
-```ogt
-struct TerrainSample {
-  doc "The terrain under a point."
-  field height f32 "The world y of the surface (the triangles drawn at the finest level and collided with) on the terrain's up axis through (x, z): straight down for a terrain turned only about y." {
-    unit m
-  }
-  field normal Vector3 "The surface normal, smoothed between samples as the renderer shades it."
-  field slope f32 "The normal's angle from straight up." {
-    unit deg
-  }
-  field inside bool "Whether the point is over the terrain (outside, the nearest edge answers)."
-  field hole bool "Whether the point is over one of its holes: nothing collides there, and `height` is the surface the hole was cut from."
-  field layer u32 "The dominant material layer index at this point from the control map (0 when the terrain has no control map)."
+```rust
+/// The terrain under a point.
+pub struct TerrainSample {
+    /// The world y of the surface (the triangles drawn at the finest level and collided with) on the terrain's up axis through (x, z): straight down for a terrain turned only about y.
+    #[og::unit(m)]
+    pub height: f32,
+    /// The surface normal, smoothed between samples as the renderer shades it.
+    pub normal: Vector3,
+    /// The normal's angle from straight up.
+    #[og::unit(deg)]
+    pub slope: f32,
+    /// Whether the point is over the terrain (outside, the nearest edge answers).
+    pub inside: bool,
+    /// Whether the point is over one of its holes: nothing collides there, and `height` is the surface the hole was cut from.
+    pub hole: bool,
+    /// The dominant material layer index at this point from the control map (0 when the terrain has no control map).
+    pub layer: u32,
 }
 ```
 
-<sub>Module `terrain` line 464</sub>
+<sub>Module `terrain` line 513</sub>

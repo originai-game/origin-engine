@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`net`](../net.md) · [index](../index.md)
 
@@ -22,15 +22,18 @@ og.net.submitInput<C extends AnyComponent>(world: World, component: C, value: Pa
 
 Binding symbol `og_net_submit_input` · publish builds: kept
 
-```ogt
-fn submitInput {
-  doc "Give this peer's player's input when og.net.shape named an input component: its fields as og.net.submit's (`player` and `tick` are the engine's). It holds until the next call. Callable from a system."
-  generic C AnyComponent
-  param world World "The world."
-  param component C "The input component og.net.shape named."
-  param value Partial.Value.C "Its fields; omitted ones take their defaults."
-  returns Result.Void "Refused for another component than the shape's, or a field that does not fit."
+```rust
+/// Give this peer's player's input when og.net.shape named an input component: its fields as og.net.submit's (`player` and `tick` are the engine's). It holds until the next call. Callable from a system.
+#[og::returns("Refused for another component than the shape's, or a field that does not fit.")]
+pub fn submitInput<C: AnyComponent>(
+    /// The world.
+    world: World,
+    /// The input component og.net.shape named.
+    component: C,
+    /// Its fields; omitted ones take their defaults.
+    value: Partial<Value<C>>,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `net` line 206</sub>
+<sub>Module `net` line 264</sub>

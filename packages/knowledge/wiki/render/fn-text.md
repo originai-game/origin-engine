@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -23,14 +23,17 @@ og.render.text(world: World, desc?: TextDesc): Result<void>
 
 Binding symbol `og_render_text` · publish builds: kept
 
-```ogt
-fn text {
-  doc "Draw text this frame. Systems and commands may call it; the list is cleared at every tick, so submit it every tick the text should show. Multi-page fonts are drawn page by page with one layout."
-  aliases "draw text, world text, label"
-  param world World "The world whose renderer draws it."
-  param desc TextDesc "The font, text, placement and colour."
-  returns Result.Void "Refused for a dead font."
+```rust
+/// Draw text this frame. Systems and commands may call it; the list is cleared at every tick, so submit it every tick the text should show. Multi-page fonts are drawn page by page with one layout.
+#[og::aliases("draw text, world text, label")]
+#[og::returns("Refused for a dead font.")]
+pub fn text(
+    /// The world whose renderer draws it.
+    world: World,
+    /// The font, text, placement and colour.
+    desc: TextDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `render` line 3251</sub>
+<sub>Module `render` line 3695</sub>

@@ -36,7 +36,7 @@ chooses the one a world steps, and a world may switch it at run time (a
 `physics2d`, loaded on its first call. In 2D
 bodies move in the xy plane and rotate about z; a transform keeps its z.
 Every record below is in the IDL's physics module
-(`crates/og-api/api/physics.ogt`), and og-runtime links og-physics for both
+(`crates/og-api/api/physics.rs`), and og-runtime links og-physics for both
 hosts; the readouts (`ropePoints`, `clothPoints`, `fluidParticles`,
 `waterHeight`, `vehicleWheels`, `ragdollPose`) and the rig from an og-anim
 skeleton (`ragdollRigFromSkeleton`, `setRagdollRig`) are `og.physics`
@@ -56,7 +56,7 @@ functions.
 | `world_pose(e, local, parent_of, transform_of)` | an entity's world position and rotation down the `og.Parent` chain (`og.Parent` is registered here by schema, like `og.Transform`) |
 | `SYSTEM_NAME` | `og.physics`, the system's and the state block's name |
 
-## Records (for `api/physics.ogt`)
+## Records (for `api/physics.rs`)
 
 Field order, names and storage types are the layout; the IDL declares them
 exactly so (an IDL record of the same name and layout is adopted). Codes
@@ -282,7 +282,7 @@ their means.
 ## Beyond rigid bodies
 
 Components over the same rapier world and state block (each mechanism's `schema.rs`,
-reached from TypeScript through `crates/og-api/api/physics.ogt`'s physics module):
+reached from TypeScript through `crates/og-api/api/physics.rs`'s physics module):
 
 | Record | What the step does with it |
 |---|---|

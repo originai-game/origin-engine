@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -37,111 +37,113 @@ Token `og.Cloth`, registered under the schema name `og.Cloth`; its value type is
 | `visible` | `boolean` | `true` | — | — | — | Whether the renderer draws it. |
 | `simulation` | `Simulation` | `"gameplay"` | — | — | — | gameplay (in the tick, world state) or visual (on the GPU, for looks only). |
 
-```ogt
-component Cloth {
-  doc "A small-step XPBD cloth: a columns by rows grid, pinned to its entity, with stretch, dihedral bending, long-range attachments, relative-air drag and lift, and self-collision. Velocities and area-lumped inverse masses are explicit world state; there is no self-collision speed cap."
-  aliases "flag, banner, curtain, sail, Unity Cloth, Unreal Chaos Cloth"
-  field columns u32 "Points across." {
-    default 12
-    min 2
-    max 64
-  }
-  field rows u32 "Points down." {
-    default 12
-    min 2
-    max 64
-  }
-  field spacing f32 "The rest distance between neighbouring points." {
-    default 0.15
-    min 0.001
-    unit m
-    tunable true
-  }
-  field pins u32 "Which points are pinned, a sum of PIN_* bits (1 top row, 2 top corners, 4 left column, 8 top rings)." {
-    default 1
-  }
-  field stiffness f32 "Physical XPBD stretch stiffness in N/m (0: off)." {
-    default 100000
-    min 0
-    tunable true
-  }
-  field bending f32 "Physical XPBD dihedral stiffness (0: off)." {
-    min 0
-    tunable true
-  }
-  field tether f32 "Long-range attachment stiffness in N/m (0: off)." {
-    min 0
-    tunable true
-  }
-  field density f32 "Surface mass density in kg/m² (0: fixed)." {
-    default 1
-    min 0
-  }
-  field drag f32 "Quadratic relative-air drag coefficient (0: off)." {
-    min 0
-    tunable true
-  }
-  field lift f32 "Relative-air lift coefficient (0: off)." {
-    min 0
-    tunable true
-  }
-  field iterations u32 "XPBD constraint passes per substep." {
-    default 8
-    min 1
-    max 64
-    tunable true
-  }
-  field damping f32 "Velocity decay rate (0: none): each substep h keeps 1 / (1 + damping * h) of a point's velocity." {
-    default 0.9
-    min 0
-    max 100
-    unit perSecond
-    tunable true
-  }
-  field gravityScale f32 "Multiplies og.Physics.gravity." {
-    default 1
-    min -10
-    max 10
-    tunable true
-  }
-  field wind Vector3 "Air velocity added to the per-point wind field. Drag and lift use air minus point velocity; both coefficients zero disable aerodynamic forces." {
-    unit mps
-    tunable true
-  }
-  field gust f32 "How much the wind varies over the cloth and the tick (0: steady)." {
-    default 0.6
-    min 0
-    max 2
-    tunable true
-  }
-  field radius f32 "The thickness it collides at (0: no collision)." {
-    default 0.04
-    min 0
-    unit m
-    tunable true
-  }
-  field thickness f32 "Self-collision: how far apart its points keep from the points of the cloth that are not their near neighbours (0: none). About `spacing` keeps a cloth that folds or piles up from passing through itself." {
-    min 0
-    unit m
-    tunable true
-  }
-  field substeps u32 "Small steps per tick, each integrating explicit velocity and solving iterations XPBD passes (0: off)." {
-    default 1
-    min 0
-    max 16
-  }
-  field friction f32 "How much of its sliding a point touching a solid loses each step (0: it slides freely; near 1 it sticks where it lands, so a cloth lowered onto the floor folds instead of spreading)." {
-    min 0
-    max 1
-    tunable true
-  }
-  field material Material "The material it is drawn with (og.render.standardMaterial); 0 is a plain cloth."
-  field visible bool "Whether the renderer draws it." {
-    default true
-  }
-  field simulation Simulation "gameplay (in the tick, world state) or visual (on the GPU, for looks only)." {
-  }
+```rust
+/// A small-step XPBD cloth: a columns by rows grid, pinned to its entity, with stretch, dihedral bending, long-range attachments, relative-air drag and lift, and self-collision. Velocities and area-lumped inverse masses are explicit world state; there is no self-collision speed cap.
+#[og::aliases("flag, banner, curtain, sail, Unity Cloth, Unreal Chaos Cloth")]
+#[og::component]
+pub struct Cloth {
+    /// Points across.
+    #[og::default(12)]
+    #[og::min(2)]
+    #[og::max(64)]
+    pub columns: u32,
+    /// Points down.
+    #[og::default(12)]
+    #[og::min(2)]
+    #[og::max(64)]
+    pub rows: u32,
+    /// The rest distance between neighbouring points.
+    #[og::default(0.15)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub spacing: f32,
+    /// Which points are pinned, a sum of PIN_* bits (1 top row, 2 top corners, 4 left column, 8 top rings).
+    #[og::default(1)]
+    pub pins: u32,
+    /// Physical XPBD stretch stiffness in N/m (0: off).
+    #[og::default(100000)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub stiffness: f32,
+    /// Physical XPBD dihedral stiffness (0: off).
+    #[og::min(0)]
+    #[og::tunable]
+    pub bending: f32,
+    /// Long-range attachment stiffness in N/m (0: off).
+    #[og::min(0)]
+    #[og::tunable]
+    pub tether: f32,
+    /// Surface mass density in kg/m² (0: fixed).
+    #[og::default(1)]
+    #[og::min(0)]
+    pub density: f32,
+    /// Quadratic relative-air drag coefficient (0: off).
+    #[og::min(0)]
+    #[og::tunable]
+    pub drag: f32,
+    /// Relative-air lift coefficient (0: off).
+    #[og::min(0)]
+    #[og::tunable]
+    pub lift: f32,
+    /// XPBD constraint passes per substep.
+    #[og::default(8)]
+    #[og::min(1)]
+    #[og::max(64)]
+    #[og::tunable]
+    pub iterations: u32,
+    /// Velocity decay rate (0: none): each substep h keeps 1 / (1 + damping * h) of a point's velocity.
+    #[og::default(0.9)]
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub damping: f32,
+    /// Multiplies og.Physics.gravity.
+    #[og::default(1)]
+    #[og::min(-10)]
+    #[og::max(10)]
+    #[og::tunable]
+    pub gravityScale: f32,
+    /// Air velocity added to the per-point wind field. Drag and lift use air minus point velocity; both coefficients zero disable aerodynamic forces.
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub wind: Vector3,
+    /// How much the wind varies over the cloth and the tick (0: steady).
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::max(2)]
+    #[og::tunable]
+    pub gust: f32,
+    /// The thickness it collides at (0: no collision).
+    #[og::default(0.04)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub radius: f32,
+    /// Self-collision: how far apart its points keep from the points of the cloth that are not their near neighbours (0: none). About `spacing` keeps a cloth that folds or piles up from passing through itself.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub thickness: f32,
+    /// Small steps per tick, each integrating explicit velocity and solving iterations XPBD passes (0: off).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(16)]
+    pub substeps: u32,
+    /// How much of its sliding a point touching a solid loses each step (0: it slides freely; near 1 it sticks where it lands, so a cloth lowered onto the floor folds instead of spreading).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub friction: f32,
+    /// The material it is drawn with (og.render.standardMaterial); 0 is a plain cloth.
+    pub material: Material,
+    /// Whether the renderer draws it.
+    #[og::default(true)]
+    pub visible: bool,
+    /// gameplay (in the tick, world state) or visual (on the GPU, for looks only).
+    pub simulation: Simulation,
 }
 ```
 
-<sub>Module `physics` line 1356</sub>
+<sub>Module `physics` line 1507</sub>

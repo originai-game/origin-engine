@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.flow.gesture(world: World, flow: Entity, desc?: FlowGestureDesc): Result<void
 
 Binding symbol `og_flow_gesture` · publish builds: kept
 
-```ogt
-fn gesture {
-  doc "Feed a deterministic swipe or drag gesture into active QTEs (mobile touch support). Systems may call it."
-  param world World "The world."
-  param flow Entity "The flow."
-  param desc FlowGestureDesc "The gesture kind (`swipe` or `drag`), direction (`up`, `down`, `left`, `right`) and drag progress."
-  returns Result.Void "Refused for an entity that is no flow or an invalid gesture."
+```rust
+/// Feed a deterministic swipe or drag gesture into active QTEs (mobile touch support). Systems may call it.
+#[og::returns("Refused for an entity that is no flow or an invalid gesture.")]
+pub fn gesture(
+    /// The world.
+    world: World,
+    /// The flow.
+    flow: Entity,
+    /// The gesture kind (`swipe` or `drag`), direction (`up`, `down`, `left`, `right`) and drag progress.
+    desc: FlowGestureDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `flow` line 397</sub>
+<sub>Module `flow` line 551</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.physics.castRayAll(world: World, desc?: RaycastAllDesc): Result<readonly Rayc
 
 Binding symbol `og_physics_cast_ray_all` · publish builds: kept
 
-```ogt
-fn castRayAll {
-  doc "Every collider along a ray within its reach, one hit each at its first crossing, nearest first (ties in collider entity order, so every host and run list them alike), at most `maxHits`: what a piercing shot passes through, everything under a cursor. The same view of the colliders as og.physics.castRay; its first hit is castRay's."
-  param world World "The world."
-  param desc RaycastAllDesc "The ray, the filter and the cap."
-  returns Result.List.RaycastHit "The hits, nearest first; empty when nothing is hit; refused for a zero direction."
+```rust
+/// Every collider along a ray within its reach, one hit each at its first crossing, nearest first (ties in collider entity order, so every host and run list them alike), at most `maxHits`: what a piercing shot passes through, everything under a cursor. The same view of the colliders as og.physics.castRay; its first hit is castRay's.
+#[og::returns("The hits, nearest first; empty when nothing is hit; refused for a zero direction.")]
+pub fn castRayAll(
+    /// The world.
+    world: World,
+    /// The ray, the filter and the cap.
+    desc: RaycastAllDesc,
+) -> Result<List<RaycastHit>> {
 }
 ```
 
-<sub>Module `physics` line 2372</sub>
+<sub>Module `physics` line 2613</sub>

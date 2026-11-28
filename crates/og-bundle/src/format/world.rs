@@ -722,7 +722,7 @@ impl BlobKind for Lightmap {
 // ── phase 2: terrain ─────────────────────────────────────────────────────
 
 row!(
-    /// The root of a terrain blob (an `.ogt` of `type terrain`).
+    /// The root of a terrain blob (a `file.terrain` declaration).
     TerrainMeta, "og.Terrain" {
         /// Extent along x and z in metres, centred on the terrain's origin.
         size_x: f32,

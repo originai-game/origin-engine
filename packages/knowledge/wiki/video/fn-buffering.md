@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`video`](../video.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.video.buffering(world: World): VideoBuffering
 
 Binding symbol `og_video_buffering` · publish builds: kept
 
-```ogt
-fn buffering {
-  doc "Presentation-only: whether any player with `wait` is currently buffering, its download progress, and the active quality tier."
-  param world World "The world."
-  returns VideoBuffering
+```rust
+/// Presentation-only: whether any player with `wait` is currently buffering, its download progress, and the active quality tier.
+pub fn buffering(
+    /// The world.
+    world: World,
+) -> VideoBuffering {
 }
 ```
 
-<sub>Module `video` line 83</sub>
+<sub>Module `video` line 109</sub>

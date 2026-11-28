@@ -1,0 +1,206 @@
+#![og::part(physics)]
+
+/// 3D height-field water centred on the entity at its rest level. Waves travel at waveSpeed with CFL substeps; moving hulls raise wakes. Finite-depth volumes merge by the highest enclosing level. og.Water on the same entity draws its heights.
+#[og::component]
+pub struct WaterSurface {
+    /// Grid points along each side.
+    #[og::default(64)]
+    #[og::min(8)]
+    #[og::max(256)]
+    pub resolution: u32,
+    /// The side of the square of water.
+    #[og::default(16)]
+    #[og::min(0.1)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub size: f32,
+    /// Vertical depth below the surface; zero disables the water volume.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub depth: f32,
+    /// How fast waves travel.
+    #[og::default(3)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub waveSpeed: f32,
+    /// Exponential wave velocity damping per second; zero preserves motion.
+    #[og::default(0.9)]
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub damping: f32,
+    /// Width of the absorbing border; zero disables it.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub spongeWidth: f32,
+    /// Extra exponential damping at the outer edge; zero disables it.
+    #[og::min(0)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub spongeDamping: f32,
+    /// How strongly bodies push waves.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub splash: f32,
+    /// Upward force per displaced cubic metre. Planar convex hulls and oriented boxes use clipped volume; other shapes approximate the immersed fraction. Zero disables lift.
+    #[og::default(9.81)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub buoyancy: f32,
+    /// How much a submerged body's velocity is slowed.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub drag: f32,
+}
+
+/// 2D shallow water: a width × depth pool at the entity's y, centred on its x. Waves travel at sqrt(gravity × depth), with CFL substeps and reflecting walls. Bodies crossing splash it and float by buoyancy; og.Water2D draws it.
+#[og::component]
+pub struct WaterLine {
+    /// The pool's width.
+    #[og::default(12)]
+    #[og::min(0.1)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub width: f32,
+    /// The pool's depth below the surface.
+    #[og::default(3)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub depth: f32,
+    /// Grid points along the surface.
+    #[og::default(96)]
+    #[og::min(4)]
+    #[og::max(512)]
+    pub columns: u32,
+    /// Exponential horizontal momentum damping per second; zero preserves motion.
+    #[og::default(2.5)]
+    #[og::min(0)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub damping: f32,
+    /// How strongly crossing bodies splash.
+    #[og::default(0.04)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub splash: f32,
+    /// The upward force on a submerged body per square metre of its box under water (0: bodies sink).
+    #[og::default(12)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub buoyancy: f32,
+    /// How much a submerged body's velocity is slowed.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub drag: f32,
+}
+
+/// Floats a rigid body in 2D or 3D, or a limp ragdoll's actual bone volumes; a 3D character swims. Cached collider-volume samples accumulate lift, drag and torque from one substep snapshot. Overlaps lift once at the highest enclosing level. Replaces the pool's automatic lift.
+#[og::aliases("bob on the sea, float on water, floating, buoyant hull")]
+#[og::component]
+pub struct Buoyancy {
+    /// The water's density, in og.Collider.density's units: the default 2 floats a body of the colliders' default density 1 half under, as wood floats; at 1 the same body hangs just under the surface, under it sinks.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::unit(kgPerM3)]
+    #[og::tunable]
+    pub waterDensity: f32,
+    /// Cells along each side of its colliders' box (1: one point at its centre; up to 12³ points): more follow its shape and the waves more closely.
+    #[og::default(4)]
+    #[og::min(1)]
+    #[og::max(12)]
+    pub samples: u32,
+    /// How much of its speed through the water it loses each second when fully under (in part when in part); off-centre cells slow its turning too, so it settles instead of bobbing.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub drag: f32,
+    /// How much of its spin it loses each second when fully under (in part when in part).
+    #[og::default(3)]
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(perSecond)]
+    #[og::tunable]
+    pub angularDrag: f32,
+    /// Written: the fraction of its hull under water after the last step (0 above it or out of water, 1 sunk): for wakes, splashes and a sinking ship; of a limp ragdoll's mass or a character's height.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::readonly]
+    pub submerged: f32,
+}
+
+/// Something crossed a water surface (an og.Water, og.WaterSurface or og.WaterLine): for splash particles and sounds. Read the next tick.
+#[og::event]
+pub struct Splash {
+    /// The water's entity.
+    pub water: Entity,
+    /// What crossed it.
+    pub entity: Entity,
+    /// Where it crossed the surface.
+    #[og::unit(m)]
+    #[og::worldspace(world)]
+    pub point: Vector3,
+    /// Its vertical speed (negative going in).
+    #[og::unit(mps)]
+    pub speed: f32,
+}
+
+/// The water at a point (og.physics.water): whose it is, where its surface stands over the point and how it moves there.
+pub struct WaterPoint {
+    /// The water's entity (its og.Water, og.WaterSurface or og.WaterLine).
+    pub water: Entity,
+    /// The surface over the point (world y), as it is drawn: og.physics.waterHeight's.
+    #[og::unit(m)]
+    pub height: f32,
+    /// How far the enclosed point is below the surface.
+    #[og::unit(m)]
+    pub depth: f32,
+    /// How the water moves at the surface there: a sea's waves carrying it round, a river's current, a splash's rise; zero on still water.
+    #[og::unit(mps)]
+    pub velocity: Vector3,
+    /// How the water's velocity changes there (a sea's waves; zero elsewhere): what a floating thing feels beside gravity.
+    #[og::unit(mps2)]
+    pub acceleration: Vector3,
+    /// The surface's unit normal there: up on still water, leaning with a wave's slope (z is 0 on an og.WaterLine).
+    pub normal: Vector3,
+}
+
+/// The highest water volume enclosing the world point, between its surface and depth below it: its entity, surface height, submerged depth, motion and slope. Null above, below or outside all volumes. Inside a system reads og.Water and og.Transform.
+#[og::aliases(
+    "is underwater, water depth, in water, swimming, water current, flow velocity, wave normal, water at point"
+)]
+#[og::returns(
+    "Null over no water. An og.Water drawn over a mesh (`geometry`) is water only over its triangles, still, at their height."
+)]
+pub fn water(
+    /// The world.
+    world: World,
+    /// The point, in world space, in metres (an og.WaterLine reads x and y).
+    point: Vector3,
+) -> Result<Option<WaterPoint>> {
+}
+
+/// The water's surface at a point (world y), as it is drawn: an og.Water's level, with its sea's waves (og.Water.wind) or its river's course at this tick, plus the waves bodies raised on an og.WaterSurface or og.WaterLine (at `x`; `z` ignored) as the last step left them. For boats that bob and spray that starts on the surface.
+#[og::returns("Refused for an entity without water; outside the water, its rest level.")]
+pub fn waterHeight(
+    /// The world.
+    world: World,
+    /// The water's entity.
+    entity: Entity,
+    /// World x, in metres.
+    x: f32,
+    /// World z, in metres (3D).
+    z: f32,
+) -> Result<f32> {
+}

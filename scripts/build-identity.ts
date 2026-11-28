@@ -33,7 +33,7 @@ function walk(dir: string): string[] {
     if (["target", "node_modules", ".git", ".og", "cooked", "og-out", "installs", "references"].includes(entry.name) || entry.isSymbolicLink()) return [];
     const path = `${dir}/${entry.name}`;
     if (entry.isDirectory()) return walk(path);
-    return /\.(rs|ogt|toml|lock|wgsl|ts|tsx|js|json|c|h|cpp|hpp|cxx|inc|inl|css|glsl|html)$/.test(path) && !path.endsWith("og-assets.json") && path !== "packages/engine/src/build-identity.ts" ? [path] : [];
+    return /\.(rs|toml|lock|wgsl|ts|tsx|js|json|c|h|cpp|hpp|cxx|inc|inl|css|glsl|html)$/.test(path) && !path.endsWith("og-assets.json") && path !== "packages/engine/src/build-identity.ts" ? [path] : [];
   });
 }
 const sources = ["Cargo.lock", "Cargo.toml", "rust-toolchain.toml", "scripts/build-identity.ts", ...walk("crates"), ...walk("third_party"), ...walk("packages/engine/src"), ...walk("packages/engine/shell")];

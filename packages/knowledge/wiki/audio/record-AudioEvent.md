@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`audio`](../audio.md) · [index](../index.md)
 
@@ -64,100 +64,105 @@ Token `og.AudioEvent`, registered under the schema name `og.AudioEvent`; its val
 | `bag` | `number` | `0` | — | — | read only | A shuffle's sounds already played this round, one bit each (written by og.audioEvents). |
 | `voices` | `number` | `0` | — | — | read only | Its voices playing now (written by og.audioEvents). |
 
-```ogt
-component AudioEvent {
-  doc "An audio event: one of a set of sounds played on each trigger, with pitch and volume jitter, a cooldown and a voice limit (footsteps, impacts, gunshots). Set `trigger` to play it."
-  doc "The og.audioEvents system (before og.audio) picks the sound and the jitter from the engine's own random stream (og.Rng's seed forked with the label og.audio, kept in the world), so the same seed and triggers play the same sounds on every host and replay. Each play spawns a voice entity, an og.AudioSource parented to this one, despawned when it ends; only `played`, `last`, `index`, `bag` and `voices` feed back."
-  group "Sounds"
-  field sounds List.Sound.8 "The variations (og.load.sound or og.audio.createSound); 0s are skipped."
-  field weights List.f32.8 "Weights of a random pick, by position in `sounds`; past the list's length 1."
-  field order AudioEventOrder "How the next sound is chosen." {
-    default random
-  }
-  group "Level and pitch"
-  field volume f32 "Linear gain." {
-    default 1
-    min 0
-    max 4
-    tunable true
-  }
-  field volumeJitter f32 "Each play's volume varies uniformly by up to this many dB either way." {
-    min 0
-    max 24
-    unit db
-    tunable true
-  }
-  field playbackRate f32 "Playback rate." {
-    default 1
-    min 0.0625
-    max 16
-    tunable true
-  }
-  field pitchJitter f32 "Each play's pitch varies uniformly by up to this many semitones either way." {
-    min 0
-    max 24
-    tunable true
-  }
-  group "Limits"
-  field cooldown f32 "A trigger sooner than this after the last play is ignored (and still reset)." {
-    min 0
-    max 60
-    unit s
-    tunable true
-  }
-  field maxVoices u32 "The most voices of this event at once; 0 is no limit." {
-    min 0
-    max 64
-  }
-  field steal bool "At maxVoices, the oldest voice is stopped (SOUND_STOPPED) for the new one; false ignores the trigger instead." {
-    default true
-  }
-  group "Voices"
-  field bus AudioBus "The bus its voices play on." {
-    default sfx
-  }
-  field userBus u32 "A user bus its voices play into instead (AudioSource.userBus)." {
-    min 0
-    max 15
-  }
-  field spatial bool "Its voices are spatial, heard at this entity's world transform."
-  field refDistance f32 "AudioSource.refDistance of its voices." {
-    default 1
-    min 0
-    unit m
-    tunable true
-  }
-  field maxDistance f32 "AudioSource.maxDistance of its voices." {
-    default 100
-    min 0
-    unit m
-    tunable true
-  }
-  field priority u32 "AudioSource.priority of its voices." {
-    default 128
-    min 0
-    max 255
-  }
-  group "Trigger"
-  field trigger bool "Set true to play it this tick; the engine sets it back to false."
-  group "State"
-  field played u32 "Plays so far (written by og.audioEvents)." {
-    readonly true
-  }
-  field last f64 "The world time of the last play (written by og.audioEvents)." {
-    unit s
-    readonly true
-  }
-  field index u32 "The position in `sounds` played last (written by og.audioEvents)." {
-    readonly true
-  }
-  field bag u32 "A shuffle's sounds already played this round, one bit each (written by og.audioEvents)." {
-    readonly true
-  }
-  field voices u32 "Its voices playing now (written by og.audioEvents)." {
-    readonly true
-  }
+```rust
+/// An audio event: one of a set of sounds played on each trigger, with pitch and volume jitter, a cooldown and a voice limit (footsteps, impacts, gunshots). Set `trigger` to play it.
+/// The og.audioEvents system (before og.audio) picks the sound and the jitter from the engine's own random stream (og.Rng's seed forked with the label og.audio, kept in the world), so the same seed and triggers play the same sounds on every host and replay. Each play spawns a voice entity, an og.AudioSource parented to this one, despawned when it ends; only `played`, `last`, `index`, `bag` and `voices` feed back.
+#[og::component]
+pub struct AudioEvent {
+    #[og::group("Sounds")]
+    /// The variations (og.load.sound or og.audio.createSound); 0s are skipped.
+    pub sounds: List<Sound, 8>,
+    /// Weights of a random pick, by position in `sounds`; past the list's length 1.
+    pub weights: List<f32, 8>,
+    /// How the next sound is chosen.
+    #[og::default(random)]
+    pub order: AudioEventOrder,
+    #[og::group("Level and pitch")]
+    /// Linear gain.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(4)]
+    #[og::tunable]
+    pub volume: f32,
+    /// Each play's volume varies uniformly by up to this many dB either way.
+    #[og::min(0)]
+    #[og::max(24)]
+    #[og::unit(db)]
+    #[og::tunable]
+    pub volumeJitter: f32,
+    /// Playback rate.
+    #[og::default(1)]
+    #[og::min(0.0625)]
+    #[og::max(16)]
+    #[og::tunable]
+    pub playbackRate: f32,
+    /// Each play's pitch varies uniformly by up to this many semitones either way.
+    #[og::min(0)]
+    #[og::max(24)]
+    #[og::tunable]
+    pub pitchJitter: f32,
+    #[og::group("Limits")]
+    /// A trigger sooner than this after the last play is ignored (and still reset).
+    #[og::min(0)]
+    #[og::max(60)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub cooldown: f32,
+    /// The most voices of this event at once; 0 is no limit.
+    #[og::min(0)]
+    #[og::max(64)]
+    pub maxVoices: u32,
+    /// At maxVoices, the oldest voice is stopped (SOUND_STOPPED) for the new one; false ignores the trigger instead.
+    #[og::default(true)]
+    pub steal: bool,
+    #[og::group("Voices")]
+    /// The bus its voices play on.
+    #[og::default(sfx)]
+    pub bus: AudioBus,
+    /// A user bus its voices play into instead (AudioSource.userBus).
+    #[og::min(0)]
+    #[og::max(15)]
+    pub userBus: u32,
+    /// Its voices are spatial, heard at this entity's world transform.
+    pub spatial: bool,
+    /// AudioSource.refDistance of its voices.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub refDistance: f32,
+    /// AudioSource.maxDistance of its voices.
+    #[og::default(100)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub maxDistance: f32,
+    /// AudioSource.priority of its voices.
+    #[og::default(128)]
+    #[og::min(0)]
+    #[og::max(255)]
+    pub priority: u32,
+    #[og::group("Trigger")]
+    /// Set true to play it this tick; the engine sets it back to false.
+    pub trigger: bool,
+    #[og::group("State")]
+    /// Plays so far (written by og.audioEvents).
+    #[og::readonly]
+    pub played: u32,
+    /// The world time of the last play (written by og.audioEvents).
+    #[og::unit(s)]
+    #[og::readonly]
+    pub last: f64,
+    /// The position in `sounds` played last (written by og.audioEvents).
+    #[og::readonly]
+    pub index: u32,
+    /// A shuffle's sounds already played this round, one bit each (written by og.audioEvents).
+    #[og::readonly]
+    pub bag: u32,
+    /// Its voices playing now (written by og.audioEvents).
+    #[og::readonly]
+    pub voices: u32,
 }
 ```
 
-<sub>Module `audio` line 504</sub>
+<sub>Module `audio` line 532</sub>

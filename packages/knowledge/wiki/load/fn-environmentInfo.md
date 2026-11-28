@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`load`](../load.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.load.environmentInfo(world: World, asset: Asset): Result<EnvironmentInfo>
 
 Binding symbol `og_load_environment_info` · publish builds: kept
 
-```ogt
-fn environmentInfo {
-  doc "A ready uncooked environment's map and sizes."
-  param world World "The world that owns the asset."
-  param asset Asset "A handle og.load.environmentData answered."
-  returns Result.EnvironmentInfo "Refused while it is pending (say so), when it failed (with its reason) or for another kind of asset."
+```rust
+/// A ready uncooked environment's map and sizes.
+#[og::returns(
+    "Refused while it is pending (say so), when it failed (with its reason) or for another kind of asset."
+)]
+pub fn environmentInfo(
+    /// The world that owns the asset.
+    world: World,
+    /// A handle og.load.environmentData answered.
+    asset: Asset,
+) -> Result<EnvironmentInfo> {
 }
 ```
 
-<sub>Module `load` line 710</sub>
+<sub>Module `load` line 985</sub>

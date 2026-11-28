@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`input`](../input.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.input.device(world: World): InputDevice
 
 Binding symbol `og_input_device` · publish builds: kept
 
-```ogt
-fn device {
-  doc "The device the player used last: a key or the mouse, a pad (its family), or a touch. Prompts follow it live."
-  param world World "The world."
-  returns InputDevice
+```rust
+/// The device the player used last: a key or the mouse, a pad (its family), or a touch. Prompts follow it live.
+pub fn device(
+    /// The world.
+    world: World,
+) -> InputDevice {
 }
 ```
 
-<sub>Module `input` line 499</sub>
+<sub>Module `input` line 658</sub>

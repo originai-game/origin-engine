@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -20,12 +20,14 @@ og.procgen.bsp(desc?: BspDesc): Result<BspResult>
 
 Binding symbol `og_procgen_bsp` · publish builds: kept
 
-```ogt
-fn bsp {
-  doc "A BSP dungeon: rooms that never overlap, every floor cell reachable from every other."
-  param desc BspDesc "The area, the room sizes and the seed."
-  returns Result.BspResult "Refused for an area that cannot hold one room of minRoom with its padding."
+```rust
+/// A BSP dungeon: rooms that never overlap, every floor cell reachable from every other.
+#[og::returns("Refused for an area that cannot hold one room of minRoom with its padding.")]
+pub fn bsp(
+    /// The area, the room sizes and the seed.
+    desc: BspDesc,
+) -> Result<BspResult> {
 }
 ```
 
-<sub>Module `procgen` line 233</sub>
+<sub>Module `procgen` line 294</sub>

@@ -1,4 +1,4 @@
-// Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate.
+// Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate.
 // @origingame/engine API.
 
 // The Origin Engine API. Game code declares components and systems, and reads the world through typed views over engine memory.
@@ -2365,7 +2365,7 @@ export interface GameDesc {
    */
   readonly seed?: number;
   /**
-   * Scene names to cooked asset IDs, as `{ harbor: "scenes/harbor.ogt" }`; left unset, checked project.ts startup scenes.
+   * Scene names to cooked asset IDs, as `{ harbor: "base/scenes/harbor" }`; left unset, checked project.ts startup scenes.
    *
    * @default {}
    */
@@ -9239,14 +9239,14 @@ export type Lut = number & { readonly [handleType]: "Lut" };
 export type EnvironmentMap = number & { readonly [handleType]: "EnvironmentMap" };
 
 /**
- * A particle emitter asset for ParticleSystem.emitter, from og.load.emitter (an `.ogt` of `type particles`).
+ * A particle emitter asset for ParticleSystem.emitter, from og.load.emitter (a `file.particles` declaration).
  *
  * A generational handle: a number the engine hands out. A dead handle is an error value, never a crash.
  */
 export type ParticleEmitter = number & { readonly [handleType]: "ParticleEmitter" };
 
 /**
- * An effect material for og.Trail.effect and og.Beam.effect, from og.load.effect (an `.ogt` of `type effect`).
+ * An effect material for og.Trail.effect and og.Beam.effect, from og.load.effect (a `file.effect` declaration).
  *
  * A generational handle: a number the engine hands out. A dead handle is an error value, never a crash.
  */
@@ -11018,7 +11018,7 @@ export interface LookInfo {
   readonly look: Look;
   /** Its asset id. */
   readonly path: string;
-  /** Its name (the file's `name`, else its file name without `.ogt`). */
+  /** Its name (the declaration's `name`, else its content stem). */
   readonly name: string;
   /**
    * The looks it builds on, nearest first: asset ids under assets/ and built-in preset slugs.
@@ -12727,7 +12727,7 @@ export interface ReflectionProbe {
 
 
 /**
- * A material shader from og.load.shader (an `.ogt` of `type shader`): WGSL hooks of the lit shader, or with `mode full` its own vertex and fragment entries, and the parameters they read.
+ * A material shader from og.load.shader (a `file.shader` declaration): WGSL hooks of the lit shader, or with `mode full` its own vertex and fragment entries, and the parameters they read.
  *
  * A generational handle: a number the engine hands out. A dead handle is an error value, never a crash.
  */
@@ -14511,7 +14511,7 @@ export interface Mirror {
 }
 
 /**
- * A custom post pass from og.load.post (an `.ogt` of `type post`): a WGSL `post` function over the lit image and the parameters it reads.
+ * A custom post pass from og.load.post (a `file.post` declaration): a WGSL `post` function over the lit image and the parameters it reads.
  *
  * A generational handle: a number the engine hands out. A dead handle is an error value, never a crash.
  */
@@ -15049,7 +15049,7 @@ export interface FontInfo {
   /** Ascender minus descender plus the line gap. */
   readonly lineHeight: number;
   /**
-   * The icons of an icon set (an `.ogt` of `type icons`, SVGs cooked like a font for UiDesc.icons.font); 0 for a text font.
+   * The icons of an icon set (a `file.icons` declaration of SVGs cooked like a font for UiDesc.icons.font); 0 for a text font.
    */
   readonly icons: number;
 }
@@ -24028,7 +24028,7 @@ export interface TileLayerInfo {
   /** Whether it is drawn. */
   readonly visible: boolean;
   /**
-   * Whether og.Lighting2D lights it when its sprite layer is in the lit range (true unless the Tiled layer's bool property `lit` or the `.ogt` layer's `lit` line says false).
+   * Whether og.Lighting2D lights it when its sprite layer is in the lit range (true unless the Tiled layer's bool property `lit` or the `file.tilemap` layer's `lit` field says false).
    */
   readonly lit: boolean;
 }
@@ -24200,7 +24200,7 @@ export interface TilemapDesc {
    */
   readonly orientation?: TileOrientation;
   /**
-   * The tilesets' asset ids (tileset `.ogt` files, such as `tiles/dungeon.ogt`).
+   * The tilesets' asset ids (such as `base/tiles/dungeon`).
    *
    * @default []
    */
@@ -28924,7 +28924,7 @@ export interface UiRect {
  */
 export interface IconAtlasDesc {
   /**
-   * An icon set from og.load.font (an `.ogt` of `type icons` naming SVGs, such as the UI kit's iconoir set): its icons are distance-field glyphs, crisp at any size and tinted by their ink, named by the set; texture, columns, rows and names are then not used.
+   * An icon set from og.load.font (a `file.icons` naming SVGs, such as the UI kit's iconoir set): its icons are distance-field glyphs, crisp at any size and tinted by their ink, named by the set; texture, columns, rows and names are then not used.
    *
    * @default null
    */
@@ -29214,7 +29214,7 @@ export interface NumberFormatDesc {
 export type VectorArt = number & { readonly [handleType]: "VectorArt" };
 
 /**
- * A custom UI material resource (an `.ogt` of `type ui-material`) from og.load.uiMaterial.
+ * A custom UI material resource (a `file.uiMaterial` declaration) from og.load.uiMaterial.
  *
  * A generational handle: a number the engine hands out. A dead handle is an error value, never a crash.
  */
@@ -35695,7 +35695,7 @@ export interface Fracture2dDesc {
 
 
 // ── vfx ─────────────────────────────────────────────────────────
-// Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in an `.ogt` of `type vfx`: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds.
+// Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds.
 // An og.Vfx plays one from its startTick at its entity's MatrixWorld. Its visuals come from (asset, seed, startTick, the tick) alone, never world state, so a replay, restore or seek draws the same. In the tick the og.vfx system sends an og.VfxEvent for each `event` line, plays each `shake` and `sound`, and despawns an ended non-looping effect with its sounds (unless `despawn` is false).
 
 /**
@@ -39407,7 +39407,7 @@ export declare namespace og {
      */
     function fontInfo(world: World, font: Font): Result<FontInfo>;
     /**
-     * Load a cooked sound for the audio module. Sounds are `.wav`, `.mp3`, `.ogg` (Vorbis) and `.flac` files under assets/ (and procedural `.ogt` presets): og cook decodes each to 16-bit PCM and encodes it to QOA, so every format plays, streams and loops the same. The asset id keeps the source's extension (`audio/theme.mp3`).
+     * Load a cooked sound for the audio module. Sounds are `.wav`, `.mp3`, `.ogg` (Vorbis) and `.flac` files under assets/ (and procedural `file.sfx` declarations): og cook decodes each to 16-bit PCM and encodes it to QOA, so every format plays, streams and loops the same. The asset id keeps the source's extension (`audio/theme.mp3`).
      * A long sound can be cooked in chunks that follow the playheads (SoundInfo.chunks), so it is never resident whole; it plays sample for sample as the whole file would. A sound cooked in chunks cannot join a streaming group.
      *
      * @param world The world that owns the sound.
@@ -39451,18 +39451,18 @@ export declare namespace og {
      */
     function environmentSunRotation(world: World, map: EnvironmentMap, view: Vector3, azimuth: number): Result<EnvironmentSunTurn>;
     /**
-     * A particle emitter asset for ParticleSystem.emitter, from a cooked `.ogt` of `type particles`: its shape, emission, motion, look, rendering (billboards, meshes or 2D sprites), collision, sub-emitters and events. Every line runs the same in compute and on the CPU path. The textures, texture array, mesh model, effect material and sub-emitters it names are loaded with it (a sub-emitter that fires its parent is refused); while the array's streaming group is not resident its systems draw nothing. Loaded once per path.
+     * A particle emitter asset for ParticleSystem.emitter, from a cooked `file.particles` declaration: its shape, emission, motion, look, rendering (billboards, meshes or 2D sprites), collision, sub-emitters and events. Every line runs the same in compute and on the CPU path. The textures, texture array, mesh model, effect material and sub-emitters it names are loaded with it (a sub-emitter that fires its parent is refused); while the array's streaming group is not resident its systems draw nothing. Loaded once per path.
      *
      * @param world The world whose renderer owns it.
-     * @param path The asset id, such as `fx/sparks.ogt`.
+     * @param path The asset id, such as `base/fx/sparks`.
      * @returns Refused for a path not in the bundle, or a texture, texture array, model or sub-emitter it cannot load.
      */
     function emitter(world: World, path: string): Result<ParticleEmitter>;
     /**
-     * An effect material for og.Trail.effect and og.Beam.effect, from a cooked `.ogt` of `type effect` (the file emitters and composed effects name with `effect`): its textures, UV motion, erosion, fresnel and hook shader, loaded with it. Loaded once per path.
+     * An effect material for og.Trail.effect and og.Beam.effect, from a cooked `file.effect` declaration (referenced by emitters and composed effects): its textures, UV motion, erosion, fresnel and hook shader, loaded with it. Loaded once per path.
      *
      * @param world The world whose renderer owns it.
-     * @param path The asset id, such as `fx/slash.ogt`.
+     * @param path The asset id, such as `base/fx/slash`.
      * @returns Refused for a path not in the bundle, not an effect, or a texture or shader it cannot load.
      */
     function effect(world: World, path: string): Result<EffectMaterial>;
@@ -39500,7 +39500,7 @@ export declare namespace og {
     function uiMaterial(world: World, path: string): Result<UiMaterial>;
     /**
      * Load a cooked texture for og.render.sprite and a document's `<img>`, as three.js TextureLoader.load.
-     * Sources are PNG, JPEG or KTX2 files under assets/ (`texture { kind color|normal|linear|pixel }` in `<file>.ogt`). A KTX2's `KTXorientation` and `KTXswizzle` are honoured: one that is not `rd` and `rgba` is decoded, flipped to rows top to bottom and swizzled, and cooked again; one that is (Basis ETC1S or UASTC, or RGBA8, of a colour or linear kind) is taken as it is.
+     * Sources are PNG, JPEG or KTX2 files imported with `file.import({ kind: "texture", ... })`. A KTX2's `KTXorientation` and `KTXswizzle` are honoured: one that is not `rd` and `rgba` is decoded, flipped to rows top to bottom and swizzled, and cooked again; one that is (Basis ETC1S or UASTC, or RGBA8, of a colour or linear kind) is taken as it is.
      *
      * @param world The world whose renderer owns the texture.
      * @param path The texture's asset id, such as `textures/stone.png`.
@@ -39612,7 +39612,7 @@ export declare namespace og {
      */
     function flipbook(world: World, path: string): Result<FlipbookInfo>;
     /**
-     * Load a cooked map (a tilemap `.ogt`, a Tiled `.tmj` or an LDtk `.ldtk`), its tilesets and their textures. Loading the same path again answers the same handles.
+     * Load a cooked map (a `file.tilemap`, a Tiled `.tmj` or an LDtk `.ldtk`), its tilesets and their textures. Loading the same path again answers the same handles.
      *
      * @param world The world whose renderer and tilemaps own it.
      * @param path The map's asset id, such as `maps/room.tmj`.
@@ -39636,18 +39636,18 @@ export declare namespace og {
      */
     function videoInfo(world: World, video: Video): Result<VideoInfo>;
     /**
-     * Load a timeline: an `.ogt` of `type timeline` (the og.timeline module's file: duration, paths and tracks of keys), cooked with its caption files imported. Loaded once per path; play it with an og.Timeline whose asset is the handle, or `timeline:play:<name>` on the command channel.
+     * Load a timeline: a `file.timeline` declaration (the og.timeline module's file: duration, paths and tracks of keys), cooked with its caption files imported. Loaded once per path; play it with an og.Timeline whose asset is the handle, or `timeline:play:<name>` on the command channel.
      *
      * @param world The world.
-     * @param path The timeline's asset id, such as `timelines/intro.ogt`.
+     * @param path The timeline's asset id, such as `base/timelines/intro`.
      * @returns Refused for a content ID not declared in the bundle or a file that is not a timeline.
      */
     function timeline(world: World, path: string): Result<TimelineAsset>;
     /**
-     * Load a composed effect: an `.ogt` of `type vfx` (the og.vfx module's file) or an Effekseer effect (`.efkproj`, `.efkefc`) the cook converts, with every emitter, effect material, model, flipbook sheet and sound it names. Loaded once per path; play it with og.vfx.spawn or an og.Vfx whose asset is the handle.
+     * Load a composed effect: a `file.vfx` declaration (the og.vfx module's file) or an Effekseer effect (`.efkproj`, `.efkefc`) the cook converts, with every emitter, effect material, model, flipbook sheet and sound it names. Loaded once per path; play it with og.vfx.spawn or an og.Vfx whose asset is the handle.
      *
      * @param world The world.
-     * @param path The effect's asset id, such as `fx/fireball-impact.ogt` or `fx/slash.efkproj`.
+     * @param path The effect's asset id, such as `base/fx/fireball-impact` or `base/fx/slash`.
      * @returns Refused for a content ID not declared in the bundle, a file that is not a vfx, or an asset it names that will not load.
      */
     function vfx(world: World, path: string): Result<VfxAsset>;
@@ -42805,7 +42805,7 @@ export declare namespace og {
    */
   const VfxEvent: EventType<VfxEvent>;
   /**
-   * Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in an `.ogt` of `type vfx`: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds.
+   * Composed effects: one effect (a fireball's impact, a heal, a level-up) as a timeline of elements in a `file.vfx` declaration: emitters, meshes, trails, beams, lights, decals, glows, flipbooks, shakes and sounds.
    * An og.Vfx plays one from its startTick at its entity's MatrixWorld. Its visuals come from (asset, seed, startTick, the tick) alone, never world state, so a replay, restore or seek draws the same. In the tick the og.vfx system sends an og.VfxEvent for each `event` line, plays each `shake` and `sound`, and despawns an ended non-looping effect with its sounds (unless `despawn` is false).
    */
   namespace vfx {

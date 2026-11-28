@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`system`](../system.md) · [index](../index.md)
 
@@ -8,12 +8,14 @@ Module [`system`](../system.md) · [index](../index.md)
 
 A registered system.
 
-```ogt
-interface System {
-  # members follow, each quoted below
+```rust
+/// A registered system.
+#[og::custom]
+pub trait System {
+  // members follow, each quoted below
 ```
 
-<sub>Module `system` line 90</sub>
+<sub>Module `system` line 126</sub>
 
 <a id="member-System-name"></a>
 
@@ -27,11 +29,13 @@ readonly name: string
 
 Binding symbol `og_system_get_name` · publish builds: kept
 
-```ogt
-prop name String "The system's unique name."
+```rust
+/// The system's unique name.
+#[og::prop]
+const name: String;
 ```
 
-<sub>Module `system` line 93</sub>
+<sub>Module `system` line 129</sub>
 
 <a id="member-System-reads"></a>
 
@@ -45,11 +49,13 @@ readonly reads: readonly AnyReflected[]
 
 Binding symbol `og_system_get_reads` · publish builds: kept
 
-```ogt
-prop reads List.AnyReflected "What it reads."
+```rust
+/// What it reads.
+#[og::prop]
+const reads: List<AnyReflected>;
 ```
 
-<sub>Module `system` line 94</sub>
+<sub>Module `system` line 132</sub>
 
 <a id="member-System-writes"></a>
 
@@ -63,8 +69,10 @@ readonly writes: readonly AnyReflected[]
 
 Binding symbol `og_system_get_writes` · publish builds: kept
 
-```ogt
-prop writes List.AnyReflected "What it writes."
+```rust
+/// What it writes.
+#[og::prop]
+const writes: List<AnyReflected>;
 ```
 
-<sub>Module `system` line 95</sub>
+<sub>Module `system` line 135</sub>

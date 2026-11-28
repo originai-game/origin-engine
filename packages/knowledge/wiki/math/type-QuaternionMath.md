@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`math`](../math.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`math`](../math.md) · [index](../index.md)
 
 Pure functions over Quaternion, as three.js Quaternion's methods, each returning a new value. The value `quat`: `quat.multiply(a, b)`. The same bits on every host (trigonometry from + - * / and sqrt).
 
-```ogt
-interface QuaternionMath {
-  doc "Pure functions over Quaternion, as three.js Quaternion's methods, each returning a new value. The value `quat`: `quat.multiply(a, b)`. The same bits on every host (trigonometry from + - * / and sqrt)."
-  # members follow, each quoted below
+```rust
+/// Pure functions over Quaternion, as three.js Quaternion's methods, each returning a new value. The value `quat`: `quat.multiply(a, b)`. The same bits on every host (trigonometry from + - * / and sqrt).
+pub trait QuaternionMath {
+  // members follow, each quoted below
 ```
 
-<sub>Module `math` line 223</sub>
+<sub>Module `math` line 259</sub>
 
 <a id="member-QuaternionMath-multiply"></a>
 
@@ -35,17 +35,18 @@ QuaternionMath.multiply(a: Quaternion, b: Quaternion): Quaternion
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn multiply {
-  doc "a * b: b's rotation, then a's, as three.js Quaternion.multiplyQuaternions."
-  host false
-  param a Quaternion "The rotation applied second."
-  param b Quaternion "The rotation applied first."
-  returns Quaternion
-}
+```rust
+/// a * b: b's rotation, then a's, as three.js Quaternion.multiplyQuaternions.
+#[og::host(false)]
+fn multiply(
+    /// The rotation applied second.
+    a: Quaternion,
+    /// The rotation applied first.
+    b: Quaternion,
+) -> Quaternion;
 ```
 
-<sub>Module `math` line 225</sub>
+<sub>Module `math` line 261</sub>
 
 <a id="member-QuaternionMath-slerp"></a>
 
@@ -67,18 +68,20 @@ QuaternionMath.slerp(a: Quaternion, b: Quaternion, t: number): Quaternion
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn slerp {
-  doc "The spherical interpolation from a to b by t along the shorter arc, as three.js Quaternion.slerpQuaternions."
-  host false
-  param a Quaternion "The value at t = 0."
-  param b Quaternion "The value at t = 1."
-  param t f32 "The fraction, 0 to 1."
-  returns Quaternion
-}
+```rust
+/// The spherical interpolation from a to b by t along the shorter arc, as three.js Quaternion.slerpQuaternions.
+#[og::host(false)]
+fn slerp(
+    /// The value at t = 0.
+    a: Quaternion,
+    /// The value at t = 1.
+    b: Quaternion,
+    /// The fraction, 0 to 1.
+    t: f32,
+) -> Quaternion;
 ```
 
-<sub>Module `math` line 232</sub>
+<sub>Module `math` line 269</sub>
 
 <a id="member-QuaternionMath-fromEuler"></a>
 
@@ -99,19 +102,19 @@ QuaternionMath.fromEuler(angles: Vector3, order?: string): Quaternion
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn fromEuler {
-  doc "The rotation of Euler angles, as three.js Quaternion.setFromEuler: the x, y and z of `angles` in radians, applied in `order` (three.js Euler.order, intrinsic: \"XYZ\" turns about x, then the turned y, then the turned z)."
-  host false
-  param angles Vector3 "The angles about x, y and z, in radians."
-  param order String "\"XYZ\", \"YXZ\", \"ZXY\", \"ZYX\", \"YZX\" or \"XZY\"." {
-    default "XYZ"
-  }
-  returns Quaternion
-}
+```rust
+/// The rotation of Euler angles, as three.js Quaternion.setFromEuler: the x, y and z of `angles` in radians, applied in `order` (three.js Euler.order, intrinsic: "XYZ" turns about x, then the turned y, then the turned z).
+#[og::host(false)]
+fn fromEuler(
+    /// The angles about x, y and z, in radians.
+    angles: Vector3,
+    /// "XYZ", "YXZ", "ZXY", "ZYX", "YZX" or "XZY".
+    #[og::default("XYZ")]
+    order: String,
+) -> Quaternion;
 ```
 
-<sub>Module `math` line 240</sub>
+<sub>Module `math` line 279</sub>
 
 <a id="member-QuaternionMath-invert"></a>
 
@@ -131,16 +134,16 @@ QuaternionMath.invert(q: Quaternion): Quaternion
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn invert {
-  doc "The inverse rotation (the conjugate of a unit quaternion), as three.js Quaternion.invert."
-  host false
-  param q Quaternion "The rotation."
-  returns Quaternion
-}
+```rust
+/// The inverse rotation (the conjugate of a unit quaternion), as three.js Quaternion.invert.
+#[og::host(false)]
+fn invert(
+    /// The rotation.
+    q: Quaternion,
+) -> Quaternion;
 ```
 
-<sub>Module `math` line 249</sub>
+<sub>Module `math` line 288</sub>
 
 <a id="member-QuaternionMath-rotate"></a>
 
@@ -161,14 +164,15 @@ QuaternionMath.rotate(q: Quaternion, v: Vector3): Vector3
 
 Implemented by the TypeScript runtime over the members of this module: no binding symbol.
 
-```ogt
-fn rotate {
-  doc "The vector v turned by q: vec3.applyQuaternion(v, q), from the rotation's side."
-  host false
-  param q Quaternion "The rotation."
-  param v Vector3 "The vector."
-  returns Vector3
-}
+```rust
+/// The vector v turned by q: vec3.applyQuaternion(v, q), from the rotation's side.
+#[og::host(false)]
+fn rotate(
+    /// The rotation.
+    q: Quaternion,
+    /// The vector.
+    v: Vector3,
+) -> Vector3;
 ```
 
-<sub>Module `math` line 255</sub>
+<sub>Module `math` line 294</sub>

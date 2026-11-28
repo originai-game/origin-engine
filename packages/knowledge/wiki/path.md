@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `path` module
 
@@ -10,11 +10,11 @@ Make one with og.path.create, or declare it in a scene and find it with og.path.
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module path {
-  doc "Paths: a curve through or controlled by points, measured by arc length so a parameter t from 0 to 1 moves along it at an even speed. catmullRom passes through every point (tension 0.5), bezier chains cubic segments `p0 c0 c1 p1 c2 c3 p2 ...`, linear joins straight segments; a closed path joins its last point to its first and wraps t."
-  doc "Make one with og.path.create, or declare it in a scene and find it with og.path.find. Paths are assets, not world state."
-  # declarations follow, each on its own page
+```rust
+//! Paths: a curve through or controlled by points, measured by arc length so a parameter t from 0 to 1 moves along it at an even speed. catmullRom passes through every point (tension 0.5), bezier chains cubic segments `p0 c0 c1 p1 c2 c3 p2 ...`, linear joins straight segments; a closed path joins its last point to its first and wraps t.
+//! Make one with og.path.create, or declare it in a scene and find it with og.path.find. Paths are assets, not world state.
+#![og::module(path)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `path` line 1</sub>
@@ -46,24 +46,18 @@ Each is a factory, `Path(value?, options?)`, that makes one field of a component
 | <a id="column-Path"></a>`Path` | `Path` | `Uint32Array` | 2 | A Path handle field (0 is none). |
 | <a id="column-PathKind"></a>`PathKind` | `PathKind` | `Uint32Array` | 1 | A PathKind field: the variant's index. |
 
-```ogt
-column Path {
-  doc "A Path handle field (0 is none)."
-  array Uint32Array
-  stride 2
-  value Path
-}
+```rust
+/// A Path handle field (0 is none).
+#[og::column(array = Uint32Array, stride = 2, value = Path)]
+pub struct Path;
 ```
 
-<sub>Module `path` line 7</sub>
+<sub>Module `path` line 9</sub>
 
-```ogt
-column PathKind {
-  doc "A PathKind field: the variant's index."
-  array Uint32Array
-  stride 1
-  value PathKind
-}
+```rust
+/// A PathKind field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = PathKind)]
+pub struct PathKind;
 ```
 
-<sub>Module `path` line 21</sub>
+<sub>Module `path` line 23</sub>

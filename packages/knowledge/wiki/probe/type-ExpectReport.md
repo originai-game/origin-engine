@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ The expectations evaluated since the last call.
 | `unchecked` | `number` | `0` | — | — | — | Those that needed a renderer. |
 | `results` | `readonly ExpectResult[]` | `[]` | — | — | — | Each, in order. |
 
-```ogt
-struct ExpectReport {
-  doc "The expectations evaluated since the last call."
-  field passed u32 "Those that held."
-  field failed u32 "Those that did not."
-  field unchecked u32 "Those that needed a renderer."
-  field results List.ExpectResult "Each, in order."
+```rust
+/// The expectations evaluated since the last call.
+pub struct ExpectReport {
+    /// Those that held.
+    pub passed: u32,
+    /// Those that did not.
+    pub failed: u32,
+    /// Those that needed a renderer.
+    pub unchecked: u32,
+    /// Each, in order.
+    pub results: List<ExpectResult>,
 }
 ```
 
-<sub>Module `probe` line 780</sub>
+<sub>Module `probe` line 1055</sub>

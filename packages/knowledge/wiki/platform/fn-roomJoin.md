@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -23,14 +23,17 @@ og.platform.roomJoin(world: World, room: string): Result<void>
 
 Binding symbol `og_platform_room_join` · publish builds: kept
 
-```ogt
-fn roomJoin {
-  doc "Join a room by its id. The answer is og.RoomJoined (with ok false and `not_found` or `full` when it cannot); then og.RoomPeerJoined and og.RoomPeerLeft as others come and go."
-  aliases "join lobby, join match, join session"
-  param world World "The world."
-  param room String "The room's id: 1 to 64 of letters, digits, `.`, `_` and `-`."
-  returns Result.Void "Refused with no room host, while in or joining a room, or for a malformed id."
+```rust
+/// Join a room by its id. The answer is og.RoomJoined (with ok false and `not_found` or `full` when it cannot); then og.RoomPeerJoined and og.RoomPeerLeft as others come and go.
+#[og::aliases("join lobby, join match, join session")]
+#[og::returns("Refused with no room host, while in or joining a room, or for a malformed id.")]
+pub fn roomJoin(
+    /// The world.
+    world: World,
+    /// The room's id: 1 to 64 of letters, digits, `.`, `_` and `-`.
+    room: String,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `platform` line 589</sub>
+<sub>Module `platform` line 838</sub>

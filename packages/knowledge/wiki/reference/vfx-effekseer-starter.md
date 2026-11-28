@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt and checked effect pack catalogues by og api gen. -->
+<!-- Generated from crates/og-api/api/ and checked effect pack catalogues by og api gen. -->
 
 <a id="pack-effekseer-starter"></a>
 ### `vfx:effekseer-starter`

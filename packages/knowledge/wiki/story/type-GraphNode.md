@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ A node in a dialogue's graph.
 | `choices` | `readonly GraphChoice[]` | `[]` | — | — | — | Its choices, in order (hidden ones too). |
 | `to` | `readonly string[]` | `[]` | — | — | — | The nodes its own steps may jump to, every branch of its conditions counted (a choice's leads are its own). |
 
-```ogt
-struct GraphNode {
-  doc "A node in a dialogue's graph."
-  field title String "Its title."
-  field headers Json "Its normalized metadata, `{ title: \"kitchen\", \"og-flow\": \"base/segments/kitchen\" }`."
-  field choices List.GraphChoice "Its choices, in order (hidden ones too)."
-  field to List.String "The nodes its own steps may jump to, every branch of its conditions counted (a choice's leads are its own)."
+```rust
+/// A node in a dialogue's graph.
+pub struct GraphNode {
+    /// Its title.
+    pub title: String,
+    /// Its normalized metadata, `{ title: "kitchen", "og-flow": "base/segments/kitchen" }`.
+    pub headers: Json,
+    /// Its choices, in order (hidden ones too).
+    pub choices: List<GraphChoice>,
+    /// The nodes its own steps may jump to, every branch of its conditions counted (a choice's leads are its own).
+    pub to: List<String>,
 }
 ```
 
-<sub>Module `story` line 187</sub>
+<sub>Module `story` line 282</sub>

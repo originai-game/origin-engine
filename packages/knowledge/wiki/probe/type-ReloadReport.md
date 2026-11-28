@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -16,17 +16,21 @@ What a hot reload did. Components are re-registered by name and migrated field b
 | `dropped` | `readonly string[]` | `[]` | — | — | — | Components or fields that no longer exist, dropped with their data. |
 | `warnings` | `readonly string[]` | `[]` | — | — | — | Anything else worth reading, each naming the fix. |
 
-```ogt
-struct ReloadReport {
-  doc "What a hot reload did. Components are re-registered by name and migrated field by field through the schema."
-  field tick u32 "The tick the world was restored at."
-  field ms f32 "From bundle swap to restored world." {
-    unit ms
-  }
-  field migrated List.String "Fields carried across a layout change, as `Health.hp`."
-  field dropped List.String "Components or fields that no longer exist, dropped with their data."
-  field warnings List.String "Anything else worth reading, each naming the fix."
+```rust
+/// What a hot reload did. Components are re-registered by name and migrated field by field through the schema.
+pub struct ReloadReport {
+    /// The tick the world was restored at.
+    pub tick: u32,
+    /// From bundle swap to restored world.
+    #[og::unit(ms)]
+    pub ms: f32,
+    /// Fields carried across a layout change, as `Health.hp`.
+    pub migrated: List<String>,
+    /// Components or fields that no longer exist, dropped with their data.
+    pub dropped: List<String>,
+    /// Anything else worth reading, each naming the fix.
+    pub warnings: List<String>,
 }
 ```
 
-<sub>Module `probe` line 395</sub>
+<sub>Module `probe` line 528</sub>

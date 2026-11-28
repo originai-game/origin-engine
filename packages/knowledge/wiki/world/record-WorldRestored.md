@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`world`](../world.md) · [index](../index.md)
 
@@ -15,16 +15,17 @@ Token `og.WorldRestored`, registered under the schema name `og.WorldRestored`; i
 | `from` | `number` | `0` | — | `ticks` | — | The tick the world was at when the restore applied. |
 | `tick` | `number` | `0` | — | `ticks` | — | The saved tick: og.Time's tick right after the restore. |
 
-```ogt
-event WorldRestored {
-  doc "A world.restore applied: sent as the tick after it starts (after a mid-tick save, the first whole tick), not when the restore applies, so the world between the two hashes as the save did; read through world.events. The world came back as saved, request numbers and resources the session filled included; the session did not, so a system that reads this resets what belongs to the session."
-  field from u32 "The tick the world was at when the restore applied." {
-    unit ticks
-  }
-  field tick u32 "The saved tick: og.Time's tick right after the restore." {
-    unit ticks
-  }
+```rust
+/// A world.restore applied: sent as the tick after it starts (after a mid-tick save, the first whole tick), not when the restore applies, so the world between the two hashes as the save did; read through world.events. The world came back as saved, request numbers and resources the session filled included; the session did not, so a system that reads this resets what belongs to the session.
+#[og::event]
+pub struct WorldRestored {
+    /// The tick the world was at when the restore applied.
+    #[og::unit(ticks)]
+    pub from: u32,
+    /// The saved tick: og.Time's tick right after the restore.
+    #[og::unit(ticks)]
+    pub tick: u32,
 }
 ```
 
-<sub>Module `world` line 178</sub>
+<sub>Module `world` line 216</sub>

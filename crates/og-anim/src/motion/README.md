@@ -88,7 +88,7 @@ any redistribution. No weights are in this repository.
 
 ## Runtime
 
-The runtime's API is og-runtime's `og.motion` (`crates/og-api/api/motion.ogt`):
+The runtime's API is og-runtime's `og.motion` (`crates/og-api/api/motion.rs`):
 goals kept by the simulation, the model on og-render's device, its weights
 (`og-motion-train`'s `weights/engine/model.safetensors`, f16 with the pose
 library, 35.4 MB) shipped in `@origingame/engine` and cooked as

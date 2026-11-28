@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -19,20 +19,27 @@ The frame as data: deterministic, the same JSON on every host and backend for th
 | `ui` | `readonly DescribedUi[]` | `[]` | — | — | — | The UI elements in draw order. |
 | `prefabs` | `readonly DescribedPrefab[]` | `[]` | — | — | optional | The prefab instances in the world, by prefab id; absent in a world without one. |
 
-```ogt
-struct Description {
-  doc "The frame as data: deterministic, the same JSON on every host and backend for the same world."
-  field tick u32 "The tick."
-  field surface Option.UiSurface "The play surface."
-  field pass Option.PassSize "The entity-id pass; null without a scene."
-  field camera Option.DescribedCamera "The camera; null without a scene."
-  field entities List.DescribedEntity "The entities the main camera shows, nearest first (each names the views that also show it)."
-  field views List.DescribedView "The secondary cameras the frame draws, in its view order, each with what it shows."
-  field ui List.DescribedUi "The UI elements in draw order."
-  field prefabs List.DescribedPrefab "The prefab instances in the world, by prefab id; absent in a world without one." {
-    optional true
-  }
+```rust
+/// The frame as data: deterministic, the same JSON on every host and backend for the same world.
+pub struct Description {
+    /// The tick.
+    pub tick: u32,
+    /// The play surface.
+    pub surface: Option<UiSurface>,
+    /// The entity-id pass; null without a scene.
+    pub pass: Option<PassSize>,
+    /// The camera; null without a scene.
+    pub camera: Option<DescribedCamera>,
+    /// The entities the main camera shows, nearest first (each names the views that also show it).
+    pub entities: List<DescribedEntity>,
+    /// The secondary cameras the frame draws, in its view order, each with what it shows.
+    pub views: List<DescribedView>,
+    /// The UI elements in draw order.
+    pub ui: List<DescribedUi>,
+    /// The prefab instances in the world, by prefab id; absent in a world without one.
+    #[og::optional]
+    pub prefabs: List<DescribedPrefab>,
 }
 ```
 
-<sub>Module `probe` line 745</sub>
+<sub>Module `probe` line 1003</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`world`](../world.md) · [index](../index.md)
 
@@ -8,13 +8,13 @@ Module [`world`](../world.md) · [index](../index.md)
 
 The world a system, a command or a game callback is handed. Game code never holds a world beyond the call it was passed to.
 
-```ogt
-interface World {
-  doc "The world a system, a command or a game callback is handed. Game code never holds a world beyond the call it was passed to."
-  # members follow, each quoted below
+```rust
+/// The world a system, a command or a game callback is handed. Game code never holds a world beyond the call it was passed to.
+pub trait World {
+  // members follow, each quoted below
 ```
 
-<sub>Module `world` line 235</sub>
+<sub>Module `world` line 288</sub>
 
 <a id="member-World-tick"></a>
 
@@ -28,11 +28,13 @@ readonly tick: number
 
 Binding symbol `og_world_get_tick` · publish builds: kept
 
-```ogt
-prop tick u32 "Fixed steps taken since the world was created."
+```rust
+/// Fixed steps taken since the world was created.
+#[og::prop]
+const tick: u32;
 ```
 
-<sub>Module `world` line 238</sub>
+<sub>Module `world` line 290</sub>
 
 <a id="member-World-spawn"></a>
 
@@ -54,17 +56,18 @@ World.spawn(desc?: SpawnDesc): Result<Entity>
 
 Binding symbol `og_world_spawn` · publish builds: kept
 
-```ogt
-fn spawn {
-  custom true
-  doc "Spawn an entity."
-  aliases "instantiate, create entity, spawn object, Unity Instantiate, Godot add_child"
-  param desc SpawnDesc "Name, parent and initial transform."
-  returns Result.Entity "The new entity, or why it was refused (a duplicate name, a dead parent)."
-}
+```rust
+/// Spawn an entity.
+#[og::aliases("instantiate, create entity, spawn object, Unity Instantiate, Godot add_child")]
+#[og::custom]
+#[og::returns("The new entity, or why it was refused (a duplicate name, a dead parent).")]
+fn spawn(
+    /// Name, parent and initial transform.
+    desc: SpawnDesc,
+) -> Result<Entity>;
 ```
 
-<sub>Module `world` line 240</sub>
+<sub>Module `world` line 293</sub>
 
 <a id="member-World-despawn"></a>
 
@@ -86,17 +89,18 @@ World.despawn(entity: Entity): Result<void>
 
 Binding symbol `og_world_despawn` · publish builds: kept
 
-```ogt
-fn despawn {
-  custom true
-  doc "Despawn an entity and its descendants. Its name is free again once the despawn applies: at once between ticks; inside a system when the system returns, so a later system of the same tick may spawn the name again but the despawning system itself may not."
-  aliases "destroy entity, delete object, Unity Destroy, Godot queue_free"
-  param entity Entity "The entity."
-  returns Result.Void "Refused for a dead entity."
-}
+```rust
+/// Despawn an entity and its descendants. Its name is free again once the despawn applies: at once between ticks; inside a system when the system returns, so a later system of the same tick may spawn the name again but the despawning system itself may not.
+#[og::aliases("destroy entity, delete object, Unity Destroy, Godot queue_free")]
+#[og::custom]
+#[og::returns("Refused for a dead entity.")]
+fn despawn(
+    /// The entity.
+    entity: Entity,
+) -> Result<Void>;
 ```
 
-<sub>Module `world` line 248</sub>
+<sub>Module `world` line 301</sub>
 
 <a id="member-World-alive"></a>
 
@@ -116,15 +120,15 @@ World.alive(entity: Entity): boolean
 
 Binding symbol `og_world_alive` · publish builds: kept
 
-```ogt
-fn alive {
-  doc "Whether an entity handle is live."
-  param entity Entity "The entity."
-  returns bool
-}
+```rust
+/// Whether an entity handle is live.
+fn alive(
+    /// The entity.
+    entity: Entity,
+) -> bool;
 ```
 
-<sub>Module `world` line 256</sub>
+<sub>Module `world` line 309</sub>
 
 <a id="member-World-has"></a>
 
@@ -145,17 +149,17 @@ World.has<C extends AnyComponent>(entity: Entity, component: C): boolean
 
 Binding symbol `og_world_has` · publish builds: kept
 
-```ogt
-fn has {
-  doc "Whether an entity has a component: what its archetype holds, as world.get reads it. Inside a system or hook too, whatever the caller's query declares (a hook has none); a structural change the caller made is seen once it applies, when the caller returns."
-  generic C AnyComponent
-  param entity Entity "The entity."
-  param component C "The component token."
-  returns bool
-}
+```rust
+/// Whether an entity has a component: what its archetype holds, as world.get reads it. Inside a system or hook too, whatever the caller's query declares (a hook has none); a structural change the caller made is seen once it applies, when the caller returns.
+fn has<C: AnyComponent>(
+    /// The entity.
+    entity: Entity,
+    /// The component token.
+    component: C,
+) -> bool;
 ```
 
-<sub>Module `world` line 262</sub>
+<sub>Module `world` line 314</sub>
 
 <a id="member-World-insert"></a>
 
@@ -177,21 +181,24 @@ World.insert<C extends AnyComponent>(entity: Entity, component: C, value?: Parti
 
 Binding symbol `og_world_insert` · publish builds: kept
 
-```ogt
-fn insert {
-  custom true
-  doc "Add a component to an entity, or overwrite it when present. A structural change. Every field is checked against its reflected min/max before the component is changed; an out-of-range value returns an error, never a clamped value."
-  generic C AnyComponent
-  param entity Entity "The entity."
-  param component C "The component token."
-  param value Partial.Value.C "Field values; omitted fields take their defaults." {
-    optional true
-  }
-  returns Result.Void "Refused for a dead entity, an unregistered component or a field outside its reflected range."
-}
+```rust
+/// Add a component to an entity, or overwrite it when present. A structural change. Every field is checked against its reflected min/max before the component is changed; an out-of-range value returns an error, never a clamped value.
+#[og::custom]
+#[og::returns(
+    "Refused for a dead entity, an unregistered component or a field outside its reflected range."
+)]
+fn insert<C: AnyComponent>(
+    /// The entity.
+    entity: Entity,
+    /// The component token.
+    component: C,
+    /// Field values; omitted fields take their defaults.
+    #[og::optional]
+    value: Partial<Value<C>>,
+) -> Result<Void>;
 ```
 
-<sub>Module `world` line 270</sub>
+<sub>Module `world` line 321</sub>
 
 <a id="member-World-remove"></a>
 
@@ -212,18 +219,19 @@ World.remove<C extends AnyComponent>(entity: Entity, component: C): Result<void>
 
 Binding symbol `og_world_remove` · publish builds: kept
 
-```ogt
-fn remove {
-  custom true
-  doc "Remove a component from an entity. A structural change."
-  generic C AnyComponent
-  param entity Entity "The entity."
-  param component C "The component token."
-  returns Result.Void "Refused for a dead entity or a component it does not have."
-}
+```rust
+/// Remove a component from an entity. A structural change.
+#[og::custom]
+#[og::returns("Refused for a dead entity or a component it does not have.")]
+fn remove<C: AnyComponent>(
+    /// The entity.
+    entity: Entity,
+    /// The component token.
+    component: C,
+) -> Result<Void>;
 ```
 
-<sub>Module `world` line 282</sub>
+<sub>Module `world` line 335</sub>
 
 <a id="member-World-get"></a>
 
@@ -244,18 +252,18 @@ World.get<C extends AnyComponent>(entity: Entity, component: C): Result<Value<C>
 
 Binding symbol `og_world_get` · publish builds: kept
 
-```ogt
-fn get {
-  custom true
-  doc "Copy one entity's component value. For bulk work use a system's typed views."
-  generic C AnyComponent
-  param entity Entity "The entity."
-  param component C "The component token."
-  returns Result.Value.C
-}
+```rust
+/// Copy one entity's component value. For bulk work use a system's typed views.
+#[og::custom]
+fn get<C: AnyComponent>(
+    /// The entity.
+    entity: Entity,
+    /// The component token.
+    component: C,
+) -> Result<Value<C>>;
 ```
 
-<sub>Module `world` line 291</sub>
+<sub>Module `world` line 344</sub>
 
 <a id="member-World-set"></a>
 
@@ -277,19 +285,21 @@ World.set<C extends AnyComponent>(entity: Entity, component: C, value: Partial<V
 
 Binding symbol `og_world_set` · publish builds: kept
 
-```ogt
-fn set {
-  custom true
-  doc "Write some fields of one entity's component."
-  generic C AnyComponent
-  param entity Entity "The entity."
-  param component C "The component token."
-  param value Partial.Value.C "The fields to write."
-  returns Result.Void "Refused for a dead entity or a component it does not have."
-}
+```rust
+/// Write some fields of one entity's component.
+#[og::custom]
+#[og::returns("Refused for a dead entity or a component it does not have.")]
+fn set<C: AnyComponent>(
+    /// The entity.
+    entity: Entity,
+    /// The component token.
+    component: C,
+    /// The fields to write.
+    value: Partial<Value<C>>,
+) -> Result<Void>;
 ```
 
-<sub>Module `world` line 300</sub>
+<sub>Module `world` line 352</sub>
 
 <a id="member-World-resource"></a>
 
@@ -309,17 +319,19 @@ World.resource<R extends AnyResource>(resource: R): Result<Value<R>>
 
 Binding symbol `og_world_resource` · publish builds: kept
 
-```ogt
-fn resource {
-  custom true
-  doc "A resource's live value: the same handle every time, its fields typed reads and writes of the resource's packed record (no JSON; ease strings in the host timing codec). A read after an engine call or a system boundary sees the engine's value; writes reach the engine before the next engine call and when the system or command returns. Inside a system the resource must be among its reads or writes (writes to set a field): undeclared, it throws in a dev or release build naming the system and resource and fails the tick; a publish build refuses it and logs once per system."
-  generic R AnyResource
-  param resource R "The resource token."
-  returns Result.Value.R "Refused for an unregistered resource (or, in a publish build, one the running system did not declare)."
-}
+```rust
+/// A resource's live value: the same handle every time, its fields typed reads and writes of the resource's packed record (no JSON; ease strings in the host timing codec). A read after an engine call or a system boundary sees the engine's value; writes reach the engine before the next engine call and when the system or command returns. Inside a system the resource must be among its reads or writes (writes to set a field): undeclared, it throws in a dev or release build naming the system and resource and fails the tick; a publish build refuses it and logs once per system.
+#[og::custom]
+#[og::returns(
+    "Refused for an unregistered resource (or, in a publish build, one the running system did not declare)."
+)]
+fn resource<R: AnyResource>(
+    /// The resource token.
+    resource: R,
+) -> Result<Value<R>>;
 ```
 
-<sub>Module `world` line 310</sub>
+<sub>Module `world` line 363</sub>
 
 <a id="member-World-children"></a>
 
@@ -339,15 +351,16 @@ World.children(entity: Entity): readonly Entity[]
 
 Binding symbol `og_world_children` · publish builds: kept
 
-```ogt
-fn children {
-  doc "The entities whose og.Parent is `entity`, in entity order (index, then generation). Any system may ask: it reads only the hierarchy."
-  param entity Entity "The parent."
-  returns List.Entity "Empty for a dead entity or one without children."
-}
+```rust
+/// The entities whose og.Parent is `entity`, in entity order (index, then generation). Any system may ask: it reads only the hierarchy.
+#[og::returns("Empty for a dead entity or one without children.")]
+fn children(
+    /// The parent.
+    entity: Entity,
+) -> List<Entity>;
 ```
 
-<sub>Module `world` line 318</sub>
+<sub>Module `world` line 372</sub>
 
 <a id="member-World-removed"></a>
 
@@ -367,17 +380,17 @@ World.removed<C extends AnyComponent>(component: C): Result<readonly Entity[]>
 
 Binding symbol `og_world_removed` · publish builds: kept
 
-```ogt
-fn removed {
-  custom true
-  doc "Entities that lost a component: removed from them, or despawned with it. Inside a system, since the system last ran (the component among its reads or writes); between ticks, since the last tick began. The world keeps a tick's removals through the next tick. The component must be tracked (a system filters on it: SystemDesc.changed, added or removed)."
-  generic C AnyComponent
-  param component C "The component token."
-  returns Result.List.Entity "In entity order; refused for a component no system tracks."
-}
+```rust
+/// Entities that lost a component: removed from them, or despawned with it. Inside a system, since the system last ran (the component among its reads or writes); between ticks, since the last tick began. The world keeps a tick's removals through the next tick. The component must be tracked (a system filters on it: SystemDesc.changed, added or removed).
+#[og::custom]
+#[og::returns("In entity order; refused for a component no system tracks.")]
+fn removed<C: AnyComponent>(
+    /// The component token.
+    component: C,
+) -> Result<List<Entity>>;
 ```
 
-<sub>Module `world` line 324</sub>
+<sub>Module `world` line 378</sub>
 
 <a id="member-World-spatial"></a>
 
@@ -397,18 +410,17 @@ World.spatial(desc?: SpatialDesc): Result<SpatialIndex>
 
 Binding symbol `og_world_spatial` · publish builds: kept
 
-```ogt
-fn spatial {
-  custom true
-  doc "A spatial hash of the entities SpatialDesc selects, for radius and k-nearest queries on entities without colliders (og.physics answers those with). Inside a system, og.Transform must be among its reads or writes; the index holds the positions as the system sees them when it is built."
-  param desc SpatialDesc "Which entities, and the cell size." {
-    optional true
-  }
-  returns Result.SpatialIndex
-}
+```rust
+/// A spatial hash of the entities SpatialDesc selects, for radius and k-nearest queries on entities without colliders (og.physics answers those with). Inside a system, og.Transform must be among its reads or writes; the index holds the positions as the system sees them when it is built.
+#[og::custom]
+fn spatial(
+    /// Which entities, and the cell size.
+    #[og::optional]
+    desc: SpatialDesc,
+) -> Result<SpatialIndex>;
 ```
 
-<sub>Module `world` line 332</sub>
+<sub>Module `world` line 385</sub>
 
 <a id="member-World-state"></a>
 
@@ -428,15 +440,16 @@ World.state(name: string): string | null
 
 Binding symbol `og_world_state` · publish builds: kept
 
-```ogt
-fn state {
-  doc "A state machine's current value (GameDesc.states)."
-  param name String "The state machine."
-  returns Option.String "Null for a name GameDesc.states does not declare."
-}
+```rust
+/// A state machine's current value (GameDesc.states).
+#[og::returns("Null for a name GameDesc.states does not declare.")]
+fn state(
+    /// The state machine.
+    name: String,
+) -> Option<String>;
 ```
 
-<sub>Module `world` line 341</sub>
+<sub>Module `world` line 392</sub>
 
 <a id="member-World-setState"></a>
 
@@ -457,16 +470,18 @@ World.setState(name: string, value: string): Result<void>
 
 Binding symbol `og_world_set_state` · publish builds: kept
 
-```ogt
-fn setState {
-  doc "Ask a state machine to move to a value as the next tick begins: that tick runs the systems leaving the old value (SystemDesc.when exit), then those entering the new one (enter), then its systems, those bound to a value (during) only while the machine holds it. The last ask before the tick wins; asking for the value it holds cancels one asked for. Any system may ask."
-  param name String "The state machine."
-  param value String "One of its values."
-  returns Result.Void "Refused for an unknown state machine or value."
-}
+```rust
+/// Ask a state machine to move to a value as the next tick begins: that tick runs the systems leaving the old value (SystemDesc.when exit), then those entering the new one (enter), then its systems, those bound to a value (during) only while the machine holds it. The last ask before the tick wins; asking for the value it holds cancels one asked for. Any system may ask.
+#[og::returns("Refused for an unknown state machine or value.")]
+fn setState(
+    /// The state machine.
+    name: String,
+    /// One of its values.
+    value: String,
+) -> Result<Void>;
 ```
 
-<sub>Module `world` line 347</sub>
+<sub>Module `world` line 398</sub>
 
 <a id="member-World-find"></a>
 
@@ -486,15 +501,16 @@ World.find(name: string): Entity | null
 
 Binding symbol `og_world_find` · publish builds: kept
 
-```ogt
-fn find {
-  doc "The entity with a name."
-  param name String "The current name, given at spawn or by setName."
-  returns Option.Entity "Null when no live entity has the name."
-}
+```rust
+/// The entity with a name.
+#[og::returns("Null when no live entity has the name.")]
+fn find(
+    /// The current name, given at spawn or by setName.
+    name: String,
+) -> Option<Entity>;
 ```
 
-<sub>Module `world` line 354</sub>
+<sub>Module `world` line 406</sub>
 
 <a id="member-World-prefabOf"></a>
 
@@ -514,15 +530,16 @@ World.prefabOf(entity: Entity): PrefabLink | null
 
 Binding symbol `og_world_prefab_of` · publish builds: kept
 
-```ogt
-fn prefabOf {
-  doc "Where an entity came from when it was placed from a prefab: its og.PrefabLink (the prefab, its node, the instance's root)."
-  param entity Entity "The entity."
-  returns Option.PrefabLink "Null for an entity not placed from a prefab, or a dead one."
-}
+```rust
+/// Where an entity came from when it was placed from a prefab: its og.PrefabLink (the prefab, its node, the instance's root).
+#[og::returns("Null for an entity not placed from a prefab, or a dead one.")]
+fn prefabOf(
+    /// The entity.
+    entity: Entity,
+) -> Option<PrefabLink>;
 ```
 
-<sub>Module `world` line 360</sub>
+<sub>Module `world` line 412</sub>
 
 <a id="member-World-nameOf"></a>
 
@@ -542,15 +559,16 @@ World.nameOf(entity: Entity): string | null
 
 Binding symbol `og_world_name_of` · publish builds: kept
 
-```ogt
-fn nameOf {
-  doc "An entity's name."
-  param entity Entity "The entity."
-  returns Option.String "Null for an unnamed or dead entity."
-}
+```rust
+/// An entity's name.
+#[og::returns("Null for an unnamed or dead entity.")]
+fn nameOf(
+    /// The entity.
+    entity: Entity,
+) -> Option<String>;
 ```
 
-<sub>Module `world` line 366</sub>
+<sub>Module `world` line 418</sub>
 
 <a id="member-World-setName"></a>
 
@@ -573,17 +591,21 @@ World.setName(entity: Entity, name: string): Result<void>
 
 Binding symbol `og_world_set_name` · publish builds: kept
 
-```ogt
-fn setName {
-  doc "Name or rename a live entity without replacing it. find and nameOf see the new name immediately and the old name is freed. In a system the ECS change applies when the system returns, before later systems and their snapshots; any system may name. Names are saved and hashed."
-  aliases "rename entity, live rename, change entity name"
-  param entity Entity "The live entity."
-  param name String "Non-empty, at most 256 UTF-8 bytes, not starting with #; no whitespace, :, ; or =."
-  returns Result.Void "Refused for a dead entity, an invalid name, or a name held by another entity or a pending scene instance. Naming it with its own name succeeds."
-}
+```rust
+/// Name or rename a live entity without replacing it. find and nameOf see the new name immediately and the old name is freed. In a system the ECS change applies when the system returns, before later systems and their snapshots; any system may name. Names are saved and hashed.
+#[og::aliases("rename entity, live rename, change entity name")]
+#[og::returns(
+    "Refused for a dead entity, an invalid name, or a name held by another entity or a pending scene instance. Naming it with its own name succeeds."
+)]
+fn setName(
+    /// The live entity.
+    entity: Entity,
+    /// Non-empty, at most 256 UTF-8 bytes, not starting with #; no whitespace, :, ; or =.
+    name: String,
+) -> Result<Void>;
 ```
 
-<sub>Module `world` line 372</sub>
+<sub>Module `world` line 424</sub>
 
 <a id="member-World-query"></a>
 
@@ -603,16 +625,16 @@ World.query(desc?: QueryDesc): Result<Query>
 
 Binding symbol `og_world_query` · publish builds: kept
 
-```ogt
-fn query {
-  custom true
-  doc "A query over the current archetypes, for commands and callbacks (GameDesc.start, a command, a UI callback). Inside a system it is refused, by design: a system receives its one query (every component of its reads and writes) as its first argument; loop over another archetype in a system of its own."
-  param desc QueryDesc "The components to match."
-  returns Result.Query
-}
+```rust
+/// A query over the current archetypes, for commands and callbacks (GameDesc.start, a command, a UI callback). Inside a system it is refused, by design: a system receives its one query (every component of its reads and writes) as its first argument; loop over another archetype in a system of its own.
+#[og::custom]
+fn query(
+    /// The components to match.
+    desc: QueryDesc,
+) -> Result<Query>;
 ```
 
-<sub>Module `world` line 380</sub>
+<sub>Module `world` line 435</sub>
 
 <a id="member-World-events"></a>
 
@@ -632,17 +654,16 @@ World.events<E extends AnyEvent>(event: E): readonly Value<E>[]
 
 Binding symbol `og_world_events` · publish builds: kept
 
-```ogt
-fn events {
-  custom true
-  doc "The events of one type emitted during the previous tick and this one, oldest first. Inside a system the event must be among its reads or writes (undeclared: thrown, or in a publish build refused and logged once)."
-  generic E AnyEvent
-  param event E "The event token."
-  returns List.Value.E
-}
+```rust
+/// The events of one type emitted during the previous tick and this one, oldest first. Inside a system the event must be among its reads or writes (undeclared: thrown, or in a publish build refused and logged once).
+#[og::custom]
+fn events<E: AnyEvent>(
+    /// The event token.
+    event: E,
+) -> List<Value<E>>;
 ```
 
-<sub>Module `world` line 387</sub>
+<sub>Module `world` line 441</sub>
 
 <a id="member-World-emit"></a>
 
@@ -663,18 +684,18 @@ World.emit<E extends AnyEvent>(event: E, payload: Value<E>): Result<void>
 
 Binding symbol `og_world_emit` · publish builds: kept
 
-```ogt
-fn emit {
-  custom true
-  doc "Emit an event; readers see it this tick and the next. Inside a system the event must be among its writes (undeclared: thrown, or in a publish build refused and logged once)."
-  generic E AnyEvent
-  param event E "The event token."
-  param payload Value.E "The event's fields."
-  returns Result.Void
-}
+```rust
+/// Emit an event; readers see it this tick and the next. Inside a system the event must be among its writes (undeclared: thrown, or in a publish build refused and logged once).
+#[og::custom]
+fn emit<E: AnyEvent>(
+    /// The event token.
+    event: E,
+    /// The event's fields.
+    payload: Value<E>,
+) -> Result<Void>;
 ```
 
-<sub>Module `world` line 395</sub>
+<sub>Module `world` line 447</sub>
 
 <a id="member-World-instantiate"></a>
 
@@ -699,19 +720,23 @@ World.instantiate(asset: Asset, desc?: SpawnDesc): Result<Entity>
 
 Binding symbol `og_world_instantiate` · publish builds: kept
 
-```ogt
-fn instantiate {
-  custom true
-  doc "Spawn a loaded scene, prefab or glTF asset into the world: a root entity from the desc, then (for a scene or prefab) every entity under it with its components (a scene's with their names, a prefab's unnamed, each with an og.PrefabLink to it), or (for a glTF) a Model on the root."
-  doc "Scene entity names must be free: a name already in use refuses the whole instantiation before anything spawns."
-  doc "Inside a system the root is spawned as world.spawn spawns one there, and what is under it is in the world when the system returns."
-  param asset Asset "A ready asset from og.load."
-  param desc SpawnDesc "Name, parent and transform of the root entity."
-  returns Result.Entity "The root entity, or why it was refused (an asset still loading, a failed asset)."
-}
+```rust
+/// Spawn a loaded scene, prefab or glTF asset into the world: a root entity from the desc, then (for a scene or prefab) every entity under it with its components (a scene's with their names, a prefab's unnamed, each with an og.PrefabLink to it), or (for a glTF) a Model on the root.
+/// Scene entity names must be free: a name already in use refuses the whole instantiation before anything spawns.
+/// Inside a system the root is spawned as world.spawn spawns one there, and what is under it is in the world when the system returns.
+#[og::custom]
+#[og::returns(
+    "The root entity, or why it was refused (an asset still loading, a failed asset)."
+)]
+fn instantiate(
+    /// A ready asset from og.load.
+    asset: Asset,
+    /// Name, parent and transform of the root entity.
+    desc: SpawnDesc,
+) -> Result<Entity>;
 ```
 
-<sub>Module `world` line 404</sub>
+<sub>Module `world` line 455</sub>
 
 <a id="member-World-snapshot"></a>
 
@@ -733,19 +758,23 @@ World.snapshot(desc?: SnapshotDesc): Result<string>
 
 Binding symbol `og_world_snapshot` · publish builds: kept
 
-```ogt
-fn snapshot {
-  custom true
-  doc "The world as og-save: text: entities, components, names, resources, pending events, module state, schema hashes, the exact engine build identity and GameDesc.saveVersion. Another engine build or saved layout is refused, never upgraded. Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks."
-  aliases "save game, savegame, checkpoint, serialise the world, persist state, quick save"
-  param desc SnapshotDesc "The whole world, or a selection: tagged entities and chosen resources." {
-    optional true
-  }
-  returns Result.String "The save, or why not (the world could not be read, or SnapshotDesc names a type this world does not register)."
-}
+```rust
+/// The world as og-save: text: entities, components, names, resources, pending events, module state, schema hashes, the exact engine build identity and GameDesc.saveVersion. Another engine build or saved layout is refused, never upgraded. Available in every build with identical text on both hosts. SnapshotDesc selects tagged entities or resources. Inside a system it captures mid-tick state without queued structural changes; restore completes that tick. Make this the system's last write. Between ticks it captures the world between ticks.
+#[og::aliases(
+    "save game, savegame, checkpoint, serialise the world, persist state, quick save"
+)]
+#[og::custom]
+#[og::returns(
+    "The save, or why not (the world could not be read, or SnapshotDesc names a type this world does not register)."
+)]
+fn snapshot(
+    /// The whole world, or a selection: tagged entities and chosen resources.
+    #[og::optional]
+    desc: SnapshotDesc,
+) -> Result<String>;
 ```
 
-<sub>Module `world` line 414</sub>
+<sub>Module `world` line 468</sub>
 
 <a id="member-World-openSave"></a>
 
@@ -765,16 +794,19 @@ World.openSave(save: string): Result<SaveEdit>
 
 Binding symbol `og_world_open_save` · publish builds: kept
 
-```ogt
-fn openSave {
-  custom true
-  doc "Open a current-engine save for editing (SaveEdit), without restoring it. Other engine build identities are refused; the engine never upgrades its records or module state. GameDesc.migrations may explicitly edit game-owned records before strict layout validation."
-  param save String "The text world.snapshot returned."
-  returns Result.SaveEdit "Refused for text world.snapshot did not write, or a save of a newer GameDesc.saveVersion."
-}
+```rust
+/// Open a current-engine save for editing (SaveEdit), without restoring it. Other engine build identities are refused; the engine never upgrades its records or module state. GameDesc.migrations may explicitly edit game-owned records before strict layout validation.
+#[og::custom]
+#[og::returns(
+    "Refused for text world.snapshot did not write, or a save of a newer GameDesc.saveVersion."
+)]
+fn openSave(
+    /// The text world.snapshot returned.
+    save: String,
+) -> Result<SaveEdit>;
 ```
 
-<sub>Module `world` line 424</sub>
+<sub>Module `world` line 481</sub>
 
 <a id="member-World-restore"></a>
 
@@ -795,14 +827,18 @@ World.restore(save: string, desc?: RestoreDesc): Result<void>
 
 Binding symbol `og_world_restore` · publish builds: kept
 
-```ogt
-fn restore {
-  custom true
-  doc "Replace the world with a current-engine snapshot; a selection replaces only its tagged entities and resources. Other engine build identities and saved layouts are refused, never automatically upgraded. GameDesc.migrations may explicitly edit game-owned data; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first."
-  param save String "The text world.snapshot returned."
-  param desc RestoreDesc "Whether to restore the saved input instead of keeping the host's."
-  returns Result.Void "Refused, with nothing changed, for text world.snapshot did not write, another engine build identity, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility."
-}
+```rust
+/// Replace the world with a current-engine snapshot; a selection replaces only its tagged entities and resources. Other engine build identities and saved layouts are refused, never automatically upgraded. GameDesc.migrations may explicitly edit game-owned data; a refusal or throw refuses the restore. The session stays unless requested. Applies at tick end inside a system, before the next tick in a command, otherwise at once; the next tick delivers og.WorldRestored. A mid-tick save resumes its tick. Load collider meshes first.
+#[og::custom]
+#[og::returns(
+    "Refused, with nothing changed, for text world.snapshot did not write, another engine build identity, a newer saveVersion, a refused game edit, an unloaded collider mesh, or a changed saved layout: the reason names the incompatibility."
+)]
+fn restore(
+    /// The text world.snapshot returned.
+    save: String,
+    /// Whether to restore the saved input instead of keeping the host's.
+    desc: RestoreDesc,
+) -> Result<Void>;
 ```
 
-<sub>Module `world` line 431</sub>
+<sub>Module `world` line 490</sub>

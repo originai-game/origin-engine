@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -18,17 +18,21 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `vars` | `unknown` | `null` | — | — | — | Starting values for #og-local variables, `{ mood: 2 }`. |
 | `hold` | `string` | `""` | — | — | — | A node header, such as `og-flow`: entering a node that has it holds the conversation there (DialogueView.held) until og.story.advance runs the node. Empty: never. og.flow starts its conversation with `og-flow`. |
 
-```ogt
-struct StartDesc {
-  doc "A conversation to start."
-  desc true
-  field dialogue String "The dialogue's name (StoryAsset.name)."
-  field node String "The node to start at (empty: the first non-bark Yarn node)."
-  field cast Json "Speaker ids to the entities playing them, `{ smith: entity }`: SpeakerView.entity (for a speech bubble or a camera)."
-  field vars Json "Starting values for #og-local variables, `{ mood: 2 }`."
-  field hold String "A node header, such as `og-flow`: entering a node that has it holds the conversation there (DialogueView.held) until og.story.advance runs the node. Empty: never. og.flow starts its conversation with `og-flow`." {
-  }
+```rust
+/// A conversation to start.
+#[og::desc]
+pub struct StartDesc {
+    /// The dialogue's name (StoryAsset.name).
+    pub dialogue: String,
+    /// The node to start at (empty: the first non-bark Yarn node).
+    pub node: String,
+    /// Speaker ids to the entities playing them, `{ smith: entity }`: SpeakerView.entity (for a speech bubble or a camera).
+    pub cast: Json,
+    /// Starting values for #og-local variables, `{ mood: 2 }`.
+    pub vars: Json,
+    /// A node header, such as `og-flow`: entering a node that has it holds the conversation there (DialogueView.held) until og.story.advance runs the node. Empty: never. og.flow starts its conversation with `og-flow`.
+    pub hold: String,
 }
 ```
 
-<sub>Module `story` line 85</sub>
+<sub>Module `story` line 121</sub>

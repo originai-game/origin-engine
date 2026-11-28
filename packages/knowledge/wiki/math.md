@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `math` module
 
@@ -8,11 +8,10 @@ Plain math values in the three.js vocabulary. They are data: the engine owns the
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module math {
-  doc "Plain math values in the three.js vocabulary. They are data: the engine owns the operations, so results are identical on every host."
-  place top
-  # declarations follow, each on its own page
+```rust
+//! Plain math values in the three.js vocabulary. They are data: the engine owns the operations, so results are identical on every host.
+#![og::module(math, place = top)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `math` line 1</sub>
@@ -68,11 +67,13 @@ Vector3's pure functions: `vec3.add(a, b)`, `vec3.normalize(v)`, `vec3.applyQuat
 const vec3: Vector3Math
 ```
 
-```ogt
-value vec3 Vector3Math "Vector3's pure functions: `vec3.add(a, b)`, `vec3.normalize(v)`, `vec3.applyQuaternion(v, q)`."
+```rust
+/// Vector3's pure functions: `vec3.add(a, b)`, `vec3.normalize(v)`, `vec3.applyQuaternion(v, q)`.
+#[og::value]
+pub const vec3: Vector3Math = value;
 ```
 
-<sub>Module `math` line 683</sub>
+<sub>Module `math` line 763</sub>
 
 <a id="value-vec2"></a>
 
@@ -84,11 +85,13 @@ Vector2's pure functions: `vec2.add(a, b)`, `vec2.rotateAround(v, c, angle)`.
 const vec2: Vector2Math
 ```
 
-```ogt
-value vec2 Vector2Math "Vector2's pure functions: `vec2.add(a, b)`, `vec2.rotateAround(v, c, angle)`."
+```rust
+/// Vector2's pure functions: `vec2.add(a, b)`, `vec2.rotateAround(v, c, angle)`.
+#[og::value]
+pub const vec2: Vector2Math = value;
 ```
 
-<sub>Module `math` line 684</sub>
+<sub>Module `math` line 767</sub>
 
 <a id="value-quat"></a>
 
@@ -100,11 +103,13 @@ Quaternion's pure functions: `quat.multiply(a, b)`, `quat.slerp(a, b, t)`, `quat
 const quat: QuaternionMath
 ```
 
-```ogt
-value quat QuaternionMath "Quaternion's pure functions: `quat.multiply(a, b)`, `quat.slerp(a, b, t)`, `quat.fromEuler({ x, y, z })`."
+```rust
+/// Quaternion's pure functions: `quat.multiply(a, b)`, `quat.slerp(a, b, t)`, `quat.fromEuler({ x, y, z })`.
+#[og::value]
+pub const quat: QuaternionMath = value;
 ```
 
-<sub>Module `math` line 685</sub>
+<sub>Module `math` line 771</sub>
 
 <a id="value-mat4"></a>
 
@@ -116,11 +121,13 @@ Matrix4's pure functions: `mat4.multiply(a, b)`, `mat4.invert(m)`, `mat4.transfo
 const mat4: Matrix4Math
 ```
 
-```ogt
-value mat4 Matrix4Math "Matrix4's pure functions: `mat4.multiply(a, b)`, `mat4.invert(m)`, `mat4.transformPoint(m, p)`."
+```rust
+/// Matrix4's pure functions: `mat4.multiply(a, b)`, `mat4.invert(m)`, `mat4.transformPoint(m, p)`.
+#[og::value]
+pub const mat4: Matrix4Math = value;
 ```
 
-<sub>Module `math` line 686</sub>
+<sub>Module `math` line 775</sub>
 
 <a id="value-box3"></a>
 
@@ -132,11 +139,13 @@ Box3's pure functions: `box3.fromPoints(points)`, `box3.intersectsBox(a, b)`.
 const box3: Box3Math
 ```
 
-```ogt
-value box3 Box3Math "Box3's pure functions: `box3.fromPoints(points)`, `box3.intersectsBox(a, b)`."
+```rust
+/// Box3's pure functions: `box3.fromPoints(points)`, `box3.intersectsBox(a, b)`.
+#[og::value]
+pub const box3: Box3Math = value;
 ```
 
-<sub>Module `math` line 687</sub>
+<sub>Module `math` line 779</sub>
 
 <a id="value-sphere"></a>
 
@@ -148,11 +157,13 @@ Sphere's pure functions: `sphere.containsPoint(s, p)`.
 const sphere: SphereMath
 ```
 
-```ogt
-value sphere SphereMath "Sphere's pure functions: `sphere.containsPoint(s, p)`."
+```rust
+/// Sphere's pure functions: `sphere.containsPoint(s, p)`.
+#[og::value]
+pub const sphere: SphereMath = value;
 ```
 
-<sub>Module `math` line 688</sub>
+<sub>Module `math` line 783</sub>
 
 <a id="value-plane"></a>
 
@@ -164,11 +175,13 @@ Plane's pure functions: `plane.distanceToPoint(pl, p)`.
 const plane: PlaneMath
 ```
 
-```ogt
-value plane PlaneMath "Plane's pure functions: `plane.distanceToPoint(pl, p)`."
+```rust
+/// Plane's pure functions: `plane.distanceToPoint(pl, p)`.
+#[og::value]
+pub const plane: PlaneMath = value;
 ```
 
-<sub>Module `math` line 689</sub>
+<sub>Module `math` line 787</sub>
 
 <a id="value-frustum"></a>
 
@@ -180,11 +193,13 @@ Frustum's pure functions: `frustum.fromCamera(camera, aspect)`, `frustum.interse
 const frustum: FrustumMath
 ```
 
-```ogt
-value frustum FrustumMath "Frustum's pure functions: `frustum.fromCamera(camera, aspect)`, `frustum.intersectsBox(f, box)`."
+```rust
+/// Frustum's pure functions: `frustum.fromCamera(camera, aspect)`, `frustum.intersectsBox(f, box)`.
+#[og::value]
+pub const frustum: FrustumMath = value;
 ```
 
-<sub>Module `math` line 690</sub>
+<sub>Module `math` line 791</sub>
 
 <a id="value-ray"></a>
 
@@ -196,11 +211,13 @@ Ray's pure functions: `ray.intersectBox(r, box)`, `ray.intersectTriangle(r, a, b
 const ray: RayMath
 ```
 
-```ogt
-value ray RayMath "Ray's pure functions: `ray.intersectBox(r, box)`, `ray.intersectTriangle(r, a, b, c)`."
+```rust
+/// Ray's pure functions: `ray.intersectBox(r, box)`, `ray.intersectTriangle(r, a, b, c)`.
+#[og::value]
+pub const ray: RayMath = value;
 ```
 
-<sub>Module `math` line 691</sub>
+<sub>Module `math` line 795</sub>
 
 <a id="value-color"></a>
 
@@ -212,11 +229,13 @@ Color's pure functions: `color.fromHex(0xff8800)`, `color.toHex(c)`, `color.from
 const color: ColorMath
 ```
 
-```ogt
-value color ColorMath "Color's pure functions: `color.fromHex(0xff8800)`, `color.toHex(c)`, `color.fromHsl(h, s, l)`."
+```rust
+/// Color's pure functions: `color.fromHex(0xff8800)`, `color.toHex(c)`, `color.fromHsl(h, s, l)`.
+#[og::value]
+pub const color: ColorMath = value;
 ```
 
-<sub>Module `math` line 692</sub>
+<sub>Module `math` line 799</sub>
 
 <a id="value-math"></a>
 
@@ -228,8 +247,10 @@ Math's functions with the same bits on every host: `math.sin(a)`, `math.atan2(y,
 const math: ScalarMath
 ```
 
-```ogt
-value math ScalarMath "Math's functions with the same bits on every host: `math.sin(a)`, `math.atan2(y, x)`, `math.pow(x, y)`, `math.sqrt(x)`."
+```rust
+/// Math's functions with the same bits on every host: `math.sin(a)`, `math.atan2(y, x)`, `math.pow(x, y)`, `math.sqrt(x)`.
+#[og::value]
+pub const math: ScalarMath = value;
 ```
 
-<sub>Module `math` line 693</sub>
+<sub>Module `math` line 803</sub>

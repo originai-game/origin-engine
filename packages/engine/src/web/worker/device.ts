@@ -46,7 +46,7 @@ export function onDeviceAdapter(heard: (adapter: Adapter) => void): void {
   }
 }
 
-/** How the page makes its pipelines: project.ogt `publish { pipelines }`, or `auto`'s pick. */
+/** How the page makes its pipelines: project.ts `publish { pipelines }`, or `auto`'s pick. */
 export type PipelineMode = "sync" | "async" | "prewarm";
 
 /** The mode a page runs and why: what its build asked, or what `auto` read of the adapter. */

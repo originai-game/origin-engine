@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -18,25 +18,26 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `solid` | `boolean` | `true` | — | — | — | A ray starting inside a solid collider hits immediately at distance 0; false reports where it exits the surface. |
 | `filter` | `QueryFilter` | `{}` | — | — | — | Which colliders count. |
 
-```ogt
-struct RaycastDesc {
-  doc "A ray for og.physics.castRay."
-  desc true
-  field origin Vector3 "Where the ray starts." {
-    unit m
-  }
-  field direction Vector3 "Where it points; it need not be normalised and must not be zero (in 2D, not zero in xy)." {
-    default 0 -1 0
-  }
-  field maxDistance f32 "How far it reaches; 0 is unbounded." {
-    min 0
-    unit m
-  }
-  field solid bool "A ray starting inside a solid collider hits immediately at distance 0; false reports where it exits the surface." {
-    default true
-  }
-  field filter QueryFilter "Which colliders count."
+```rust
+/// A ray for og.physics.castRay.
+#[og::desc]
+pub struct RaycastDesc {
+    /// Where the ray starts.
+    #[og::unit(m)]
+    pub origin: Vector3,
+    /// Where it points; it need not be normalised and must not be zero (in 2D, not zero in xy).
+    #[og::default(0, -1, 0)]
+    pub direction: Vector3,
+    /// How far it reaches; 0 is unbounded.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub maxDistance: f32,
+    /// A ray starting inside a solid collider hits immediately at distance 0; false reports where it exits the surface.
+    #[og::default(true)]
+    pub solid: bool,
+    /// Which colliders count.
+    pub filter: QueryFilter,
 }
 ```
 
-<sub>Module `physics` line 2173</sub>
+<sub>Module `physics` line 2379</sub>

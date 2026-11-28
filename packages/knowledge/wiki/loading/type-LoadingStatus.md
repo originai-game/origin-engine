@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`loading`](../loading.md) · [index](../index.md)
 
@@ -19,18 +19,26 @@ Where loading is.
 | `pipelinesRequested` | `number` | `0` | — | — | — | Pipelines requested for off-frame compilation: asynchronously from the browser on the web, from compile workers natively. With pipelinesReady, a loading screen's count (41/96). Only goes up; 0 without a renderer or when pipelines compile in-frame. |
 | `pipelinesReady` | `number` | `0` | — | — | — | How many of them are compiled. Only goes up; equal to pipelinesRequested when none compiles. |
 
-```ogt
-struct LoadingStatus {
-  doc "Where loading is."
-  field screen LoadingScreen "Who draws the loading screen on this host (natively: checked project startup's choice, as the web page would)."
-  field stage String "The last stage the game reported (empty: none)."
-  field fraction f32 "Its fraction."
-  field label String "Its label."
-  field done bool "Whether the game called og.loading.done."
-  field idle bool "As og.loading.idle answers."
-  field pipelinesRequested u32 "Pipelines requested for off-frame compilation: asynchronously from the browser on the web, from compile workers natively. With pipelinesReady, a loading screen's count (41/96). Only goes up; 0 without a renderer or when pipelines compile in-frame."
-  field pipelinesReady u32 "How many of them are compiled. Only goes up; equal to pipelinesRequested when none compiles."
+```rust
+/// Where loading is.
+pub struct LoadingStatus {
+    /// Who draws the loading screen on this host (natively: checked project startup's choice, as the web page would).
+    pub screen: LoadingScreen,
+    /// The last stage the game reported (empty: none).
+    pub stage: String,
+    /// Its fraction.
+    pub fraction: f32,
+    /// Its label.
+    pub label: String,
+    /// Whether the game called og.loading.done.
+    pub done: bool,
+    /// As og.loading.idle answers.
+    pub idle: bool,
+    /// Pipelines requested for off-frame compilation: asynchronously from the browser on the web, from compile workers natively. With pipelinesReady, a loading screen's count (41/96). Only goes up; 0 without a renderer or when pipelines compile in-frame.
+    pub pipelinesRequested: u32,
+    /// How many of them are compiled. Only goes up; equal to pipelinesRequested when none compiles.
+    pub pipelinesReady: u32,
 }
 ```
 
-<sub>Module `loading` line 23</sub>
+<sub>Module `loading` line 27</sub>

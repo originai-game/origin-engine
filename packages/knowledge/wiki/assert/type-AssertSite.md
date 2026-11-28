@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`assert`](../assert.md) · [index](../index.md)
 
@@ -21,24 +21,32 @@ One assertion in the report: by its kind, name and place.
 | `buckets` | `readonly AssertBucket[]` | `[]` | — | — | optional | An each's buckets, in the order first seen. |
 | `bucketsDropped` | `number` | `0` | — | — | optional | An each's buckets past the 1,024 kept. |
 
-```ogt
-struct AssertSite {
-  doc "One assertion in the report: by its kind, name and place."
-  field kind AssertKind "Its kind."
-  field origin AssertOrigin "Who declared it."
-  field name String "Its name."
-  field location String "Where it is called; for a default invariant, the record and field (`Health.hp`)."
-  field ran bool "Whether it was called in this report (a site the build found may never run)."
-  field fired bool "Whether a sometimes held, a reachable ran, or an each's bucket held."
-  field firstTick Option.u32 "The first tick it fired."
-  field failures u32 "How many calls violated it."
-  field buckets List.AssertBucket "An each's buckets, in the order first seen." {
-    optional true
-  }
-  field bucketsDropped u32 "An each's buckets past the 1,024 kept." {
-    optional true
-  }
+```rust
+/// One assertion in the report: by its kind, name and place.
+pub struct AssertSite {
+    /// Its kind.
+    pub kind: AssertKind,
+    /// Who declared it.
+    pub origin: AssertOrigin,
+    /// Its name.
+    pub name: String,
+    /// Where it is called; for a default invariant, the record and field (`Health.hp`).
+    pub location: String,
+    /// Whether it was called in this report (a site the build found may never run).
+    pub ran: bool,
+    /// Whether a sometimes held, a reachable ran, or an each's bucket held.
+    pub fired: bool,
+    /// The first tick it fired.
+    pub firstTick: Option<u32>,
+    /// How many calls violated it.
+    pub failures: u32,
+    /// An each's buckets, in the order first seen.
+    #[og::optional]
+    pub buckets: List<AssertBucket>,
+    /// An each's buckets past the 1,024 kept.
+    #[og::optional]
+    pub bucketsDropped: u32,
 }
 ```
 
-<sub>Module `assert` line 42</sub>
+<sub>Module `assert` line 59</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -23,17 +23,21 @@ og.nav.nearest(world: World, mesh: Navigation, point: Vector3, extent?: Vector3)
 
 Binding symbol `og_nav_nearest` · publish builds: kept
 
-```ogt
-fn nearest {
-  doc "The point on a navmesh nearest a world point, within `extent` (half sizes)."
-  param world World "The world."
-  param mesh Navigation "The navmesh."
-  param point Vector3 "A world point."
-  param extent Vector3 "The search box's half sizes; zero: 2 2 2." {
-    optional true
-  }
-  returns Option.Vector3 "Null when no polygon is within the box."
+```rust
+/// The point on a navmesh nearest a world point, within `extent` (half sizes).
+#[og::returns("Null when no polygon is within the box.")]
+pub fn nearest(
+    /// The world.
+    world: World,
+    /// The navmesh.
+    mesh: Navigation,
+    /// A world point.
+    point: Vector3,
+    /// The search box's half sizes; zero: 2 2 2.
+    #[og::optional]
+    extent: Vector3,
+) -> Option<Vector3> {
 }
 ```
 
-<sub>Module `nav` line 645</sub>
+<sub>Module `nav` line 783</sub>

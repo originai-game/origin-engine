@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`timeline`](../timeline.md) · [index](../index.md)
 
@@ -23,14 +23,19 @@ og.timeline.play(world: World, entity: Entity): Result<void>
 
 Binding symbol `og_timeline_play` · publish builds: kept
 
-```ogt
-fn play {
-  doc "Play the entity's og.Timeline from its time (0 after a stop or an end); systems may call it, it takes effect at this tick's og.timeline."
-  aliases "play cutscene, start sequence, cinematic, Unity PlayableDirector.Play, Unreal Sequencer play, Godot AnimationPlayer.play"
-  param world World "The world."
-  param entity Entity "The entity with the og.Timeline."
-  returns Result.Void "Refused for an entity without og.Timeline, or one whose asset is not loaded."
+```rust
+/// Play the entity's og.Timeline from its time (0 after a stop or an end); systems may call it, it takes effect at this tick's og.timeline.
+#[og::aliases(
+    "play cutscene, start sequence, cinematic, Unity PlayableDirector.Play, Unreal Sequencer play, Godot AnimationPlayer.play"
+)]
+#[og::returns("Refused for an entity without og.Timeline, or one whose asset is not loaded.")]
+pub fn play(
+    /// The world.
+    world: World,
+    /// The entity with the og.Timeline.
+    entity: Entity,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `timeline` line 105</sub>
+<sub>Module `timeline` line 138</sub>

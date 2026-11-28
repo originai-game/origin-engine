@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -12,11 +12,12 @@ The input operation's payload.
 |---|---|---|---|---|---|---|
 | `event` | `InjectedInput` | — | — | — | — | The event. |
 
-```ogt
-struct InputOperation {
-  doc "The input operation's payload."
-  field event InjectedInput "The event."
+```rust
+/// The input operation's payload.
+pub struct InputOperation {
+    /// The event.
+    pub event: InjectedInput,
 }
 ```
 
-<sub>Module `probe` line 118</sub>
+<sub>Module `probe` line 158</sub>

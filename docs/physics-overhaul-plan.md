@@ -8,7 +8,7 @@
 
 1. **比特级跨宿主确定性**：所有新增/重写求解器仅使用 `f32` `+ - * / sqrt` 及 `og_core::math`；所有集合遍历按实体 ID 或规范键排序，杜绝依赖 Rapier `Arena` 槽位序或哈希序；`og-lanes` 任意线程数与单线程 WASM 输出比特一致。
 2. **单一状态块版本基线（彻底清债）**：将 `og.physics` 状态块升级至 **Format v2**（带显式版本号头字节），废弃原始 bincode 子串抠洞（[persist.rs](../crates/og-physics/src/rigid/sim/persist.rs#L67-L112)）；同步切新确定性基准并更新 [beyond_determinism.rs](../crates/og-physics/tests/beyond_determinism.rs) 与 [saves.rs](../crates/og-physics/tests/saves.rs)。旧快照由 `save_migrations.rs` 显式升级或重建，不留两套并存逻辑。
-3. **单一 IDL 与 Schema 同步**：任何字段增删或默认值修正均以 `crates/og-api/api/*.ogt` 为唯一来源，按规则更新 `assemble.rs::versioned`、执行 `og api gen` / `og api check`，并在同提交添加 `changelog/unreleased/` 片段。
+3. **单一 IDL 与 Schema 同步**：任何字段增删或默认值修正均以 `crates/og-api/api/*.rs` 为唯一来源，按规则更新 `assemble.rs::versioned`、执行 `og api gen` / `og api check`，并在同提交添加 `changelog/unreleased/` 片段。
 4. **“机制按名组合、零值即关闭”**：所有新物理机制（防倾杆、差速器、PD 驱动布娃娃、XPBD 柔度、双向耦合等）遵循零值无开销原则，绝不内置玩法模板或品味阈值。
 5. **WASM 按需分包不回退**：严格维护 [wasm-modules.json](../packages/engine/scripts/wasm-modules.json) 的 `entries` 边界，确保未用物理/破坏的游戏主包体零增长，并将 `destruction` 拆为 `destruction3d` 与 `destruction2d`。
 
@@ -208,7 +208,7 @@ flowchart TD
         - `wake_touching` 改为构建一次邻接表 + 从已唤醒队列出发的 $O(V + E)$ BFS（每帧仅在有新唤醒体时运行）。
         - `read_body` 检查**步后** `rb.is_sleeping()` 而非步前快照，消除步中唤醒丢帧；解耦线速度/角速度休眠阈值（`sleepLinearSpeed` / `sleepAngularSpeed`，向后默认兼容）。
 
-5. **一次性解锁 Rapier 0.36.1 / Parry 0.31.1 现成底层能力**（扩展 `physics.ogt` & `physics-queries.ogt`）：
+5. **一次性解锁 Rapier 0.36.1 / Parry 0.31.1 现成底层能力**（扩展 `physics.rs` & `physics_queries.rs`）：
    - 形状：`cone`（3D）、2D `heightfield`、`polyline`（2D 原生，供 WS-7 2D 破坏与 Tilemap 复用）、`roundRadius` 圆角修饰、Cook/运行期 `convexDecomp`（VHACD 复合凸包）。
    - 刚体与材质：`Collider.{frictionCombine, restitutionCombine, contactSkin, solverLayers, solverMask, enabled}`、`RigidBody.{dominance, enabled, gyroscopic, additionalSolverIterations}`。
    - 关节：新增 `JOINT_GENERIC`（6-DOF 自由轴/软硬限位/马达掩码）、`JOINT_BALL` 锥扭限位与角马达、`motorModel`（`acceleration | force`）、`Multibody` 减缩坐标关节链选项（零拉伸）。

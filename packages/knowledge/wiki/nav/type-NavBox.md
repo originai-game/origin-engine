@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -15,17 +15,17 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `min` | `Vector3` | `{ x: 0, y: 0, z: 0 }` | — | `m` | — | Its lowest corner. |
 | `max` | `Vector3` | `{ x: 0, y: 0, z: 0 }` | — | `m` | — | Its highest corner. |
 
-```ogt
-struct NavBox {
-  doc "An axis-aligned box."
-  desc true
-  field min Vector3 "Its lowest corner." {
-    unit m
-  }
-  field max Vector3 "Its highest corner." {
-    unit m
-  }
+```rust
+/// An axis-aligned box.
+#[og::desc]
+pub struct NavBox {
+    /// Its lowest corner.
+    #[og::unit(m)]
+    pub min: Vector3,
+    /// Its highest corner.
+    #[og::unit(m)]
+    pub max: Vector3,
 }
 ```
 
-<sub>Module `nav` line 432</sub>
+<sub>Module `nav` line 495</sub>

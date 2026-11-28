@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`time`](../time.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.time.groupDt(world: World, entity: Entity): number
 
 Binding symbol `og_time_group_dt` · publish builds: kept
 
-```ogt
-fn groupDt {
-  doc "This tick's scaled length for an entity: scaledDt times its time group's scale (scaledDt for an entity in no group). Move an entity's own gameplay by it so a slowed group slows everything it does."
-  param world World "The world."
-  param entity Entity "The entity."
-  returns f32
+```rust
+/// This tick's scaled length for an entity: scaledDt times its time group's scale (scaledDt for an entity in no group). Move an entity's own gameplay by it so a slowed group slows everything it does.
+pub fn groupDt(
+    /// The world.
+    world: World,
+    /// The entity.
+    entity: Entity,
+) -> f32 {
 }
 ```
 
-<sub>Module `time` line 81</sub>
+<sub>Module `time` line 99</sub>

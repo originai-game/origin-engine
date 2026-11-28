@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `scene` module
 
@@ -11,11 +11,11 @@ What is resident is presentation: until a group arrives its models draw proxies 
 - **Core** (what most games use): `og.scene.preload`, `og.scene.progress`, `og.scene.change`; 5 more are advanced (`og api show scene --all`).
 - **Index**: [every module](index.md).
 
-```ogt
-module scene {
-  doc "Change scenes with assets fetched first: og.scene.preload requests a scene's streaming groups, og.scene.progress reports their arrival, and og.scene.change replaces the current scene as the next tick starts. A scene is a GameDesc.scenes name (`level2`) or canonical file.scene content id (`base/scenes/level2`)."
-  doc "What is resident is presentation: until a group arrives its models draw proxies and its sounds silence, so a change happens at the same tick on every host and in a replay. A loading screen (og.loading) covers it until og.scene.progress says ready."
-  # declarations follow, each on its own page
+```rust
+//! Change scenes with assets fetched first: og.scene.preload requests a scene's streaming groups, og.scene.progress reports their arrival, and og.scene.change replaces the current scene as the next tick starts. A scene is a GameDesc.scenes name (`level2`) or canonical file.scene content id (`base/scenes/level2`).
+//! What is resident is presentation: until a group arrives its models draw proxies and its sounds silence, so a change happens at the same tick on every host and in a replay. A loading screen (og.loading) covers it until og.scene.progress says ready.
+#![og::module(scene, core(preload, progress, change))]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `scene` line 1</sub>

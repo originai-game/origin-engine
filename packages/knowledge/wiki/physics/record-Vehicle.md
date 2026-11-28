@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`physics`](../physics.md) · [index](../index.md)
 
@@ -72,257 +72,262 @@ Token `og.Vehicle`, registered under the schema name `og.Vehicle`; its value typ
 | `gear` | `number` | `0` | -1 … 8 | — | — | Drivetrain: the gear, -1 reverse, 0 neutral, 1 and up forward. An automatic gearbox writes it; for a manual one the game sets it, and each change takes clutchTime. |
 | `rpm` | `number` | `0` | — | `rpm` | read only | Written, drivetrain: the engine's speed, for the engine's sound and the tachometer. |
 
-```ogt
-component Vehicle {
-  doc "Independent wheels on a dynamic chassis: forward +z in 3D, +x in 2D. Four implicit wheels in 3D, two physical wheels in 2D, or up to sixteen VehicleWheel children in either profile. Game code copies vehicleWheels poses to its own Transforms; the engine draws no wheels."
-  doc "Suspension stiffness and damping are per chassis kilogram. Drive and brake are wheel torques in N·m. Grip is the real friction coefficient multiplied by the ground friction. New numeric tuning fields are off at zero."
-  doc "3D wheels cast the full suspension droop, skip sensors and honour ContactHook."
-  field throttle f32 "The accelerator, -1 (reverse) to 1. Set it every tick." {
-    min -1
-    max 1
-  }
-  field steer f32 "The steering, -1 (left) to 1 (right); 3D only." {
-    min -1
-    max 1
-  }
-  field brake f32 "The brake, 0 to 1." {
-    min 0
-    max 1
-  }
-  field wheelBase f32 "The distance between the front and rear axles." {
-    default 2.6
-    min 0
-    unit m
-    tunable true
-  }
-  field track f32 "The distance between the left and right wheels (3D)." {
-    default 1.6
-    min 0
-    unit m
-    tunable true
-  }
-  field wheelRadius f32 "The wheels' radius." {
-    default 0.4
-    min 0.01
-    unit m
-    tunable true
-  }
-  field mountHeight f32 "The height of the wheel mounts below the chassis centre." {
-    default 0.2
-    unit m
-    tunable true
-  }
-  field suspensionRest f32 "The suspension's length at rest." {
-    default 0.35
-    min 0
-    unit m
-    tunable true
-  }
-  field suspensionTravel f32 "How far the suspension compresses or extends from rest." {
-    default 0.25
-    min 0
-    unit m
-    tunable true
-  }
-  field suspensionStiffness f32 "The suspension's stiffness." {
-    default 30
-    min 0
-    tunable true
-  }
-  field compressionDamping f32 "Compression damping per chassis kilogram; zero disables it." {
-    min 0
-    tunable true
-  }
-  field reboundDamping f32 "Rebound damping per chassis kilogram; zero disables it." {
-    min 0
-    tunable true
-  }
-  field bumpStopStiffness f32 "Progressive bump stop coefficient, N/m²; zero disables it." {
-    min 0
-    tunable true
-  }
-  field antiRollStiffness f32 "Opposite wheels on the same axle exchange this many N per metre of compression difference; zero disables it (3D)." {
-    min 0
-    tunable true
-  }
-  field grip f32 "The real tyre friction coefficient, multiplied by the ground friction; no hidden scale." {
-    default 1
-    min 0
-    tunable true
-  }
-  field engineForce f32 "Arcade drive torque per driven wheel in N·m, faded towards maxSpeed." {
-    default 2500
-    min 0
-    tunable true
-  }
-  field maxSpeed f32 "The top speed: the engine's force fades out towards it (throttle against the motion brakes first)." {
-    default 40
-    min 0
-    unit mps
-    tunable true
-  }
-  field brakeForce f32 "Brake torque per wheel in N·m before brakeBias. Solved with drive and tyre reaction on wheel angular velocity." {
-    default 2000
-    min 0
-    tunable true
-  }
-  field maxSteer f32 "The front wheels' largest steering angle (3D)." {
-    default 0.55
-    min 0
-    max 1.2
-    unit rad
-    tunable true
-  }
-  field drive VehicleDrive "Which wheels drive: rear, front or all." {
-  }
-  field wheelMass f32 "Wheel mass in both profiles; spin inertia is half the mass times radius squared." {
-    default 20
-    min 0.01
-    unit kg
-    tunable true
-  }
-  field rollInfluence f32 "How much the tyres' sideways grip rolls the chassis in a bend (3D): 0 pushes at the centre of mass's height, so the car corners flat and never tips over from steering; towards 1 at the road, the roll that tips a tall car over." {
-    min 0
-    max 1
-    tunable true
-  }
-  field wheelCast VehicleWheelCast "3D wheel contact cast shape; cylinder axle follows steering, width is half its radius."
-  field brakeBias f32 "Zero disables bias (equal torque per wheel); otherwise the front axle share of service braking." {
-    min 0
-    max 1
-    tunable true
-  }
-  field aeroDrag f32 "Quadratic drag coefficient in kg/m; zero disables drag." {
-    min 0
-    tunable true
-  }
-  field aeroDownforce f32 "Downforce coefficient in kg/m along chassis down, times forward speed squared; zero disables it." {
-    min 0
-    tunable true
-  }
-  field rollingResistance f32 "Rolling resistance force per wheel, N; zero disables it." {
-    min 0
-    tunable true
-  }
-  field ackermann f32 "3D steering blend from parallel (zero) to Ackermann (one)." {
-    min 0
-    max 1
-    tunable true
-  }
-  field steeringFade f32 "3D steering angle divides by one plus this times absolute speed; zero disables it." {
-    min 0
-    tunable true
-  }
-  field abs f32 "Service brake release at wheel slip, zero off to one full assistance; handbrake remains unassisted." {
-    min 0
-    max 1
-    tunable true
-  }
-  field tcs f32 "Drive torque reduction at wheel slip, zero off to one full assistance." {
-    min 0
-    max 1
-    tunable true
-  }
-  field speed f32 "Written: the forward speed (m/s; negative reversing)." {
-    unit mps
-    readonly true
-  }
-  field contacts u32 "Written: how many wheels touch the ground." {
-    readonly true
-  }
-  field slip f32 "Written after the step: largest regularised wheel slip, zero gripping towards one sliding, in either profile." {
-    min 0
-    max 1
-    readonly true
-  }
-  field model VehicleModel "Arcade torque or an engine flywheel coupled through a clutch and gearbox to measured wheel angular velocities. Drivetrain requires nonzero engineInertia and clutchStrength." {
-  }
-  field handbrake f32 "Extra brake torque on flagged wheels (implicit rear), independent of drive torque; blends their friction towards handbrakeGrip." {
-    min 0
-    max 1
-  }
-  field handbrakeGrip f32 "Handbrake wheels' friction multiplier at full handbrake, in either profile." {
-    default 0.2
-    min 0
-    max 1
-    tunable true
-  }
-  field gears List.f32.8 "Drivetrain: the forward gears' ratios, first gear first; empty uses 3.4, 2.2, 1.6, 1.25, 1.0, 0.82."
-  field reverseRatio f32 "Drivetrain: the reverse gear's ratio." {
-    default 3.2
-    min 0
-    tunable true
-  }
-  field finalDrive f32 "Drivetrain: the final drive's ratio, after every gear." {
-    default 3.6
-    min 0
-    tunable true
-  }
-  field idleRpm f32 "Drivetrain: the engine's speed at rest." {
-    default 900
-    min 0
-    unit rpm
-    tunable true
-  }
-  field maxRpm f32 "Drivetrain: the rev limit: the engine gives no torque at or above it." {
-    default 6800
-    min 1
-    unit rpm
-    tunable true
-  }
-  field torqueCurve List.f32.8 "Drivetrain: the engine's torque (N·m) at full throttle, at evenly spaced speeds from 0 to maxRpm, interpolated between them; empty uses 140, 170, 195, 210, 215, 205, 185, 150 (a 1,000 kg road car's)."
-  field automatic bool "Drivetrain: the gearbox shifts by itself, up at shiftUpRpm and down at shiftDownRpm, into reverse when throttle is negative at a standstill and back into first when it is positive. False leaves `gear` to the game (a manual gearbox)." {
-    default true
-  }
-  field shiftUpRpm f32 "Drivetrain, automatic: the engine speed it shifts up at." {
-    default 6000
-    min 0
-    unit rpm
-    tunable true
-  }
-  field shiftDownRpm f32 "Drivetrain, automatic: the engine speed it shifts down at." {
-    default 2800
-    min 0
-    unit rpm
-    tunable true
-  }
-  field clutchTime f32 "Drivetrain: clutch re-engagement ramp after a gear change; first engagement has no delay." {
-    default 0.25
-    min 0
-    unit s
-    tunable true
-  }
-  field engineInertia f32 "Engine flywheel inertia in kg·m²; zero disables the engine." {
-    min 0
-    tunable true
-  }
-  field clutchStrength f32 "Maximum clutch torque in N·m; zero disconnects the engine." {
-    min 0
-    tunable true
-  }
-  field engineBraking f32 "Engine drag torque per rad/s above idle with closed throttle; zero disables drag." {
-    min 0
-    tunable true
-  }
-  field differential VehicleDifferential "Open equal-torque, limited slip, or locked wheel angular velocities."
-  field differentialStrength f32 "LSD angular-speed convergence rate per second; zero disables LSD coupling." {
-    min 0
-    tunable true
-  }
-  field awdBias f32 "Zero disables axle bias (equal driven-wheel torque); otherwise front axle drive share when both axles drive." {
-    min 0
-    max 1
-    tunable true
-  }
-  field gear i32 "Drivetrain: the gear, -1 reverse, 0 neutral, 1 and up forward. An automatic gearbox writes it; for a manual one the game sets it, and each change takes clutchTime." {
-    min -1
-    max 8
-  }
-  field rpm f32 "Written, drivetrain: the engine's speed, for the engine's sound and the tachometer." {
-    unit rpm
-    readonly true
-  }
+```rust
+/// Independent wheels on a dynamic chassis: forward +z in 3D, +x in 2D. Four implicit wheels in 3D, two physical wheels in 2D, or up to sixteen VehicleWheel children in either profile. Game code copies vehicleWheels poses to its own Transforms; the engine draws no wheels.
+/// Suspension stiffness and damping are per chassis kilogram. Drive and brake are wheel torques in N·m. Grip is the real friction coefficient multiplied by the ground friction. New numeric tuning fields are off at zero.
+/// 3D wheels cast the full suspension droop, skip sensors and honour ContactHook.
+#[og::component]
+pub struct Vehicle {
+    /// The accelerator, -1 (reverse) to 1. Set it every tick.
+    #[og::min(-1)]
+    #[og::max(1)]
+    pub throttle: f32,
+    /// The steering, -1 (left) to 1 (right); 3D only.
+    #[og::min(-1)]
+    #[og::max(1)]
+    pub steer: f32,
+    /// The brake, 0 to 1.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub brake: f32,
+    /// The distance between the front and rear axles.
+    #[og::default(2.6)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub wheelBase: f32,
+    /// The distance between the left and right wheels (3D).
+    #[og::default(1.6)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub track: f32,
+    /// The wheels' radius.
+    #[og::default(0.4)]
+    #[og::min(0.01)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub wheelRadius: f32,
+    /// The height of the wheel mounts below the chassis centre.
+    #[og::default(0.2)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub mountHeight: f32,
+    /// The suspension's length at rest.
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub suspensionRest: f32,
+    /// How far the suspension compresses or extends from rest.
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub suspensionTravel: f32,
+    /// The suspension's stiffness.
+    #[og::default(30)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub suspensionStiffness: f32,
+    /// Compression damping per chassis kilogram; zero disables it.
+    #[og::min(0)]
+    #[og::tunable]
+    pub compressionDamping: f32,
+    /// Rebound damping per chassis kilogram; zero disables it.
+    #[og::min(0)]
+    #[og::tunable]
+    pub reboundDamping: f32,
+    /// Progressive bump stop coefficient, N/m²; zero disables it.
+    #[og::min(0)]
+    #[og::tunable]
+    pub bumpStopStiffness: f32,
+    /// Opposite wheels on the same axle exchange this many N per metre of compression difference; zero disables it (3D).
+    #[og::min(0)]
+    #[og::tunable]
+    pub antiRollStiffness: f32,
+    /// The real tyre friction coefficient, multiplied by the ground friction; no hidden scale.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub grip: f32,
+    /// Arcade drive torque per driven wheel in N·m, faded towards maxSpeed.
+    #[og::default(2500)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub engineForce: f32,
+    /// The top speed: the engine's force fades out towards it (throttle against the motion brakes first).
+    #[og::default(40)]
+    #[og::min(0)]
+    #[og::unit(mps)]
+    #[og::tunable]
+    pub maxSpeed: f32,
+    /// Brake torque per wheel in N·m before brakeBias. Solved with drive and tyre reaction on wheel angular velocity.
+    #[og::default(2000)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub brakeForce: f32,
+    /// The front wheels' largest steering angle (3D).
+    #[og::default(0.55)]
+    #[og::min(0)]
+    #[og::max(1.2)]
+    #[og::unit(rad)]
+    #[og::tunable]
+    pub maxSteer: f32,
+    /// Which wheels drive: rear, front or all.
+    pub drive: VehicleDrive,
+    /// Wheel mass in both profiles; spin inertia is half the mass times radius squared.
+    #[og::default(20)]
+    #[og::min(0.01)]
+    #[og::unit(kg)]
+    #[og::tunable]
+    pub wheelMass: f32,
+    /// How much the tyres' sideways grip rolls the chassis in a bend (3D): 0 pushes at the centre of mass's height, so the car corners flat and never tips over from steering; towards 1 at the road, the roll that tips a tall car over.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub rollInfluence: f32,
+    /// 3D wheel contact cast shape; cylinder axle follows steering, width is half its radius.
+    pub wheelCast: VehicleWheelCast,
+    /// Zero disables bias (equal torque per wheel); otherwise the front axle share of service braking.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub brakeBias: f32,
+    /// Quadratic drag coefficient in kg/m; zero disables drag.
+    #[og::min(0)]
+    #[og::tunable]
+    pub aeroDrag: f32,
+    /// Downforce coefficient in kg/m along chassis down, times forward speed squared; zero disables it.
+    #[og::min(0)]
+    #[og::tunable]
+    pub aeroDownforce: f32,
+    /// Rolling resistance force per wheel, N; zero disables it.
+    #[og::min(0)]
+    #[og::tunable]
+    pub rollingResistance: f32,
+    /// 3D steering blend from parallel (zero) to Ackermann (one).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub ackermann: f32,
+    /// 3D steering angle divides by one plus this times absolute speed; zero disables it.
+    #[og::min(0)]
+    #[og::tunable]
+    pub steeringFade: f32,
+    /// Service brake release at wheel slip, zero off to one full assistance; handbrake remains unassisted.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub abs: f32,
+    /// Drive torque reduction at wheel slip, zero off to one full assistance.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub tcs: f32,
+    /// Written: the forward speed (m/s; negative reversing).
+    #[og::unit(mps)]
+    #[og::readonly]
+    pub speed: f32,
+    /// Written: how many wheels touch the ground.
+    #[og::readonly]
+    pub contacts: u32,
+    /// Written after the step: largest regularised wheel slip, zero gripping towards one sliding, in either profile.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::readonly]
+    pub slip: f32,
+    /// Arcade torque or an engine flywheel coupled through a clutch and gearbox to measured wheel angular velocities. Drivetrain requires nonzero engineInertia and clutchStrength.
+    pub model: VehicleModel,
+    /// Extra brake torque on flagged wheels (implicit rear), independent of drive torque; blends their friction towards handbrakeGrip.
+    #[og::min(0)]
+    #[og::max(1)]
+    pub handbrake: f32,
+    /// Handbrake wheels' friction multiplier at full handbrake, in either profile.
+    #[og::default(0.2)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub handbrakeGrip: f32,
+    /// Drivetrain: the forward gears' ratios, first gear first; empty uses 3.4, 2.2, 1.6, 1.25, 1.0, 0.82.
+    pub gears: List<f32, 8>,
+    /// Drivetrain: the reverse gear's ratio.
+    #[og::default(3.2)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub reverseRatio: f32,
+    /// Drivetrain: the final drive's ratio, after every gear.
+    #[og::default(3.6)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub finalDrive: f32,
+    /// Drivetrain: the engine's speed at rest.
+    #[og::default(900)]
+    #[og::min(0)]
+    #[og::unit(rpm)]
+    #[og::tunable]
+    pub idleRpm: f32,
+    /// Drivetrain: the rev limit: the engine gives no torque at or above it.
+    #[og::default(6800)]
+    #[og::min(1)]
+    #[og::unit(rpm)]
+    #[og::tunable]
+    pub maxRpm: f32,
+    /// Drivetrain: the engine's torque (N·m) at full throttle, at evenly spaced speeds from 0 to maxRpm, interpolated between them; empty uses 140, 170, 195, 210, 215, 205, 185, 150 (a 1,000 kg road car's).
+    pub torqueCurve: List<f32, 8>,
+    /// Drivetrain: the gearbox shifts by itself, up at shiftUpRpm and down at shiftDownRpm, into reverse when throttle is negative at a standstill and back into first when it is positive. False leaves `gear` to the game (a manual gearbox).
+    #[og::default(true)]
+    pub automatic: bool,
+    /// Drivetrain, automatic: the engine speed it shifts up at.
+    #[og::default(6000)]
+    #[og::min(0)]
+    #[og::unit(rpm)]
+    #[og::tunable]
+    pub shiftUpRpm: f32,
+    /// Drivetrain, automatic: the engine speed it shifts down at.
+    #[og::default(2800)]
+    #[og::min(0)]
+    #[og::unit(rpm)]
+    #[og::tunable]
+    pub shiftDownRpm: f32,
+    /// Drivetrain: clutch re-engagement ramp after a gear change; first engagement has no delay.
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::unit(s)]
+    #[og::tunable]
+    pub clutchTime: f32,
+    /// Engine flywheel inertia in kg·m²; zero disables the engine.
+    #[og::min(0)]
+    #[og::tunable]
+    pub engineInertia: f32,
+    /// Maximum clutch torque in N·m; zero disconnects the engine.
+    #[og::min(0)]
+    #[og::tunable]
+    pub clutchStrength: f32,
+    /// Engine drag torque per rad/s above idle with closed throttle; zero disables drag.
+    #[og::min(0)]
+    #[og::tunable]
+    pub engineBraking: f32,
+    /// Open equal-torque, limited slip, or locked wheel angular velocities.
+    pub differential: VehicleDifferential,
+    /// LSD angular-speed convergence rate per second; zero disables LSD coupling.
+    #[og::min(0)]
+    #[og::tunable]
+    pub differentialStrength: f32,
+    /// Zero disables axle bias (equal driven-wheel torque); otherwise front axle drive share when both axles drive.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::tunable]
+    pub awdBias: f32,
+    /// Drivetrain: the gear, -1 reverse, 0 neutral, 1 and up forward. An automatic gearbox writes it; for a manual one the game sets it, and each change takes clutchTime.
+    #[og::min(-1)]
+    #[og::max(8)]
+    pub gear: i32,
+    /// Written, drivetrain: the engine's speed, for the engine's sound and the tachometer.
+    #[og::unit(rpm)]
+    #[og::readonly]
+    pub rpm: f32,
 }
 ```
 
-<sub>Module `physics` line 927</sub>
+<sub>Module `physics` line 1056</sub>

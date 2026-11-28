@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -16,19 +16,20 @@ Token `og.Story`, registered under the schema name `og.Story`; its value type is
 | `conversations` | `number` | `0` | — | — | read only | Conversations not yet ended. |
 | `activeQuests` | `number` | `0` | — | — | read only | Quests started and not yet completed or failed. |
 
-```ogt
-resource Story {
-  doc "The story's counters (written by og.story; the story itself is a state block). Registered at the first og.story.load."
-  field lines u32 "Lines shown so far (DialogueView.seq of the latest)." {
-    readonly true
-  }
-  field conversations u32 "Conversations not yet ended." {
-    readonly true
-  }
-  field activeQuests u32 "Quests started and not yet completed or failed." {
-    readonly true
-  }
+```rust
+/// The story's counters (written by og.story; the story itself is a state block). Registered at the first og.story.load.
+#[og::resource]
+pub struct Story {
+    /// Lines shown so far (DialogueView.seq of the latest).
+    #[og::readonly]
+    pub lines: u32,
+    /// Conversations not yet ended.
+    #[og::readonly]
+    pub conversations: u32,
+    /// Quests started and not yet completed or failed.
+    #[og::readonly]
+    pub activeQuests: u32,
 }
 ```
 
-<sub>Module `story` line 22</sub>
+<sub>Module `story` line 29</sub>

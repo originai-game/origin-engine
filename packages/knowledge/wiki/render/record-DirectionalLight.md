@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -29,67 +29,68 @@ Token `og.DirectionalLight`, registered under the schema name `og.DirectionalLig
 | `shadowNormalBias` | `number` | `0` | ≥ 0 | `m` | tunable | With shadowBox: how far a receiver is pushed along its normal before it reads the map (three.js shadow.normalBias). 0 is one texel. |
 | `cascadeBlend` | `number` | `0.1` | 0 … 0.5 | `ratio` | tunable | The fraction of each shadow cascade's depth over which it fades into the next, hiding the seam where the shadow's resolution changes. 0 is none; 0.1 to 0.2 is typical (those pixels read two cascades). |
 
-```ogt
-component DirectionalLight {
-  doc "The sun, as three.js DirectionalLight: parallel light along the entity's local -Z (aim it with transform.lookAt, as a camera). One is drawn, the brightest, with RenderSettings.shadowCascades shadow cascades (3 by default); the sky's sun, clouds and weather follow it. Two within 1.5x of each other hand over smoothly, so a sun can rise as a moon fades."
-  doc "Without one, the renderer's default sun (40 degrees above the horizon and to the side, intensity 3) lights the scene."
-  aliases "sun, directional light, Godot DirectionalLight3D"
-  field color Color "The light's linear colour." {
-    default 1 1 1
-  }
-  field intensity f32 "The radiance multiplier, as three.js DirectionalLight.intensity." {
-    default 3
-    min 0
-    tunable true
-  }
-  field mobility LightMobility "How the light may change while the game runs: what og bake lightmaps bakes of it and what is drawn every frame (stationary, the default; movable; static)." {
-    default stationary
-  }
-  field castShadow bool "Cast shadows through the cascades (RenderSettings.shadowCascades), as three.js Light.castShadow." {
-    default true
-  }
-  field shadowDistance f32 "How far from the camera shadows reach; they fade over the last tenth. Smaller is sharper." {
-    default 200
-    min 1
-    unit m
-  }
-  field shadowSoftness f32 "Soft shadows (PCSS): the penumbra's width per metre between caster and receiver. The default 0.005 approximates the tangent of the real sun's 0.27 degree angular radius; 0 keeps a hard one-texel edge. Larger values describe a wider source, not higher graphics quality." {
-    default 0.005
-    min 0
-    max 0.2
-    tunable true
-  }
-  field shadowBox f32 "One shadow map over a fixed box instead of the cascades: its half size across the light. 0 keeps the cascades. Everything outside the box is lit; the casters are drawn once, not once per cascade (three.js games that fit the light's orthographic shadow camera around the player draw this way)." {
-    min 0
-    unit m
-    tunable true
-  }
-  field shadowFocus f32 "With shadowBox: how far ahead of the camera (along its level forward) the box is centred." {
-    unit m
-    tunable true
-  }
-  field shadowFocusDrop f32 "With shadowBox: how far below the camera the box's centre sits (the ground under a first-person eye)." {
-    unit m
-    tunable true
-  }
-  field shadowBias f32 "With shadowBox: the depth bias toward the light (three.js shadow.bias times its camera's depth range). 0 is one texel. Leaf cards need a few centimetres or they shadow each other dark." {
-    min 0
-    unit m
-    tunable true
-  }
-  field shadowNormalBias f32 "With shadowBox: how far a receiver is pushed along its normal before it reads the map (three.js shadow.normalBias). 0 is one texel." {
-    min 0
-    unit m
-    tunable true
-  }
-  field cascadeBlend f32 "The fraction of each shadow cascade's depth over which it fades into the next, hiding the seam where the shadow's resolution changes. 0 is none; 0.1 to 0.2 is typical (those pixels read two cascades)." {
-    default 0.1
-    min 0
-    max 0.5
-    unit ratio
-    tunable true
-  }
+```rust
+/// The sun, as three.js DirectionalLight: parallel light along the entity's local -Z (aim it with transform.lookAt, as a camera). One is drawn, the brightest, with RenderSettings.shadowCascades shadow cascades (3 by default); the sky's sun, clouds and weather follow it. Two within 1.5x of each other hand over smoothly, so a sun can rise as a moon fades.
+/// Without one, the renderer's default sun (40 degrees above the horizon and to the side, intensity 3) lights the scene.
+#[og::aliases("sun, directional light, Godot DirectionalLight3D")]
+#[og::component]
+pub struct DirectionalLight {
+    /// The light's linear colour.
+    #[og::default(1, 1, 1)]
+    pub color: Color,
+    /// The radiance multiplier, as three.js DirectionalLight.intensity.
+    #[og::default(3)]
+    #[og::min(0)]
+    #[og::tunable]
+    pub intensity: f32,
+    /// How the light may change while the game runs: what og bake lightmaps bakes of it and what is drawn every frame (stationary, the default; movable; static).
+    #[og::default(stationary)]
+    pub mobility: LightMobility,
+    /// Cast shadows through the cascades (RenderSettings.shadowCascades), as three.js Light.castShadow.
+    #[og::default(true)]
+    pub castShadow: bool,
+    /// How far from the camera shadows reach; they fade over the last tenth. Smaller is sharper.
+    #[og::default(200)]
+    #[og::min(1)]
+    #[og::unit(m)]
+    pub shadowDistance: f32,
+    /// Soft shadows (PCSS): the penumbra's width per metre between caster and receiver. The default 0.005 approximates the tangent of the real sun's 0.27 degree angular radius; 0 keeps a hard one-texel edge. Larger values describe a wider source, not higher graphics quality.
+    #[og::default(0.005)]
+    #[og::min(0)]
+    #[og::max(0.2)]
+    #[og::tunable]
+    pub shadowSoftness: f32,
+    /// One shadow map over a fixed box instead of the cascades: its half size across the light. 0 keeps the cascades. Everything outside the box is lit; the casters are drawn once, not once per cascade (three.js games that fit the light's orthographic shadow camera around the player draw this way).
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub shadowBox: f32,
+    /// With shadowBox: how far ahead of the camera (along its level forward) the box is centred.
+    #[og::unit(m)]
+    #[og::tunable]
+    pub shadowFocus: f32,
+    /// With shadowBox: how far below the camera the box's centre sits (the ground under a first-person eye).
+    #[og::unit(m)]
+    #[og::tunable]
+    pub shadowFocusDrop: f32,
+    /// With shadowBox: the depth bias toward the light (three.js shadow.bias times its camera's depth range). 0 is one texel. Leaf cards need a few centimetres or they shadow each other dark.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub shadowBias: f32,
+    /// With shadowBox: how far a receiver is pushed along its normal before it reads the map (three.js shadow.normalBias). 0 is one texel.
+    #[og::min(0)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub shadowNormalBias: f32,
+    /// The fraction of each shadow cascade's depth over which it fades into the next, hiding the seam where the shadow's resolution changes. 0 is none; 0.1 to 0.2 is typical (those pixels read two cascades).
+    #[og::default(0.1)]
+    #[og::min(0)]
+    #[og::max(0.5)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub cascadeBlend: f32,
 }
 ```
 
-<sub>Module `render` line 550</sub>
+<sub>Module `render` line 708</sub>

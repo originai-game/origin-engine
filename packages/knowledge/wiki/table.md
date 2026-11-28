@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 # The `table` module
 
@@ -8,10 +8,10 @@ A game's data as rows keyed by id: items, abilities, recipes, loot, waves, level
 - **Publish builds**: kept (members may override).
 - **Index**: [every module](index.md).
 
-```ogt
-module table {
-  doc "A game's data as rows keyed by id: items, abilities, recipes, loot, waves, levels. Author file.table in content/**/*.ts against a component declared in project.schemas. Cook validates rows and references and packs native reflected values. load installs these rows; replace installs generated runtime values. Stable handles survive reordering, reload and saves. The values are the game's: nothing here picks, sums or balances them."
-  # declarations follow, each on its own page
+```rust
+//! A game's data as rows keyed by id: items, abilities, recipes, loot, waves, levels. Author file.table in content/**/*.ts against a component declared in project.schemas. Cook validates rows and references and packs native reflected values. load installs these rows; replace installs generated runtime values. Stable handles survive reordering, reload and saves. The values are the game's: nothing here picks, sums or balances them.
+#![og::module(table)]
+  // declarations follow, each on its own page
 ```
 
 <sub>Module `table` line 1</sub>
@@ -41,13 +41,10 @@ Each is a factory, `TableRow(value?, options?)`, that makes one field of a compo
 |---|---|---|---|---|
 | <a id="column-TableRow"></a>`TableRow` | `TableRow` | `Uint32Array` | 2 | A stable row handle. Author {row: 'id'} for this table or {table: ref('module/table'), row: 'id'} for another table. |
 
-```ogt
-column TableRow {
-  doc "A stable row handle. Author {row: 'id'} for this table or {table: ref('module/table'), row: 'id'} for another table."
-  array Uint32Array
-  stride 2
-  value TableRow
-}
+```rust
+/// A stable row handle. Author {row: 'id'} for this table or {table: ref('module/table'), row: 'id'} for another table.
+#[og::column(array = Uint32Array, stride = 2, value = TableRow)]
+pub struct TableRow;
 ```
 
-<sub>Module `table` line 6</sub>
+<sub>Module `table` line 8</sub>

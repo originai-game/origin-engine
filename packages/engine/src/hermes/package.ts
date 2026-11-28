@@ -11,7 +11,7 @@
 // game; --provider-lib its native library (platform.ts). Without them the
 // game's og.platform is the local document. The project must be cooked. Writes, by platform:
 //
-//   linux    <out>/<name>/<name>, its libraries, game.hbc, project.ogt, cooked/, shell.env
+//   linux    <out>/<name>/<name>, its libraries, game.hbc, project.ts, cooked/, shell.env
 //   windows  <out>/<name>/<name>.exe, its DLLs, and the same files
 //   macos    <out>/<name>.app: Contents/MacOS (the shell, its libraries),
 //            Contents/Resources (the game), ad-hoc signed

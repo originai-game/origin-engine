@@ -123,7 +123,7 @@ pub(crate) struct State {
     pub max_catch_up_ticks: u32,
     pub accumulator_ms: f64,
     pub facts: Option<u32>,
-    /// GameDesc.scenes (else project.ogt's): scene names to asset paths, for
+    /// GameDesc.scenes (else project.ts's): scene names to asset paths, for
     /// og.scene's names.
     pub scenes: BTreeMap<String, String>,
     /// The scene GameDesc.scene names, while its bundle is still loading.
@@ -143,16 +143,16 @@ pub(crate) struct State {
     /// What GameDesc.start threw: the world is half-built, so every later
     /// advance, frame and probe call is refused with it.
     pub start_failed: Option<String>,
-    /// project.ogt's game values (CreateOptions.project), for a reload's
+    /// project.ts's game values (CreateOptions.project), for a reload's
     /// assembly, and its `look`, which turns the art contract's runtime
     /// defaults on (`super::art`).
     pub project: Option<ProjectStartup>,
     /// GameDesc.look, until it has been applied (just before start).
     pub boot_look: Option<String>,
-    /// project.ogt's `flow` dialogue, until it has been started (just
+    /// project.ts's `flow` dialogue, until it has been started (just
     /// before start).
     pub boot_flow: Option<String>,
-    /// The game's save version (GameDesc.saveVersion, project.ogt's
+    /// The game's save version (GameDesc.saveVersion, project.ts's
     /// `saveVersion`): written into every save.
     pub save_version: u32,
     /// The last UiDesc given to og.ui.configure, which applying a look's

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -17,19 +17,24 @@ A tile for og.procgen.wfc: its weight and the socket on each edge. Two tiles may
 | `left` | `number` | `0` | — | — | — | The socket on its left edge. |
 | `rotations` | `boolean` | `false` | — | — | — | It also comes turned 90°, 180° and 270° clockwise (its sockets with it; turns that look the same count once). |
 
-```ogt
-struct WfcTile {
-  doc "A tile for og.procgen.wfc: its weight and the socket on each edge. Two tiles may sit side by side when the sockets on their shared edge are equal (a road edge meets a road edge)."
-  field weight f32 "How often it is drawn against the others that fit." {
-    default 1
-    min 0
-  }
-  field up u32 "The socket on its top edge."
-  field right u32 "The socket on its right edge."
-  field down u32 "The socket on its bottom edge."
-  field left u32 "The socket on its left edge."
-  field rotations bool "It also comes turned 90°, 180° and 270° clockwise (its sockets with it; turns that look the same count once)."
+```rust
+/// A tile for og.procgen.wfc: its weight and the socket on each edge. Two tiles may sit side by side when the sockets on their shared edge are equal (a road edge meets a road edge).
+pub struct WfcTile {
+    /// How often it is drawn against the others that fit.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub weight: f32,
+    /// The socket on its top edge.
+    pub up: u32,
+    /// The socket on its right edge.
+    pub right: u32,
+    /// The socket on its bottom edge.
+    pub down: u32,
+    /// The socket on its left edge.
+    pub left: u32,
+    /// It also comes turned 90°, 180° and 270° clockwise (its sockets with it; turns that look the same count once).
+    pub rotations: bool,
 }
 ```
 
-<sub>Module `procgen` line 239</sub>
+<sub>Module `procgen` line 302</sub>

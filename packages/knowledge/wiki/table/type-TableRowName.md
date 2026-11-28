@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`table`](../table.md) · [index](../index.md)
 
@@ -14,13 +14,16 @@ Which row a handle names.
 | `id` | `string` | `""` | — | — | — | The row's id. |
 | `schema` | `string` | `""` | — | — | — | The component its table was loaded as, which og.table.get takes. |
 
-```ogt
-struct TableRowName {
-  doc "Which row a handle names."
-  field table String "The table's asset id."
-  field id String "The row's id."
-  field schema String "The component its table was loaded as, which og.table.get takes."
+```rust
+/// Which row a handle names.
+pub struct TableRowName {
+    /// The table's asset id.
+    pub table: String,
+    /// The row's id.
+    pub id: String,
+    /// The component its table was loaded as, which og.table.get takes.
+    pub schema: String,
 }
 ```
 
-<sub>Module `table` line 21</sub>
+<sub>Module `table` line 24</sub>

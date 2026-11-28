@@ -1,4 +1,4 @@
-// Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate.
+// Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate.
 //! The host contract, generated from the IDL: one trait per module with
 //! callables, each method a binding symbol with its wire signature (see
 //! og-idl's `gen/host.rs` for the wire forms). `og-host-web` and
@@ -6,7 +6,7 @@
 //! the methods, so a member missing on either host is a build error.
 //!
 //! The IDL's prose is not repeated here: a method names its TypeScript
-//! path, documented in api.ogt and packages/knowledge/wiki/<module>.md.
+//! path, documented in crates/og-api/api/ and packages/knowledge/wiki/<module>.md.
 //! An edit to the docs alone then leaves this file, and so the hosts
 //! and the wasm, unchanged; field docs stay in RECORDS, which the
 //! runtime's reflection serves.

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`video`](../video.md) · [index](../index.md)
 
@@ -14,15 +14,17 @@ Presentation-only buffering status of active video streams.
 | `progress` | `number` | `0` | — | `ratio` | — | 0 to 1: download progress of the active stream's next needed chunk (1 when ready). |
 | `quality` | `VideoQuality` | `"auto"` | — | — | — | The quality tier currently active for streamed playback. |
 
-```ogt
-struct VideoBuffering {
-  doc "Presentation-only buffering status of active video streams."
-  field buffering bool "Whether any active player with `wait` is currently holding the clock for decode or chunk download."
-  field progress f32 "0 to 1: download progress of the active stream's next needed chunk (1 when ready)." {
-    unit ratio
-  }
-  field quality VideoQuality "The quality tier currently active for streamed playback."
+```rust
+/// Presentation-only buffering status of active video streams.
+pub struct VideoBuffering {
+    /// Whether any active player with `wait` is currently holding the clock for decode or chunk download.
+    pub buffering: bool,
+    /// 0 to 1: download progress of the active stream's next needed chunk (1 when ready).
+    #[og::unit(ratio)]
+    pub progress: f32,
+    /// The quality tier currently active for streamed playback.
+    pub quality: VideoQuality,
 }
 ```
 
-<sub>Module `video` line 49</sub>
+<sub>Module `video` line 65</sub>

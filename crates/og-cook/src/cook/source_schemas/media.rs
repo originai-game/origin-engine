@@ -1,6 +1,6 @@
 //! Animation, media and story author inputs, before reference resolution.
 //! Cross-field identity, topology and shader compilation stay in the domain
-//! validators. The OGT frontends are untouched until their kind cutover.
+//! validators.
 use super::{ContentRef, Kind};
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::Deserialize;

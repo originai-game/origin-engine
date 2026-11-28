@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`nav`](../nav.md) · [index](../index.md)
 
@@ -17,14 +17,18 @@ A string: one of the variants below. The zero value is `"jump"`.
 | `"door"` | Walking through at the agent's speed, while the link is open (og.nav.setLinkOpen). |
 | `"teleport"` | At once: on the far side the tick after it is reached. |
 
-```ogt
-enum NavLinkKind {
-  doc "How an agent crosses an off-mesh link."
-  variant jump "Through the air on an arc, in its length over the agent's speed (at least 0.3 s)."
-  variant ladder "Climbing, at half the agent's speed."
-  variant door "Walking through at the agent's speed, while the link is open (og.nav.setLinkOpen)."
-  variant teleport "At once: on the far side the tick after it is reached."
+```rust
+/// How an agent crosses an off-mesh link.
+pub enum NavLinkKind {
+    /// Through the air on an arc, in its length over the agent's speed (at least 0.3 s).
+    jump,
+    /// Climbing, at half the agent's speed.
+    ladder,
+    /// Walking through at the agent's speed, while the link is open (og.nav.setLinkOpen).
+    door,
+    /// At once: on the far side the tick after it is reached.
+    teleport,
 }
 ```
 
-<sub>Module `nav` line 249</sub>
+<sub>Module `nav` line 276</sub>

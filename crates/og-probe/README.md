@@ -1,7 +1,7 @@
 # og-probe
 
-The command channel and the probe (design §3.3, §3.4; IDL `commands.ogt` and
-`probe.ogt` in `crates/og-api/api/`), over a world the host owns. It
+The command channel and the probe (design §3.3, §3.4; IDL `commands.rs` and
+`probe.rs` in `crates/og-api/api/`), over a world the host owns. It
 implements the current `RuntimeProbe` shape (`origin/packages/contracts/src/probe.ts`)
 plus the engine's wire members, served as JSON-RPC 2.0 over a loopback
 WebSocket on native and through a transport-free `call(json) -> json` the
@@ -125,7 +125,7 @@ unknown method, or a fault.
 | `pause` / `resume` | — | `true` | — |
 | `input` | `event` (`InjectedInput`) | `true` | `false` for an event of no known shape or one the input layer refuses (an unknown key code) |
 | `accepted` | — | events the input layer accepted | — |
-| `pick` | `x`, `y` | `{entity, world, source, ui?}`: `source` the scene line that declares the entity (`scenes/main.ogt:12`), `ui` (not in a publish build) the UI element over the point as `pick_ui` answers | `null` when nothing is under the point, or no renderer picks yet |
+| `pick` | `x`, `y` | `{entity, world, source, ui?}`: `source` the scene line that declares the entity (`content/scenes/main.ts:12`), `ui` (not in a publish build) the UI element over the point as `pick_ui` answers | `null` when nothing is under the point, or no renderer picks yet |
 | `pick_ui` (wire) | `x`, `y` | `{id, path, kind, text, rect, layer, source, part, rule, rules}`: the topmost UI element under the point that shows something or takes input, `source` its document line, `part` the style part it is drawn as, `rules` the style rules that dress it with their file and line in the order they apply, `rule` the last | `null` when none (a layout container that draws nothing lets the point through) |
 | `entity` | `id` | tunable fields as `{"Component.field": value}` | `null` for an unknown or dead entity |
 | `bounds` | `id` | `{"Component.field": {path, label?, min?, max?}}` from the schema | `null` for an unknown entity |

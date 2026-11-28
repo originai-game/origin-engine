@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`flow`](../flow.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.flow.jump(world: World, flow: Entity, desc?: FlowJumpDesc): Result<void>
 
 Binding symbol `og_flow_jump` · publish builds: kept
 
-```ogt
-fn jump {
-  doc "Jump a running flow directly to another flow node, optionally applying story variables from a FlowCheckpoint. Systems may call it."
-  param world World "The world."
-  param flow Entity "The flow."
-  param desc FlowJumpDesc "The target node and optional story variables."
-  returns Result.Void "Refused for an entity that is no flow or an unknown node."
+```rust
+/// Jump a running flow directly to another flow node, optionally applying story variables from a FlowCheckpoint. Systems may call it.
+#[og::returns("Refused for an entity that is no flow or an unknown node.")]
+pub fn jump(
+    /// The world.
+    world: World,
+    /// The flow.
+    flow: Entity,
+    /// The target node and optional story variables.
+    desc: FlowJumpDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `flow` line 427</sub>
+<sub>Module `flow` line 595</sub>

@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`motion`](../motion.md) · [index](../index.md)
 
@@ -22,14 +22,18 @@ og.motion.lookAt(world: World, entity: Entity, desc?: LookAtDesc): Result<void>
 
 Binding symbol `og_motion_look_at` · publish builds: kept
 
-```ogt
-fn lookAt {
-  doc "Replace the timed look overlay without interrupting locomotion. Empty desc releases it. State is snapshotted and advances only on ticks; the turn is applied after generated motion or the animation fallback, on both hosts."
-  param world World "The world."
-  param entity Entity "An entity with an og.MotionAgent and humanoid og.Skeleton."
-  param desc LookAtDesc "Target, limits and timing."
-  returns Result.Void "Refused for a missing agent, skeleton or mapped head/spine, or invalid inputs."
+```rust
+/// Replace the timed look overlay without interrupting locomotion. Empty desc releases it. State is snapshotted and advances only on ticks; the turn is applied after generated motion or the animation fallback, on both hosts.
+#[og::returns("Refused for a missing agent, skeleton or mapped head/spine, or invalid inputs.")]
+pub fn lookAt(
+    /// The world.
+    world: World,
+    /// An entity with an og.MotionAgent and humanoid og.Skeleton.
+    entity: Entity,
+    /// Target, limits and timing.
+    desc: LookAtDesc,
+) -> Result<Void> {
 }
 ```
 
-<sub>Module `motion` line 299</sub>
+<sub>Module `motion` line 372</sub>

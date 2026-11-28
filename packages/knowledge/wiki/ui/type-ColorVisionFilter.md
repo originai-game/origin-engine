@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -15,12 +15,14 @@ A string: one of the variants below. The zero value is `"correct"`.
 | `"correct"` | Recolours the frame so what the deficiency confuses is told apart (daltonisation). |
 | `"simulate"` | Shows the frame as a viewer with the deficiency sees it. |
 
-```ogt
-enum ColorVisionFilter {
-  doc "What UiDesc.colorVision does to the frame."
-  variant correct "Recolours the frame so what the deficiency confuses is told apart (daltonisation)."
-  variant simulate "Shows the frame as a viewer with the deficiency sees it."
+```rust
+/// What UiDesc.colorVision does to the frame.
+pub enum ColorVisionFilter {
+    /// Recolours the frame so what the deficiency confuses is told apart (daltonisation).
+    correct,
+    /// Shows the frame as a viewer with the deficiency sees it.
+    simulate,
 }
 ```
 
-<sub>Module `ui` line 210</sub>
+<sub>Module `ui` line 283</sub>

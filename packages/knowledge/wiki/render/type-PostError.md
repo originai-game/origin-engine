@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -13,12 +13,14 @@ A custom post pass the device failed to compile.
 | `post` | `Post` | `0` | — | — | — | The pass. |
 | `message` | `string` | `""` | — | — | — | The device's message. |
 
-```ogt
-struct PostError {
-  doc "A custom post pass the device failed to compile."
-  field post Post "The pass."
-  field message String "The device's message."
+```rust
+/// A custom post pass the device failed to compile.
+pub struct PostError {
+    /// The pass.
+    pub post: Post,
+    /// The device's message.
+    pub message: String,
 }
 ```
 
-<sub>Module `render` line 4260</sub>
+<sub>Module `render` line 4876</sub>

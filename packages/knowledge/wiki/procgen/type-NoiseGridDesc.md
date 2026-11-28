@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -20,29 +20,33 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `z` | `number` | `0` | — | — | — | The slice (3D noise only). |
 | `step` | `number` | `1` | ≥ 0 | — | — | The distance between samples. |
 
-```ogt
-struct NoiseGridDesc {
-  doc "A grid of noise samples, row-major from (x, y), `step` apart: a height field, a biome map, a cave mask."
-  desc true
-  field noise FbmDesc "The noise."
-  field width u32 "Samples across." {
-    default 64
-    min 1
-    max 4096
-  }
-  field height u32 "Samples down." {
-    default 64
-    min 1
-    max 4096
-  }
-  field x f32 "The first sample's x."
-  field y f32 "The first sample's y."
-  field z f32 "The slice (3D noise only)."
-  field step f32 "The distance between samples." {
-    default 1
-    min 0
-  }
+```rust
+/// A grid of noise samples, row-major from (x, y), `step` apart: a height field, a biome map, a cave mask.
+#[og::desc]
+pub struct NoiseGridDesc {
+    /// The noise.
+    pub noise: FbmDesc,
+    /// Samples across.
+    #[og::default(64)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub width: u32,
+    /// Samples down.
+    #[og::default(64)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub height: u32,
+    /// The first sample's x.
+    pub x: f32,
+    /// The first sample's y.
+    pub y: f32,
+    /// The slice (3D noise only).
+    pub z: f32,
+    /// The distance between samples.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub step: f32,
 }
 ```
 
-<sub>Module `procgen` line 54</sub>
+<sub>Module `procgen` line 62</sub>

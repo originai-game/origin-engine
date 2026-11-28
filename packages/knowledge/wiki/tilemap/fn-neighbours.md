@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tilemap`](../tilemap.md) · [index](../index.md)
 
@@ -23,15 +23,19 @@ og.tilemap.neighbours(world: World, map: TilemapAsset, x: number, y: number): re
 
 Binding symbol `og_tilemap_neighbours` · publish builds: kept
 
-```ogt
-fn neighbours {
-  doc "The cells next to a cell, clockwise from the top (or the top right): 4 on an orthogonal or isometric grid (the sides), 4 on a staggered one (the diagonal sides), 6 on a hex one; cells off the map are left out."
-  param world World "The world."
-  param map TilemapAsset "The map."
-  param x u32 "The column."
-  param y u32 "The row."
-  returns List.TileCell
+```rust
+/// The cells next to a cell, clockwise from the top (or the top right): 4 on an orthogonal or isometric grid (the sides), 4 on a staggered one (the diagonal sides), 6 on a hex one; cells off the map are left out.
+pub fn neighbours(
+    /// The world.
+    world: World,
+    /// The map.
+    map: TilemapAsset,
+    /// The column.
+    x: u32,
+    /// The row.
+    y: u32,
+) -> List<TileCell> {
 }
 ```
 
-<sub>Module `tilemap` line 223</sub>
+<sub>Module `tilemap` line 302</sub>

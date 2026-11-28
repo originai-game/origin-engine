@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -14,19 +14,19 @@ The surface UI bounds are laid out on.
 | `height` | `number` | `0` | — | `cssPx` | — | Its height. |
 | `dpr` | `number` | `1` | — | — | — | Device pixels per CSS pixel: a frame of this surface is width × dpr pixels wide. |
 
-```ogt
-struct UiSurface {
-  doc "The surface UI bounds are laid out on."
-  field width f32 "Its width." {
-    unit cssPx
-  }
-  field height f32 "Its height." {
-    unit cssPx
-  }
-  field dpr f32 "Device pixels per CSS pixel: a frame of this surface is width × dpr pixels wide." {
-    default 1
-  }
+```rust
+/// The surface UI bounds are laid out on.
+pub struct UiSurface {
+    /// Its width.
+    #[og::unit(cssPx)]
+    pub width: f32,
+    /// Its height.
+    #[og::unit(cssPx)]
+    pub height: f32,
+    /// Device pixels per CSS pixel: a frame of this surface is width × dpr pixels wide.
+    #[og::default(1)]
+    pub dpr: f32,
 }
 ```
 
-<sub>Module `probe` line 573</sub>
+<sub>Module `probe` line 777</sub>

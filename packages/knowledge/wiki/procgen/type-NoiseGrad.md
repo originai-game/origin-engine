@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -15,14 +15,18 @@ Noise value together with its analytical partial derivatives `(dx, dy, dz)` (dz 
 | `dy` | `number` | `0` | — | — | — | Partial derivative along y. |
 | `dz` | `number` | `0` | — | — | — | Partial derivative along z (0 for 2D noise). |
 
-```ogt
-struct NoiseGrad {
-  doc "Noise value together with its analytical partial derivatives `(dx, dy, dz)` (dz is 0 in 2D)."
-  field value f32 "Noise sample at the point, about -1 to 1."
-  field dx f32 "Partial derivative along x."
-  field dy f32 "Partial derivative along y."
-  field dz f32 "Partial derivative along z (0 for 2D noise)."
+```rust
+/// Noise value together with its analytical partial derivatives `(dx, dy, dz)` (dz is 0 in 2D).
+pub struct NoiseGrad {
+    /// Noise sample at the point, about -1 to 1.
+    pub value: f32,
+    /// Partial derivative along x.
+    pub dx: f32,
+    /// Partial derivative along y.
+    pub dy: f32,
+    /// Partial derivative along z (0 for 2D noise).
+    pub dz: f32,
 }
 ```
 
-<sub>Module `procgen` line 77</sub>
+<sub>Module `procgen` line 89</sub>

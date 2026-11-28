@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`platform`](../platform.md) · [index](../index.md)
 
@@ -21,13 +21,18 @@ og.platform.result(world: World, request: number): PlatformResult | null
 
 Binding symbol `og_platform_result` · publish builds: kept
 
-```ogt
-fn result {
-  doc "The answer to a call, once it arrived."
-  param world World "The world."
-  param request u32 "The call."
-  returns Option.PlatformResult "Null while it is in flight, for an unknown request, or inside a system that writes shared state in a running lockstep session."
+```rust
+/// The answer to a call, once it arrived.
+#[og::returns(
+    "Null while it is in flight, for an unknown request, or inside a system that writes shared state in a running lockstep session."
+)]
+pub fn result(
+    /// The world.
+    world: World,
+    /// The call.
+    request: u32,
+) -> Option<PlatformResult> {
 }
 ```
 
-<sub>Module `platform` line 459</sub>
+<sub>Module `platform` line 661</sub>

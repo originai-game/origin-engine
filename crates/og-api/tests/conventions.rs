@@ -14,7 +14,7 @@ use std::path::Path;
 /// Part files whose names are a contract with another repository
 /// (AGENTS.md §Ownership): the platform reads and writes these members by
 /// name, so they are renamed there first.
-const CONTRACTS: [&str; 2] = ["probe.ogt", "platform.ogt"];
+const CONTRACTS: [&str; 2] = ["probe.rs", "platform.rs"];
 
 /// Members that break a rule for a reason that stands, as (`Owner.field`,
 /// the rule, why).
@@ -69,8 +69,8 @@ const EXCEPTIONS: [(&str, &str, &str); 8] = [
 /// Debts: members that break a rule and are to be renamed, in modules
 /// this test's stream did not own, as (`Owner.field`, the rule, who).
 ///
-/// None today: the `ui-*.ogt` modules keep every rule. The visual-effects
-/// stream owns `vfx.ogt` and og.ParticleSystem, og.Trail, og.Beam,
+/// None today: the `ui_*.rs` modules keep every rule. The visual-effects
+/// stream owns `vfx.rs` and og.ParticleSystem, og.Trail, og.Beam,
 /// og.Decal, SpriteBlend and StripBlend; none of their fields breaks a rule
 /// today, and one that comes to is listed here, not renamed from outside
 /// that stream.

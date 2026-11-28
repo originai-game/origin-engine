@@ -146,7 +146,7 @@ impl SoundSettings {
     }
 }
 
-/// The extensions `og cook` reads as sounds (besides an `.ogt` preset):
+/// The extensions `og cook` reads as sounds (besides `file.sfx` presets):
 /// WAV, and MP3, Ogg Vorbis, FLAC and Ogg Opus decoded to PCM first.
 pub const EXTENSIONS: &[&str] = &["wav", "mp3", "ogg", "flac", "opus"];
 

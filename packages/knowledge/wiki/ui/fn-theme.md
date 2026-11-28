@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`ui`](../ui.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.ui.theme(world: World): UiTheme
 
 Binding symbol `og_ui_theme` · publish builds: kept
 
-```ogt
-fn theme {
-  doc "The style values the UI draws with."
-  param world World "The world."
-  returns UiTheme
+```rust
+/// The style values the UI draws with.
+pub fn theme(
+    /// The world.
+    world: World,
+) -> UiTheme {
 }
 ```
 
-<sub>Module `ui` line 178</sub>
+<sub>Module `ui` line 240</sub>

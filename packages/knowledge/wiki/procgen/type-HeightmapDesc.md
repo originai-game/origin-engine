@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`procgen`](../procgen.md) · [index](../index.md)
 
@@ -39,96 +39,105 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `moisture` | `MoistureDesc` | `{}` | — | — | — | Moisture settings for biome painting. |
 | `biomes` | `readonly BiomeRuleDesc[]` | `[]` | — | — | — | Biome control-map rules (empty omits the control map). |
 
-```ogt
-struct HeightmapDesc {
-  doc "Deterministic procedural terrain heightmap, erosion, rivers and biome control map generator (matching `og cook`'s terrain generator bit for bit)."
-  desc true
-  field size Vector2 "World extent along x and z." {
-    default 256 256
-    unit m
-  }
-  field columns u32 "Samples along x." {
-    default 257
-    min 2
-    max 4097
-  }
-  field rows u32 "Samples along z." {
-    default 257
-    min 2
-    max 4097
-  }
-  field heights Option.Float32Array "Optional row-major metres (columns × rows). Skips noise/mask and applies cook's erosion, thermal, terraces, shore, rivers and biomes without normalising/clipping. Input terraces anchor at zero."
-  field channels List.TerrainChannelDesc "Explicit valley/river polylines; no inferred branches. Intersections take the lower carved bed."
-  field preserve Option.Float32Array "Optional columns × rows weights in 0..1. After all carving, blend toward the original base: 0 free, 1 bit-exact original. This is a final shape constraint, not an impermeable erosion boundary."
-  field preserveBorder u32 "Width in samples of the boundary pinned to the original base, overriding preserve weights. A band covering the whole field pins every sample." {
-    max 4097
-  }
-  field minHeight f32 "Lowest base height before erosion." {
-    default 0
-    unit m
-  }
-  field maxHeight f32 "Highest base height before erosion." {
-    default 48
-    unit m
-  }
-  field seed u32 "Deterministic seed." {
-    default 1
-  }
-  field octaves u32 "Fractal noise octaves." {
-    default 6
-    min 1
-    max 12
-  }
-  field frequency f32 "Base noise periods across the terrain." {
-    default 3
-    min 0.001
-    max 10000
-  }
-  field lacunarity f32 "Frequency multiplier per octave." {
-    default 2
-    min 1
-    max 8
-  }
-  field gain f32 "Amplitude multiplier per octave." {
-    default 0.5
-    min 0
-    max 1
-  }
-  field warp f32 "Domain warp strength (0: none)." {
-    min 0
-    max 100
-  }
-  field mask HeightmapMask "Macro terrain shaping mask."
-  field maskStrength f32 "Island coast falloff width (0..1) or ridge blend factor (0..1)." {
-    default 0.4
-    min 0
-    max 1
-  }
-  field erosion Option.HydraulicErosionDesc "Optional hydraulic droplet erosion pass."
-  field thermal Option.ThermalErosionDesc "Optional thermal talus erosion pass."
-  field terraceStep f32 "Terrace step height in metres (0: disabled)." {
-    min 0
-    max 1000000
-    unit m
-  }
-  field terraceBlend f32 "Smooth fraction of a terrace step, matching terrain.generate.terraces.blend." {
-    default 0.4
-    min 0
-    max 1
-  }
-  field seaLevel Option.f32 "Optional sea level height for coastal shore flattening and river outlets." {
-    unit m
-  }
-  field shore f32 "Shore flattening margin above sea level." {
-    default 2
-    min 0
-    max 1000000
-    unit m
-  }
-  field rivers Option.RiverCarveDesc "Optional drainage river carving pass."
-  field moisture MoistureDesc "Moisture settings for biome painting."
-  field biomes List.BiomeRuleDesc "Biome control-map rules (empty omits the control map)."
+```rust
+/// Deterministic procedural terrain heightmap, erosion, rivers and biome control map generator (matching `og cook`'s terrain generator bit for bit).
+#[og::desc]
+pub struct HeightmapDesc {
+    /// World extent along x and z.
+    #[og::default(256, 256)]
+    #[og::unit(m)]
+    pub size: Vector2,
+    /// Samples along x.
+    #[og::default(257)]
+    #[og::min(2)]
+    #[og::max(4097)]
+    pub columns: u32,
+    /// Samples along z.
+    #[og::default(257)]
+    #[og::min(2)]
+    #[og::max(4097)]
+    pub rows: u32,
+    /// Optional row-major metres (columns × rows). Skips noise/mask and applies cook's erosion, thermal, terraces, shore, rivers and biomes without normalising/clipping. Input terraces anchor at zero.
+    pub heights: Option<Float32Array>,
+    /// Explicit valley/river polylines; no inferred branches. Intersections take the lower carved bed.
+    pub channels: List<TerrainChannelDesc>,
+    /// Optional columns × rows weights in 0..1. After all carving, blend toward the original base: 0 free, 1 bit-exact original. This is a final shape constraint, not an impermeable erosion boundary.
+    pub preserve: Option<Float32Array>,
+    /// Width in samples of the boundary pinned to the original base, overriding preserve weights. A band covering the whole field pins every sample.
+    #[og::max(4097)]
+    pub preserveBorder: u32,
+    /// Lowest base height before erosion.
+    #[og::default(0)]
+    #[og::unit(m)]
+    pub minHeight: f32,
+    /// Highest base height before erosion.
+    #[og::default(48)]
+    #[og::unit(m)]
+    pub maxHeight: f32,
+    /// Deterministic seed.
+    #[og::default(1)]
+    pub seed: u32,
+    /// Fractal noise octaves.
+    #[og::default(6)]
+    #[og::min(1)]
+    #[og::max(12)]
+    pub octaves: u32,
+    /// Base noise periods across the terrain.
+    #[og::default(3)]
+    #[og::min(0.001)]
+    #[og::max(10000)]
+    pub frequency: f32,
+    /// Frequency multiplier per octave.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub lacunarity: f32,
+    /// Amplitude multiplier per octave.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub gain: f32,
+    /// Domain warp strength (0: none).
+    #[og::min(0)]
+    #[og::max(100)]
+    pub warp: f32,
+    /// Macro terrain shaping mask.
+    pub mask: HeightmapMask,
+    /// Island coast falloff width (0..1) or ridge blend factor (0..1).
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub maskStrength: f32,
+    /// Optional hydraulic droplet erosion pass.
+    pub erosion: Option<HydraulicErosionDesc>,
+    /// Optional thermal talus erosion pass.
+    pub thermal: Option<ThermalErosionDesc>,
+    /// Terrace step height in metres (0: disabled).
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub terraceStep: f32,
+    /// Smooth fraction of a terrace step, matching terrain.generate.terraces.blend.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub terraceBlend: f32,
+    /// Optional sea level height for coastal shore flattening and river outlets.
+    #[og::unit(m)]
+    pub seaLevel: Option<f32>,
+    /// Shore flattening margin above sea level.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub shore: f32,
+    /// Optional drainage river carving pass.
+    pub rivers: Option<RiverCarveDesc>,
+    /// Moisture settings for biome painting.
+    pub moisture: MoistureDesc,
+    /// Biome control-map rules (empty omits the control map).
+    pub biomes: List<BiomeRuleDesc>,
 }
 ```
 
-<sub>Module `procgen` line 498</sub>
+<sub>Module `procgen` line 587</sub>

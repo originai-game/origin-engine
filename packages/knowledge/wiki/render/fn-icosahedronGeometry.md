@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`render`](../render.md) · [index](../index.md)
 
@@ -21,13 +21,15 @@ og.render.icosahedronGeometry(world: World, desc?: SolidGeometryDesc): Result<Ge
 
 Binding symbol `og_render_icosahedron_geometry` · publish builds: kept
 
-```ogt
-fn icosahedronGeometry {
-  doc "Make an icosahedron (twenty faces) for og.Mesh; with detail, a geodesic sphere."
-  param world World "The world whose renderer owns the geometry."
-  param desc SolidGeometryDesc "Its radius and detail."
-  returns Result.Geometry
+```rust
+/// Make an icosahedron (twenty faces) for og.Mesh; with detail, a geodesic sphere.
+pub fn icosahedronGeometry(
+    /// The world whose renderer owns the geometry.
+    world: World,
+    /// Its radius and detail.
+    desc: SolidGeometryDesc,
+) -> Result<Geometry> {
 }
 ```
 
-<sub>Module `render` line 3829</sub>
+<sub>Module `render` line 4370</sub>

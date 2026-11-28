@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`story`](../story.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.story.get(world: World, name: string): unknown
 
 Binding symbol `og_story_get` · publish builds: kept
 
-```ogt
-fn get {
-  doc "A story variable (a `global` of any loaded dialogue or quest): its value, else its declared default."
-  param world World "The world."
-  param name String "The variable."
-  returns Json "A number, a boolean, a string, or null for one nothing declares."
+```rust
+/// A story variable (a `global` of any loaded dialogue or quest): its value, else its declared default.
+#[og::returns("A number, a boolean, a string, or null for one nothing declares.")]
+pub fn get(
+    /// The world.
+    world: World,
+    /// The variable.
+    name: String,
+) -> Json {
 }
 ```
 
-<sub>Module `story` line 388</sub>
+<sub>Module `story` line 583</sub>

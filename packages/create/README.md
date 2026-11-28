@@ -15,8 +15,8 @@ The agent chooses the form, genre, view, look and variant, UI style,
 platform, input, players, languages, and music. These choices are recorded in
 `project.ts`'s `create` object. `og-project.json` is the sole project marker
 and authority for name, engine pin and optional look. Without `--look` or explicit style words in the premise, every form and film uses realistic engine rendering and the default UI pack: no look reference, no `content/looks` file and no stylised art contract. Genres never select styles. `--look none` explicitly chooses this baseline, even when the premise names a style. When a look is selected, creation writes `content/looks/<id>.ts` with its preset, variant and UI pack, named by the metadata's canonical
-`base/looks/<id>` reference. It exports the checked `file.look` declaration;
-no author OGT parser remains. Dev, run, build and test prepare content incrementally.
+`base/looks/<id>` reference. It exports the checked `file.look` declaration.
+Dev, run, build and test prepare content incrementally.
 Platform tooling cooks selected looks before reading `.og/cook/look.json`; `readLook` returns an empty contract for a lookless game without needing a cook report.
 It generates no gameplay or art, and changes no publish settings.
 The agent customizes shell copy and art, then builds gameplay inside its
@@ -54,7 +54,7 @@ form and view that disagree are refused. `--genre interactive-film` is a
 game told in segments (`og api show flow`): its form is 3d unless named
 and its view may be left out, and creation writes the same skeleton plus
 `assets/story/film.yarn` (three flow nodes, two endings),
-`assets/segments/opening.ogt` and `ending.ogt` and a placeholder
+`content/segments/opening.ts` and `ending.ts` and a placeholder
 `content/clips/opening.ts` video stream (from `templates/film`, packed as
 `film/`; the clip is pinned in `templates/og-assets.json`, so a checkout
 runs `bun scripts/assets.ts ensure templates` first), and project.ts's
@@ -84,8 +84,7 @@ and `archetype` options and `Created.look`, `Created.profile`, and
 `creationSchema(lookSlugs)`, `creationLooks(styles?)`, `parseCreationInput(value)`,
 `inferCreationChoices(premise, input?, defaults?)`,
 `resolveCreationChoices(premise, input?, catalogue?)` expose the selection contract.
-`creationBlock` is removed: pass the resulting object as `defineProject({ create: choices })`
-or use `og new` instead of serializing OGT.
+Pass the resulting object as `defineProject({ create: choices })` or use `og new`.
 
 `creationSchema` returns JSON Schema 2020-12 with stable enum IDs. Its
 `x-labels` map supplies English and Simplified Chinese labels and

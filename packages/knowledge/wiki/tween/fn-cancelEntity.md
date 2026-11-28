@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`tween`](../tween.md) · [index](../index.md)
 
@@ -21,13 +21,16 @@ og.tween.cancelEntity(world: World, entity: Entity): number
 
 Binding symbol `og_tween_cancel_entity` · publish builds: kept
 
-```ogt
-fn cancelEntity {
-  doc "Stop every tween of an entity (no events), say before starting a new reaction. A timeline drops its tweens of the entity and plays on."
-  param world World "The world."
-  param entity Entity "The entity."
-  returns u32 "How many stopped."
+```rust
+/// Stop every tween of an entity (no events), say before starting a new reaction. A timeline drops its tweens of the entity and plays on.
+#[og::returns("How many stopped.")]
+pub fn cancelEntity(
+    /// The world.
+    world: World,
+    /// The entity.
+    entity: Entity,
+) -> u32 {
 }
 ```
 
-<sub>Module `tween` line 461</sub>
+<sub>Module `tween` line 578</sub>

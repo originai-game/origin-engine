@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`probe`](../probe.md) · [index](../index.md)
 
@@ -24,31 +24,40 @@ One entity the frame shows, from the entity-id pass (a CPU rasterisation of the 
 | `joints` | `readonly DescribedJoint[]` | `[]` | — | — | optional | For an entity with og.Skeleton, its skin's joints as this tick poses them, in skin order (describe's `joints` param picks all, the humanoid ones or none); absent for other entities and on a secondary camera's image. |
 | `views` | `readonly string[]` | `[]` | — | — | — | The probe ids of the og.CameraView and og.Mirror entities whose image also shows it, from their own id passes on their own layers; empty when only the main camera does (under DescribedView.entities it is empty). |
 
-```ogt
-struct DescribedEntity {
-  doc "One entity the frame shows, from the entity-id pass (a CPU rasterisation of the frame's meshes, skinned meshes and world sprites at a quarter of its pixels)."
-  field id String "Its probe id."
-  field name Option.String "Its name."
-  field order u32 "Its depth order: 0 is the nearest."
-  field archetype List.String "Its components, by name."
-  field labels List.String "What draws it: `model` with its asset path, `mesh`, `terrain`, `terrainStamp`, `grass`, `skinned`, `sprite`. A `grass` field is seen as the ground it grows on lifted half its tallest blade, not per blade."
-  field box ScreenBox "The box of its visible pixels."
-  field drawn ScreenBox "The box of what it covers with nothing in front of it."
-  field point ScreenPoint "A visible point nearest the box's centre: pick answers this entity there."
-  field depth f32 "From the camera to its nearest visible point, along the view." {
-    unit m
-  }
-  field coverage f32 "Its visible share of the surface." {
-    unit ratio
-  }
-  field occlusion f32 "The share of what it covers alone that something else hides: another object in front, or a UI element drawn opaque over it (DescribedUi.opaque); on a secondary camera's image, objects only." {
-    unit ratio
-  }
-  field joints List.DescribedJoint "For an entity with og.Skeleton, its skin's joints as this tick poses them, in skin order (describe's `joints` param picks all, the humanoid ones or none); absent for other entities and on a secondary camera's image." {
-    optional true
-  }
-  field views List.String "The probe ids of the og.CameraView and og.Mirror entities whose image also shows it, from their own id passes on their own layers; empty when only the main camera does (under DescribedView.entities it is empty)."
+```rust
+/// One entity the frame shows, from the entity-id pass (a CPU rasterisation of the frame's meshes, skinned meshes and world sprites at a quarter of its pixels).
+pub struct DescribedEntity {
+    /// Its probe id.
+    pub id: String,
+    /// Its name.
+    pub name: Option<String>,
+    /// Its depth order: 0 is the nearest.
+    pub order: u32,
+    /// Its components, by name.
+    pub archetype: List<String>,
+    /// What draws it: `model` with its asset path, `mesh`, `terrain`, `terrainStamp`, `grass`, `skinned`, `sprite`. A `grass` field is seen as the ground it grows on lifted half its tallest blade, not per blade.
+    pub labels: List<String>,
+    /// The box of its visible pixels.
+    pub r#box: ScreenBox,
+    /// The box of what it covers with nothing in front of it.
+    pub drawn: ScreenBox,
+    /// A visible point nearest the box's centre: pick answers this entity there.
+    pub point: ScreenPoint,
+    /// From the camera to its nearest visible point, along the view.
+    #[og::unit(m)]
+    pub depth: f32,
+    /// Its visible share of the surface.
+    #[og::unit(ratio)]
+    pub coverage: f32,
+    /// The share of what it covers alone that something else hides: another object in front, or a UI element drawn opaque over it (DescribedUi.opaque); on a secondary camera's image, objects only.
+    #[og::unit(ratio)]
+    pub occlusion: f32,
+    /// For an entity with og.Skeleton, its skin's joints as this tick poses them, in skin order (describe's `joints` param picks all, the humanoid ones or none); absent for other entities and on a secondary camera's image.
+    #[og::optional]
+    pub joints: List<DescribedJoint>,
+    /// The probe ids of the og.CameraView and og.Mirror entities whose image also shows it, from their own id passes on their own layers; empty when only the main camera does (under DescribedView.entities it is empty).
+    pub views: List<String>,
 }
 ```
 
-<sub>Module `probe` line 662</sub>
+<sub>Module `probe` line 888</sub>

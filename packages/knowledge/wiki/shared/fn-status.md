@@ -1,4 +1,4 @@
-<!-- Generated from crates/og-api/api.ogt by `og api gen`. Do not edit: `og api check` fails on any difference; change api.ogt and regenerate. -->
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
 
 Module [`shared`](../shared.md) · [index](../index.md)
 
@@ -20,12 +20,13 @@ og.shared.status(world: World): SharedStatus
 
 Binding symbol `og_shared_status` · publish builds: kept
 
-```ogt
-fn status {
-  doc "The session now: its state, what carries it, the avatars held, the server's tick, and the bytes and corrections so far."
-  param world World "The world."
-  returns SharedStatus
+```rust
+/// The session now: its state, what carries it, the avatars held, the server's tick, and the bytes and corrections so far.
+pub fn status(
+    /// The world.
+    world: World,
+) -> SharedStatus {
 }
 ```
 
-<sub>Module `shared` line 280</sub>
+<sub>Module `shared` line 379</sub>

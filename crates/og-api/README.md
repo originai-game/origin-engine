@@ -8,12 +8,12 @@ hosts wrap. Four crates, so that an edit rebuilds only what compiles it:
 |---|---|---|
 | `og-idl` (`crates/og-idl`) | the IDL's model, validator and generators: `read`, `generate`, `write`, `check` | `og` (`og api gen`, `og api check`) |
 | `og-records` (`crates/og-records`) | the record and column tables (`RECORDS`, `COLUMNS` and their decl types), which `og_api::host` re-exports; no dependencies | `og-api`, `og`'s cook |
-| `og-api` (this crate) | `api/`, generated host traits and typed wire readers; the OGBP envelope; depends on `og-records`, glam and serde_json | both hosts, `og-runtime`, pure generators |
+| `og-api` (this crate) | `api/`, generated host traits and typed `OGWire` binary codec; depends on `og-records`, glam and serde_json (for external JSON boundaries) | both hosts, `og-runtime`, pure generators |
 | `og-runtime` (`crates/og-runtime`) | the host-neutral runtime the traits call (below) | both hosts |
 
 `og api gen` rewrites only a file whose bytes change, and the generated Rust
 carries no IDL prose (a trait method names its TypeScript path; the docs
-live in `api/<module>.ogt`, the `.d.ts` and the wiki). So a doc-only IDL edit
+live in `api/<module>.rs`, the `.d.ts` and the wiki). So a doc-only IDL edit
 rewrites the TypeScript, schema and wiki outputs and rebuilds no crate; an
 edit to a component field's doc rewrites `RECORDS` (the runtime's
 reflection serves it; each doc is written `doc!("...")`, empty with
@@ -29,16 +29,16 @@ and `og api check` (the gate's drift step) holds them to the IDL.
 | TypeScript declarations | `packages/engine/types/index.d.ts` | game code, the shell, the knowledge package |
 | runtime binding table | `packages/engine/types/bindings.json` | the TypeScript runtime of both hosts |
 | JSON Schema + API catalog | `packages/engine/schema/api.schema.json` | the platform's knowledge package, the wiki generator |
-| host traits | `crates/og-api/src/generated/host.rs` (`og_api::host`) | `og-host-web`, `og-host-node` implement them |
-| typed wire readers | `crates/og-api/src/generated/wire.rs` (`og_api::wire`) | runtime and cook generators share IDL defaults and validation |
+| host traits | `crates/og-api/src/generated/host.rs` (`og_api::host`) | `og-host-web`, `og-host-node`, `og-host-c` implement them |
+| typed binary wire codec | `crates/og-api/src/generated/wire.rs` (`og_api::wire`) | runtime and cook generators share IDL defaults, validation and `OGWire` binary encoding/decoding |
 | record and column tables | `crates/og-records/src/generated/records.rs` (`og_records`, re-exported as `og_api::host::RECORDS`, `COLUMNS`, ...) | `og-runtime`'s reflection, `og`'s cook |
 | wasm-bindgen glue | `crates/og-host-web/src/generated/glue.rs` | the web host's exports |
 | napi glue | `crates/og-host-node/src/generated/glue.rs` | the native host's exports |
+| C ABI glue | `crates/og-host-c/src/generated/glue.rs` | the C / Hermes host's exports |
 | host ABI interface | `packages/engine/src/generated/abi.ts` | the TypeScript runtime (`HostAbi`, `SYMBOLS`) |
 | wiki: module/member, file input and component references, and `search.tsv` | `packages/knowledge/wiki/` | agents, through `og api find` / `og api show` / `og api list` and `@origingame/engine` |
 
-Every generated file's header names `api.ogt`, meaning the concatenated
-IDL. Wiki pages quote each declaration's IDL text
+Every generated file's header names `crates/og-api/api/`. Wiki pages quote each declaration's Rust IDL text
 with the line it starts on, its TypeScript form, its docs, its fields' defaults, ranges and
 units, and its binding symbol; `index.md` maps every module, type, function
 and member to its anchor (`crates/og-idl/tests/wiki.rs` holds the quotes to
@@ -49,84 +49,44 @@ a file in one of the generated directories (`og_idl::OUTPUT_DIRS`) that the
 generator does not write.
 
 ```
-og api gen     # after editing api/<module>.ogt
+og api gen          # after editing crates/og-api/api/<module>.rs
 og api gen --wiki   # the wiki pages alone
-og api check   # CI: exit 1 and the differing files on drift
+og api check        # CI: exit 1 and the differing files on drift
 ```
 
-## The `.ogt` grammar
+## The Rust IDL (`crates/og-api/api/`)
 
-`api/parts.txt` lists the files in declaration order:
-`prelude.ogt` contains everything before the first module, and each
-`<module>.ogt` opens one module. A large module continues in
-`<module>-<subject>.ogt` parts listed right after it (`render.ogt` then
-`render-effects.ogt`, `render-looks.ogt`, ...; `physics.ogt` then
-`physics-characters.ogt`, ...; `ui-core.ogt` and its parts), cut between
-items, the last one closing the module. Edit the part that holds the
-item; append a new module's filename to `parts.txt`.
-The loader concatenates the parts verbatim: keep their final newlines.
-No part gains a header; only the prelude has `type api`. Model lines count
-through the concatenation. Wiki citations count from the named module's
-declaration (line 1), so another module's growth leaves them unchanged;
-errors name the part file and its own 1-based line. Missing parts
-are read errors.
+`api/mod.rs` lists the part files in declaration order in `pub const PARTS: &[&str]`.
+`prelude.rs` carries the `#![og::package("@origingame/engine")]` attribute,
+top-level `//!` docs, and `#[og::unit] pub struct <name>;` unit declarations.
+Each `<module>.rs` opens one module with `#![og::module(<name>, ...)]` and its
+`//!` module docs. A large module continues in `<module>_<subject>.rs` parts
+listed right after it (`render.rs` then `render_effects.rs`, `render_looks.rs`, ...;
+`physics.rs` then `physics_characters.rs`, ...; `ui_core.rs` and its parts),
+each beginning with `#![og::part(<module>)]`. Edit the part that holds the item;
+append a new module's filename to `PARTS` in `api/mod.rs`.
 
-The concatenation is ordinary `.ogt` text read by `og_core::ogt`, the engine's one
-reader (its module docs are the authority). The grammar, one construct per
-line:
+All IDL files are standard `rustfmt`-formatted Rust syntax parsed offline by
+`og-idl` with `syn` v2 (never compiled as a proc-macro):
 
-```
-document  = { blank | comment } header body
-header    = "type" SP word NL { blank | comment } "version" SP digits NL { blank | comment } "---" NL
-body      = { line NL }
-line      = blank | comment | entry | close
-entry     = key { SP value } [ SP "{" ]        ; a trailing "{" opens a block
-close     = "}"                                ; alone on its line
-key       = word                               ; never `true` or `false`
-value     = string | number | word
-word      = ( ALPHA | "_" ) { ALNUM | "_" | "." | "-" }
-number    = [ "-" ] digits [ "." digits ] [ ( "e" | "E" ) [ "+" | "-" ] digits ]
-string    = '"' { char | escape } '"'          ; one line; followed by a space or the line end
-escape    = '\"' | '\\' | '\n' | '\r' | '\t' | '\u{' 1*6HEX '}'
-comment   = "#" to the end of the line, where "#" starts a token
-```
+- `///` and `//!` doc comments provide all descriptions (multiple lines join as paragraphs).
+- Module inner attributes: `#![og::module(name, place = namespace|root|top, publish = false, split(mod), core(Item1, Item2))]` and `#![og::part(module)]`.
+- Item attributes: `#[og::aliases("...")]`, `#[og::handle]`, `#[og::desc]`, `#[og::component]`, `#[og::resource]`, `#[og::event]`, `#[og::split(mod)]`, `#[og::union(tag = "kind")]`, `#[og::column(array = ..., stride = N, capacity, list, value = ...)]`, `#[og::callback]`, `#[og::value]`, `#[og::returns("...")]`, `#[og::publish(false)]`, `#[og::host(false)]`, `#[og::custom("...")]`.
+- Field / parameter / variant attributes: `#[og::group("Heading", "optional doc")]`, `#[og::default(...)]`, `#[og::min(N)]`, `#[og::max(N)]`, `#[og::step(N)]`, `#[og::unit(name)]`, `#[og::worldspace]`, `#[og::label("...")]`, `#[og::tunable]`, `#[og::readonly]`, `#[og::weak]`, `#[og::optional]`, `#[og::flatten]`, `#[og::name("...")]`, `#[og::pattern("...")]`, `#[og::prop]`.
+- Errors and wiki citations name the part file and its 1-based line number.
 
-- Tokens are separated by spaces or tabs; indentation is not significant
-  (the files use two spaces per level). `\r\n` line ends are accepted.
-- A token starting with a digit or `-` is a number; numbers keep their source
-  text, so integers stay exact. `true` and `false` are words, read with
-  `Value::as_bool()`.
-- `{` may only end a line; `}` must stand alone; every block is closed.
-- Comments and blank lines may precede the header. The IDL requires type
-  `api` and version `1`; syntax errors keep og-core's line numbers.
+Two metadata features keep entries short and the entry point narrow:
 
-## The IDL
-
-Top level: `package "<npm name>"`, `doc "..."` lines, `unit <name> "<doc>"`
-and `module <name> { ... }`. A module holds `doc`,
-`place namespace|root|top`, `publish false`, `split <module>`, and
-`core <items...>`, then declarations.
-
-Most declarations accept a trailing quoted doc on their own line
-(`field x f32 "The x component."`) and `doc "..."` lines in their block;
-several `doc` lines are paragraphs, joined by newlines.
-A function, record, struct, enum, union or interface may also carry one
-`aliases "..."` line: synonyms and other engines' names for it (Unity,
-Godot, Unreal, three.js). The wiki prints it as "Also known as:" and
-`og api find` scores it as a field of its own; no other output reads it.
-
-Two keys keep entries short and the entry point narrow:
-
-- `group "Heading" "optional doc"` in a struct or record: the fields after
-  it, to the next group, are a section of the wiki's field table and sit
+- `#[og::group("Heading", "optional doc")]` on a struct or record field: the fields
+  from it to the next group form a section of the wiki's field table and sit
   under a `// ── Heading ──` comment in the `.d.ts`. Groups never reorder a
   record's fields (the order is the layout).
-- `core name ...` on a module: its core tier, the items game code uses.
+- `core(name, ...)` in `#![og::module(...)]`: its core tier, the items game code uses.
   `og api show <module>` lists only these (`--all` lists every member).
   The rule is data, not taste: `bun scripts/api-usage.ts --core` prints
-  each module's line from the resolved-symbol counts over the fixtures,
+  each module's core items from resolved-symbol counts over the fixtures,
   looks' sample sets, the skeleton and the examples; a module no game file
-  uses has no line and lists everything.
+  uses has no `core(...)` and lists everything.
 
 `og api check` also reports descriptions over budget (`og_idl::budget`):
 an entry's doc text in Unicode characters, its paragraphs summed, at most
@@ -138,25 +98,25 @@ and `og api find/show`; the guide system is removed pending redesign.
 The check fails when more are over than `budget::BACKLOG`, which falls to
 zero as the backlog clears; `og api check --budget` lists them.
 
-| Declaration | Form | Means |
+| Declaration | Rust IDL form | Means |
 |---|---|---|
-| `fn` | `fn name { doc; generic N Bound; param ...; returns Type "doc"; publish bool; host bool }` | a function; in an interface or resource, a method; `host false` is TypeScript sugar the runtime implements over other members (`og.assert.always`): no binding symbol, no trait method |
-| `value` | `value name Type "doc"` | a value the TypeScript runtime provides under the module's path (`og.systems.cameras`); no binding symbol |
-| `param` | `param name Type "doc" { default ...; optional true; flatten true }` | a parameter; `flatten` spreads a desc's fields into the wire params |
-| `const` | `const NAME Type value "doc"` | a constant (u32, i32, f32, f64, String or bool) |
-| `handle` | `handle Name "doc"` | a generational handle |
-| `struct` | `struct Name { doc; desc true; field ... }` | plain data; `desc true` makes every field optional with a default |
-| `field` | `field name Type "doc" { default ...; min; max; step; unit; label; tunable; readonly; optional }` | a field |
-| `enum` | `enum Name { variant name "doc"; pattern "fn(${string})" "doc" }` | fixed string variants plus optional template-string alternatives; the first fixed variant is the zero value |
-| `union` | `union Name { tag key; case name [Payload] "doc" }` | a tagged union; the payload is a struct |
-| `interface` | `interface Name { extends Base; publish bool; prop name Type "doc"; fn ... }` | an object with members |
-| `callback` | `callback Name { param ...; returns Type }` | a function game code supplies |
-| `column` | `column Name { array TypedArray; stride N; value Type }` | a column kind: what a component or resource field stores |
-| `component` / `resource` / `event` | `component Name { field ... }`, resources also `fn ...` | reflected records registered by name |
+| function / method | `pub fn name<C: AnyComponent>(...) -> Type {}` | a function (or method inside a `pub trait` / `impl Resource`); `#[og::host(false)]` is TypeScript sugar with no binding symbol or trait method |
+| value | `#[og::value] pub const name: Type = ();` | a value the TypeScript runtime provides under the module's path (`og.systems.cameras`); no binding symbol |
+| parameter | `#[og::default(...)] #[og::optional] #[og::flatten] name: Type` | a parameter; `flatten` spreads a desc's fields into the wire params |
+| const | `pub const NAME: Type = value;` | a constant (`u32`, `i32`, `f32`, `f64`, `String`, `bool`, or `List<String>`) |
+| handle | `#[og::handle] pub struct Name;` | a generational handle |
+| struct / desc | `#[og::desc] pub struct Name { ... }` | plain data; `#[og::desc]` makes every field optional with a default |
+| field | `#[og::default(...)] #[og::min(...)] pub name: Type,` | a struct or record field |
+| enum | `pub enum Name { Variant, #[og::pattern("fn(${string})")] Pat }` | fixed string variants plus optional template-string alternatives; the first fixed variant is the zero value |
+| union | `#[og::union(tag = "kind")] pub enum Name { Case(Payload) }` | a tagged union; the payload is a struct |
+| interface | `pub trait Name: Base { #[og::prop] const p: T; fn m(...); }` | an object with properties and methods |
+| callback | `#[og::callback] pub fn Name(...) -> Type {}` | a function game code supplies |
+| column | `#[og::column(array = TypedArray, stride = N, value = Type)] pub struct Name;` | a column kind: what a component or resource field stores |
+| component / resource / event | `#[og::component]` / `#[og::resource]` / `#[og::event]` `pub struct Name { ... }` | reflected records registered by name (resource methods in `impl Name { ... }`) |
 
 ### Types
 
-String enums may add `pattern "prefix(${string})" "documentation"`.
+String enums may add `#[og::pattern("prefix(${string})")]` variants.
 Each `${string}` hole accepts arbitrary text; the receiving parser must
 validate its contents. Literals cannot contain backticks, backslashes,
 dollar signs or newlines. Generators emit TypeScript template-string
@@ -165,37 +125,32 @@ Patterns do not allocate numeric enum codes: enum columns and explicit
 defaults still accept fixed variants only. Both hosts pass strings to the
 same runtime parser, without a host-specific pattern implementation.
 
-Type expressions are words in a dotted prefix form, because `.ogt` words
-cannot hold `<`: built-in generics have fixed arities, so `Map.List.Entity`
-is `Map<List<Entity>>` and `Array.f32.16` is `Array<f32,16>`. Generated output
-and diagnostics show the angle-bracket form.
+Type expressions use standard Rust generic syntax (`Map<List<Entity>>`,
+`Array<f32, 16>`, `List<f32, 4>`, `str<48>`):
 
-- Scalars: `Void bool i32 u32 f32 f64 String Json Bytes`, and the typed
-  arrays `Float32Array Float64Array Uint32Array Int32Array Uint8Array`.
-- Generics: `List.T`, `Map.T` (string keys), `Option.T` (null when absent),
-  `Result.T` (`{ok, value} | {ok: false, reason}`), `Partial.T`,
-  `OneOf.A.B`, `Array.T.N` (a fixed-length tuple of plain numeric data).
+- Scalars: `Void`, `bool`, `i32`, `u32`, `f32`, `f64`, `String`, `Json`, `Bytes`, and the typed
+  arrays `Float32Array`, `Float64Array`, `Uint32Array`, `Int32Array`, `Uint8Array`.
+- Generics: `List<T>`, `List<T, N>`, `Map<T>` (string keys), `Option<T>` (null when absent),
+  `Result<T>` (`{ok, value} | {ok: false, reason}`), `Partial<T>`,
+  `OneOf<A, B>`, `Array<T, N>` (a fixed-length tuple of plain numeric data).
 - Reflection: `Fields` (a layout), `AnyComponent`, `AnyResource`, `AnyEvent`,
-  `AnyReflected` (component or resource), `ComponentType.F` and
-  `ResourceType.F` (tokens of a layout `F`), `Value.T` (what a token stands
-  for), `View.C` (a component's typed column views).
-- A function may declare `generic C AnyComponent` (or another reflection
+  `AnyReflected` (component or resource), `ComponentType<F>` and
+  `ResourceType<F>` (tokens of a layout `F`), `Value<T>` (what a token stands
+  for), `View<C>` (a component's typed column views).
+- A function may declare generics `<C: AnyComponent>` (or another reflection
   bound, or `Fields`) and use `C` in its signature.
-- Documents: a function may declare `generic S ScreenName` (or `C
-  ComponentName`) for a document's name and use `ScreenProps.S`
-  (`ComponentProps.C`) in its signature, or `ScreenValues.S` for a screen's
-  values as it holds them, every prop present; TypeScript reads them from the `UiScreens` and `UiComponents`
-  registries that `og ui types` fills per document, and the wire carries
-  the name as a string and the props as JSON.
-- Text in a component or resource field: a text column (`column str`,
-  `capacity true`) followed by its capacity in bytes, `field name str.48`
-  (shown `str<48>`; 1 to 4096 bytes of UTF-8). The TypeScript value is a
-  `string`, the token's field a `FieldSpec<"str">`; `bindings.json` and
-  the record table (`FieldDecl.capacity`) carry the capacity to the
-  runtime, which stores the field as og-core's `strN`; the schema gives it
-  as `x-og-capacity` and the wiki as `str(48)`. A default is one quoted
-  string that fits. Anywhere else (events, structs, parameters) text is
-  `String`.
+- Documents: a function may declare `<S: ScreenName>` (or `<C: ComponentName>`)
+  for a document's name and use `ScreenProps<S>` (`ComponentProps<C>`) or
+  `ScreenValues<S>` in its signature; TypeScript reads them from the `UiScreens`
+  and `UiComponents` registries that `og ui types` fills per document, and the
+  wire carries the name as a string and the props over `OGWire`.
+- Text in a component or resource field: a text column (`#[og::column(..., capacity)] pub struct str;`)
+  with its capacity in bytes, `pub name: str<48>` (1 to 4096 bytes of UTF-8).
+  The TypeScript value is a `string`, the token's field a `FieldSpec<"str">`;
+  `bindings.json` and the record table (`FieldDecl.capacity`) carry the capacity
+  to the runtime, which stores the field as og-core's `strN`; the schema gives
+  it as `x-og-capacity` and the wiki as `str(48)`. A default is one quoted
+  string that fits. Anywhere else (events, structs, parameters) text is `String`.
 - A component, resource or event name used as a type means its value.
 
 ### Validation
@@ -294,10 +249,9 @@ Every binding crosses in one wire form, identical on both hosts:
 | interface objects (`World`, `Query`, `ArchetypeView`, `System`, probes) | `u32` handle (a world and its probes are the engine id) |
 | callbacks (`SystemRun`, `CommandHandler`, `FactsFn`) | `u32` id into the runtime's callback table |
 | component, resource and event tokens | the schema name (`og.Transform`, `Health`) |
-| `Fields` | JSON list of `{ name, kind, default, options }`, in declaration order |
-| everything else (structs, lists, maps, options, results, unions, `Value`) | JSON text |
+| `Fields`, structs, lists, maps, options, results, unions, `Value`, `Json` | unified `OGWire` binary encoding (`Self::Bytes` / `Uint8Array`): tagged recursive binary values (`og_api::wire::codec` & `packages/engine/src/runtime/wire.ts`) |
 | `Uint32Array` (`ArchetypeView.entities`) | `Wire::Array`: a copied `Uint32Array` |
-| `Bytes` (`og.load.imageData`'s file), and `Self::Bytes` (the lifecycle's resource bytes, `og_engine_read_resource` and `og_engine_write_resource_bytes`) | a `Uint8Array`, copied: web, wasm-bindgen's `Vec<u8>`; node, a copying `NodeBytes` |
+| `Bytes` (`og.load.imageData`'s file), and `Self::Bytes` (the lifecycle's resource bytes, `og_engine_read_resource` and `og_engine_write_resource_bytes`) | a `Uint8Array`, copied: web, wasm-bindgen's `Vec<u8>`; node, a copying `NodeBytes`; C ABI, `OgBytes` |
 | `View<C>` (`ArchetypeView.column`, the lifecycle's `og_engine_view_column`) | `Wire::Views`: web, byte offsets into `memory.buffer`; node, one ArrayBuffer per field over the column |
 | `Self::Shared` (the lifecycle's `og_host_shared`) | the shared buffer, 65536 bytes both sides see: web, its byte offset in `memory.buffer`; node, an ArrayBuffer JavaScript owns |
 
@@ -323,8 +277,8 @@ the shared buffer; `og_engine_write_component` takes them from there, with
 a count and that many `(offset, size)` word pairs from the next word
 boundary: the fields the value named, the only bytes it overwrites. Both
 answer the layout epoch, or 0 when refused. The runtime decodes and encodes
-only what reads the same as the engine's JSON; anything else (a refusal, an
-`Ease` field, a value JSON carries differently) goes to `og_world_get` and
+only what reads the same as the engine's `OGWire` path; anything else (a refusal, an
+`Ease` field, a value encoded differently) goes to `og_world_get` and
 `og_world_set`, which word every reason, so a Result is the same either way.
 
 Optional parameters are `Option<..>` / `| undefined`. Exports outside
@@ -379,8 +333,8 @@ view tables. Both hosts depend on it; `og-cli` does not.
   audio. The schedule is `og.physics.queries` (records the colliders so
   `og.physics.castRay` answers inside systems), `og.ui.begin`, the game's
   systems, `og.ui.end`, `og.physics`, `og.audio`; the `og.ui` state block
-  carries the UI's interaction state. The physics profile is project.ogt's
-  creation form's (`create { form "2d" }` is 2D; options.project); an
+  carries the UI's interaction state. The physics profile is `project.ts`'s
+  creation form's (`create.form === "2d"` is 2D; options.project); an
   engine without a project is 3D. The options may defer
   `GameDesc.start` to the first tick boundary (`deferStart`: the web Worker
   attaches its canvas first); the web host reports the CSS viewport

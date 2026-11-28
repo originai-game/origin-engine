@@ -16,18 +16,18 @@
 //! |---|---|---|
 //! | model (`og.Model`) | [`ModelMeta`] | `primitives` [`PrimitiveRow`], `lods` [`LodRow`], `clusters` [`ClusterRow`] (each level's meshlets), `meshes` [`MeshRow`], `materials` [`MaterialRow`], `textures` [`TextureRefRow`], `nodes` [`NodeRow`], `scenes` [`SceneRow`], `roots` (u32 node indices), `strings`, `vertices`, `indices`, `bvh_nodes` ([`BvhNodeRow`] rows, zlib) and `bvh_tris` (u32, zlib): each primitive's raycast BVH, og-render's `Bvh`, unless `raycast false`; `colliders` (optional, `collider true|convex|vhacd`: the primitive count, each one's u32 offset and length after the header, then og-physics' hash-validated `bake_collider` bytes over LOD 0); `lights` [`LightRow`] (`KHR_lights_punctual`), `instances` [`InstanceRow`] (`EXT_mesh_gpu_instancing`), `variants` [`VariantRow`] and `variant_mappings` [`VariantMappingRow`] (`KHR_materials_variants`); `impostors` (optional, `impostor true`) [`ImpostorRow`] and `impostor_materials` (optional) [`ImpostorMaterialRow`]; `skin_binds` (optional) [`NodeBindRow`]; `shape` (optional: a model with triangles) [`ShapeRow`]; `foliage_rows` (optional) [`FoliageRow`] and `foliage` (their meshopt streams) |
 //! | texture (`og.Texture`; a PNG, JPEG, KTX2, WebP, TGA, PSD or DDS source, a glTF's image, a texture array's layer) | [`TextureMeta`] | `ktx2` (a KTX2 file); `mips` (a streamed tail's whole chain), `orientation` (its source's EXIF orientation, a u32 2 to 8, the texels as stored; absent: upright) |
-//! | texture array (`og.TextureArray`, an `.ogt` of `type texture-array`) | [`TextureArrayMeta`] | `layers` [`ArrayLayerRow`] (each layer's `og.Texture` id, `<id>#layer<n>`), `strings` |
+//! | texture array (`og.TextureArray`, a `file['texture-array']` declaration) | [`TextureArrayMeta`] | `layers` [`ArrayLayerRow`] (each layer's `og.Texture` id, `<id>#layer<n>`), `strings` |
 //! | video (`og.Video`, a `file.video` TS declaration cooked by ffmpeg) | [`VideoMeta`] | none: a clip's frames are the texture array `<id>#frames`, a stream's the `og.VideoStream` `<id>#stream` with its poster `<id>#poster`; its sound `<id>#audio` |
 //! | video stream (`og.VideoStream`, `<id>#stream` of a streamed video: its index, fetched when a player first wants a frame; its renditions `<id>#stream720`, `<id>#streamhevc` and `<id>#streamh264` the same) | [`VideoStreamMeta`] | `config` (AV1's sequence header OBU, H.264's `avcC` or HEVC's `hvcC` record), `units` [`VideoUnitRow`] (each frame's place in its chunk) |
 //! | video chunk (`og.VideoChunk`, `<stream id>.<n>`: a stream's frames from key frame `n · chunk_frames` on, fetched ahead of its players) | [`VideoChunkMeta`] | `data` (the AV1 temporal units, or the H.264 or HEVC samples as MP4 holds them) |
-//! | sound (`og.Sound`; a `.wav`, `.mp3`, `.ogg` (Vorbis), `.flac` or `.opus`, or a procedural preset: an `.ogt` of `type sfx` synthesised by the cook) | [`SoundMeta`] | `qoa` (`codec` QOA: a QOA file; of a sound cooked in chunks, the header and the first chunk's frames) or `opus` (`codec` Opus: an Opus sound, `crate::opus`) |
+//! | sound (`og.Sound`; a `.wav`, `.mp3`, `.ogg` (Vorbis), `.flac` or `.opus`, or a procedural preset: a `file.sfx` declaration synthesised by the cook) | [`SoundMeta`] | `qoa` (`codec` QOA: a QOA file; of a sound cooked in chunks, the header and the first chunk's frames) or `opus` (`codec` Opus: an Opus sound, `crate::opus`) |
 //! | sound chunk (`og.SoundChunk`, `<id>#chunk<n>` of a sound cooked in chunks) | [`SoundChunkMeta`] | `qoa` (the chunk's QOA frames) |
 //! | font (`og.Font`) | [`FontMeta`] | `glyphs` [`GlyphRow`], `kerning` [`KernRow`] (both empty but an icon set's), `file` (the font file, whole), `pixel` (a pixel font's grid); an icon set: `atlas.<n>` (KTX2 RGBA8, zlib) and `names` |
-//! | scene (`og.Scene`) | [`SceneMeta`] | `entities` [`EntityRow`], `refs` [`RefRow`], `components` [`ComponentRow`], `strings`, per component `c.<Type>` rows and `s.<Type>` its schema JSON; when an entity was placed from a prefab, `prefabs` [`PrefabRow`] and `prefab_refs` [`RefRow`]; when one places a sub-scene, `subscenes` [`SubsceneRow`] and `subscene_refs` [`RefRow`]; outside a publish cook, `lines` [`SceneLineRow`]. A prefab (an `.ogt` of `type prefab`) cooks to one too, flattened |
+//! | scene (`og.Scene`) | [`SceneMeta`] | `entities` [`EntityRow`], `refs` [`RefRow`], `components` [`ComponentRow`], `strings`, per component `c.<Type>` rows and `s.<Type>` its schema JSON; when an entity was placed from a prefab, `prefabs` [`PrefabRow`] and `prefab_refs` [`RefRow`]; when one places a sub-scene, `subscenes` [`SubsceneRow`] and `subscene_refs` [`RefRow`]; outside a publish cook, `lines` [`SceneLineRow`]. A prefab (`file.prefab`) cooks to one too, flattened |
 //! | colour LUT (`og.Lut`, a `.cube`) | [`LutMeta`] | `rgba` (size³ RGBA8, red fastest) |
-//! | particle emitter (`og.ParticleEmitter`, an `.ogt` of `type particles`) | [`EmitterMeta`] | `text` (the validated emitter file) |
-//! | effect material (`og.EffectMaterial`, an `.ogt` of `type effect`) | [`EffectMeta`] | `text` (the validated effect file) |
-//! | composed effect (`og.Vfx`, an `.ogt` of `type vfx`) | [`VfxMeta`] | `text` (the validated vfx file) |
+//! | particle emitter (`og.ParticleEmitter`, a `file.particles` declaration) | [`EmitterMeta`] | `text` (the validated emitter file) |
+//! | effect material (`og.EffectMaterial`, a `file.effect` declaration) | [`EffectMeta`] | `text` (the validated effect file) |
+//! | composed effect (`og.Vfx`, a `file.vfx` declaration) | [`VfxMeta`] | `text` (the validated vfx file) |
 //! | UI style pack (`og.UiPack`, checked TS pack/theme) | [`PackMeta`] | `data` (native fields with canonical resource IDs) |
 //! | material shader (`og.MaterialShader`, TS `file.shader`) | [`ShaderMeta`] | `code` (WGSL), `names` (UTF-8), `params` ([`ShaderParamRow`]) |
 //! | custom post pass (`og.PostPass`, TS `file.post`) | [`PostMeta`] | `code`, `names`, `params` ([`ShaderParamRow`]) |
@@ -39,15 +39,15 @@
 //! | animation (`og.Animation`, a glTF's `#anim`) | [`AnimMeta`] | `nodes` [`NodeRow`], `hidden` (u32 node indices hidden at rest, ascending), `skins` [`SkinRow`], `joints` (u32 node indices), `inverse_binds` (16 f32 per joint, column-major), `clips` [`ClipRow`], `channels` [`ChannelRow`], `samples` (f32), `packed` (u16: quantised keys, og-anim's `cooked::anim_codec`), `events` [`EventRow`], `skin_streams` [`SkinStreamRow`], `skin_data` (meshopt streams), `morphs` [`MorphRow`], `targets` [`TargetRow`], `morph_data` (meshopt streams of the moved vertices' deltas and indices), `strings` |
 //! | tileset (`og.Tileset`, checked TS) | [`TilesetMeta`] | `data` (native grid, collision, animation and terrain fields) |
 //! | tilemap (`og.Tilemap`, checked TS, a Tiled `.tmj`, an LDtk `.ldtk`) | [`TilemapMeta`] | `layers` [`MapLayerRow`], `cells` (u32 per cell, layer after layer), `objects` [`MapObjectRow`], `props` [`MapPropRow`], `tilesets` [`MapTilesetRow`], `embedded` (native tileset bytes), `strings`; optional `orientation` (u32 `og_tilemap::Orientation::code`, absent for orthogonal: G2-6) |
-//! | behaviour (`og.Behaviour`, an `.ogt` of `type behaviour`) | [`BehaviourMeta`] | `text` (the validated behaviour file) |
+//! | behaviour (`og.Behaviour`, a `file.behaviour` declaration) | [`BehaviourMeta`] | `text` (the validated behaviour file) |
 //! | dialogue (`og.Dialogue`, a `.yarn` script) | [`DialogueMeta`] | `text` (serialized engine story IR with base strings) |
-//! | quest (`og.Quest`, an `.ogt` of `type quest`) | [`QuestMeta`] | `text` (the validated quest file) |
+//! | quest (`og.Quest`, a `file.quest` declaration) | [`QuestMeta`] | `text` (the validated quest file) |
 //! | table (`og.Table`, checked `file.table`) | [`TableMeta`] | reflected `rows`, `schema`, identity/localization/relocation `info` |
 //! | navmesh (`og.NavMesh`, a checked `file.navmesh` declaration) | [`NavMeshMeta`] | `columns` (a meshopt vertex stream of [`NavColumnRow`], one a grid column), `spans` (a meshopt vertex stream of [`NavSpanRow`]; the two are the walkable heightfield), `tiles` [`NavTileRow`], `verts` [`NavVertRow`], `polys` [`NavPolyRow`], `poly_verts` (u32) |
 //! | string table (`og.Strings`) | [`StringsMeta`] | `entries` [`StringEntryRow`], ordered `fonts` [`StringFontRow`], `text` (UTF-8 locale tags, asset IDs and ICU messages, never an author document) |
 //! | font pack (`og.FontPack`) | [`FontPackMeta`] | `faces` and `languages` ([`FontPackStringRow`]), `coverage` ([`FontPackRangeRow`]), `strings` (UTF-8 names and IDs); `hyphenation:<language>` (a shipped hyphenation dictionary each), `segmentation:<dictionary>` (a shipped ICU word dictionary each, og-i18n's `segmenter` bytes) |
 //! | humanoid rig (`og.Rig`) | [`RigMeta`] | `bones` [`RigBoneRow`], `strings` (UTF-8 scheme and node names) |
-//! | terrain (`og.Terrain`, an `.ogt` of `type terrain`) | [`TerrainMeta`] | `tiles` [`TerrainTileRow`] (og-render's tile pyramid), `heights` (each tile's `(tile + 3)²` u16 heights over the terrain's range, zlib), `control` (each tile's `(control + 2)²` RGBA8 texels, zlib), `layers` [`TerrainLayerRow`], `strings` (the layers' texture ids, the layer arrays' ids) |
+//! | terrain (`og.Terrain`, a `file.terrain` declaration) | [`TerrainMeta`] | `tiles` [`TerrainTileRow`] (og-render's tile pyramid), `heights` (each tile's `(tile + 3)²` u16 heights over the terrain's range, zlib), `control` (each tile's `(control + 2)²` RGBA8 texels, zlib), `layers` [`TerrainLayerRow`], `strings` (the layers' texture ids, the layer arrays' ids) |
 //! | look (`og.Look`, checked `file.look` TS) | [`LookMeta`] | `data` (native flattened values, with the resolved chain and linear colours) |
 //! | palette (`og.Palette`, a `.hex` or `.gpl` file) | [`PaletteMeta`] | `rgb` (`count` sRGB colours, 3 bytes each, in file order) |
 //! | environment map (`og.EnvironmentMap`, a typed environment declaration, phase 4) | [`EnvironmentMeta`] | `texels` (og-render's `EnvironmentMapData::texels`: RGB9E5 u32 LE, level after level, face after face, zlib), `irradiance` [`EnvironmentShRow`] (nine order-2 harmonics of the irradiance over pi) |
@@ -886,7 +886,7 @@ row!(
 );
 
 row!(
-    /// The root of a texture array blob (an `.ogt` of `type texture-array`):
+    /// The root of a texture array blob (a `file['texture-array']` declaration):
     /// `layers` same-sized layers, each an `og.Texture` blob of its own
     /// (`<id>#layer<n>`, named in `layers` [`ArrayLayerRow`]), which the
     /// runtime uploads as one 2D-array texture.
@@ -1113,7 +1113,7 @@ impl BlobKind for SoundChunk {
 
 // ── font ─────────────────────────────────────────────────────────────────
 
-/// The named code point sets a font's `.ogt` takes (`font { charset … }`),
+/// The named code point sets a font declaration takes (`charset`),
 /// in the order [`charset_words`] names them.
 pub const CHARSET_WORDS: [&str; 8] = [
     "latin",
@@ -1149,7 +1149,7 @@ pub fn charset(word: &str) -> Option<Vec<std::ops::RangeInclusive<u32>>> {
     })
 }
 
-/// The charset words a cooked font's glyphs show (its `.ogt`'s
+/// The charset words a cooked font's glyphs show (its font declaration's
 /// `font { charset … }` as far as the atlas tells: a word whose ranges hold
 /// at least 8 of its glyphs not already named; `latin` over `ascii` when
 /// Latin-1 is there), and how many glyphs no word names (its `chars`). The
