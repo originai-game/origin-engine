@@ -20,8 +20,7 @@
 //! palette, the look last applied) is kept, with a warning naming it.
 
 use crate::engine::Engine;
-use og_bundle::look::{ANIMATED_FIELDS, LookFile};
-use og_core::ogt::Value as Ogt;
+use og_bundle::look::{ANIMATED_FIELDS, LookFile, LookValue};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 
@@ -100,16 +99,20 @@ fn load_handle(eng: &Engine, column: &str, path: &str) -> Result<Value, String> 
     Ok(handle_value(i))
 }
 
-fn numbers(v: &[Ogt]) -> Vec<f64> {
-    v.iter()
-        .filter_map(|x| x.as_number().map(|n| n.as_f64()))
-        .collect()
+fn numbers(v: &[LookValue]) -> Vec<f64> {
+    v.iter().filter_map(LookValue::as_f64).collect()
 }
 
 /// One field's values as the resource's JSON (the cook checked them).
-fn field_value(eng: &Engine, decl: &og_api::host::FieldDecl, v: &[Ogt]) -> Result<Value, String> {
+fn field_value(
+    eng: &Engine,
+    decl: &og_api::host::FieldDecl,
+    v: &[LookValue],
+) -> Result<Value, String> {
     if !decl.variants.is_empty() {
-        return Ok(json!(v.first().and_then(Ogt::as_word).unwrap_or_default()));
+        return Ok(json!(
+            v.first().and_then(LookValue::as_word).unwrap_or_default()
+        ));
     }
     let n = numbers(v);
     if decl.list > 0 {
@@ -129,12 +132,12 @@ fn field_value(eng: &Engine, decl: &og_api::host::FieldDecl, v: &[Ogt]) -> Resul
     }
     let at = |i: usize| n.get(i).copied().unwrap_or(0.0);
     Ok(match decl.column {
-        "bool" => json!(v.first().and_then(Ogt::as_word) == Some("true")),
+        "bool" => json!(v.first().and_then(LookValue::as_word) == Some("true")),
         "f32" | "u32" | "i32" => json!(at(0)),
         "Color" => json!({ "r": at(0), "g": at(1), "b": at(2) }),
         "Vector2" => json!({ "x": at(0), "y": at(1) }),
         "Vector3" => json!({ "x": at(0), "y": at(1), "z": at(2) }),
-        column => match v.first().and_then(Ogt::as_str) {
+        column => match v.first().and_then(LookValue::as_str) {
             Some(path) => load_handle(eng, column, path)?,
             None => return Err(format!("{} takes an asset id", decl.name)),
         },
@@ -340,10 +343,11 @@ pub(crate) fn info(eng: &Engine, index: usize) -> Result<Value, String> {
         .looks
         .get(index)
         .ok_or("that look is not loaded in this world")?;
-    let name = look.file.name.clone().unwrap_or_else(|| {
-        let file = look.id.rsplit('/').next().unwrap_or(&look.id);
-        file.trim_end_matches(".ogt").to_string()
-    });
+    let name = look
+        .file
+        .name
+        .clone()
+        .unwrap_or_else(|| look.id.rsplit('/').next().unwrap_or(&look.id).to_string());
     Ok(json!({
         "look": handle_value(index),
         "path": look.id,

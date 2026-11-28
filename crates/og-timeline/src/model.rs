@@ -1,50 +1,15 @@
-//! Internal timeline blob text, written canonically from native tracks by
-//! the cook and decoded by the runtime. Authors declare `file.timeline` in TS.
-//!
-//! ```text
-//! type timeline
-//! ---
-//! name "Intro"
-//! duration 8
-//! path "flyby" {
-//!   kind catmullRom
-//!   point -6 3 9
-//!   point 0 2.5 7
-//!   point 5 2 5
-//! }
-//! track camera {
-//!   rail "flyby"
-//!   key 0 {
-//!     at 0
-//!     target 0 1 0
-//!   }
-//!   key 6 {
-//!     at 1
-//!     ease power2.inOut
-//!   }
-//! }
-//! ```
-//!
-//! Every track holds `key <seconds> { ... }` blocks; a value between two
-//! keys is eased by the later key's `ease` (linear when it names none),
-//! held before the first key and after the last.
+//! Native timeline model and binary blob codec, written by the cook and
+//! decoded by the runtime. Authors declare `file.timeline` in TS.
 
-mod grammar;
-mod text;
-mod tracks;
+mod codec;
 
-pub use grammar::{KEY_LINES, PATH_LINES, TIMELINE_LINES, TRACK_LINES};
-pub use text::{PATHS_TYPE, parse_paths, path_entry, paths_to_text};
-use tracks::track;
+pub use codec::{paths_from_bytes, paths_to_bytes};
 
 use crate::captions;
 use crate::path::{PathDesc, PathKind};
 use og_core::ease::Ease;
 use og_core::glam::{Quat, Vec3};
-use og_core::ogt::{Block, Document, Entry, Number, Value};
 
-/// The `.ogt` type of a timeline.
-pub const TIMELINE_TYPE: &str = "timeline";
 /// How long a caption shows when it gives no `end` and no caption follows.
 pub const CAPTION_SECONDS: f32 = 3.0;
 /// Word timestamps are grouped into lines of at most this many characters.
@@ -594,9 +559,6 @@ pub enum Track {
     Scene(Vec<SceneKey>),
 }
 
-/// Every track kind the file may name, for the refusal of another.
-pub const TRACK_KINDS: &str = "camera, transform, animation, audio, music, caption, event, transition, marker, property, light, visibility, post, blendshape, material, timeline, shot, vfx, video, hotspot or scene";
-
 impl Track {
     /// The track's kind as the file names it.
     pub fn kind(&self) -> &'static str {
@@ -680,81 +642,6 @@ impl Track {
     }
 }
 
-// ── reading ────────────────────────────────────────────────────────────────
-
-fn at(e: &Entry, msg: impl std::fmt::Display) -> String {
-    format!("line {}: {msg}", e.line)
-}
-
-fn number(e: &Entry, i: usize) -> Result<f32, String> {
-    e.finite(i).map_err(|x| x.to_string())
-}
-
-fn one_number(e: &Entry) -> Result<f32, String> {
-    if e.values.len() != 1 {
-        return Err(at(e, format!("`{}` takes one number", e.key)));
-    }
-    number(e, 0)
-}
-
-fn vec3(e: &Entry) -> Result<Vec3, String> {
-    if e.values.len() != 3 {
-        return Err(at(e, format!("`{}` takes three numbers: x y z", e.key)));
-    }
-    e.vec3(0).map_err(|x| x.to_string())
-}
-
-fn string(e: &Entry) -> Result<String, String> {
-    match e.values.as_slice() {
-        [Value::String(s)] => Ok(s.clone()),
-        _ => Err(at(e, format!("`{}` takes one quoted string", e.key))),
-    }
-}
-
-fn word(e: &Entry) -> Result<&str, String> {
-    match e.values.as_slice() {
-        [Value::Word(w)] => Ok(w),
-        _ => Err(at(e, format!("`{}` takes one word", e.key))),
-    }
-}
-
-fn flag(e: &Entry) -> Result<bool, String> {
-    match e.values.len() {
-        1 => e.flag(0).map_err(|x| x.to_string()),
-        _ => Err(at(e, format!("`{}` takes true or false", e.key))),
-    }
-}
-
-fn ease(e: &Entry) -> Result<Ease, String> {
-    let w = match e.values.as_slice() {
-        [Value::Word(w) | Value::String(w)] => w,
-        _ => return Err(at(e, "ease takes a name or a quoted CSS timing function")),
-    };
-    Ease::from_text(w).ok_or_else(|| {
-        at(
-            e,
-            format!(
-                "ease '{w}' is invalid; use {} or a quoted cubic-bezier(x1, y1, x2, y2) with finite controls and x in [0,1], or steps(count, position) with a positive count (jump-none needs at least 2)",
-                og_core::ease::EASE_NAMES.join(", ")
-            ),
-        )
-    })
-}
-
-fn no_block(e: &Entry) -> Result<(), String> {
-    if e.block.is_some() {
-        return Err(at(e, format!("`{}` takes no block", e.key)));
-    }
-    Ok(())
-}
-
-fn unknown(e: &Entry, what: &str, allowed: &str) -> String {
-    at(
-        e,
-        format!("unknown {what} '{}' (expected {allowed})", e.key),
-    )
-}
-
 /// Euler angles in degrees, XYZ order (three.js's `Euler` order "XYZ"), as
 /// a quaternion: og-core's deterministic sine and cosine.
 pub fn euler_degrees(v: Vec3) -> Quat {
@@ -769,30 +656,4 @@ pub fn euler_degrees(v: Vec3) -> Quat {
         c1 * c2 * c3 - s1 * s2 * s3,
     )
     .normalize()
-}
-
-/// The key blocks of a track, with their times.
-fn keys(block: &Block) -> impl Iterator<Item = &Entry> {
-    block.entries.iter().filter(|e| e.key == "key")
-}
-
-fn key_time(e: &Entry) -> Result<f32, String> {
-    let t = e
-        .values
-        .first()
-        .and_then(Value::as_number)
-        .map(|n| n.as_f32())
-        .filter(|t| t.is_finite() && *t >= 0.0)
-        .ok_or_else(|| at(e, "a key starts with its time in seconds, ≥ 0: `key 1.5 {`"))?;
-    if e.values.len() != 1 {
-        return Err(at(e, "`key` takes one time: `key 1.5 {`"));
-    }
-    Ok(t)
-}
-
-fn key_block(e: &Entry) -> Result<&[Entry], String> {
-    e.block
-        .as_ref()
-        .map(|b| b.entries.as_slice())
-        .ok_or_else(|| at(e, "a key opens a block: `key 1.5 {`"))
 }

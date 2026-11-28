@@ -91,9 +91,9 @@ fn export(project: &Path, asset: &str, out: &Path, lod: usize) -> Result<String,
     super::cook::cook(&root, 0, false)?;
     let project = og_cook::cook::source_project::Project::open(&root).map_err(|e| e.to_string())?;
     let manifest = if project.input.packs.is_empty() {
-        root.join("cooked/.cook.ogt")
+        root.join("cooked").join(og_cook::runtime::MANIFEST)
     } else {
-        root.join(".og/cook/manifest.ogt")
+        root.join(".og/cook/manifest.ogb")
     };
     let bundle =
         Bundle::open_manifest(&root.join("cooked"), &manifest).map_err(|e| e.to_string())?;

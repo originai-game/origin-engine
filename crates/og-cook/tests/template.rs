@@ -571,12 +571,12 @@ fn delivery_packs_partition_loadable_assets_and_keep_partial_cooks_scoped() {
     );
     let required = &base.manifest().requires;
     assert_eq!(required.len(), 1);
-    assert_eq!(required[0].file, "delivery/shared/.cook.ogt");
+    assert_eq!(required[0].file, "delivery/shared/bundle.ogb");
     let bytes = std::fs::read(root.join("cooked").join(&required[0].file)).unwrap();
     assert_eq!(required[0].integrity, og_cook::cook::integrity(&bytes));
     let north_path = root.join("cooked/delivery/north");
     let north = Bundle::open(&north_path).unwrap();
-    assert_eq!(north.manifest().requires[0].file, "../shared/.cook.ogt");
+    assert_eq!(north.manifest().requires[0].file, "../shared/bundle.ogb");
     assert!(north.read("base/north/room").is_ok());
     assert!(north.output("base/shared/room").is_err());
     let north_bytes = north.read("base/north/room").unwrap();
@@ -632,7 +632,7 @@ fn delivery_packs_partition_loadable_assets_and_keep_partial_cooks_scoped() {
     assert_eq!(
         north.manifest().requires[0].integrity,
         og_cook::cook::integrity(
-            &std::fs::read(root.join("cooked/delivery/shared/.cook.ogt")).unwrap()
+            &std::fs::read(root.join("cooked/delivery/shared/bundle.ogb")).unwrap()
         )
     );
     let warm = cook_project(&root, &selected).unwrap();
@@ -744,8 +744,8 @@ fn delivery_packs_partition_loadable_assets_and_keep_partial_cooks_scoped() {
             .refs
             .is_empty()
     );
-    let full = og_cook::runtime::Manifest::parse(
-        &std::fs::read_to_string(root.join(".og/cook/manifest.ogt")).unwrap(),
+    let full = og_cook::runtime::Manifest::from_bytes(
+        &std::fs::read(root.join(".og/cook/manifest.ogb")).unwrap(),
     )
     .unwrap();
     let plan = index.publish_plan(&full);
@@ -763,9 +763,8 @@ fn delivery_packs_partition_loadable_assets_and_keep_partial_cooks_scoped() {
             .find(|f| f.0 == "unit")
             .unwrap()
             .1[0]
-            .as_number()
-            .unwrap()
             .as_f64()
+            .unwrap()
     };
     assert_eq!(pixels(&bundle), 2.0);
     write(
@@ -2384,10 +2383,8 @@ fn files(dir: &Path) -> BTreeMap<String, Vec<u8>> {
 
 /// What differs between two `cooked/` trees, one line per difference: a
 /// file on one side only, a blob's bytes (its size and first differing
-/// offset), each differing line of the manifest, and the cook times with
-/// the times masked (the same assets, whatever their milliseconds; README
-/// §Cook times: the one file two cooks write differently). Empty: the
-/// same bytes.
+/// Every differing file under `cooked/` (cooked/ holds only deterministic .ogb
+/// blobs and bundle.ogb; cook times live under .og/cook/times.ogb).
 fn differences(a: &BTreeMap<String, Vec<u8>>, b: &BTreeMap<String, Vec<u8>>) -> Vec<String> {
     let mut out = Vec::new();
     for k in a.keys().filter(|k| !b.contains_key(*k)) {
@@ -2398,18 +2395,7 @@ fn differences(a: &BTreeMap<String, Vec<u8>>, b: &BTreeMap<String, Vec<u8>>) -> 
     }
     for (k, x) in a {
         let Some(y) = b.get(k) else { continue };
-        if k == og_cook::COOK_TIMES {
-            let masked = |t: &[u8]| {
-                og_cook::CookTimes::parse(&String::from_utf8_lossy(t))
-                    .map(|c| c.assets.into_keys().collect::<Vec<_>>())
-            };
-            let (mx, my) = (masked(x), masked(y));
-            if mx != my {
-                out.push(format!(
-                    "cooked/{k}: the assets differ (times masked): {mx:?} against {my:?}"
-                ));
-            }
-        } else if x != y {
+        if x != y {
             let at = x.iter().zip(y).position(|(p, q)| p != q);
             out.push(format!(
                 "cooked/{k}: {} against {} bytes, first difference at {}",
@@ -2419,16 +2405,6 @@ fn differences(a: &BTreeMap<String, Vec<u8>>, b: &BTreeMap<String, Vec<u8>>) -> 
                     "byte {i}"
                 ))
             ));
-            if k == og_cook::runtime::MANIFEST {
-                let (tx, ty) = (String::from_utf8_lossy(x), String::from_utf8_lossy(y));
-                let (lx, ly): (Vec<&str>, Vec<&str>) = (tx.lines().collect(), ty.lines().collect());
-                for i in 0..lx.len().max(ly.len()) {
-                    let (p, q) = (lx.get(i), ly.get(i));
-                    if p != q {
-                        out.push(format!("  line {}: {p:?} against {q:?}", i + 1));
-                    }
-                }
-            }
         }
     }
     out

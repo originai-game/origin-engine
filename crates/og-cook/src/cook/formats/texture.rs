@@ -761,7 +761,6 @@ pub(crate) static TEXTURE: KindDef = KindDef {
     extensions: &[
         "png", "jpg", "jpeg", "ktx2", "webp", "tga", "psd", "dds", "svg",
     ],
-    types: &[],
     by_content: true,
     streams: true,
     plan: plan_texture,

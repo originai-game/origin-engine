@@ -5,7 +5,6 @@ use og_blob::BlobWriter;
 pub(crate) static BEHAVIOUR: KindDef = KindDef {
     name: "behaviour",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan,

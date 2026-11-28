@@ -75,8 +75,7 @@ use options::{
     own_conform_off, texture_kind, texture_stream,
 };
 pub use report::{AssetReport, COOK_TIMES, CookTimes, KindTotals, OutputReport, Report, StageTime};
-use report::{CONFORM_LOG, ConformLog, conform_log_text, conform_note, read_conform_log};
-pub use scan::own_lines;
+use report::{CONFORM_LOG, ConformLog, conform_log_bytes, conform_note, read_conform_log};
 use scan::{Scan, ext, output_group, plan_groups, scan};
 
 use crate::format::{self, Area, BlobKind, COOKER};
@@ -92,7 +91,6 @@ pub fn integrity(bytes: &[u8]) -> String {
     let digest = ring::digest::digest(&ring::digest::SHA384, bytes);
     format!("sha384-{}", og_core::base64::encode(digest.as_ref()))
 }
-use og_core::ogt::Document;
 use output::*;
 use plan::*;
 use stage::*;
@@ -530,9 +528,9 @@ pub fn cook_project_with_texture_cache(
     } else {
         cooked_dir.join(MANIFEST)
     };
-    let old = std::fs::read_to_string(manifest_path)
+    let old = std::fs::read(manifest_path)
         .ok()
-        .and_then(|t| Manifest::parse(&t).ok())
+        .and_then(|b| Manifest::from_bytes(&b).ok())
         .unwrap_or_default();
     let old_outputs: BTreeMap<&str, &ManifestOutput> =
         old.outputs().map(|o| (o.id.as_str(), o)).collect();

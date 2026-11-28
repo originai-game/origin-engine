@@ -1543,7 +1543,6 @@ pub fn cook_poster(
 pub(crate) static VIDEO: KindDef = KindDef {
     name: "video",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_video,

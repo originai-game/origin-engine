@@ -106,7 +106,7 @@ export interface ShellOptions {
   /** The URL base (as the Worker resolves it) whose `cooked/` bundle the Worker fetches before the engine starts. */
   readonly root?: string;
   /**
-   * The integrity of `<root>/cooked/.cook.ogt` (`sha384-…`) when `root` is
+   * The integrity of `<root>/cooked/bundle.ogb` (`sha384-…`) when `root` is
    * an asset base on another origin (docs/web-export.md §Asset base): the
    * Worker fetches the manifest against it and every other file against
    * the manifest's own integrity.

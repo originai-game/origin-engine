@@ -124,7 +124,6 @@ impl Prepared {
 pub(crate) static LIGHTMAP: KindDef = KindDef {
     name: "lightmap",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan,

@@ -9,7 +9,7 @@
 //!
 //! The key includes the probe's room (what its capture draws, by value),
 //! so a changed room is never served an old bake. Beside each blob,
-//! `cooked/probes/<key>.ogt` records what the bake was taken of: the probe,
+//! `.og/cook/probes/<key>.ogb` records what the bake was taken of: the probe,
 //! the commands that reached it, the model assets drawn in its room with
 //! their cooked hashes, and the hash of the game's source when its code
 //! built part of the room. [`status`] reads them back for `og doctor
@@ -19,49 +19,13 @@
 use super::{COOKER, CookError, environment::environment_blob, hash_bytes, stamp};
 use crate::format::{Area, BlobKind};
 use crate::runtime::{MANIFEST, Manifest, ManifestAsset, ManifestOutput};
-use og_core::ogt::{Document, Entry, Value};
+use og_blob::{Blob, BlobWriter, Expect};
+use og_core::bytes::{ByteReader, ByteWriter};
 use std::path::{Path, PathBuf};
 
-pub(crate) const LINES: &[crate::grammar::Line] = &[
-    crate::grammar::Line::new(
-        "position",
-        "\"<x>\" \"<y>\" \"<z>\"",
-        "0 0 0",
-        "World position in metres, stored as quoted numeric strings.",
-        "",
-    ),
-    crate::grammar::Line::new(
-        "box",
-        "\"<x>\" \"<y>\" \"<z>\"",
-        "0 0 0",
-        "World box size in metres, stored as quoted numeric strings.",
-        "",
-    ),
-    crate::grammar::Line::new("room", "\"<hash>\"", "", "Captured room content hash.", ""),
-    crate::grammar::Line::new(
-        "commands",
-        "\"<commands>\"",
-        "",
-        "Commands which reached the capture.",
-        "",
-    ),
-    crate::grammar::Line::new(
-        "asset",
-        "\"<id>\" \"<hex hash>\"",
-        "",
-        "Repeated captured model output hashes.",
-        "",
-    ),
-    crate::grammar::Line::new(
-        "code",
-        "\"<hex hash>\"",
-        "none",
-        "Source hash when code built the captured room.",
-        "",
-    ),
-];
+const PROBE_RECORD_TYPE_HASH: u64 = 0x5072_6f62_6552_6531; // "ProbeRe1"
 
-/// What a bake was taken of (`cooked/probes/<key>.ogt`).
+/// What a bake was taken of (`.og/cook/probes/<key>.ogb`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProbeRecord {
     /// The probe's position and box (world).
@@ -78,72 +42,68 @@ pub struct ProbeRecord {
 }
 
 impl ProbeRecord {
-    pub fn to_text(&self) -> String {
-        let s = |v: String| Value::String(v);
-        let three = |k: &str, v: [f32; 3]| {
-            v.iter()
-                .fold(Entry::new(k), |e, x| e.with(s(format!("{x}"))))
-        };
-        let mut doc = Document::new("probe");
-        doc.body.push(three("position", self.position));
-        doc.body.push(three("box", self.size));
-        doc.body.push(Entry::new("room").with(s(self.room.clone())));
-        doc.body
-            .push(Entry::new("commands").with(s(self.commands.clone())));
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut payload = Vec::new();
+        let mut w = ByteWriter::new(&mut payload);
+        for c in self.position {
+            w.f32(c);
+        }
+        for c in self.size {
+            w.f32(c);
+        }
+        w.str(&self.room);
+        w.str(&self.commands);
+        w.length(self.assets.len());
         for (id, hash) in &self.assets {
-            doc.body.push(
-                Entry::new("asset")
-                    .with(s(id.clone()))
-                    .with(s(format!("{hash:016x}"))),
-            );
+            w.str(id);
+            w.u64(*hash);
         }
+        w.bool(self.code.is_some());
         if let Some(c) = self.code {
-            doc.body
-                .push(Entry::new("code").with(s(format!("{c:016x}"))));
+            w.u64(c);
         }
-        doc.to_text().expect("keys are identifiers")
+        let st = hash_bytes(&payload);
+        let mut blob = BlobWriter::new(PROBE_RECORD_TYPE_HASH, st);
+        blob.raw("data", payload, 16);
+        blob.finish()
     }
 
-    pub fn parse(text: &str) -> Result<ProbeRecord, String> {
-        let doc = Document::parse(text).map_err(|e| e.to_string())?;
-        if doc.ty != "probe" {
-            return Err(format!("not a probe record ('{}')", doc.ty));
-        }
-        for e in &doc.body.entries {
-            if !LINES.iter().any(|f| f.key == e.key) {
-                return Err(format!(
-                    "line {}: unknown probe record field '{}'",
-                    e.line, e.key
-                ));
+    pub fn from_bytes(bytes: &[u8]) -> Result<ProbeRecord, String> {
+        let expect = Expect {
+            type_hash: PROBE_RECORD_TYPE_HASH,
+            stamp: None,
+        };
+        let blob = Blob::open(bytes, "probe record", &expect).map_err(|e| e.to_string())?;
+        let data = blob.raw("data").map_err(|e| e.to_string())?;
+        let mut r = ByteReader::new(data, "probe record");
+        let mut decode = || -> og_core::Result<ProbeRecord> {
+            let position = [r.f32()?, r.f32()?, r.f32()?];
+            let size = [r.f32()?, r.f32()?, r.f32()?];
+            let room = r.string()?;
+            let commands = r.string()?;
+            let n = r.count(12)?;
+            let mut assets = Vec::with_capacity(n);
+            for _ in 0..n {
+                assets.push((r.string()?, r.u64()?));
             }
-        }
-        let text_of = |k: &str, i: usize| -> Option<String> {
-            doc.body.get(k)?.string(i).ok().map(str::to_string)
+            let code = if r.bool()? { Some(r.u64()?) } else { None };
+            r.finish()?;
+            Ok(ProbeRecord {
+                position,
+                size,
+                room,
+                commands,
+                assets,
+                code,
+            })
         };
-        let three = |k: &str| -> [f32; 3] {
-            std::array::from_fn(|i| text_of(k, i).and_then(|t| t.parse().ok()).unwrap_or(0.0))
-        };
-        let hex = |t: &str| u64::from_str_radix(t, 16).map_err(|_| format!("'{t}' is not hex"));
-        let mut assets = Vec::new();
-        for e in doc.body.get_all("asset") {
-            let id = e.string(0).map_err(|e| e.to_string())?.to_string();
-            let hash = hex(e.string(1).map_err(|e| e.to_string())?)?;
-            assets.push((id, hash));
-        }
-        Ok(ProbeRecord {
-            position: three("position"),
-            size: three("box"),
-            room: text_of("room", 0).unwrap_or_default(),
-            commands: text_of("commands", 0).unwrap_or_default(),
-            assets,
-            code: text_of("code", 0).map(|t| hex(&t)).transpose()?,
-        })
+        decode().map_err(|e| e.to_string())
     }
 }
 
-/// The record beside the bake `id` (`probes/<key>`).
+/// The cook-only record of the bake `id` (`probes/<key>`).
 pub fn record_path(root: &Path, id: &str) -> PathBuf {
-    root.join("cooked").join(format!("{id}.ogt"))
+    root.join(".og/cook").join(format!("{id}.ogb"))
 }
 
 /// The project's stale probe bakes, as (asset id, why): a bake without a
@@ -152,19 +112,19 @@ pub fn record_path(root: &Path, id: &str) -> PathBuf {
 /// part of and `code` (the source's hash now) differs.
 pub fn status(root: &Path, code: u64) -> Vec<(String, String)> {
     let cooked = root.join("cooked");
-    let Ok(text) = std::fs::read_to_string(cooked.join(MANIFEST)) else {
+    let Ok(bytes) = std::fs::read(cooked.join(MANIFEST)) else {
         return Vec::new();
     };
-    let Ok(manifest) = Manifest::parse(&text) else {
+    let Ok(manifest) = Manifest::from_bytes(&bytes) else {
         return Vec::new();
     };
     let hash_of = |id: &str| manifest.outputs().find(|o| o.id == id).map(|o| o.hash);
     let mut out = Vec::new();
     for a in manifest.assets.iter().filter(|a| a.kind == KIND) {
         let id = a.source.clone();
-        let record = std::fs::read_to_string(record_path(root, &id))
+        let record = std::fs::read(record_path(root, &id))
             .map_err(|e| e.to_string())
-            .and_then(|t| ProbeRecord::parse(&t));
+            .and_then(|b| ProbeRecord::from_bytes(&b));
         let reason = match record {
             Err(_) => Some(format!(
                 "{id} has no record of its room (baked before rooms keyed bakes): no probe samples it"
@@ -231,11 +191,15 @@ pub fn write_probe(
         .map_err(|e| CookError(format!("{}: {e}", path.display())))?;
     std::fs::write(&path, &blob).map_err(|e| CookError(format!("{}: {e}", path.display())))?;
     let record_file = record_path(root, id);
-    std::fs::write(&record_file, record.to_text())
+    if let Some(parent) = record_file.parent() {
+        std::fs::create_dir_all(parent)
+            .map_err(|e| CookError(format!("{}: {e}", parent.display())))?;
+    }
+    std::fs::write(&record_file, record.to_bytes())
         .map_err(|e| CookError(format!("{}: {e}", record_file.display())))?;
     let manifest_path = cooked.join(MANIFEST);
-    let mut manifest = match std::fs::read_to_string(&manifest_path) {
-        Ok(t) => Manifest::parse(&t)
+    let mut manifest = match std::fs::read(&manifest_path) {
+        Ok(b) => Manifest::from_bytes(&b)
             .map_err(|e| CookError(format!("{}: {e}", manifest_path.display())))?,
         Err(_) => Manifest {
             cooker: COOKER.to_string(),
@@ -274,7 +238,7 @@ pub fn write_probe(
         }],
     });
     manifest.assets.sort_by(|a, b| a.source.cmp(&b.source));
-    std::fs::write(&manifest_path, manifest.to_text())
+    std::fs::write(&manifest_path, manifest.to_bytes())
         .map_err(|e| CookError(format!("{}: {e}", manifest_path.display())))?;
     Ok(path)
 }

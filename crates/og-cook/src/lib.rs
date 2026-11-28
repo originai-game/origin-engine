@@ -18,8 +18,7 @@
 
 pub use og_anim::cooked::anim_codec;
 pub use og_bundle::{
-    effect, format, fx, grammar, hlod, ktx2, lightmap, look, meshopt_codec, opus, qoa, runtime,
-    shader, vfx,
+    effect, format, fx, hlod, ktx2, lightmap, look, meshopt_codec, opus, qoa, runtime, shader, vfx,
 };
 
 #[cfg(feature = "cook")]

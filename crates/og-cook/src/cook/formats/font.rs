@@ -90,7 +90,6 @@ fn off_grid(face: &ttf_parser::Face, wanted: &[u32], grid: u32) -> (usize, usize
 pub(crate) static FONT: KindDef = KindDef {
     name: "font",
     extensions: &["ttf", "otf"],
-    types: &[],
     by_content: true,
     streams: false,
     plan: plan_font,

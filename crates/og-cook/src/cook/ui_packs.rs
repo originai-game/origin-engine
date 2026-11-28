@@ -18,7 +18,6 @@ pub(crate) static KINDS: &[&KindDef] = &[&PACK];
 pub(crate) static PACK: KindDef = KindDef {
     name: "pack",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: true,
     plan: plan_pack,

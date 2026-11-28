@@ -1,7 +1,7 @@
 //! The kinds of source each system's module declares, and the one table
 //! the pipeline reaches them through: the scan classifies a file by a
-//! kind's extensions or `.ogt` types, planning calls its `plan`, and each
-//! output it plans carries a [`Job`] that cooks it.
+//! kind's extensions, planning calls its `plan`, and each output it plans
+//! carries a [`Job`] that cooks it.
 //!
 //! Adding a system is its module (its kinds, plans and jobs) and its line
 //! in [`SYSTEMS`].
@@ -14,8 +14,6 @@ pub(crate) struct KindDef {
     pub(crate) name: &'static str,
     /// The file extensions it claims (lower case, without the dot).
     pub(crate) extensions: &'static [&'static str],
-    /// The `type` of each `.ogt` it claims.
-    pub(crate) types: &'static [&'static str],
     /// Its cook reads only a source's bytes and the options, never where
     /// the source is: its action hashes the extension, not the path.
     pub(crate) by_content: bool,
@@ -147,22 +145,17 @@ pub(crate) fn by_extension(ext: &str) -> Option<Kind> {
     kinds().find(|k| k.extensions.contains(&ext))
 }
 
-/// The registered kind that claims an `.ogt` type.
-pub(crate) fn by_type(ty: &str) -> Option<Kind> {
-    kinds().find(|k| k.types.contains(&ty))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// The scan takes the first kind that claims a file: two kinds claiming
-    /// one extension or `.ogt` type would leave the later one unreachable.
+    /// one extension would leave the later one unreachable.
     #[test]
-    fn no_two_kinds_claim_one_extension_or_type() {
+    fn no_two_kinds_claim_one_extension() {
         let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
         for k in kinds() {
-            for claim in k.extensions.iter().chain(k.types) {
+            for claim in k.extensions {
                 if let Some(other) = seen.insert(claim, k.name) {
                     panic!("{claim:?} is claimed by {other} and {}", k.name);
                 }
@@ -170,6 +163,5 @@ mod tests {
         }
         assert!(seen.contains_key("glb"));
         assert_eq!(by_extension("glb").map(|k| k.name), Some(seen["glb"]));
-        assert!(by_type("look").is_none());
     }
 }

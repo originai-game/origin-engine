@@ -5,7 +5,7 @@ use super::*;
 use crate::cook::{source_content, source_project};
 
 /// The cook's complete manifest is a build intermediate, not a runtime bundle.
-pub(crate) const BUILD_MANIFEST: &str = ".og/cook/manifest.ogt";
+pub(crate) const BUILD_MANIFEST: &str = ".og/cook/manifest.ogb";
 pub(crate) const REPORT: &str = ".og/cook/delivery.json";
 
 /// One delivery unit. Selected describes this cook's scope, not a claim that
@@ -188,17 +188,15 @@ impl<'a> Delivery<'a> {
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok())
             .unwrap_or_default();
-        let text =
-            std::fs::read_to_string(cooked.join(MANIFEST)).map_err(|e| CookError(e.to_string()))?;
-        let full = Manifest::parse(&text).map_err(|e| CookError(e.to_string()))?;
+        let bytes = std::fs::read(cooked.join(MANIFEST)).map_err(|e| CookError(e.to_string()))?;
+        let full = Manifest::from_bytes(&bytes).map_err(|e| CookError(e.to_string()))?;
         let index = assets::Index::read(root).map_err(CookError)?;
         let owners = self.validate(&full, &index)?;
         if self.split() {
-            write(&root.join(BUILD_MANIFEST), text.as_bytes())?;
+            write(&root.join(BUILD_MANIFEST), &bytes)?;
         }
         let manifest = if publish && self.split() {
-            Manifest::parse(&index.publish_plan(&full).manifest)
-                .map_err(|e| CookError(e.to_string()))?
+            index.publish_manifest(&full).1
         } else {
             full
         };
@@ -275,7 +273,7 @@ impl<'a> Delivery<'a> {
                     write(&dir.join(file), &bytes)?;
                 }
             }
-            write(&dir.join(MANIFEST), view.to_text().as_bytes())?;
+            write(&dir.join(MANIFEST), &view.to_bytes())?;
             let prefix = |file: &str| {
                 if directory.is_empty() {
                     file.to_owned()
@@ -336,11 +334,10 @@ impl<'a> Delivery<'a> {
                 files,
             });
         }
-        let base =
-            std::fs::read_to_string(cooked.join(MANIFEST)).map_err(|e| CookError(e.to_string()))?;
+        let base = std::fs::read(cooked.join(MANIFEST)).map_err(|e| CookError(e.to_string()))?;
         index.write_publish_plan(
             root,
-            &Manifest::parse(&base).map_err(|e| CookError(e.to_string()))?,
+            &Manifest::from_bytes(&base).map_err(|e| CookError(e.to_string()))?,
         )?;
         // Only delete files previously emitted by this stage. Never walk or
         // follow directory links into user-owned trees.

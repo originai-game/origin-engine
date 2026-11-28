@@ -11,7 +11,6 @@ mod volume;
 pub(crate) static TEXTURE: KindDef = KindDef {
     name: "effect-texture",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan,

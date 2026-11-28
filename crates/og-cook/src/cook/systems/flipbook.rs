@@ -502,7 +502,6 @@ pub(crate) fn cook_layer(
 pub(crate) static FLIPBOOK: KindDef = KindDef {
     name: "flipbook",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: true,
     plan: plan_flipbook,

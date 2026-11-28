@@ -46,7 +46,6 @@ pub(crate) fn get<'a>(fields: &'a Fields, id: &str) -> Result<&'a Prepared, Stri
 pub(crate) static FIELD: KindDef = KindDef {
     name: "field",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan,

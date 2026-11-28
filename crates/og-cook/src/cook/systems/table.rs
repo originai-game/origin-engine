@@ -16,7 +16,6 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(crate) static TABLE: KindDef = KindDef {
     name: "table",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan,

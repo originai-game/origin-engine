@@ -38,9 +38,8 @@ use process::run;
 
 use super::super::{Kind, Source, flipbook, look, rig2d, tilemap, ui_packs};
 use super::{AssetConform, ConformAction, ConformEntry, ProjectConform, TextureRole};
-use crate::look::LookFile;
+use crate::look::{LookFile, LookValue as Value};
 use og_core::hash::StableHasher;
-use og_core::ogt::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;

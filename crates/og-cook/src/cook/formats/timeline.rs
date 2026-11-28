@@ -145,7 +145,6 @@ pub fn read(root: &Path) -> Result<BTreeMap<String, Timeline>, String> {
 pub(crate) static TIMELINE: KindDef = KindDef {
     name: "timeline",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan,
@@ -162,10 +161,10 @@ fn plan<'a>(cx: &Cx<'a>, _: &mut PlanState, s: &'a Source, hash: [u8; 8], outs: 
     }
     // Native normalized tracks include physical output bindings, not just the
     // logical IR. A changed binding must not reuse yesterday's cached blob.
-    let canonical = p.timeline.to_text();
+    let encoded = p.timeline.to_bytes();
     let st = stamp(
         &[Area::Scene],
-        &[b"timeline TS", &hash, canonical.as_bytes(), deps.as_bytes()],
+        &[b"timeline TS", &hash, &encoded, deps.as_bytes()],
     );
     outs.push((
         s.rel.clone(),
@@ -173,14 +172,14 @@ fn plan<'a>(cx: &Cx<'a>, _: &mut PlanState, s: &'a Source, hash: [u8; 8], outs: 
         st,
         Box::new(TimelineJob {
             timeline: &p.timeline,
-            canonical,
+            encoded,
         }),
     ));
 }
 
 struct TimelineJob<'a> {
     timeline: &'a Timeline,
-    canonical: String,
+    encoded: Vec<u8>,
 }
 
 impl Job for TimelineJob<'_> {
@@ -200,13 +199,13 @@ impl Job for TimelineJob<'_> {
         w.table(
             "meta",
             &[format::TimelineMeta {
-                text_bytes: self.canonical.len() as u32,
+                data_bytes: self.encoded.len() as u32,
                 tracks: t.tracks.len() as u32,
                 duration: t.duration,
             }],
             format::row_hash::<format::TimelineMeta>(),
         )
-        .raw("text", self.canonical.as_bytes().to_vec(), 16);
+        .raw("data", self.encoded.clone(), 16);
         Ok((
             w.finish(),
             vec![format!(

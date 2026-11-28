@@ -517,10 +517,10 @@ impl BlobKind for FontPack {
 // ── depth S2: timelines ──────────────────────────────────────────────────
 
 row!(
-    /// The root of a timeline blob (an `.ogt` of `type timeline`).
+    /// The root of a timeline blob (`og.TimelineAsset`).
     TimelineMeta, "og.TimelineAsset" {
-        /// Bytes of the canonical timeline text in `text`.
-        text_bytes: u32,
+        /// Bytes of the native binary timeline payload in `data`.
+        data_bytes: u32,
         /// Its tracks.
         tracks: u32,
         /// Its duration in seconds.
@@ -528,9 +528,9 @@ row!(
     }
 );
 
-/// The timeline blob: `text` holds the canonical timeline
-/// (`og_timeline::Timeline::to_text`, its caption files imported as keys),
-/// parsed again at load.
+/// The timeline blob: `data` holds the native binary timeline
+/// (`og_timeline::Timeline::to_bytes`, its caption files imported as keys),
+/// decoded directly by `og_timeline::Timeline::from_bytes`.
 pub struct Timeline;
 impl BlobKind for Timeline {
     const NAME: &'static str = "og.TimelineAsset";

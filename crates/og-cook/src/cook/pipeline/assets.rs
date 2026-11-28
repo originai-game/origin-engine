@@ -1,14 +1,19 @@
 //! Cook-only metadata and reference graph. Never part of a shipped bundle.
 use super::{CookError, Source, audio, each};
 use crate::runtime::{Bundle, Manifest, ManifestOutput, asset_id};
-use og_core::ogt::{Block, Document, Entry, Value};
+use og_blob::{Blob, BlobWriter, Expect};
+use og_core::bytes::{ByteReader, ByteWriter};
+use og_core::hash::hash_bytes;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 mod refs;
 
-pub const SIDECAR: &str = ".assets.ogt";
+pub const SIDECAR: &str = ".og/cook/assets.ogb";
+pub const PUBLISH_MANIFEST: &str = ".og/cook/publish-manifest.ogb";
+
+const ASSETS_TYPE_HASH: u64 = 0x5061_7373_6574_7331; // "Passets1"
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Asset {
@@ -39,8 +44,10 @@ pub struct Index {
     pub computed: Vec<ComputedLoad>,
 }
 
-/// Local transport to the web exporter. The original manifest binds the plan
-/// to the cook that produced it; neither this file nor the index is shipped.
+/// Local transport to the web exporter. `input` holds the SHA-384 integrity of
+/// the `cooked/bundle.ogb` bytes this plan was built from; `manifest` names the
+/// pruned binary manifest file (`.og/cook/publish-manifest.ogb`). Neither this
+/// file nor the index is shipped.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PublishPlan {
     pub input: String,
@@ -59,131 +66,141 @@ pub struct Omitted {
 
 impl Index {
     pub fn read(root: &Path) -> Result<Self, String> {
-        let path = root.join("cooked").join(SIDECAR);
-        let text = std::fs::read_to_string(&path).map_err(|e| {
+        let path = root.join(SIDECAR);
+        let bytes = std::fs::read(&path).map_err(|e| {
             format!(
                 "{}: {e}; retry the command to refresh cooked metadata",
                 path.display()
             )
         })?;
-        let doc = Document::parse(&text).map_err(|e| e.to_string())?;
-        if doc.ty != "assets" {
-            return Err(format!(
-                "{}: unsupported asset index; retry the command to refresh cooked metadata",
-                path.display()
-            ));
-        }
-        let string = |b: &Block, key: &str| -> Result<String, String> {
-            b.get(key)
-                .and_then(|e| e.string(0).ok())
-                .map(str::to_owned)
-                .ok_or_else(|| {
-                    format!(
-                        "asset index: missing {key}; retry the command to refresh cooked metadata"
-                    )
-                })
-        };
-        let mut index = Self::default();
-        for entry in &doc.body.entries {
-            if entry.key == "roots" {
-                index.roots = strings(entry)?;
-                continue;
-            }
-            let b = entry
-                .block
-                .as_ref()
-                .ok_or("asset index: expected a block")?;
-            let id = entry.string(0).map_err(|e| e.to_string())?.to_owned();
-            match entry.key.as_str() {
-                "asset" => index.assets.push(Asset {
-                    id,
-                    source: string(b, "source")?,
-                    kind: string(b, "kind")?,
-                    file: string(b, "file")?,
-                    hash: string(b, "hash")?,
-                    bytes: string(b, "bytes")?
-                        .parse()
-                        .map_err(|_| "asset index: invalid bytes")?,
-                    group: b.get("group").map(|_| string(b, "group")).transpose()?,
-                    perceptual: b
-                        .get("perceptual")
-                        .map(|_| {
-                            string(b, "perceptual").and_then(|s| {
-                                u64::from_str_radix(&s, 16).map_err(|e| e.to_string())
-                            })
-                        })
-                        .transpose()?,
-                    refs: b.get("refs").map(strings).transpose()?.unwrap_or_default(),
-                }),
-                "user" => {
-                    index.users.insert(
-                        id,
-                        b.get("refs").map(strings).transpose()?.unwrap_or_default(),
-                    );
-                }
-                "computed" => index.computed.push(ComputedLoad {
-                    source: id,
-                    line: string(b, "line")?
-                        .parse()
-                        .map_err(|_| "asset index: invalid line")?,
-                    prefix: string(b, "prefix")?,
-                    reason: string(b, "reason")?,
-                }),
-                key => {
-                    return Err(format!(
-                        "asset index: unknown {key}; retry the command to refresh cooked metadata"
-                    ));
-                }
-            }
-        }
-        Ok(index)
+        Self::from_bytes(&bytes).map_err(|e| format!("{}: {e}", path.display()))
     }
 
-    pub fn write(&self, cooked: &Path) -> Result<(), CookError> {
-        let mut doc = Document::new("assets");
-        doc.body.push(list("roots", &self.roots));
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        let expect = Expect {
+            type_hash: ASSETS_TYPE_HASH,
+            stamp: None,
+        };
+        let blob = Blob::open(bytes, SIDECAR, &expect).map_err(|e| e.to_string())?;
+        let data = blob.raw("data").map_err(|e| e.to_string())?;
+        let mut r = ByteReader::new(data, "cook asset index");
+        let mut decode = || -> og_core::Result<Self> {
+            let read_set = |r: &mut ByteReader<'_>| -> og_core::Result<BTreeSet<String>> {
+                let n = r.count(4)?;
+                let mut out = BTreeSet::new();
+                for _ in 0..n {
+                    out.insert(r.string()?);
+                }
+                Ok(out)
+            };
+            let roots = read_set(&mut r)?;
+            let n_assets = r.count(34)?;
+            let mut assets = Vec::with_capacity(n_assets);
+            for _ in 0..n_assets {
+                let id = r.string()?;
+                let source = r.string()?;
+                let kind = r.string()?;
+                let file = r.string()?;
+                let hash = r.string()?;
+                let bytes = r.u64()?;
+                let group = if r.bool()? { Some(r.string()?) } else { None };
+                let perceptual = if r.bool()? { Some(r.u64()?) } else { None };
+                let refs = read_set(&mut r)?;
+                assets.push(Asset {
+                    id,
+                    source,
+                    kind,
+                    file,
+                    group,
+                    bytes,
+                    hash,
+                    perceptual,
+                    refs,
+                });
+            }
+            let n_users = r.count(8)?;
+            let mut users = BTreeMap::new();
+            for _ in 0..n_users {
+                let source = r.string()?;
+                let refs = read_set(&mut r)?;
+                users.insert(source, refs);
+            }
+            let n_computed = r.count(16)?;
+            let mut computed = Vec::with_capacity(n_computed);
+            for _ in 0..n_computed {
+                computed.push(ComputedLoad {
+                    source: r.string()?,
+                    line: r.u32()? as usize,
+                    prefix: r.string()?,
+                    reason: r.string()?,
+                });
+            }
+            r.finish()?;
+            Ok(Self {
+                assets,
+                roots,
+                users,
+                computed,
+            })
+        };
+        decode().map_err(|e| e.to_string())
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut payload = Vec::new();
+        let mut w = ByteWriter::new(&mut payload);
+        let write_set = |w: &mut ByteWriter<'_>, set: &BTreeSet<String>| {
+            w.length(set.len());
+            for s in set {
+                w.str(s);
+            }
+        };
+        write_set(&mut w, &self.roots);
+        w.length(self.assets.len());
         for a in &self.assets {
-            let mut b = Block::default();
-            for (key, value) in [
-                ("source", &a.source),
-                ("kind", &a.kind),
-                ("file", &a.file),
-                ("hash", &a.hash),
-            ] {
-                b.push(field(key, value));
-            }
-            b.push(field("bytes", &a.bytes.to_string()));
+            w.str(&a.id);
+            w.str(&a.source);
+            w.str(&a.kind);
+            w.str(&a.file);
+            w.str(&a.hash);
+            w.u64(a.bytes);
+            w.bool(a.group.is_some());
             if let Some(group) = &a.group {
-                b.push(field("group", group));
+                w.str(group);
             }
-            if let Some(hash) = a.perceptual {
-                b.push(field("perceptual", &format!("{hash:016x}")));
+            w.bool(a.perceptual.is_some());
+            if let Some(p) = a.perceptual {
+                w.u64(p);
             }
-            b.push(list("refs", &a.refs));
-            let mut entry = field("asset", &a.id);
-            entry.block = Some(b);
-            doc.body.push(entry);
+            write_set(&mut w, &a.refs);
         }
+        w.length(self.users.len());
         for (source, refs) in &self.users {
-            let mut b = Block::default();
-            b.push(list("refs", refs));
-            let mut entry = field("user", source);
-            entry.block = Some(b);
-            doc.body.push(entry);
+            w.str(source);
+            write_set(&mut w, refs);
         }
+        w.length(self.computed.len());
         for c in &self.computed {
-            let mut b = Block::default();
-            b.push(field("line", &c.line.to_string()));
-            b.push(field("prefix", &c.prefix));
-            b.push(field("reason", &c.reason));
-            let mut entry = field("computed", &c.source);
-            entry.block = Some(b);
-            doc.body.push(entry);
+            w.str(&c.source);
+            w.u32(c.line as u32);
+            w.str(&c.prefix);
+            w.str(&c.reason);
         }
-        let text = doc.to_text().map_err(|e| CookError(e.to_string()))?;
-        let path = cooked.join(SIDECAR);
-        if std::fs::read_to_string(&path).ok().as_deref() != Some(&text) {
-            std::fs::write(&path, text)
+        let stamp = hash_bytes(&payload);
+        let mut blob = BlobWriter::new(ASSETS_TYPE_HASH, stamp);
+        blob.raw("data", payload, 16);
+        blob.finish()
+    }
+
+    pub fn write(&self, root: &Path) -> Result<(), CookError> {
+        let bytes = self.to_bytes();
+        let path = root.join(SIDECAR);
+        if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
+            if let Some(parent) = path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| CookError(format!("{}: {e}", parent.display())))?;
+            }
+            std::fs::write(&path, bytes)
                 .map_err(|e| CookError(format!("{}: {e}", path.display())))?;
         }
         Ok(())
@@ -232,7 +249,7 @@ impl Index {
             .collect()
     }
 
-    pub fn publish_plan(&self, manifest: &Manifest) -> PublishPlan {
+    pub fn publish_manifest(&self, manifest: &Manifest) -> (PublishPlan, Manifest) {
         let mut graph = self.clone();
         let reachable = loop {
             let reachable = graph.reachable();
@@ -287,21 +304,36 @@ impl Index {
         kept.preload.retain(|file| kept_files.contains(file));
         let removed_files = files(manifest).difference(&files(&kept)).cloned().collect();
         omitted.sort_by(|a, b| a.id.cmp(&b.id));
-        PublishPlan {
-            input: manifest.to_text(),
-            manifest: kept.to_text(),
+        let plan = PublishPlan {
+            input: super::integrity(&manifest.to_bytes()),
+            manifest: PUBLISH_MANIFEST.to_string(),
             removed_files,
             omitted,
             computed: self.computed.clone(),
-        }
+        };
+        (plan, kept)
+    }
+
+    pub fn publish_plan(&self, manifest: &Manifest) -> PublishPlan {
+        self.publish_manifest(manifest).0
     }
 
     pub fn write_publish_plan(&self, root: &Path, manifest: &Manifest) -> Result<(), CookError> {
+        let (plan, kept) = self.publish_manifest(manifest);
+        let kept_bytes = kept.to_bytes();
+        let kept_path = root.join(PUBLISH_MANIFEST);
+        if std::fs::read(&kept_path).ok().as_deref() != Some(kept_bytes.as_slice()) {
+            if let Some(parent) = kept_path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| CookError(format!("{}: {e}", parent.display())))?;
+            }
+            std::fs::write(&kept_path, &kept_bytes)
+                .map_err(|e| CookError(format!("{}: {e}", kept_path.display())))?;
+        }
         let dir = root.join(".og");
         std::fs::create_dir_all(&dir).map_err(|e| CookError(e.to_string()))?;
         let path = dir.join("publish-assets.json");
-        let bytes = serde_json::to_vec(&self.publish_plan(manifest))
-            .map_err(|e| CookError(e.to_string()))?;
+        let bytes = serde_json::to_vec(&plan).map_err(|e| CookError(e.to_string()))?;
         if std::fs::read(&path).ok().as_deref() != Some(bytes.as_slice()) {
             std::fs::write(&path, bytes)
                 .map_err(|e| CookError(format!("{}: {e}", path.display())))?;
@@ -322,30 +354,6 @@ impl Index {
             )
             .collect()
     }
-}
-
-fn field(key: &str, value: &str) -> Entry {
-    Entry::new(key).with(Value::String(value.into()))
-}
-
-fn list(key: &str, values: &BTreeSet<String>) -> Entry {
-    let mut entry = Entry::new(key);
-    entry
-        .values
-        .extend(values.iter().cloned().map(Value::String));
-    entry
-}
-
-fn strings(entry: &Entry) -> Result<BTreeSet<String>, String> {
-    entry
-        .values
-        .iter()
-        .map(|v| {
-            v.as_str()
-                .map(str::to_owned)
-                .ok_or_else(|| "asset index: expected a string".into())
-        })
-        .collect()
 }
 
 /// Game-owned source files only; no build products, dependency trees or nested projects.

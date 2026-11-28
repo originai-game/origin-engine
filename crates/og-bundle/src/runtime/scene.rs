@@ -239,12 +239,10 @@ impl SceneDesc {
                 rows,
             });
         }
-        // Older blobs and scenes without paths have no `paths` section.
+        // Scenes without paths have no `paths` section.
         let paths = match blob.raw_opt("paths") {
             None => Vec::new(),
-            Some(text) => std::str::from_utf8(text)
-                .map_err(|_| bad("the paths text is not UTF-8".into()))
-                .and_then(|t| og_timeline::parse_paths(t).map_err(bad))?,
+            Some(bytes) => og_timeline::paths_from_bytes(bytes).map_err(bad)?,
         };
         // Older blobs and scenes without resources have no `resources` table.
         let mut resources = Vec::new();

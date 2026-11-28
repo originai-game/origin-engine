@@ -370,7 +370,6 @@ pub(crate) fn cook(
 pub(crate) static FONT_PACK: KindDef = KindDef {
     name: "font-pack",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_font_pack,

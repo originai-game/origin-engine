@@ -31,16 +31,17 @@ pub struct AssetReport {
     pub error: Option<String>,
     /// What its last cook took, in milliseconds (its outputs' times summed):
     /// this run's when any output cooked, else the time recorded in
-    /// `cooked/.cook-times.ogt` ([`CookTimes`]; 0 when none is).
+    /// `.og/cook/times.ogb` ([`CookTimes`]; 0 when none is).
     pub cook_ms: f64,
 }
 
-/// `cooked/.cook-times.ogt`: beside the manifest, the time each asset's
-/// last cook took. The manifest itself holds no times, so the same sources
-/// still cook to byte-identical `cooked/` (§Determinism); this file is the
-/// one that differs, is written only when an asset cooked, and is not
-/// shipped (og build leaves it out).
-pub const COOK_TIMES: &str = ".cook-times.ogt";
+/// `.og/cook/times.ogb`: the time each asset's last cook took. The manifest
+/// itself holds no times, so the same sources still cook to byte-identical
+/// `cooked/` (§Determinism); this cook-only sidecar lives under `.og/cook/`,
+/// is written only when an asset cooked, and is never shipped.
+pub const COOK_TIMES: &str = ".og/cook/times.ogb";
+
+const COOK_TIMES_TYPE_HASH: u64 = 0x436f_6f6b_5469_6d31; // "CookTim1"
 
 /// [`COOK_TIMES`]: per source path, its last cook's milliseconds.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -49,47 +50,60 @@ pub struct CookTimes {
 }
 
 impl CookTimes {
-    /// Reads `cooked/.cook-times.ogt` (empty when missing or unreadable).
-    pub fn read(cooked: &Path) -> CookTimes {
-        std::fs::read_to_string(cooked.join(COOK_TIMES))
+    /// Reads `.og/cook/times.ogb` under `root` (empty when missing or unreadable).
+    pub fn read(root: &Path) -> CookTimes {
+        std::fs::read(root.join(COOK_TIMES))
             .ok()
-            .and_then(|t| CookTimes::parse(&t).ok())
+            .and_then(|b| CookTimes::from_bytes(&b).ok())
             .unwrap_or_default()
     }
 
-    /// Parses the text: `asset "<source>" <ms>` lines.
-    pub fn parse(text: &str) -> Result<CookTimes, String> {
-        let doc = Document::parse(text).map_err(|e| e.to_string())?;
-        if doc.ty != "cook-times" {
-            return Err(format!(
-                "expected a 'cook-times' document, got '{}' ",
-                doc.ty
-            ));
-        }
-        let mut assets = BTreeMap::new();
-        for e in doc.body.get_all("asset") {
-            let source = e.string(0).map_err(|x| format!("line {}: {x}", e.line))?;
-            let ms = e.f32(1).map_err(|x| format!("line {}: {x}", e.line))?;
-            assets.insert(source.to_string(), f64::from(ms));
-        }
-        Ok(CookTimes { assets })
+    pub fn from_bytes(bytes: &[u8]) -> Result<CookTimes, String> {
+        let expect = og_blob::Expect {
+            type_hash: COOK_TIMES_TYPE_HASH,
+            stamp: None,
+        };
+        let blob = og_blob::Blob::open(bytes, COOK_TIMES, &expect).map_err(|e| e.to_string())?;
+        let data = blob.raw("data").map_err(|e| e.to_string())?;
+        let mut r = og_core::bytes::ByteReader::new(data, "cook times");
+        let mut decode = || -> og_core::Result<CookTimes> {
+            let n = r.count(12)?;
+            let mut assets = BTreeMap::new();
+            for _ in 0..n {
+                let source = r.string()?;
+                let ms = r.f64()?;
+                assets.insert(source, ms);
+            }
+            r.finish()?;
+            Ok(CookTimes { assets })
+        };
+        decode().map_err(|e| e.to_string())
     }
 
-    pub fn to_text(&self) -> String {
-        use og_core::ogt::{Entry, Number, Value};
-        let mut doc = Document::new("cook-times");
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut payload = Vec::new();
+        let mut w = og_core::bytes::ByteWriter::new(&mut payload);
+        w.length(self.assets.len());
         for (source, ms) in &self.assets {
             // To the microsecond.
-            let ms = ((ms * 1000.0).round() / 1000.0) as f32;
-            doc.body.push(
-                Entry::new("asset")
-                    .with(Value::String(source.clone()))
-                    .with(Value::Number(
-                        Number::from_f32(ms).unwrap_or_else(|_| Number::from(0u32)),
-                    )),
-            );
+            let ms = (ms * 1000.0).round() / 1000.0;
+            w.str(source);
+            w.f64(ms);
         }
-        doc.to_text().expect("cook times are strings and numbers")
+        let stamp = hash_bytes(&payload);
+        let mut blob = og_blob::BlobWriter::new(COOK_TIMES_TYPE_HASH, stamp);
+        blob.raw("data", payload, 16);
+        blob.finish()
+    }
+
+    pub fn write(&self, root: &Path) -> Result<(), CookError> {
+        let path = root.join(COOK_TIMES);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent)
+                .map_err(|e| CookError(format!("{}: {e}", parent.display())))?;
+        }
+        std::fs::write(&path, self.to_bytes())
+            .map_err(|e| CookError(format!("{}: {e}", path.display())))
     }
 
     /// The `n` slowest assets, slowest first (then by path).
@@ -287,7 +301,7 @@ impl Report {
             s.push('\n');
         }
         s.push_str(
-            "## The slowest ten\n\nEach asset's last cook (`cooked/.cook-times.ogt`), its outputs' times summed.\n\n",
+            "## The slowest ten\n\nEach asset's last cook (`.og/cook/times.ogb`), its outputs' times summed.\n\n",
         );
         s.push_str(&self.slowest_markdown());
         s.push('\n');
@@ -373,49 +387,65 @@ impl Report {
     }
 }
 
-/// `cooked/.conform.ogt`: per conformed output (id and stamp), what the 3D
+/// `.og/cook/conform.ogb`: per conformed output (id and stamp), what the 3D
 /// pass said of it when it last cooked, so an up-to-date output is still
 /// reported. Written only when it holds something.
-pub(crate) const CONFORM_LOG: &str = ".conform.ogt";
+pub(crate) const CONFORM_LOG: &str = ".og/cook/conform.ogb";
+
+const CONFORM_LOG_TYPE_HASH: u64 = 0x436f_6e66_4c6f_6731; // "ConfLog1"
 
 pub(crate) type ConformLog = BTreeMap<(String, u64), Vec<String>>;
 
-pub(crate) fn read_conform_log(cooked: &Path) -> ConformLog {
-    let mut out = ConformLog::new();
-    let Some(doc) = std::fs::read_to_string(cooked.join(CONFORM_LOG))
-        .ok()
-        .and_then(|t| Document::parse(&t).ok())
-        .filter(|d| d.ty == "conform-log")
-    else {
-        return out;
+pub(crate) fn read_conform_log(root: &Path) -> ConformLog {
+    let Ok(bytes) = std::fs::read(root.join(CONFORM_LOG)) else {
+        return ConformLog::new();
     };
-    for e in doc.body.get_all("output") {
-        let strings: Vec<&str> = e.values.iter().filter_map(|v| v.as_str()).collect();
-        if let [id, stamp, what @ ..] = strings.as_slice()
-            && let Ok(stamp) = u64::from_str_radix(stamp, 16)
-        {
-            out.insert(
-                (id.to_string(), stamp),
-                what.iter().map(|w| w.to_string()).collect(),
-            );
+    let expect = og_blob::Expect {
+        type_hash: CONFORM_LOG_TYPE_HASH,
+        stamp: None,
+    };
+    let Ok(blob) = og_blob::Blob::open(&bytes, CONFORM_LOG, &expect) else {
+        return ConformLog::new();
+    };
+    let Ok(data) = blob.raw("data") else {
+        return ConformLog::new();
+    };
+    let mut r = og_core::bytes::ByteReader::new(data, "conform log");
+    let mut decode = || -> og_core::Result<ConformLog> {
+        let mut out = ConformLog::new();
+        let count = r.count(16)?;
+        for _ in 0..count {
+            let id = r.string()?;
+            let stamp = r.u64()?;
+            let n_what = r.count(4)?;
+            let mut what = Vec::with_capacity(n_what);
+            for _ in 0..n_what {
+                what.push(r.string()?);
+            }
+            out.insert((id, stamp), what);
         }
-    }
-    out
+        r.finish()?;
+        Ok(out)
+    };
+    decode().unwrap_or_default()
 }
 
-pub(crate) fn conform_log_text(log: &ConformLog) -> String {
-    use og_core::ogt::{Entry, Value};
-    let mut doc = Document::new("conform-log");
+pub(crate) fn conform_log_bytes(log: &ConformLog) -> Vec<u8> {
+    let mut payload = Vec::new();
+    let mut w = og_core::bytes::ByteWriter::new(&mut payload);
+    w.length(log.len());
     for ((id, stamp), what) in log {
-        let mut e = Entry::new("output")
-            .with(Value::String(id.clone()))
-            .with(Value::String(format!("{stamp:016x}")));
-        for w in what {
-            e = e.with(Value::String(w.clone()));
+        w.str(id);
+        w.u64(*stamp);
+        w.length(what.len());
+        for item in what {
+            w.str(item);
         }
-        doc.body.push(e);
     }
-    doc.to_text().expect("the log is strings")
+    let stamp = hash_bytes(&payload);
+    let mut blob = og_blob::BlobWriter::new(CONFORM_LOG_TYPE_HASH, stamp);
+    blob.raw("data", payload, 16);
+    blob.finish()
 }
 
 /// The 3D pass's line in one of an output's notes (`conform: ...`, a

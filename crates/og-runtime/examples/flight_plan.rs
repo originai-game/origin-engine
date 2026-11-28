@@ -1560,7 +1560,7 @@ fn main() {
     let rig_path = std::path::Path::new(&args[4]);
     let cooked = rig_path
         .ancestors()
-        .find(|dir| dir.join(".cook.ogt").is_file())
+        .find(|dir| dir.join(og_bundle::runtime::MANIFEST).is_file())
         .expect("rig blob must be inside its cooked bundle");
     let id = rig_path
         .strip_prefix(cooked)

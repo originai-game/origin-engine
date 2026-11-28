@@ -44,7 +44,7 @@ export interface Start {
   pipelines?: "sync" | "async" | "prewarm";
   /** The URL base whose `cooked/` bundle the engine opens (`.` next to the page). */
   root?: string;
-  /** `<root>/cooked/.cook.ogt`'s integrity: a package from an asset base, every file checked (shell.ts `rootIntegrity`). */
+  /** `<root>/cooked/bundle.ogb`'s integrity: a package from an asset base, every file checked (shell.ts `rootIntegrity`). */
   rootIntegrity?: string;
   /** The content base og.load.data reads catalogs from (shell.ts `content`). */
   content?: string;

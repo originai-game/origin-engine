@@ -92,10 +92,6 @@ thread_local! {
     static ORPHANED: RefCell<BTreeMap<String, Vec<String>>> = const { RefCell::new(BTreeMap::new()) };
     /// Render-target sizes the shell asked for, by engine, applied before the next frame.
     static RESIZES: RefCell<IdMap<u32, (u32, u32)>> = const { RefCell::new(IdMap::new()) };
-    /// The bundle the texture calls last parsed, with its manifest text
-    /// (s58): a boot's hundreds of texture calls parse the 0.5 MB manifest
-    /// once, not twice per texture.
-    static BUNDLE: RefCell<Option<(String, std::rc::Rc<og_bundle::runtime::Bundle>)>> = const { RefCell::new(None) };
     /// The Worker's `fetch(path)` for files nobody fetched yet.
     static FETCHER: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
     /// The Worker's `transcode(key, ktx2, target)`, the only way a Basis

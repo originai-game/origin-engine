@@ -69,18 +69,17 @@ pub(super) fn poll(assets: &mut Assets, root: usize) {
                     active.remove(&i);
                     continue;
                 }
-                Fetch::Ready(bytes) => match String::from_utf8(bytes)
-                    .map_err(|e| e.to_string())
-                    .and_then(|t| Bundle::from_manifest(&t).map_err(|e| e.to_string()))
-                {
-                    Ok(bundle) => bundle,
-                    Err(e) => {
-                        assets.entries[i].status =
-                            Status::Failed(format!("invalid: {manifest}: {e}"));
-                        active.remove(&i);
-                        continue;
+                Fetch::Ready(bytes) => {
+                    match Bundle::from_manifest(&bytes).map_err(|e| e.to_string()) {
+                        Ok(bundle) => bundle,
+                        Err(e) => {
+                            assets.entries[i].status =
+                                Status::Failed(format!("invalid: {manifest}: {e}"));
+                            active.remove(&i);
+                            continue;
+                        }
                     }
-                },
+                }
             };
             let occupied: BTreeMap<_, _> = assets
                 .entries
@@ -201,8 +200,7 @@ pub(super) fn reload(assets: &mut Assets) -> Result<(), String> {
             Fetch::Failed(e) => return Err(format!("{path}: {e}")),
             Fetch::Ready(bytes) => bytes,
         };
-        let text = String::from_utf8(bytes).map_err(|e| format!("{path}: {e}"))?;
-        let bundle = Bundle::from_manifest(&text).map_err(|e| e.to_string())?;
+        let bundle = Bundle::from_manifest(&bytes).map_err(|e| e.to_string())?;
         fresh.push((i, bundle, dir.clone()));
     }
     let mut identities = BTreeMap::new();

@@ -121,7 +121,7 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
             Ok(String::new())
         }
         fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
-            if self.0.get() && path.ends_with("delivery/shared/.cook.ogt") {
+            if self.0.get() && path.ends_with("delivery/shared/bundle.ogb") {
                 return Fetch::Pending;
             }
             match std::fs::read(path) {
@@ -213,8 +213,8 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
     let duplicate = root.join("duplicate");
     std::fs::create_dir_all(&duplicate).unwrap();
     std::fs::copy(
-        root.join("cooked/delivery/north/.cook.ogt"),
-        duplicate.join(".cook.ogt"),
+        root.join("cooked/delivery/north/bundle.ogb"),
+        duplicate.join("bundle.ogb"),
     )
     .unwrap();
     let other = og_load_bundle(engine, duplicate.to_str().unwrap().into())

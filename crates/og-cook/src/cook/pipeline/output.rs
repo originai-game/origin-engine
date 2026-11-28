@@ -261,7 +261,7 @@ pub(crate) fn assemble(
     let mut new_outputs: BTreeMap<usize, Vec<NewOutput>> = BTreeMap::new();
     // The 3D pass's lines per output: this cook's, or for an output that
     // was up to date the ones its last cook recorded.
-    let old_log = read_conform_log(cooked_dir);
+    let old_log = read_conform_log(cx.root);
     let mut log = ConformLog::new();
     for (i, p) in plan.iter().enumerate() {
         let r = &mut reports[p.source];
@@ -618,10 +618,10 @@ pub(crate) fn finish(
     }
     std::fs::create_dir_all(cooked_dir)
         .map_err(|e| CookError(format!("{}: {e}", cooked_dir.display())))?;
-    let text = manifest.to_text();
+    let bytes = manifest.to_bytes();
     let manifest_path = cooked_dir.join(MANIFEST);
-    if std::fs::read_to_string(&manifest_path).ok().as_deref() != Some(text.as_str()) {
-        std::fs::write(&manifest_path, &text)
+    if std::fs::read(&manifest_path).ok().as_deref() != Some(bytes.as_slice()) {
+        std::fs::write(&manifest_path, &bytes)
             .map_err(|e| CookError(format!("{}: {e}", manifest_path.display())))?;
     }
     // Only decode selected payloads. Besides avoiding another whole-project
@@ -687,16 +687,16 @@ pub(crate) fn finish(
     manifest.preload.extend(index.font_preloads());
     manifest.preload.sort();
     manifest.preload.dedup();
-    let text = manifest.to_text();
-    if std::fs::read_to_string(&manifest_path).ok().as_deref() != Some(text.as_str()) {
-        std::fs::write(&manifest_path, text)
+    let bytes = manifest.to_bytes();
+    if std::fs::read(&manifest_path).ok().as_deref() != Some(bytes.as_slice()) {
+        std::fs::write(&manifest_path, bytes)
             .map_err(|e| CookError(format!("{}: {e}", manifest_path.display())))?;
     }
-    index.write(cooked_dir)?;
+    index.write(root)?;
     index.write_publish_plan(root, &manifest)?;
     // Each asset's cook time: this run's (its outputs' summed) when it
     // cooked, else the one recorded; written only when one changed.
-    let old_times = CookTimes::read(cooked_dir);
+    let old_times = CookTimes::read(root);
     let mut times = if partial {
         old_times.clone()
     } else {
@@ -718,7 +718,7 @@ pub(crate) fn finish(
             times.assets.insert(r.source.clone(), r.cook_ms);
         }
     }
-    let log_path = cooked_dir.join(CONFORM_LOG);
+    let log_path = root.join(CONFORM_LOG);
     if partial {
         // A preview does not replace the project's art-conformance report.
     } else if log.is_empty() {
@@ -727,16 +727,18 @@ pub(crate) fn finish(
                 .map_err(|e| CookError(format!("{}: {e}", log_path.display())))?;
         }
     } else {
-        let text = conform_log_text(log);
-        if std::fs::read_to_string(&log_path).ok().as_deref() != Some(text.as_str()) {
-            std::fs::write(&log_path, text)
+        let bytes = conform_log_bytes(log);
+        if std::fs::read(&log_path).ok().as_deref() != Some(bytes.as_slice()) {
+            if let Some(parent) = log_path.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| CookError(format!("{}: {e}", parent.display())))?;
+            }
+            std::fs::write(&log_path, bytes)
                 .map_err(|e| CookError(format!("{}: {e}", log_path.display())))?;
         }
     }
     if times != old_times {
-        let path = cooked_dir.join(COOK_TIMES);
-        std::fs::write(&path, times.to_text())
-            .map_err(|e| CookError(format!("{}: {e}", path.display())))?;
+        times.write(root)?;
     }
     Ok((removed, motion_warnings, before_code))
 }
@@ -779,9 +781,9 @@ pub(crate) fn cook_code(
     }
     let cooked_dir = root.join("cooked");
     let (Some(mut manifest), Ok(last)) = (
-        std::fs::read_to_string(cooked_dir.join(MANIFEST))
+        std::fs::read(cooked_dir.join(MANIFEST))
             .ok()
-            .and_then(|t| Manifest::parse(&t).ok()),
+            .and_then(|b| Manifest::from_bytes(&b).ok()),
         assets::Index::read(root),
     ) else {
         return Ok(false);
@@ -800,10 +802,10 @@ pub(crate) fn cook_code(
     if manifest.preload != preload {
         manifest.preload = preload;
         let path = cooked_dir.join(MANIFEST);
-        std::fs::write(&path, manifest.to_text())
+        std::fs::write(&path, manifest.to_bytes())
             .map_err(|e| CookError(format!("{}: {e}", path.display())))?;
     }
-    index.write(&cooked_dir)?;
+    index.write(root)?;
     index.write_publish_plan(root, &manifest)?;
     Ok(true)
 }
@@ -1004,17 +1006,6 @@ pub(crate) fn diagnose(
             }
         }
     }
-    // A name that says one type over a file of another.
-    for (s, r) in sources.iter().zip(reports.iter_mut()) {
-        if let Some(named) = scan::misnamed(&s.rel, s.kind) {
-            let what = format!(
-                "named as a {named} (.{named}.ogt) and cooked as a {}: rename it or fix its type line",
-                r.kind
-            );
-            warnings.push(format!("assets/{}: {what}", s.rel));
-            r.notes.push(what);
-        }
-    }
     efk::warnings(sources, reports, &mut warnings);
     // The project's look carries the art contract: say which of its
     // resources it sets (conformance to them is docs/art.md §2.3).
@@ -1023,9 +1014,9 @@ pub(crate) fn diagnose(
     {
         let set = c.resources();
         r.notes.push(if set.is_empty() {
-            "the project's look (project.ogt): it sets no art resource, so the art contract constrains nothing".into()
+            "the project's look (og-project.json): it sets no art resource, so the art contract constrains nothing".into()
         } else {
-            format!("the project's look (project.ogt): its art contract sets {}", set.join(", "))
+            format!("the project's look (og-project.json): its art contract sets {}", set.join(", "))
         });
     }
     // The 3D pass's entries (docs/art.md §2.3): per asset, what its

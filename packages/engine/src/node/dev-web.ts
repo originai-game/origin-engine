@@ -73,7 +73,7 @@ function stat(path: string): ReturnType<typeof statSync> | undefined {
     return undefined;
   }
 }
-/** Every file under `dir` (dot files included: the cooked manifest is `.cook.ogt`) by its size and mtime. */
+/** Every file under `dir` by its size and mtime. */
 function stamps(dir: string, into = new Map<string, string>(), base = dir, inputs = false): Map<string, string> {
   let entries: string[];
   try {

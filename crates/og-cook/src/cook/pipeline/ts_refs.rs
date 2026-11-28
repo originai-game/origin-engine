@@ -7,10 +7,9 @@ use oxc_ast::ast::{
 use oxc_ast_visit::{Visit, walk};
 use oxc_parser::Parser;
 use oxc_span::{GetSpan, SourceType};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::ops::Range;
 use std::path::Path;
-use std::sync::OnceLock;
 
 #[derive(Clone, Debug)]
 pub struct Literal {
@@ -114,32 +113,9 @@ fn load_path_argument(expr: &Expression<'_>) -> Option<usize> {
     if name == "bundle" {
         return None;
     }
-    static PATHS: OnceLock<BTreeMap<String, usize>> = OnceLock::new();
-    PATHS
-        .get_or_init(|| {
-            let text = concat!(
-                "type api\n---\n",
-                include_str!("../../../../og-api/api/load.ogt")
-            );
-            let doc = og_core::ogt::Document::parse(text).expect("load IDL");
-            let module = doc
-                .body
-                .get("module")
-                .and_then(|e| e.block.as_ref())
-                .expect("load module");
-            module
-                .get_all("fn")
-                .filter_map(|entry| {
-                    let name = entry.values.first()?.as_word()?;
-                    let position = entry.block.as_ref()?.get_all("param").position(|param| {
-                        param.values.first().and_then(|v| v.as_word()) == Some("path")
-                    })?;
-                    Some((name.into(), position))
-                })
-                .collect()
-        })
-        .get(name)
-        .copied()
+    og_records::LOAD_PATH_PARAMS
+        .iter()
+        .find_map(|&(method, position)| (method == name).then_some(position))
 }
 
 impl<'a> Visit<'a> for Visitor<'_> {

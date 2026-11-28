@@ -6,7 +6,7 @@
 //! - [`Path`]: an arc-length spline (`catmullRom`, `bezier`, `linear`),
 //!   sampled by a 0..1 parameter into a position, tangent and up, measured,
 //!   and searched for the point nearest another.
-//! - [`Timeline`]: the native tracks and their internal text codec;
+//! - [`Timeline`]: the native tracks and their binary blob codec;
 //!   its tracks (camera, transform, animation, audio, music,
 //!   caption, event, transition, marker, scene and the rest) hold keys at
 //!   times.

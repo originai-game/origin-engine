@@ -679,7 +679,6 @@ fn cook(
 pub(crate) static ICONS: KindDef = KindDef {
     name: "icons",
     extensions: &[],
-    types: &[],
     by_content: false,
     streams: false,
     plan: plan_icons,

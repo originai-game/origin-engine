@@ -138,8 +138,6 @@ use crate::model::place::{self, Path};
 use crate::model::tree::{Combine, Id, JointDesc, Model, Unit};
 
 mod args;
-mod fields;
-pub use fields::{SURFACE, SURFACE_LAYER, field};
 mod generate;
 mod outlines;
 mod report;
@@ -1235,6 +1233,29 @@ pub(crate) fn dispatch(m: &mut Model, a: &Args) -> Result<(Value, bool), ModelEr
     }
 }
 
+const SURFACE_KEYS: &[&str] = &["density", "seed", "normalScale", "layers"];
+const SURFACE_LAYER_KEYS: &[&str] = &[
+    "pattern",
+    "scale",
+    "width",
+    "cell",
+    "inset",
+    "axis",
+    "octaves",
+    "threshold",
+    "softness",
+    "seed",
+    "amount",
+    "breakup",
+    "color",
+    "jitter",
+    "roughness",
+    "metalness",
+    "emissive",
+    "glow",
+    "relief",
+];
+
 /// A material's `surface` ([`crate::tools::paint::Surface`]): `{density,
 /// seed, normalScale, layers: [{pattern, scale, width, …}]}`.
 fn surface(v: &Value) -> Result<crate::tools::paint::Surface, String> {
@@ -1243,12 +1264,7 @@ fn surface(v: &Value) -> Result<crate::tools::paint::Surface, String> {
         .as_object()
         .ok_or("an object: {density, seed, normalScale, layers}")?;
     let fail = |e: ModelError| e.to_string();
-    only(
-        o,
-        "surface",
-        &SURFACE.iter().map(|f| f.key).collect::<Vec<_>>(),
-    )
-    .map_err(fail)?;
+    only(o, "surface", SURFACE_KEYS).map_err(fail)?;
     let num = |o: &Map<String, Value>, k: &str, d: f64| -> Result<f64, String> {
         match o.get(k) {
             None => Ok(d),
@@ -1295,12 +1311,7 @@ fn surface(v: &Value) -> Result<crate::tools::paint::Surface, String> {
         let o = l
             .as_object()
             .ok_or_else(|| at("an object {pattern, …}".into()))?;
-        only(
-            o,
-            "surface layer",
-            &SURFACE_LAYER.iter().map(|f| f.key).collect::<Vec<_>>(),
-        )
-        .map_err(|e| at(fail(e)))?;
+        only(o, "surface layer", SURFACE_LAYER_KEYS).map_err(|e| at(fail(e)))?;
         let pattern = o
             .get("pattern")
             .and_then(Value::as_str)

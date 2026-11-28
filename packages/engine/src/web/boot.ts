@@ -4,6 +4,7 @@
 // Workers when there are many), and the fetcher, inflater, image decoder and
 // video streams the wasm asks for what it loads later.
 
+import { decodeBundleManifest, manifestIntegrityMap, MANIFEST_FILE, type BundleManifest } from "../bundle-manifest.ts";
 import { type BasisTranscoder, TEXTURE_FORMATS, type TextureFormat, VENDORED, loadBasisTranscoder, transcodeKtx2 } from "./basis.ts";
 import { FETCH_CONCURRENCY, fetchResource } from "./fetch.js";
 import type { WebExtras } from "./host.ts";
@@ -203,7 +204,7 @@ export interface Fetched {
  * playhead needs soonest first, then the packs by their group's priority.
  */
 export async function preloadBundle(
-  glue: Pick<WebExtras, "og_web_put_file" | "og_web_fail_file" | "og_web_bundle_files" | "og_web_bundle_integrity">,
+  glue: Pick<WebExtras, "og_web_put_file" | "og_web_fail_file">,
   root: string,
   progress: (value: number, stage: string) => void,
   received?: Received,
@@ -213,7 +214,7 @@ export async function preloadBundle(
 }
 
 async function preloadDirectory(
-  glue: Pick<WebExtras, "og_web_put_file" | "og_web_fail_file" | "og_web_bundle_files" | "og_web_bundle_integrity">,
+  glue: Pick<WebExtras, "og_web_put_file" | "og_web_fail_file">,
   dir: string,
   progress: (value: number, stage: string) => void,
   received: Received | undefined,
@@ -229,10 +230,10 @@ async function preloadDirectory(
     }
   }
   seen.set(dir, { pin: manifestIntegrity, active: true });
-  const manifestPath = `${dir}/.cook.ogt`;
-  let manifest: string;
+  const manifestPath = `${dir}/${MANIFEST_FILE}`;
+  let manifestBytes: Uint8Array;
   try {
-    manifest = new TextDecoder().decode(await bytesOf(manifestPath, undefined, undefined, manifestIntegrity));
+    manifestBytes = await bytesOf(manifestPath, undefined, undefined, manifestIntegrity);
   } catch (e) {
     tellLoadFailure(manifestPath, e);
     const hint = manifestIntegrity ? "the asset base must serve this build's cooked/ (og-build.json `assets`)" : "rebuild with og build and serve its complete output together";
@@ -240,26 +241,26 @@ async function preloadDirectory(
     seen.set(dir, { pin: manifestIntegrity, active: false });
     return { files: 0, failed: 1, streamed: 0, integrity: null, integrityByDir: {} };
   }
-  glue.og_web_put_file(manifestPath, new TextEncoder().encode(manifest), manifestIntegrity);
-  // A package from an asset base: every file against the manifest's integrity.
-  let integrity: Record<string, string> | null = null;
-  const integrityByDir: Record<string, Readonly<Record<string, string>>> = {};
-  if (manifestIntegrity) {
-    const listed = JSON.parse(glue.og_web_bundle_integrity(manifest)) as Record<string, string>;
-    if (typeof listed["error"] === "string") throw new Error(`${manifestPath}: ${listed["error"]}`);
-    integrity = listed;
-    integrityByDir[dir] = listed;
+  glue.og_web_put_file(manifestPath, manifestBytes, manifestIntegrity);
+  let decoded: BundleManifest;
+  try {
+    decoded = decodeBundleManifest(manifestBytes);
+  } catch (e) {
+    throw new Error(`${manifestPath}: ${e instanceof Error ? e.message : String(e)}`);
   }
-  const all = JSON.parse(glue.og_web_bundle_files(manifest)) as Array<{ id: string; file: string; type: string; group?: string; preload?: boolean; integrity?: string }> | { error: string };
-  if (!Array.isArray(all)) throw new Error(`${manifestPath}: ${all.error}`);
+  // A package from an asset base: every file against the manifest's integrity.
+  const integrity: Record<string, string> | null = manifestIntegrity ? manifestIntegrityMap(decoded) : null;
+  const integrityByDir: Record<string, Readonly<Record<string, string>>> = {};
+  if (integrity) integrityByDir[dir] = integrity;
   let dependencyFiles = 0;
   let dependencyFailures = 0;
   let dependencyStreamed = 0;
-  for (const requirement of all.filter((o) => o.type === "og.Bundle")) {
-    if (!requirement.file.endsWith("/.cook.ogt") || requirement.file.startsWith("/") || /[:\\?#]/.test(requirement.file)) throw new Error(`${manifestPath}: invalid delivery manifest path ${requirement.file}`);
+  const suffix = `/${MANIFEST_FILE}`;
+  for (const requirement of decoded.requires) {
+    if (!requirement.file.endsWith(suffix) || requirement.file.startsWith("/") || /[:\\?#]/.test(requirement.file)) throw new Error(`${manifestPath}: invalid delivery manifest path ${requirement.file}`);
     const url = new URL(requirement.file, new URL(`${dir}/`, "https://engine.invalid/"));
     const path = dir.includes("://") ? url.href : dir.startsWith("/") ? url.pathname : url.pathname.slice(1);
-    const dependency = await preloadDirectory(glue, path.slice(0, -"/.cook.ogt".length), progress, received, requirement.integrity, seen);
+    const dependency = await preloadDirectory(glue, path.slice(0, -suffix.length), progress, received, requirement.integrity || undefined, seen);
     dependencyFiles += dependency.files;
     dependencyFailures += dependency.failed;
     dependencyStreamed += dependency.streamed;
@@ -270,7 +271,8 @@ async function preloadDirectory(
   // A font pack's faces (`<id>.face.ogb`, docs/ui.md §3.4) when the
   // locale's chain or a frame's text first needs them, unless the cook's
   // reference graph says the game may explicitly load them (before start).
-  const listed = all.filter((o) => o.type !== "og.Bundle" && o.group === undefined && o.type !== "og.SoundChunk" && o.type !== "og.VideoStream" && o.type !== "og.VideoChunk" && !o.id.endsWith("#mips") && (!o.file.endsWith(".face.ogb") || o.preload === true));
+  const preloads = new Set(decoded.preload);
+  const listed = decoded.outputs.filter((o) => o.group === undefined && o.type !== "og.SoundChunk" && o.type !== "og.VideoStream" && o.type !== "og.VideoChunk" && !o.id.endsWith("#mips") && (!o.file.endsWith(".face.ogb") || preloads.has(o.file)));
   const files = [...new Set(listed.map((o) => o.file))];
   let fetched = 0;
   let failed = 0;
@@ -298,7 +300,7 @@ async function preloadDirectory(
     }),
   );
   seen.set(dir, { pin: manifestIntegrity, active: false });
-  return { files: files.length - failed + dependencyFiles, failed: failed + dependencyFailures, streamed: all.filter((o) => o.type !== "og.Bundle").length - listed.length + dependencyStreamed, integrity, integrityByDir };
+  return { files: files.length - failed + dependencyFiles, failed: failed + dependencyFailures, streamed: decoded.outputs.length - listed.length + dependencyStreamed, integrity, integrityByDir };
 }
 
 /**
@@ -494,10 +496,13 @@ export function installFetcher(
     const pin = given ?? sriOf(path);
     bytesOf(path, got, progress, pin)
       .then((bytes) => {
-        if (path.endsWith("/.cook.ogt")) {
-          const listed = JSON.parse(glue.og_web_bundle_integrity(new TextDecoder().decode(bytes))) as Record<string, string>;
-          // One that does not parse fails its bundle in the engine.
-          if (typeof listed["error"] !== "string") opened.set(path.slice(0, -"/.cook.ogt".length), listed);
+        const suffix = `/${MANIFEST_FILE}`;
+        if (path.endsWith(suffix)) {
+          try {
+            opened.set(path.slice(0, -suffix.length), manifestIntegrityMap(decodeBundleManifest(bytes)));
+          } catch {
+            // One that does not parse fails its bundle in the engine.
+          }
         }
         return put(path, bytes, pin);
       })

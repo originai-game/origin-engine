@@ -31,7 +31,7 @@ const repo = join(here, "..", "..", "..", "..");
 const project = join(repo, "target", "evidence", "asset-stream", "project");
 const out = resolve(opt("--out") ?? join(repo, "target", "evidence", "asset-stream", "web"));
 mkdirSync(out, { recursive: true });
-if (!existsSync(join(project, "cooked", ".cook.ogt"))) throw new Error(`${project} is not staged: run \`bun test tests/asset-stream.test.ts\` in packages/engine first`);
+if (!existsSync(join(project, "cooked", "bundle.ogb"))) throw new Error(`${project} is not staged: run \`bun test tests/asset-stream.test.ts\` in packages/engine first`);
 
 let failures = 0;
 const checks: Array<{ check: string; ok: boolean; detail?: unknown }> = [];

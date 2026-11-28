@@ -16,7 +16,7 @@ pub(crate) struct Prepared {
     field: std::sync::OnceLock<Result<Field, String>>,
     inputs: std::collections::BTreeMap<String, Vec<u8>>,
     fields: std::sync::Arc<super::field::Fields>,
-    settings: og_core::ogt::Block,
+    carves: Vec<super::district::terrain::DistrictCarve>,
     id: String,
     origin: crate::cook::generator::source::Diagnostic,
 }
@@ -28,7 +28,7 @@ impl Prepared {
         self.field
             .get_or_init(|| {
                 let mut field = field(&self.doc, &self.inputs, &self.fields)?;
-                super::district::terrain::apply(&self.settings, &self.id, &mut field)?;
+                super::district::terrain::apply(&self.carves, &self.id, &mut field)?;
                 Ok(field)
             })
             .as_ref()
@@ -106,7 +106,7 @@ pub(crate) fn prepare(
         field: Default::default(),
         inputs,
         fields: s.fields.clone(),
-        settings: s.settings.carves.clone(),
+        carves: s.settings.carves.clone(),
         id: s.rel.clone(),
         origin,
     })
@@ -778,7 +778,6 @@ pub(crate) fn cook_terrain(
 pub(crate) static TERRAIN: KindDef = KindDef {
     name: "terrain",
     extensions: &[],
-    types: &[],
     by_content: true,
     streams: false,
     plan: plan_terrain,

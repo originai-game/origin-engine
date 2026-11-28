@@ -16,6 +16,9 @@
 //! All integers are little-endian. The crate has no knowledge of what the
 //! sections mean; `og-cook` defines the asset blobs on top of it.
 
+mod refs;
+pub use refs::{OptStrRef, STRINGS_SECTION, SliceRef, StrRef, StringPool};
+
 use std::borrow::Cow;
 use std::fmt;
 
@@ -483,6 +486,11 @@ impl BlobWriter {
     pub fn raw(&mut self, name: &str, bytes: impl Into<Vec<u8>>, align: u32) -> &mut Self {
         self.push(name, bytes.into(), 0, 0, align);
         self
+    }
+
+    /// Adds the standard UTF-8 string pool section (`"strings"`).
+    pub fn strings(&mut self, pool: StringPool) -> &mut Self {
+        self.raw(STRINGS_SECTION, pool.into_bytes(), 1)
     }
 
     /// Adds a table of plain-data rows tagged with their row type hash,

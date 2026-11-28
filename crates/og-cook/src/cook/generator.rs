@@ -2,7 +2,6 @@
 //! modules and explicit inputs are read and hashed before it is entered.
 
 use super::cache;
-use og_core::ogt::{Block, Value};
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{AwaitExpression, ForOfStatement, ImportExpression, Statement};
 use oxc_ast_visit::{Visit, walk};
@@ -30,38 +29,6 @@ pub mod value;
 const BUILTIN: &str = "@origingame/engine/generate";
 pub(super) const SOURCE_LIMIT: usize = 1024 * 1024;
 
-/// Standalone script source blocks; terrain adds its processing stages.
-pub const SCRIPT_LINES: &[crate::grammar::Line] = &[
-    crate::grammar::Line::new(
-        "script",
-        "\"<file.ts>\"",
-        "required",
-        "Synchronous default export; static relative imports and explicit inputs are tracked.",
-        "",
-    ),
-    crate::grammar::Line::new(
-        "seed",
-        "<u32>",
-        "0",
-        "Explicit seed passed to the generator.",
-        "",
-    ),
-    crate::grammar::Line::new(
-        "params",
-        "{ ... }",
-        "{}",
-        "Named scalar, array or nested object parameters.",
-        "",
-    ),
-    crate::grammar::Line::new(
-        "input",
-        "\"<name>\" \"<path>\"",
-        "",
-        "Repeated input bytes, relative to the authored asset, available as ctx.inputs[name].",
-        "",
-    ),
-];
-
 /// A module's default export receives `{params, seed, inputs}`. Inputs are
 /// explicitly named byte arrays; paths are relative to the asset's directory.
 #[derive(Clone, Debug)]
@@ -70,107 +37,6 @@ pub struct Spec {
     pub params: Json,
     pub seed: u32,
     pub inputs: BTreeMap<String, String>,
-}
-
-fn object(b: &Block) -> Result<Json, String> {
-    let mut out = serde_json::Map::new();
-    for e in &b.entries {
-        let value = if let Some(b) = &e.block {
-            object(b)?
-        } else {
-            let values = e
-                .values
-                .iter()
-                .map(|v| match v {
-                    Value::Number(n) => serde_json::to_value(n.as_f64()).map_err(|e| e.to_string()),
-                    _ => Ok(v.as_bool().map_or_else(
-                        || json!(v.as_str().or_else(|| v.as_word()).unwrap_or("")),
-                        Json::Bool,
-                    )),
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            if values.len() == 1 {
-                values[0].clone()
-            } else {
-                Json::Array(values)
-            }
-        };
-        if out.insert(e.key.clone(), value).is_some() {
-            return Err(format!("line {}: duplicate parameter '{}'", e.line, e.key));
-        }
-    }
-    Ok(Json::Object(out))
-}
-
-impl Spec {
-    /// A script-only generation block, without subsystem processing fields.
-    pub fn standalone(b: &Block) -> Result<Self, String> {
-        for e in &b.entries {
-            if crate::grammar::find(SCRIPT_LINES, &e.key, &[]).is_none() {
-                return Err(format!(
-                    "line {}: unknown generate field '{}'",
-                    e.line, e.key
-                ));
-            }
-            if e.key != "input" && b.get_all(&e.key).count() != 1 {
-                return Err(format!(
-                    "line {}: duplicate generate field '{}'",
-                    e.line, e.key
-                ));
-            }
-        }
-        let seed = match b.get("seed") {
-            Some(e) if e.values.len() == 1 && e.block.is_none() => e
-                .number(0)
-                .and_then(og_core::ogt::Number::as_u64)
-                .ok()
-                .and_then(|n| u32::try_from(n).ok())
-                .ok_or("generate.seed is a u32 integer")?,
-            Some(_) => return Err("generate.seed takes one u32 integer".into()),
-            None => 0,
-        };
-        Self::parse(b, seed)?.ok_or_else(|| "generate needs script".into())
-    }
-
-    pub fn parse(b: &Block, seed: u32) -> Result<Option<Self>, String> {
-        let Some(e) = b.get("script") else {
-            return Ok(None);
-        };
-        let script = e
-            .values
-            .first()
-            .and_then(|v| v.as_str())
-            .filter(|_| e.values.len() == 1 && e.block.is_none())
-            .ok_or_else(|| format!("line {}: script takes one quoted TS path", e.line))?
-            .to_string();
-        let params = match b.get("params") {
-            Some(e) => object(
-                e.block
-                    .as_ref()
-                    .ok_or_else(|| format!("line {}: params is a block", e.line))?,
-            )?,
-            None => json!({}),
-        };
-        let mut inputs = BTreeMap::new();
-        for e in b.get_all("input") {
-            let v: Vec<_> = e.values.iter().filter_map(|v| v.as_str()).collect();
-            if v.len() != 2 || e.values.len() != 2 || e.block.is_some() {
-                return Err(format!(
-                    "line {}: input takes a quoted name and path",
-                    e.line
-                ));
-            }
-            if inputs.insert(v[0].to_string(), v[1].to_string()).is_some() {
-                return Err(format!("line {}: duplicate input '{}'", e.line, v[0]));
-            }
-        }
-        Ok(Some(Self {
-            script,
-            params,
-            seed,
-            inputs,
-        }))
-    }
 }
 
 fn relative(base: &str, name: &str) -> Result<String, String> {

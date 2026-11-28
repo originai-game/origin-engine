@@ -88,9 +88,8 @@ use crate::cook::model::{FVertex, GltfSource};
 use crate::cook::texture::Image;
 use crate::cook::vox::{VoxModel, mesh_model};
 use crate::format::kind;
-use crate::look::{LookBlock, LookFile, hex_to_linear};
+use crate::look::{LookBlock, LookFile, LookValue as Value, hex_to_linear};
 use glam::Vec3;
-use og_core::ogt::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 mod atlas;
@@ -198,8 +197,8 @@ fn field<'a>(b: Option<&'a LookBlock>, f: &str) -> Option<&'a [Value]> {
 fn num(b: Option<&LookBlock>, f: &str) -> f64 {
     field(b, f)
         .and_then(|v| v.first())
-        .and_then(|v| v.as_number())
-        .map_or(0.0, |n| n.as_f64())
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0)
 }
 
 fn word<'a>(b: Option<&'a LookBlock>, f: &str) -> &'a str {
@@ -248,9 +247,7 @@ impl Conform {
                 Some([Value::String(h)]) => {
                     hex_to_linear(h).map_or([0.02, 0.02, 0.03], |c| c.map(|x| x as f32))
                 }
-                Some(v) if v.len() == 3 => {
-                    [0, 1, 2].map(|i| v[i].as_number().map_or(0.0, |n| n.as_f64() as f32))
-                }
+                Some(v) if v.len() == 3 => [0, 1, 2].map(|i| v[i].as_f32().unwrap_or(0.0)),
                 _ => [0.02, 0.02, 0.03],
             },
             place: match word(line, "place") {
