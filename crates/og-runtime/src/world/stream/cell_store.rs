@@ -85,7 +85,6 @@ pub(crate) struct Block(pub Shared);
 impl Store {
     fn save(&self, out: &mut Vec<u8>) {
         let mut w = ByteWriter::new(out);
-        w.build_identity();
         w.u32(self.kept.len() as u32);
         for (cell, rows) in &self.kept {
             w.u64(*cell);
@@ -121,7 +120,6 @@ impl Store {
 
     fn read(bytes: &[u8]) -> Result<Store> {
         let mut r = ByteReader::new(bytes, BLOCK);
-        r.build_identity()?;
         let mut s = Store::default();
         for _ in 0..r.u32()? {
             let cell = r.u64()?;

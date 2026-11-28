@@ -315,12 +315,16 @@ fn a_snapshot_carries_mesh_colliders_by_their_asset_and_restores_to_the_same_wor
     }
     let saved = w.snapshot();
     let hash = w.world_hash();
-    // A state block from a different engine cannot partially restore a world.
-    let mut edit = og_ecs::SnapshotEdit::from_bytes(&saved).unwrap();
+    // The envelope rejects another build before any state block is decoded.
+    let mut reader = og_core::bytes::ByteReader::new(&saved, "snapshot");
+    let magic = reader.take(4).unwrap();
+    reader.build_identity().unwrap();
     let mut other_build = Vec::new();
-    og_core::bytes::ByteWriter::new(&mut other_build).str("different-engine-source");
-    edit.set_block("og.physics", other_build).unwrap();
-    let error = w.restore(&edit.to_bytes()).unwrap_err();
+    let mut writer = og_core::bytes::ByteWriter::new(&mut other_build);
+    writer.bytes(magic);
+    writer.str("different-engine-source");
+    writer.bytes(&saved[saved.len() - reader.remaining()..]);
+    let error = w.restore(&other_build).unwrap_err();
     assert!(
         error.to_string().contains("different engine build"),
         "{error}"

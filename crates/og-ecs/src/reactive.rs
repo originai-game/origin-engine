@@ -642,7 +642,6 @@ impl World {
         let mut out = Vec::new();
         let mut w = ByteWriter::new(&mut out);
         let r = &self.reactive;
-        w.build_identity();
         w.u64(r.change_tick);
         w.u64(r.step_start);
         w.length(self.systems.len());
@@ -715,7 +714,6 @@ impl World {
         mut report: Option<&mut crate::MigrationReport>,
     ) -> Result<SavedReactive> {
         let mut r = ByteReader::new(bytes, "snapshot");
-        r.build_identity()?;
         let mut out = SavedReactive {
             change_tick: r.u64()?,
             step_start: r.u64()?,

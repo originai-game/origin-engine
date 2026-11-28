@@ -58,7 +58,6 @@ pub(super) fn reload_restored(shared: &mut Shared, handle: u64) -> Result<bool> 
 
 impl StateBlock for PhysicsState {
     fn save(&self, out: &mut Vec<u8>) {
-        og_core::bytes::ByteWriter::new(out).build_identity();
         let shared = lock(&self.0);
         let pushes = shared.pushes.clone();
         let mut sections = Vec::new();
@@ -93,9 +92,6 @@ impl StateBlock for PhysicsState {
                 format!("the rapier world does not decode: {e}"),
             )
         };
-        let mut header = og_core::bytes::ByteReader::new(bytes, "og.physics state");
-        header.build_identity()?;
-        let bytes = &bytes[bytes.len() - header.remaining()..];
         let Some((&tag, rest)) = bytes.split_first() else {
             return Ok(Box::new(Saved::Empty));
         };

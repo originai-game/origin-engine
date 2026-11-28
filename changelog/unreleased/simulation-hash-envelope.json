@@ -1,0 +1,10 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "World.hash / replay and determinism hashes",
+      "change": "World state hashes no longer include the engine build identity through nested state-block save headers. They cover registered type names and layouts, the entity allocator, ordered component rows, resources, events, names, module state, reactive scheduling state and the resume point. Save envelopes and peer handshakes still carry and check the exact engine build identity.",
+      "fix": "Refresh recorded hash expectations once. Unrelated engine source edits no longer change hashes of otherwise identical simulation state; saves and peers from another build remain refused."
+    }
+  ]
+}

@@ -15,7 +15,10 @@
 //! events, names, state blocks and a resume-system string (empty between ticks).
 //! Selections carry their type filter, entities, resources and names instead.
 //! Other engine builds and unknown layouts are refused before world mutation.
-//! The deterministic state hash uses a separate OGHS stream without an envelope.
+//! The deterministic state hash uses a separate OGHS stream without an envelope
+//! or engine build identity, including in its state blocks. It covers the type
+//! names and layouts, allocator, ordered component rows, resources, events,
+//! names, state blocks, reactive scheduling state and resume point.
 
 use crate::entity::Entity;
 use crate::registry::{Registry, SchemaId};

@@ -138,7 +138,6 @@ fn leaf(w: &mut ByteWriter<'_>, l: &Leaf) {
 
 pub(crate) fn encode(state: &State, out: &mut Vec<u8>) {
     let w = &mut ByteWriter::new(out);
-    w.build_identity();
     w.u64(state.next);
     w.u32(state.running.len() as u32);
     for (h, r) in &state.running {
@@ -372,7 +371,6 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<State> {
     let mut r = Reader {
         bytes: ByteReader::new(bytes, "og.tween state block"),
     };
-    r.build_identity()?;
     let mut state = State {
         next: r.u64()?,
         ..State::default()

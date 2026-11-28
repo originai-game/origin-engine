@@ -120,10 +120,13 @@ struct StoryBlock(ModuleState);
 
 impl StateBlock for StoryBlock {
     fn save(&self, out: &mut Vec<u8>) {
-        lock(&self.0).story.get_or_insert_with(fresh).save(out);
+        lock(&self.0)
+            .story
+            .get_or_insert_with(fresh)
+            .save_state(out);
     }
     fn decode(&self, bytes: &[u8]) -> og_core::Result<Box<dyn Any + Send>> {
-        Story::load(bytes)
+        Story::load_state(bytes)
             .map(|s| Box::new(s) as Box<dyn Any + Send>)
             .map_err(|e| og_core::Error::new(og_core::ErrorKind::Parse, e))
     }

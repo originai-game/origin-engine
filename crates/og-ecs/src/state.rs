@@ -18,7 +18,9 @@ use std::any::Any;
 /// `apply(None)` means the snapshot had no bytes for this block (an older
 /// format, or a world that did not have it), and the block starts empty.
 pub trait StateBlock: Send {
-    /// Appends the block's state.
+    /// Appends simulation state only, without build identity or other envelope
+    /// metadata: the world hash covers these bytes. The enclosing world
+    /// snapshot checks the exact engine build before decoding any block.
     fn save(&self, out: &mut Vec<u8>);
     /// Decodes saved bytes without changing the block.
     fn decode(&self, bytes: &[u8]) -> Result<Box<dyn Any + Send>>;

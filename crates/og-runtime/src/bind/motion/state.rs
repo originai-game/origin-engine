@@ -8,7 +8,6 @@ use serde_json::json;
 pub(super) struct Block(pub(super) Arc<Mutex<Goals>>);
 
 pub(super) fn save(g: &Goals, out: &mut Vec<u8>) {
-    og_core::bytes::ByteWriter::new(out).build_identity();
     let u32_ = |out: &mut Vec<u8>, v: u32| out.extend_from_slice(&v.to_le_bytes());
     let f32_ = |out: &mut Vec<u8>, v: f32| out.extend_from_slice(&v.to_le_bytes());
     let goal = |out: &mut Vec<u8>, g: &Goal| {
@@ -63,7 +62,6 @@ pub(super) fn save(g: &Goals, out: &mut Vec<u8>) {
 
 pub(super) fn load(bytes: &[u8]) -> og_core::Result<Goals> {
     let mut r = ByteReader::new(bytes, "the og.motion state");
-    r.build_identity()?;
     let mut g = Goals::default();
     for _ in 0..r.u32()? {
         let e = r.u64()?;

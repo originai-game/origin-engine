@@ -186,8 +186,13 @@ impl Story {
     /// Appends the saved form.
     pub fn save(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(MAGIC);
+        ByteWriter::new(out).build_identity();
+        self.save_state(out);
+    }
+
+    /// Appends simulation state inside a world snapshot's checked envelope.
+    pub fn save_state(&self, out: &mut Vec<u8>) {
         let mut w = W(ByteWriter::new(out));
-        w.build_identity();
         w.u32(self.rng.seed());
         w.u32(self.rng.save());
         w.u32(self.tick);
@@ -434,8 +439,14 @@ impl Story {
         let rest = bytes
             .strip_prefix(MAGIC)
             .ok_or("the story's saved state does not start with OGST")?;
-        let mut r = R(ByteReader::new(rest, "the story's saved state"));
-        text(r.0.build_identity())?;
+        let mut r = ByteReader::new(rest, "the story's saved state");
+        text(r.build_identity())?;
+        Self::load_state(&rest[rest.len() - r.remaining()..])
+    }
+
+    /// Reads simulation state from a world snapshot's checked envelope.
+    pub fn load_state(bytes: &[u8]) -> Result<Story, String> {
+        let mut r = R(ByteReader::new(bytes, "the story's saved state"));
         let seed = r.u32()?;
         let state = r.u32()?;
         let mut rng = Rng::new(seed);
