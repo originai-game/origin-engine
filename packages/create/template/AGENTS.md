@@ -55,5 +55,6 @@ Dev, run, test and build cook assets themselves.
 
 - Fix UI warnings from `og check` (OG91xx) to zero; each names the token to use instead.
 - Use the built-in UI components and the engine's default UI pack before writing your own UI. A look is optional: without one the engine renders realistically, with no stylised art contract. Genre never implies a look. Only apply a stylised look when the game asks for that style.
+- For a component the built-ins lack (a drag grid, a radial menu, a skill tree), compose it from `og.ui` behaviors with `definePrimitive` (`og api find behavior`); do not eject a component or hand-write focus, gamepad navigation, selection or drag.
 - Simulation is deterministic: use the engine's seeded randomness and tick
   time, never `Math.random()` or the wall clock in game logic.
