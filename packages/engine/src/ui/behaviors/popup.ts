@@ -106,7 +106,7 @@ export function createPopup(options: PopupOptions) {
         sound: modal ? "open" : undefined,
         exitSound: modal ? "close" : undefined,
         "data-placement": placement(),
-        class: `absolute ${SHIFT[placement()]}`,
+        class: SHIFT[placement()],
       };
     },
     on: {

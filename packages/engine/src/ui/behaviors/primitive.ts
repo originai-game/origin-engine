@@ -105,7 +105,7 @@ export interface SlotPiece<S extends object, A, P> {
 }
 
 /** The host element a part renders. */
-export type PartElement = "view" | "text" | "scroll" | "image" | "input";
+export type PartElement = "view" | "text" | "scroll" | "image" | "icon" | "input";
 
 /** How a part takes focus: `self` (a Tab stop of its own), `roving` (a member of its group's one stop), or `{ none }` with the reason another part takes it. */
 export type SlotFocus = "self" | "roving" | { none: string };
@@ -130,11 +130,18 @@ export interface SlotDef<S extends object, A, P> extends SlotPiece<S, A, P> {
   press?: SlotHandler<S, A, P> | { none: string } | undefined;
   /**
    * Its default classes, written in theme tokens (`flex-row gap-2
-   * rounded-control bg-surface`). The pack's `@Name.slot[.variant]`
-   * follows them, then the author's `class`, so a pack restyles the slot
-   * and the author has the last word.
+   * rounded-control bg-surface`), or a function of state and the part (a
+   * size's padding). The pack's `@Name.slot[.variant]` follows them, then
+   * the author's `class`, so a pack restyles the slot and the author has
+   * the last word. Only a literal is what `og check` resolves.
    */
-  class?: string | undefined;
+  class?: string | ((state: S, part: PartInfo<A, P>) => string) | undefined;
+  /**
+   * The pack slot it is dressed by, when not its key: the `root` of a
+   * button is `@Button.plate` with `pack: "plate"`. A literal, which `og
+   * check` and packs read.
+   */
+  pack?: string | undefined;
   /** The pack variant now (`equipped`, `locked`), or undefined for the slot's base. */
   variant?: ((state: S, part: PartInfo<A, P>) => string | undefined) | undefined;
   /** The variants `variant` can answer, for `og check` and the gallery. */
@@ -156,6 +163,7 @@ export type SlotFactory<S extends object, A> = <P extends object = {}>(def: Slot
 
 /** What `og check` and the style gallery read of a primitive's slot. */
 export interface SlotInfo {
+  /** Its pack slot: `pack`, else its key. */
   readonly slot: string;
   /** Its default classes. */
   readonly default: string;
@@ -222,6 +230,13 @@ export type Primitive<O extends object, S extends object, A, Slots> = PartCompon
 export interface PrimitiveDef<O extends object, S extends object, A, Slots extends Record<string, SlotDef<S, A, any>>> {
   /** Its name, a literal: packs override its slots as `@Name.slot`, `og check` reads it. */
   name: string;
+  /**
+   * Its options and their kinds (ui-sdk's `options`): what the Root takes
+   * as the primitive's, never forwarded to the root part as host props
+   * (a checkbox's `checked` option is not the `checked` its slot reports
+   * while indeterminate). Tools read the kinds.
+   */
+  options?: { [K in keyof NoInfer<O>]?: "string" | "number" | "boolean" | "list" | "value" | "callback" } | undefined;
   /** The state at first, from the options. JSON values only: it may be checkpointed. */
   state: (options: O) => S;
   /**
@@ -325,7 +340,7 @@ function makeStore<O extends object, S extends object>(
 }
 
 /** The host props, handlers and classes of one part, followed. */
-function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, user: Record<string, unknown>): UiChild {
+function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, user: Record<string, unknown>, options?: object): UiChild {
   const def = inst.slots[slotName];
   if (!def) throw new Error(`og.ui: ${inst.name} has no slot "${slotName}"`);
   const info: PartInfo<A, Record<string, unknown>> = {
@@ -373,25 +388,33 @@ function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, us
     const host = createMemo<Record<string, unknown>>(() => {
       const s = inst.store();
       const out: Record<string, unknown> = {};
-      for (const p of pieces) if (p.host) Object.assign(out, p.host(s, info));
+      const classes: unknown[] = [];
+      const merge = (props: Record<string, unknown>) => {
+        const { class: c, ...rest } = props;
+        if (c) classes.push(c);
+        Object.assign(out, rest);
+      };
+      for (const p of pieces) if (p.host) merge(p.host(s, info));
       const role = typeof def.role === "function" ? def.role(s, info) : def.role;
       if (role !== undefined) out.role = role;
       const focus = typeof def.focus === "function" ? def.focus(s, info) : def.focus;
       if (focus === "self" || focus === "roving") out.tabIndex ??= 0;
       if (Array.isArray(def.keys)) out.keys = [...new Set([...String(out.keys ?? "").split(" ").filter(Boolean), ...def.keys])].join(" ");
-      if (def.attrs) Object.assign(out, def.attrs(s, info));
+      if (def.attrs) merge(def.attrs(s, info));
       if (def.state) {
         for (const [k, v] of Object.entries(def.state(s, info))) out[`data-${kebab(k)}`] = v === false ? undefined : v;
       }
       // The author's props win over the slot's, except the handlers (composed) and the class (appended).
       for (const [k, v] of Object.entries(user)) {
-        if (k === "class" || k === "onAction" || handlers[k]) continue;
+        if (k === "class" || k === "onAction" || handlers[k] || (options && k in options)) continue;
         const host = HOST_KEYS.has(k) || k.startsWith("data-") || (k === "value" && def.render === "input");
         if (host && v !== undefined) out[k] = v;
       }
       const variant = def.variant?.(s, info);
-      const token = variant ? `@${inst.name}.${slotName}.${variant}` : `@${inst.name}.${slotName}`;
-      out.class = [def.class, token, out.class, user.class].filter(Boolean).join(" ");
+      const packSlot = def.pack ?? slotName;
+      const token = variant ? `@${inst.name}.${packSlot}.${variant}` : `@${inst.name}.${packSlot}`;
+      const own = typeof def.class === "function" ? def.class(s, info) : def.class;
+      out.class = [own, token, ...classes, user.class].filter(Boolean).join(" ");
       for (const [k, h] of Object.entries(handlers)) out[k] = h;
       const names = new Set([...ownActions.keys(), ...Object.keys((user.onAction as object | undefined) ?? {})]);
       if (names.size) out.onAction = Object.fromEntries([...names].map((n) => [n, actionOf(n)]));
@@ -476,14 +499,14 @@ export function definePrimitive<O extends object, S extends object, A, Slots ext
   };
   const Root = (props: O & RootOptions<A> & PartProps): UiChild => {
     const inst = make(() => props);
-    return provide(InstanceContext, inst, () => (slots.root ? renderPart(inst, "root", props as Record<string, unknown>) : props.children));
+    return provide(InstanceContext, inst, () => (slots.root ? renderPart(inst, "root", props as Record<string, unknown>, def.options) : props.children));
   };
   const out: Record<string, unknown> = {
     name: def.name,
     agent: def.agent,
     slots: Object.entries(slots).map(([slot, d]) => ({
-      slot,
-      default: d.class ?? "",
+      slot: d.pack ?? slot,
+      default: typeof d.class === "string" ? d.class : "",
       variants: d.variants ?? [],
       role: typeof d.role === "string" ? d.role : undefined,
     })),

@@ -27,7 +27,8 @@ definePrimitive<O extends object, S extends object, A, Slots extends Record<stri
 | `state?` | `((state: S, part: PartInfo<A, P>) => Record<string, string \| number \| boolean \| undefined>) \| undefined` | Public state as `data-*` attributes (`{ highlighted: true }` sets `data-highlighted`), which `data-*:` class variants read. |
 | `present?` | `((state: S, part: PartInfo<A, P>) => boolean) \| undefined` | Whether the part's element exists now; defaults to always. |
 | `press?` | `SlotHandler<S, A, P> \| { none: string } \| undefined` | Activation: a press, which Enter, Space, `confirm`, a screen reader and the probe's `activate` send too. |
-| `class?` | `string \| undefined` | Its default classes, written in theme tokens (`flex-row gap-2 rounded-control bg-surface`). The pack's `@Name.slot[.variant]` follows them, then the author's `class`, so a pack restyles the slot and the author has the last word. |
+| `class?` | `string \| ((state: S, part: PartInfo<A, P>) => string) \| undefined` | Its default classes, written in theme tokens (`flex-row gap-2 rounded-control bg-surface`), or a function of state and the part (a size's padding). The pack's `@Name.slot[.variant]` follows them, then the author's `class`, so a pack restyles the slot and the author has the last word. Only a literal is what `og check` resolves. |
+| `pack?` | `string \| undefined` | The pack slot it is dressed by, when not its key: the `root` of a button is `@Button.plate` with `pack: "plate"`. A literal, which `og check` and packs read. |
 | `variant?` | `((state: S, part: PartInfo<A, P>) => string \| undefined) \| undefined` | The pack variant now (`equipped`, `locked`), or undefined for the slot's base. |
 | `variants?` | `readonly string[] \| undefined` | The variants `variant` can answer, for `og check` and the gallery. |
 | `use?` | `readonly (SlotPiece<S, any, any> \| undefined)[] \| ((api: A) => readonly (SlotPiece<S, any, any> \| undefined)[]) \| undefined` | Behaviors' pieces, merged under the slot's own props and handlers. A behavior made per instance in `api` is reached through it: `use: (api) => [api.roving.item]`. |
@@ -39,6 +40,7 @@ definePrimitive<O extends object, S extends object, A, Slots extends Record<stri
 | Field | Type | What |
 |---|---|---|
 | `name` | `string` | Its name, a literal: packs override its slots as `@Name.slot`, `og check` reads it. |
+| `options?` | `{ [K in keyof NoInfer<O>]?: "string" \| "number" \| "boolean" \| "list" \| "value" \| "callback" } \| undefined` | Its options and their kinds (ui-sdk's `options`): what the Root takes as the primitive's, never forwarded to the root part as host props (a checkbox's `checked` option is not the `checked` its slot reports while indeterminate). Tools read the kinds. |
 | `state` | `(options: O) => S` | The state at first, from the options. JSON values only: it may be checkpointed. |
 | `sync?` | `readonly (keyof O & keyof S & string)[] \| ((options: O) => Partial<S>) \| undefined` | The controlled options: keys whose option, when given, is the state (`value`, `open`); or a function mapping options onto state (a `disabled` copied for every part). A change to a controlled key reaches `on<Key>Change` and waits for the game to pass the value back. |
 | `api` | `(context: PrimitiveContext<O, S>) => A` | Builds the api from the context: behaviors are created here. |

@@ -8,8 +8,10 @@ export type {
   AgentSpec, HostOut, Instance, PartElement, PartInfo, PartProps, Primitive, PrimitiveContext, PrimitiveDef, RootOptions,
   SlotContext, SlotDef, SlotEvents, SlotFactory, SlotFocus, SlotHandler, SlotInfo, SlotPiece, Store,
 } from "./primitive.ts";
-export { createChange, createCommit, createController, createDetails, createUndoStack, withSource } from "./change.ts";
+export { apiEvent, createChange, createCommit, createController, createDetails, createUndoStack, withSource } from "./change.ts";
 export type { Change, ChangeDetails, ChangeOptions, ChangeReason, ChangeSource, Controller } from "./change.ts";
+export { createToggle, createValueGroup } from "./forms.ts";
+export type { Checked, Toggle, ValueGroup } from "./forms.ts";
 export { createFocusRecovery, createFocusTrap, createGridFocus, createRovingFocus, createSpatialNav, focusKey, focusRequest } from "./focus.ts";
 export type { FocusState, GridFocus, GridFocusOptions, Orientation, RovingFocus, RovingFocusOptions, SpatialNavOptions } from "./focus.ts";
 export { createLasso, createListbox, createSelection, createTree, toggleTreeChecked, treeCheckedStates, visibleTreeRows } from "./selection.ts";

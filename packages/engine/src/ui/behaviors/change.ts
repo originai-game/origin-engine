@@ -2,6 +2,7 @@
 // packages/core/src/foundation/kernel/{details,change,controller,undo-stack}.ts.
 // Rewritten for og.ui: no DOM events, the event is the engine's UiEvent.
 
+import type { World } from "@origingame/engine";
 import type { UiEvent } from "../types.ts";
 import type { PrimitiveContext } from "./primitive.ts";
 
@@ -70,6 +71,15 @@ export function withSource<T>(source: ChangeSource, run: () => T): T {
   }
 }
 
+/**
+ * The event an api method hands a callback that takes one, when no input
+ * caused it (the game's own call, or an agent's semantic action): type
+ * `action`, `key` the method's name, at no point.
+ */
+export function apiEvent(world: World, key: string): UiEvent {
+  return { world, type: "action", x: 0, y: 0, key, value: "" };
+}
+
 /** Builds the details a callback receives. */
 export function createDetails<Reason extends string>(reason: Reason, options?: ChangeOptions<Reason>): ChangeDetails<Reason> {
   let canceled = false;
@@ -95,6 +105,7 @@ const callbackName = (key: string) => `on${key[0]!.toUpperCase()}${key.slice(1)}
  * it, an uncontrolled key (its option left out) takes the value in state,
  * and a controlled one waits for the game to pass it back. Answers whether
  * the change went through. A value equal to the current one is no change.
+ * Its details always carry an event: the input's, else `apiEvent`'s.
  */
 export function createChange<O extends object, S extends object>(context: PrimitiveContext<O, S>) {
   return function change<K extends keyof S & string>(
@@ -104,7 +115,8 @@ export function createChange<O extends object, S extends object>(context: Primit
   ): boolean {
     const state = context.store.peek();
     if (Object.is(state[key], value)) return false;
-    const details = createDetails(options?.reason ?? "imperative", options);
+    // A change no input caused still hands its callback an event, for the world it writes to.
+    const details = createDetails(options?.reason ?? "imperative", { ...options, event: options?.event ?? apiEvent(context.world, key) });
     const opts = context.options() as Record<string, unknown>;
     const callback = opts[callbackName(key)];
     if (typeof callback === "function") (callback as (v: unknown, d: ChangeDetails<string>) => void)(value, details);

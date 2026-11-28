@@ -89,7 +89,7 @@ export interface SlotPiece<S extends object, A, P> {
     on?: SlotEvents<S, A, P> | undefined;
 }
 /** The host element a part renders. */
-export type PartElement = "view" | "text" | "scroll" | "image" | "input";
+export type PartElement = "view" | "text" | "scroll" | "image" | "icon" | "input";
 /** How a part takes focus: `self` (a Tab stop of its own), `roving` (a member of its group's one stop), or `{ none }` with the reason another part takes it. */
 export type SlotFocus = "self" | "roving" | {
     none: string;
@@ -120,11 +120,18 @@ export interface SlotDef<S extends object, A, P> extends SlotPiece<S, A, P> {
     } | undefined;
     /**
      * Its default classes, written in theme tokens (`flex-row gap-2
-     * rounded-control bg-surface`). The pack's `@Name.slot[.variant]`
-     * follows them, then the author's `class`, so a pack restyles the slot
-     * and the author has the last word.
+     * rounded-control bg-surface`), or a function of state and the part (a
+     * size's padding). The pack's `@Name.slot[.variant]` follows them, then
+     * the author's `class`, so a pack restyles the slot and the author has
+     * the last word. Only a literal is what `og check` resolves.
      */
-    class?: string | undefined;
+    class?: string | ((state: S, part: PartInfo<A, P>) => string) | undefined;
+    /**
+     * The pack slot it is dressed by, when not its key: the `root` of a
+     * button is `@Button.plate` with `pack: "plate"`. A literal, which `og
+     * check` and packs read.
+     */
+    pack?: string | undefined;
     /** The pack variant now (`equipped`, `locked`), or undefined for the slot's base. */
     variant?: ((state: S, part: PartInfo<A, P>) => string | undefined) | undefined;
     /** The variants `variant` can answer, for `og check` and the gallery. */
@@ -144,6 +151,7 @@ export interface SlotDef<S extends object, A, P> extends SlotPiece<S, A, P> {
 export type SlotFactory<S extends object, A> = <P extends object = {}>(def: SlotDef<S, A, P>) => SlotDef<S, A, P>;
 /** What `og check` and the style gallery read of a primitive's slot. */
 export interface SlotInfo {
+    /** Its pack slot: `pack`, else its key. */
     readonly slot: string;
     /** Its default classes. */
     readonly default: string;
@@ -210,6 +218,15 @@ export type Primitive<O extends object, S extends object, A, Slots> = PartCompon
 export interface PrimitiveDef<O extends object, S extends object, A, Slots extends Record<string, SlotDef<S, A, any>>> {
     /** Its name, a literal: packs override its slots as `@Name.slot`, `og check` reads it. */
     name: string;
+    /**
+     * Its options and their kinds (ui-sdk's `options`): what the Root takes
+     * as the primitive's, never forwarded to the root part as host props
+     * (a checkbox's `checked` option is not the `checked` its slot reports
+     * while indeterminate). Tools read the kinds.
+     */
+    options?: {
+        [K in keyof NoInfer<O>]?: "string" | "number" | "boolean" | "list" | "value" | "callback";
+    } | undefined;
     /** The state at first, from the options. JSON values only: it may be checkpointed. */
     state: (options: O) => S;
     /**

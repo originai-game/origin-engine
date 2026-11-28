@@ -112,6 +112,11 @@ impl<'a> Visit<'a> for Scan {
                     _ => None,
                 };
                 let class = def.and_then(|d| prop(d, "class")).and_then(literal);
+                // A slot dressed by another pack slot (`pack: "plate"`).
+                let slot = def
+                    .and_then(|d| prop(d, "pack"))
+                    .and_then(literal)
+                    .map_or(slot, |(p, _)| p);
                 let variants = def
                     .and_then(|d| prop(d, "variants"))
                     .and_then(|v| match v {
