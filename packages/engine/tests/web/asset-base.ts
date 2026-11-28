@@ -86,7 +86,7 @@ globalThis.__boot = async (root, integrity) => {
   const g = {
     og_web_bundle_files: glue.og_web_bundle_files,
     og_web_bundle_integrity: glue.og_web_bundle_integrity,
-    og_web_put_file: (path, bytes) => { puts.push(path); glue.og_web_put_file(path, bytes); },
+    og_web_put_file: (path, bytes, integrity) => { puts.push(path); glue.og_web_put_file(path, bytes, integrity); },
     og_web_fail_file: (path, reason) => { fails.push({ path, reason }); glue.og_web_fail_file(path, reason); },
   };
   try {

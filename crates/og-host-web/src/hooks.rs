@@ -58,8 +58,8 @@ impl Hooks for WebHooks {
             FILES.with(|f| f.borrow().get(path).cloned())
         };
         match known {
-            Some(Ok(bytes)) => Fetch::Ready(bytes),
-            Some(Err(e)) => Fetch::Failed(e),
+            Some((_, Ok(bytes))) => Fetch::Ready(bytes),
+            Some((_, Err(e))) => Fetch::Failed(e),
             None => request(path, None),
         }
     }
@@ -75,11 +75,16 @@ impl Hooks for WebHooks {
     fn read_content(&self, path: &str, integrity: &str) -> Fetch<Vec<u8>> {
         // Read once by the engine, which keeps what it needs: taken, never
         // kept in the wasm heap beside its copy, and fetched again (a
-        // failure too) the next time it is asked for.
+        // failure too) the next time it is asked for. When an SRI integrity
+        // pin is required, never serve bytes cached without that exact pin.
+        let want = (!integrity.is_empty()).then_some(integrity);
         match FILES.with(|f| f.borrow_mut().remove(path)) {
-            Some(Ok(bytes)) => Fetch::Ready(bytes),
-            Some(Err(e)) => Fetch::Failed(e),
-            None => request(path, Some(integrity).filter(|i| !i.is_empty())),
+            Some((pin, Ok(bytes))) if want.is_none() || pin.as_deref() == want => {
+                Fetch::Ready(bytes)
+            }
+            Some((_, Ok(_))) => request(path, want),
+            Some((_, Err(e))) => Fetch::Failed(e),
+            None => request(path, want),
         }
     }
 
@@ -120,7 +125,7 @@ impl Hooks for WebHooks {
 
     fn release_stream(&self, pack: &str, textures: &[String]) {
         FILES.with(|f| f.borrow_mut().remove(pack));
-        if REQUESTED.with(|r| r.borrow().contains(pack)) {
+        if REQUESTED.with(|r| r.borrow().contains_key(pack)) {
             // Its textures may still be arriving: dropped when the pack lands.
             ORPHANED.with(|o| o.borrow_mut().insert(pack.to_string(), textures.to_vec()));
         } else {
@@ -328,7 +333,18 @@ fn request(path: &str, integrity: Option<&str>) -> Fetch<Vec<u8>> {
         Some(fetch) => {
             // A pack let go of in flight is wanted again: kept when it lands.
             ORPHANED.with(|o| o.borrow_mut().remove(path));
-            if REQUESTED.with(|r| r.borrow_mut().insert(path.to_string()))
+            let want = integrity.map(str::to_owned);
+            let should_send = REQUESTED.with(|r| {
+                let mut map = r.borrow_mut();
+                match map.get(path) {
+                    Some(existing) if want.is_none() || existing == &want => false,
+                    _ => {
+                        map.insert(path.to_string(), want.clone());
+                        true
+                    }
+                }
+            });
+            if should_send
                 && let Err(e) = fetch.call2(
                     &JsValue::NULL,
                     &JsValue::from_str(path),

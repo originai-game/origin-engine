@@ -36,3 +36,6 @@ export declare function withPlaceholderNamespaces(
 
 /** Where module `name`'s file is: `files[name]`, else `modules/<name>.wasm`, under `base`. */
 export declare function moduleUrl(name: string, files: Readonly<Record<string, string>>, base: string | URL): URL;
+
+/** Verifies `bytes` against a 64-hex-char SHA-256 digest when `expectedHex` is provided. */
+export declare function verifySha256Hex(bytes: ArrayBufferLike | ArrayBufferView, expectedHex: string | undefined, label: string): void;

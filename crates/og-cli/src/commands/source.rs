@@ -42,6 +42,10 @@ fn execute(args: &[&str], set: bool) -> Result<Value, String> {
     let mut args = args.iter().copied();
     while let Some(arg) = args.next() {
         match arg {
+            "--" => {
+                positional.extend(args);
+                break;
+            }
             "--json" => {}
             "--project" => root = PathBuf::from(args.next().ok_or("--project needs a directory")?),
             "--from" if !set => {

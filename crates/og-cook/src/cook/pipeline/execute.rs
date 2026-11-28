@@ -23,8 +23,7 @@ pub(crate) fn run(
 /// The bytes of the asset at `rel` under `assets/` beside `s`.
 pub(crate) fn read_sibling_bytes(s: &Source, rel: &str) -> Result<Vec<u8>, String> {
     let root = crate::cook::assets_root(s);
-    if rel.split('/').any(|c| c == ".." || c.is_empty()) {
-        return Err(format!("'{rel}' is not a path under assets/"));
-    }
-    std::fs::read(root.join(rel)).map_err(|e| format!("{e}"))
+    let checked = crate::cook::source_path::checked(&root, rel)
+        .map_err(|e| format!("'{rel}' is not a valid path under assets/: {e}"))?;
+    std::fs::read(checked).map_err(|e| format!("{e}"))
 }

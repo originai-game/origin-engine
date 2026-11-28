@@ -416,9 +416,21 @@ pub(crate) fn expand(sources: &mut Vec<super::Source>) {
                         maps
                     }
                 };
-                files.extend(maps);
+                use super::source_schemas::world::import::TextureUsage;
+                for (id, bytes) in maps {
+                    let usage = if r.normal_map.as_deref() == Some(id.as_str()) {
+                        TextureUsage::Normal
+                    } else if r.roughness_map.as_deref() == Some(id.as_str()) {
+                        TextureUsage::Linear
+                    } else if r.ao_map.as_deref() == Some(id.as_str()) {
+                        TextureUsage::Single
+                    } else {
+                        TextureUsage::Color
+                    };
+                    files.push((id, bytes, usage));
+                }
             }
-            for (id, _) in &files {
+            for (id, _, _) in &files {
                 if occupied.contains(&root.join(id)) || root.join(id).exists() {
                     return Err(format!(
                         "generated material map '{id}' collides with an authored source or another output"
@@ -430,13 +442,13 @@ pub(crate) fn expand(sources: &mut Vec<super::Source>) {
         match made {
             Err(error) => s.error = Some(error),
             Ok(files) => {
-                for (i, (file, bytes)) in files.into_iter().enumerate() {
+                for (i, (file, bytes, usage)) in files.into_iter().enumerate() {
                     occupied.insert(root.join(&file));
                     let rel = format!("{}#map-{i}", s.rel);
                     use super::source_schemas::world::import::{ImportInput, Texture};
                     let input = ImportInput::Texture(Texture {
                         source: format!("assets/{file}"),
-                        usage: None,
+                        usage: Some(usage),
                         stream: None,
                         normal: None,
                         sway: None,

@@ -604,11 +604,11 @@ fn import_source(
             return Ok(bytes);
         }
         let id = normalise_rel(&format!("{base}{file}"));
-        textures
-            .get(&id)
-            .cloned()
-            .map(Ok)
-            .unwrap_or_else(|| std::fs::read(assets.join(id)).map_err(|e| format!("{file}: {e}")))
+        if let Some(bytes) = textures.get(&id) {
+            return Ok(bytes.clone());
+        }
+        let checked = source_path::checked(&assets, &id).map_err(|e| format!("{file}: {e}"))?;
+        std::fs::read(checked).map_err(|e| format!("{file}: {e}"))
     };
     let imported_model = match imported_input.as_deref() {
         Some(source_schemas::world::import::ImportInput::Model(d)) => Some(&**d),

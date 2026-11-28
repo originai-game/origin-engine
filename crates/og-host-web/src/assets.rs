@@ -156,23 +156,38 @@ pub(crate) fn drop_textures(ids: &[String]) {
     UNTRANSCODED.with(|t| t.borrow_mut().retain(|(id, _), _| !ids.contains(id)));
 }
 
-/// A fetch landed: kept for the engine, or dropped with its textures when
-/// its group let go of it meanwhile.
-fn land(path: String, file: Result<Vec<u8>, String>) {
-    REQUESTED.with(|r| r.borrow_mut().remove(&path));
+/// A fetch landed: kept for the engine with the SRI integrity pin it was
+/// verified against, or dropped with its textures when its group let go of it
+/// meanwhile.
+fn land(path: String, file: Result<Vec<u8>, String>, integrity: Option<String>) {
+    let pin = integrity.filter(|s| !s.is_empty());
+    let matches_request = REQUESTED.with(|r| {
+        let mut map = r.borrow_mut();
+        match map.get(&path) {
+            Some(Some(want)) if file.is_ok() && pin.as_deref() != Some(want.as_str()) => false,
+            _ => {
+                map.remove(&path);
+                true
+            }
+        }
+    });
+    if !matches_request {
+        return;
+    }
     crate::PROGRESS.with(|p| p.borrow_mut().remove(&path));
     if let Some(textures) = ORPHANED.with(|o| o.borrow_mut().remove(&path)) {
         drop_textures(&textures);
         return;
     }
-    FILES.with(|f| f.borrow_mut().insert(path, file));
+    FILES.with(|f| f.borrow_mut().insert(path, (pin, file)));
 }
 
 /// A cooked file the Worker fetched (`path` as the runtime asks for it:
-/// `<root>/cooked/<file>`).
+/// `<root>/cooked/<file>`), with the SRI `integrity` pin it was fetched
+/// against when pinned.
 #[wasm_bindgen]
-pub fn og_web_put_file(path: String, bytes: Vec<u8>) {
-    land(path, Ok(bytes));
+pub fn og_web_put_file(path: String, bytes: Vec<u8>, integrity: Option<String>) {
+    land(path, Ok(bytes), integrity);
 }
 
 /// How much of a file the Worker is fetching has arrived: `received`
@@ -181,7 +196,7 @@ pub fn og_web_put_file(path: String, bytes: Vec<u8>) {
 /// never asked for is dropped.
 #[wasm_bindgen]
 pub fn og_web_file_progress(path: String, received: f64, total: f64) {
-    if REQUESTED.with(|r| r.borrow().contains(&path)) {
+    if REQUESTED.with(|r| r.borrow().contains_key(&path)) {
         crate::PROGRESS.with(|p| p.borrow_mut().insert(path, (received, total)));
     }
 }
@@ -197,7 +212,7 @@ pub fn og_web_set_loading(report: js_sys::Function, idle: js_sys::Function) {
 /// A cooked file that could not be fetched, with the reason.
 #[wasm_bindgen]
 pub fn og_web_fail_file(path: String, reason: String) {
-    land(path, Err(reason));
+    land(path, Err(reason), None);
 }
 
 /// A texture the Worker transcoded to RGBA8 (level 0, rows top to bottom),

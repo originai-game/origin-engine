@@ -182,7 +182,7 @@ export async function loadWebHost(glue: WebGlue, wasm?: unknown, threads?: numbe
 
 /** The wasm exports the Worker uses beyond the binding symbols. */
 export interface WebExtras {
-  og_web_put_file(path: string, bytes: Uint8Array): void;
+  og_web_put_file(path: string, bytes: Uint8Array, integrity?: string): void;
   og_web_fail_file(path: string, reason: string): void;
   /** A transcoder job's answer, by the key the engine gave it (og_web_set_transcoder): `""`, or why it was refused. */
   og_web_put_texture(key: string, width: number, height: number, rgba: Uint8Array, srgb: boolean): string;
