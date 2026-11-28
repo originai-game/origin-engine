@@ -1,0 +1,9 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "og check UI warnings name the fix",
+      "summary": "OG9105 names the nearest class that resolves, OG9107 the ink to use (`use text-…`), and OG9108 the colour role nearest a hand-written colour, each in the message and in `--json`'s `fix`."
+    }
+  ]
+}

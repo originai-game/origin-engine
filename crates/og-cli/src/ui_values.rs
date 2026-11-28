@@ -452,6 +452,14 @@ fn has_written_colour(v: &str) -> bool {
     v.contains('#') || v.contains("rgb") || v.contains("hsl") || v.contains("var(--")
 }
 
+/// The theme role nearest a colour written by hand for `prop` (`text`,
+/// `bg`, …): `{prop}-{role}`.
+pub fn colour_role(prop: &str, value: &str, s: &Scale) -> Option<String> {
+    let (_, edge) = COLOURS.iter().find(|(p, _)| *p == prop)?;
+    let (role, _) = s.role(colour(value)?, *edge);
+    Some(format!("{prop}-{role}"))
+}
+
 /// What replaces `class`, when it writes by hand what the theme names.
 pub fn hand_written(class: &str, scale: &Scale) -> Option<Fix> {
     let (variants, utility) = parts(class);

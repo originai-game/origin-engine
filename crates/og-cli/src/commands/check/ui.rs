@@ -76,6 +76,83 @@ pub(super) fn ui_grounds_lint(root: &Path, dirs: &[&Path], project: bool, json: 
     }
 }
 
+/// The theme's names a class may end in (colours, radii, shadows, type
+/// steps…, and the pack's images), for [`nearest_class`].
+fn theme_names(pack: &og_ui_next::pack::Pack) -> Vec<String> {
+    use og_ui_next::pack::Scheme;
+    let theme = pack.theme(Scheme::Dark);
+    let mut out: Vec<String> = [
+        "colors",
+        "radius",
+        "shadow",
+        "insetShadow",
+        "textShadow",
+        "fontSize",
+        "tracking",
+        "leading",
+        "blur",
+        "fontWeight",
+        "fontFamily",
+        "duration",
+        "ease",
+    ]
+    .iter()
+    .filter_map(|k| theme.get(*k)?.as_object())
+    .flat_map(|m| m.keys().cloned())
+    .collect();
+    out.extend(
+        Scheme::ALL
+            .iter()
+            .flat_map(|s| pack.images(*s).keys().cloned()),
+    );
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// The class nearest an unknown one that resolves: its utility with the
+/// name after one of its `-`s replaced by the theme's name nearest it
+/// (two edits at most), under the same variants. `og check` names it.
+fn nearest_class(
+    class: &str,
+    names: &[String],
+    classes: &mut og_ui_next::classes::Classes,
+) -> Option<String> {
+    let cut = class.rfind(':').map_or(0, |i| i + 1);
+    let (variants, utility) = class.split_at(cut);
+    let edits = |a: &str, b: &str| -> usize {
+        let b: Vec<char> = b.chars().collect();
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for (i, ca) in a.chars().enumerate() {
+            let mut prev = row[0];
+            row[0] = i + 1;
+            for (j, cb) in b.iter().enumerate() {
+                let next = (row[j + 1] + 1)
+                    .min(row[j] + 1)
+                    .min(prev + usize::from(ca != *cb));
+                prev = row[j + 1];
+                row[j + 1] = next;
+            }
+        }
+        row[b.len()]
+    };
+    let mut best: Option<(usize, String)> = None;
+    for (i, _) in utility.match_indices('-') {
+        let (prefix, rest) = (&utility[..i], &utility[i + 1..]);
+        for n in names {
+            let d = edits(rest, n);
+            if d == 0 || d > 2 || best.as_ref().is_some_and(|(b, _)| *b <= d) {
+                continue;
+            }
+            let candidate = format!("{variants}{prefix}-{n}");
+            if classes.unknown(&candidate).is_empty() {
+                best = Some((d, candidate));
+            }
+        }
+    }
+    best.map(|(_, c)| c)
+}
+
 fn class_resolver(pack: &og_ui_next::pack::Pack) -> Result<og_ui_next::classes::Classes, String> {
     use og_ui_next::{
         classes::{Classes, nine_slice},
@@ -134,6 +211,7 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
     let Ok(mut classes) = class_resolver(&pack) else {
         return;
     };
+    let names = theme_names(&pack);
     for path in files {
         let Ok(text) = std::fs::read_to_string(&path) else {
             continue;
@@ -150,8 +228,10 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
                 let before = &text[..off.min(text.len())];
                 let line = before.matches('\n').count() as u32 + 1;
                 let col = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) as u32 + 1;
+                let near = nearest_class(&u, &names, &mut classes)
+                    .map_or(String::new(), |n| format!(": use `{n}`"));
                 let message = format!(
-                    "unknown class `{u}` in the default classes of slot `{}`",
+                    "unknown class `{u}` in the default classes of slot `{}`{near}",
                     slot.key
                 );
                 report.raw.push_str(&format!(
@@ -169,10 +249,13 @@ pub(super) fn unknown_classes(p: &Project, report: &mut Report) {
         if path.extension().is_some_and(|e| e == "ts") {
             continue;
         }
-        for u in
-            nsh_jsx::unknown_classes_with(&path.to_string_lossy(), &text, |s| classes.unknown(s))
-        {
-            let message = format!("unknown class `{}`", u.class);
+        let found =
+            nsh_jsx::unknown_classes_with(&path.to_string_lossy(), &text, |s| classes.unknown(s));
+        for u in found {
+            let message = match nearest_class(&u.class, &names, &mut classes) {
+                Some(near) => format!("unknown class `{}`: use `{near}`", u.class),
+                None => format!("unknown class `{}`", u.class),
+            };
             report.raw.push_str(&format!(
                 "{file}({},{}): error OG{UNKNOWN_CLASS}: {message}\n",
                 u.line, u.column

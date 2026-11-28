@@ -266,8 +266,8 @@ impl<'p, 'a> Scan<'_, 'p, 'a> {
                 line,
                 col,
                 class: class.to_owned(),
+                fix: named(&message).map(|c| (c, false)),
                 message,
-                fix: None,
             },
         );
     }
@@ -428,8 +428,20 @@ impl<'p, 'a> Scan<'_, 'p, 'a> {
     fn anywhere(&self, class: &str) -> Option<String> {
         let (prop, colour, modifier) = colour_class(class)?;
         if colour.starts_with('[') {
-            return (colour.contains('#') || colour.contains("rgb") || colour.contains("hsl"))
-                .then(|| format!("`{class}` writes a colour by hand: use a theme role (`og api show screens` §5), so a pack restyles it"));
+            if !(colour.contains('#') || colour.contains("rgb") || colour.contains("hsl")) {
+                return None;
+            }
+            let value = colour.trim_start_matches('[').trim_end_matches(']');
+            return Some(
+                match crate::ui_values::colour_role(prop, value, self.scale) {
+                    Some(role) => format!(
+                        "`{class}` writes a colour by hand: use `{role}`, the nearest theme role, so a pack restyles it"
+                    ),
+                    None => format!(
+                        "`{class}` writes a colour by hand: use a theme role (`og api show screens` §5), so a pack restyles it"
+                    ),
+                },
+            );
         }
         if colour == "white" || colour == "black" {
             let role = literal_role(prop, colour, modifier);
@@ -482,6 +494,21 @@ impl<'p, 'a> Scan<'_, 'p, 'a> {
             );
         }
     }
+}
+
+/// The first class a finding's message names after "use": the token to
+/// write instead (`og check --json`'s `fix`), never exact (it is the
+/// role for the use the message names, not the same value).
+fn named(message: &str) -> Option<String> {
+    let (_, after) = message
+        .split_once(": use ")
+        .or_else(|| message.split_once("; use "))?;
+    after
+        .split('`')
+        .skip(1)
+        .step_by(2)
+        .find(|t| !t.is_empty() && !t.contains(['(', ' ', '"']))
+        .map(str::to_owned)
 }
 
 /// Splits a class string at byte `offset` into its classes with theirs.
