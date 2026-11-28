@@ -14,7 +14,7 @@
 // fetched it) and calls through, as on the engine Worker: a module that
 // arrives late changes no result.
 
-import { moduleUrl, placeholderTable, withPlaceholderNamespaces } from "./split-protocol.js";
+import { moduleUrl, placeholderTable, verifySha256Hex, withPlaceholderNamespaces } from "./split-protocol.js";
 import { fetchResourceSync, fetchState } from "./fetch.js";
 
 /** Module `name`'s bytes at `url`: a blocking request, or a file read where the host has no XMLHttpRequest (Bun, Node: the web host run outside a browser). */
@@ -26,8 +26,9 @@ function bytes(url) {
 
 /**
  * `split`: what the engine Worker's module host loads from (split.ts
- * `poolSplit`): `base`, an absolute URL, and `files`, each module's file
- * under it (else `modules/<name>.wasm`). Absent (an unsplit primary): nothing.
+ * `poolSplit`): `base`, an absolute URL, `files`, each module's file
+ * under it (else `modules/<name>.wasm`), and `hashes`, optional sha256 pins.
+ * Absent (an unsplit primary): nothing.
  */
 export function installPoolSplit(split) {
   if (!split) return;
@@ -41,7 +42,10 @@ export function installPoolSplit(split) {
   };
   const load = (name) => {
     if (loaded.has(name)) return;
-    new WebAssembly.Instance(new WebAssembly.Module(bytes(moduleUrl(name, split.files, split.base))), { primary: exports });
+    const target = moduleUrl(name, split.files, split.base);
+    const data = bytes(target);
+    verifySha256Hex(data, split.hashes?.[name], target.href);
+    new WebAssembly.Instance(new WebAssembly.Module(data), { primary: exports });
     loaded.add(name);
   };
   const keep = (r) => {

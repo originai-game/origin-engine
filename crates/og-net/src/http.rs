@@ -77,7 +77,8 @@ pub fn get(r: &Request<'_>) -> Result<Vec<u8>, String> {
 }
 
 /// Subresource Integrity (SRI §3.3.5): `Ok` when `bytes` match one of the
-/// strongest hashes in `metadata`, or when it names none this knows.
+/// strongest hashes in `metadata` (`sha256`, `sha384`, `sha512`). Fails closed
+/// when `metadata` names no supported hash.
 pub fn integrity(bytes: &[u8], metadata: &str) -> Result<(), String> {
     use ring::digest::{SHA256, SHA384, SHA512, digest};
     let rank = |alg: &str| match alg {
@@ -92,11 +93,13 @@ pub fn integrity(bytes: &[u8], metadata: &str) -> Result<(), String> {
             // Options after `?` are ignored (SRI §3.3.3).
             let item = item.split('?').next()?;
             let (alg, value) = item.split_once('-')?;
-            rank(alg).map(|_| (alg, value))
+            (!value.is_empty()).then(|| rank(alg).map(|_| (alg, value)))?
         })
         .collect();
     let Some(strongest) = hashes.iter().filter_map(|(a, _)| rank(a)).max() else {
-        return Ok(());
+        return Err(format!(
+            "refused by integrity: '{metadata}' names no supported hash (sha256, sha384 or sha512)"
+        ));
     };
     let mut wanted = Vec::new();
     for (alg, value) in hashes.iter().filter(|(a, _)| rank(a) == Some(strongest)) {

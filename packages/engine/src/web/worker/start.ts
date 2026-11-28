@@ -138,7 +138,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     let fetched: Fetched | null = null;
     if (data.root !== undefined) {
       fetched = await preloadBundle(glue, data.root, progress, data.expect ? received : undefined, data.rootIntegrity);
-      installFetcher(glue, fetched.integrity);
+      installFetcher(glue, fetched.integrity, fetched.integrityByDir);
     }
     run.boot.phase("bundle");
     // A trace from the boot on records the boot scene's loads too.

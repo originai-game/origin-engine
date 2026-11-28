@@ -60,10 +60,14 @@ use wasm_bindgen::prelude::*;
 /// thread-local tables.
 pub struct WebHost;
 
+/// A fetched cooked file with the optional SRI integrity pin it was verified against.
+type CachedFile = (Option<String>, Result<Vec<u8>, String>);
+
 thread_local! {
-    /// Cooked files the Worker fetched, by path. A streaming group's pack
-    /// stays only until the engine reads it (or lets go of it).
-    static FILES: RefCell<BTreeMap<String, Result<Vec<u8>, String>>> = const { RefCell::new(BTreeMap::new()) };
+    /// Cooked files the Worker fetched, by path, with the SRI integrity pin
+    /// they were verified against (`None` if fetched unpinned). A streaming
+    /// group's pack stays only until the engine reads it (or lets go of it).
+    static FILES: RefCell<BTreeMap<String, CachedFile>> = const { RefCell::new(BTreeMap::new()) };
     /// Textures the Worker's transcoders prepared, by [`assets::TextureKey`]
     /// (the native cache's key: og-bundle's `CookedTexture::prepared_key`).
     static TEXTURES: RefCell<BTreeMap<assets::TextureKey, og_render::TextureSource>> = const { RefCell::new(BTreeMap::new()) };
@@ -80,8 +84,9 @@ thread_local! {
     /// The Worker's loading screen (`og_web_set_loading`): its
     /// `report(engine, stage, fraction, label)` and `idle(engine)`.
     static LOADING: RefCell<Option<(js_sys::Function, js_sys::Function)>> = const { RefCell::new(None) };
-    /// Paths handed to the fetcher and not answered yet, so each is asked for once at a time.
-    static REQUESTED: RefCell<std::collections::BTreeSet<String>> = const { RefCell::new(std::collections::BTreeSet::new()) };
+    /// Paths handed to the fetcher and not answered yet, with the requested SRI pin,
+    /// so each is asked for once at a time.
+    static REQUESTED: RefCell<BTreeMap<String, Option<String>>> = const { RefCell::new(BTreeMap::new()) };
     /// Packs let go of while they were fetched, with their group's texture
     /// ids: dropped, textures and all, when they land.
     static ORPHANED: RefCell<BTreeMap<String, Vec<String>>> = const { RefCell::new(BTreeMap::new()) };
@@ -308,7 +313,8 @@ pub fn og_web_mouse_report(engine: u32, active: bool, unsupported: bool) {
 /// page left in the background; the next frame finds it lost and the
 /// renderer is made again on a new device, the game going on. The engine
 /// Worker's `loseDevice` call (the browser check of device loss). False
-/// without a renderer.
+/// without a renderer. Development only (`capture.ts` runs dev wasm).
+#[cfg(not(feature = "publish"))]
 #[wasm_bindgen]
 pub fn og_web_lose_device(engine: u32) -> bool {
     og_runtime::lose_device(engine)

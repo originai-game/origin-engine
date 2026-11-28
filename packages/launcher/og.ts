@@ -352,12 +352,23 @@ async function locked<T>(lock: string, f: () => Promise<T>): Promise<T> {
       break;
     } catch (e) {
       if ((e as { code?: string }).code !== "EEXIST") throw e;
-      const owner = Number(existsSync(join(lock, "pid")) ? readFileSync(join(lock, "pid"), "utf8") : NaN);
+      const pidFile = join(lock, "pid");
+      const owner = Number(existsSync(pidFile) ? readFileSync(pidFile, "utf8") : NaN);
       let alive = true;
-      try {
-        if (owner > 0) process.kill(owner, 0);
-      } catch {
-        alive = false;
+      if (Number.isInteger(owner) && owner > 0) {
+        try {
+          process.kill(owner, 0);
+        } catch {
+          alive = false;
+        }
+      } else {
+        // A crash between mkdirSync and writeFileSync leaves an empty lock dir:
+        // allow a brief grace period for a concurrent creator, then reclaim it.
+        try {
+          if (Date.now() - statSync(lock).mtimeMs > 2000) alive = false;
+        } catch {
+          alive = false;
+        }
       }
       if (!alive) rmSync(lock, { recursive: true, force: true });
       else await sleep(200);

@@ -280,7 +280,7 @@ function sourceEdit(ws: Socket, message: Record<string, unknown>): void {
       await previous?.proc.exited;
       const before = stamps(cookedDir);
       const start = performance.now();
-      const proc = Bun.spawn([og, "set", String(edit["scene"]), String(edit["entity"]), String(edit["component"]), String(edit["field"]), JSON.stringify(edit["value"]), "--project", project, "--json"], { cwd: project, stdout: "pipe", stderr: "pipe", env: process.env });
+      const proc = Bun.spawn([og, "set", "--project", project, "--json", "--", String(edit["scene"]), String(edit["entity"]), String(edit["component"]), String(edit["field"]), JSON.stringify(edit["value"])], { cwd: project, stdout: "pipe", stderr: "pipe", env: process.env });
       const [stdout, stderr, exit] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited]);
       const result = JSON.parse(stdout) as Record<string, unknown>;
       if (result["event"] === "source_changed") {

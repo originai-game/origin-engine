@@ -35,10 +35,11 @@ export interface ModuleHost {
   readonly pool?: PoolSplit;
 }
 
-/** A module host's `base` and `files`, as the pool Workers fetch from them. */
+/** A module host's `base`, `files` and optional `hashes`, as the pool Workers fetch from them. */
 export interface PoolSplit {
   readonly base: string;
   readonly files: Readonly<Record<string, string>>;
+  readonly hashes?: Readonly<Record<string, string>>;
   readonly network?: SharedArrayBuffer;
 }
 
@@ -50,7 +51,7 @@ declare global {
   var __ogPoolSplit: PoolSplit | null | undefined;
 }
 
-import { moduleUrl, placeholderNamespace, placeholderTable, withPlaceholderNamespaces } from "./split-protocol.js";
+import { moduleUrl, placeholderNamespace, placeholderTable, verifySha256Hex, withPlaceholderNamespaces } from "./split-protocol.js";
 import { fetchResource, fetchResourceSync, fetchState } from "./fetch.js";
 
 /** The loaded engine's split modules: one per process, as the binding is. */
@@ -156,9 +157,9 @@ export interface EngineModules {
   readonly files: Readonly<Record<string, string>>;
   readonly referenced: readonly string[];
   /**
-   * Each module's sha256 (hex), the fetch's Subresource Integrity in
-   * {@link fetchModuleHost}'s `load`; its synchronous load and the lanes pool
-   * Workers' fetches do not check it.
+   * Each module's sha256 (hex), verified as SRI in {@link fetchModuleHost}'s
+   * async `load` and synchronously via SHA-256 in `loadSync` and the lanes
+   * pool Workers' fetches.
    */
   readonly hashes?: Readonly<Record<string, string>>;
 }
@@ -174,12 +175,9 @@ function sriOf(hex: string | undefined): string | undefined {
 /**
  * The browser's module host: `files[name]` (else `modules/<name>.wasm`)
  * under `base`, fetched in CORS mode with the shared transport budget and
- * checked against `hashes`' sha256 before instantiation; synchronously a
- * blocking request, which a Worker may make
- * and which checks no digest (Web Crypto answers only asynchronously), as
- * the lanes pool Workers' fetches (scripts/og-pool-split.js) do not. The
- * modules in `start` are fetched at once, so they download beside the
- * primary.
+ * checked against `hashes`' sha256 before instantiation, both asynchronously
+ * (SRI) and synchronously (SHA-256 in `loadSync` and `scripts/og-pool-split.js`).
+ * The modules in `start` are fetched at once, so they download beside the primary.
  */
 export function fetchModuleHost(
   base: string | URL,
@@ -196,14 +194,17 @@ export function fetchModuleHost(
   for (const p of started.values()) p.catch(() => {});
   const network = fetchState();
   return {
-    pool: { base: String(base), files, ...(network ? { network } : {}) },
+    pool: { base: String(base), files, hashes, ...(network ? { network } : {}) },
     async load(name, imports) {
       const r = await (started.get(name) ?? get(name));
       started.delete(name);
       return (await WebAssembly.instantiateStreaming(r, imports)).instance;
     },
     loadSync(name, imports) {
-      return new WebAssembly.Instance(new WebAssembly.Module(fetchResourceSync(url(name))), imports);
+      const target = url(name);
+      const data = fetchResourceSync(target);
+      verifySha256Hex(data, hashes[name], target);
+      return new WebAssembly.Instance(new WebAssembly.Module(data), imports);
     },
   };
 }

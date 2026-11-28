@@ -175,6 +175,12 @@ export interface Fetched {
    * fetcher fetches every later file against it. Null otherwise.
    */
   readonly integrity: Readonly<Record<string, string>> | null;
+  /**
+   * Integrity maps by bundle directory (the root bundle and every preloaded
+   * dependency bundle), so lazy/streamed files from dependency bundles are
+   * verified against their own manifest pins.
+   */
+  readonly integrityByDir: Readonly<Record<string, Readonly<Record<string, string>>>>;
 }
 
 /**
@@ -218,7 +224,9 @@ async function preloadDirectory(
   if (previous) {
     if (previous.active) throw new Error(`${dir}: delivery dependency cycle`);
     if (previous.pin && manifestIntegrity && previous.pin !== manifestIntegrity) throw new Error(`${dir}: conflicting delivery manifest pins`);
-    return { files: 0, failed: 0, streamed: 0, integrity: null };
+    if (!manifestIntegrity || previous.pin === manifestIntegrity) {
+      return { files: 0, failed: 0, streamed: 0, integrity: null, integrityByDir: {} };
+    }
   }
   seen.set(dir, { pin: manifestIntegrity, active: true });
   const manifestPath = `${dir}/.cook.ogt`;
@@ -230,15 +238,17 @@ async function preloadDirectory(
     const hint = manifestIntegrity ? "the asset base must serve this build's cooked/ (og-build.json `assets`)" : "rebuild with og build and serve its complete output together";
     glue.og_web_fail_file(manifestPath, `cannot fetch ${manifestPath} (${e instanceof Error ? e.message : String(e)}); ${hint}`);
     seen.set(dir, { pin: manifestIntegrity, active: false });
-    return { files: 0, failed: 1, streamed: 0, integrity: null };
+    return { files: 0, failed: 1, streamed: 0, integrity: null, integrityByDir: {} };
   }
-  glue.og_web_put_file(manifestPath, new TextEncoder().encode(manifest));
+  glue.og_web_put_file(manifestPath, new TextEncoder().encode(manifest), manifestIntegrity);
   // A package from an asset base: every file against the manifest's integrity.
   let integrity: Record<string, string> | null = null;
+  const integrityByDir: Record<string, Readonly<Record<string, string>>> = {};
   if (manifestIntegrity) {
     const listed = JSON.parse(glue.og_web_bundle_integrity(manifest)) as Record<string, string>;
     if (typeof listed["error"] === "string") throw new Error(`${manifestPath}: ${listed["error"]}`);
     integrity = listed;
+    integrityByDir[dir] = listed;
   }
   const all = JSON.parse(glue.og_web_bundle_files(manifest)) as Array<{ id: string; file: string; type: string; group?: string; preload?: boolean; integrity?: string }> | { error: string };
   if (!Array.isArray(all)) throw new Error(`${manifestPath}: ${all.error}`);
@@ -253,6 +263,7 @@ async function preloadDirectory(
     dependencyFiles += dependency.files;
     dependencyFailures += dependency.failed;
     dependencyStreamed += dependency.streamed;
+    Object.assign(integrityByDir, dependency.integrityByDir);
   }
   // A long sound's chunks (og.SoundChunk) are fetched as its playheads near
   // them, a streamed texture's whole chain (`#mips`) when it is big on screen.
@@ -270,8 +281,9 @@ async function preloadDirectory(
   const one = async (file: string) => {
     const path = `${dir}/${file}`;
     try {
-      const bytes = await bytesOf(path, received, received ? () => progress(received.value, "fetch") : undefined, integrity?.[file]);
-      glue.og_web_put_file(path, bytes);
+      const pin = integrity?.[file];
+      const bytes = await bytesOf(path, received, received ? () => progress(received.value, "fetch") : undefined, pin);
+      glue.og_web_put_file(path, bytes, pin);
     } catch (e) {
       failed++;
       tellLoadFailure(path, e);
@@ -286,7 +298,7 @@ async function preloadDirectory(
     }),
   );
   seen.set(dir, { pin: manifestIntegrity, active: false });
-  return { files: files.length - failed + dependencyFiles, failed: failed + dependencyFailures, streamed: all.filter((o) => o.type !== "og.Bundle").length - listed.length + dependencyStreamed, integrity };
+  return { files: files.length - failed + dependencyFiles, failed: failed + dependencyFailures, streamed: all.filter((o) => o.type !== "og.Bundle").length - listed.length + dependencyStreamed, integrity, integrityByDir };
 }
 
 /**
@@ -456,12 +468,15 @@ export function installTranscoder(glue: Pick<WebExtras, "og_web_set_transcoder" 
  * What the engine's fetcher does with a file it asks for after the boot: it
  * is handed over as fetched, against its bundle's integrity when it has one.
  */
-export function installFetcher(glue: WebExtras, integrity: Readonly<Record<string, string>> | null = null): void {
-  const put = (path: string, bytes: Uint8Array) => glue.og_web_put_file(path, bytes);
-  // Each bundle og.load.bundle opened, by its directory: its files'
-  // integrity, from its manifest as the engine fetches it (before any of
-  // its files).
-  const opened = new Map<string, Readonly<Record<string, string>>>();
+export function installFetcher(
+  glue: WebExtras,
+  integrity: Readonly<Record<string, string>> | null = null,
+  preloadedByDir: Readonly<Record<string, Readonly<Record<string, string>>>> = {},
+): void {
+  const put = (path: string, bytes: Uint8Array, pin?: string) => glue.og_web_put_file(path, bytes, pin);
+  // Each bundle og.load.bundle opened (plus every dependency bundle preloaded
+  // at boot), by its directory: its files' integrity, from its manifest.
+  const opened = new Map<string, Readonly<Record<string, string>>>(Object.entries(preloadedByDir));
   const sriOf = (path: string): string | undefined => {
     for (let dir = path.slice(0, Math.max(0, path.lastIndexOf("/"))); dir; dir = dir.slice(0, Math.max(0, dir.lastIndexOf("/")))) {
       const listed = opened.get(dir);
@@ -476,14 +491,15 @@ export function installFetcher(glue: WebExtras, integrity: Readonly<Record<strin
     const progress = got ? () => glue.og_web_file_progress!(path, got.loaded, got.total) : undefined;
     // Content catalogs and bundle manifests use the same integrity check,
     // after transient HTTP failures have been retried by the loader.
-    bytesOf(path, got, progress, given ?? sriOf(path))
+    const pin = given ?? sriOf(path);
+    bytesOf(path, got, progress, pin)
       .then((bytes) => {
         if (path.endsWith("/.cook.ogt")) {
           const listed = JSON.parse(glue.og_web_bundle_integrity(new TextDecoder().decode(bytes))) as Record<string, string>;
           // One that does not parse fails its bundle in the engine.
           if (typeof listed["error"] !== "string") opened.set(path.slice(0, -"/.cook.ogt".length), listed);
         }
-        return put(path, bytes);
+        return put(path, bytes, pin);
       })
       .catch((e: unknown) => {
         tellLoadFailure(path, e);
