@@ -109,6 +109,27 @@ pub struct File {
     pub value: Value,
 }
 
+/// Resolve a content file's schema by `$ogFile` kind without allocating a
+/// `serde_json::Value` envelope.
+pub fn schema_for_kind<'a>(
+    kind: &str,
+    contextual: Option<&'a dyn AuthorSchema>,
+) -> Result<&'a dyn AuthorSchema, Diagnostic> {
+    match get(kind) {
+        Some(entry) => Ok((entry.schema)()),
+        None if matches!(kind, "scene" | "prefab" | "table") => {
+            contextual.ok_or_else(|| Diagnostic {
+                path: String::new(),
+                message: format!("{kind} needs the project's record schemas"),
+            })
+        }
+        None => Err(Diagnostic {
+            path: String::new(),
+            message: format!("unknown author file kind {kind}"),
+        }),
+    }
+}
+
 impl File {
     /// Contextual scene/prefab/table schemas belong to the current project,
     /// never to a global registry. Their caller supplies the bound decoder.
@@ -117,18 +138,7 @@ impl File {
         &self,
         contextual: Option<&'a dyn AuthorSchema>,
     ) -> Result<&'a dyn AuthorSchema, Diagnostic> {
-        match get(&self.kind) {
-            Some(kind) => Ok((kind.schema)()),
-            None if matches!(self.kind.as_str(), "scene" | "prefab" | "table") => contextual
-                .ok_or_else(|| Diagnostic {
-                    path: String::new(),
-                    message: format!("{} needs the project's record schemas", self.kind),
-                }),
-            None => Err(Diagnostic {
-                path: String::new(),
-                message: format!("unknown author file kind {}", self.kind),
-            }),
-        }
+        schema_for_kind(&self.kind, contextual)
     }
 
     pub fn check(&self, contextual: Option<&dyn AuthorSchema>) -> Result<(), Diagnostic> {

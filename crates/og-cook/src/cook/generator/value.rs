@@ -7,8 +7,12 @@
 //! The encoder in `../generator_value.js` is the only writer; both sources
 //! participate in the action identity. This is not a published save format.
 
+use serde::de::DeserializeOwned;
 use serde_json::Value as Json;
 use std::collections::BTreeMap;
+
+mod de;
+pub use de::{ValueDe, ValueError};
 
 // Keep one output at most a quarter of the realm's 256 MiB limit, allowing
 // room for source data and the writer's growing buffer. These are per-entry
@@ -43,20 +47,55 @@ impl Data {
         self.read().expect("Data was validated on construction")
     }
 
-    fn read(&self) -> Result<Value<'_>, String> {
-        if self.bytes.len() > MAX_BYTES || !self.bytes.starts_with(MAGIC) {
-            return Err("invalid author IR header or output exceeds 64 MiB".into());
-        }
-        let mut reader = Reader {
-            bytes: &self.bytes[MAGIC.len()..],
-            nodes: 0,
-        };
-        let value = reader.value(0)?;
-        if !reader.bytes.is_empty() {
-            return Err("trailing author IR bytes".into());
-        }
-        Ok(value)
+    /// Deserialize the root value directly from `OGAV\x01` without JSON.
+    pub fn decode<T: DeserializeOwned>(&self) -> Result<T, String> {
+        self.root().deserialize()
     }
+
+    /// Unwrap `{ "$ogFile": kind, "value": ... }` and deserialize `value`
+    /// directly from `OGAV\x01` without constructing an intermediate JSON tree.
+    pub fn decode_file<T: DeserializeOwned>(&self) -> Result<(String, T), String> {
+        let root = self.root();
+        let (kind, value) = root.unwrap_file()?;
+        let kind = kind.to_owned();
+        let decoded = value.deserialize()?;
+        Ok((kind, decoded))
+    }
+
+    /// Unwrap `{ "$ogFile": _, "value": ... }` and deserialize `value` as `T`.
+    pub fn decode_file_value<T: DeserializeOwned>(&self) -> Result<T, String> {
+        let root = self.root();
+        let (_, value) = root.unwrap_file()?;
+        value.deserialize()
+    }
+
+    fn read(&self) -> Result<Value<'_>, String> {
+        read_slice(&self.bytes)
+    }
+}
+
+/// Parse validated `OGAV\x01` bytes in place, unwrap `{ "$ogFile", "value" }`,
+/// and deserialize `value` directly as `T` without cloning the byte buffer or
+/// building an intermediate `serde_json::Value`.
+pub fn decode_file_bytes<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
+    let root = read_slice(bytes)?;
+    let (_, value) = root.unwrap_file()?;
+    value.deserialize()
+}
+
+fn read_slice(bytes: &[u8]) -> Result<Value<'_>, String> {
+    if bytes.len() > MAX_BYTES || !bytes.starts_with(MAGIC) {
+        return Err("invalid author IR header or output exceeds 64 MiB".into());
+    }
+    let mut reader = Reader {
+        bytes: &bytes[MAGIC.len()..],
+        nodes: 0,
+    };
+    let value = reader.value(0)?;
+    if !reader.bytes.is_empty() {
+        return Err("trailing author IR bytes".into());
+    }
+    Ok(value)
 }
 
 /// Structural data. Only numeric buffers retain a distinct element type;
@@ -72,8 +111,74 @@ pub enum Value<'a> {
     Buffer(Buffer<'a>),
 }
 
-impl Value<'_> {
-    /// Projection for existing schema/serde and `og script --json` consumers.
+impl<'a> Value<'a> {
+    pub fn deserializer(&self) -> ValueDe<'_> {
+        ValueDe(self)
+    }
+
+    pub fn deserialize<T: DeserializeOwned>(&self) -> Result<T, String> {
+        T::deserialize(self.deserializer()).map_err(|e| e.to_string())
+    }
+
+    pub fn get(&self, key: &str) -> Option<&Value<'a>> {
+        match self {
+            Self::Object(map) => map.get(key),
+            _ => None,
+        }
+    }
+
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Self::String(s) => Some(s.as_str()),
+            _ => None,
+        }
+    }
+
+    /// Unwrap a single content file envelope `{ "$ogFile": kind, "value": ... }`
+    /// with strict unknown-field rejection and zero JSON allocation.
+    pub fn unwrap_file(&self) -> Result<(&str, &Value<'a>), String> {
+        let Self::Object(map) = self else {
+            return Err("expected a content file object".into());
+        };
+        if map.len() != 2 {
+            return Err("expected object with exactly `$ogFile` and `value`".into());
+        }
+        let kind = map
+            .get("$ogFile")
+            .and_then(Self::as_str)
+            .ok_or("missing string `$ogFile` field")?;
+        let value = map.get("value").ok_or("missing `value` field")?;
+        Ok((kind, value))
+    }
+
+    /// Projection for JSON Schema validation. When `array_summary_threshold` is
+    /// `Some(limit)`, homogeneous numeric buffers longer than `limit` are
+    /// projected into a compact `limit`-element representative array preserving
+    /// exact min, max, and integer-ness, avoiding expanding millions of samples
+    /// into heap JSON nodes.
+    pub fn to_validation_json(&self, array_summary_threshold: Option<usize>) -> Json {
+        match self {
+            Self::Null => Json::Null,
+            Self::Bool(value) => (*value).into(),
+            Self::Number(value) => number(*value),
+            Self::String(value) => value.as_str().into(),
+            Self::Array(values) => Json::Array(
+                values
+                    .iter()
+                    .map(|v| v.to_validation_json(array_summary_threshold))
+                    .collect(),
+            ),
+            Self::Object(values) => Json::Object(
+                values
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.to_validation_json(array_summary_threshold)))
+                    .collect(),
+            ),
+            Self::Buffer(buffer) => buffer.to_validation_json(array_summary_threshold),
+        }
+    }
+
+    /// Full JSON projection for `og script --json` and tests.
     /// Numeric expansion is explicit here, not at the VM/cache boundary.
     pub fn into_json(self) -> Json {
         match self {
@@ -161,6 +266,38 @@ impl<'a> Buffer<'a> {
                 Element::F32 => f64::from(f32::from_le_bytes(bytes.try_into().unwrap())),
                 Element::F64 => f64::from_le_bytes(bytes.try_into().unwrap()),
             })
+    }
+
+    pub fn to_validation_json(&self, threshold: Option<usize>) -> Json {
+        let len = self.len();
+        let Some(limit) = threshold.filter(|&limit| len > limit && limit >= 3) else {
+            return Json::Array(self.numbers().map(number).collect());
+        };
+        let mut min = f64::INFINITY;
+        let mut max = f64::NEG_INFINITY;
+        let mut non_int = None;
+        let check_int = matches!(self.element, Element::F32 | Element::F64);
+        for x in self.numbers() {
+            if x < min {
+                min = x;
+            }
+            if x > max {
+                max = x;
+            }
+            if check_int && non_int.is_none() && x.fract() != 0.0 {
+                non_int = Some(x);
+            }
+        }
+        let mut summary = Vec::with_capacity(limit);
+        summary.push(number(min));
+        summary.push(number(max));
+        if let Some(x) = non_int {
+            summary.push(number(x));
+        }
+        while summary.len() < limit {
+            summary.push(number(min));
+        }
+        Json::Array(summary)
     }
 }
 

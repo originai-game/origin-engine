@@ -216,14 +216,17 @@ pub fn builtin(id: &str, cache: &Path) -> Result<Style, String> {
         .ok_or_else(|| format!("{id}: not an explicit built-in pack ID"))?;
     let dir = look::styles_dir().ok_or("engine styles were not found")?;
     let program = generator::Program::prepare_value(dir, &format!("{name}/pack.ts"))?;
-    let file: source_schemas::File =
-        serde_json::from_value(program.run()?).map_err(|e| e.to_string())?;
-    file.check(None).map_err(|e| e.to_string())?;
-    if file.kind != "pack" {
+    let data = program.run_ir()?;
+    let ir = data.root();
+    let (kind, value) = ir.unwrap_file()?;
+    let schema = source_schemas::schema_for_kind(kind, None).map_err(|e| e.to_string())?;
+    schema
+        .check(&value.to_validation_json(schema.array_summary_threshold()))
+        .map_err(|e| e.to_string())?;
+    if kind != "pack" {
         return Err(format!("{id}: expected file.pack"));
     }
-    let input: source_schemas::world::pack::PackInput =
-        serde_json::from_value(file.value).map_err(|e| e.to_string())?;
+    let input: source_schemas::world::pack::PackInput = value.deserialize()?;
     Ok(Style {
         layer: Layer::from_input(input, |r| r.id.clone())?,
         theme: None,
@@ -241,7 +244,7 @@ pub(crate) fn project(
 ) -> Result<BTreeMap<String, Style>, CookError> {
     let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
     let mut evaluator = source_content::Evaluator::default();
-    let mut files = BTreeMap::new();
+    let mut ids = Vec::new();
     for entry in index
         .entries
         .values()
@@ -250,19 +253,19 @@ pub(crate) fn project(
         let content = evaluator
             .evaluate(root, project, entry, &BTreeMap::new(), None)
             .map_err(|e| CookError(e.to_string()))?;
-        let file: source_schemas::File = serde_json::from_value(content.data().root().into_json())
-            .map_err(|e| CookError(e.to_string()))?;
-        files.insert(entry.id.clone(), file);
+        ids.push(entry.id.clone());
         prepared.insert(entry.id.clone(), content);
     }
     let mut styles = BTreeMap::new();
     let cache = ui_themes::cache_dir(&root.join("assets"));
-    for (id, file) in &files {
+    for id in &ids {
         let mut inputs = Vec::new();
         let style = (|| -> Result<Style, String> {
-            if file.kind == "pack" {
-                let input: source_schemas::world::pack::PackInput =
-                    serde_json::from_value(file.value.clone()).map_err(|e| e.to_string())?;
+            let content = &prepared[id];
+            let ir = content.data().root();
+            let (kind, value) = ir.unwrap_file()?;
+            if kind == "pack" {
+                let input: source_schemas::world::pack::PackInput = value.deserialize()?;
                 return Ok(Style {
                     layer: Layer::from_input(input, |r| r.id.clone())?,
                     theme: None,
@@ -272,19 +275,31 @@ pub(crate) fn project(
                 });
             }
             let mut read = |src: &theme::Source| {
-                if let theme::Source::Theme(id) = src
-                    && !id.starts_with('@')
+                if let theme::Source::Theme(other_id) = src
+                    && !other_id.starts_with('@')
                 {
-                    let file = files
-                        .get(*id)
-                        .filter(|f| f.kind == "theme")
-                        .ok_or_else(|| format!("{id}: no checked file.theme declaration"))?;
-                    return Ok(file.value.as_object().expect("checked theme").clone());
+                    let other = prepared
+                        .get(*other_id)
+                        .ok_or_else(|| format!("{other_id}: no checked file.theme declaration"))?;
+                    let other_ir = other.data().root();
+                    let (other_kind, other_val) = other_ir.unwrap_file()?;
+                    if other_kind != "theme" {
+                        return Err(format!("{other_id}: no checked file.theme declaration"));
+                    }
+                    return Ok(other_val
+                        .to_validation_json(None)
+                        .as_object()
+                        .expect("checked theme")
+                        .clone());
                 }
                 ui_themes::read_engine(src, &mut inputs)
             };
             let t = ui_themes::compile(
-                file.value.as_object().expect("checked theme").clone(),
+                value
+                    .to_validation_json(None)
+                    .as_object()
+                    .expect("checked theme")
+                    .clone(),
                 id,
                 &mut read,
             )?;

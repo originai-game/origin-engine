@@ -108,9 +108,7 @@ pub fn read(root: &Path, id: &str) -> Result<(PathBuf, VideoDecl), String> {
     let content = source_content::Evaluator::default()
         .evaluate(root, &project, entry, &BTreeMap::new(), None)
         .map_err(|e| e.to_string())?;
-    let file: crate::cook::source_schemas::File =
-        serde_json::from_value(content.data().root().into_json()).map_err(|e| e.to_string())?;
-    let input: Video = serde_json::from_value(file.value).map_err(|e| e.to_string())?;
+    let input: Video = content.data().decode_file_value()?;
     let decl = declaration(input)?;
     let root = root.join(&project.modules[&entry.module].root);
     media_path(&root, &decl.source)?;

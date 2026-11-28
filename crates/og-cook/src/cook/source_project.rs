@@ -95,9 +95,16 @@ impl Project {
             }
         }
         let data = program.run_ir().map_err(|e| diagnostic(source, "", e))?;
-        let input = ProjectInput::schema()
-            .decode(data.root().into_json())
+        let schema = ProjectInput::schema();
+        let ir = data.root();
+        let compact = ir.to_validation_json(schema.array_summary_threshold());
+        schema
+            .validate(&compact)
             .map_err(|e| diagnostic(source, &e.path, e.message))?;
+        let input = schema
+            .decode_with(ir.deserializer())
+            .map_err(|e| diagnostic(source, &e.path, e.message))?;
+        drop(ir);
         source_file(root, source, "/entry", &input.entry)?;
         if input.entry.split('/').any(|s| {
             matches!(

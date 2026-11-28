@@ -98,8 +98,26 @@ impl<'a> ReferenceSchema<'a> {
                 path: String::new(),
                 message,
             })?;
-        // Constraints apply to references inside that evaluated value, including
-        // constraints in another applicable allOf arm at the same position.
+        self.apply_constraints(&mut found, &constraints);
+        Ok(found.into_values().collect())
+    }
+
+    /// Validate a canonical `OGAV\x01` author IR value without expanding large
+    /// numeric typed-array buffers into millions of JSON nodes, then collect
+    /// schema-position references.
+    pub fn collect_ir(
+        &self,
+        value: &crate::cook::generator::value::Value<'_>,
+    ) -> Result<Vec<Reference>, Diagnostic> {
+        let compact = value.to_validation_json(self.schema.array_summary_threshold());
+        self.collect(&compact)
+    }
+
+    fn apply_constraints(
+        &self,
+        found: &mut BTreeMap<String, Reference>,
+        constraints: &BTreeMap<(String, &'static str), BTreeSet<String>>,
+    ) {
         for reference in found.values_mut() {
             for (key, target) in [
                 ("x-og-ref-kinds", &mut reference.kinds),
@@ -120,7 +138,6 @@ impl<'a> ReferenceSchema<'a> {
                 }
             }
         }
-        Ok(found.into_values().collect())
     }
 
     fn node(&mut self, pointer: &str) -> Result<usize, String> {

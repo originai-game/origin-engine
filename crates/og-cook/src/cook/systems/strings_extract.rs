@@ -15,16 +15,17 @@ use std::path::Path;
 /// entries must instead use the module-aware reader below.
 pub fn read_builtin(root: &Path, file: &str) -> Result<og_i18n::StringTable, String> {
     let program = generator::Program::prepare_value(root, file)?;
-    let value = program.run()?;
-    let declaration: source_schemas::File =
-        serde_json::from_value(value).map_err(|e| e.to_string())?;
-    declaration.check(None).map_err(|e| e.to_string())?;
-    if declaration.kind != "strings" {
+    let data = program.run_ir()?;
+    let ir = data.root();
+    let (kind, value) = ir.unwrap_file()?;
+    let schema = source_schemas::schema_for_kind(kind, None).map_err(|e| e.to_string())?;
+    schema
+        .check(&value.to_validation_json(schema.array_summary_threshold()))
+        .map_err(|e| e.to_string())?;
+    if kind != "strings" {
         return Err(format!("{file}: expected file.strings"));
     }
-    super::strings::declaration(
-        serde_json::from_value(declaration.value).map_err(|e| e.to_string())?,
-    )
+    super::strings::declaration(value.deserialize()?)
 }
 
 /// Discover every locale across project modules without executing game code.
@@ -43,10 +44,7 @@ pub fn read_tables(
             let content = evaluator
                 .evaluate(root, project, entry, &BTreeMap::new(), None)
                 .map_err(|e| e.to_string())?;
-            let file: source_schemas::File =
-                serde_json::from_value(content.data().root().into_json())
-                    .map_err(|e| e.to_string())?;
-            let input = serde_json::from_value(file.value).map_err(|e| e.to_string())?;
+            let input = content.data().decode_file_value()?;
             let table = super::strings::declaration(input).map_err(|e| {
                 source_content::diagnostic(content.source(), &entry.file, "", e).to_string()
             })?;
@@ -121,16 +119,13 @@ pub fn extract(project: &Path) -> Result<Extract, String> {
             let content = evaluator
                 .evaluate(project, &source, entry, &BTreeMap::new(), None)
                 .map_err(|e| e.to_string())?;
-            let file: source_schemas::File =
-                serde_json::from_value(content.data().root().into_json())
-                    .map_err(|e| e.to_string())?;
-            let asset = if file.kind == "dialogue" {
-                let input: source_schemas::media::story::Dialogue =
-                    serde_json::from_value(file.value).map_err(|e| e.to_string())?;
+            let ir = content.data().root();
+            let (kind, value) = ir.unwrap_file()?;
+            let asset = if kind == "dialogue" {
+                let input: source_schemas::media::story::Dialogue = value.deserialize()?;
                 input.build(functions.clone())?
             } else {
-                let input: source_schemas::media::story::Quest =
-                    serde_json::from_value(file.value).map_err(|e| e.to_string())?;
+                let input: source_schemas::media::story::Quest = value.deserialize()?;
                 og_story::asset::Asset::Quest(input.into())
             };
             asset.validate()?;
@@ -171,11 +166,8 @@ pub fn extract(project: &Path) -> Result<Extract, String> {
         );
         match result {
             Ok(content) => {
-                let file: source_schemas::File =
-                    serde_json::from_value(content.data().root().into_json())
-                        .map_err(|e| e.to_string())?;
                 let input: source_schemas::world::table::TableInput =
-                    serde_json::from_value(file.value).map_err(|e| e.to_string())?;
+                    content.data().decode_file_value()?;
                 for (i, row) in input.rows.iter().enumerate() {
                     for (name, value) in &row.values {
                         if let Some(text) = value.get("text") {

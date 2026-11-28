@@ -59,10 +59,7 @@ fn flows(root: &Path) -> Result<(Option<String>, Vec<Flow>), String> {
         let content = evaluator
             .evaluate(root, &project, entry, &BTreeMap::new(), None)
             .map_err(|e| e.to_string())?;
-        let file: source_schemas::File =
-            serde_json::from_value(content.data().root().into_json()).map_err(|e| e.to_string())?;
-        let input: source_schemas::media::story::Dialogue =
-            serde_json::from_value(file.value).map_err(|e| e.to_string())?;
+        let input: source_schemas::media::story::Dialogue = content.data().decode_file_value()?;
         let mut asset = input.build(functions.clone())?;
         asset.map_resources(|kind, id| {
             let output = bindings

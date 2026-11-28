@@ -55,9 +55,7 @@ fn declaration(s: &Source) -> Result<ArrayDecl, String> {
 pub(crate) fn derived(
     data: &crate::cook::generator::value::Data,
 ) -> Result<std::collections::BTreeMap<String, String>, String> {
-    let file: crate::cook::source_schemas::File =
-        serde_json::from_value(data.root().into_json()).map_err(|e| e.to_string())?;
-    let input: TextureArrayInput = serde_json::from_value(file.value).map_err(|e| e.to_string())?;
+    let input: TextureArrayInput = data.decode_file_value()?;
     Ok((0..input.layers.len())
         .map(|n| (format!("layer{n}"), "texture".into()))
         .collect())

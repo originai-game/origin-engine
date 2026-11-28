@@ -14,9 +14,7 @@ pub fn documents(
     root: &std::path::Path,
     overlay: &BTreeMap<String, String>,
 ) -> Result<BTreeMap<String, Arc<Document>>, String> {
-    use crate::cook::{
-        source_content, source_index, source_project, source_records, source_schemas,
-    };
+    use crate::cook::{source_content, source_index, source_project, source_records};
     let project =
         source_project::Project::open_with_overlay(root, overlay).map_err(|e| e.to_string())?;
     let index = source_index::Index::open_with_overlay(root, &project, overlay)
@@ -39,12 +37,10 @@ pub fn documents(
                 records.contexts[&entry.module].schema(&entry.factory),
             )
             .map_err(|e| e.to_string())?;
-        let file: source_schemas::File =
-            serde_json::from_value(content.data().root().into_json()).map_err(|e| e.to_string())?;
         let mut doc = if entry.factory == "scene" {
-            Document::scene(serde_json::from_value(file.value).map_err(|e| e.to_string())?)
+            Document::scene(content.data().decode_file_value()?)
         } else {
-            Document::prefab(serde_json::from_value(file.value).map_err(|e| e.to_string())?)
+            Document::prefab(content.data().decode_file_value()?)
         };
         doc.records = packed.clone();
         doc.locate(&content);

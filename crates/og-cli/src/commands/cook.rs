@@ -48,8 +48,8 @@ pub const COOK_REPORT: &str = "og-out/cook-report.json";
 /// Checked project.ts report budgets over the report defaults.
 pub fn budgets(root: &Path) -> Result<og_cook::cook::stats::Budgets, String> {
     let project = og_cook::cook::source_project::Project::open(root).map_err(|e| e.to_string())?;
-    Ok(og_cook::cook::stats::Budgets::from_json(
-        &project.data.root().into_json()["budgets"],
+    Ok(og_cook::cook::stats::Budgets::from_input(
+        project.input.budgets.as_ref(),
     ))
 }
 

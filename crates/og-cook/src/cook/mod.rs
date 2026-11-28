@@ -186,10 +186,7 @@ impl Source {
     /// Decode one already schema-checked TS declaration for its domain job.
     /// This reads canonical author IR, never an intermediate author text format.
     fn input<T: serde::de::DeserializeOwned>(&self) -> Result<T, String> {
-        let data = generator::value::Data::from_bytes(self.bytes.clone())?;
-        let file: source_schemas::File =
-            serde_json::from_value(data.root().into_json()).map_err(|e| e.to_string())?;
-        serde_json::from_value(file.value).map_err(|e| e.to_string())
+        generator::value::decode_file_bytes(&self.bytes)
     }
 
     fn encoded(&self, per_chunk: Option<u32>) -> Result<std::sync::Arc<audio::Encoded>, CookError> {
