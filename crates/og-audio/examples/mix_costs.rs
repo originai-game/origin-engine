@@ -70,7 +70,11 @@ fn scene(effects: bool) -> (World, HeadlessSink) {
         world
             .spawn((
                 Transform {
-                    position: Vec3::new(8.0 * a.cos(), 0.0, 8.0 * a.sin()),
+                    position: Vec3::new(
+                        8.0 * og_core::math::cos(a),
+                        0.0,
+                        8.0 * og_core::math::sin(a),
+                    ),
                     ..Default::default()
                 },
                 AudioSource {

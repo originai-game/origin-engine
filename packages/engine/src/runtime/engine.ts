@@ -10,7 +10,7 @@ import { dirtyRecords, flushRecords, forgetRecords } from "./resources.ts";
 import { type CursorImage, type Result, json, parse, refused } from "./result.ts";
 import { rt } from "./state.ts";
 import { QueryImpl, learnBuild } from "./views.ts";
-import { rateOf, uiReactor, uiReactors, worldFor, worlds } from "./world.ts";
+import { rateOf, rates, uiReactor, uiReactors, worldFor, worlds } from "./world.ts";
 import { disposeRenderer, mount, readLocale, renderers, runPresentationMounts } from "../ui/index.ts";
 import { flowScreen } from "../ui/rt.ts";
 import type { UiChild } from "../ui/types.ts";
@@ -427,6 +427,7 @@ export class Engine {
     uiReactors.delete(this.id);
     engines.delete(this.id);
     worlds.delete(this.id);
+    rates.delete(this.id);
     engineGames.delete(this.id);
     engineRoots.delete(this.id);
     forgetRecords(this.id);

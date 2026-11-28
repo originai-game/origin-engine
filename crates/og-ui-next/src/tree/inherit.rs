@@ -277,7 +277,16 @@ impl Tree {
         }
         self.order.clear();
         self.walk.clear();
-        self.walk.extend(self.arena.children(0).iter().rev());
+        let mut roots: Vec<Id> = self.arena.children(0).to_vec();
+        roots.sort_by_key(|&n| {
+            let e = self.el_of.get(n as usize).copied().unwrap_or(NONE);
+            if e != NONE {
+                self.els[e as usize].layer
+            } else {
+                0
+            }
+        });
+        self.walk.extend(roots.into_iter().rev());
         while let Some(n) = self.walk.pop() {
             let e = self.el_of.get(n as usize).copied().unwrap_or(NONE);
             if e != NONE {

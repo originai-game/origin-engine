@@ -69,6 +69,42 @@ pub fn og_procgen_noise(desc: String, x: f64, y: f64, z: f64) -> f64 {
     }
 }
 
+/// Finite-difference step scaled to the noise's highest spatial frequency.
+fn grad_step(d: &wire::FbmDesc) -> f32 {
+    let mut freq = d.frequency.abs().max(1e-4);
+    let lac = d.lacunarity.abs().max(1.0);
+    for _ in 1..d.octaves.clamp(1, 16) {
+        freq *= lac;
+    }
+    (1e-3 / freq).clamp(1e-5, 1e-2)
+}
+
+/// Value and gradient of `eval_fbm`, using analytic Perlin derivatives when
+/// unwarped Perlin and central differences otherwise so `kind` and `warp*`
+/// are never silently dropped.
+fn eval_fbm_grad(d: &wire::FbmDesc, x: f32, y: f32, z: f32) -> [f32; 4] {
+    let warped = d.warp > 0.0 && d.warp.is_finite();
+    if !warped && matches!(d.kind, wire::NoiseKind::Perlin) {
+        let noise_gen = fbm(d);
+        if d.three_d {
+            return noise_gen.deriv3(x, y, z);
+        }
+        let g = noise_gen.deriv2(x, y);
+        return [g[0], g[1], g[2], 0.0];
+    }
+    let h = grad_step(d);
+    let inv = 0.5 / h;
+    let v = eval_fbm(d, x, y, z);
+    let dx = (eval_fbm(d, x + h, y, z) - eval_fbm(d, x - h, y, z)) * inv;
+    let dy = (eval_fbm(d, x, y + h, z) - eval_fbm(d, x, y - h, z)) * inv;
+    let dz = if d.three_d {
+        (eval_fbm(d, x, y, z + h) - eval_fbm(d, x, y, z - h)) * inv
+    } else {
+        0.0
+    };
+    [v, dx, dy, dz]
+}
+
 pub fn og_procgen_noise_grad(desc: String, x: f64, y: f64, z: f64) -> wire::NoiseGrad {
     let Ok(d) = wire::arg::<wire::FbmDesc>(Some(&desc), "desc") else {
         return wire::NoiseGrad {
@@ -78,23 +114,12 @@ pub fn og_procgen_noise_grad(desc: String, x: f64, y: f64, z: f64) -> wire::Nois
             dz: f32::NAN,
         };
     };
-    let noise_gen = fbm(&d);
-    if d.three_d {
-        let g = noise_gen.deriv3(x as f32, y as f32, z as f32);
-        wire::NoiseGrad {
-            value: g[0],
-            dx: g[1],
-            dy: g[2],
-            dz: g[3],
-        }
-    } else {
-        let g = noise_gen.deriv2(x as f32, y as f32);
-        wire::NoiseGrad {
-            value: g[0],
-            dx: g[1],
-            dy: g[2],
-            dz: 0.0,
-        }
+    let g = eval_fbm_grad(&d, x as f32, y as f32, z as f32);
+    wire::NoiseGrad {
+        value: g[0],
+        dx: g[1],
+        dy: g[2],
+        dz: g[3],
     }
 }
 
@@ -102,13 +127,31 @@ pub fn og_procgen_curl_noise(desc: String, x: f64, y: f64, z: f64) -> Vec3 {
     let Ok(d) = wire::arg::<wire::FbmDesc>(Some(&desc), "desc") else {
         return Vec3::splat(f32::NAN);
     };
-    let noise_gen = fbm(&d);
-    if d.three_d {
-        Vec3::from_array(noise_gen.curl3(x as f32, y as f32, z as f32))
-    } else {
-        let c = noise_gen.curl2(x as f32, y as f32);
-        Vec3::new(c[0], c[1], 0.0)
+    let (x, y, z) = (x as f32, y as f32, z as f32);
+    if !d.three_d {
+        let g = eval_fbm_grad(&d, x, y, z);
+        return Vec3::new(g[2], -g[1], 0.0);
     }
+    let a = eval_fbm_grad(&d, x, y, z);
+    let b = eval_fbm_grad(
+        &wire::FbmDesc {
+            seed: d.seed.wrapping_add(0x9e37_79b9),
+            ..d
+        },
+        x,
+        y,
+        z,
+    );
+    let c = eval_fbm_grad(
+        &wire::FbmDesc {
+            seed: d.seed.wrapping_add(0x3c6e_f372),
+            ..d
+        },
+        x,
+        y,
+        z,
+    );
+    Vec3::new(c[2] - b[3], a[3] - c[1], b[1] - a[2])
 }
 
 pub fn og_procgen_worley(

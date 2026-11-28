@@ -234,7 +234,7 @@ export function worldFor(id: number): World {
   return w;
 }
 
-const rates = new Map<number, number>();
+export const rates = new Map<number, number>();
 
 /** An engine's tick rate, og.Time's `rate` (GameDesc.tick, else project.ogt's, else 60), read once: the one source every time here counts from. */
 export function rateOf(engine: number): number {

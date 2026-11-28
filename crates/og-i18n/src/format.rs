@@ -329,6 +329,25 @@ pub fn format_decimal(value: f64, decimals: Option<u8>, grouping: bool, locale: 
     finish(native(format!("{sign}{body}"), d), locale)
 }
 
+/// Rounds to an integer with locale grouping, sign and native digits.
+pub fn format_integer(value: f64, locale: &str) -> String {
+    format_decimal(value, Some(0), true, locale)
+}
+
+/// Percentage formatted from a ratio (`0.5` -> `50%`) using the locale's
+/// decimal separator, grouping, sign and native digits.
+pub fn format_percent(value: f64, locale: &str) -> String {
+    if !value.is_finite() {
+        return finish(value.to_string(), locale);
+    }
+    let scaled = value * 100.0;
+    let d = data(locale);
+    let body = digits(scaled, 3, true, d.grouping, d);
+    let nonzero = body.chars().any(|c| c.is_ascii_digit() && c != '0');
+    let sign = if scaled < 0.0 && nonzero { d.minus } else { "" };
+    finish(native(format!("{sign}{body}%"), d), locale)
+}
+
 /// A number written short: "1.2K", "12K", "1.2M" in en, "1,2 Mio." in de,
 /// "1.2万" in ja (CLDR's short compact patterns). Below the first compact
 /// size, or where the locale compacts none (de's thousands), the number in

@@ -84,6 +84,7 @@ function set(world: World, e: Entity, token: Token, value: object): void {
 
 /** Why an ability cannot be used now, or null when it can. */
 function blocked(world: World, a: AbilityValue): string | null {
+  if (a.maxCharges <= 0) return "it has no charges (maxCharges is 0)";
   if (a.charges === 0) return "it has no charge";
   if (a.lockLeftTicks > 0) return `it is locked for ${a.lockLeftTicks} more ticks`;
   if (a.pool && a.cost > 0) {
