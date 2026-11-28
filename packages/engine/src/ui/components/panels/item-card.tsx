@@ -81,8 +81,8 @@ export function RpgItemCard(props: RpgItemCardProps) {
       <View class="shrink w-full gap-1 overflow-auto">
         <View class="w-full gap-0 compact:flex-row compact:items-center compact:gap-2">
           <View class={`group/hero justify-center items-center w-full text-common group-data-tier-uncommon/card:text-uncommon group-data-tier-rare/card:text-rare group-data-tier-epic/card:text-epic group-data-tier-legendary/card:text-legendary group-data-tier-mythic/card:text-mythic border-b border-border-muted gap-2 compact:relative compact:grow-0 compact:shrink-0 compact:basis-auto compact:w-auto compact:border-0 compact:text-fg`}>
-            <View class="absolute inset-0 bg-linear-to-b from-common/25 to-transparent to-80% group-data-tier-uncommon/card:from-uncommon/45 group-data-tier-rare/card:from-rare/45 group-data-tier-epic/card:from-epic/45 group-data-tier-legendary/card:from-legendary/45 group-data-tier-mythic/card:from-mythic/45 compact:hidden" />
-            <View class="absolute inset-0 bg-radial from-transparent to-transparent to-70% group-data-tier-uncommon/card:from-uncommon/55 group-data-tier-rare/card:from-rare/55 group-data-tier-epic/card:from-epic/55 group-data-tier-legendary/card:from-legendary/55 group-data-tier-mythic/card:from-mythic/55 compact:hidden" />
+            <View class="absolute inset-0 bg-linear-to-b from-current/45 to-transparent to-80% group-data-tier-common/card:from-current/25 compact:hidden" />
+            <View class="absolute inset-0 bg-radial from-current/55 to-transparent to-70% group-data-tier-common/card:from-transparent compact:hidden" />
             <Show when={props.art} fallback={
               <Icon class="relative size-[max(4rem,min(8.286rem,16vh))] compact:size-4/5" name={props.icon} />
             }>
