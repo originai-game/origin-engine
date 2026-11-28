@@ -363,8 +363,15 @@ try {
       })()`), scene);
       if (cullDump) writeFileSync(join(dir, `${scene}.cull.json`), JSON.stringify(shot.cull) + "\n");
       const o = shot.opened;
-      Object.assign(row, { tier: o.tier, adapter: o.adapter, antialias: o.antialias, frames: o.frames });
-      result["adapter"] ??= o.adapter;
+      const adapterInfo = await tab
+        .eval<Parameters<typeof adapterName>[0]>(
+          `navigator.gpu.requestAdapter({ powerPreference: "high-performance", featureLevel: "compatibility" }).then((a) => a && a.info && { vendor: a.info.vendor, architecture: a.info.architecture, isFallbackAdapter: a.info.isFallbackAdapter }).catch(() => null)`,
+        )
+        .catch(() => null);
+      const namedAdapter = adapterName(adapterInfo, o.software);
+      Object.assign(row, { tier: o.tier, adapter: namedAdapter, software: o.software, antialias: o.antialias, frames: o.frames });
+      result["adapter"] ??= namedAdapter;
+      result["software"] ??= o.software;
       // The renderer's tier is webgpu in every browser; a phone's or Safari's is only a reference tier.
       if (o.tier !== "webgpu") throw new Error(`rendered on ${o.tier}, not webgpu`);
       row["renderMs"] = +shot.renderMs!.toFixed(1);

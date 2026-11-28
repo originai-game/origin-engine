@@ -78,6 +78,7 @@ import { fileURLToPath } from "node:url";
 import { settingsOf, webBuild } from "../../src/node/web-build.ts";
 import { bundleGame } from "../../src/node/build.ts";
 import { readProject } from "../../src/node/project.ts";
+import { adapterName } from "../../src/web/webgpu.ts";
 import { recordReference } from "../../src/playtest.ts";
 import { collectPlaytests } from "../../src/node/playtest-files.ts";
 import { androidOf, Browser, chromePath } from "./cdp.ts";
@@ -235,6 +236,13 @@ try {
   const failed = await tab.eval<string | undefined>("globalThis.__og_shell_error__");
   if (failed) throw new Error(`the engine did not start: ${failed}\n${(await tab.eval<string[]>("globalThis.__og_log__ ?? []")).slice(-20).join("\n")}`);
   result["renderer"] = await tab.eval<string>("__og_shell__.tier");
+  const adapterInfo = await tab
+    .eval<Parameters<typeof adapterName>[0]>(
+      `navigator.gpu.requestAdapter({ powerPreference: "high-performance", featureLevel: "compatibility" }).then((a) => a && a.info && { vendor: a.info.vendor, architecture: a.info.architecture, isFallbackAdapter: a.info.isFallbackAdapter }).catch(() => null)`,
+    )
+    .catch(() => null);
+  result["adapter"] = adapterName(adapterInfo);
+  result["software"] = Boolean(adapterInfo?.isFallbackAdapter);
   // The encodings the bundle's Basis textures reached the renderer in (bc7+bc5, astc4x4, etc2+eacrg11, rgba8).
   result["textureFormat"] = await tab.eval<string | null>("__og_shell__.ready.textureFormat");
   result["textures"] = await tab.eval<number>("__og_shell__.ready.textures");

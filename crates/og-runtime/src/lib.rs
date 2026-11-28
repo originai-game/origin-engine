@@ -250,9 +250,10 @@ pub fn ui_a11y_action(engine: u32, request: serde_json::Value) -> bool {
     og_input::InputSink::inject(&mut og_input::InputLayer::new(), world, &event)
 }
 
-/// The new core's TSX nodes as the probe lists them, and its focus order
-/// as their paths: `og ui check` reads them (og-host-node `og_node_ui_frame`).
-pub fn ui_next_dump(engine: u32) -> (Vec<og_probe::UiElement>, Vec<String>) {
+/// The new core's TSX nodes as the probe lists them, its focus order as
+/// their paths, and any offscreen layout warnings: `og ui check` reads them
+/// (og-host-node `og_node_ui_frame`).
+pub fn ui_next_dump(engine: u32) -> (Vec<og_probe::UiElement>, Vec<String>, Vec<String>) {
     let Ok(eng) = engine::engine(engine) else {
         return Default::default();
     };

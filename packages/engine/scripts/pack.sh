@@ -42,7 +42,8 @@ mkdir -p "$out/stage"
 # fonts and styles; docs/ci.md §The asset store), each checked against its pin.
 bun "$root/scripts/assets.ts" ensure "$here" "$root/templates"
 [ "$native_only" = 1 ] || for f in dist/web/origin-engine_bg.wasm dist/web-publish/origin-engine_bg.wasm \
-    dist/web-publish/origin-engine-lanes_bg.wasm dist/web-publish/origin-engine-lanes.js dist/web-publish/snippets; do
+    dist/web-publish/origin-engine-lanes_bg.wasm dist/web-publish/origin-engine-lanes.js dist/web-publish/snippets \
+    dist/web-publish/modules dist/web-publish/modules-lanes; do
   [ -e "$here/$f" ] || { echo "pack: $here/$f is missing; run OG_RELEASE=1 sh scripts/build.sh first" >&2; exit 1; }
 done
 sum() { if command -v sha256sum >/dev/null; then sha256sum "$1" | awk '{print $1}'; else shasum -a 256 "$1" | awk '{print $1}'; fi; }

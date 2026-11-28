@@ -90,6 +90,7 @@ interface Cell extends UiCell {
   index: number;
   /** Device pixels per CSS pixel the cell was drawn at (its breakpoint's). */
   dpr: number;
+  tier: string;
   commands: string;
   frame: string | null;
   uiFrame: string;
@@ -174,11 +175,12 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
   };
 
   /** Run a cell's script, then read its UI frame and captures. */
-  const runCell = async (bp: string, locale: string, steps: string[], shots: Array<{ at: number; name: string }>, scale = 100): Promise<{ frame: UiFrameSnapshot | null; images: Map<string, Image>; warnings: string[] }> => {
+  const runCell = async (bp: string, locale: string, steps: string[], shots: Array<{ at: number; name: string }>, scale = 100): Promise<{ frame: UiFrameSnapshot | null; images: Map<string, Image>; warnings: string[]; tier: string }> => {
     const vp = BREAKPOINTS[bp]!;
     let engine: Engine | undefined;
     const warnings: string[] = [];
     const images = new Map<string, Image>();
+    let tier = "none";
     try {
       {
         const game = await freshGame();
@@ -188,6 +190,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         engine.attachPlatform(nativePlatform());
         const attached = attachRenderer(engine.id, vp.width * vp.dpr, vp.height * vp.dpr);
         if (!attached.ok) fail(attached.reason);
+        tier = attached.value;
         const started = engine.advance(0);
         if (!started.ok) fail(started.reason);
       }
@@ -223,7 +226,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
       if (!f.error) for (const warning of f.warnings) {
         if (overflow.test(warning)) warnings.push(`og.ui: ${warning}`);
       }
-      return { frame: f.error ? null : f, images, warnings };
+      return { frame: f.error ? null : f, images, warnings, tier };
     } finally {
       engine?.destroy();
     }
@@ -277,11 +280,12 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     const img = sheet(cells, at.length, 260, `FILM ${screen.name} ${bp}: ${film}`.slice(0, 120));
     const file = join(outDir, "film.png");
     writeFileSync(file, encodePng(img));
-    const uncheckedCount = at.filter((_, i) => !r.images.has(`film-${i}`)).length;
-    const index = { film, screen: screen.name, breakpoint: bp, start, uncheckedCount, frames: at.map((t, i) => ({ t, tick: Math.round((start + t) * rate), shown: r.images.has(`film-${i}`) })), warnings: r.warnings };
+    const software = r.tier === "vulkan-cpu";
+    const uncheckedCount = software ? at.length : at.filter((_, i) => !r.images.has(`film-${i}`)).length;
+    const index = { film, screen: screen.name, breakpoint: bp, start, tier: r.tier, uncheckedCount, frames: at.map((t, i) => ({ t, tick: Math.round((start + t) * rate), shown: r.images.has(`film-${i}`) })), warnings: r.warnings };
     writeFileSync(join(outDir, "film.json"), JSON.stringify(index, null, 1) + "\n");
     process.stdout.write(argv.includes("--json") ? JSON.stringify({ film: file, index: join(outDir, "film.json"), uncheckedCount }) + "\n" : `og ui preview: filmstrip ${file}\n`);
-    if (uncheckedCount > 0) process.stderr.write(`og ui preview: ${uncheckedCount} GPU captures unchecked\n`);
+    if (uncheckedCount > 0) process.stderr.write(`og ui preview: ${uncheckedCount} GPU captures unchecked${software ? " (software adapter vulkan-cpu)" : ""}\n`);
     return argv.includes("--require-checked") && uncheckedCount > 0 ? 1 : 0;
   }
 
@@ -322,14 +326,17 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
           for (const x of found) x.at = (x.at ?? [{ cell: cellName(cell), viewport: [size.width, size.height], rect: null }]).map((a) => ({ ...a, frame: frame ? join(outDir, frame) : null }));
           for (const w of run.warnings) process.stderr.write(`og ui ${mode}: ${cellName(cell)}: ${w}\n`);
           all.push(...found);
-          cells.push({ ...cell, index, dpr: BREAKPOINTS[bp]!.dpr, commands: steps.join(";"), frame, uiFrame: r.frame ? uiFrame : "", findings: found.length });
+          cells.push({ ...cell, index, dpr: BREAKPOINTS[bp]!.dpr, tier: run.tier, commands: steps.join(";"), frame, uiFrame: r.frame ? uiFrame : "", findings: found.length });
           images.push(img as Image);
         }
       }
     }
   }
-  const uncheckedCount = cells.filter((c) => c.frame === null).length;
-  if (uncheckedCount > 0) process.stderr.write(`og ui ${mode}: ${uncheckedCount} GPU captures unchecked\n`);
+  const uncheckedCount = cells.filter((c) => c.frame === null || c.tier === "vulkan-cpu").length;
+  if (uncheckedCount > 0) {
+    const softwareCells = cells.filter((c) => c.tier === "vulkan-cpu").length;
+    process.stderr.write(`og ui ${mode}: ${uncheckedCount} GPU captures unchecked${softwareCells > 0 ? ` (${softwareCells} on software adapter vulkan-cpu)` : ""}\n`);
+  }
   const exitCode = argv.includes("--require-checked") && uncheckedCount > 0 ? 1 : 0;
   const findings = mergeFindings(all);
   const project_ = basename(resolve(root!));

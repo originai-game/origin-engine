@@ -160,6 +160,10 @@ variants="${OG_WASM_VARIANTS:-$(cat "$gate_wasm/variants" 2>/dev/null || echo al
 # wasm-split's output ships whole.
 use_split() {
   [ -d "$gate_wasm/split/$1" ] || {
+    if [ "${OG_RELEASE:-}" = 1 ] || [ "${OG_GATE:-}" = 1 ]; then
+      echo "build.sh: $gate_wasm/split/$1 is missing; release and gate builds require wasm-split output (scripts/install-tools.sh installs wasm-split)" >&2
+      exit 1
+    fi
     echo "build.sh: $gate_wasm/split/$1 is missing, so dist/$2 ships $1 whole (scripts/install-tools.sh installs wasm-split)" >&2
     return 0
   }

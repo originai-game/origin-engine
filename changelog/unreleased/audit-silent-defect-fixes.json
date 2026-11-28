@@ -1,0 +1,46 @@
+{
+  "simulation": "changed",
+  "breaking": [
+    {
+      "member": "og.i18n",
+      "change": "Message placeholders with an unknown `{x, number, <style>}` style now fail to parse instead of silently falling back to plain number formatting; `integer` and `percent` are now implemented.",
+      "fix": "Use a supported number style (`integer`, `percent`, `compact`, `currency:<ISO>`, or `decimals:<N>`), or omit the style for plain formatting."
+    },
+    {
+      "member": "og.net",
+      "change": "HTTP Subresource Integrity pins with no supported `sha256`, `sha384` or `sha512` digest are now rejected instead of silently skipping verification.",
+      "fix": "Provide a valid `sha256-...`, `sha384-...` or `sha512-...` SRI pin (or omit `integrity` when unpinned)."
+    },
+    {
+      "member": "og.abilities",
+      "change": "Ability slots with `maxCharges <= 0` are now blocked instead of executing without checking charges.",
+      "fix": "Set `maxCharges` to at least `1` on charge-based abilities (or leave it `0` only on non-charge abilities that should remain unavailable)."
+    }
+  ],
+  "fixed": [
+    {
+      "member": "og.procgen",
+      "summary": "`noiseGrad` and `curlNoise` now honour `kind` and `warp*` fields (using analytic Perlin derivatives for unwarped Perlin and central finite differences otherwise)."
+    },
+    {
+      "member": "og.ui",
+      "summary": "`ui.mount(..., { layer })` now orders root mounts by layer (`hud` through `system`) for painting, hit-testing and focus, `<Input>` clears `secret` when `type` changes away from `\"password\"` unless `secret` is explicitly set, and `og ui check` now emits `offscreen` warnings for unscrollable controls laid out past the viewport."
+    },
+    {
+      "member": "og.audio",
+      "summary": "Replaced host `f32::ln`/`f32::exp` in `distance_cutoff` and removed the crate-wide `disallowed-methods` suppression in `og-audio`; replaced `Quat::angle_between` in `og-ai` navigation with deterministic `og_core::math::acos` and cleared stale perception state on empty or dead agents; persisted RNG state across `og-story` objective event filters."
+    },
+    {
+      "member": "og.resources",
+      "summary": "Undeclared publish-build reads now notify the runtime before returning the last cached value, and `Engine.destroy()` releases per-engine rate entries."
+    },
+    {
+      "member": "og.cook",
+      "summary": "Generated material maps now cook with role-appropriate `TextureUsage` (`Color`, `Normal`, `Linear`, `Single`) instead of defaulting to sRGB color, and sibling/fallback cook reads validate paths against project-root traversal."
+    },
+    {
+      "member": "og",
+      "summary": "Hardened software-adapter (`vulkan-cpu` / SwiftShader) `--require-checked` handling across `og run`, `og run --device`, `og ui check`/`preview`, `og doctor`, `og explore` and the GPU test harness; enforced strict flag validation on `og bake-projection`, `og prefab`, `og world-server`, `og model preview` and `brief.ts`; fixed `og create` dark-scheme override, form-matched style picking, Traditional Chinese detection, `look: none` defaults leakage, MCP `style validate` project forwarding, web SRI cache pin tracking and sync split-wasm SHA-256 verification, and dev-web `--` CLI argument isolation."
+    }
+  ]
+}

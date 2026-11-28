@@ -425,7 +425,8 @@ async function main(): Promise<number> {
   const width = Number(size.split("x")[0]);
   /** The hard defects, by fixture: a mount that threw, a character no face draws, a raw string key drawn, a word broken across lines, text under the contrast bar on its drawn ground. */
   const defects: string[] = [];
-  if (!(await run(["cook", "."])).ok) return 1;
+  // 2, not 1: a cook failure is a broken run, never a lane finding.
+  if (!(await run(["cook", "."])).ok) return 2;
   // A pack loads its look and fonts over a few frames; a page settles in 12 ticks. A page whose UI is
   // still `moving` then (an entrance, a transition) is shot again once it has had 2.5 s, longer than
   // the longest built-in entrance (the title screen's prompt: a 1.6 s delay, then 0.64 s in), so a
@@ -513,4 +514,12 @@ async function main(): Promise<number> {
   return 0;
 }
 
-if (import.meta.main) process.exit(await main());
+if (import.meta.main) {
+  main().then(
+    (code) => process.exit(code),
+    (err) => {
+      console.error(err);
+      process.exit(2);
+    },
+  );
+}

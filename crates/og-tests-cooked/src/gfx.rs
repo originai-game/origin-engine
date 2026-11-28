@@ -11,7 +11,8 @@ pub fn render(scene: &str) -> Result<Rendered, String> {
     render_built(&mut scenes::build(scene)?)
 }
 
-/// Renders `scene` and compares it with its reference (see [`check_built`]).
+/// Renders `scene` and compares it with its reference (see [`check_built_against`]).
 pub fn check(scene: &str, out_dir: &Path) -> Result<GfxReport, String> {
-    check_built(scene, &mut scenes::build(scene)?, out_dir)
+    let reference_scene = scene.strip_prefix("compat-").unwrap_or(scene);
+    check_built_against(scene, reference_scene, &mut scenes::build(scene)?, out_dir)
 }

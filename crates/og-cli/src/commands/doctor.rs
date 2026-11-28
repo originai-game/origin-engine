@@ -290,7 +290,10 @@ pub fn run(args: &[&str]) -> ExitCode {
         ),
     }
     let engine = engine_checks(&mut out, &cwd);
-    let unchecked_count = usize::from(engine.renderer["ok"].as_bool() == Some(false));
+    let unchecked_count = usize::from(
+        engine.renderer["ok"].as_bool() == Some(false)
+            || engine.renderer["tier"].as_str() == Some("vulkan-cpu"),
+    );
     let ok = out.problems == 0 && (!require_checked || unchecked_count == 0);
     if out.json {
         let report = serde_json::json!({
@@ -615,13 +618,25 @@ fn engine_checks(out: &mut Out, cwd: &Path) -> EngineReport {
     // probe sandboxes carry none): reported, never counted as a problem.
     let r = &report["renderer"];
     found.renderer = r.clone();
-    match r["ok"].as_bool() {
-        Some(true) => out.check(
+    match (r["ok"].as_bool(), r["tier"].as_str()) {
+        (Some(true), Some("vulkan-cpu")) => {
+            out.check(
+                "unchecked",
+                "renderer",
+                &format!(
+                    "vulkan-cpu software adapter (a 64x64 frame headless in {} ms; GPU checks unchecked)",
+                    r["ms"]
+                ),
+                None,
+            );
+            out.say("         lavapipe/vulkan-cpu is neither a standard nor a GPU check; frames and timings are verified on a hardware GPU (Metal or Vulkan)");
+        }
+        (Some(true), tier) => out.check(
             "ok",
             "renderer",
             &format!(
                 "{} (a 64x64 frame headless in {} ms)",
-                r["tier"].as_str().unwrap_or("?"),
+                tier.unwrap_or("?"),
                 r["ms"]
             ),
             None,

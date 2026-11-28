@@ -264,7 +264,7 @@ pub fn parse(args: &[&str]) -> Result<RunArgs, String> {
         Some(d) => {
             if let Some(f) = r.native.first() {
                 return Err(format!(
-                    "{f} is a native run's option; og run --device takes --seconds, --port, --out, --size, --headed, --chrome, --cert, --key, --host and --json"
+                    "{f} is a native run's option; og run --device takes --seconds, --port, --out, --size, --headed, --chrome, --cert, --key, --host, --json and --require-checked"
                 ));
             }
             d.forward = device_forward;
