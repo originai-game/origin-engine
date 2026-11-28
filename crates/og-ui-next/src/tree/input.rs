@@ -72,6 +72,11 @@ pub(super) struct Per {
     pub modal: bool,
     /// The input actions it answers (`onAction`), space separated.
     pub actions: Box<str>,
+    /// `keys`: the key codes its `onKey` takes, space separated; empty
+    /// takes every key. Any other key passes on: an arrow moves the focus
+    /// as if it did not listen, so a behavior that handles Home and End
+    /// leaves the arrows to the layout.
+    pub keys: Box<str>,
     /// The action whose binding its text shows (`<Glyph action>`), and the
     /// texture slot of the pack's art for that binding on the current
     /// device (0: none, the text shows).

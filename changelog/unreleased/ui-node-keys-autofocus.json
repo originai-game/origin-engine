@@ -1,0 +1,15 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "HostProps.keys",
+      "summary": "`keys=\"Home End PageUp\"` lists the key codes a node's `onKey` takes; any other key passes on, so an arrow it does not list still moves the focus. Without it a listening node takes every key, as before."
+    }
+  ],
+  "fixed": [
+    {
+      "member": "HostProps.autofocus",
+      "summary": "A node that asks for the focus at a tick boundary (an `autofocus` set by a handler, as a list's Home does) takes it before the next frame's keys, actions and moves, not after them: Home then Enter in the next frame presses the first item, not the one focused before."
+    }
+  ]
+}

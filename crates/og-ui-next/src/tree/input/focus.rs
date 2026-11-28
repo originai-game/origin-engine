@@ -243,12 +243,22 @@ impl Tree {
         }
     }
 
+    /// Whether element `e` hears key `code` with `onKey`: it listens, and
+    /// its `keys` list is empty or names the code.
+    fn takes_key(&self, e: u32, code: &str) -> bool {
+        self.els[e as usize].listens & OpEvent::Key.bit() != 0
+            && self
+                .input
+                .per(e)
+                .is_none_or(|p| p.keys.is_empty() || p.keys.split(' ').any(|k| k == code))
+    }
+
     /// Whether element `e` is a horizontal range control (`slider` / `spinbutton`)
     /// that consumes Left/Right for value adjustment while allowing Up/Down
     /// focus navigation.
     fn is_range_control(&self, e: u32) -> bool {
         e != NONE
-            && self.els[e as usize].listens & OpEvent::Key.bit() != 0
+            && self.takes_key(e, "ArrowLeft")
             && !self.disabled(e)
             && matches!(
                 self.sem.get(self.els[e as usize].node).role,
@@ -265,6 +275,7 @@ impl Tree {
     /// took it.
     pub fn nav(&mut self, dir: og_input::frame::Nav) -> bool {
         self.sync_modals();
+        self.settle_autofocus();
         self.tab_stops();
         let Some(&first) = self.input.stops.first() else {
             return false;
@@ -386,6 +397,7 @@ impl Tree {
     /// an op node took it.
     pub fn key(&mut self, code: &str, shift: bool, ctrl: bool, alt: bool, meta: bool) -> bool {
         self.sync_modals();
+        self.settle_autofocus();
         if code == "Tab" && !(ctrl || alt || meta) {
             self.tab(shift);
             return true;
@@ -467,7 +479,7 @@ impl Tree {
         // horizontal range controls (`slider` / `spinbutton`), Up/Down still
         // move focus between rows while Left/Right adjust the value.
         let own = self.input.focus != NONE
-            && self.els[self.input.focus as usize].listens & OpEvent::Key.bit() != 0
+            && self.takes_key(self.input.focus, code)
             && !(matches!(
                 dir,
                 Some(og_input::frame::Nav::Up | og_input::frame::Nav::Down)
@@ -517,7 +529,14 @@ impl Tree {
             self.input.keyed = true;
             return true;
         }
-        let l = self.up(f, |el| el.listens & OpEvent::Key.bit() != 0);
+        let mut l = f;
+        while l != NONE {
+            let el = &self.els[l as usize];
+            if !el.dead && el.js != NONE && self.takes_key(l, code) {
+                break;
+            }
+            l = el.parent;
+        }
         if l == NONE {
             return false;
         }
@@ -535,6 +554,7 @@ impl Tree {
     /// Whether an op node took it.
     pub fn action(&mut self, name: &str) -> bool {
         self.sync_modals();
+        self.settle_autofocus();
         // `confirm` picks the focused draggable up or puts a carried node
         // down; `back` puts it back.
         let f = self.input.focus;
@@ -577,15 +597,11 @@ impl Tree {
         false
     }
 
-    /// The frame's input ended: what a key consumed is forgotten.
-    ///
-    /// `confirm`: the `confirm` action is down (a hold it began goes on
-    /// while it is). Here a still finger's long press comes due, a hold
-    /// moves on, completes or lets go, and a fling coasts.
-    pub fn input_done(&mut self, confirm: bool) {
-        self.input.keyed = false;
-        let now = self.time;
-        // An `autofocus` node takes the focus once it shows.
+    /// An `autofocus` node takes the focus once it shows. Run before a
+    /// frame's keys, actions and moves as well as at its end, so a focus a
+    /// handler asked for at one tick boundary (a list's Home) holds for the
+    /// next frame's Enter, not the frame after.
+    fn settle_autofocus(&mut self) {
         let mut k = 0;
         while k < self.input.autofocus.len() {
             let e = self.input.autofocus[k];
@@ -601,6 +617,17 @@ impl Tree {
                 k += 1;
             }
         }
+    }
+
+    /// The frame's input ended: what a key consumed is forgotten.
+    ///
+    /// `confirm`: the `confirm` action is down (a hold it began goes on
+    /// while it is). Here a still finger's long press comes due, a hold
+    /// moves on, completes or lets go, and a fling coasts.
+    pub fn input_done(&mut self, confirm: bool) {
+        self.input.keyed = false;
+        let now = self.time;
+        self.settle_autofocus();
         // A long press: the finger stayed within the slop.
         if let Some(f) = &self.input.finger
             && f.mode == Touch::Pending

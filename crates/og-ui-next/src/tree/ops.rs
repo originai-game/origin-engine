@@ -293,6 +293,7 @@ impl Tree {
                             }
                         }
                         "actions" => self.input.per[e as usize].actions = value.into(),
+                        "keys" => self.input.per[e as usize].keys = value.trim().into(),
                         "autofocus" => {
                             let on = !matches!(value, "" | "false" | "0" | "null");
                             self.input.per[e as usize].autofocus = on;

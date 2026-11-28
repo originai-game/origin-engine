@@ -63,6 +63,8 @@ export interface HostProps {
   onFocus?: Handler;
   onBlur?: Handler;
   onKey?: Handler;
+  /** The key codes `onKey` takes, space separated (`"Home End PageUp"`); without it, every key. Any other key passes on: an arrow it does not list moves the focus as if it did not listen. */
+  keys?: string | undefined;
   onChange?: Handler;
   /** A finger held still on it for 0.5 s; its release then presses nothing. `value` is its box. */
   onLongPress?: Handler;
