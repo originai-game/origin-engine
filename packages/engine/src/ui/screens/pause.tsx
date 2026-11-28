@@ -110,7 +110,7 @@ export function PauseScreen(props: PauseScreenProps) {
             {t("screen.pause.Played", { played: formatDuration(props.played) })}
           </Text>
         </View>
-        <MenuList wrap label={t("screen.pause.title")} class={`w-full ${packClass("MenuList", "frame")} short:grid short:grid-cols-[1fr_1fr] short:gap-x-3`}>
+        <MenuList wrap label={t("screen.pause.title")} class="w-full short:grid short:grid-cols-[1fr_1fr] short:gap-x-3">
           <For each={pauseRows(props)} key={(r) => r.key}>
             {(r) => (
               <>

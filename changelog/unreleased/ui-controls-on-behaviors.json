@@ -16,6 +16,10 @@
     {
       "member": "SegmentedControl, Rating, Command",
       "summary": "New built-ins ported from ui-sdk and composed from behaviors: `SegmentedControl` (one of a few options in a well; the arrows and d-pad choose), `Rating` (so many stars, a slider for screen readers, the pointer previews), and `Command`, a searchable list of items or actions with fuzzy ranking, group headings and a highlight Up, Down and the d-pad move while the focus stays in the search. Each has its `…Primitive`."
+    },
+    {
+      "member": "definePrimitive slot pack",
+      "summary": "A slot's `pack` may name another component's slot with a dot (`pack: \"Slot.frame\"`, `pack: \"Row.frame\"` with variant `selected`): the part is dressed as that slot in every pack, so a component a game composes from behaviors takes each pack's panels, slots, fields and rows without declaring slots of its own. `og check` declares nothing for a dotted `pack`."
     }
   ],
   "breaking": [
@@ -78,6 +82,11 @@
       "member": "Tree",
       "change": "`Tree` takes `nodes` (a nested `TreeNode` list), `expanded` or `defaultExpanded`, `value` and `onSelect(value, e)` / `onExpandedChange(expanded, details)` instead of flattened `rows` with `onChoose` and `onToggle`. Each row is one treeitem (the WAI-ARIA tree's keys: Up and Down, Right opens or steps in, Left closes or steps out, Home, End, `*`), not a toggle and a choose button.",
       "fix": "Pass the tree as `nodes` and the open branches as `expanded`; handle `onSelect` and `onExpandedChange`."
+    },
+    {
+      "member": "MenuList",
+      "change": "MenuList stands in the pack's `MenuList.frame` itself and is 30 rem wide (`w-120 max-w-full`), where the document had to add `packClass(\"MenuList\", \"frame\")` and a pack's entry bars stretched across whatever held it.",
+      "fix": "Remove `packClass(\"MenuList\", \"frame\")` from the class you give a MenuList; to fill its container, pass `w-full`; for another width, pass that width."
     }
   ],
   "fixed": [

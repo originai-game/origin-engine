@@ -64,7 +64,7 @@ export function MainMenuScreen(props: MainMenuScreenProps) {
             {props.name}
           </Text>
         </Show>
-        <MenuList label={t("screen.main-menu.title")} class={`w-120 max-w-full ${packClass("MenuList", "frame")} portrait:w-full compact:w-full`}>
+        <MenuList label={t("screen.main-menu.title")} class="portrait:w-full compact:w-full">
           <Show when={props.canContinue && props.onContinue}>
             <MenuEntry id="continue" label={t("screen.main-menu.continue")} line={props.saveLine} onPress={(e) => props.onContinue?.(e)} autofocus />
           </Show>

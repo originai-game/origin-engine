@@ -128,8 +128,11 @@ export interface SlotDef<S extends object, A, P> extends SlotPiece<S, A, P> {
     class?: string | ((state: S, part: PartInfo<A, P>) => string) | undefined;
     /**
      * The pack slot it is dressed by, when not its key: the `root` of a
-     * button is `@Button.plate` with `pack: "plate"`. A literal, which `og
-     * check` and packs read.
+     * button is `@Button.plate` with `pack: "plate"`. A dotted name dresses
+     * it as another component's slot every pack already draws
+     * (`pack: "Slot.frame"`, `"Row.frame"` with variant `selected`), so a
+     * composed component takes each pack's look with no slot of its own. A
+     * literal, which `og check` and packs read.
      */
     pack?: string | undefined;
     /** The pack variant now (`equipped`, `locked`), or undefined for the slot's base. */
@@ -151,7 +154,7 @@ export interface SlotDef<S extends object, A, P> extends SlotPiece<S, A, P> {
 export type SlotFactory<S extends object, A> = <P extends object = {}>(def: SlotDef<S, A, P>) => SlotDef<S, A, P>;
 /** What `og check` and the style gallery read of a primitive's slot. */
 export interface SlotInfo {
-    /** Its pack slot: `pack`, else its key. */
+    /** Its pack slot: `pack`, else its key; with a dot, another component's slot it is dressed as. */
     readonly slot: string;
     /** Its default classes. */
     readonly default: string;

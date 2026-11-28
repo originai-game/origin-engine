@@ -112,11 +112,14 @@ impl<'a> Visit<'a> for Scan {
                     _ => None,
                 };
                 let class = def.and_then(|d| prop(d, "class")).and_then(literal);
-                // A slot dressed by another pack slot (`pack: "plate"`).
-                let slot = def
-                    .and_then(|d| prop(d, "pack"))
-                    .and_then(literal)
-                    .map_or(slot, |(p, _)| p);
+                // A slot dressed by another pack slot (`pack: "plate"`); one
+                // dressed as another component's (`pack: "Slot.frame"`)
+                // declares nothing of its own.
+                let pack = def.and_then(|d| prop(d, "pack")).and_then(literal);
+                if pack.as_ref().is_some_and(|(p, _)| p.contains('.')) {
+                    continue;
+                }
+                let slot = pack.map_or(slot, |(p, _)| p);
                 let variants = def
                     .and_then(|d| prop(d, "variants"))
                     .and_then(|v| match v {

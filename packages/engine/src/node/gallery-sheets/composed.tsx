@@ -60,12 +60,15 @@ const Inventory = definePrimitive({
     return { drag, grid, item: (slot: string) => ITEMS[ctx.store().slots[slot] ?? ""] };
   },
   slots: (slot) => ({
-    root: slot({ class: "flex-col gap-4 p-4 rounded-panel bg-glass text-fg inset-ring-hairline inset-ring-border w-fit", use: (api) => [api.grid.group] }),
+    // Every surface is a slot each pack already draws, named with a dotted `pack`: the panel, its title and inside, the item slots.
+    root: slot({ pack: "Panel.frame", class: "flex-col w-fit", use: (api) => [api.grid.group] }),
+    body: slot({ pack: "Panel.body" }),
+    title: slot({ pack: "Panel.title", render: "text" }),
+    caption: slot({ render: "text", class: "text-sm font-bold uppercase tracking-label text-fg-muted" }),
     row: slot({ class: "flex-row gap-2" }),
     slot: slot<{ id: string }>({
-      class: "relative flex items-center justify-center size-16 rounded-control bg-well inset-ring-hairline inset-ring-border transition duration-instant hover:inset-ring-border-strong focus:inset-ring-regular focus:inset-ring-accent data-carried:opacity-40 data-accepts:inset-ring-regular data-accepts:inset-ring-success data-refuses:opacity-50",
-      variant: (_s, p) => (p.key.startsWith("equip/") ? "equip" : undefined),
-      variants: ["equip"],
+      pack: "Slot.frame",
+      class: "relative flex items-center justify-center size-16 transition duration-instant data-carried:opacity-40 data-accepts:shadow-glow data-accepts:shadow-success data-accepts:scale-105 data-refuses:opacity-50 data-refuses:grayscale",
       attrs: (s, p) => {
         const it = p.api.item(p.key);
         const c = s.carrying;
@@ -85,19 +88,22 @@ function InventorySheet(props: InventoryOptions): UiChild {
     inst.part("slot", {
       id,
       children: (
-        <Show when={inst.api.item(id)} fallback={<Text class="text-2xs uppercase tracking-label text-fg-subtle">{id.startsWith("equip/") ? id.slice(6) : ""}</Text>}>
+        <Show when={inst.api.item(id)} fallback={<Text class="text-2xs font-semibold uppercase tracking-label">{id.startsWith("equip/") ? id.slice(6) : ""}</Text>}>
           {(it) => <Icon name={it().icon} class="size-8" />}
         </Show>
       ),
     });
   return inst.part("root", {
     label: "Inventory",
-    children: [
-      <Text class="text-sm font-bold uppercase tracking-label text-fg-muted">Equipped</Text>,
-      inst.part("row", { children: EQUIP.map(cell) }),
-      <Text class="text-sm font-bold uppercase tracking-label text-fg-muted">Bag</Text>,
-      ...[0, 1, 2].map((r) => inst.part("row", { children: BAG.slice(r * 4, r * 4 + 4).map(cell) })),
-    ],
+    children: inst.part("body", {
+      children: [
+        inst.part("title", { children: "Inventory" }),
+        inst.part("caption", { children: "Equipped" }),
+        inst.part("row", { children: EQUIP.map(cell) }),
+        inst.part("caption", { children: "Bag" }),
+        ...[0, 1, 2].map((r) => inst.part("row", { children: BAG.slice(r * 4, r * 4 + 4).map(cell) })),
+      ],
+    }),
   });
 }
 
@@ -118,16 +124,20 @@ const Wheel = definePrimitive({
       onPick: (i) => ctx.store.set({ picked: i }),
     }),
   slots: (slot) => ({
-    root: slot({ class: "relative size-80 rounded-capsule bg-glass inset-ring-hairline inset-ring-border", use: (api) => [api.wheel] }),
+    // The wheel stands in the pack's panel; a sector is the pack's row, and the lit one its selected row.
+    root: slot({ pack: "Panel.frame", class: "relative size-80", use: (api) => [api.wheel] }),
     sector: slot<{ value: number }>({
-      class: "absolute flex-col items-center justify-center gap-1 size-20 -translate-x-1/2 -translate-y-1/2 rounded-capsule bg-layer-3 text-fg-muted text-xs font-semibold transition duration-instant data-highlighted:bg-accent data-highlighted:text-accent-fg data-highlighted:scale-110 data-highlighted:shadow-glow",
+      pack: "Row.frame",
+      variant: (s, p) => (s.highlighted === Number(p.key) ? "selected" : undefined),
+      variants: ["selected"],
+      class: "absolute flex-col items-center justify-center gap-1 size-20 -translate-x-1/2 -translate-y-1/2 text-xs font-semibold transition duration-instant data-highlighted:scale-110",
       attrs: (_s, p) => {
         const [x, y] = p.api.place(Number(p.key), 112);
         return { style: { left: `${160 + x}px`, top: `${160 + y}px` } };
       },
       use: (api) => [api.item],
     }),
-    hub: slot({ class: "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center size-24 rounded-capsule bg-layer-2 text-sm font-bold text-fg" }),
+    hub: slot({ pack: "Plate.frame", class: "absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center size-24 text-sm font-bold" }),
   }),
 });
 
@@ -159,14 +169,15 @@ const Finder = definePrimitive({
   state: (o: { defaultQuery?: string | undefined }) => ({ highlighted: null as string | null, query: o.defaultQuery ?? "", picked: null as string | null }),
   api: (ctx) => createListbox(ctx.store, { items: () => LOOT, onPick: (v) => ctx.store.set({ picked: v }) }),
   slots: (slot) => ({
-    root: slot({ class: "flex-col gap-2 w-96 p-3 rounded-panel bg-glass text-fg inset-ring-hairline inset-ring-border" }),
-    search: slot({
-      render: "input",
-      class: "w-full min-h-11 px-3 rounded-field bg-well text-base text-fg inset-ring-hairline inset-ring-border placeholder:text-fg-subtle focus:inset-ring-regular focus:inset-ring-accent",
-      use: (api) => [api.input],
-    }),
+    // The pack's panel, its field, and its rows, the highlighted option its selected row.
+    root: slot({ pack: "Panel.frame", class: "flex-col w-96" }),
+    body: slot({ pack: "Panel.body" }),
+    search: slot({ render: "input", pack: "Field.frame", class: "w-full", use: (api) => [api.input] }),
     option: slot<{ value: string }>({
-      class: "flex-row items-center justify-between gap-2 min-h-11 px-3 rounded-control text-sm font-semibold text-fg data-highlighted:bg-accent data-highlighted:text-accent-fg",
+      pack: "Row.frame",
+      variant: (_s, p) => (p.api.highlighted() === p.key ? "selected" : undefined),
+      variants: ["selected"],
+      class: "flex-row items-center justify-between gap-2 min-h-11 px-3 text-sm font-semibold",
       use: (api) => [api.option],
     }),
   }),
@@ -175,16 +186,18 @@ const Finder = definePrimitive({
 function FinderSheet(props: { defaultQuery?: string | undefined }): UiChild {
   const inst = Finder.use(() => props);
   return inst.part("root", {
-    children: [
-      inst.part("search", { label: "Search loot", placeholder: "Search loot" }),
-      <Scroll class="max-h-72 flex-col">
-        <View role="listbox" label="Loot" class="flex-col gap-0.5">
-          <For each={inst.api.visible()} key={(i) => i.value}>
-            {(i) => inst.part("option", { value: i().value, label: i().label, children: [<Text class="truncate">{i().label}</Text>, <Text class="text-xs opacity-70">{i().group ?? ""}</Text>] })}
-          </For>
-        </View>
-      </Scroll>,
-    ],
+    children: inst.part("body", {
+      children: [
+        inst.part("search", { label: "Search loot", placeholder: "Search loot" }),
+        <Scroll class="max-h-72 flex-col">
+          <View role="listbox" label="Loot" class="flex-col gap-1">
+            <For each={inst.api.visible()} key={(i) => i.value}>
+              {(i) => inst.part("option", { value: i().value, label: i().label, children: [<Text class="truncate">{i().label}</Text>, <Text class="text-xs font-medium">{i().group ?? ""}</Text>] })}
+            </For>
+          </View>
+        </Scroll>,
+      ],
+    }),
   });
 }
 

@@ -27,7 +27,7 @@ The main menu over the key art: the logo or the name as a wordmark, Continue wit
 | `onQuit?` | `((e: UiEvent, key?: string) => void) \| undefined` | The quit event, with the row's key where it comes from a row. |
 | `onSettings?` | `((e: UiEvent, key?: string) => void) \| undefined` | The settings event, with the row's key where it comes from a row. |
 
-Pack slots: `MenuList.frame`, `Plate.frame`, `Screen.frame`, `Screen.note`, `Title.wordmark`.
+Pack slots: `Plate.frame`, `Screen.frame`, `Screen.note`, `Title.wordmark`.
 
 Fixtures: `default`.
 

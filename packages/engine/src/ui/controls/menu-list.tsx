@@ -30,7 +30,9 @@ export const MenuListPrimitive = definePrimitive({
   slots: (slot) => ({
     root: slot<MenuListOptions>({
       role: "menu",
-      class: `gap-y-0.5 ${packClass("List", "cascade")}`,
+      // What it stands in is the pack's (`MenuList.frame`: a drawn panel, or nothing); a menu's column is bounded, so a pack's entry bars never stretch across the screen.
+      pack: "frame",
+      class: `w-120 max-w-full gap-y-0.5 ${packClass("List", "cascade")}`,
       attrs: (_s, p) => ({ focusGroup: p.props.wrap ? "wrap" : "stop", focusMemory: true }),
     }),
     entry: slot<Lit>({
@@ -67,7 +69,8 @@ export interface MenuListProps extends MenuListOptions {
 
 /**
  * A front-end menu (a main menu's, a pause menu's), the
- * `MenuListPrimitive`: a column of `MenuEntry`s. One bar stands behind the
+ * `MenuListPrimitive`: a column of `MenuEntry`s, 30 rem wide unless the
+ * document says otherwise, in what the pack stands it in (`MenuList.frame`). One bar stands behind the
  * current entry and glides to the next one as the pointer or the focus
  * moves (`MenuList.indicator`); the pack's cursor marks its leading edge
  * (`MenuList.cursor`). Every look and timing is the pack's.
@@ -123,8 +126,6 @@ export const ground = "veil";
 export const fixtures: Record<string, Partial<MenuListProps>> = {
   default: {
     label: "Main menu",
-    // On the pack's menu frame at a main menu's width, as the main menu shows it.
-    class: `w-120 max-w-full ${packClass("MenuList", "frame")}`,
     children: () => [
       <MenuEntry id="continue" label="Continue" line="Chapter 2 · 1:24" autofocus onPress={press} />,
       <MenuEntry id="newGame" label="New game" onPress={press} />,
