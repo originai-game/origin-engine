@@ -22,15 +22,25 @@ pub(crate) struct FluidState {
 }
 
 impl FluidState {
-    /// `count` particles on a jittered grid filling the spawn box.
-    pub fn new(fluid: &Fluid2D, centre: Vec2) -> FluidState {
+    /// `count` particles on a jittered grid filling the spawn box, less the
+    /// points `clear` refuses (Fluid3State::new's).
+    pub fn new(fluid: &Fluid2D, centre: Vec2, clear: impl Fn(Vec2) -> bool) -> FluidState {
         let n = fluid.count.min(8192);
         let size = fluid.size.max(Vec2::splat(0.01));
-        // Columns and rows in the box's aspect.
+        // Columns and rows in the box's aspect, never closer than the fluid
+        // at rest (Fluid3State::new's lattice): more than the box holds at
+        // rest stand on in rows over it.
         let aspect = size.x / size.y;
-        let cols = ((n as f32 * aspect).sqrt().ceil() as u32).max(1);
+        let rest = if fluid.rest_density > 0.0 {
+            solve::rest_spacing(fluid.radius, fluid.rest_density, 2)
+        } else {
+            0.0
+        };
+        let cols = ((n as f32 * aspect).sqrt().ceil() as u32)
+            .min(((size.x / rest.max(1e-6)) + 1e-3).floor() as u32)
+            .max(1);
         let rows = n.div_ceil(cols).max(1);
-        let step = Vec2::new(size.x / cols as f32, size.y / rows as f32);
+        let step = Vec2::new(size.x / cols as f32, (size.y / rows as f32).max(rest));
         let origin = centre - size * 0.5 + step * 0.5;
         let positions = (0..n)
             .map(|i| {
@@ -42,13 +52,14 @@ impl FluidState {
                     * 0.3;
                 origin + Vec2::new(x as f32 * step.x, y as f32 * step.y) + j
             })
-            .collect();
+            .filter(|&p| clear(p))
+            .collect::<Vec<_>>();
         FluidState {
             count: fluid.count,
             seed: fluid.seed,
             size: fluid.size,
+            velocities: vec![Vec2::ZERO; positions.len()],
             positions,
-            velocities: vec![Vec2::ZERO; n as usize],
             slot: u32::MAX,
             mix: Vec::new(),
         }

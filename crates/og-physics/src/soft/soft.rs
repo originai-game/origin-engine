@@ -297,7 +297,11 @@ pub(crate) fn soft(
             .get(&key)
             .is_none_or(|s| s.count != fluid.count || s.seed != fluid.seed || s.size != fluid.size);
         if rebuild {
-            sim.fluids.insert(key, FluidState::new(fluid, centre));
+            let near = Near::new(colliders);
+            let contact = crate::fluid::contact_radius(fluid.radius);
+            let clear = |p: Vec2| near.clear(Vec3::new(p.x, p.y, position.z), contact);
+            sim.fluids
+                .insert(key, FluidState::new(fluid, centre, clear));
         }
         if fluid.group != 0 {
             groups.entry(fluid.group).or_default().push(k);

@@ -10,6 +10,48 @@ use std::ops::{Add, AddAssign, Div, Index, IndexMut, Mul, MulAssign, Sub, SubAss
 pub(crate) const GROUP_SIZE: usize = 4;
 pub(crate) const MIN_RADIUS: f32 = 0.01;
 
+/// How near a particle of a fluid of interaction `radius` comes to a solid:
+/// the radius it is pushed out of colliders by, and the clearance its spawn
+/// lattice keeps from them.
+pub(crate) fn contact_radius(radius: f32) -> f32 {
+    radius.max(MIN_RADIUS) * 0.25
+}
+
+/// The spacing of a square (`axes` 2) or cubic (3) lattice whose particles
+/// each count `rest` by the solver's poly6 kernel of radius `radius`, self
+/// included: a fluid at rest. Seeded closer, it starts compressed, and the
+/// density projection throws it apart (5800 particles in a 1.6 by 2.4 by
+/// 3 m box, 0.13 m apart against a rest of some 0.15, flew 60 m in a
+/// second).
+pub(crate) fn rest_spacing(radius: f32, rest: f32, axes: usize) -> f32 {
+    let h = radius.max(MIN_RADIUS);
+    let count = |s: f32| {
+        let m = (h / s).ceil() as i32;
+        let mut sum = 0.0;
+        for x in -m..=m {
+            for y in -m..=m {
+                for z in if axes == 3 { -m..=m } else { 0..=0 } {
+                    let r2 = (x * x + y * y + z * z) as f32 * s * s;
+                    let q = (1.0 - r2 / (h * h)).max(0.0);
+                    sum += q * q * q;
+                }
+            }
+        }
+        sum
+    };
+    // The count falls as the lattice opens; past `h` it is the particle alone.
+    let (mut lo, mut hi) = (0.05 * h, h);
+    for _ in 0..40 {
+        let mid = 0.5 * (lo + hi);
+        if count(mid) > rest {
+            lo = mid
+        } else {
+            hi = mid
+        }
+    }
+    hi
+}
+
 pub(crate) trait Point:
     Copy
     + Send
@@ -361,7 +403,7 @@ pub(crate) fn step<V: Point>(
         mix = next_mix;
         for i in 0..n {
             let b = &bodies[owner[i]];
-            let radius = b.rule.radius.max(MIN_RADIUS) * 0.25;
+            let radius = contact_radius(b.rule.radius);
             let mut p = positions[i].world(depth);
             let mut v = velocities[i].world(0.0);
             solids.collide_point(&mut p, &mut v, radius, 0.04, mass[i], ds);

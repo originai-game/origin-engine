@@ -61,6 +61,14 @@ pub(super) fn fluids3(
     }
     let live: BTreeSet<u64> = og_core::sort::set(scene.fluids3.iter().map(|f| f.0.to_bits()));
     sim.fluids3.retain(|e, _| live.contains(e));
+    let point_world = PointWorld {
+        world: &sim.world,
+        forces,
+        air,
+        reactions,
+    };
+    let colliders = &point_world;
+    let near = Near::new(colliders);
     // Each fluid's set: its group's first four (entity order), or itself.
     let mut sets: BTreeMap<(u32, u64), Vec<usize>> = BTreeMap::new();
     let mut groups: IdMap<u32, Vec<usize>> = IdMap::new();
@@ -79,7 +87,8 @@ pub(super) fn fluids3(
                 .get(&key)
                 .is_none_or(|s| !s.positions.is_empty())
             {
-                sim.fluids3.insert(key, Fluid3State::new(&empty, *position));
+                sim.fluids3
+                    .insert(key, Fluid3State::new(&empty, *position, |_| true));
             }
             continue;
         }
@@ -88,7 +97,11 @@ pub(super) fn fluids3(
             .get(&key)
             .is_none_or(|s| s.count != fluid.count || s.seed != fluid.seed || s.size != fluid.size);
         if rebuild {
-            sim.fluids3.insert(key, Fluid3State::new(fluid, *position));
+            let contact = crate::fluid::contact_radius(fluid.radius);
+            sim.fluids3.insert(
+                key,
+                Fluid3State::new(fluid, *position, |p| near.clear(p, contact)),
+            );
         }
         if fluid.group != 0 {
             groups.entry(fluid.group).or_default().push(k);
@@ -138,13 +151,6 @@ pub(super) fn fluids3(
         })
         .sum();
     let per_task = crate::lanes::now().fluid_work;
-    let point_world = PointWorld {
-        world: &sim.world,
-        forces,
-        air,
-        reactions,
-    };
-    let colliders = &point_world;
     let gravity = flat(settings.gravity);
     let soft = crate::lanes::Soft::Fluids3d;
     crate::lanes::soft_each(soft, &mut jobs, work, per_task, |job| {

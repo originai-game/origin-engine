@@ -62,6 +62,12 @@ impl<'a> Near<'a> {
     pub fn new(world: &'a PointWorld<'a>) -> Self {
         Self { world }
     }
+    /// Whether a particle `radius` round at `p` stands clear of every
+    /// solid: in none and touching none.
+    pub fn clear(&self, p: Vec3, radius: f32) -> bool {
+        self.manifold(p, radius).iter().all(|c| c.depth <= 0.0)
+    }
+
     pub fn manifold(&self, p: Vec3, radius: f32) -> Vec<PointContact> {
         let w = self.world.world;
         let pipeline = w.broad_phase.as_query_pipeline(

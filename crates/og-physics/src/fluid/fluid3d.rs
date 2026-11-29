@@ -32,8 +32,10 @@ pub(crate) struct Fluid3State {
 
 impl Fluid3State {
     /// `count` particles on a jittered grid filling the spawn box from the
-    /// bottom up.
-    pub fn new(fluid: &Fluid3D, centre: Vec3) -> Fluid3State {
+    /// bottom up, less the points `clear` refuses: those in or touching a
+    /// solid, which the first step would push out all onto its surface, one
+    /// on another, and the pressure between them throw metres up.
+    pub fn new(fluid: &Fluid3D, centre: Vec3, clear: impl Fn(Vec3) -> bool) -> Fluid3State {
         let n = fluid
             .count
             .min(fluid.max_count.min(MAX_PARTICLES))
@@ -41,15 +43,23 @@ impl Fluid3State {
         let size = fluid.size.max(Vec3::splat(0.01));
         let mut positions = Vec::with_capacity(n as usize);
         if n > 0 {
-            // A cubic lattice of the box's volume per particle.
-            let cell = og_core::math::pow(size.x * size.y * size.z / n as f32, 1.0 / 3.0);
-            let cols = ((size.x / cell).round() as u32).max(1);
-            let deep = ((size.z / cell).round() as u32).max(1);
+            // A cubic lattice of the box's volume per particle, never closer
+            // than the fluid at rest: more than the box holds at rest stand
+            // on in rows over it.
+            let cell = og_core::math::pow(size.x * size.y * size.z / n as f32, 1.0 / 3.0).max(
+                if fluid.rest_density > 0.0 {
+                    solve::rest_spacing(fluid.radius, fluid.rest_density, 3)
+                } else {
+                    0.0
+                },
+            );
+            let cols = ((size.x / cell + 1e-3).floor() as u32).max(1);
+            let deep = ((size.z / cell + 1e-3).floor() as u32).max(1);
             let layer = cols * deep;
             let rows = n.div_ceil(layer).max(1);
             let step = Vec3::new(
                 size.x / cols as f32,
-                size.y / rows as f32,
+                (size.y / rows as f32).max(cell),
                 size.z / deep as f32,
             );
             let origin = centre - size * 0.5 + step * 0.5;
@@ -66,6 +76,7 @@ impl Fluid3State {
                 );
             }
         }
+        positions.retain(|&p| clear(p));
         Fluid3State {
             count: fluid.count,
             seed: fluid.seed,
