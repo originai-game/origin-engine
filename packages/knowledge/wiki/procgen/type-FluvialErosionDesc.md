@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `FluvialErosionDesc` (desc struct)
 
-Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). The terrain's edge and the sea are outlets; heights never fall below the outlet a sample drains to.
+Fluvial erosion by stream power (implicit, Braun & Willett 2013) on the drainage the flow and water stages route on (a priority flood, D-infinity directions, lakes draining through their outlet), sediment deposited downstream (Davy & Lague 2009) and in lakes. The terrain's edge and the sea are outlets; heights never fall below the receivers a sample drains to.
 
 A desc: every field may be omitted and takes its default; `{}` is valid.
 
@@ -17,11 +17,9 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `deposition` | `number` | `1` | 0 … 1 | — | — | Deposition coefficient G: a sample keeps G·Qs / A metres of the sediment Qs (m³) arriving from upstream (0: none). |
 | `uplift` | `number` | `0` | 0 … 1000 | `m` | — | Uplift per step on every sample that is not an outlet. |
 | `diffusion` | `number` | `0.02` | 0 … 1000 | — | — | Hillslope diffusion Kd·Δt per step (linear creep, as FastScape): smooths slope breaks a sample or two wide, such as where eroded land meets the sea. 0: none. |
-| `tile` | `number` | `256` | 16 … 4096 | — | — | Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block. |
-| `overlap` | `number` | `64` | 1 … 2048 | — | — | Samples each block reaches past its tile on every side, blending with its neighbour (at most half the tile). |
 
 ```rust
-/// Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). The terrain's edge and the sea are outlets; heights never fall below the outlet a sample drains to.
+/// Fluvial erosion by stream power (implicit, Braun & Willett 2013) on the drainage the flow and water stages route on (a priority flood, D-infinity directions, lakes draining through their outlet), sediment deposited downstream (Davy & Lague 2009) and in lakes. The terrain's edge and the sea are outlets; heights never fall below the receivers a sample drains to.
 #[og::desc]
 pub struct FluvialErosionDesc {
     /// Time steps.
@@ -49,16 +47,6 @@ pub struct FluvialErosionDesc {
     #[og::min(0)]
     #[og::max(1000)]
     pub diffusion: f32,
-    /// Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block.
-    #[og::default(256)]
-    #[og::min(16)]
-    #[og::max(4096)]
-    pub tile: u32,
-    /// Samples each block reaches past its tile on every side, blending with its neighbour (at most half the tile).
-    #[og::default(64)]
-    #[og::min(1)]
-    #[og::max(2048)]
-    pub overlap: u32,
 }
 ```
 

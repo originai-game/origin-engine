@@ -544,7 +544,6 @@ pub fn terrain_recipe(
                 run: t.run,
             },
             wire::TerrainStage::Shore(s) => Step::Shore { width: s.width },
-            wire::TerrainStage::Flow => Step::Flow,
             wire::TerrainStage::Water(w) => Step::Water(Water {
                 source: w.source,
                 width: w.width,
@@ -667,8 +666,6 @@ fn fluvial(e: &wire::FluvialErosionDesc) -> og_worldgen::simulate::Fluvial {
         deposition: e.deposition,
         uplift: e.uplift,
         diffusion: e.diffusion,
-        tile: e.tile,
-        overlap: e.overlap,
         // The recipe's sea level.
         sea: None,
     }

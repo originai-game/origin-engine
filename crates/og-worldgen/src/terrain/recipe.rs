@@ -45,9 +45,12 @@ pub enum Source {
     Heights(Arc<[f32]>),
 }
 
-/// One step of a recipe. Each reads the heights the step before it wrote;
-/// `Water`, and `Materials` bands on wetness, moisture or flow, also read
-/// the flow of the latest `Flow` step; `Materials` bands on water the
+/// One step of a recipe. Each reads the heights the step before it wrote.
+/// Whatever reads drainage routes the heights it reads on the one drainage
+/// erosion routes on ([`crate::hydrology`]): `Water` the ground as it
+/// stands, roads' fords and bridges the ground they are laid on, and
+/// `Materials` bands on wetness, moisture or flow the final ground, so no
+/// step reads a drainage the ground has since left. Bands on water read the
 /// distance to the water of the `Water` step before them.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
@@ -67,8 +70,6 @@ pub enum Step {
     Shore {
         width: f32,
     },
-    /// Routes the heights as they stand to the edge and the sea.
-    Flow,
     /// Lakes and rivers on the latest flow, their channels carved
     /// ([`water`]). At most one, and no step after it changes the ground
     /// but roads, which bridge its rivers or ford them in their beds, and
@@ -149,7 +150,6 @@ impl Step {
             Step::Thermal(_) => "thermal",
             Step::Terraces { .. } => "terraces",
             Step::Shore { .. } => "shore",
-            Step::Flow => "flow",
             Step::Water(_) => "water",
             Step::Clamp(_) => "clamp",
             Step::Channels(_) => "channels",
@@ -298,7 +298,6 @@ impl Recipe {
                 "holes: needs (columns - 1) × (rows - 1) = {cells} cells"
             ));
         }
-        let mut flowed = false;
         let mut watered = false;
         let mut slumped = false;
         // The latest materials step: it reads the final ground, so no
@@ -308,7 +307,7 @@ impl Recipe {
             let at = |key: &str| format!("stages[{i}].{key}");
             let moves = match step {
                 Step::Edit(layer) => layer.moves(),
-                _ => !matches!(step, Step::Flow | Step::Materials(_)),
+                _ => !matches!(step, Step::Materials(_)),
             };
             if let Some(m) = laid.filter(|_| moves) {
                 return Err(format!(
@@ -350,13 +349,7 @@ impl Recipe {
                     }
                     number(&at("width"), *width, 0.0, 1e6)?;
                 }
-                Step::Flow => flowed = true,
                 Step::Water(w) => {
-                    if !flowed {
-                        return Err(format!(
-                            "stages[{i}]: water reads flow; list a flow stage before it"
-                        ));
-                    }
                     if watered {
                         return Err(format!("stages[{i}]: a terrain has one water stage"));
                     }
@@ -390,11 +383,6 @@ impl Recipe {
                     if let Some(l) = layer {
                         whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
                     }
-                    if (roads.ford_at > 0.0 || roads.deep_at > 0.0) && !flowed {
-                        return Err(format!(
-                            "stages[{i}]: roads read the rivers' flow for fords and bridges; list a flow stage before them"
-                        ));
-                    }
                 }
                 Step::Plots { plots, layer } => {
                     plots.check().map_err(|e| format!("stages[{i}]: {e}"))?;
@@ -426,11 +414,6 @@ impl Recipe {
                     if m.reads(Input::Talus) && !slumped {
                         return Err(format!(
                             "stages[{i}]: a band on talus reads the scree of a thermal stage; list one before the materials"
-                        ));
-                    }
-                    if m.reads_flow() && !flowed {
-                        return Err(format!(
-                            "stages[{i}]: a band on wetness, moisture or flow reads flow; list a flow stage before the materials"
                         ));
                     }
                     let mo = &m.moisture;
@@ -500,7 +483,23 @@ impl Recipe {
         };
         let original = g.port(source, "heights")?;
         let mut heights = original;
-        let mut flowed: Option<[Port; 4]> = None;
+        // The drainage of a heights port, routed once per port: what reads
+        // drainage reads the ground it stands on, never a stale route.
+        let mut routed: Vec<(Port, [Port; 4])> = Vec::new();
+        let mut flow_of = |g: &mut Graph, h: Port| -> Result<[Port; 4], String> {
+            if let Some((_, f)) = routed.iter().find(|(p, _)| *p == h) {
+                return Ok(*f);
+            }
+            let at = g.add(FlowStage { sea: self.sea }, &[h])?;
+            let f = [
+                g.port(at, "downstream")?,
+                g.port(at, "order")?,
+                g.port(at, "gathered")?,
+                g.port(at, "filled")?,
+            ];
+            routed.push((h, f));
+            Ok(f)
+        };
         let mut water = None;
         let mut shore = None;
         // The control map under the overlay: given, or the latest materials'.
@@ -554,11 +553,6 @@ impl Recipe {
             f64::from(self.rows - 1) * lattice.spacing[1] * 0.5,
         ];
         for step in &self.steps {
-            let needs_flow = || {
-                flowed.ok_or_else(|| {
-                    format!("{}: reads flow; list a flow step before it", step.kind())
-                })
-            };
             let node = match step {
                 Step::Erosion(e) => g.add(ErosionStage(Fluvial { sea, ..*e }), &[heights])?,
                 Step::Thermal(t) => {
@@ -584,19 +578,8 @@ impl Recipe {
                     let sea = sea.ok_or("shore: needs the sea level")?;
                     g.add(ShoreStage { sea, width: *width }, &[heights])?
                 }
-                Step::Flow => {
-                    let at = g.add(FlowStage { sea }, &[heights])?;
-                    flowed = Some([
-                        g.port(at, "downstream")?,
-                        g.port(at, "order")?,
-                        g.port(at, "gathered")?,
-                        g.port(at, "filled")?,
-                    ]);
-                    continue;
-                }
                 Step::Water(w) => {
-                    let [d, o, a, _] = needs_flow()?;
-                    let at = g.add(WaterStage { sea, water: *w }, &[heights, d, o, a])?;
+                    let at = g.add(WaterStage { sea, water: *w }, &[heights])?;
                     lengths.push(g.port(at, "length")?);
                     water = Some([
                         g.port(at, "rivers")?,
@@ -637,7 +620,11 @@ impl Recipe {
                         .collect();
                     r.sea = sea;
                     let wet = r.ford_at > 0.0 || r.deep_at > 0.0;
-                    let gathered = flowed.filter(|_| wet).map(|[_, _, a, _]| a);
+                    let gathered = if wet {
+                        Some(flow_of(&mut g, heights)?[2])
+                    } else {
+                        None
+                    };
                     let standing = water.zip(shore).map(|([_, _, m], s)| [m, s]);
                     let mut inputs = vec![heights];
                     inputs.extend(gathered);
@@ -704,7 +691,7 @@ impl Recipe {
                     };
                     let mut inputs = vec![heights];
                     if stage.flow {
-                        let [_, _, a, _] = needs_flow()?;
+                        let [_, _, a, _] = flow_of(&mut g, heights)?;
                         inputs.push(a);
                     }
                     if stage.water {
@@ -769,6 +756,8 @@ impl Recipe {
             let at = g.add(ComposeStage { pages }, &inputs)?;
             control = (0..pages[2]).map(|slot| Port { node: at, slot }).collect();
         }
+        // The final ground's drainage (computed only when read).
+        let gathered = flow_of(&mut g, heights)?[2];
         Ok((
             g,
             Outputs {
@@ -782,7 +771,7 @@ impl Recipe {
                 plots,
                 water,
                 shore,
-                gathered: flowed.map(|f| f[2]),
+                gathered: Some(gathered),
                 holes,
             },
         ))
@@ -1129,29 +1118,14 @@ fn given<T: Copy>(region: Region, size: [u32; 2], data: &[T]) -> Field<T> {
     })
 }
 
-/// [`Fluvial`] over the region it is given: unlike `erode.fluvial`, the
-/// terrain's own edge is an outlet, so it is global.
+/// [`Fluvial`] over the region it is given, the terrain's own edge and the
+/// sea its outlets: one drainage over the whole terrain, global.
 struct ErosionStage(Fluvial);
 
 impl Stage for ErosionStage {
     slots!("erosion", ["heights"], ["heights"], Reach::Global);
     fn params(&self, h: &mut StableHasher) {
-        // Every field, so a new one cannot be left out of the key.
-        let Fluvial {
-            steps,
-            erosion,
-            deposition,
-            uplift,
-            diffusion,
-            tile,
-            overlap,
-            sea,
-        } = self.0;
-        h.write_u32(steps);
-        h.write_u32(tile);
-        h.write_u32(overlap);
-        float(h, &[erosion, deposition, uplift, diffusion]);
-        option(h, sea);
+        self.0.hash(h);
     }
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
         let e = simulate::fluvial(i[0].f32()?, cx.lattice, &self.0).0;
@@ -1253,8 +1227,8 @@ struct WaterStage {
     water: Water,
 }
 
-const RIVER_COLUMNS: [&str; 8] = [
-    "river", "x", "z", "level", "width", "depth", "speed", "white",
+const RIVER_COLUMNS: [&str; 9] = [
+    "river", "x", "z", "level", "width", "depth", "speed", "white", "bank",
 ];
 const LAKE_COLUMNS: [&str; 3] = ["level", "area", "depth"];
 
@@ -1291,6 +1265,7 @@ pub(super) fn decode_waters(
             depth: f(row[5]),
             speed: f(row[6]),
             white: f(row[7]),
+            bank: f(row[8]),
         });
     }
     Ok(Waters {
@@ -1316,7 +1291,7 @@ pub(super) fn decode_waters(
 impl Stage for WaterStage {
     slots!(
         "water",
-        ["heights", "downstream", "order", "gathered"],
+        ["heights"],
         ["heights", "rivers", "lakes", "lakemap", "shore", "length"],
         Reach::Global
     );
@@ -1346,18 +1321,16 @@ impl Stage for WaterStage {
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
         let v = &i[0].f32()?.data;
         let (cols, rows) = (cx.region.columns(), cx.region.rows());
-        let routed = (
-            u32s(i[1], "downstream")?,
-            u32s(i[2], "order")?,
-            i[3].f32()?.data.as_slice(),
-        );
-        let made = water::water(v, cols, rows, cell(cx), self.sea, &self.water, routed);
+        let made = water::water(v, cols, rows, cell(cx), self.sea, &self.water);
         let mut rivers = Vec::new();
         for (k, line) in made.waters.rivers.iter().enumerate() {
             for p in line {
                 rivers.push(k as u32);
                 rivers.extend(
-                    [p.x, p.z, p.level, p.width, p.depth, p.speed, p.white].map(f32::to_bits),
+                    [
+                        p.x, p.z, p.level, p.width, p.depth, p.speed, p.white, p.bank,
+                    ]
+                    .map(f32::to_bits),
                 );
             }
         }

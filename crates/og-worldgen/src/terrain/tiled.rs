@@ -26,11 +26,12 @@
 
 use super::recipe::decode_waters;
 use super::recipe::{ClampStage, MaterialsStage, PAGES, ShoreStage, TerracesStage, compose, float};
+use super::water::Carve;
 use super::{Generated, Input, Materials, Plot, Recipe, Road, Step, Waters};
 use crate::analyse::atan_degrees;
 use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store};
 use crate::region::{Field, Lattice, Region};
-use crate::simulate::{Fluvial, Thermal};
+use crate::simulate::{Fluvial, FluvialBlocks, Thermal};
 use og_core::hash::StableHasher;
 use og_core::noise::Fbm;
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
@@ -150,32 +151,10 @@ pub struct Macro {
     /// Each macro sample's lake (1 in one, else 0) and its level (NaN: no
     /// lake).
     lakes: Option<[Arc<Field<f32>>; 2]>,
-    /// The rivers' centrelines, segment by segment.
-    channels: Arc<[Channel]>,
+    /// The macro rivers' channels, carved again at the fine spacing.
+    carve: Arc<Carve>,
 }
 
-/// One segment of a river's centreline on the fine lattice: its ends in
-/// lattice metres, and at each end the water's level, half width and depth.
-#[derive(Clone, Copy, Debug)]
-struct Channel {
-    ends: [[f64; 2]; 2],
-    level: [f32; 2],
-    half: [f32; 2],
-    depth: [f32; 2],
-    /// Its band (half width, bank reach and fade) around it: lowest and
-    /// highest x and z.
-    bounds: [[f64; 2]; 2],
-}
-
-/// Metres past the water's edge a fine channel's bank may cut, and the
-/// metres it fades out over: J's banks reach up to some 60 m on the macro
-/// level; 24 m at 35° is 17 m of bank, the incision a fine channel adds
-/// below the macro one (stream I, 2048 m island).
-const BANK_REACH: f32 = 24.0;
-const BANK_FADE: f32 = 6.0;
-/// A bank's rise per metre: 1 in 1.4, about 35°, a soil bank's angle of
-/// repose (the water stage's `BANK_RUN`).
-const BANK_RISE: f32 = 1.0 / 1.4;
 /// Metres past the water's edge the hold keeps a channel as carved.
 const BANK_HOLD: f32 = 4.0;
 /// Metres a lake's ground stands under its level at least.
@@ -284,7 +263,7 @@ impl Tiled {
             }
         }
         // The steps' numbers as the single recipe checks them.
-        let mut steps = vec![Step::Flow];
+        let mut steps = Vec::new();
         steps.extend(d.steps.iter().map(|s| match s {
             DetailStep::Erosion(e) => Step::Erosion(*e),
             DetailStep::Thermal(t) => Step::Thermal(*t),
@@ -439,7 +418,7 @@ impl Tiled {
             },
             None => None,
         };
-        let mut channels = Vec::new();
+        let mut carve = Carve::default();
         let mut lakes = None;
         if let Some(w) = &water {
             let region = heights.region;
@@ -465,32 +444,19 @@ impl Tiled {
                     .collect(),
             });
             lakes = Some([mask, levels]);
-            let band = f64::from(BANK_REACH + BANK_FADE);
-            for line in &w.rivers {
-                for pair in line.windows(2) {
-                    let (a, b) = (pair[0], pair[1]);
-                    let reach = f64::from(a.width.max(b.width) * 0.5) + band;
-                    channels.push(Channel {
-                        ends: [
-                            [f64::from(a.x), f64::from(a.z)],
-                            [f64::from(b.x), f64::from(b.z)],
-                        ],
-                        level: [a.level, b.level],
-                        half: [a.width * 0.5, b.width * 0.5],
-                        depth: [a.depth, b.depth],
-                        bounds: [
-                            [
-                                f64::from(a.x.min(b.x)) - reach,
-                                f64::from(a.z.min(b.z)) - reach,
-                            ],
-                            [
-                                f64::from(a.x.max(b.x)) + reach,
-                                f64::from(a.z.max(b.z)) + reach,
-                            ],
-                        ],
-                    });
-                }
-            }
+            // The channels as the macro water stage carved them: its
+            // levee stands its freeboard over the water.
+            let rise = m
+                .steps
+                .iter()
+                .find_map(|s| match s {
+                    Step::Water(w) => Some(w.freeboard),
+                    _ => None,
+                })
+                .unwrap_or(0.0);
+            let l = m.lattice();
+            let small = l.spacing[0].min(l.spacing[1]) as f32;
+            carve = Carve::new(&w.rivers, rise, small);
         }
         Ok(Macro {
             heights,
@@ -506,7 +472,7 @@ impl Tiled {
             water,
             shore,
             lakes,
-            channels: channels.into(),
+            carve: Arc::new(carve),
         })
     }
 
@@ -528,6 +494,10 @@ impl Tiled {
         let (source, hold) = (h, g.port(src, "hold")?);
         let gathered = g.port(src, "gathered")?;
         let shore = g.port(src, "shore")?;
+        let macro_cell = {
+            let l = self.macro_level.lattice();
+            (l.spacing[0] * l.spacing[1]) as f32
+        };
         let mut control = Vec::new();
         // The latest thermal step's scree.
         let mut scree = None;
@@ -552,7 +522,11 @@ impl Tiled {
         for (i, step) in self.detail.steps.iter().enumerate() {
             h = match step {
                 DetailStep::Erosion(e) => {
-                    let n = g.add(Fluvial { sea, ..*e }, &[h])?;
+                    let stage = FluvialBlocks {
+                        fluvial: Fluvial { sea, ..*e },
+                        cell: macro_cell,
+                    };
+                    let n = g.add(stage, &[h, gathered])?;
                     g.port(n, "height")?
                 }
                 DetailStep::Thermal(t) => {
@@ -924,9 +898,6 @@ impl Stage for SourceStage {
         let mut gathered = Vec::with_capacity(r.len());
         let mut hold = Vec::with_capacity(r.len());
         let mut shore = Vec::with_capacity(r.len());
-        // Each sample's nearest river segment within its band: its
-        // distance, index and position along it (the earlier on a tie).
-        let near = self.nearest(cx);
         // The pads that reach this region (with its halo).
         let (lo, hi) = (
             cx.lattice.position(r.index(0, 0)),
@@ -998,43 +969,27 @@ impl Stage for SourceStage {
                     }
                 }
                 // A lake's ground under its level.
+                let mut lake = false;
                 if let Some([mask, levels]) = &self.m.lakes {
                     let at =
                         |v: f64, n: u32| (v.round() as i64).clamp(0, i64::from(n) - 1) as usize;
                     let level = levels.at(at(u, mc.size[0]), at(v, mc.size[1]));
                     if !level.is_nan() && upsample(mask, u, v) >= 0.5 {
                         h = h.min(level - LAKE_UNDER);
+                        lake = true;
                     }
                 }
-                // A river's channel at the fine spacing: a bowl from its
-                // water's edge to its depth, banks cut at their angle of
-                // repose and faded out past their reach; only lowered.
-                let mut wet = self
+                // A river's channel at the fine spacing: the macro water
+                // stage's own profile ([`Carve`]).
+                let c = self.m.carve.at(p[0] as f32, p[1] as f32, h, lake);
+                h = c.height;
+                held = held.max(smoothstep((BANK_HOLD - c.edge) / BANK_HOLD));
+                let wet = self
                     .m
                     .shore
                     .as_ref()
-                    .map_or(1.0e6, |s| upsample(s, u, v).max(0.0));
-                let (d, k, t) = near[row * r.columns() + col];
-                if k != u32::MAX {
-                    let c = &self.m.channels[k as usize];
-                    let lerp = |p: [f32; 2]| p[0] + (p[1] - p[0]) * t;
-                    let (level, depth) = (lerp(c.level), lerp(c.depth));
-                    let half = lerp(c.half).max(0.75 * cx.lattice.spacing[0] as f32);
-                    let d = d as f32;
-                    let (profile, keep) = if d <= half {
-                        let u = d / half;
-                        (level - depth * (1.0 - u * u), 1.0)
-                    } else {
-                        let out = d - half;
-                        (
-                            level + out * BANK_RISE,
-                            smoothstep((BANK_REACH + BANK_FADE - out) / BANK_FADE),
-                        )
-                    };
-                    h += (h.min(profile) - h) * keep;
-                    held = held.max(smoothstep((half + BANK_HOLD - d) / BANK_HOLD));
-                    wet = wet.min((d - half).max(0.0));
-                }
+                    .map_or(1.0e6, |s| upsample(s, u, v).max(0.0))
+                    .min(c.edge.max(0.0));
                 heights.push(h);
                 hold.push(held);
                 shore.push(wet);
@@ -1053,55 +1008,6 @@ impl Stage for SourceStage {
             field(hold),
             field(shore),
         ])
-    }
-}
-
-impl SourceStage {
-    /// Each sample of `cx.region`'s nearest river segment within its band
-    /// (distance, index, position along it; `u32::MAX`: none). A segment
-    /// reaches a sample by its distance alone, so every tile finds the
-    /// same one.
-    fn nearest(&self, cx: &Context) -> Vec<(f64, u32, f32)> {
-        let r = cx.region;
-        let (cols, rows) = (r.columns(), r.rows());
-        let first = r.index(0, 0);
-        let sp = cx.lattice.spacing;
-        let mut near = vec![(f64::INFINITY, u32::MAX, 0.0f32); cols * rows];
-        let band = f64::from(BANK_REACH + BANK_FADE);
-        for (k, c) in self.m.channels.iter().enumerate() {
-            let axis = |lo: f64, hi: f64, s: f64, first: i64, n: usize| {
-                let a = (lo / s).ceil() as i64 - first;
-                let b = (hi / s).floor() as i64 - first;
-                (a.max(0), b.min(n as i64 - 1))
-            };
-            let (c0, c1) = axis(c.bounds[0][0], c.bounds[1][0], sp[0], first[0], cols);
-            let (r0, r1) = axis(c.bounds[0][1], c.bounds[1][1], sp[1], first[1], rows);
-            if c1 < c0 || r1 < r0 {
-                continue;
-            }
-            let [a, b] = c.ends;
-            let (dx, dz) = (b[0] - a[0], b[1] - a[1]);
-            let l2 = dx * dx + dz * dz;
-            for row in r0 as usize..=r1 as usize {
-                for col in c0 as usize..=c1 as usize {
-                    let [x, z] = cx.lattice.position(r.index(col, row));
-                    let t = if l2 > 0.0 {
-                        (((x - a[0]) * dx + (z - a[1]) * dz) / l2).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
-                    let (px, pz) = (a[0] + dx * t - x, a[1] + dz * t - z);
-                    let d = (px * px + pz * pz).sqrt();
-                    let t = t as f32;
-                    let half = f64::from(c.half[0] + (c.half[1] - c.half[0]) * t);
-                    let slot = &mut near[row * cols + col];
-                    if d <= half + band && d < slot.0 {
-                        *slot = (d, k as u32, t);
-                    }
-                }
-            }
-        }
-        near
     }
 }
 

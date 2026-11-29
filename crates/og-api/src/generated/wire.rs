@@ -10416,8 +10416,6 @@ pub mod procgen {
         pub deposition: f32,
         pub uplift: f32,
         pub diffusion: f32,
-        pub tile: u32,
-        pub overlap: u32,
     }
 
     impl Default for FluvialErosionDesc {
@@ -10428,8 +10426,6 @@ pub mod procgen {
                 deposition: 1.0_f32,
                 uplift: Default::default(),
                 diffusion: 0.02_f32,
-                tile: 256,
-                overlap: 64,
             }
         }
     }
@@ -10447,8 +10443,6 @@ pub mod procgen {
                     "deposition" => out.deposition = wire_field_over(r, "deposition", out.deposition)?,
                     "uplift" => out.uplift = wire_field_over(r, "uplift", out.uplift)?,
                     "diffusion" => out.diffusion = wire_field_over(r, "diffusion", out.diffusion)?,
-                    "tile" => out.tile = wire_field_over(r, "tile", out.tile)?,
-                    "overlap" => out.overlap = wire_field_over(r, "overlap", out.overlap)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -10475,12 +10469,6 @@ pub mod procgen {
             w.write_key("diffusion");
             self.diffusion.to_wire(w);
             n += 1;
-            w.write_key("tile");
-            self.tile.to_wire(w);
-            n += 1;
-            w.write_key("overlap");
-            self.overlap.to_wire(w);
-            n += 1;
             n
         }
     }
@@ -10501,8 +10489,6 @@ pub mod procgen {
             o.insert("deposition".into(), self.deposition.to_json());
             o.insert("uplift".into(), self.uplift.to_json());
             o.insert("diffusion".into(), self.diffusion.to_json());
-            o.insert("tile".into(), self.tile.to_json());
-            o.insert("overlap".into(), self.overlap.to_json());
             Value::Object(o)
         }
     }
@@ -13290,7 +13276,6 @@ pub mod procgen {
         Thermal(ThermalErosionDesc),
         Terraces(TerracesDesc),
         Shore(ShoreDesc),
-        Flow,
         Water(TerrainWaterDesc),
         Clamp(ClampDesc),
         Channels(ChannelsDesc),
@@ -13310,7 +13295,7 @@ pub mod procgen {
     impl TerrainStage {
         /// The tag key and the cases' tags, in order.
         pub const TAG: &'static str = "kind";
-        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "water", "clamp", "channels", "preserve", "materials", "roads", "plots", "edit"];
+        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "water", "clamp", "channels", "preserve", "materials", "roads", "plots", "edit"];
         /// This case's tag.
         pub fn tag(&self) -> &'static str {
             match self {
@@ -13318,7 +13303,6 @@ pub mod procgen {
                 Self::Thermal(_) => "thermal",
                 Self::Terraces(_) => "terraces",
                 Self::Shore(_) => "shore",
-                Self::Flow => "flow",
                 Self::Water(_) => "water",
                 Self::Clamp(_) => "clamp",
                 Self::Channels(_) => "channels",
@@ -13339,10 +13323,6 @@ pub mod procgen {
                 "thermal" => Self::Thermal(ThermalErosionDesc::from_wire(r)?),
                 "terraces" => Self::Terraces(TerracesDesc::from_wire(r)?),
                 "shore" => Self::Shore(ShoreDesc::from_wire(r)?),
-                "flow" => {
-                    r.skip_value()?;
-                    Self::Flow
-                }
                 "water" => Self::Water(TerrainWaterDesc::from_wire(r)?),
                 "clamp" => Self::Clamp(ClampDesc::from_wire(r)?),
                 "channels" => Self::Channels(ChannelsDesc::from_wire(r)?),
@@ -13364,7 +13344,6 @@ pub mod procgen {
                 Self::Thermal(p) => p.write_wire_fields(w),
                 Self::Terraces(p) => p.write_wire_fields(w),
                 Self::Shore(p) => p.write_wire_fields(w),
-                Self::Flow => 0,
                 Self::Water(p) => p.write_wire_fields(w),
                 Self::Clamp(p) => p.write_wire_fields(w),
                 Self::Channels(p) => p.write_wire_fields(w),
@@ -13387,7 +13366,6 @@ pub mod procgen {
                 Self::Thermal(p) => p.to_json(),
                 Self::Terraces(p) => p.to_json(),
                 Self::Shore(p) => p.to_json(),
-                Self::Flow => Value::Object(Map::new()),
                 Self::Water(p) => p.to_json(),
                 Self::Clamp(p) => p.to_json(),
                 Self::Channels(p) => p.to_json(),

@@ -33,4 +33,4 @@ pub struct EditRaiseDesc {
 }
 ```
 
-<sub>Module `procgen` line 1549</sub>
+<sub>Module `procgen` line 1539</sub>

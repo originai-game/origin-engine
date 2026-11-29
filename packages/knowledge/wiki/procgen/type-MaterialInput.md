@@ -15,9 +15,9 @@ A string: one of the variants below. The zero value is `"height"`.
 | `"height"` | Metres above the terrain's origin. |
 | `"slope"` | Degrees from level, 0 to 90. |
 | `"convexity"` | Metres the ground stands above the mean height of the square `convexity` metres wide around it: positive on crests and ridges, negative in hollows, gullies and at a cliff's foot. |
-| `"wetness"` | The topographic wetness index ln(a / tan slope) over the latest flow: about 0 to 4 on crests, 8 to 15 in wet hollows and valley floors. Needs a flow stage before. |
-| `"moisture"` | The moisture field (the stage's `moisture`), 0 to 1. Needs a flow stage before. |
-| `"flow"` | The upslope area draining through the sample, in m². Needs a flow stage before. |
+| `"wetness"` | The topographic wetness index ln(a / tan slope) over the final ground's drainage: about 0 to 4 on crests, 8 to 15 in wet hollows and valley floors. |
+| `"moisture"` | The moisture field (the stage's `moisture`), 0 to 1, from the final ground's drainage. |
+| `"flow"` | The upslope area draining through the sample over the final ground, in m². |
 | `"exposure"` | The cosine between the ground's normal and the stage's `exposure` direction: 1 facing it, -1 facing away. |
 | `"noise"` | World-space fractal noise in -1..1 (the stage's `breakup` wavelength and octaves). |
 | `"water"` | Metres to the nearest river, lake or sea of the water stage before the materials (1000000 everywhere without one): 0 to a few metres for wet banks and shores. |
@@ -32,11 +32,11 @@ pub enum MaterialInput {
     slope,
     /// Metres the ground stands above the mean height of the square `convexity` metres wide around it: positive on crests and ridges, negative in hollows, gullies and at a cliff's foot.
     convexity,
-    /// The topographic wetness index ln(a / tan slope) over the latest flow: about 0 to 4 on crests, 8 to 15 in wet hollows and valley floors. Needs a flow stage before.
+    /// The topographic wetness index ln(a / tan slope) over the final ground's drainage: about 0 to 4 on crests, 8 to 15 in wet hollows and valley floors.
     wetness,
-    /// The moisture field (the stage's `moisture`), 0 to 1. Needs a flow stage before.
+    /// The moisture field (the stage's `moisture`), 0 to 1, from the final ground's drainage.
     moisture,
-    /// The upslope area draining through the sample, in m². Needs a flow stage before.
+    /// The upslope area draining through the sample over the final ground, in m².
     flow,
     /// The cosine between the ground's normal and the stage's `exposure` direction: 1 facing it, -1 facing away.
     exposure,
@@ -49,4 +49,4 @@ pub enum MaterialInput {
 }
 ```
 
-<sub>Module `procgen` line 1115</sub>
+<sub>Module `procgen` line 1105</sub>

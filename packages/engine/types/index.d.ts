@@ -5070,7 +5070,7 @@ export interface RidgeMaskDesc {
 }
 
 /**
- * Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). The terrain's edge and the sea are outlets; heights never fall below the outlet a sample drains to.
+ * Fluvial erosion by stream power (implicit, Braun & Willett 2013) on the drainage the flow and water stages route on (a priority flood, D-infinity directions, lakes draining through their outlet), sediment deposited downstream (Davy & Lague 2009) and in lakes. The terrain's edge and the sea are outlets; heights never fall below the receivers a sample drains to.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -5111,20 +5111,6 @@ export interface FluvialErosionDesc {
    * @range 0..1000
    */
   readonly diffusion?: number;
-  /**
-   * Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block.
-   *
-   * @default 256
-   * @range 16..4096
-   */
-  readonly tile?: number;
-  /**
-   * Samples each block reaches past its tile on every side, blending with its neighbour (at most half the tile).
-   *
-   * @default 64
-   * @range 1..2048
-   */
-  readonly overlap?: number;
 }
 
 /**
@@ -5210,7 +5196,7 @@ export interface ThermalErosionDesc {
 }
 
 /**
- * The terrain's water on the latest flow: lakes where the ground holds water, rivers down the drainage from where enough ground drains to them, their channels carved with banks, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
+ * The terrain's water on the heights as they stand, routed on the drainage erosion and flow use: lakes where the ground holds water (each draining through its outlet), rivers down the drainage from where enough ground drains to them, falls where the water leaves a ledge, their channels carved with banks and a low levee beside the water, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -5359,9 +5345,9 @@ export interface MoistureDesc {
  * - `"height"`: Metres above the terrain's origin.
  * - `"slope"`: Degrees from level, 0 to 90.
  * - `"convexity"`: Metres the ground stands above the mean height of the square `convexity` metres wide around it: positive on crests and ridges, negative in hollows, gullies and at a cliff's foot.
- * - `"wetness"`: The topographic wetness index ln(a / tan slope) over the latest flow: about 0 to 4 on crests, 8 to 15 in wet hollows and valley floors. Needs a flow stage before.
- * - `"moisture"`: The moisture field (the stage's `moisture`), 0 to 1. Needs a flow stage before.
- * - `"flow"`: The upslope area draining through the sample, in m². Needs a flow stage before.
+ * - `"wetness"`: The topographic wetness index ln(a / tan slope) over the final ground's drainage: about 0 to 4 on crests, 8 to 15 in wet hollows and valley floors.
+ * - `"moisture"`: The moisture field (the stage's `moisture`), 0 to 1, from the final ground's drainage.
+ * - `"flow"`: The upslope area draining through the sample over the final ground, in m².
  * - `"exposure"`: The cosine between the ground's normal and the stage's `exposure` direction: 1 facing it, -1 facing away.
  * - `"noise"`: World-space fractal noise in -1..1 (the stage's `breakup` wavelength and octaves).
  * - `"water"`: Metres to the nearest river, lake or sea of the water stage before the materials (1000000 everywhere without one): 0 to a few metres for wet banks and shores.
@@ -6485,9 +6471,7 @@ export type TerrainStage =
   | ({ readonly kind: "terraces" } & TerracesDesc)
   /** The shore around the sea level. */
   | ({ readonly kind: "shore" } & ShoreDesc)
-  /** Routes the heights as they stand (depressions filled) to the edge and the sea. Water and the materials' wetness, moisture and flow read the latest flow; list it again after a step whose drainage they should see. */
-  | { readonly kind: "flow" }
-  /** Lakes and rivers on the latest flow, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it. */
+  /** Lakes and rivers on the heights as they stand, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it. */
   | ({ readonly kind: "water" } & TerrainWaterDesc)
   /** The heights limited to a range. */
   | ({ readonly kind: "clamp" } & ClampDesc)
@@ -6589,7 +6573,7 @@ export interface TerrainDetailNoiseDesc {
  * One step of a terrain's detail level, run on every tile in the order the stages list them. Each reaches a bounded distance, so a tile computes its edge as its neighbour does.
  */
 export type TerrainDetailStage =
-  /** Fluvial erosion on the lattice's blocks (its `tile` and `overlap` in fine samples): local gullies and fans over the macro drainage. */
+  /** Fluvial erosion over the macro drainage: each fine sample's drainage area is the macro flow's under it (the macro level lists a flow step), its fall routed on blocks of the lattice, so channels deepen where the macro rivers run and no block edge gathers water. */
   | ({ readonly kind: "erosion" } & FluvialErosionDesc)
   /** Thermal erosion down the talus slope. */
   | ({ readonly kind: "thermal" } & ThermalErosionDesc)

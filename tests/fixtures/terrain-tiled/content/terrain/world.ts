@@ -2,7 +2,7 @@ import { file, ref } from "@origingame/engine/author";
 
 // A 4 x 4 tiled world, 2048 m square (tile lines at -512, 0 and 512 m).
 // Macro: 257² over the world (8 m a sample): erosion over the whole of it,
-// flow, rivers and lakes, roads, sites and levelled plots. Detail: tiles
+// drainage, rivers and lakes, roads, sites and levelled plots. Detail: tiles
 // of 257 samples (2 m) with ridged world-space noise faded in by height,
 // local erosion and thermal, the materials per tile, then rock breakup.
 export default file.terrain({
@@ -10,8 +10,7 @@ export default file.terrain({
     size: { x: 2048, y: 2048 }, columns: 257, rows: 257, seed: 11, sea: 4,
     noise: { minHeight: -30, maxHeight: 260, octaves: 6, frequency: 2.5, gain: 0.5, warp: 0.4, mask: { kind: "island", falloff: 0.5 } },
     stages: [
-      { kind: "erosion", steps: 80, erosion: 0.003, tile: 128, overlap: 32, uplift: 0.2 },
-      { kind: "flow" },
+      { kind: "erosion", steps: 80, erosion: 0.003, uplift: 0.2 },
       { kind: "water", source: 60000, width: 3, maxWidth: 24, depth: 0.6, maxDepth: 3, bank: 4 },
       { kind: "roads", points: [{ x: -620, y: -420 }, { x: 380, y: -150 }, { x: -150, y: 520 }, { x: 560, y: 480 }],
         sites: { count: 3, spacing: 400, least: 0.1, slope: { min: 0, max: 14, fade: 10 }, height: { min: 6, max: 200, fade: 10 }, water: { min: 0, max: 400, fade: 200 } }, ford: 300, deep: 2000, layer: 3 },
@@ -21,7 +20,7 @@ export default file.terrain({
       tilesX: 4, tilesZ: 4, samples: 257,
       noise: { kind: "ridged", octaves: 9, wavelength: 380, gain: 0.55, amplitude: 14, warp: 30, fadeBottom: 10, fadeTop: 150, floor: 0.55 },
       stages: [
-        { kind: "erosion", steps: 40, erosion: 0.004, tile: 128, overlap: 32 },
+        { kind: "erosion", steps: 40, erosion: 0.004 },
         { kind: "thermal", talus: 38, iterations: 6 },
         { kind: "shore", width: 2 },
         { kind: "materials", moisture: { noise: 0.3, gain: 0.45, scale: 40 }, convexity: 24, breakup: { wavelength: 30 }, rules: [

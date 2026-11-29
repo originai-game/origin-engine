@@ -29,7 +29,6 @@ export default file.terrain({
           { kind: "smooth", area: { kind: "circle", centre: { x: -20, y: 10 }, radius: 17 }, radius: 3, strength: 0.6 },
         ],
       },
-      { kind: "flow" },
       { kind: "water", source: 4000, width: 2, bank: 2 },
       { kind: "materials", rules: [
         { layer: 0, bands: [{ input: "slope", max: 28, fade: 4, breakup: 4 }] },

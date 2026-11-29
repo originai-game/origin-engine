@@ -16,8 +16,7 @@ Tagged by `kind`.
 | `kind: "thermal"` | [`ThermalErosionDesc`](../procgen/type-ThermalErosionDesc.md#type-ThermalErosionDesc) | Thermal erosion down the talus slope. |
 | `kind: "terraces"` | [`TerracesDesc`](../procgen/type-TerracesDesc.md#type-TerracesDesc) | Terraces. |
 | `kind: "shore"` | [`ShoreDesc`](../procgen/type-ShoreDesc.md#type-ShoreDesc) | The shore around the sea level. |
-| `kind: "flow"` | — | Routes the heights as they stand (depressions filled) to the edge and the sea. Water and the materials' wetness, moisture and flow read the latest flow; list it again after a step whose drainage they should see. |
-| `kind: "water"` | [`TerrainWaterDesc`](../procgen/type-TerrainWaterDesc.md#type-TerrainWaterDesc) | Lakes and rivers on the latest flow, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it. |
+| `kind: "water"` | [`TerrainWaterDesc`](../procgen/type-TerrainWaterDesc.md#type-TerrainWaterDesc) | Lakes and rivers on the heights as they stand, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it. |
 | `kind: "clamp"` | [`ClampDesc`](../procgen/type-ClampDesc.md#type-ClampDesc) | The heights limited to a range. |
 | `kind: "channels"` | [`ChannelsDesc`](../procgen/type-ChannelsDesc.md#type-ChannelsDesc) | Authored channels. |
 | `kind: "preserve"` | [`PreserveDesc`](../procgen/type-PreserveDesc.md#type-PreserveDesc) | Blends back toward the source. |
@@ -38,9 +37,7 @@ pub enum TerrainStage {
     terraces(TerracesDesc),
     /// The shore around the sea level.
     shore(ShoreDesc),
-    /// Routes the heights as they stand (depressions filled) to the edge and the sea. Water and the materials' wetness, moisture and flow read the latest flow; list it again after a step whose drainage they should see.
-    flow,
-    /// Lakes and rivers on the latest flow, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it.
+    /// Lakes and rivers on the heights as they stand, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it.
     water(TerrainWaterDesc),
     /// The heights limited to a range.
     clamp(ClampDesc),
@@ -59,4 +56,4 @@ pub enum TerrainStage {
 }
 ```
 
-<sub>Module `procgen` line 1777</sub>
+<sub>Module `procgen` line 1767</sub>

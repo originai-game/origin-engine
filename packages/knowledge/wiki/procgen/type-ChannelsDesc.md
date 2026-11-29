@@ -23,4 +23,4 @@ pub struct ChannelsDesc {
 }
 ```
 
-<sub>Module `procgen` line 1288</sub>
+<sub>Module `procgen` line 1278</sub>

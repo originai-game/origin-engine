@@ -13,7 +13,6 @@ export default file.terrain({
   generate: {
     size: { x: SIZE, y: SIZE }, columns: SAMPLES, rows: SAMPLES, seed: 3, sea: 0,
     stages: [
-      { kind: 'flow' },
       // The path, trodden a hand's breadth into the turf (layer 2).
       { kind: 'roads', paths: [PATH.map(([x, z]) => ({ x, y: z }))], smooth: 0, layer: 2,
         section: { width: 1.2, shoulder: 0, depth: 0.09, reach: 0.6, round: 0.4, raise: false } },

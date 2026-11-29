@@ -33,7 +33,6 @@
         { "kind": "terraces", "base": -20, "step": 6, "blend": 0.4 },
         { "kind": "shore", "width": 3 },
         { "kind": "clamp", "minHeight": -20, "maxHeight": 90 },
-        { "kind": "flow" },
         { "kind": "water", "source": 20000, "width": 8, "maxWidth": 30, "depth": 1.5, "bank": 6 },
         {
           "kind": "materials", "moisture": { "noise": 0.3, "gain": 0.45 }, "breakup": { "wavelength": 30 },
@@ -54,7 +53,6 @@
       "noise": { "minHeight": -10, "maxHeight": 60, "octaves": 5, "frequency": 2, "gain": 0.5, "mask": { "kind": "island", "falloff": 0.5 } },
       "stages": [
         { "kind": "erosion", "steps": 10, "tile": 16, "overlap": 4 },
-        { "kind": "flow" },
         { "kind": "water", "source": 200, "width": 4, "depth": 1 }
       ],
       "detail": {
@@ -99,7 +97,6 @@
             { "kind": "hole", "area": { "kind": "circle", "centre": { "x": -300, "y": -250 }, "radius": 18 } }
           ]
         },
-        { "kind": "flow" },
         {"kind": "materials", "rules": [{"layer": 0, "bands": [{"input": "slope", "max": 25, "fade": 2}]}, {"layer": 1, "bands": [{"input": "slope", "min": 25, "max": 90, "fade": 2}]}]},
         {
           "kind": "edit",

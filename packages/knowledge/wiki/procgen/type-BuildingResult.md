@@ -46,4 +46,4 @@ pub struct BuildingResult {
 }
 ```
 
-<sub>Module `procgen` line 3059</sub>
+<sub>Module `procgen` line 3047</sub>

@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `TerrainWaterDesc` (desc struct)
 
-The terrain's water on the latest flow: lakes where the ground holds water, rivers down the drainage from where enough ground drains to them, their channels carved with banks, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
+The terrain's water on the heights as they stand, routed on the drainage erosion and flow use: lakes where the ground holds water (each draining through its outlet), rivers down the drainage from where enough ground drains to them, falls where the water leaves a ledge, their channels carved with banks and a low levee beside the water, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
 
 A desc: every field may be omitted and takes its default; `{}` is valid.
 
@@ -25,7 +25,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `lakeArea` | `number` | `600` | 0 … 1000000000000 | `m2` | — | The smallest basin kept as a lake. |
 
 ```rust
-/// The terrain's water on the latest flow: lakes where the ground holds water, rivers down the drainage from where enough ground drains to them, their channels carved with banks, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
+/// The terrain's water on the heights as they stand, routed on the drainage erosion and flow use: lakes where the ground holds water (each draining through its outlet), rivers down the drainage from where enough ground drains to them, falls where the water leaves a ledge, their channels carved with banks and a low levee beside the water, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
 #[og::desc]
 pub struct TerrainWaterDesc {
     /// The ground draining to a point before a river starts there.
@@ -96,4 +96,4 @@ pub struct TerrainWaterDesc {
 }
 ```
 
-<sub>Module `procgen` line 1010</sub>
+<sub>Module `procgen` line 1000</sub>

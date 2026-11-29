@@ -246,11 +246,10 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
         "generate": {
             "size": {"x": 29, "y": 13}, "columns": 3, "rows": 2, "seed": 16777219,
             "stages": [
-                {"kind": "erosion", "steps": 17, "tile": 32},
+                {"kind": "erosion", "steps": 17},
                 {"kind": "thermal", "talus": 32, "iterations": 3},
                 {"kind": "channels", "lines": [{"points": [{"x": -1, "y": 3, "z": 2}, {"x": 4, "y": 2, "z": 7}], "width": 2.5, "river": true}]},
                 {"kind": "preserve", "border": 1},
-                {"kind": "flow"},
                 {"kind": "materials", "rules": [{"layer": 0, "weight": 0.7, "bands": [{"input": "height", "min": -13, "max": 7, "fade": 2, "breakup": 0.5}]}]},
                 {"kind": "edit", "mask": {"minSlope": 4, "slopeFade": 2}, "edits": [
                     {"kind": "paint", "area": {"kind": "circle", "centre": {"x": -2, "y": 3}, "radius": 2}, "layer": 0},
@@ -300,14 +299,14 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
     };
     // The IDL's reader filled what the fixture left out with its defaults.
     let generate = decoded.generate.unwrap().0;
-    assert_eq!((generate.seed, generate.stages.len()), (16777219, 7));
+    assert_eq!((generate.seed, generate.stages.len()), (16777219, 6));
     let og_api::wire::TerrainStage::Erosion(erosion) = &generate.stages[0] else {
         panic!("the first stage is erosion")
     };
-    assert_eq!((erosion.steps, erosion.tile, erosion.overlap), (17, 32, 64));
+    assert_eq!((erosion.steps, erosion.diffusion), (17, 0.02));
     field.validate().unwrap();
     assert_eq!(field.heights, [-2., 3., 7., 11., -13., 17.]);
-    let og_api::wire::TerrainStage::Edit(edit) = &generate.stages[6] else {
+    let og_api::wire::TerrainStage::Edit(edit) = &generate.stages[5] else {
         panic!("the last stage is an edit layer")
     };
     let og_api::wire::TerrainEditOp::Flatten(flatten) = &edit.edits[1] else {
@@ -354,12 +353,12 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
         ("terrain", "/preserve", json!("base/field/cliffs")),
         (
             "terrain",
-            "/generate/stages/6/edits/0",
+            "/generate/stages/5/edits/0",
             json!({"kind": "paint", "area": {"kind": "square"}}),
         ),
         (
             "terrain",
-            "/generate/stages/6/edits/1",
+            "/generate/stages/5/edits/1",
             json!({"kind": "flatten", "strength": 1.5}),
         ),
         ("theme", "/pack", json!("{\"scheme\":\"dark\"}")),

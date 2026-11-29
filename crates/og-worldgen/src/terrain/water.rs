@@ -1,49 +1,60 @@
-//! The terrain's water: lakes filled where the ground holds water, rivers
-//! traced down the drainage from where enough ground drains to them, their
-//! channels carved with banks, and the distance to water every material band
-//! can read.
+//! The terrain's water: lakes where the ground holds water, rivers traced
+//! down the drainage from where enough ground drains to them, their
+//! channels carved, and the distance to water every material band reads.
 //!
-//! **Lakes.** A priority flood without ε from the outlets (the edge and the
-//! sea) raises every sample to the lowest level water could stand at over
-//! it (Barnes et al. 2014); a 4-connected run of raised samples at one
-//! level is a basin, kept as a lake when it is at least `lake_depth` deep
-//! and `lake_area` wide, its level its spill height.
+//! **Drainage.** One solve over the whole terrain ([`crate::hydrology`]),
+//! the priority flood, D∞ directions and lakes erosion routes on too. A
+//! lake is an 8-connected run of flooded samples at one spill level, kept
+//! when at least `lake_depth` deep and `lake_area` wide; all of its water
+//! leaves by its outlet, so a lake rivers run into gathers their water
+//! where its own river starts.
 //!
-//! **Rivers.** A sample whose drainage (the flow stage's gathered samples,
-//! times a cell's area) reaches `source` starts a river, and the river
-//! runs down the flow's steepest-descent route to the sea, the edge, a
-//! lake or a larger river. At each confluence the branch carrying more
-//! water goes on; the other ends there. A lake's outlet starts a river at
-//! its pour point. The route's sample-to-sample steps are smoothed into a
-//! centreline, and along it the river widens and deepens with its
-//! discharge by the hydraulic-geometry exponents of Leopold & Maddock
-//! (1953, *The Hydraulic Geometry of Stream Channels*): width as `Q^0.5`,
-//! depth as `Q^0.4`, here with the catchment's area standing for `Q`. Its
-//! water stands `freeboard` below the lower ground across it and never
-//! rises downstream; its current is Manning's, `v = R^⅔ S^½ / n` (Chow,
-//! *Open-Channel Hydraulics*, 1959, §5-6), with Jarrett's roughness on
-//! steep reaches, and where the Froude number
+//! **Rivers.** A sample whose drainage (times a cell's area) reaches
+//! `source` starts a river, and the river runs down the main receivers to
+//! the sea, the edge, a lake or a larger river: at each confluence the
+//! branch carrying more water goes on. A kept lake's outlet starts a river.
+//! Along it the river widens and deepens with its catchment by the
+//! hydraulic-geometry exponents of Leopold & Maddock (1953, *The Hydraulic
+//! Geometry of Stream Channels*): width as `Q^0.5`, depth as `Q^0.4`, the
+//! catchment's area standing for `Q`. Its current is Manning's,
+//! `v = R^⅔ S^½ / n` (Chow, *Open-Channel Hydraulics*, 1959, §5-6), with
+//! Jarrett's roughness on steep reaches, and where the Froude number
 //! `v / √(g·d)` passes 1, or the reach falls as steeply as a step-pool or
 //! cascade channel, the water breaks white.
 //!
-//! **Channels.** The route is eased off the lattice's eight directions and
-//! laid as stations of the shared spline mechanism ([`crate::spline`]);
-//! its channel is that mechanism's conform with a bowl bed meeting the
-//! waterline at the water's edge and banks cut up to the ground no steeper
-//! than about 35°, reaching `bank` metres (more where the river cut
-//! deeper), never raising the ground.
+//! **Centrelines.** The route's samples are eased and laid as a Catmull-Rom
+//! curve through every one of them, then drawn into the valley floor: each
+//! station moves across toward the lowest ground under the water, a few
+//! passes eased between, so easing the lattice's steps never lifts a river
+//! onto the spur of a bend. The water stands `freeboard` below the lowest
+//! ground across its channel and never rises downstream. A tributary ends
+//! on its river's waterline at its river's level, and a river enters and
+//! leaves a lake at the lake's level where the lake's surface begins, each
+//! running on a little under the other body's surface.
+//!
+//! **Falls.** Where the water drops steeper than 45° it leaves the lip as a
+//! jet thrown level at the brink's speed (the brink's depth 0.715 of the
+//! critical depth, Rouse 1936) and lands in its pool the ballistic range on,
+//! `v·√(2H/g)`: the course runs from lip to foot in one step, the ground
+//! under the jet is cut clear of it and its pool scoured as Veronese (1937)
+//! found plunge pools scour, `1.9 H^0.225 q^0.54`.
+//!
+//! **Channels.** One profile per sample ([`Carve`]), shared by the water
+//! stage and a tiled terrain's fine re-carve: a bowl bed meeting the
+//! waterline at the river's width, banks cut no steeper than about 35° up
+//! to their reach, and within a levee's width of the waterline the ground
+//! raised to the water's level and up to `freeboard` over it where it lay
+//! lower: the water never hangs over lower ground, and its edge always
+//! meets rising ground. Under a fall's jet the bed runs straight from the
+//! lip's to the pool's, below the jet's arc, and the pool is scoured.
 //!
 //! Every number here is the stage's; IEEE `+ - * /`, `sqrt` and
 //! comparisons only, in a fixed order, so every host gives the same bits.
 
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
-
 use og_core::glam::Vec3;
 use og_timeline::{Path, PathDesc, PathKind};
 
-use super::{NEIGHBOURS, NONE, key};
-use crate::region::{Field, Lattice, Region};
+use crate::hydrology::{Drainage, NONE};
 use crate::spline;
 
 /// The water stage's numbers.
@@ -100,8 +111,8 @@ pub struct RiverPoint {
     pub z: f32,
     /// The water's level (m).
     pub level: f32,
-    /// The water's width as drawn (m): past the waterline the surface runs
-    /// on under the banks a little, so its edge never shows a gap.
+    /// The water's width at its waterline (m), where its surface meets the
+    /// banks.
     pub width: f32,
     /// The water's depth over the bed mid-stream (m).
     pub depth: f32,
@@ -109,6 +120,8 @@ pub struct RiverPoint {
     pub speed: f32,
     /// How white the water breaks (0 to 1): its Froude number past 1.
     pub white: f32,
+    /// How far past the waterline its banks are cut (m).
+    pub bank: f32,
 }
 
 /// A basin of still water at its spill level.
@@ -145,18 +158,32 @@ pub(super) struct Made {
     pub length: f32,
 }
 
-/// How far below a body it runs into a river's last point lies, so where
-/// the two overlap the body's surface is the one seen (m).
+/// How far under a body a river's end that runs into it lies, so where the
+/// two overlap the body's surface is the one seen (m); and the metres over
+/// which it slips under, ending level with the body where it meets it.
 const UNDER: f32 = 0.03;
-/// Gravity for the Froude number (m/s²).
+const TUCK: f32 = 1.5;
+/// Gravity (m/s²).
 const G: f32 = 9.81;
 /// The bank's steepest run per metre the river cut below the ground:
 /// 1.4 m per metre is about 35°, a soil bank's angle of repose.
-const BANK_RUN: f32 = 1.4;
+pub(crate) const BANK_RUN: f32 = 1.4;
 /// The slowest and fastest current drawn (m/s): Manning's law has no
 /// floor on a dead-flat reach, and above some 6 m/s natural channels
 /// armour and widen rather than run faster.
 const SPEED: [f32; 2] = [0.05, 6.0];
+/// The lowest drop a river leaves as a fall (m): below it the water steps
+/// and breaks white over the ledge instead of leaving it.
+const FALL_DROP: f32 = 0.5;
+
+/// Whether a river's course falls from one point to the next, `drop`
+/// metres over a `run` across, as a fall: a jet leaving its lip. The water
+/// stage lays each fall as one step from its lip to where its jet lands,
+/// never farther than the drop; every other step of a course is no steeper
+/// than 45° or drops less than [`FALL_DROP`].
+pub fn is_fall(drop: f32, run: f32) -> bool {
+    drop >= FALL_DROP && drop >= run
+}
 
 /// `x^(1/n)` for `x ≥ 0` by Newton's method from a power of two, in IEEE
 /// arithmetic only.
@@ -176,7 +203,9 @@ fn root(x: f32, n: u32) -> f32 {
     y
 }
 
-/// The heights bilinearly at lattice metres `(x, z)`, clamped to the grid.
+/// The ground at lattice metres `(x, z)`, clamped to the grid: on the
+/// triangle the terrain draws there (`og_core::math::heightfield_triangle`),
+/// so a level read off it is the level of the ground drawn.
 fn sample(h: &[f32], cols: usize, rows: usize, cell: [f32; 2], x: f32, z: f32) -> f32 {
     let u = (x / cell[0]).clamp(0.0, (cols - 1) as f32);
     let v = (z / cell[1]).clamp(0.0, (rows - 1) as f32);
@@ -184,11 +213,9 @@ fn sample(h: &[f32], cols: usize, rows: usize, cell: [f32; 2], x: f32, z: f32) -
         (u.floor() as usize).min(cols - 2),
         (v.floor() as usize).min(rows - 2),
     );
-    let (fu, fv) = (u - c as f32, v - r as f32);
     let at = |c: usize, r: usize| h[r * cols + c];
-    let a = at(c, r) + (at(c + 1, r) - at(c, r)) * fu;
-    let b = at(c, r + 1) + (at(c + 1, r + 1) - at(c, r + 1)) * fu;
-    a + (b - a) * fv
+    let corners = [at(c, r), at(c + 1, r), at(c, r + 1), at(c + 1, r + 1)];
+    og_core::math::heightfield_triangle(corners, u - c as f32, v - r as f32).0
 }
 
 /// The steepest reach still read as plane bed (Montgomery & Buffington
@@ -280,101 +307,6 @@ fn steps(points: &mut [RiverPoint], along: &[f32], river: u64) {
     }
 }
 
-/// Lakes: each sample's flat fill level and the kept basins.
-fn lakes(
-    h: &[f32],
-    cols: usize,
-    rows: usize,
-    cell: [f32; 2],
-    sea: Option<f32>,
-    p: &Water,
-) -> (Vec<u32>, Vec<Lake>) {
-    let n = h.len();
-    let mut level = h.to_vec();
-    let mut seen = vec![false; n];
-    let mut queue = BinaryHeap::new();
-    for i in 0..n {
-        let (c, r) = (i % cols, i / cols);
-        let edge = c == 0 || r == 0 || c == cols - 1 || r == rows - 1;
-        if edge || sea.is_some_and(|s| h[i] < s) {
-            seen[i] = true;
-            queue.push(Reverse((key(level[i]), i as u32)));
-        }
-    }
-    while let Some(Reverse((_, i))) = queue.pop() {
-        let i = i as usize;
-        let (c, r) = ((i % cols) as i32, (i / cols) as i32);
-        for &(dc, dr) in &NEIGHBOURS {
-            let (qc, qr) = (c + dc, r + dr);
-            if qc < 0 || qr < 0 || qc >= cols as i32 || qr >= rows as i32 {
-                continue;
-            }
-            let q = qr as usize * cols + qc as usize;
-            if !seen[q] {
-                seen[q] = true;
-                level[q] = level[q].max(level[i]);
-                queue.push(Reverse((key(level[q]), q as u32)));
-            }
-        }
-    }
-    let wet = |i: usize| level[i] > h[i];
-    let mut map = vec![0u32; n];
-    let mut label = vec![NONE; n];
-    let mut found = Vec::new();
-    let mut stack = Vec::new();
-    let area = cell[0] * cell[1];
-    for start in 0..n {
-        if !wet(start) || label[start] != NONE {
-            continue;
-        }
-        let id = found.len() as u32;
-        let l = level[start];
-        let (mut count, mut deepest) = (0u32, 0.0f32);
-        let mut members = Vec::new();
-        label[start] = id;
-        stack.push(start);
-        while let Some(i) = stack.pop() {
-            count += 1;
-            deepest = deepest.max(l - h[i]);
-            members.push(i);
-            let (c, r) = (i % cols, i / cols);
-            let mut visit = |q: usize| {
-                if wet(q) && label[q] == NONE && level[q].to_bits() == l.to_bits() {
-                    label[q] = id;
-                    stack.push(q);
-                }
-            };
-            if c > 0 {
-                visit(i - 1);
-            }
-            if c + 1 < cols {
-                visit(i + 1);
-            }
-            if r > 0 {
-                visit(i - cols);
-            }
-            if r + 1 < rows {
-                visit(i + cols);
-            }
-        }
-        found.push((l, count as f32 * area, deepest, members));
-    }
-    let mut kept = Vec::new();
-    for (l, a, d, members) in found {
-        if a >= p.lake_area && d >= p.lake_depth {
-            kept.push(Lake {
-                level: l,
-                area: a,
-                depth: d,
-            });
-            for i in members {
-                map[i] = kept.len() as u32;
-            }
-        }
-    }
-    (map, kept)
-}
-
 /// How a traced route ends.
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum End {
@@ -393,8 +325,8 @@ struct Route {
     /// The lake it drains, when it starts at a lake's outlet.
     from: Option<usize>,
     end: End,
-    /// The river it joins and the vertex there, for `End::Join`.
-    target: Option<(usize, usize)>,
+    /// The river it joins, for `End::Join`.
+    target: Option<usize>,
 }
 
 /// Exact squared Euclidean distance in one dimension (Felzenszwalb &
@@ -514,28 +446,33 @@ struct Vertex {
     /// The ground's highest point across the river (m), for the bank.
     top: f32,
     bank: f32,
+    /// A fall's lip or foot.
+    fall: bool,
 }
 
-/// Stations a river's conform stamps with one section.
-const RUN: usize = 8;
-
-/// A river's vertices: a Catmull-Rom curve through every other point of
-/// `at` (and its last), laid as spline stations at most `step` apart, each
-/// with the width and depth its catchment (`areas`, per point of `at`)
-/// gives by hydraulic geometry.
-fn stations(at: &[[f32; 2]], areas: &[f32], step: f32, p: &Water) -> Vec<Vertex> {
-    let mut picked: Vec<Vec3> = at
-        .iter()
-        .step_by(2)
-        .map(|a| Vec3::new(a[0], 0.0, a[1]))
-        .collect();
-    let last = at[at.len() - 1];
-    if picked
-        .last()
-        .is_none_or(|q| q.x != last[0] || q.z != last[1])
-    {
-        picked.push(Vec3::new(last[0], 0.0, last[1]));
+impl Vertex {
+    fn lerp(a: &Vertex, b: &Vertex, t: f32) -> Vertex {
+        let l = |x: f32, y: f32| x + (y - x) * t;
+        Vertex {
+            at: [l(a.at[0], b.at[0]), l(a.at[1], b.at[1])],
+            along: l(a.along, b.along),
+            half: l(a.half, b.half),
+            depth: l(a.depth, b.depth),
+            level: l(a.level, b.level),
+            top: l(a.top, b.top),
+            bank: l(a.bank, b.bank),
+            fall: false,
+        }
     }
+}
+
+/// A river's vertices: a Catmull-Rom curve through every point of `at`,
+/// laid as spline stations at most `step` apart, each with the width and
+/// depth its catchment (`areas`, per point of `at`) gives by hydraulic
+/// geometry, and at least 1.5 `step` wide: narrower, the spacing's samples
+/// straddled the water and the ground stood through it.
+fn stations(at: &[[f32; 2]], areas: &[f32], step: f32, p: &Water) -> Vec<Vertex> {
+    let picked: Vec<Vec3> = at.iter().map(|a| Vec3::new(a[0], 0.0, a[1])).collect();
     let line = Path::new(PathDesc {
         points: picked,
         closed: false,
@@ -561,12 +498,12 @@ fn stations(at: &[[f32; 2]], areas: &[f32], step: f32, p: &Water) -> Vec<Vertex>
     let vertex = |x: f32, z: f32, along: f32, share: f32| {
         let d = share * total;
         let j = cum.partition_point(|&c| c < d).min(at.len() - 1);
-        let a = areas[j];
-        let ratio = (a / p.source).max(0.25);
+        let ratio = (areas[j] / p.source).max(0.25);
         Vertex {
             at: [x, z],
             along,
-            half: 0.5 * (p.width * ratio.sqrt()).min(p.max_width),
+            // Never narrower than a channel the spacing can carve.
+            half: (0.5 * (p.width * ratio.sqrt()).min(p.max_width)).max(0.75 * step),
             // ratio^0.4 = (ratio²)^(1/5).
             depth: (p.depth * root(ratio * ratio, 5)).min(p.max_depth),
             ..Default::default()
@@ -596,9 +533,622 @@ fn stations(at: &[[f32; 2]], areas: &[f32], step: f32, p: &Water) -> Vec<Vertex>
     }
 }
 
+/// Each vertex's unit tangent across the ground, from its neighbours.
+fn tangent(line: &[Vertex], j: usize) -> [f32; 2] {
+    let (a, b) = (
+        line[j.saturating_sub(1)].at,
+        line[(j + 1).min(line.len() - 1)].at,
+    );
+    let l = dist(a, b).max(1e-6);
+    [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+}
+
+/// Draws a centreline into its valley's floor: each vertex but the ends
+/// moves across, at most its half width and a sample, to the lowest ground
+/// within that reach, the moves eased along over three passes so the line
+/// stays a curve. Eased off the lattice's steps alone, a bend's line cut
+/// across its inside spur, and the water stood on the spur above its floor.
+fn valley_floor(line: &mut [Vertex], h: &[f32], cols: usize, rows: usize, cell: [f32; 2]) {
+    let m = line.len();
+    if m < 3 {
+        return;
+    }
+    let small = cell[0].min(cell[1]);
+    let mut shift = vec![0.0f32; m];
+    let normals: Vec<[f32; 2]> = (0..m)
+        .map(|j| {
+            let t = tangent(line, j);
+            [-t[1], t[0]]
+        })
+        .collect();
+    for j in 1..m - 1 {
+        let v = line[j];
+        let reach = v.half + small;
+        let steps = ((reach / (0.5 * small)).ceil() as i32).max(1);
+        let mut best = (f32::MAX, 0.0f32);
+        for s in -steps..=steps {
+            let o = reach * s as f32 / steps as f32;
+            // The centre wins a tie.
+            let g = sample(
+                h,
+                cols,
+                rows,
+                cell,
+                v.at[0] + normals[j][0] * o,
+                v.at[1] + normals[j][1] * o,
+            ) + 1e-4 * o.abs();
+            if g < best.0 {
+                best = (g, o);
+            }
+        }
+        shift[j] = best.1;
+    }
+    let mut next = shift.clone();
+    for _ in 0..3 {
+        for j in 1..m - 1 {
+            next[j] = (shift[j - 1] + 2.0 * shift[j] + shift[j + 1]) * 0.25;
+        }
+        shift.copy_from_slice(&next);
+    }
+    for j in 1..m - 1 {
+        line[j].at[0] += normals[j][0] * shift[j];
+        line[j].at[1] += normals[j][1] * shift[j];
+    }
+    remeasure(line);
+}
+
+/// The vertices of `line` at least `gap` metres from the last kept one,
+/// and its last: drawn into the valley floor, a bend's stations gathered
+/// onto the same low ground a few centimetres apart.
+fn respace(line: Vec<Vertex>, gap: f32) -> Vec<Vertex> {
+    let m = line.len();
+    let mut out: Vec<Vertex> = Vec::with_capacity(m);
+    for (j, v) in line.into_iter().enumerate() {
+        match out.last() {
+            Some(l) if j + 1 < m && dist(l.at, v.at) < gap => {}
+            Some(l) if j + 1 == m && out.len() > 1 && dist(l.at, v.at) < gap => {
+                *out.last_mut().expect("a vertex") = v;
+            }
+            _ => out.push(v),
+        }
+    }
+    remeasure(&mut out);
+    out
+}
+
+/// How far down the course (in widths) a loop is cut off at its neck, and
+/// the tightest bend a channel takes, its radius in widths: no tighter than
+/// one width, where its inner bank would cross over itself (a river's bends
+/// run some two to three widths, Leopold & Wolman 1960).
+const LOOP_REACH: f32 = 8.0;
+const BEND: f32 = 1.0;
+
+/// A centreline no channel can fold over: a loop whose two legs come
+/// within a width of each other is cut off at its neck (on a terrace's flat
+/// bench the floor's lowest line wandered out and back, legs a few metres
+/// apart under a channel ten wide, and the surface lay over itself in
+/// shards), and its bends eased ([`ease_bends`]).
+fn untangle(line: Vec<Vertex>) -> Vec<Vertex> {
+    let m = line.len();
+    if m < 3 {
+        return line;
+    }
+    let mut out: Vec<Vertex> = Vec::with_capacity(m);
+    let mut j = 0;
+    while j < m {
+        out.push(line[j]);
+        let width = 2.0 * line[j].half;
+        let neck = (j + 2..m)
+            .take_while(|&k| line[k].along - line[j].along <= LOOP_REACH * width)
+            .filter(|&k| {
+                let d = dist(line[j].at, line[k].at);
+                d < width && line[k].along - line[j].along > 2.0 * d.max(1e-3)
+            })
+            .last();
+        j = neck.unwrap_or(j + 1);
+    }
+    remeasure(&mut out);
+    ease_bends(&mut out);
+    out
+}
+
+/// Eases every bend of `line` tighter than [`BEND`] widths out over a
+/// width either side, its ends and its falls' lips and feet held where
+/// they are (a fall's foot lies where its jet lands, and the course leaving
+/// its pool turns from the jet's heading over a width, not at the foot).
+fn ease_bends(line: &mut [Vertex]) {
+    let m = line.len();
+    for _ in 0..8 {
+        // The bend at each vertex: its radius over half a width either side.
+        let tight: Vec<bool> = (0..m)
+            .map(|j| {
+                if j == 0 || j + 1 == m {
+                    return false;
+                }
+                let (v, half) = (line[j].along, line[j].half);
+                let i0 = line.partition_point(|p| p.along < v - half).min(j - 1);
+                let i1 = line
+                    .partition_point(|p| p.along <= v + half)
+                    .clamp(j + 1, m - 1);
+                let dir = |a: [f32; 2], b: [f32; 2]| {
+                    let l = dist(a, b).max(1e-6);
+                    [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+                };
+                let (a, b) = (dir(line[i0].at, line[j].at), dir(line[j].at, line[i1].at));
+                let turn =
+                    og_core::math::atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1])
+                        .abs();
+                (line[i1].along - line[i0].along) < turn * BEND * 2.0 * half
+            })
+            .collect();
+        if !tight.contains(&true) {
+            break;
+        }
+        // Each vertex within a width of a tight one moves to the mean of
+        // the line within a width of it.
+        let eased: Vec<[f32; 2]> = (0..m)
+            .map(|j| {
+                let w = 2.0 * line[j].half;
+                let (lo, hi) = (
+                    line.partition_point(|p| p.along < line[j].along - w),
+                    line.partition_point(|p| p.along <= line[j].along + w),
+                );
+                if j == 0 || j + 1 == m || line[j].fall || !tight[lo..hi].contains(&true) {
+                    return line[j].at;
+                }
+                let n = (hi - lo) as f32;
+                let s = line[lo..hi]
+                    .iter()
+                    .fold([0.0, 0.0], |s, p| [s[0] + p.at[0], s[1] + p.at[1]]);
+                [s[0] / n, s[1] / n]
+            })
+            .collect();
+        for (v, at) in line.iter_mut().zip(eased) {
+            v.at = at;
+        }
+        remeasure(line);
+    }
+}
+
+fn remeasure(line: &mut [Vertex]) {
+    for j in 1..line.len() {
+        line[j].along = line[j - 1].along + dist(line[j - 1].at, line[j].at);
+    }
+}
+
+/// Manning's mid-stream speed of a channel `width` × `depth` falling
+/// `slope` (m/m), with Jarrett's (1984) roughness on steep streams, which
+/// lose their head to steps, boulders and pools: n = 0.39 S^0.38 R^-0.16
+/// (here S^⅜ R^-⅙), the channel's own roughness the least.
+fn manning(width: f32, depth: f32, slope: f32, roughness: f32) -> f32 {
+    let slope = slope.max(1.0e-4);
+    let hydraulic = width * depth / (width + 2.0 * depth).max(1e-6);
+    let s38 = {
+        let e = slope.sqrt().sqrt().sqrt();
+        e * e * e
+    };
+    let n = roughness.max(0.39 * s38 / root(hydraulic.sqrt(), 3).max(1e-3));
+    (root(hydraulic * hydraulic, 3) * slope.sqrt() / n).clamp(SPEED[0], SPEED[1])
+}
+
+/// The water's slope around vertex `j`, over `k` vertices either way.
+fn slope_at(line: &[Vertex], j: usize, k: usize) -> f32 {
+    let (u, w) = (j.saturating_sub(k), (j + k).min(line.len() - 1));
+    let run = (line[w].along - line[u].along).max(1e-3);
+    (line[u].level - line[w].level) / run
+}
+
+/// `x^(a/b)` for `x ≥ 0`: the `b`th root, `a` times over.
+fn power(x: f32, a: u32, b: u32) -> f32 {
+    let r = root(x, b);
+    (0..a).fold(1.0, |p, _| p * r)
+}
+
+/// How far the jet of water `depth` deep running `speed` m/s leaves its
+/// lip before it falls `drop` metres (m): thrown level at the brink's speed
+/// (the brink stands at 0.715 of the critical depth, Rouse 1936, so the
+/// water leaves it at `q / 0.715 y_c`), over `√(2 H / g)` of free fall.
+/// Never past the drop itself: a fall is steeper than 45° lip to foot.
+fn jet_range(speed: f32, depth: f32, drop: f32) -> f32 {
+    let q = speed * depth;
+    let critical = root(q * q / G, 3);
+    let brink = if critical > 0.0 {
+        (q / (0.715 * critical)).max(speed)
+    } else {
+        speed
+    };
+    (brink * (2.0 * drop / G).sqrt()).clamp(0.25f32.min(drop), drop)
+}
+
+/// The depth a plunging jet scours below its pool's surface (m): Veronese
+/// (1937), `1.9 H^0.225 q^0.54`, `q` the discharge per metre of width.
+fn scour(drop: f32, q: f32) -> f32 {
+    1.9 * power(drop, 9, 40) * power(q, 27, 50)
+}
+
+/// Each drop of the water steeper than 45° that falls [`FALL_DROP`] or more
+/// in one run of steep vertices becomes one fall: its lip, then the point
+/// its jet lands ([`jet_range`] on, at the level below the drop), the
+/// vertices between dropped. Every other steep run drops less than a fall
+/// at each vertex, so [`is_fall`] names exactly these.
+fn falls(line: &[Vertex], p: &Water) -> Vec<Vertex> {
+    let m = line.len();
+    let steep = |a: usize| line[a].level - line[a + 1].level > dist(line[a].at, line[a + 1].at);
+    let mut out = Vec::with_capacity(m);
+    let mut j = 0;
+    while j < m {
+        out.push(line[j]);
+        if j + 1 < m && steep(j) {
+            let mut b = j + 1;
+            while b + 1 < m && steep(b) {
+                b += 1;
+            }
+            let lip = line[j];
+            let k =
+                ((2.0 * lip.half / dist(lip.at, line[j + 1].at).max(1e-3)).ceil() as usize).max(2);
+            let up = slope_at(&line[..=j], j, k).max(0.0);
+            let speed = manning(2.0 * lip.half, lip.depth, up, p.roughness);
+            // A steep run starting under the jet or within half a width of
+            // where it lands joins the fall: the water leaves the lip once
+            // (left a step of its own, a fall over a terrace's riser landed
+            // on its foot's last metre and fell again, a second white band).
+            let (drop, landing) = loop {
+                let drop = lip.level - line[b].level;
+                let landing = lip.along + jet_range(speed, lip.depth, drop);
+                let reach = landing + lip.half.max(0.5);
+                match (b..m - 1).find(|&a| line[a].along > reach || steep(a)) {
+                    Some(a) if line[a].along <= reach => {
+                        b = a + 1;
+                        while b + 1 < m && steep(b) {
+                            b += 1;
+                        }
+                    }
+                    _ => break (drop, landing),
+                }
+            };
+            if drop >= FALL_DROP {
+                // The vertex the jet lands at, between two of the line's.
+                let next = (b + 1..m).find(|&i| line[i].along > landing);
+                let foot = match next {
+                    Some(i) if line[i - 1].along < landing => {
+                        let (a, c) = (&line[i - 1], &line[i]);
+                        let t = (landing - a.along) / (c.along - a.along).max(1e-6);
+                        let mut v = Vertex::lerp(a, c, t);
+                        v.level = v.level.min(line[b].level);
+                        v
+                    }
+                    Some(i) => {
+                        let mut v = line[i - 1];
+                        v.level = v.level.min(line[b].level);
+                        v
+                    }
+                    None => line[m - 1],
+                };
+                // The foot stays on the course where the jet lands: moved
+                // onto the straight line from the lip, the course doubled
+                // back at the next vertex and its surface folded over the
+                // pool in shards.
+                let mut foot = foot;
+                // The pool the jet scours, never deeper than the fall.
+                let q = speed * lip.depth;
+                foot.depth = foot.depth.max(scour(drop, q).min(drop));
+                foot.fall = true;
+                out.last_mut().expect("the lip").fall = true;
+                out.push(foot);
+                // Past the landing, a vertex too close to it is dropped.
+                j = match next {
+                    Some(i) if dist(line[i].at, foot.at) > 0.25 => i,
+                    Some(i) => i + 1,
+                    None => m,
+                };
+                continue;
+            }
+        }
+        j += 1;
+    }
+    remeasure(&mut out);
+    out
+}
+
+/// Lowers the levels within `run` metres of the line's start (`from`) or
+/// end toward `level - UNDER`, so the river slips under the body it leaves
+/// or enters: level with it `run` metres off, under it at the end.
+fn tuck(line: &mut [Vertex], level: f32, run: f32, from: bool) {
+    let m = line.len();
+    let total = line[m - 1].along;
+    for v in line.iter_mut() {
+        let d = if from { v.along } else { total - v.along };
+        if d < run {
+            v.level = v.level.min(level - UNDER * (1.0 - d / run.max(1e-6)));
+        }
+    }
+}
+
+/// One segment of a river's channel, between two of its points.
+#[derive(Clone, Copy, Debug)]
+struct Segment {
+    ends: [[f32; 2]; 2],
+    level: [f32; 2],
+    half: [f32; 2],
+    depth: [f32; 2],
+    bank: [f32; 2],
+}
+
+/// The rivers' channels as one profile per sample ([`Carve::at`]): the
+/// water stage carves its heights with it, and a tiled terrain's detail
+/// level carves its fine samples with the same channels, so the two agree
+/// wherever they both stand.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Carve {
+    segments: Vec<Segment>,
+    /// The levee's height over the water (m): the freeboard.
+    rise: f32,
+    /// The water stage's spacing (m).
+    small: f32,
+    /// A grid of bins over the segments' reach, each listing the segments
+    /// that reach into it, in order.
+    bin: f32,
+    origin: [f32; 2],
+    size: [usize; 2],
+    start: Vec<u32>,
+    items: Vec<u32>,
+}
+
+/// What [`Carve::at`] finds at a point: the ground there and the metres
+/// to the nearest waterline (negative under the water; infinite past every
+/// channel's reach).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Carved {
+    pub height: f32,
+    pub edge: f32,
+}
+
+impl Carve {
+    /// The channels of `rivers`, their levees `rise` metres over the water;
+    /// `small` is the water stage's spacing, the finest a bank fades over.
+    pub fn new(rivers: &[Vec<RiverPoint>], rise: f32, small: f32) -> Carve {
+        let mut segments = Vec::new();
+        for line in rivers {
+            for w in line.windows(2) {
+                let (a, b) = (w[0], w[1]);
+                segments.push(Segment {
+                    ends: [[a.x, a.z], [b.x, b.z]],
+                    level: [a.level, b.level],
+                    half: [0.5 * a.width, 0.5 * b.width],
+                    depth: [a.depth, b.depth],
+                    bank: [a.bank, b.bank],
+                });
+            }
+        }
+        let mut c = Carve {
+            segments,
+            rise,
+            small,
+            bin: 32.0f32.max(4.0 * small),
+            ..Default::default()
+        };
+        c.index();
+        c
+    }
+
+    /// The metres past its waterline a segment reaches, at most.
+    fn reach(&self, s: &Segment) -> f32 {
+        let half = s.half[0].max(s.half[1]);
+        let bank = s.bank[0].max(s.bank[1]);
+        let fade = (0.25 * bank).max(self.small);
+        half + (bank + fade).max(2.0 * self.levee(half))
+    }
+
+    /// The levee's width past the waterline of water `half` metres across
+    /// its centre.
+    fn levee(&self, half: f32) -> f32 {
+        (2.0 * self.small).max(0.5 * half)
+    }
+
+    fn index(&mut self) {
+        if self.segments.is_empty() {
+            return;
+        }
+        let bounds: Vec<[f32; 4]> = self
+            .segments
+            .iter()
+            .map(|s| {
+                let r = self.reach(s);
+                let [a, b] = s.ends;
+                [
+                    a[0].min(b[0]) - r,
+                    a[1].min(b[1]) - r,
+                    a[0].max(b[0]) + r,
+                    a[1].max(b[1]) + r,
+                ]
+            })
+            .collect();
+        let lo = |k: usize| bounds.iter().map(|b| b[k]).fold(f32::MAX, f32::min);
+        let hi = |k: usize| bounds.iter().map(|b| b[k]).fold(f32::MIN, f32::max);
+        self.origin = [lo(0), lo(1)];
+        self.size = [
+            ((hi(2) - lo(0)) / self.bin) as usize + 1,
+            ((hi(3) - lo(1)) / self.bin) as usize + 1,
+        ];
+        let cells = self.size[0] * self.size[1];
+        let range = |b: &[f32; 4]| {
+            let at = |v: f32, o: f32, n: usize| (((v - o) / self.bin) as usize).min(n - 1);
+            (
+                at(b[0], self.origin[0], self.size[0])..=at(b[2], self.origin[0], self.size[0]),
+                at(b[1], self.origin[1], self.size[1])..=at(b[3], self.origin[1], self.size[1]),
+            )
+        };
+        self.start = vec![0; cells + 1];
+        for b in &bounds {
+            let (xs, zs) = range(b);
+            for z in zs {
+                for x in xs.clone() {
+                    self.start[z * self.size[0] + x + 1] += 1;
+                }
+            }
+        }
+        for i in 0..cells {
+            self.start[i + 1] += self.start[i];
+        }
+        self.items = vec![0; self.start[cells] as usize];
+        let mut fill: Vec<u32> = self.start[..cells].to_vec();
+        for (k, b) in bounds.iter().enumerate() {
+            let (xs, zs) = range(b);
+            for z in zs {
+                for x in xs.clone() {
+                    let f = &mut fill[z * self.size[0] + x];
+                    self.items[*f as usize] = k as u32;
+                    *f += 1;
+                }
+            }
+        }
+    }
+
+    /// The ground `g` at lattice metres `(x, z)` carved by every channel
+    /// reaching it. Under a river's water its bed is a bowl from the
+    /// waterline to its depth mid-stream; past the waterline its bank rises
+    /// no steeper than [`BANK_RUN`] up to the bank's reach, fading out over
+    /// a quarter of it, so ground above that is cut and nothing else
+    /// lowered. Within a levee's width of the waterline, ground lower than
+    /// the levee (the water's level and up to `rise` over it, rising at the
+    /// bank's slope) is raised to it, unless the point lies under another
+    /// river's water or in a lake (`lake`): the water never stands over
+    /// lower ground beside it, and its edge always meets rising ground.
+    pub fn at(&self, x: f32, z: f32, g: f32, lake: bool) -> Carved {
+        let mut out = Carved {
+            height: g,
+            edge: f32::INFINITY,
+        };
+        if self.segments.is_empty() {
+            return out;
+        }
+        let (bx, bz) = (
+            (x - self.origin[0]) / self.bin,
+            (z - self.origin[1]) / self.bin,
+        );
+        if bx < 0.0 || bz < 0.0 || bx as usize >= self.size[0] || bz as usize >= self.size[1] {
+            return out;
+        }
+        let b = bz as usize * self.size[0] + bx as usize;
+        let items = &self.items[self.start[b] as usize..self.start[b + 1] as usize];
+        // Each channel's section at the point:
+        // its signed distance to the waterline, level, half width, depth
+        // and bank.
+        let section = |k: u32| {
+            let s = &self.segments[k as usize];
+            let [a, e] = s.ends;
+            let (dx, dz) = (e[0] - a[0], e[1] - a[1]);
+            let l2 = dx * dx + dz * dz;
+            let t = if l2 > 0.0 {
+                (((x - a[0]) * dx + (z - a[1]) * dz) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (px, pz) = (a[0] + dx * t - x, a[1] + dz * t - z);
+            let d = (px * px + pz * pz).sqrt();
+            let lerp = |p: [f32; 2]| p[0] + (p[1] - p[0]) * t;
+            let half = lerp(s.half);
+            let reach = self.reach(s) - half;
+            (
+                d - half,
+                lerp(s.level),
+                half,
+                lerp(s.depth),
+                lerp(s.bank),
+                d,
+                reach,
+            )
+        };
+        // The beds of the channels whose water covers the point, and the
+        // banks of every channel reaching it, the lowest standing. Under a
+        // river's water only a bed shapes the ground: a fall's pool lies a
+        // few metres from its lip, and the pool's bank cut through the lip
+        // pool's bed, the water above it standing over a pit.
+        let (mut bed, mut banks) = (f32::INFINITY, g);
+        for &k in items {
+            let (off, level, half, depth, bank, d, reach) = section(k);
+            if off > reach {
+                continue;
+            }
+            if off <= 0.0 {
+                let u = d / half;
+                bed = bed.min(level - depth * (1.0 - u * u));
+            } else {
+                let fade = (0.25 * bank).max(self.small);
+                let cut = level + off * (1.0 / BANK_RUN);
+                let keep = smoothstep((bank + fade - off) / fade);
+                banks = banks.min(g + (g.min(cut) - g) * keep);
+            }
+            out.edge = out.edge.min(off);
+        }
+        out.height = if bed.is_finite() { g.min(bed) } else { banks };
+        // The levees: every channel whose levee reaches the point raises it,
+        // unless it lies under water. Only the nearest's, a lower channel's
+        // bank close by cut through a higher one's levee (a river along a
+        // terrace's top over its own reach below the fall), and the higher
+        // water hung over the riser.
+        if out.edge > 0.0 && !lake {
+            for &k in items {
+                let (off, level, half, ..) = section(k);
+                let w = self.levee(half);
+                if off >= 2.0 * w {
+                    continue;
+                }
+                let top = level + (off * (1.0 / BANK_RUN)).min(self.rise);
+                let keep = 1.0 - smoothstep((off - w) / w);
+                if out.height < top {
+                    out.height += (top - out.height) * keep;
+                }
+            }
+        }
+        out
+    }
+}
+
+fn smoothstep(t: f32) -> f32 {
+    let t = t.clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+/// The kept lakes of a drainage: each one's [`Lake`], the lake map (kept
+/// lakes plus one, 0 elsewhere) and each drainage lake's kept index.
+fn lakes(d: &Drainage, h: &[f32], cell: [f32; 2], p: &Water) -> (Vec<Lake>, Vec<u32>, Vec<u32>) {
+    let k = d.outlets.len();
+    let (mut count, mut deepest) = (vec![0u32; k], vec![0.0f32; k]);
+    for (i, &l) in d.lake.iter().enumerate() {
+        if l != NONE {
+            count[l as usize] += 1;
+            deepest[l as usize] = deepest[l as usize].max(d.level[i] - h[i]);
+        }
+    }
+    let area = cell[0] * cell[1];
+    let mut kept = Vec::new();
+    let mut index = vec![NONE; k];
+    for l in 0..k {
+        let a = count[l] as f32 * area;
+        if a >= p.lake_area && deepest[l] >= p.lake_depth {
+            index[l] = kept.len() as u32;
+            kept.push(Lake {
+                level: d.level[d.outlets[l] as usize],
+                area: a,
+                depth: deepest[l],
+            });
+        }
+    }
+    let map = d
+        .lake
+        .iter()
+        .map(|&l| match l {
+            NONE => 0,
+            l if index[l as usize] == NONE => 0,
+            l => index[l as usize] + 1,
+        })
+        .collect();
+    (kept, map, index)
+}
+
 /// The water stage: lakes, rivers, their channels carved into `h` and the
 /// distance to water.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn water(
     h: &[f32],
     cols: usize,
@@ -606,68 +1156,66 @@ pub(super) fn water(
     cell: [f32; 2],
     sea: Option<f32>,
     p: &Water,
-    (downstream, order, gathered): (&[u32], &[u32], &[f32]),
 ) -> Made {
     let n = h.len();
     let area = cell[0] * cell[1];
     let small = cell[0].min(cell[1]);
     let below = |i: usize| sea.is_some_and(|s| h[i] < s);
-    let (lake_map, lakes) = lakes(h, cols, rows, cell, sea, p);
+    let root: Vec<bool> = (0..n)
+        .map(|i| {
+            let (c, r) = (i % cols, i / cols);
+            c == 0 || r == 0 || c == cols - 1 || r == rows - 1 || below(i)
+        })
+        .collect();
+    let mut d = Drainage::default();
+    d.solve(h, cols, rows, cell, &root, None);
+    let downstream: Vec<u32> = (0..n).map(|i| d.main(i)).collect();
+    let (lakes, lake_map, kept) = lakes(&d, h, cell, p);
     let lake = |i: usize| (lake_map[i] != 0).then(|| lake_map[i] as usize - 1);
-
-    // Each lake's outlet: the last of its samples down the route from its
-    // first, before the route leaves it.
-    let mut outlets = vec![NONE; lakes.len()];
-    for i in 0..n {
-        if let Some(k) = lake(i)
-            && outlets[k] == NONE
-        {
-            let mut at = i;
-            for _ in 0..n {
-                let d = downstream[at];
-                if d == NONE || lake_map[d as usize] != lake_map[i] {
-                    break;
-                }
-                at = d as usize;
-            }
-            outlets[k] = at as u32;
+    // A kept lake's outlet: where all its water leaves.
+    let mut outlet_of = vec![None; n];
+    for (l, &o) in d.outlets.iter().enumerate() {
+        if kept[l] != NONE && downstream[o as usize] != NONE {
+            outlet_of[o as usize] = Some(kept[l] as usize);
         }
     }
-    let outlet_of: Vec<Option<usize>> = (0..n)
-        .map(|i| lake(i).filter(|&k| outlets[k] == i as u32 && downstream[i] != NONE))
-        .collect();
 
     // River samples: enough drainage, out of lakes and the sea, and every
-    // sample a river runs on to (the multiple-direction drainage along one
-    // route need not grow at every step); a lake's outlet with enough
-    // drainage starts one.
+    // sample a river runs on to; a kept lake's outlet with enough drainage
+    // starts one.
     let threshold = p.source / area;
+    let open = |i: usize| lake(i).is_none() && !below(i);
+    // The ground at lattice metres `(x, z)`, the sea's or a kept lake's
+    // surface over it.
+    let ground = |x: f32, z: f32| {
+        let g = sample(h, cols, rows, cell, x, z);
+        let at = |v: f32, n: usize| ((v + 0.5) as usize).min(n - 1);
+        let i = at((z / cell[1]).max(0.0), rows) * cols + at((x / cell[0]).max(0.0), cols);
+        let g = sea.map_or(g, |s| g.max(s));
+        lake(i).map_or(g, |l| g.max(lakes[l].level))
+    };
     let mut river = vec![false; n];
-    for &i in order {
+    for &i in d.order.iter().rev() {
         let i = i as usize;
-        let open = |i: usize| lake(i).is_none() && !below(i);
-        if gathered[i] >= threshold && (open(i) || outlet_of[i].is_some()) {
+        if d.gathered[i] >= threshold && (open(i) || outlet_of[i].is_some()) {
             river[i] = true;
         }
-        let d = downstream[i];
-        if river[i] && d != NONE && open(d as usize) {
-            river[d as usize] = true;
+        let to = downstream[i];
+        if river[i] && to != NONE && open(to as usize) {
+            river[to as usize] = true;
         }
     }
     // Each river sample's main upstream: the one carrying the most water.
     let mut main = vec![NONE; n];
     for i in 0..n {
-        if !river[i] {
+        let to = downstream[i];
+        if !river[i] || to == NONE || !river[to as usize] || lake(to as usize).is_some() {
             continue;
         }
-        let d = downstream[i];
-        if d == NONE || !river[d as usize] || lake(d as usize).is_some() {
-            continue;
-        }
-        let d = d as usize;
-        let m = main[d];
-        if m == NONE || gathered[i] > gathered[m as usize] {
-            main[d] = i as u32;
+        let to = to as usize;
+        let m = main[to];
+        if m == NONE || d.gathered[i] > d.gathered[m as usize] {
+            main[to] = i as u32;
         }
     }
     let mut routes: Vec<Route> = Vec::new();
@@ -678,24 +1226,22 @@ pub(super) fn water(
         let mut cells = vec![i];
         let mut at = i;
         let end = loop {
-            let d = downstream[at];
-            if d == NONE {
+            let to = downstream[at];
+            if to == NONE {
                 break End::Edge;
             }
-            let d = d as usize;
-            if let Some(k) = lake(d) {
-                cells.push(d);
+            let to = to as usize;
+            cells.push(to);
+            if let Some(k) = lake(to) {
                 break End::Lake(k);
             }
-            if below(d) {
-                cells.push(d);
+            if below(to) {
                 break End::Sea;
             }
-            cells.push(d);
-            if main[d] != at as u32 {
+            if main[to] != at as u32 {
                 break End::Join;
             }
-            at = d;
+            at = to;
         };
         routes.push(Route {
             cells,
@@ -706,35 +1252,25 @@ pub(super) fn water(
     }
     // Who owns each sample: the route it runs through (not ends at).
     let mut owner = vec![NONE; n];
-    let mut index = vec![0u32; n];
     for (k, r) in routes.iter().enumerate() {
-        let own = if r.end == End::Edge {
-            r.cells.len()
-        } else {
-            r.cells.len() - 1
-        };
-        for (j, &c) in r.cells[..own].iter().enumerate() {
+        let own = r.cells.len() - usize::from(r.end != End::Edge);
+        for &c in &r.cells[..own] {
             owner[c] = k as u32;
-            index[c] = j as u32;
         }
     }
     for r in &mut routes {
         if r.end == End::Join {
             let c = *r.cells.last().expect("a route has cells");
             if owner[c] != NONE {
-                r.target = Some((owner[c] as usize, index[c] as usize));
+                r.target = Some(owner[c] as usize);
             }
         }
     }
+    let position = |c: usize| [(c % cols) as f32 * cell[0], (c / cols) as f32 * cell[1]];
     let length_of = |r: &Route| -> f32 {
         r.cells
             .windows(2)
-            .map(|w| {
-                let (a, b) = (w[0], w[1]);
-                let dc = (b % cols) as f32 - (a % cols) as f32;
-                let dr = (b / cols) as f32 - (a / cols) as f32;
-                (dc * dc * cell[0] * cell[0] + dr * dr * cell[1] * cell[1]).sqrt()
-            })
+            .map(|w| dist(position(w[0]), position(w[1])))
             .sum()
     };
     // Short headwaters left out, from the tips in: a route nothing joins.
@@ -743,7 +1279,7 @@ pub(super) fn water(
         let mut joined = vec![false; routes.len()];
         for (k, r) in routes.iter().enumerate() {
             if live[k]
-                && let Some((t, _)) = r.target
+                && let Some(t) = r.target
             {
                 joined[t] = true;
             }
@@ -760,12 +1296,9 @@ pub(super) fn water(
         }
     }
 
-    let mut mouth_at = vec![0usize; routes.len()];
     // Centrelines: the route's samples eased off the lattice's eight
-    // directions, then a Catmull-Rom curve through every other one, laid
-    // as stations of the shared spline mechanism (`crate::spline`) a cell
-    // apart at most, closer where it turns.
-    let position = |c: usize| [(c % cols) as f32 * cell[0], (c / cols) as f32 * cell[1]];
+    // directions, a curve through every one, drawn into the valley floor,
+    // its loops cut and its bends no tighter than the channel's width.
     let mut lines: Vec<Vec<Vertex>> = Vec::with_capacity(routes.len());
     for (k, r) in routes.iter().enumerate() {
         if !live[k] {
@@ -781,294 +1314,225 @@ pub(super) fn water(
             .enumerate()
             .map(|(j, &c)| {
                 if j + 1 < r.cells.len() || r.end == End::Edge {
-                    most = most.max(gathered[c] * area);
+                    most = most.max(d.gathered[c] * area);
                 }
                 most
             })
             .collect();
-        smooth(&mut at, 3);
-        lines.push(stations(&at, &areas, small, p));
+        smooth(&mut at, 2);
+        let mut line = stations(&at, &areas, small, p);
+        valley_floor(&mut line, h, cols, rows, cell);
+        lines.push(untangle(respace(line, 0.3 * small)));
     }
-    // A tributary's mouth on its river's centreline, at the station there.
+    // A tributary ends on its river's centreline, at the station nearest
+    // its route's last sample.
+    let nearest = |line: &[Vertex], to: [f32; 2]| {
+        line.iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| dist(a.at, to).total_cmp(&dist(b.at, to)))
+            .map_or(0, |(i, _)| i)
+    };
     for (k, r) in routes.iter().enumerate() {
-        if let (true, Some((t, j))) = (live[k], r.target)
+        if let (true, Some(t)) = (live[k], r.target)
             && live[t]
-            && !lines[k].is_empty()
+            && lines[t].len() >= 2
         {
-            let to = position(routes[t].cells[j]);
-            let near = lines[t]
-                .iter()
-                .enumerate()
-                .min_by(|(_, a), (_, b)| dist(a.at, to).total_cmp(&dist(b.at, to)))
-                .map_or(0, |(i, _)| i);
-            let last = lines[k].len() - 1;
-            lines[k][last].at = lines[t][near].at;
-            mouth_at[k] = near;
+            let to = position(*r.cells.last().expect("a route has cells"));
+            let at = lines[t][nearest(&lines[t], to)].at;
+            // The move eased in over its last two widths: moved alone, the
+            // end kinked the channel tighter than it is wide.
+            let line = &mut lines[k];
+            let end = *line.last().expect("a live line has vertices");
+            let delta = [at[0] - end.at[0], at[1] - end.at[1]];
+            let run = (4.0 * end.half).max(1e-3);
+            for v in line.iter_mut() {
+                let w = smoothstep((1.0 - (end.along - v.along) / run).clamp(0.0, 1.0));
+                v.at[0] += delta[0] * w;
+                v.at[1] += delta[1] * w;
+            }
+            remeasure(line);
         }
     }
-    // Levels: the lower ground across the river less the freeboard, never
-    // rising downstream; into the sea or a lake, never below it.
-    for line in &mut lines {
+
+    // Levels: the lowest ground across the channel less the freeboard,
+    // never rising downstream; into the sea or a lake, never below it.
+    for (k, line) in lines.iter_mut().enumerate() {
         let m = line.len();
+        if m == 0 {
+            continue;
+        }
         for j in 0..m {
-            let a = line[j.saturating_sub(1)].at;
-            let b = line[(j + 1).min(m - 1)].at;
-            let (mut tx, mut tz) = (b[0] - a[0], b[1] - a[1]);
-            let l = (tx * tx + tz * tz).sqrt().max(1e-6);
-            tx /= l;
-            tz /= l;
+            let t = tangent(line, j);
             let v = line[j];
-            let reach = v.half + 0.25 * p.bank * (v.half * 2.0 / p.width) + small;
+            let reach = v.half + small;
             let steps = (reach / small).ceil() as i32 + 1;
             let (mut lo, mut hi) = (f32::MAX, f32::MIN);
             for s in -steps..=steps {
                 let o = reach * s as f32 / steps as f32;
-                let g = sample(h, cols, rows, cell, v.at[0] - tz * o, v.at[1] + tx * o);
+                let g = ground(v.at[0] - t[1] * o, v.at[1] + t[0] * o);
                 lo = lo.min(g);
                 hi = hi.max(g);
             }
             line[j].level = lo - p.freeboard;
             line[j].top = hi;
         }
-        for j in 1..m {
-            line[j].level = line[j].level.min(line[j - 1].level);
-        }
-        // That is the highest water under the banks that never rises
-        // downstream, but over undulating ground it is a staircase: flats,
-        // then sheer drops. Each drop is spread over the flat before it, the
-        // water running straight from where one level begins to where the
-        // next does: never above the staircase, so still under the banks,
-        // and steep only where the ground falls over a short run.
-        let mut along = vec![0.0f32; m];
-        for j in 1..m {
-            along[j] = along[j - 1] + dist(line[j - 1].at, line[j].at);
-        }
-        let mut starts: Vec<usize> = (0..m)
-            .filter(|&j| j == 0 || line[j].level < line[j - 1].level)
-            .collect();
-        if m > 0 && starts.last() != Some(&(m - 1)) {
-            starts.push(m - 1);
-        }
-        // A drop where the ground under the centre itself falls steeper
-        // than 45° is a fall: kept where it stands, the flat above it its
-        // lip's pool.
-        let ground: Vec<f32> = line
-            .iter()
-            .map(|v| sample(h, cols, rows, cell, v.at[0], v.at[1]))
-            .collect();
-        for w in starts.windows(2) {
-            let (a, b) = (w[0], w[1]);
-            if b > a && ground[b - 1] - ground[b] > dist(line[b - 1].at, line[b].at) {
-                continue;
-            }
-            let (la, lb) = (line[a].level, line[b].level);
-            let span = (along[b] - along[a]).max(1e-6);
-            for j in a + 1..b {
-                line[j].level = la + (lb - la) * (along[j] - along[a]) / span;
-            }
-        }
-    }
-    for (k, r) in routes.iter().enumerate() {
-        if !live[k] {
-            continue;
-        }
-        let floor = match r.end {
+        let floor = match routes[k].end {
             End::Sea => sea,
             End::Lake(l) => Some(lakes[l].level),
             _ => None,
         };
-        let line = &mut lines[k];
         if let Some(f) = floor {
             for v in line.iter_mut() {
                 v.level = v.level.max(f);
             }
         }
-        if let Some(l) = r.from {
+        if let Some(l) = routes[k].from {
             line[0].level = lakes[l].level - UNDER;
-            for j in 1..line.len() {
-                line[j].level = line[j].level.min(line[j - 1].level);
+        }
+        for j in 1..m {
+            line[j].level = line[j].level.min(line[j - 1].level);
+        }
+        // Out of a lake: straight from under its surface down to the
+        // channel's own level two widths on (the pass stands at the lake's
+        // level, so the water there is still under the ground).
+        if routes[k].from.is_some() {
+            let run = (4.0 * line[0].half).max(TUCK);
+            if let Some(e) = line.iter().position(|v| v.along >= run) {
+                let (top, low, span) = (line[0].level, line[e].level, line[e].along.max(1e-6));
+                for v in &mut line[1..e] {
+                    v.level = top + (low - top) * v.along / span;
+                }
             }
         }
+        // That is the highest water under the banks that never rises
+        // downstream, but over undulating ground it is a staircase: flats,
+        // then sheer drops. Each drop is spread over the flat before it,
+        // the water running straight from where one level begins to where
+        // the next does: never above the staircase, so still under the
+        // banks. A drop where the ground under the centre itself falls
+        // steeper than 45° is kept where it stands: a fall, the flat above
+        // it its lip's pool.
+        let mut starts: Vec<usize> = (0..m)
+            .filter(|&j| j == 0 || line[j].level < line[j - 1].level)
+            .collect();
+        if starts.last() != Some(&(m - 1)) {
+            starts.push(m - 1);
+        }
+        let under: Vec<f32> = line
+            .iter()
+            .map(|v| sample(h, cols, rows, cell, v.at[0], v.at[1]))
+            .collect();
+        for w in starts.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            if b > a && under[b - 1] - under[b] > dist(line[b - 1].at, line[b].at) {
+                continue;
+            }
+            let (la, lb) = (line[a].level, line[b].level);
+            let span = (line[b].along - line[a].along).max(1e-6);
+            for j in a + 1..b {
+                line[j].level = la + (lb - la) * (line[j].along - line[a].along) / span;
+            }
+        }
+        *line = falls(line, p);
+        ease_bends(line);
     }
-    let mut mouths = vec![None; routes.len()];
+    // Eased round their falls' pools, a river's stations may have moved:
+    // each tributary's end goes back onto its river's centreline.
     for (k, r) in routes.iter().enumerate() {
-        if let (true, Some((t, _))) = (live[k], r.target)
+        if let (true, Some(t)) = (live[k], r.target)
             && live[t]
-            && !lines[k].is_empty()
+            && lines[t].len() >= 2
+            && let Some(end) = lines[k].last().map(|v| v.at)
         {
-            mouths[k] = Some(lines[t][mouth_at[k]]);
+            let at = lines[t][nearest(&lines[t], end)].at;
+            let line = &mut lines[k];
+            let last = line.len() - 1;
+            line[last].at = at;
+            remeasure(line);
         }
     }
-    for (k, line) in lines.iter_mut().enumerate() {
-        if line.is_empty() {
-            continue;
+    // Where each river ends in another body: its end tucked under the
+    // body's surface.
+    let ends: Vec<Option<f32>> = routes
+        .iter()
+        .enumerate()
+        .map(|(k, r)| {
+            let line = &lines[k];
+            let last = line.last()?;
+            match r.end {
+                End::Sea => sea,
+                End::Lake(l) => Some(lakes[l].level),
+                End::Join => {
+                    let t = r.target.filter(|&t| live[t] && lines[t].len() >= 2)?;
+                    Some(lines[t][nearest(&lines[t], last.at)].level)
+                }
+                End::Edge => None,
+            }
+        })
+        .collect();
+    for (line, end) in lines.iter_mut().zip(ends) {
+        if let Some(level) = end
+            && !line.is_empty()
+        {
+            tuck(line, level, TUCK, false);
         }
-        let last = line.len() - 1;
-        match (routes[k].end, mouths[k]) {
-            (End::Join, Some(to)) => line[last].level = line[last].level.min(to.level) - UNDER,
-            (End::Sea | End::Lake(_), _) => line[last].level -= UNDER,
-            _ => {}
-        }
-        if last > 0 {
-            line[last].level = line[last].level.min(line[last - 1].level);
-        }
+        // A bank reaches its grown run, more where the river cut deeper,
+        // except at a fall's lip and foot: there the cliff beside the water
+        // stands as it is, not cut back to a bank.
         for v in line.iter_mut() {
             let grown = p.bank * (v.half * 2.0 / p.width).max(0.5);
-            v.bank = grown.max(BANK_RUN * (v.top - v.level)).min(60.0);
+            v.bank = if v.fall {
+                grown
+            } else {
+                grown.max(BANK_RUN * (v.top - v.level)).min(60.0)
+            };
         }
     }
 
-    // The channels: the shared spline conform (`crate::spline::conform`)
-    // with a bowl bed under the water and banks cut at the bank's run,
-    // never raising the ground. A river's width and depth change down its
-    // course, so it is stamped a few stations at a time, each run with its
-    // own section; runs overlap by a station and only lower the ground, so
-    // where they meet the lower stamp stands.
-    let region = Region {
-        start: [0, 0],
-        size: [cols as u32, rows as u32],
-        halo: 0,
-    };
-    let lattice = Lattice {
-        spacing: [f64::from(cell[0]), f64::from(cell[1])],
-    };
-    let mut carved = Field {
-        region,
-        data: h.to_vec(),
-    };
-    let mut bed = Field {
-        region,
-        data: vec![0.0f32; n],
-    };
-    for line in &lines {
-        let mut start = 0;
-        while start + 1 < line.len() {
-            let end = (start + RUN).min(line.len() - 1);
-            // Each run carries its neighbouring stations, stamping nothing
-            // along them: its ends are the river's stations inside a line,
-            // whose bed and banks end square instead of rounding back over
-            // the next run's (up a waterfall, to the pool's level).
-            let (from, to) = (start.saturating_sub(1), (end + 1).min(line.len() - 1));
-            let run = &line[from..=to];
-            let edge = 1e-4;
-            let along = |j: usize| f64::from(line[j].along);
-            let mut skip = Vec::new();
-            if from < start {
-                skip.push([along(from), along(start) - edge]);
-            }
-            if end < to {
-                skip.push([along(end) + edge, along(to)]);
-            }
-            let stations = spline::Line {
-                stations: run
-                    .iter()
-                    .enumerate()
-                    .map(|(j, v)| spline::Station {
-                        at: [f64::from(v.at[0]), f64::from(v.level), f64::from(v.at[1])],
-                        forward: {
-                            let (a, b) = (
-                                run[j.saturating_sub(1)].at,
-                                run[(j + 1).min(run.len() - 1)].at,
-                            );
-                            let l = dist(a, b).max(1e-6);
-                            [f64::from((b[0] - a[0]) / l), f64::from((b[1] - a[1]) / l)]
-                        },
-                        distance: f64::from(v.along),
-                    })
-                    .collect(),
-            };
-            let own = &line[start..=end];
-            let mean = |f: fn(&Vertex) -> f32| own.iter().map(f).sum::<f32>() / own.len() as f32;
-            let bank = mean(|v| v.bank);
-            let section = spline::Section {
-                width: 2.0 * mean(|v| v.half),
-                shoulder: 0.0,
-                depth: mean(|v| v.depth),
-                bowl: true,
-                cut: 1.0 / BANK_RUN,
-                fill: 1.0,
-                reach: bank,
-                round: (0.25 * bank).max(small),
-                lower: true,
-                raise: false,
-            };
-            spline::conform(
-                &lattice,
-                &mut carved,
-                Some(&mut bed),
-                &stations,
-                &section,
-                &skip,
-            )
-            .expect("a checked section");
-            start = end;
-        }
-    }
-    let carved = carved.data;
-    let mut wet: Vec<bool> = (0..n)
-        .map(|i| lake(i).is_some() || below(i) || bed.data[i] >= 1.0)
-        .collect();
-
-    // Each river's points: drawn a little past its waterline, its current
-    // by Manning over the slope of its water around each point.
+    // Each river's points: its waterline, its current by Manning over the
+    // slope of its water around each point, white where it breaks.
     let mut rivers = Vec::new();
     let mut length = 0.0f32;
     for (river, line) in lines.iter().enumerate().filter(|(_, l)| l.len() >= 2) {
         let m = line.len();
-        let mut along = vec![0.0f32; m];
-        for j in 1..m {
-            along[j] = along[j - 1] + dist(line[j - 1].at, line[j].at);
-        }
-        length += along[m - 1];
+        length += line[m - 1].along;
         let mut points: Vec<RiverPoint> = (0..m)
             .map(|j| {
                 let v = line[j];
                 let width = 2.0 * v.half;
                 let k = ((width / small).ceil() as usize).max(2);
-                let (u, w) = (j.saturating_sub(k), (j + k).min(m - 1));
-                let run = (along[w] - along[u]).max(1e-3);
-                let slope = ((line[u].level - line[w].level) / run).max(1.0e-4);
-                let hydraulic = width * v.depth / (width + 2.0 * v.depth).max(1e-6);
-                // Steep streams lose their head to steps, boulders and
-                // pools: Jarrett's (1984) n = 0.39 S^0.38 R^-0.16 for
-                // high-gradient channels (here S^⅜ R^-⅙), the channel's own
-                // roughness the least.
-                let s38 = {
-                    let e = slope.sqrt().sqrt().sqrt();
-                    e * e * e
-                };
-                let n = p
-                    .roughness
-                    .max(0.39 * s38 / root(hydraulic.sqrt(), 3).max(1e-3));
-                let speed =
-                    (root(hydraulic * hydraulic, 3) * slope.sqrt() / n).clamp(SPEED[0], SPEED[1]);
+                // A fall's own drop is no slope of the water around it.
+                let slope = slope_at(line, j, k).clamp(0.0, 1.0);
+                let speed = manning(width, v.depth, slope, p.roughness);
                 let froude = speed / (G * v.depth.max(1e-3)).sqrt();
-                let margin = (0.25 * v.bank).min(0.35 * v.half) + 0.5 * small;
                 RiverPoint {
                     x: v.at[0],
                     z: v.at[1],
                     level: v.level,
-                    width: width + 2.0 * margin,
+                    width,
                     depth: v.depth,
                     speed,
                     // Supercritical flow breaks white (a hydraulic jump
                     // past Froude 1); steps add theirs below.
                     white: ((froude - 0.9) / 0.4).clamp(0.0, 1.0),
+                    bank: v.bank,
                 }
             })
             .collect();
-        // A fall's sheet hangs free of its banks, its sides seen: drawn at
-        // its waterline from the lip to the foot (drawn past it, the sheet
-        // and the pool's edge at the lip stood out over the cliff as a
-        // board wider than its notch).
-        for j in 1..m {
-            if points[j - 1].level - points[j].level > dist(line[j - 1].at, line[j].at) {
-                points[j - 1].width = 2.0 * line[j - 1].half;
-                points[j].width = 2.0 * line[j].half;
-            }
-        }
+        let along: Vec<f32> = line.iter().map(|v| v.along).collect();
         steps(&mut points, &along, river as u64);
         rivers.push(points);
+    }
+
+    // The channels, one profile per sample.
+    let carve = Carve::new(&rivers, p.freeboard, small);
+    let mut carved = vec![0.0f32; n];
+    let mut wet = vec![false; n];
+    for i in 0..n {
+        let [x, z] = position(i);
+        let c = carve.at(x, z, h[i], lake(i).is_some());
+        carved[i] = c.height;
+        wet[i] = lake(i).is_some() || c.edge <= 0.0;
     }
     // The sea as carved: a channel cut below it is sea too.
     if let Some(s) = sea {

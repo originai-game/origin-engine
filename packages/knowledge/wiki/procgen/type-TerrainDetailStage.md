@@ -12,7 +12,7 @@ Tagged by `kind`.
 
 | Case | Payload | Doc |
 |---|---|---|
-| `kind: "erosion"` | [`FluvialErosionDesc`](../procgen/type-FluvialErosionDesc.md#type-FluvialErosionDesc) | Fluvial erosion on the lattice's blocks (its `tile` and `overlap` in fine samples): local gullies and fans over the macro drainage. |
+| `kind: "erosion"` | [`FluvialErosionDesc`](../procgen/type-FluvialErosionDesc.md#type-FluvialErosionDesc) | Fluvial erosion over the macro drainage: each fine sample's drainage area is the macro flow's under it (the macro level lists a flow step), its fall routed on blocks of the lattice, so channels deepen where the macro rivers run and no block edge gathers water. |
 | `kind: "thermal"` | [`ThermalErosionDesc`](../procgen/type-ThermalErosionDesc.md#type-ThermalErosionDesc) | Thermal erosion down the talus slope. |
 | `kind: "terraces"` | [`TerracesDesc`](../procgen/type-TerracesDesc.md#type-TerracesDesc) | Terraces. |
 | `kind: "shore"` | [`ShoreDesc`](../procgen/type-ShoreDesc.md#type-ShoreDesc) | The shore around the sea level. |
@@ -23,7 +23,7 @@ Tagged by `kind`.
 /// One step of a terrain's detail level, run on every tile in the order the stages list them. Each reaches a bounded distance, so a tile computes its edge as its neighbour does.
 #[og::union(tag = "kind")]
 pub enum TerrainDetailStage {
-    /// Fluvial erosion on the lattice's blocks (its `tile` and `overlap` in fine samples): local gullies and fans over the macro drainage.
+    /// Fluvial erosion over the macro drainage: each fine sample's drainage area is the macro flow's under it (the macro level lists a flow step), its fall routed on blocks of the lattice, so channels deepen where the macro rivers run and no block edge gathers water.
     erosion(FluvialErosionDesc),
     /// Thermal erosion down the talus slope.
     thermal(ThermalErosionDesc),
@@ -38,4 +38,4 @@ pub enum TerrainDetailStage {
 }
 ```
 
-<sub>Module `procgen` line 1858</sub>
+<sub>Module `procgen` line 1846</sub>

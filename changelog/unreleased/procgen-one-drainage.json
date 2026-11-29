@@ -1,0 +1,22 @@
+{
+  "simulation": "changed",
+  "breaking": [
+    {
+      "member": "TerrainStage flow",
+      "change": "Removed. Every stage that reads drainage routes the ground it reads on the one drainage (a priority flood, D-infinity directions, lakes draining through their outlet): the water stage the heights as they stand, roads' fords and bridges the ground they are laid on, the materials' wetness, moisture and flow the final ground, and a tiled terrain's detail erosion the macro level's final ground. No stage reads a drainage the ground has since left.",
+      "fix": "Delete every `{ kind: \"flow\" }` from `stages`.",
+      "find": ["kind: \"flow\"", "\"kind\": \"flow\""]
+    },
+    {
+      "member": "FluvialErosionDesc.tile, FluvialErosionDesc.overlap",
+      "change": "Removed. A terrain's erosion stage routes its water on the one drainage over the whole terrain, the drainage the water stage uses, so the channels it cuts are the ones the rivers run in. A detail erosion stage takes its drainage area from the macro level's drainage and routes its fall on fixed blocks, so no block edge gathers water into a channel along a grid line.",
+      "fix": "Delete `tile` and `overlap` from every `{ kind: \"erosion\" }` stage, in `stages` and in `detail.stages`.",
+      "find": ["tile", "overlap"]
+    },
+    {
+      "member": "TerrainStage water",
+      "change": "Its rivers, lakes and channels differ: lakes are 8-connected and keep the outlet all their water leaves by, centrelines follow the valley floor, a loop whose legs come within a width of each other is cut off at its neck and no bend is tighter than the channel's width, a tributary eases onto its river's centreline, a fall is one step from its lip to where its jet lands with a pool scoured below, and the channel's banks are cut and, beside the water, raised to a low levee where the ground lay under it. `TerrainRiverRow.width` is the waterline's width, no longer the drawn width with its margin under the banks.",
+      "fix": "Read river widths as the water's edge."
+    }
+  ]
+}

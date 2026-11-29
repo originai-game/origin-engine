@@ -16,6 +16,7 @@ pub mod climate;
 pub mod edit;
 pub mod graph;
 pub mod grid;
+mod hydrology;
 pub mod place;
 pub mod region;
 pub mod road;

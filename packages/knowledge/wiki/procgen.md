@@ -73,10 +73,10 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`TerrainMask`](procgen/type-TerrainMask.md) | union |  | The noise source's macro shape. |
 | [`IslandMaskDesc`](procgen/type-IslandMaskDesc.md) | desc struct |  | The island mask's coast. |
 | [`RidgeMaskDesc`](procgen/type-RidgeMaskDesc.md) | desc struct |  | The ridge mask's blend. |
-| [`FluvialErosionDesc`](procgen/type-FluvialErosionDesc.md) | desc struct |  | Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). |
+| [`FluvialErosionDesc`](procgen/type-FluvialErosionDesc.md) | desc struct |  | Fluvial erosion by stream power (implicit, Braun & Willett 2013) on the drainage the flow and water stages route on (a priority flood, D-infinity directions, lakes draining through their outlet), sed… |
 | [`StrataDesc`](procgen/type-StrataDesc.md) | desc struct |  | Bedrock in beds for thermal erosion: every `thickness` metres a bed whose upper `hard` share is hard rock (sandstone, limestone) over soft (shale), the beds tilted `dip` degrees down towards `azimuth… |
 | [`ThermalErosionDesc`](procgen/type-ThermalErosionDesc.md) | desc struct |  | CFL-stable mass-conserving talus thermal erosion pass. |
-| [`TerrainWaterDesc`](procgen/type-TerrainWaterDesc.md) | desc struct |  | The terrain's water on the latest flow: lakes where the ground holds water, rivers down the drainage from where enough ground drains to them, their channels carved with banks, and each sample's dista… |
+| [`TerrainWaterDesc`](procgen/type-TerrainWaterDesc.md) | desc struct |  | The terrain's water on the heights as they stand, routed on the drainage erosion and flow use: lakes where the ground holds water (each draining through its outlet), rivers down the drainage from whe… |
 | [`MoistureDesc`](procgen/type-MoistureDesc.md) | desc struct |  | Moisture for the materials: the drainage gathered through each sample mixed with fbm, 0 to 1. |
 | [`MaterialInput`](procgen/type-MaterialInput.md) | enum |  | A field a material band reads, made from the heights as the materials stage finds them. |
 | [`MaterialBand`](procgen/type-MaterialBand.md) | desc struct |  | One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. |

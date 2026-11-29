@@ -9,9 +9,6 @@
 //! threads only where their order cannot show. The same inputs make the
 //! same heightfield bit for bit on every host.
 
-use std::cmp::Reverse;
-use std::collections::BinaryHeap;
-
 use og_core::noise::perlin2;
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
 
@@ -25,7 +22,7 @@ mod tiled;
 pub use constraints::Channel;
 pub use recipe::{Outputs, Recipe, Shape, Shaping, Source, Step};
 pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Macro, Tile, Tiled};
-pub use water::{Lake, RiverPoint, Water, Waters};
+pub use water::{Lake, RiverPoint, Water, Waters, is_fall};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Mask {
@@ -387,8 +384,6 @@ impl Road {
     }
 }
 
-pub const NONE: u32 = u32::MAX;
-
 // ── deterministic arithmetic ─────────────────────────────────────────────
 
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
@@ -420,26 +415,6 @@ fn fbm(seed: u32, x: f32, y: f32, octaves: u32, lacunarity: f32, gain: f32) -> (
         (0.0, 0.0)
     }
 }
-
-/// Orders f32 as their values (for the flood's queue and sorts).
-fn key(f: f32) -> u32 {
-    let b = f.to_bits();
-    if b >> 31 == 1 { !b } else { b | 0x8000_0000 }
-}
-
-/// The eight neighbours, in a fixed order.
-const NEIGHBOURS: [(i32, i32); 8] = [
-    (-1, -1),
-    (0, -1),
-    (1, -1),
-    (-1, 0),
-    (1, 0),
-    (-1, 1),
-    (0, 1),
-    (1, 1),
-];
-
-const RIVER_EPS: f32 = 1.0e-3;
 
 // ── kernels ──────────────────────────────────────────────────────────────
 
@@ -586,13 +561,11 @@ fn shore(h: &mut [f32], sea: f32, width: f32) {
     }
 }
 
-/// The routed flow: each sample's downstream neighbour (steepest descent
-/// over the field with its depressions filled, priority flood with ε from
-/// the edge and the sea), the samples from the highest filled height down,
-/// and the samples gathered through each (itself included), passed to
-/// every lower neighbour in proportion to slope times contour length
-/// (Quinn et al. 1991), so flow on an even slope spreads and gathers only
-/// where the ground converges; and the filled heights.
+/// The routed flow ([`crate::hydrology`], the drainage erosion routes on):
+/// each sample's main receiver (`NONE` at the edge and in the sea), the
+/// samples upstream first, the samples gathered through each (itself
+/// included; split by D∞ between a facet's two corners) and the levels
+/// water stands at (the heights, lakes filled to their spill level).
 fn flow(
     h: &[f32],
     cols: usize,
@@ -600,95 +573,17 @@ fn flow(
     cell: [f32; 2],
     sea: Option<f32>,
 ) -> (Vec<u32>, Vec<u32>, Vec<f32>, Vec<f32>) {
-    let n = h.len();
-    let mut z = h.to_vec();
-    let mut seen = vec![false; n];
-    let mut outlet = vec![false; n];
-    let mut queue = BinaryHeap::new();
-    for i in 0..n {
-        let (c, r) = (i % cols, i / cols);
-        let edge = c == 0 || r == 0 || c == cols - 1 || r == rows - 1;
-        if edge || sea.is_some_and(|s| h[i] < s) {
-            outlet[i] = true;
-            seen[i] = true;
-            queue.push(Reverse((key(z[i]), i as u32)));
-        }
-    }
-    while let Some(Reverse((_, i))) = queue.pop() {
-        let i = i as usize;
-        let (c, r) = ((i % cols) as i32, (i / cols) as i32);
-        for &(dc, dr) in &NEIGHBOURS {
-            let (qc, qr) = (c + dc, r + dr);
-            if qc < 0 || qr < 0 || qc >= cols as i32 || qr >= rows as i32 {
-                continue;
-            }
-            let q = qr as usize * cols + qc as usize;
-            if seen[q] {
-                continue;
-            }
-            seen[q] = true;
-            if z[q] <= z[i] {
-                z[q] = (z[i] + RIVER_EPS).max(z[i].next_up());
-            }
-            queue.push(Reverse((key(z[q]), q as u32)));
-        }
-    }
-    let dist: Vec<f32> = NEIGHBOURS
-        .iter()
-        .map(|&(dc, dr)| {
-            let (x, y) = (dc as f32 * cell[0], dr as f32 * cell[1]);
-            (x * x + y * y).sqrt()
+    let root: Vec<bool> = (0..h.len())
+        .map(|i| {
+            let (c, r) = (i % cols, i / cols);
+            c == 0 || r == 0 || c == cols - 1 || r == rows - 1 || sea.is_some_and(|s| h[i] < s)
         })
         .collect();
-    let mut downstream = vec![NONE; n];
-    for i in 0..n {
-        if outlet[i] {
-            continue;
-        }
-        let (c, r) = ((i % cols) as i32, (i / cols) as i32);
-        let mut best = 0.0f32;
-        for (k, &(dc, dr)) in NEIGHBOURS.iter().enumerate() {
-            let q = (r + dr) as usize * cols + (c + dc) as usize;
-            let drop = (z[i] - z[q]) / dist[k];
-            if drop > best {
-                best = drop;
-                downstream[i] = q as u32;
-            }
-        }
-    }
-    let mut order: Vec<u32> = (0..n as u32).collect();
-    order.sort_by_key(|&i| (Reverse(key(z[i as usize])), i));
-    // Quinn's contour lengths (half a cell across, a quarter of the
-    // diagonal) over the distance, the weight per metre of fall.
-    let spread: Vec<f32> = NEIGHBOURS
-        .iter()
-        .zip(&dist)
-        .map(|(&(dc, dr), d)| if dc != 0 && dr != 0 { 0.353_553_4 } else { 0.5 } / d)
-        .collect();
-    let mut gathered = vec![1.0f32; n];
-    let mut share = [0.0f32; 8];
-    for &i in &order {
-        let i = i as usize;
-        if outlet[i] {
-            continue;
-        }
-        let (c, r) = ((i % cols) as i32, (i / cols) as i32);
-        let mut total = 0.0f32;
-        for (k, &(dc, dr)) in NEIGHBOURS.iter().enumerate() {
-            let fall = z[i] - z[(r + dr) as usize * cols + (c + dc) as usize];
-            share[k] = if fall > 0.0 { fall * spread[k] } else { 0.0 };
-            total += share[k];
-        }
-        // The fill leaves every sample that is not an outlet a lower
-        // neighbour.
-        let a = gathered[i] / total;
-        for (k, &(dc, dr)) in NEIGHBOURS.iter().enumerate() {
-            if share[k] > 0.0 {
-                gathered[(r + dr) as usize * cols + (c + dc) as usize] += a * share[k];
-            }
-        }
-    }
-    (downstream, order, gathered, z)
+    let mut d = crate::hydrology::Drainage::default();
+    d.solve(h, cols, rows, cell, &root, None);
+    let downstream = (0..h.len()).map(|i| d.main(i)).collect();
+    let order = d.order.iter().rev().copied().collect();
+    (downstream, order, d.gathered, d.level)
 }
 
 /// Moisture in 0..1: the flow gathered through each sample, eased by

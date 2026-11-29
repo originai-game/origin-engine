@@ -124,7 +124,6 @@ fn island_desc() -> og_api::wire::TerrainDesc {
                 iterations: 30,
                 ..Default::default()
             }),
-            TerrainStage::Flow,
             TerrainStage::Materials(MaterialsDesc {
                 rules: vec![
                     rule(

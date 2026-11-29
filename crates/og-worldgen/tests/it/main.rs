@@ -237,18 +237,30 @@ mod graph {
     /// blocks give the same bits with lanes on and off.
     #[test]
     fn eroded_tiles_share_their_edges_with_lanes_on_and_off() {
-        use og_worldgen::simulate::{Fluvial, Strata, Thermal};
+        use og_worldgen::simulate::{Fluvial, FluvialBlocks, Strata, Thermal};
         let (lattice, noise, _) = setup();
         let mut g = Graph::new();
         let a = g.add(Source(noise), &[]).unwrap();
-        let fluvial = Fluvial {
-            steps: 20,
-            erosion: 2e-2,
-            tile: 64,
-            overlap: 16,
-            ..Fluvial::default()
+        // The macro drainage under the tiles: any local field will do.
+        let area = Noise {
+            fbm: og_core::noise::Fbm {
+                seed: 29,
+                ..noise.fbm
+            },
+            amplitude: 600.0,
+            offset: 900.0,
         };
-        let b = g.add(fluvial, &[g.port(a, "height").unwrap()]).unwrap();
+        let m = g.add(Source(area), &[]).unwrap();
+        let fluvial = FluvialBlocks {
+            fluvial: Fluvial {
+                steps: 20,
+                erosion: 2e-2,
+                ..Fluvial::default()
+            },
+            cell: 40.0,
+        };
+        let inputs = [g.port(a, "height").unwrap(), g.port(m, "height").unwrap()];
+        let b = g.add(fluvial, &inputs).unwrap();
         // Bedrock tilted across the tiles: each sample's rock is read
         // from its own place, so the edges still agree.
         let thermal = Thermal {
@@ -323,8 +335,6 @@ fn erosion_keeps_its_floor_and_its_volume() {
         &lattice,
         &Fluvial {
             erosion: 2e-3,
-            tile: 128,
-            overlap: 32,
             ..Fluvial::default()
         },
     );
@@ -599,14 +609,11 @@ fn a_material_edit_reruns_only_the_materials() {
         steps: vec![
             Step::Erosion(Fluvial {
                 steps: 20,
-                tile: 32,
-                overlap: 8,
                 ..Default::default()
             }),
             Step::Thermal(Thermal::default()),
             Step::Shore { width: 2.0 },
             Step::Clamp([-6.0, 40.0]),
-            Step::Flow,
             Step::Water(Water {
                 source: 40.0 * 16.0,
                 ..Default::default()
@@ -669,7 +676,6 @@ fn a_material_edit_reruns_only_the_materials() {
             "thermal",
             "shore",
             "clamp",
-            "flow",
             "water",
             "materials"
         ]
@@ -717,8 +723,6 @@ fn edit_layers_rerun_alone_and_hold_when_the_seed_changes() {
         steps: vec![
             Step::Erosion(Fluvial {
                 steps: 10,
-                tile: 32,
-                overlap: 8,
                 ..Default::default()
             }),
             Step::Edit(EditLayer {
@@ -741,7 +745,6 @@ fn edit_layers_rerun_alone_and_hold_when_the_seed_changes() {
                 ],
                 ..Default::default()
             }),
-            Step::Flow,
             Step::Edit(EditLayer {
                 ops: vec![Op::Raise {
                     area: Area {
@@ -872,11 +875,8 @@ fn tiles_agree_at_their_edges() {
             steps: vec![
                 Step::Erosion(Fluvial {
                     steps: 10,
-                    tile: 16,
-                    overlap: 4,
                     ..Default::default()
                 }),
-                Step::Flow,
                 Step::Water(Water {
                     source: 15_000.0,
                     width: 6.0,
@@ -904,8 +904,6 @@ fn tiles_agree_at_their_edges() {
             steps: vec![
                 DetailStep::Erosion(Fluvial {
                     steps: 8,
-                    tile: 16,
-                    overlap: 4,
                     ..Default::default()
                 }),
                 DetailStep::Thermal(Thermal {
@@ -1104,8 +1102,6 @@ fn tiles_agree_at_their_edges() {
             steps: vec![
                 DetailStep::Erosion(Fluvial {
                     steps: 8,
-                    tile: 32,
-                    overlap: 8,
                     ..Default::default()
                 }),
                 DetailStep::Thermal(Thermal {
