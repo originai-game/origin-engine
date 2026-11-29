@@ -158,6 +158,32 @@ fn tangent(px: vec2<i32>, rel: vec3<f32>, d: f32, step: vec2<i32>) -> vec3<f32> 
   return from_eye(pc + vec2<f32>(step), d) - rel;
 }
 
+// The thickness and colour about pixel `pos` at view depth `d`, through a Gaussian over a particle's drawn radius as
+// seen there (screen-space fluid rendering: van der Laan, Green and Sainz, "Screen Space Fluid Rendering with
+// Curvature Flow", I3D 2009; Green, "Screen Space Fluid Rendering for Games", GDC 2010, blur the thickness as
+// well as the depth). The sum of the spheres' chords is a heap of caps, each falling to nothing at its rim with an
+// infinite slope; the refraction's path is read from it, and read per pixel it shifted what is seen through the
+// fluid by a different length every few pixels: the edges of anything under it drew as rows of teeth. Taps off the
+// fluid count as none, so the column also thins smoothly to the silhouette.
+fn thickness_at(pos: vec2<f32>, d: f32) -> vec4<f32> {
+  var r = fluid.right.w * fluid.look.w;
+  if (fluid.look.y < 0.5) { r /= max(d, 1e-3); }
+  r = clamp(r, 1.0, 24.0);
+  var sum = textureSampleLevel(fluid_thick, fluid_sampler, pos * fluid.screen.zw, 0.0);
+  var wsum = 1.0;
+  // Two rings of eight, turned against each other, at half and the whole radius (sigma half the radius).
+  for (var k = 0; k < 16; k++) {
+    let ring = f32(k / 8);
+    let a = (f32(k % 8) + 0.5 * ring) * (PI / 4.0);
+    let dist = 0.5 + 0.5 * ring;
+    let w = exp(-2.0 * dist * dist);
+    let at = pos + vec2<f32>(cos(a), sin(a)) * (r * dist);
+    sum += textureSampleLevel(fluid_thick, fluid_sampler, at * fluid.screen.zw, 0.0) * w;
+    wsum += w;
+  }
+  return sum / wsum;
+}
+
 struct CompositeOut {
   @location(0) color: vec4<f32>,
   @builtin(frag_depth) depth: f32,
@@ -180,7 +206,7 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   let nc = cross(ty, tx);
   let n = select(v, nc * inverseSqrt(max(dot(nc, nc), 1e-30)), dot(nc, nc) > 1e-20);
 
-  let thick = textureLoad(fluid_thick, px, 0);
+  let thick = thickness_at(in.pos.xy, d);
   let a = max(thick.a, 1e-5);
   let color = clamp(thick.rgb / a, vec3<f32>(0.0), vec3<f32>(1.0));
   // Beer-Lambert per channel: the colour is the light left after a unit

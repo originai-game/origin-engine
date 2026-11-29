@@ -15,7 +15,8 @@
 //!    that depth, rounding free surfaces and silhouettes off;
 //! 4. the composite, in the main pass after the scene is copied (as for
 //!    water), rebuilds normals from the smoothed depth, refracts and
-//!    absorbs the scene behind by the thickness, scatters the sun, the
+//!    absorbs the scene behind by the thickness (read through a Gaussian
+//!    over a particle's radius, as the depth is smoothed), scatters the sun, the
 //!    image-based light and the clustered local lights, reflects the
 //!    environment and writes depth.
 //!
@@ -366,7 +367,7 @@ impl Fluid3dRenderer {
             entries: &[
                 uniform_entry(0),
                 texture_entry(1, false),
-                texture_entry(2, false),
+                texture_entry(2, true),
                 texture_entry(3, true),
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
