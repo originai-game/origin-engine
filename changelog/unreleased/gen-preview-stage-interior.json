@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "og gen preview",
+      "summary": "`og gen preview` and the cook's stage report show each stage's own samples again instead of refusing a stage a later stage made compute a halo (a heightfield source before materials)."
+    }
+  ]
+}

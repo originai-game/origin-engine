@@ -399,7 +399,13 @@ impl Recipe {
                 if h.len() as u64 != u64::from(self.columns) * u64::from(self.rows) {
                     return Err("heights: needs columns × rows samples".into());
                 }
-                g.add(HeightsStage(h.clone()), &[])?
+                g.add(
+                    HeightsStage {
+                        heights: h.clone(),
+                        size: [self.columns, self.rows],
+                    },
+                    &[],
+                )?
             }
         };
         let original = g.port(source, "heights")?;
@@ -826,22 +832,33 @@ impl Stage for NoiseStage {
     }
 }
 
-struct HeightsStage(Arc<[f32]>);
+/// The given heights, `size` samples from lattice index 0.
+struct HeightsStage {
+    heights: Arc<[f32]>,
+    size: [u32; 2],
+}
 
 impl Stage for HeightsStage {
     slots!("source", [], ["heights"], Reach::Global);
     fn params(&self, h: &mut StableHasher) {
-        float(h, &self.0);
+        float(h, &self.heights);
     }
     /// The given samples over the terrain; a halo a later stage's reach
     /// asks for holds the nearest edge sample, as the slope fields clamp.
     fn run(&self, cx: &Context, _: &[&Layer]) -> Result<Vec<Layer>, String> {
-        let r = cx.region;
-        let (w, h, halo) = (r.size[0] as usize, r.size[1] as usize, r.halo as usize);
-        let at = |i: usize, n: usize| i.saturating_sub(halo).min(n - 1);
-        let field = Field::from_fn(r, |c, row| self.0[at(row, h) * w + at(c, w)]);
-        Ok(vec![Layer::F32(field)])
+        Ok(vec![Layer::F32(given(cx.region, self.size, &self.heights))])
     }
+}
+
+/// `data`, `size` samples row-major from lattice index 0, over `region`,
+/// any halo past the terrain's edge holding the nearest edge sample: the
+/// one fill of every given field (heights, control map, holes).
+fn given<T: Copy>(region: Region, size: [u32; 2], data: &[T]) -> Field<T> {
+    let at = |v: i64, n: u32| v.clamp(0, i64::from(n) - 1) as usize;
+    Field::from_fn(region, |c, r| {
+        let [x, z] = region.index(c, r);
+        data[at(z, size[1]) * size[0] as usize + at(x, size[0])]
+    })
 }
 
 /// [`Fluvial`] over the region it is given: unlike `erode.fluvial`, the
