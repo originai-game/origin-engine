@@ -13,5 +13,6 @@ pub mod region;
 pub mod sample;
 pub mod simulate;
 pub mod terrain;
+pub mod volume;
 
 pub use region::{Field, Lattice, Region};
