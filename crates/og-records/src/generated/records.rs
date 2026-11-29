@@ -24573,7 +24573,7 @@ pub const RECORDS: &[RecordDecl] = &[
                 unit: "ratio",
                 worldspace: "",
                 label: "",
-                doc: doc!("How dark the cumulus's shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows and fade as the cover closes into an overcast."),
+                doc: doc!("How dark the cumulus's shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows, as dark as the cloud over them is thick, on a sun that dims as the cover closes into an overcast."),
                 variants: &[],
                 capacity: 0,
                 list: 0,

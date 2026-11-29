@@ -103,14 +103,16 @@ impl Bake {
 
 impl Clouds {
     /// How much of the layer's shadow falls on the world: all of
-    /// [`Clouds::shadows`] under a broken sky, less as the deck closes
-    /// ([`Clouds::light`] dims the sun by what it hides, and a closed deck
-    /// has no gap to cast a shadow's edge), none without a layer.
+    /// [`Clouds::shadows`], none without a layer. The shadow's
+    /// transmittance multiplies the sun [`Clouds::light`] has dimmed by
+    /// what the closing deck hides; weakened as the deck closed as well,
+    /// the closing counted twice, and the ground under a storm's opaque
+    /// tower kept a fifth of the sun (up to a quarter at half closed).
     pub(crate) fn shadow(&self) -> f32 {
         if self.thickness <= 0.0 || self.density <= 0.0 || self.coverage <= 0.0 {
             return 0.0;
         }
-        self.shadows.clamp(0.0, 1.0) * (1.0 - self.closed())
+        self.shadows.clamp(0.0, 1.0)
     }
 }
 

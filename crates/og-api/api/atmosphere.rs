@@ -448,7 +448,7 @@ pub struct Clouds {
     #[og::unit(m)]
     #[og::tunable]
     pub layerAltitude: f32,
-    /// How dark the cumulus's shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows and fade as the cover closes into an overcast.
+    /// How dark the cumulus's shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows, as dark as the cloud over them is thick, on a sun that dims as the cover closes into an overcast.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(1)]

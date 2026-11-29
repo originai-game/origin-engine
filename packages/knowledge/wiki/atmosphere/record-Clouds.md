@@ -24,7 +24,7 @@ Token `og.Clouds`, registered under the schema name `og.Clouds`; its value type 
 | `detail` | `number` | `0.35` | 0 … 1 | `ratio` | tunable | How deep fine noise erodes their surface (0: smooth lumps, 0.35: billows, 1: wispy). |
 | `layer` | `number` | `0.3` | 0 … 1 | `ratio` | tunable | The high thin layer's cover (0: none). |
 | `layerAltitude` | `number` | `8000` | ≥ 0 | `m` | tunable | The high layer's height (kept above the cumulus). |
-| `shadows` | `number` | `1` | 0 … 1 | `ratio` | tunable | How dark the cumulus's shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows and fade as the cover closes into an overcast. |
+| `shadows` | `number` | `1` | 0 … 1 | `ratio` | tunable | How dark the cumulus's shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows, as dark as the cloud over them is thick, on a sun that dims as the cover closes into an overcast. |
 | `steps` | `number` | `48` | 8 … 256 | — | — | Samples along each view ray through the cumulus: more is smoother and costs more. |
 | `seed` | `number` | `1` | — | — | — | Seed for the procedural cloud weather map, 3D billows and detail noise: changing it generates a distinct deterministic sky layout. |
 
@@ -95,7 +95,7 @@ pub struct Clouds {
     #[og::unit(m)]
     #[og::tunable]
     pub layerAltitude: f32,
-    /// How dark the cumulus's shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows and fade as the cover closes into an overcast.
+    /// How dark the cumulus's shadows fall on the world, drifting with the clouds: 1 the shadows they cast, 0 none (the sun a little dimmer everywhere instead). They fall where the sun casts shadows, as dark as the cloud over them is thick, on a sun that dims as the cover closes into an overcast.
     #[og::default(1)]
     #[og::min(0)]
     #[og::max(1)]

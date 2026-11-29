@@ -306,9 +306,8 @@ fn cascade_shadow_lookup(p: vec3<f32>, n: vec3<f32>, n_dot_l: f32, wide: bool) -
 // shadows: `p`'s place in the world less the wind's offset is its place in
 // the noise (clouds_shape.wgsl), the same from every camera. frame.clouds[10].zw is the ray's run per
 // metre it rises, [11].x the map's side (0: no map, all open) and [11].y
-// how much of the shadow falls: the scene's sun is already dimmed by the
-// share a closing deck hides (Clouds::light), and under a closed one there
-// is no gap to cast a shadow's edge, so the shadows fade as it closes.
+// how much of the shadow falls (Clouds::shadows), its transmittance on the
+// scene's sun as Clouds::light has dimmed it by what a closing deck hides.
 // Past the cascades as within them: a cloud's shadow reaches the horizon.
 fn cloud_shadow(p: vec3<f32>) -> f32 {
   let c = frame.clouds;
