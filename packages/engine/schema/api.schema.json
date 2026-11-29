@@ -13872,6 +13872,7 @@
         "UiVerb",
         "UiActRequest",
         "UiCandidate",
+        "UiHoldState",
         "UiNode",
         "UiTreeResult",
         "UiActResult",
@@ -24624,14 +24625,16 @@
         "activate",
         "increment",
         "decrement",
-        "agent"
+        "agent",
+        "release"
       ],
       "x-og-variants": {
         "focus": "Move the UI's focus to it (with the focus ring).",
-        "activate": "Press it, as Enter on it would (a text control takes the focus).",
+        "activate": "Activate it and focus it. With hold-to-confirm, start its timed hold; release or moving focus away cancels before completion. A text control only takes focus.",
         "increment": "Step an adjustable control (a slider, a stepper) up.",
         "decrement": "Step an adjustable control down.",
-        "agent": "Call one of the agent actions the control's primitive publishes (`name`, from definePrimitive's `agent.actions`) with `value`, as a person using it would; `set` on a text field replaces its text. The probe's semantic actions (uiAct) send it; the page never does."
+        "agent": "Call one of the agent actions the control's primitive publishes (`name`, from definePrimitive's `agent.actions`) with `value`, as a person using it would; `set` on a text field replaces its text. The probe's semantic actions (uiAct) send it; the page never does.",
+        "release": "Cancel a timed hold started by assistive activation; never releases a physical pointer or confirm key."
       }
     },
     "A11yRequest": {
@@ -55609,6 +55612,7 @@
       "enum": [
         "focus",
         "activate",
+        "release",
         "increment",
         "decrement",
         "set",
@@ -55622,7 +55626,8 @@
       ],
       "x-og-variants": {
         "focus": "Move the focus to it, with the ring.",
-        "activate": "Press it, as Enter on it would; a reader's activation also focuses it.",
+        "activate": "Activate it and focus it. With hold-to-confirm, start its timer; release or moving focus away cancels before completion. Read duration and progress from the node's hold state.",
+        "release": "Cancel a hold started by semantic activation. Does not release a physical pointer or confirm key.",
         "increment": "Step an adjustable control (a slider, a stepper) up.",
         "decrement": "Step it down.",
         "set": "Give it `value`: its primitive's `set` agent action, else a text field's whole text.",
@@ -55694,6 +55699,32 @@
       ],
       "additionalProperties": false
     },
+    "UiHoldState": {
+      "x-og-kind": "struct",
+      "x-og-module": "probe",
+      "description": "A control's hold-to-confirm timing, in UI presentation time.",
+      "type": "object",
+      "properties": {
+        "duration": {
+          "type": "number",
+          "description": "Seconds needed to confirm."
+        },
+        "progress": {
+          "type": "number",
+          "description": "Fraction completed, 0 to 1; zero at rest and after release."
+        },
+        "active": {
+          "type": "boolean",
+          "description": "A pointer, confirm key or assistive activation currently holds it."
+        }
+      },
+      "required": [
+        "duration",
+        "progress",
+        "active"
+      ],
+      "additionalProperties": false
+    },
     "UiNode": {
       "x-og-kind": "struct",
       "x-og-module": "probe",
@@ -55760,6 +55791,10 @@
         "now": {
           "type": "number",
           "description": "A range's value now."
+        },
+        "hold": {
+          "$ref": "#/$defs/UiHoldState",
+          "description": "Present on hold-to-confirm controls. Activate starts the real timer; release cancels an assistive hold. Completion fires once and releases an assistive hold automatically."
         },
         "rect": {
           "$ref": "#/$defs/UiRect",

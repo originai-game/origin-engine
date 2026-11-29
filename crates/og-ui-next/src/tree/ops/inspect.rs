@@ -61,6 +61,8 @@ pub struct OpNode<'a> {
     /// It is `draggable`, and a `dropTarget`.
     pub draggable: bool,
     pub drop_target: bool,
+    /// The hold-to-confirm duration, progress and current held state.
+    pub hold: Option<og_api::wire::UiHoldState>,
 }
 
 impl Tree {
@@ -210,6 +212,7 @@ impl Tree {
                     agent_id: self.input.per(e as u32).map_or("", |p| &p.agent_id),
                     draggable: self.input.per(e as u32).is_some_and(|p| !p.drag.is_empty()),
                     drop_target: self.input.per(e as u32).is_some_and(|p| !p.drop.is_empty()),
+                    hold: self.hold_state(e as u32),
                 })
             })
             .collect()

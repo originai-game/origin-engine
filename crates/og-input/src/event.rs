@@ -162,19 +162,29 @@ pub enum A11yAct {
     /// with an argument as text (its `value`), as a person using the
     /// control would; `set` on a text field replaces its text.
     Agent,
+    /// Cancel the hold an assistive activation started.
+    Release,
 }
 
 impl A11yAct {
     /// Every action, in variant order (the IDL's `A11yActionKind`).
-    pub const ALL: [A11yAct; 5] = [
+    pub const ALL: [A11yAct; 6] = [
         A11yAct::Focus,
         A11yAct::Activate,
         A11yAct::Increment,
         A11yAct::Decrement,
         A11yAct::Agent,
+        A11yAct::Release,
     ];
     /// The variant names, by index.
-    pub const NAMES: [&'static str; 5] = ["focus", "activate", "increment", "decrement", "agent"];
+    pub const NAMES: [&'static str; 6] = [
+        "focus",
+        "activate",
+        "increment",
+        "decrement",
+        "agent",
+        "release",
+    ];
 
     /// Its variant index.
     pub fn index(self) -> u32 {

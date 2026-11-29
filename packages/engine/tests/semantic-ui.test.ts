@@ -25,7 +25,7 @@ const repo = join(pkg, "..", "..");
 const game = join(pkg, "tests/fixtures/loadout");
 const env = { ...process.env, OG_BIN: ogBin(), OG_ENGINE_PACKAGE: pkg, OG_RENDERER: "none", OG_SESSION: "0" };
 
-interface UiNode { ref: string; role: string; name: string; value: string; states: string[]; actions: string[]; id?: string; agent?: string[]; rect: { x: number; y: number; width: number; height: number } }
+interface UiNode { ref: string; role: string; name: string; value: string; states: string[]; actions: string[]; id?: string; agent?: string[]; hold?: { duration: number; progress: number; active: boolean }; rect: { x: number; y: number; width: number; height: number } }
 interface UiTree { ok: boolean; focus: string; nodes: UiNode[] }
 
 test("named source checkpoints restore atomically and hydrate a fresh world's TS stores", () => {
@@ -214,6 +214,52 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     expect(ui().nodes.some((n) => n.name === "Stairs")).toBe(true);
     act("button/Minimap", "activate");
     expect(intent()).toBe("pick");
+
+    // Semantic activation must not skip a hold-to-confirm duration.
+    show("holds");
+    const hold = (name: string) => ui().nodes.find((n) => n.role === "button" && n.name === name)!.hold!;
+    expect(hold("Delete save")).toMatchObject({ progress: 0, active: false });
+    expect(hold("Delete save").duration).toBeCloseTo(0.6);
+    act("button/Delete save", "activate");
+    expect(intent()).toBe("none");
+    probe("advance", { steps: 12 });
+    const midway = hold("Delete save");
+    expect(midway.active).toBe(true);
+    expect(midway.progress).toBeGreaterThan(0.25);
+    expect(midway.progress).toBeLessThan(1);
+    act("button/Delete save", "release");
+    probe("advance", { steps: 45 });
+    expect(intent()).toBe("none");
+    expect(hold("Delete save")).toMatchObject({ progress: 0, active: false });
+    act("button/Delete save", "activate");
+    probe("advance", { steps: 45 });
+    expect(intent()).toBe("delete:1");
+    expect(hold("Delete save")).toMatchObject({ progress: 0, active: false });
+    probe("advance", { steps: 45 });
+    expect(intent()).toBe("delete:1");
+    for (const [name, result] of [["Hold checkpoint", "button:2"], ["Brace gate", "qte:3"]]) {
+      act(`button/${name}`, "activate");
+      expect(intent()).not.toBe(result);
+      probe("advance", { steps: 45 });
+      expect(intent()).toBe(result);
+    }
+    act("button/Delete save", "activate");
+    act("button/Hold checkpoint", "focus");
+    probe("advance", { steps: 45 });
+    expect(intent()).toBe("qte:3");
+    act("button/Delete save", "activate");
+    act("#catalogue", "act", "disableHold");
+    probe("advance", { steps: 45 });
+    expect(intent()).toBe("qte:3");
+    expect(probe("ui_act", { target: "button/Delete save", action: "activate" }).ok).toBe(false);
+    // A semantic release must not cancel a real key's hold.
+    act("button/Hold checkpoint", "focus");
+    step("0:key_down:Enter", 12);
+    act("button/Hold checkpoint", "release");
+    expect(hold("Hold checkpoint").active).toBe(true);
+    step("0:key_up:Enter", 2);
+    expect(hold("Hold checkpoint").active).toBe(false);
+    expect(intent()).toBe("qte:3");
 
     // The field's root must not bypass the editability of its input.
     show("fields");

@@ -13,17 +13,18 @@ A string: one of the variants below. The zero value is `"focus"`.
 | Variant | Doc |
 |---|---|
 | `"focus"` | Move the UI's focus to it (with the focus ring). |
-| `"activate"` | Press it, as Enter on it would (a text control takes the focus). |
+| `"activate"` | Activate it and focus it. With hold-to-confirm, start its timed hold; release or moving focus away cancels before completion. A text control only takes focus. |
 | `"increment"` | Step an adjustable control (a slider, a stepper) up. |
 | `"decrement"` | Step an adjustable control down. |
 | `"agent"` | Call one of the agent actions the control's primitive publishes (`name`, from definePrimitive's `agent.actions`) with `value`, as a person using it would; `set` on a text field replaces its text. The probe's semantic actions (uiAct) send it; the page never does. |
+| `"release"` | Cancel a timed hold started by assistive activation; never releases a physical pointer or confirm key. |
 
 ```rust
 /// What an assistive technology asks of a UI control.
 pub enum A11yActionKind {
     /// Move the UI's focus to it (with the focus ring).
     focus,
-    /// Press it, as Enter on it would (a text control takes the focus).
+    /// Activate it and focus it. With hold-to-confirm, start its timed hold; release or moving focus away cancels before completion. A text control only takes focus.
     activate,
     /// Step an adjustable control (a slider, a stepper) up.
     increment,
@@ -31,6 +32,8 @@ pub enum A11yActionKind {
     decrement,
     /// Call one of the agent actions the control's primitive publishes (`name`, from definePrimitive's `agent.actions`) with `value`, as a person using it would; `set` on a text field replaces its text. The probe's semantic actions (uiAct) send it; the page never does.
     agent,
+    /// Cancel a timed hold started by assistive activation; never releases a physical pointer or confirm key.
+    release,
 }
 ```
 

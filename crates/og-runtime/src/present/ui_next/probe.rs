@@ -113,6 +113,7 @@ impl Next {
                     draggable: op.is_some_and(|n| n.draggable),
                     drop_target: op.is_some_and(|n| n.drop_target),
                     range: o.range,
+                    hold: op.and_then(|n| n.hold.clone()),
                     rect: o.rect.map(|v| v * unit),
                     path: op.map_or(String::new(), |n| path(n.id)),
                 }

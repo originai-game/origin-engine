@@ -15,7 +15,7 @@ pub trait RuntimeProbe {
   // members follow, each quoted below
 ```
 
-<sub>Module `probe` line 1254</sub>
+<sub>Module `probe` line 1269</sub>
 
 <a id="member-RuntimeProbe-engineBuild"></a>
 
@@ -36,7 +36,7 @@ Binding symbol `og_runtime_probe_get_engine_build` · publish builds: kept
 const engineBuild: String;
 ```
 
-<sub>Module `probe` line 1257</sub>
+<sub>Module `probe` line 1272</sub>
 
 <a id="member-RuntimeProbe-tick"></a>
 
@@ -58,7 +58,7 @@ Binding symbol `og_runtime_probe_tick` · publish builds: kept
 fn tick() -> u32;
 ```
 
-<sub>Module `probe` line 1261</sub>
+<sub>Module `probe` line 1276</sub>
 
 <a id="member-RuntimeProbe-state"></a>
 
@@ -80,7 +80,7 @@ Binding symbol `og_runtime_probe_state` · publish builds: kept
 fn state() -> ProbeState;
 ```
 
-<sub>Module `probe` line 1264</sub>
+<sub>Module `probe` line 1279</sub>
 
 <a id="member-RuntimeProbe-advance"></a>
 
@@ -110,7 +110,7 @@ fn advance(
 ) -> u32;
 ```
 
-<sub>Module `probe` line 1267</sub>
+<sub>Module `probe` line 1282</sub>
 
 <a id="member-RuntimeProbe-pause"></a>
 
@@ -131,7 +131,7 @@ Binding symbol `og_runtime_probe_pause` · publish builds: dropped
 fn pause() -> bool;
 ```
 
-<sub>Module `probe` line 1274</sub>
+<sub>Module `probe` line 1289</sub>
 
 <a id="member-RuntimeProbe-resume"></a>
 
@@ -152,7 +152,7 @@ Binding symbol `og_runtime_probe_resume` · publish builds: dropped
 fn resume() -> bool;
 ```
 
-<sub>Module `probe` line 1276</sub>
+<sub>Module `probe` line 1291</sub>
 
 <a id="member-RuntimeProbe-input"></a>
 
@@ -182,7 +182,7 @@ fn input(
 ) -> bool;
 ```
 
-<sub>Module `probe` line 1278</sub>
+<sub>Module `probe` line 1293</sub>
 
 <a id="member-RuntimeProbe-accepted"></a>
 
@@ -203,7 +203,7 @@ Binding symbol `og_runtime_probe_accepted` · publish builds: dropped
 fn accepted() -> u32;
 ```
 
-<sub>Module `probe` line 1285</sub>
+<sub>Module `probe` line 1300</sub>
 
 <a id="member-RuntimeProbe-pick"></a>
 
@@ -236,7 +236,7 @@ fn pick(
 ) -> Option<PickResult>;
 ```
 
-<sub>Module `probe` line 1287</sub>
+<sub>Module `probe` line 1302</sub>
 
 <a id="member-RuntimeProbe-entity"></a>
 
@@ -266,7 +266,7 @@ fn entity(
 ) -> Option<Map<Json>>;
 ```
 
-<sub>Module `probe` line 1296</sub>
+<sub>Module `probe` line 1311</sub>
 
 <a id="member-RuntimeProbe-bounds"></a>
 
@@ -295,7 +295,7 @@ fn bounds(
 ) -> Option<Map<ProbeTunable>>;
 ```
 
-<sub>Module `probe` line 1303</sub>
+<sub>Module `probe` line 1318</sub>
 
 <a id="member-RuntimeProbe-patch"></a>
 
@@ -330,7 +330,7 @@ fn patch(
 ) -> bool;
 ```
 
-<sub>Module `probe` line 1309</sub>
+<sub>Module `probe` line 1324</sub>
 
 <a id="member-RuntimeProbe-run"></a>
 
@@ -359,4 +359,4 @@ fn run(
 ) -> ProbeProgramResult;
 ```
 
-<sub>Module `probe` line 1319</sub>
+<sub>Module `probe` line 1334</sub>

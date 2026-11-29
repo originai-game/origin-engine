@@ -314,6 +314,9 @@ impl Tree {
         }
         let mut took = false;
         if pressed {
+            if let Some(h) = &self.input.holding {
+                self.a11y_release(self.els[h.e as usize].node);
+            }
             if under != NONE {
                 let l = self.up(under, |el| el.listens & OpEvent::PointerDown.bit() != 0);
                 if l != NONE {
@@ -339,7 +342,7 @@ impl Tree {
                     self.input.holding = Some(Holding {
                         e,
                         start: self.time,
-                        keys: false,
+                        source: HoldSource::Pointer,
                         done: false,
                     });
                 }
@@ -468,15 +471,18 @@ impl Tree {
     }
 
     /// A press on a node with a `hold` starts it; elsewhere it presses.
-    pub(super) fn press_or_hold(&mut self, e: u32, keys: bool) {
+    pub(super) fn press_or_hold(&mut self, e: u32, source: HoldSource) {
         if self.input.per(e).is_some_and(|p| p.hold > 0.0) {
             if self.input.holding.as_ref().is_none_or(|h| h.e != e) {
                 self.input.holding = Some(Holding {
                     e,
                     start: self.time,
-                    keys,
+                    source,
                     done: false,
                 });
+                if source == HoldSource::Assistive {
+                    self.set_state(e, PRESSED, true);
+                }
             }
         } else {
             self.click(e, 0.0, 0.0, false);

@@ -542,6 +542,8 @@ pub struct SemanticNode {
     pub drop_target: bool,
     /// `valueMin`, `valueMax`, `valueNow`.
     pub range: [Option<f64>; 3],
+    /// Hold-to-confirm timing, when the control has a duration.
+    pub hold: Option<og_api::wire::UiHoldState>,
     /// Its box on the play surface, CSS px: x, y, width, height.
     pub rect: [f32; 4],
     /// Its element's path, as `dump_ui` and `touch_move_to` name it; empty

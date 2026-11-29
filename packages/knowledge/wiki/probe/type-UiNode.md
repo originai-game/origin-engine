@@ -23,6 +23,7 @@ One node of the UI's accessibility tree, as ui lists it.
 | `min` | `number` | `0` | — | — | optional | A range's least value. |
 | `max` | `number` | `0` | — | — | optional | A range's greatest value. |
 | `now` | `number` | `0` | — | — | optional | A range's value now. |
+| `hold` | `UiHoldState` | `{ duration: 0, progress: 0, active: false }` | — | — | optional | Present on hold-to-confirm controls. Activate starts the real timer; release cancels an assistive hold. Completion fires once and releases an assistive hold automatically. |
 | `rect` | `UiRect` | `{ x: 0, y: 0, width: 0, height: 0 }` | — | — | — | Its box on the play surface: for a person reading along, never needed to act. |
 | `path` | `string` | `""` | — | — | optional | Its element's path, as dump_ui and touch_move_to name it. |
 
@@ -61,6 +62,9 @@ pub struct UiNode {
     /// A range's value now.
     #[og::optional]
     pub now: f64,
+    /// Present on hold-to-confirm controls. Activate starts the real timer; release cancels an assistive hold. Completion fires once and releases an assistive hold automatically.
+    #[og::optional]
+    pub hold: UiHoldState,
     /// Its box on the play surface: for a person reading along, never needed to act.
     pub rect: UiRect,
     /// Its element's path, as dump_ui and touch_move_to name it.
@@ -69,4 +73,4 @@ pub struct UiNode {
 }
 ```
 
-<sub>Module `probe` line 275</sub>
+<sub>Module `probe` line 287</sub>

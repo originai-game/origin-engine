@@ -2960,7 +2960,7 @@ pub const RECORDS: &[RecordDecl] = &[
                 worldspace: "",
                 label: "",
                 doc: doc!("What is asked."),
-                variants: &["focus", "activate", "increment", "decrement", "agent"],
+                variants: &["focus", "activate", "increment", "decrement", "agent", "release"],
                 capacity: 0,
                 list: 0,
             },

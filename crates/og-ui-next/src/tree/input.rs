@@ -310,12 +310,19 @@ struct Finger {
     due: f64,
 }
 
+/// What keeps a hold-to-confirm press alive.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum HoldSource {
+    Pointer,
+    Confirm,
+    Assistive,
+}
+
 /// A press held on a node with a `hold` duration.
 struct Holding {
     e: u32,
     start: f64,
-    /// Held by `confirm` (Enter, Space, a pad's A), else by the pointer.
-    keys: bool,
+    source: HoldSource,
     /// It completed and pressed: it waits for the release.
     done: bool,
 }
@@ -997,7 +1004,38 @@ impl Tree {
         }
     }
 
-    /// An assistive technology pressed `node`, as Enter on it would; or
+    /// The input-owned hold state, read by the probe's op-node inspection.
+    pub(super) fn hold_state(&self, e: u32) -> Option<og_api::wire::UiHoldState> {
+        let p = self.input.per(e).filter(|p| p.hold > 0.0)?;
+        let holding = self.input.holding.as_ref().filter(|h| h.e == e);
+        Some(og_api::wire::UiHoldState {
+            duration: p.hold,
+            progress: holding.map_or(0.0, |h| {
+                ((self.time - h.start) as f32 / p.hold).clamp(0.0, 1.0)
+            }),
+            active: holding.is_some(),
+        })
+    }
+
+    /// Cancel the timed hold an assistive activation started. Physical
+    /// pointer and confirm-key holds keep their own release source.
+    pub fn a11y_release(&mut self, node: Id) -> bool {
+        let e = self.of_node(node);
+        if !self
+            .input
+            .holding
+            .as_ref()
+            .is_some_and(|h| h.e == e && h.source == HoldSource::Assistive)
+        {
+            return false;
+        }
+        self.input.holding = None;
+        self.set_state(e, PRESSED, false);
+        self.fire_value(e, OpEvent::Hold, "0");
+        true
+    }
+
+    /// An assistive technology activated `node`, starting its hold when set; or
     /// stepped it (`up`: Increment, else Decrement), which it hears as
     /// the arrow key a slider steps by. Whether it answered.
     pub fn a11y_act(&mut self, node: Id, step: Option<bool>) -> bool {
@@ -1008,7 +1046,7 @@ impl Tree {
         match step {
             None if self.carry(e) => true,
             None if self.els[e as usize].clickable => {
-                self.click(e, 0.0, 0.0, false);
+                self.press_or_hold(e, HoldSource::Assistive);
                 true
             }
             None => false,

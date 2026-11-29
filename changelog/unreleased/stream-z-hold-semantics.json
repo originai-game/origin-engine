@@ -1,0 +1,10 @@
+{
+  "breaking": [
+    {
+      "member": "probe.uiAct and input.A11yActionKind hold-to-confirm",
+      "change": "Assistive and semantic activation starts the same timed hold as pointer and confirm-key input instead of immediately pressing hold controls. UI nodes expose hold duration, progress and active state. The release action cancels an assistive hold; focus loss, Escape/back and unavailability also cancel it. Completion fires once and releases the assistive hold automatically.",
+      "fix": "After activate on a hold control, advance presentation frames through hold.duration and read hold.progress or the game's confirmed result. Use release to cancel before completion. Do not rely on activate bypassing destructive-confirm or QTE hold durations. Physical holds still end through physical input release.",
+      "find": ["uiAct", "ui_act", "A11yActionKind", "hold", "HoldButton", "QtePrompt"]
+    }
+  ]
+}

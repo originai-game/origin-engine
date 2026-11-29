@@ -104,7 +104,7 @@ pub struct Pointers {
 }
 ```
 
-<sub>Module `input` line 1156</sub>
+<sub>Module `input` line 1158</sub>
 
 <a id="member-Pointers-down"></a>
 
@@ -133,7 +133,7 @@ pub fn down(
 }
 ```
 
-<sub>Module `input` line 1229</sub>
+<sub>Module `input` line 1231</sub>
 
 <a id="member-Pointers-justPressed"></a>
 
@@ -162,7 +162,7 @@ pub fn justPressed(
 }
 ```
 
-<sub>Module `input` line 1235</sub>
+<sub>Module `input` line 1237</sub>
 
 <a id="member-Pointers-justReleased"></a>
 
@@ -191,7 +191,7 @@ pub fn justReleased(
 }
 ```
 
-<sub>Module `input` line 1241</sub>
+<sub>Module `input` line 1243</sub>
 
 <a id="member-Pointers-position"></a>
 
@@ -220,7 +220,7 @@ pub fn position(
 }
 ```
 
-<sub>Module `input` line 1247</sub>
+<sub>Module `input` line 1249</sub>
 
 <a id="member-Pointers-start"></a>
 
@@ -249,7 +249,7 @@ pub fn start(
 }
 ```
 
-<sub>Module `input` line 1253</sub>
+<sub>Module `input` line 1255</sub>
 
 <a id="member-Pointers-count"></a>
 
@@ -270,4 +270,4 @@ Binding symbol `og_pointers_count` · publish builds: kept
 pub fn count() -> u32 {}
 ```
 
-<sub>Module `input` line 1259</sub>
+<sub>Module `input` line 1261</sub>

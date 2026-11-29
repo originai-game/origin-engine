@@ -122,3 +122,9 @@ The development UI debugger exposes the retained tree, warnings, layout and
 style provenance. Probe `pickUi` identifies a visible or interactive element,
 its rectangle and source/rules; empty layout containers are not pick targets.
 Tooling changes runtime memory, not author source.
+
+Semantic `activate` on a hold-to-confirm control starts its real UI timer;
+it never skips the duration. The node's `hold` reports duration, progress and
+active state. `release`, Escape/back, focus loss or becoming unavailable
+cancels an assistive hold. Completion fires once and releases it automatically;
+physical pointer and confirm-key holds retain their own release sources.

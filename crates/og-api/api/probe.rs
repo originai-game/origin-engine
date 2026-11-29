@@ -219,8 +219,10 @@ pub struct UiOperation {
 pub enum UiVerb {
     /// Move the focus to it, with the ring.
     focus,
-    /// Press it, as Enter on it would; a reader's activation also focuses it.
+    /// Activate it and focus it. With hold-to-confirm, start its timer; release or moving focus away cancels before completion. Read duration and progress from the node's hold state.
     activate,
+    /// Cancel a hold started by semantic activation. Does not release a physical pointer or confirm key.
+    release,
     /// Step an adjustable control (a slider, a stepper) up.
     increment,
     /// Step it down.
@@ -272,6 +274,16 @@ pub struct UiCandidate {
     pub name: String,
 }
 
+/// A control's hold-to-confirm timing, in UI presentation time.
+pub struct UiHoldState {
+    /// Seconds needed to confirm.
+    pub duration: f32,
+    /// Fraction completed, 0 to 1; zero at rest and after release.
+    pub progress: f32,
+    /// A pointer, confirm key or assistive activation currently holds it.
+    pub active: bool,
+}
+
 /// One node of the UI's accessibility tree, as ui lists it.
 pub struct UiNode {
     /// Its id in the accessibility tree, as `@ref` selects it and an a11y request names it; stable while the node lives.
@@ -306,6 +318,9 @@ pub struct UiNode {
     /// A range's value now.
     #[og::optional]
     pub now: f64,
+    /// Present on hold-to-confirm controls. Activate starts the real timer; release cancels an assistive hold. Completion fires once and releases an assistive hold automatically.
+    #[og::optional]
+    pub hold: UiHoldState,
     /// Its box on the play surface: for a person reading along, never needed to act.
     pub rect: UiRect,
     /// Its element's path, as dump_ui and touch_move_to name it.
@@ -1475,7 +1490,9 @@ pub trait EngineProbe: RuntimeProbe {
         y: f32,
     ) -> Option<UiPickElement>;
     /// The UI's accessibility tree as data, without a frame or coordinates: each node's ref, role, name, value, states and the actions uiAct takes on it. An agent reads it, then acts by role and name.
-    #[og::aliases("ui tree, accessibility tree, semantic ui, roles and names, what can I press, list buttons")]
+    #[og::aliases(
+        "ui tree, accessibility tree, semantic ui, roles and names, what can I press, list buttons"
+    )]
     #[og::returns("`{ok: false, error}` without a UI, or when `within` names no node.")]
     fn ui(
         /// A selector whose subtree alone is listed (uiAct's target form).
@@ -1483,7 +1500,9 @@ pub trait EngineProbe: RuntimeProbe {
         within: Option<String>,
     ) -> UiTreeResult;
     /// Act on the UI node a selector names (`button/Resume`, `#loadout`, `dialog/Settings > slider/Music volume`) by role and name, never by coordinates: focus, activate, step, set, type, select, expand, collapse, scroll, drag or a primitive's agent action. It is injected input (a screen reader's requests, typed text, the wheel), recorded and replayed as any; it applies at the start of the next frame, so advance then ui reads what it did.
-    #[og::aliases("click button, press by name, semantic action, set slider, choose option, drag item, agent action")]
+    #[og::aliases(
+        "click button, press by name, semantic action, set slider, choose option, drag item, agent action"
+    )]
     fn uiAct(
         /// The target (required), the action (`focus` when left out) and its arguments.
         request: UiActRequest,

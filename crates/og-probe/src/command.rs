@@ -395,7 +395,7 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
     (
         "ui",
         "ui:<action>:<selector>[:<value>]",
-        "Act on a UI node by role and name, as the probe's ui_act: focus, activate, increment, decrement, set, type, select, expand, collapse, scroll, drag (`ui:drag:<selector>:<to>`) or act (`ui:act:<selector>:<agent action>[:<value>]`). A selector is `role/name`, `#id` or `@ref`, scoped with ` > `; a refusal warns with the candidates. It applies at the start of the next frame.",
+        "Act on a UI node by role and name, as the probe's ui_act: focus, activate (starts a timed hold when set), release (cancels that hold), increment, decrement, set, type, select, expand, collapse, scroll, drag (`ui:drag:<selector>:<to>`) or act (`ui:act:<selector>:<agent action>[:<value>]`). A selector is `role/name`, `#id` or `@ref`, scoped with ` > `; a refusal warns with the candidates. It applies at the start of the next frame.",
     ),
 ];
 

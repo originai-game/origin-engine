@@ -42,6 +42,7 @@ const TEXT_ROLES: &[&str] = &["textbox", "searchbox", "combobox"];
 pub(crate) const VERBS: &[&str] = &[
     "focus",
     "activate",
+    "release",
     "increment",
     "decrement",
     "set",
@@ -196,6 +197,7 @@ impl Semantic {
             .copied()
             .filter(|v| match *v {
                 "focus" | "activate" | "increment" | "decrement" => n.reader.iter().any(|r| r == v),
+                "release" => n.hold.is_some(),
                 "set" => !has("readonly") && (agent.contains(&"set") || text),
                 "type" => !has("readonly") && text,
                 "select" => options || agent.contains(&"select"),
@@ -225,6 +227,9 @@ impl Semantic {
         }
         if !n.agent.is_empty() {
             v["agent"] = json!(n.agent);
+        }
+        if let Some(hold) = &n.hold {
+            v["hold"] = og_api::wire::ToJson::to_json(hold);
         }
         if n.drop_target {
             v["dropTarget"] = json!(true);
@@ -378,7 +383,7 @@ impl Semantic {
         }
         let reaches = self.agent(i);
         let events = match act.action.as_str() {
-            v @ ("focus" | "activate" | "increment" | "decrement") => {
+            v @ ("focus" | "activate" | "increment" | "decrement" | "release") => {
                 if !verbs.contains(&v) {
                     return refuse("is not something a reader may ask of it");
                 }

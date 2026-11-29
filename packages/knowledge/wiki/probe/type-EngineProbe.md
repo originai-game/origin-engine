@@ -17,7 +17,7 @@ pub trait EngineProbe: RuntimeProbe {
   // members follow, each quoted below
 ```
 
-<sub>Module `probe` line 1327</sub>
+<sub>Module `probe` line 1342</sub>
 
 <a id="member-EngineProbe-hello"></a>
 
@@ -39,7 +39,7 @@ Binding symbol `og_engine_probe_hello` · publish builds: kept
 fn hello() -> Hello;
 ```
 
-<sub>Module `probe` line 1330</sub>
+<sub>Module `probe` line 1345</sub>
 
 <a id="member-EngineProbe-capture"></a>
 
@@ -91,7 +91,7 @@ fn capture(
 ) -> Option<Capture>;
 ```
 
-<sub>Module `probe` line 1333</sub>
+<sub>Module `probe` line 1348</sub>
 
 <a id="member-EngineProbe-captureViews"></a>
 
@@ -137,7 +137,7 @@ fn captureViews(
 ) -> Option<ViewFrames>;
 ```
 
-<sub>Module `probe` line 1353</sub>
+<sub>Module `probe` line 1368</sub>
 
 <a id="member-EngineProbe-visible"></a>
 
@@ -169,7 +169,7 @@ fn visible(
 ) -> Option<Visibility>;
 ```
 
-<sub>Module `probe` line 1371</sub>
+<sub>Module `probe` line 1386</sub>
 
 <a id="member-EngineProbe-marks"></a>
 
@@ -207,7 +207,7 @@ fn marks(
 ) -> Option<MarkedCapture>;
 ```
 
-<sub>Module `probe` line 1378</sub>
+<sub>Module `probe` line 1393</sub>
 
 <a id="member-EngineProbe-timeline"></a>
 
@@ -228,7 +228,7 @@ Binding symbol `og_engine_probe_timeline` · publish builds: dropped
 fn timeline() -> RunTimeline;
 ```
 
-<sub>Module `probe` line 1389</sub>
+<sub>Module `probe` line 1404</sub>
 
 <a id="member-EngineProbe-sweep"></a>
 
@@ -258,7 +258,7 @@ fn sweep(
 ) -> Option<SweepResult>;
 ```
 
-<sub>Module `probe` line 1391</sub>
+<sub>Module `probe` line 1406</sub>
 
 <a id="member-EngineProbe-reload"></a>
 
@@ -280,7 +280,7 @@ Binding symbol `og_engine_probe_reload` · publish builds: dropped
 fn reload() -> Option<ReloadReport>;
 ```
 
-<sub>Module `probe` line 1398</sub>
+<sub>Module `probe` line 1413</sub>
 
 <a id="member-EngineProbe-snapshot"></a>
 
@@ -302,7 +302,7 @@ Binding symbol `og_engine_probe_snapshot` · publish builds: dropped
 fn snapshot() -> Option<SnapshotInfo>;
 ```
 
-<sub>Module `probe` line 1401</sub>
+<sub>Module `probe` line 1416</sub>
 
 <a id="member-EngineProbe-restore"></a>
 
@@ -332,7 +332,7 @@ fn restore(
 ) -> bool;
 ```
 
-<sub>Module `probe` line 1404</sub>
+<sub>Module `probe` line 1419</sub>
 
 <a id="member-EngineProbe-dump"></a>
 
@@ -364,7 +364,7 @@ fn dump(
 ) -> Option<DumpResult>;
 ```
 
-<sub>Module `probe` line 1411</sub>
+<sub>Module `probe` line 1426</sub>
 
 <a id="member-EngineProbe-commands"></a>
 
@@ -393,7 +393,7 @@ fn commands(
 ) -> Option<CommandsReport>;
 ```
 
-<sub>Module `probe` line 1420</sub>
+<sub>Module `probe` line 1435</sub>
 
 <a id="member-EngineProbe-listen"></a>
 
@@ -423,7 +423,7 @@ fn listen(
 ) -> Option<Heard>;
 ```
 
-<sub>Module `probe` line 1426</sub>
+<sub>Module `probe` line 1441</sub>
 
 <a id="member-EngineProbe-memory"></a>
 
@@ -445,7 +445,7 @@ Binding symbol `og_engine_probe_memory` · publish builds: dropped
 fn memory() -> Option<ProbeMemory>;
 ```
 
-<sub>Module `probe` line 1433</sub>
+<sub>Module `probe` line 1448</sub>
 
 <a id="member-EngineProbe-describe"></a>
 
@@ -474,7 +474,7 @@ fn describe(
 ) -> Description;
 ```
 
-<sub>Module `probe` line 1436</sub>
+<sub>Module `probe` line 1451</sub>
 
 <a id="member-EngineProbe-expect"></a>
 
@@ -503,7 +503,7 @@ fn expect(
 ) -> ExpectResult;
 ```
 
-<sub>Module `probe` line 1442</sub>
+<sub>Module `probe` line 1457</sub>
 
 <a id="member-EngineProbe-expectations"></a>
 
@@ -524,7 +524,7 @@ Binding symbol `og_engine_probe_expectations` · publish builds: dropped
 fn expectations() -> ExpectReport;
 ```
 
-<sub>Module `probe` line 1448</sub>
+<sub>Module `probe` line 1463</sub>
 
 <a id="member-EngineProbe-assertions"></a>
 
@@ -553,7 +553,7 @@ fn assertions(
 ) -> AssertReport;
 ```
 
-<sub>Module `probe` line 1450</sub>
+<sub>Module `probe` line 1465</sub>
 
 <a id="member-EngineProbe-assertionEvents"></a>
 
@@ -574,7 +574,7 @@ Binding symbol `og_engine_probe_assertion_events` · publish builds: dropped
 fn assertionEvents() -> AssertEvents;
 ```
 
-<sub>Module `probe` line 1456</sub>
+<sub>Module `probe` line 1471</sub>
 
 <a id="member-EngineProbe-observe"></a>
 
@@ -607,7 +607,7 @@ fn observe(
 ) -> Json;
 ```
 
-<sub>Module `probe` line 1458</sub>
+<sub>Module `probe` line 1473</sub>
 
 <a id="member-EngineProbe-pickUi"></a>
 
@@ -641,7 +641,7 @@ fn pickUi(
 ) -> Option<UiPickElement>;
 ```
 
-<sub>Module `probe` line 1467</sub>
+<sub>Module `probe` line 1482</sub>
 
 <a id="member-EngineProbe-ui"></a>
 
@@ -665,7 +665,9 @@ Binding symbol `og_engine_probe_ui` · publish builds: dropped
 
 ```rust
 /// The UI's accessibility tree as data, without a frame or coordinates: each node's ref, role, name, value, states and the actions uiAct takes on it. An agent reads it, then acts by role and name.
-#[og::aliases("ui tree, accessibility tree, semantic ui, roles and names, what can I press, list buttons")]
+#[og::aliases(
+    "ui tree, accessibility tree, semantic ui, roles and names, what can I press, list buttons"
+)]
 #[og::returns("`{ok: false, error}` without a UI, or when `within` names no node.")]
 fn ui(
     /// A selector whose subtree alone is listed (uiAct's target form).
@@ -674,7 +676,7 @@ fn ui(
 ) -> UiTreeResult;
 ```
 
-<sub>Module `probe` line 1477</sub>
+<sub>Module `probe` line 1492</sub>
 
 <a id="member-EngineProbe-uiAct"></a>
 
@@ -698,14 +700,16 @@ Binding symbol `og_engine_probe_ui_act` · publish builds: dropped
 
 ```rust
 /// Act on the UI node a selector names (`button/Resume`, `#loadout`, `dialog/Settings > slider/Music volume`) by role and name, never by coordinates: focus, activate, step, set, type, select, expand, collapse, scroll, drag or a primitive's agent action. It is injected input (a screen reader's requests, typed text, the wheel), recorded and replayed as any; it applies at the start of the next frame, so advance then ui reads what it did.
-#[og::aliases("click button, press by name, semantic action, set slider, choose option, drag item, agent action")]
+#[og::aliases(
+    "click button, press by name, semantic action, set slider, choose option, drag item, agent action"
+)]
 fn uiAct(
     /// The target (required), the action (`focus` when left out) and its arguments.
     request: UiActRequest,
 ) -> UiActResult;
 ```
 
-<sub>Module `probe` line 1485</sub>
+<sub>Module `probe` line 1502</sub>
 
 <a id="member-EngineProbe-logs"></a>
 
@@ -734,7 +738,7 @@ fn logs(
 ) -> ProbeLogs;
 ```
 
-<sub>Module `probe` line 1491</sub>
+<sub>Module `probe` line 1510</sub>
 
 <a id="member-EngineProbe-set"></a>
 
@@ -765,7 +769,7 @@ fn set(
 ) -> ProbeSetResult;
 ```
 
-<sub>Module `probe` line 1497</sub>
+<sub>Module `probe` line 1516</sub>
 
 <a id="member-EngineProbe-get"></a>
 
@@ -793,4 +797,4 @@ fn get(
 ) -> ProbeGetResult;
 ```
 
-<sub>Module `probe` line 1504</sub>
+<sub>Module `probe` line 1523</sub>

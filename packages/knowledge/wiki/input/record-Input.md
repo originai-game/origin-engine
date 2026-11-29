@@ -145,7 +145,7 @@ pub struct Input {
 }
 ```
 
-<sub>Module `input` line 1014</sub>
+<sub>Module `input` line 1016</sub>
 
 <a id="member-Input-down"></a>
 
@@ -174,7 +174,7 @@ pub fn down(
 }
 ```
 
-<sub>Module `input` line 1098</sub>
+<sub>Module `input` line 1100</sub>
 
 <a id="member-Input-justPressed"></a>
 
@@ -203,7 +203,7 @@ pub fn justPressed(
 }
 ```
 
-<sub>Module `input` line 1104</sub>
+<sub>Module `input` line 1106</sub>
 
 <a id="member-Input-justReleased"></a>
 
@@ -232,7 +232,7 @@ pub fn justReleased(
 }
 ```
 
-<sub>Module `input` line 1110</sub>
+<sub>Module `input` line 1112</sub>
 
 <a id="member-Input-axis"></a>
 
@@ -264,7 +264,7 @@ pub fn axis(
 }
 ```
 
-<sub>Module `input` line 1116</sub>
+<sub>Module `input` line 1118</sub>
 
 <a id="member-Input-axis2"></a>
 
@@ -302,7 +302,7 @@ pub fn axis2(
 }
 ```
 
-<sub>Module `input` line 1124</sub>
+<sub>Module `input` line 1126</sub>
 
 <a id="member-Input-buttonDown"></a>
 
@@ -331,7 +331,7 @@ pub fn buttonDown(
 }
 ```
 
-<sub>Module `input` line 1136</sub>
+<sub>Module `input` line 1138</sub>
 
 <a id="member-Input-buttonJustPressed"></a>
 
@@ -360,7 +360,7 @@ pub fn buttonJustPressed(
 }
 ```
 
-<sub>Module `input` line 1142</sub>
+<sub>Module `input` line 1144</sub>
 
 <a id="member-Input-buttonJustReleased"></a>
 
@@ -389,4 +389,4 @@ pub fn buttonJustReleased(
 }
 ```
 
-<sub>Module `input` line 1148</sub>
+<sub>Module `input` line 1150</sub>

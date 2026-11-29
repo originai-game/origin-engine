@@ -1,5 +1,5 @@
 import { createSignal, For, Match, Switch, Text, View, type UiChild } from "@origingame/engine/ui";
-import { Button, CardCollection, DataGrid, IconButton, IdlePurchases, MinimapView, PuzzleLevelPath, RpgCharacter, RpgQuestLog, Table, TextArea, TextField } from "@origingame/engine/ui/components";
+import { Button, CardCollection, DataGrid, HoldButton, IconButton, IdlePurchases, MinimapView, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, Table, TextArea, TextField } from "@origingame/engine/ui/components";
 
 /** Pages driven by semantic-ui.test.ts, with game-owned callbacks made observable. */
 export function SemanticCatalogue(props: { children: () => UiChild }) {
@@ -8,9 +8,18 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const tracked = createSignal("crown");
   const amount = createSignal("10");
   const editingAccount = createSignal(false);
+  const holdDisabled = createSignal(false);
+  const confirmations = createSignal(0);
+  const confirm = (kind: string) => {
+    confirmations.set(confirmations() + 1);
+    intent.set(`${kind}:${confirmations()}`);
+  };
   return (
-    <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show"
-      onAgent={(e) => { if (e.key === "show") { intent.set("none"); page.set(e.value); } }}>
+    <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show disableHold"
+      onAgent={(e) => {
+        if (e.key === "show") { intent.set("none"); page.set(e.value); }
+        if (e.key === "disableHold") holdDisabled.set(true);
+      }}>
       <View class="grow shrink min-h-0">
         <Switch fallback={props.children()}>
           <Match when={page() === "buttons"}>
@@ -23,6 +32,11 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
           <Match when={page() === "map"}>
             <MinimapView zone="Ashen Vale" markers={[{ id: "stairs", x: 0.5, y: 0.5, label: "Stairs", elevation: "above" }]}
               onPick={() => intent.set("pick")} />
+          </Match>
+          <Match when={page() === "holds"}>
+            <Button hold={0.6} label="Hold checkpoint" onPress={() => confirm("button")}><Text>Hold checkpoint</Text></Button>
+            <HoldButton label="Delete save" duration={0.6} disabled={holdDisabled()} onConfirm={() => confirm("delete")} />
+            <QtePrompt label="Brace gate" mode="hold" holdMs={600} onRespond={() => confirm("qte")} />
           </Match>
           <Match when={page() === "fields"}>
             <TextField id="pilot" label="Pilot" defaultValue="Nyx" maxLength={8} required

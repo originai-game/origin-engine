@@ -11689,13 +11689,14 @@ pub mod input {
         Increment,
         Decrement,
         Agent,
+        Release,
     }
 
     impl A11yActionKind {
         /// The variants' IDL names, in index order.
-        pub const NAMES: &'static [&'static str] = &["focus", "activate", "increment", "decrement", "agent"];
+        pub const NAMES: &'static [&'static str] = &["focus", "activate", "increment", "decrement", "agent", "release"];
         /// Every variant, in index order.
-        pub const ALL: &'static [Self] = &[Self::Focus, Self::Activate, Self::Increment, Self::Decrement, Self::Agent];
+        pub const ALL: &'static [Self] = &[Self::Focus, Self::Activate, Self::Increment, Self::Decrement, Self::Agent, Self::Release];
         /// The IDL name.
         pub fn as_str(self) -> &'static str {
             Self::NAMES[self as usize]
@@ -44470,6 +44471,7 @@ pub mod probe {
         #[default]
         Focus,
         Activate,
+        Release,
         Increment,
         Decrement,
         Set,
@@ -44484,9 +44486,9 @@ pub mod probe {
 
     impl UiVerb {
         /// The variants' IDL names, in index order.
-        pub const NAMES: &'static [&'static str] = &["focus", "activate", "increment", "decrement", "set", "type", "select", "expand", "collapse", "scroll", "drag", "act"];
+        pub const NAMES: &'static [&'static str] = &["focus", "activate", "release", "increment", "decrement", "set", "type", "select", "expand", "collapse", "scroll", "drag", "act"];
         /// Every variant, in index order.
-        pub const ALL: &'static [Self] = &[Self::Focus, Self::Activate, Self::Increment, Self::Decrement, Self::Set, Self::Type, Self::Select, Self::Expand, Self::Collapse, Self::Scroll, Self::Drag, Self::Act];
+        pub const ALL: &'static [Self] = &[Self::Focus, Self::Activate, Self::Release, Self::Increment, Self::Decrement, Self::Set, Self::Type, Self::Select, Self::Expand, Self::Collapse, Self::Scroll, Self::Drag, Self::Act];
         /// The IDL name.
         pub fn as_str(self) -> &'static str {
             Self::NAMES[self as usize]
@@ -44726,6 +44728,91 @@ pub mod probe {
         }
     }
 
+    /// `UiHoldState`: packages/knowledge/wiki/probe.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiHoldState {
+        pub duration: f32,
+        pub progress: f32,
+        pub active: bool,
+    }
+
+    impl Default for UiHoldState {
+        fn default() -> Self {
+            Self {
+                duration: Default::default(),
+                progress: Default::default(),
+                active: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for UiHoldState {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                duration: field(o, "duration", d.duration)?,
+                progress: field(o, "progress", d.progress)?,
+                active: field(o, "active", d.active)?,
+            })
+        }
+    }
+
+    impl FromWire for UiHoldState {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "duration" => out.duration = wire_field_over(r, "duration", out.duration)?,
+                    "progress" => out.progress = wire_field_over(r, "progress", out.progress)?,
+                    "active" => out.active = wire_field_over(r, "active", out.active)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiHoldState {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("duration");
+            self.duration.to_wire(w);
+            n += 1;
+            w.write_key("progress");
+            self.progress.to_wire(w);
+            n += 1;
+            w.write_key("active");
+            self.active.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for UiHoldState {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiHoldState {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("duration".into(), self.duration.to_json());
+            o.insert("progress".into(), self.progress.to_json());
+            o.insert("active".into(), self.active.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `UiNode`: packages/knowledge/wiki/probe.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct UiNode {
@@ -44742,6 +44829,7 @@ pub mod probe {
         pub min: Option<f64>,
         pub max: Option<f64>,
         pub now: Option<f64>,
+        pub hold: Option<UiHoldState>,
         pub rect: UiRect,
         pub path: Option<String>,
     }
@@ -44762,6 +44850,7 @@ pub mod probe {
                 min: Default::default(),
                 max: Default::default(),
                 now: Default::default(),
+                hold: Default::default(),
                 rect: Default::default(),
                 path: Default::default(),
             }
@@ -44788,6 +44877,7 @@ pub mod probe {
                 min: field(o, "min", d.min)?,
                 max: field(o, "max", d.max)?,
                 now: field(o, "now", d.now)?,
+                hold: field(o, "hold", d.hold)?,
                 rect: field(o, "rect", d.rect)?,
                 path: field(o, "path", d.path)?,
             })
@@ -44815,6 +44905,7 @@ pub mod probe {
                     "min" => out.min = wire_field_over(r, "min", out.min)?,
                     "max" => out.max = wire_field_over(r, "max", out.max)?,
                     "now" => out.now = wire_field_over(r, "now", out.now)?,
+                    "hold" => out.hold = wire_field_over(r, "hold", out.hold)?,
                     "rect" => out.rect = wire_field_over(r, "rect", out.rect)?,
                     "path" => out.path = wire_field_over(r, "path", out.path)?,
                     _ => r.skip_value()?,
@@ -44879,6 +44970,11 @@ pub mod probe {
                 x.to_wire(w);
                 n += 1;
             }
+            if let Some(x) = &self.hold {
+                w.write_key("hold");
+                x.to_wire(w);
+                n += 1;
+            }
             w.write_key("rect");
             self.rect.to_wire(w);
             n += 1;
@@ -44926,6 +45022,9 @@ pub mod probe {
             }
             if let Some(x) = &self.now {
                 o.insert("now".into(), x.to_json());
+            }
+            if let Some(x) = &self.hold {
+                o.insert("hold".into(), x.to_json());
             }
             o.insert("rect".into(), self.rect.to_json());
             if let Some(x) = &self.path {

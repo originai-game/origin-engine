@@ -13,7 +13,8 @@ A string: one of the variants below. The zero value is `"focus"`.
 | Variant | Doc |
 |---|---|
 | `"focus"` | Move the focus to it, with the ring. |
-| `"activate"` | Press it, as Enter on it would; a reader's activation also focuses it. |
+| `"activate"` | Activate it and focus it. With hold-to-confirm, start its timer; release or moving focus away cancels before completion. Read duration and progress from the node's hold state. |
+| `"release"` | Cancel a hold started by semantic activation. Does not release a physical pointer or confirm key. |
 | `"increment"` | Step an adjustable control (a slider, a stepper) up. |
 | `"decrement"` | Step it down. |
 | `"set"` | Give it `value`: its primitive's `set` agent action, else a text field's whole text. |
@@ -30,8 +31,10 @@ A string: one of the variants below. The zero value is `"focus"`.
 pub enum UiVerb {
     /// Move the focus to it, with the ring.
     focus,
-    /// Press it, as Enter on it would; a reader's activation also focuses it.
+    /// Activate it and focus it. With hold-to-confirm, start its timer; release or moving focus away cancels before completion. Read duration and progress from the node's hold state.
     activate,
+    /// Cancel a hold started by semantic activation. Does not release a physical pointer or confirm key.
+    release,
     /// Step an adjustable control (a slider, a stepper) up.
     increment,
     /// Step it down.

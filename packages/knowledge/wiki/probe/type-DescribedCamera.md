@@ -45,4 +45,4 @@ pub struct DescribedCamera {
 }
 ```
 
-<sub>Module `probe` line 1119</sub>
+<sub>Module `probe` line 1134</sub>

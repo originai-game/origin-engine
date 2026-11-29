@@ -61,6 +61,7 @@ impl Tree {
             return;
         }
         if old != NONE {
+            self.a11y_release(self.els[old as usize].node);
             if self
                 .input
                 .per(old)
@@ -503,6 +504,9 @@ impl Tree {
         // A carried node: Escape puts it back, Enter or Space puts it down
         // (or picks the focused one up).
         let plain = !(shift || ctrl || alt || meta);
+        if plain && code == "Escape" && self.a11y_release(self.els[f as usize].node) {
+            return true;
+        }
         if plain && code == "Escape" && self.input.drag.is_some_and(|d| d.live) {
             self.put_down(NONE, 0.0, 0.0);
             return true;
@@ -525,7 +529,7 @@ impl Tree {
                 self.input.modality = Modality::Keyboard;
                 self.set_state(f, FOCUS_VISIBLE, true);
             }
-            self.press_or_hold(f, true);
+            self.press_or_hold(f, HoldSource::Confirm);
             self.input.keyed = true;
             return true;
         }
@@ -558,6 +562,9 @@ impl Tree {
         // `confirm` picks the focused draggable up or puts a carried node
         // down; `back` puts it back.
         let f = self.input.focus;
+        if name == "back" && f != NONE && self.a11y_release(self.els[f as usize].node) {
+            return true;
+        }
         if name == "confirm" && f != NONE && !self.input.keyed && self.carry(f) {
             return true;
         }
@@ -590,7 +597,7 @@ impl Tree {
                 self.input.modality = Modality::Keyboard;
                 self.set_state(f, FOCUS_VISIBLE, true);
                 self.input.confirming = self.input.per(f).is_none_or(|p| p.hold <= 0.0);
-                self.press_or_hold(f, true);
+                self.press_or_hold(f, HoldSource::Confirm);
             }
             return true;
         }
@@ -649,19 +656,29 @@ impl Tree {
                 }
             }
         }
-        // A hold: held by its press while inside it, or by `confirm` on
-        // the focus.
+        // All input sources use the same hold timer. Assistive activation
+        // keeps it alive until release, focus loss or completion.
         if let Some(h) = &self.input.holding {
-            let (e, start, keys, done) = (h.e, h.start, h.keys, h.done);
-            let held = if keys {
-                confirm && self.input.focus == e
-            } else {
-                self.input.held.as_ref().is_some_and(|p| p.e == e)
-                    && self.input.per(e).is_some_and(|p| p.states & PRESSED != 0)
+            let (e, start, source, done) = (h.e, h.start, h.source, h.done);
+            let held = match source {
+                HoldSource::Confirm => confirm && self.input.focus == e,
+                HoldSource::Pointer => {
+                    self.input.held.as_ref().is_some_and(|p| p.e == e)
+                        && self.input.per(e).is_some_and(|p| p.states & PRESSED != 0)
+                }
+                HoldSource::Assistive => self.input.focus == e && self.focusable(e),
             };
             let dur = self.input.per(e).map_or(0.0, |p| p.hold);
-            if !held || self.els[e as usize].dead {
+            if !held
+                || self.els[e as usize].dead
+                || self.disabled(e)
+                || !self.reachable(e)
+                || dur <= 0.0
+            {
                 self.input.holding = None;
+                if source == HoldSource::Assistive {
+                    self.set_state(e, PRESSED, false);
+                }
                 if !done && !self.els[e as usize].dead {
                     self.fire_value(e, OpEvent::Hold, "0");
                 }
@@ -670,7 +687,10 @@ impl Tree {
                 if t >= 1.0 {
                     self.fire_value(e, OpEvent::Hold, "1");
                     self.click(e, 0.0, 0.0, false);
-                    if let Some(h) = &mut self.input.holding {
+                    if source == HoldSource::Assistive {
+                        self.input.holding = None;
+                        self.set_state(e, PRESSED, false);
+                    } else if let Some(h) = &mut self.input.holding {
                         h.done = true;
                     }
                 } else {

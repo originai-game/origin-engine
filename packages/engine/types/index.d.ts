@@ -6085,12 +6085,13 @@ export interface TextEntry {
 /**
  * What an assistive technology asks of a UI control.
  * - `"focus"`: Move the UI's focus to it (with the focus ring).
- * - `"activate"`: Press it, as Enter on it would (a text control takes the focus).
+ * - `"activate"`: Activate it and focus it. With hold-to-confirm, start its timed hold; release or moving focus away cancels before completion. A text control only takes focus.
  * - `"increment"`: Step an adjustable control (a slider, a stepper) up.
  * - `"decrement"`: Step an adjustable control down.
  * - `"agent"`: Call one of the agent actions the control's primitive publishes (`name`, from definePrimitive's `agent.actions`) with `value`, as a person using it would; `set` on a text field replaces its text. The probe's semantic actions (uiAct) send it; the page never does.
+ * - `"release"`: Cancel a timed hold started by assistive activation; never releases a physical pointer or confirm key.
  */
-export type A11yActionKind = "focus" | "activate" | "increment" | "decrement" | "agent";
+export type A11yActionKind = "focus" | "activate" | "increment" | "decrement" | "agent" | "release";
 
 /**
  * A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, a native window sends it for the platform's reader, and the probe's uiAct sends it for an agent. Raises an A11yAction event; the UI acts on it at the start of the next frame.
@@ -30651,7 +30652,8 @@ export interface UiOperation {
 /**
  * What uiAct may do to a node: each is injected input a screen reader's request, typed text or the wheel is made of, applied at the start of the next frame.
  * - `"focus"`: Move the focus to it, with the ring.
- * - `"activate"`: Press it, as Enter on it would; a reader's activation also focuses it.
+ * - `"activate"`: Activate it and focus it. With hold-to-confirm, start its timer; release or moving focus away cancels before completion. Read duration and progress from the node's hold state.
+ * - `"release"`: Cancel a hold started by semantic activation. Does not release a physical pointer or confirm key.
  * - `"increment"`: Step an adjustable control (a slider, a stepper) up.
  * - `"decrement"`: Step it down.
  * - `"set"`: Give it `value`: its primitive's `set` agent action, else a text field's whole text.
@@ -30663,7 +30665,7 @@ export interface UiOperation {
  * - `"drag"`: Pick a draggable node up and put it down on the drop target `to` names, as confirm carries it.
  * - `"act"`: Call the agent action `name` its primitive publishes (definePrimitive's `agent.actions`) with `value`.
  */
-export type UiVerb = "focus" | "activate" | "increment" | "decrement" | "set" | "type" | "select" | "expand" | "collapse" | "scroll" | "drag" | "act";
+export type UiVerb = "focus" | "activate" | "release" | "increment" | "decrement" | "set" | "type" | "select" | "expand" | "collapse" | "scroll" | "drag" | "act";
 
 /**
  * One semantic UI action (uiAct, the run op ui_act, the command channel's `ui:` step). `target` is required; the rest may be left out.
@@ -30695,6 +30697,16 @@ export interface UiCandidate {
   readonly role: string;
   /** Its name. */
   readonly name: string;
+}
+
+/** A control's hold-to-confirm timing, in UI presentation time. */
+export interface UiHoldState {
+  /** Seconds needed to confirm. */
+  readonly duration: number;
+  /** Fraction completed, 0 to 1; zero at rest and after release. */
+  readonly progress: number;
+  /** A pointer, confirm key or assistive activation currently holds it. */
+  readonly active: boolean;
 }
 
 /** One node of the UI's accessibility tree, as ui lists it. */
@@ -30729,6 +30741,10 @@ export interface UiNode {
   readonly max?: number;
   /** A range's value now. */
   readonly now?: number;
+  /**
+   * Present on hold-to-confirm controls. Activate starts the real timer; release cancels an assistive hold. Completion fires once and releases an assistive hold automatically.
+   */
+  readonly hold?: UiHoldState;
   /** Its box on the play surface: for a person reading along, never needed to act. */
   readonly rect: UiRect;
   /** Its element's path, as dump_ui and touch_move_to name it. */

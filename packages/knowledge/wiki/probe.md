@@ -52,6 +52,7 @@ Probe entity ids are entity names; an unnamed entity is `#<index>.<generation>`.
 | [`UiVerb`](probe/type-UiVerb.md) | enum |  | What uiAct may do to a node: each is injected input a screen reader's request, typed text or the wheel is made of, applied at the start of the next frame. |
 | [`UiActRequest`](probe/type-UiActRequest.md) | struct |  | One semantic UI action (uiAct, the run op ui_act, the command channel's `ui:` step). |
 | [`UiCandidate`](probe/type-UiCandidate.md) | struct |  | A node a selector could mean, when it named none or several. |
+| [`UiHoldState`](probe/type-UiHoldState.md) | struct |  | A control's hold-to-confirm timing, in UI presentation time. |
 | [`UiNode`](probe/type-UiNode.md) | struct |  | One node of the UI's accessibility tree, as ui lists it. |
 | [`UiTreeResult`](probe/type-UiTreeResult.md) | struct |  | The UI's accessibility tree as a screen reader walks it. |
 | [`UiActResult`](probe/type-UiActResult.md) | struct |  | What uiAct did. |
@@ -161,4 +162,4 @@ pub const PROBE_PROGRAM_MAX_OPERATIONS: u32 = 256;
 pub const CAPTURE_FIT: u32 = 1280;
 ```
 
-<sub>Module `probe` line 396</sub>
+<sub>Module `probe` line 411</sub>

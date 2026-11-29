@@ -582,6 +582,7 @@ impl Next {
                     og_input::A11yAct::Increment => _ = tree.a11y_act(node, Some(true)),
                     og_input::A11yAct::Decrement => _ = tree.a11y_act(node, Some(false)),
                     og_input::A11yAct::Agent => _ = tree.agent(node, &ask.name, &ask.value),
+                    og_input::A11yAct::Release => _ = tree.a11y_release(node),
                 }
             }
             // Typed text and IME preedit go into the focused `Input` before
