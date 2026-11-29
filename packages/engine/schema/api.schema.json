@@ -20506,7 +20506,7 @@
       "additionalProperties": false
     },
     "PlaceBand": {
-      "x-og-kind": "struct",
+      "x-og-kind": "desc",
       "x-og-module": "procgen",
       "description": "A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end.",
       "type": "object",
@@ -20515,28 +20515,26 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "The field: its index in PlaceDesc.fields."
+          "description": "The field: its index in PlaceDesc.fields.",
+          "default": 0
         },
         "min": {
           "type": "number",
-          "description": "Where the band starts."
+          "description": "Where the band starts.",
+          "default": 0
         },
         "max": {
           "type": "number",
-          "description": "Where it ends."
+          "description": "Where it ends.",
+          "default": 0
         },
         "fade": {
           "type": "number",
           "description": "How far past either end it fades out; 0 is a hard edge.",
+          "default": 0,
           "minimum": 0
         }
       },
-      "required": [
-        "field",
-        "min",
-        "max",
-        "fade"
-      ],
       "additionalProperties": false
     },
     "PlaceExclusionKind": {
@@ -20558,50 +20556,48 @@
       }
     },
     "PlaceExclusion": {
-      "x-og-kind": "struct",
+      "x-og-kind": "desc",
       "x-og-module": "procgen",
       "description": "Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres.",
       "type": "object",
       "properties": {
         "kind": {
           "$ref": "#/$defs/PlaceExclusionKind",
-          "description": "What it keeps clear."
+          "description": "What it keeps clear.",
+          "default": "mask"
         },
         "field": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "mask: the field, its index in PlaceDesc.fields."
+          "description": "mask: the field, its index in PlaceDesc.fields.",
+          "default": 0
         },
         "threshold": {
           "type": "number",
-          "description": "mask: clear where the field is at least this."
+          "description": "mask: clear where the field is at least this.",
+          "default": 0.5
         },
         "points": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/Vector2"
           },
-          "description": "circle: its centre; polygon: its corners; path: its points."
+          "description": "circle: its centre; polygon: its corners; path: its points.",
+          "default": []
         },
         "size": {
           "type": "number",
           "description": "circle: its radius; path: its width.",
+          "default": 0,
           "minimum": 0,
           "x-og-unit": "m"
         }
       },
-      "required": [
-        "kind",
-        "field",
-        "threshold",
-        "points",
-        "size"
-      ],
       "additionalProperties": false
     },
     "PlaceLayer": {
-      "x-og-kind": "struct",
+      "x-og-kind": "desc",
       "x-og-module": "procgen",
       "description": "One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off.",
       "type": "object",
@@ -20611,26 +20607,30 @@
           "minimum": 0,
           "maximum": 4294967295,
           "description": "Its instances' kind, 0 to 65535: what the game draws, collides with or spawns for them.",
+          "default": 0,
           "maximum": 65535
         },
         "tags": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "Bits every one of its instances carries."
+          "description": "Bits every one of its instances carries.",
+          "default": 0
         },
         "seed": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "The stream's seed: `world.resource(og.Rng)`'s value `.fork(\"pines\").seed`."
+          "description": "The stream's seed: `world.resource(og.Rng)`'s value `.fork(\"pines\").seed`.",
+          "default": 0
         },
         "density": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/PlaceBand"
           },
-          "description": "Its density, the product of these bands (none: 1 everywhere): a candidate is kept with that probability, so 1 fills as tight as the radius allows."
+          "description": "Its density, the product of these bands (none: 1 everywhere): a candidate is kept with that probability, so 1 fills as tight as the radius allows.",
+          "default": []
         },
         "radius": {
           "type": "number",
@@ -20642,6 +20642,7 @@
         "maxRadius": {
           "type": "number",
           "description": "The least distance where radiusField is 1, radius where it is 0; 0: radius everywhere. At least radius.",
+          "default": 0,
           "minimum": 0,
           "x-og-unit": "m"
         },
@@ -20656,7 +20657,8 @@
               "type": "null"
             }
           ],
-          "description": "The field (its index in PlaceDesc.fields, 0 to 1) that moves the least distance from radius to maxRadius."
+          "description": "The field (its index in PlaceDesc.fields, 0 to 1) that moves the least distance from radius to maxRadius.",
+          "default": null
         },
         "rounds": {
           "type": "integer",
@@ -20671,11 +20673,13 @@
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "Layers of a higher priority are placed first; equal priorities in list order."
+          "description": "Layers of a higher priority are placed first; equal priorities in list order.",
+          "default": 0
         },
         "footprint": {
           "type": "number",
           "description": "How far its instances keep from those of every layer placed before it: the larger of the two footprints (trees placed first keep rocks from their trunks).",
+          "default": 0,
           "minimum": 0,
           "x-og-unit": "m"
         },
@@ -20689,6 +20693,7 @@
         "clusterThreshold": {
           "type": "number",
           "description": "Gathers its instances into patches, as og.TerrainScatter.noiseThreshold does: kept only where a smooth noise of clusterScale patches (0 to 1, about half of it past 0.5) rises past this, thinning over a short band at the edge. 0: everywhere.",
+          "default": 0,
           "minimum": 0,
           "maximum": 1,
           "x-og-unit": "ratio"
@@ -20698,11 +20703,13 @@
           "items": {
             "$ref": "#/$defs/PlaceExclusion"
           },
-          "description": "Where it places nothing."
+          "description": "Where it places nothing.",
+          "default": []
         },
         "align": {
           "type": "number",
           "description": "How far its instances lean with the ground: 0 upright, 1 along its normal.",
+          "default": 0,
           "minimum": 0,
           "maximum": 1,
           "x-og-unit": "ratio"
@@ -20720,24 +20727,6 @@
           "minimum": 0
         }
       },
-      "required": [
-        "kind",
-        "tags",
-        "seed",
-        "density",
-        "radius",
-        "maxRadius",
-        "radiusField",
-        "rounds",
-        "priority",
-        "footprint",
-        "clusterScale",
-        "clusterThreshold",
-        "exclude",
-        "align",
-        "minScale",
-        "maxScale"
-      ],
       "additionalProperties": false
     },
     "PlaceDesc": {

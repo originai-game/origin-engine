@@ -59,4 +59,4 @@ pub struct CaveDesc {
 }
 ```
 
-<sub>Module `procgen` line 554</sub>
+<sub>Module `procgen` line 558</sub>

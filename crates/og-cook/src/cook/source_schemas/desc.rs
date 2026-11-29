@@ -1,26 +1,105 @@
-//! Author inputs that take an IDL desc as it is: the schema is the IDL's
+//! Author inputs that take an IDL desc: the schema is the IDL's
 //! (`og_idl::type_schema`, written by build.rs from `crates/og-api/api/`)
 //! and the value decodes through og-api's generated readers, so a field's
-//! shape, default and range exist once, in the IDL.
+//! shape, default and range exist once, in the IDL. A desc whose fields
+//! hold run-time handles (a path, a geometry) or indices the cook resolves
+//! by name takes those fields from a cook struct instead ([`Cooked`]).
 use og_api::wire::FromJson;
 use og_core::reflect::source::schemars::{self, JsonSchema};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value};
-use std::sync::OnceLock;
+use std::any::TypeId;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 /// Names an IDL type for [`Desc`].
 pub trait IdlType: FromJson + Default {
     const NAME: &'static str;
 }
 
-impl IdlType for og_api::wire::TerrainDesc {
-    const NAME: &'static str = "TerrainDesc";
+macro_rules! idl_types {
+    ($($t:ident),* $(,)?) => {$(
+        impl IdlType for og_api::wire::$t {
+            const NAME: &'static str = stringify!($t);
+        }
+    )*};
+}
+
+idl_types!(
+    TerrainDesc,
+    BufferGeometryDesc,
+    BoxGeometryDesc,
+    PlaneGeometryDesc,
+    SphereGeometryDesc,
+    CylinderGeometryDesc,
+    ConeGeometryDesc,
+    CapsuleGeometryDesc,
+    TorusGeometryDesc,
+    RingGeometryDesc,
+    CircleGeometryDesc,
+    TubeGeometryDesc,
+    ShapeGeometryDesc,
+    ExtrudeGeometryDesc,
+    LatheGeometryDesc,
+    PolyhedronGeometryDesc,
+    SolidGeometryDesc,
+    SweepGeometryDesc,
+    CsgGeometryDesc,
+    MergeGeometriesDesc,
+    PlaceBand,
+    PlaceExclusion,
+    PlaceLayer,
+    CurveDesc,
+    MirrorAxis,
+);
+
+/// The fields a cook struct supplies in place of an IDL desc's, by their
+/// JSON names: a struct of them (`deny_unknown_fields`, camelCase) whose
+/// schema is an object's. `()` supplies none.
+pub trait Cooked: DeserializeOwned + JsonSchema + 'static {
+    /// Whether it supplies any field, without making its schema (which may
+    /// hold the desc again, as a CSG operand holds a geometry).
+    const SOME: bool = true;
+
+    /// Its fields' JSON names, read from its schema once.
+    fn names() -> Vec<String> {
+        static NAMES: OnceLock<Mutex<HashMap<TypeId, Vec<String>>>> = OnceLock::new();
+        let names = NAMES.get_or_init(Default::default);
+        if let Some(n) = names
+            .lock()
+            .expect("cook field names")
+            .get(&TypeId::of::<Self>())
+        {
+            return n.clone();
+        }
+        // Outside the lock: the schema may name other cook structs.
+        let mut generator = schemars::SchemaGenerator::default();
+        let n: Vec<String> = match Self::json_schema(&mut generator).get("properties") {
+            Some(Value::Object(p)) => p.keys().cloned().collect(),
+            _ => panic!("{} is not an object's schema", Self::schema_name()),
+        };
+        names
+            .lock()
+            .expect("cook field names")
+            .insert(TypeId::of::<Self>(), n.clone());
+        n
+    }
+}
+
+impl Cooked for () {
+    const SOME: bool = false;
+    fn names() -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// An IDL desc, checked against the IDL's schema and read by its generated
-/// reader (absent fields take the IDL's defaults).
+/// reader (absent fields take the IDL's defaults). With a [`Cooked`] `X`,
+/// `X`'s fields replace the desc's of the same names (in schema and value;
+/// the desc's own stay at their defaults) and read into `X`.
 #[derive(Debug)]
-pub struct Desc<T>(pub T);
+pub struct Desc<T, X = ()>(pub T, pub X);
 
 impl<T> Desc<T> {
     pub fn into_inner(self) -> T {
@@ -85,30 +164,80 @@ fn include(name: &str, out: &mut Map<String, Value>) {
     out.insert(k, adopted);
 }
 
-impl<T: IdlType> JsonSchema for Desc<T> {
-    // A reference to the adopted definition, never a definition of its own
-    // (which would take the adopted one's name).
+impl<T: IdlType, X: Cooked> JsonSchema for Desc<T, X> {
+    // Without cook fields, a reference to the adopted definition, never a
+    // definition of its own (which would take the adopted one's name).
     fn inline_schema() -> bool {
-        true
+        !X::SOME
     }
 
     fn schema_name() -> std::borrow::Cow<'static, str> {
-        format!("Desc_{}", T::NAME).into()
+        if !X::SOME {
+            format!("Desc_{}", T::NAME).into()
+        } else {
+            X::schema_name()
+        }
     }
 
     fn json_schema(generator: &mut schemars::SchemaGenerator) -> schemars::Schema {
         include(T::NAME, generator.definitions_mut());
-        serde_json::json!({ "$ref": format!("#/$defs/{}", key(T::NAME)) })
-            .try_into()
-            .expect("a reference schema")
+        if !X::SOME {
+            return serde_json::json!({ "$ref": format!("#/$defs/{}", key(T::NAME)) })
+                .try_into()
+                .expect("a reference schema");
+        }
+        // The IDL's definition without the replaced fields, then X's.
+        let mut def = generator.definitions()[&key(T::NAME)].clone();
+        let cook = X::json_schema(generator);
+        let names: Vec<String> = match cook.get("properties") {
+            Some(Value::Object(p)) => p.keys().cloned().collect(),
+            _ => panic!("{} is not an object's schema", X::schema_name()),
+        };
+        let o = def.as_object_mut().expect("an IDL desc is an object");
+        if let Some(Value::Object(p)) = o.get_mut("properties") {
+            p.retain(|k, _| !names.contains(k));
+            if let Some(Value::Object(c)) = cook.get("properties") {
+                p.extend(c.clone());
+            }
+        }
+        let mut required: Vec<Value> = match o.remove("required") {
+            Some(Value::Array(r)) => r
+                .into_iter()
+                .filter(|k| !names.iter().any(|n| k == n))
+                .collect(),
+            _ => Vec::new(),
+        };
+        if let Some(Value::Array(r)) = cook.get("required") {
+            required.extend(r.iter().cloned());
+        }
+        if !required.is_empty() {
+            o.insert("required".into(), Value::Array(required));
+        }
+        o.insert("additionalProperties".into(), Value::Bool(false));
+        def.try_into().expect("an object schema")
     }
 }
 
-impl<'de, T: IdlType> Deserialize<'de> for Desc<T> {
+impl<'de, T: IdlType, X: Cooked> Deserialize<'de> for Desc<T, X> {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        let value = Value::deserialize(deserializer)?;
+        let mut value = Value::deserialize(deserializer)?;
+        let names = X::names();
+        let mut cook = Map::new();
+        if let Value::Object(o) = &mut value {
+            for n in &names {
+                if let Some(v) = o.remove(n) {
+                    cook.insert(n.clone(), v);
+                }
+            }
+        }
         let read = og_api::wire::value::<T>(&value, "")
             .map_err(|e| serde::de::Error::custom(e.trim_start_matches(": ")))?;
-        Ok(Desc(read))
+        let cooked = if !X::SOME {
+            serde_json::from_value(Value::Null)
+        } else {
+            serde_json::from_value(Value::Object(cook))
+        }
+        .map_err(serde::de::Error::custom)?;
+        Ok(Desc(read, cooked))
     }
 }

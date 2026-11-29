@@ -9,6 +9,7 @@
 use super::{Document, Source};
 use crate::cook::{
     source_content::Graph,
+    source_schemas::desc::Desc,
     source_schemas::procedural::{
         ScatterCollider, ScatterField, ScatterInput, ScatterLayer, ScatterRole, ScatterShape,
         ScatterTarget,
@@ -16,6 +17,7 @@ use crate::cook::{
     systems::terrain,
 };
 use glam::{Quat, Vec2, Vec3};
+use og_api::wire;
 use og_render_data::instances::{Instance, InstanceSet};
 use og_worldgen::place::{self, Band, Cluster, Exclusion, Ground, Layer};
 use og_worldgen::{Field, Lattice, Region};
@@ -283,7 +285,10 @@ impl Ground2 {
 type Layers<'g> = (Vec<Layer>, Vec<Field<f32>>, Vec<&'g Field<f32>>);
 
 /// `layers` as the place stage takes them, with the fields they read.
-fn layers<'g>(ground: &'g Ground2, layers: &[ScatterLayer]) -> Result<Layers<'g>, String> {
+fn layers<'g>(
+    ground: &'g Ground2,
+    layers: &[Desc<wire::PlaceLayer, ScatterLayer>],
+) -> Result<Layers<'g>, String> {
     let mut made: Vec<Field<f32>> = Vec::new();
     let mut named: Vec<&'g Field<f32>> = Vec::new();
     let index_of = |f: &ScatterField, named: &mut Vec<&'g Field<f32>>| -> Result<usize, String> {
@@ -299,82 +304,83 @@ fn layers<'g>(ground: &'g Ground2, layers: &[ScatterLayer]) -> Result<Layers<'g>
     let mut out = Vec::new();
     // Densities are made after every named field, so their indices follow.
     let mut densities = Vec::new();
-    for (i, l) in layers.iter().enumerate() {
+    for (i, Desc(l, cook)) in layers.iter().enumerate() {
         let kind =
             u16::try_from(l.kind).map_err(|_| format!("scatter layer {i}: kind past 65535"))?;
-        let bands = l.density.iter().flatten();
         let mut terms = Vec::new();
-        for b in bands {
+        for Desc(b, field) in cook.density.iter().flatten() {
             terms.push((
-                index_of(&b.field, &mut named)?,
+                index_of(&field.field, &mut named)?,
                 Band {
                     min: b.min,
                     max: b.max,
-                    fade: b.fade.unwrap_or(0.0),
+                    fade: b.fade,
                 },
             ));
         }
         densities.push(terms);
         let mut exclude = Vec::new();
-        for e in l.exclude.iter().flatten() {
-            let pt = |p: &[f32; 2]| {
+        for (j, Desc(e, field)) in cook.exclude.iter().flatten().enumerate() {
+            let pt = |p: &Vec2| {
                 [
-                    f64::from(p[0]) + ground.half[0],
-                    f64::from(p[1]) + ground.half[1],
+                    f64::from(p.x) + ground.half[0],
+                    f64::from(p.y) + ground.half[1],
                 ]
             };
-            exclude.push(match (e.centre, &e.polygon, &e.path, &e.mask) {
-                (Some(c), None, None, None) => Exclusion::Circle {
-                    centre: pt(&c),
-                    radius: f64::from(e.radius.unwrap_or(0.0)),
+            exclude.push(match e.kind {
+                wire::PlaceExclusionKind::Mask => Exclusion::Mask {
+                    field: index_of(
+                        field.field.as_ref().ok_or_else(|| {
+                            format!("scatter layer {i}: exclusion {j}, a mask, names its field")
+                        })?,
+                        &mut named,
+                    )?,
+                    threshold: e.threshold,
                 },
-                (None, Some(p), None, None) => Exclusion::Polygon {
-                    points: p.iter().map(pt).collect(),
+                wire::PlaceExclusionKind::Circle => Exclusion::Circle {
+                    centre: pt(e.points.first().ok_or_else(|| {
+                        format!("scatter layer {i}: exclusion {j}, a circle, needs its centre")
+                    })?),
+                    radius: f64::from(e.size),
                 },
-                (None, None, Some(p), None) => Exclusion::Path {
-                    points: p.iter().map(pt).collect(),
-                    width: f64::from(e.width.unwrap_or(0.0)),
+                wire::PlaceExclusionKind::Polygon => Exclusion::Polygon {
+                    points: e.points.iter().map(pt).collect(),
                 },
-                (None, None, None, Some(m)) => Exclusion::Mask {
-                    field: index_of(m, &mut named)?,
-                    threshold: e.threshold.unwrap_or(0.5),
+                wire::PlaceExclusionKind::Path => Exclusion::Path {
+                    points: e.points.iter().map(pt).collect(),
+                    width: f64::from(e.size),
                 },
-                _ => {
-                    return Err(format!(
-                        "scatter layer {i}: an exclusion names one of centre, polygon, path or mask"
-                    ));
-                }
             });
         }
-        let radius_field = l
+        let radius_field = cook
             .radius_field
             .as_ref()
             .map(|f| index_of(f, &mut named))
             .transpose()?;
-        let scale = l.scale.unwrap_or([1.0, 1.0]);
         out.push(Layer {
             kind,
-            tags: l.tags.unwrap_or(0),
-            seed: l.seed.unwrap_or(0),
+            tags: l.tags,
+            seed: l.seed,
             density: None,
             radius: [
                 l.radius,
-                l.max_radius.filter(|r| *r > 0.0).unwrap_or(l.radius),
+                if l.max_radius > 0.0 {
+                    l.max_radius
+                } else {
+                    l.radius
+                },
             ],
             radius_field,
-            rounds: l.rounds.unwrap_or(8),
-            priority: l.priority.unwrap_or(0),
-            footprint: l.footprint.unwrap_or(0.0),
-            cluster: l
-                .cluster_threshold
-                .filter(|t| *t > 0.0)
-                .map(|threshold| Cluster {
-                    scale: l.cluster_scale.unwrap_or(8.0),
-                    threshold,
-                }),
+            rounds: l.rounds,
+            priority: l.priority,
+            footprint: l.footprint,
+            cluster: (l.cluster_threshold > 0.0).then_some(Cluster {
+                scale: l.cluster_scale,
+                threshold: l.cluster_threshold,
+            }),
             exclude,
-            align: l.align.unwrap_or(0.0),
-            scale,
+            align: l.align,
+            scale: [l.min_scale, l.max_scale],
         });
     }
     for (l, terms) in out.iter_mut().zip(densities) {
@@ -502,9 +508,9 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
             }
             _ => return Err("scatter layers need project or an area above 0".into()),
         };
-        for (i, l) in rules.iter().enumerate() {
+        for (i, Desc(l, cook)) in rules.iter().enumerate() {
             let role = kind_of(l.kind, "layer")?;
-            if l.gpu == Some(true) && (*role != ScatterRole::Draw || surface.is_none()) {
+            if cook.gpu == Some(true) && (*role != ScatterRole::Draw || surface.is_none()) {
                 return Err(format!(
                     "scatter layer {i}: a gpu layer places a draw kind over project"
                 ));
@@ -518,7 +524,7 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
             height: Some(&ground.height),
             fields: &fields,
         };
-        let on_gpu = |i: usize| rules[i].gpu == Some(true);
+        let on_gpu = |i: usize| rules[i].1.gpu == Some(true);
         let cpu: Vec<Layer> = (0..layers.len())
             .filter(|&i| !on_gpu(i))
             .map(|i| layers[i].clone())

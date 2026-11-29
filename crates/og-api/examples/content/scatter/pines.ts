@@ -30,7 +30,7 @@ export default file.scatter({
       clusterScale: 60,
       clusterThreshold: 0.4,
       align: 0.2,
-      scale: [0.8, 1.3],
+      minScale: 0.8, maxScale: 1.3,
     },
     {
       kind: 1,
@@ -38,7 +38,7 @@ export default file.scatter({
       radius: 5,
       density: [{ field: "slope", min: 20, max: 60, fade: 5 }],
       align: 1,
-      scale: [0.3, 0.6],
+      minScale: 0.3, maxScale: 0.6,
     },
     {
       kind: 1,
@@ -46,7 +46,7 @@ export default file.scatter({
       radius: 2,
       footprint: 1,
       density: [{ field: "layer0", min: 0.6, max: 1, fade: 0.2 }],
-      scale: [0.08, 0.15],
+      minScale: 0.08, maxScale: 0.15,
       gpu: true,
     },
   ],

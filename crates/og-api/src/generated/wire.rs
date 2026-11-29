@@ -3075,7 +3075,7 @@ pub mod procgen {
             Self {
                 kind: Default::default(),
                 field: Default::default(),
-                threshold: Default::default(),
+                threshold: 0.5_f32,
                 points: Default::default(),
                 size: Default::default(),
             }

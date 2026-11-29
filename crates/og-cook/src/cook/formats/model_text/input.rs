@@ -122,11 +122,11 @@ impl Prepared {
             match g {
                 Geometry::ModelGeometry(d) => out.push((d.source.id.clone(), d.node.clone())),
                 Geometry::CsgGeometry(d) => {
-                    geometry(&d.a.geometry, out);
-                    geometry(&d.b.geometry, out);
+                    geometry(&d.1.a.geometry, out);
+                    geometry(&d.1.b.geometry, out);
                 }
                 Geometry::MergeGeometries(d) => {
-                    for p in &d.parts {
+                    for p in &d.1.parts {
                         geometry(&p.geometry, out);
                     }
                 }

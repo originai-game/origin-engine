@@ -83,81 +83,7 @@ readonly "end": (number);
 readonly "radius": (number);
 readonly "start": (number);
 });
-readonly "BoxGeometry": ({
-/** Z extent, metres; unset 1. */
-readonly "depth"?: ((number) | (null));
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-/** Y extent, metres; unset 1. */
-readonly "height"?: ((number) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-/** X extent, metres; unset 1. */
-readonly "width"?: ((number) | (null));
-});
 readonly "BrushMode": ("raise" | "lower" | "flatten" | "smooth" | "paint" | "hole" | "fill") & (string);
-readonly "BufferGeometry": ({
-/** One linear RGB or RGBA colour per vertex. */
-readonly "colors"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-/** Counter-clockwise triangle indices; absent uses consecutive vertices. */
-readonly "indices"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-/** One xyz normal per vertex; absent computes normals. */
-readonly "normals"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-/** Finite x/y/z vertex positions in metres. Triangle count, attribute
-counts and index bounds are checked together by the domain validator. */
-readonly "positions": (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** One xyzw tangent frame per vertex; w is handedness. */
-readonly "tangents"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-/** One uv pair per vertex; v down the image. */
-readonly "uvs"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-});
-readonly "CapsuleGeometry": ({
-readonly "capSegments"?: ((number) | (null));
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-/** Straight middle length, not total capsule length. */
-readonly "height"?: ((number) | (null));
-readonly "heightSegments"?: ((number) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-readonly "radialSegments"?: ((number) | (null));
-readonly "radius"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-});
-readonly "CircleGeometry": ({
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-readonly "radius"?: ((number) | (null));
-readonly "segments"?: ((number) | (null));
-readonly "thetaLength"?: ((number) | (null));
-readonly "thetaStart"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-});
-readonly "ConeGeometry": ({
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-readonly "height"?: ((number) | (null));
-readonly "heightSegments"?: ((number) | (null));
-readonly "openEnded"?: ((boolean) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-readonly "radialSegments"?: ((number) | (null));
-readonly "radius"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-});
 /** A content identity, never a runtime handle or an instruction to evaluate
 another entry. The project graph validates names, existence, subresources,
 module access and target kinds. A field declares its allowed kinds with
@@ -167,41 +93,18 @@ for source consumers such as parameterized model programs or theme recipes. */
 readonly "ContentRef": ({
 readonly "$ogRef": (string);
 });
+/** Two closed geometries combined by a boolean operation, each placed first: a box with a hole bored through it, a dice, a window cut in a wall. The result is closed when both are (every edge shared by two triangles, wound opposite), every piece keeps its source's normals, uvs and colours (b's turned inside out where it is subtracted). Where a plane side or an edge crossing is decided, the decision is exact (Shewchuk's predicates), so every host makes the same cuts; faces that coincide keep one copy or none, as the operation says. */
 readonly "CsgGeometry": ({
 readonly "a": (InputDefinitions["PlacedGeometry"]);
 readonly "b": (InputDefinitions["PlacedGeometry"]);
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-readonly "op"?: (((InputDefinitions["CsgOp"])) | ((null)));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-});
-readonly "CsgOp": ("union" | "subtract" | "intersect") & (string);
-readonly "Curve": ({
-readonly "closed"?: ((boolean) | (null));
-readonly "kind"?: (((InputDefinitions["CurveKind"])) | ((null)));
-readonly "points": (ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 3 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 3 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Catmull-Rom tangent scale; unset 0.5. */
-readonly "tension"?: ((number) | (null));
-});
-readonly "CurveKind": ("catmullRom" | "bezier" | "linear") & (string);
-readonly "CylinderGeometry": ({
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-readonly "height"?: ((number) | (null));
-readonly "heightSegments"?: ((number) | (null));
-readonly "openEnded"?: ((boolean) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-readonly "radialSegments"?: ((number) | (null));
-readonly "radiusBottom"?: ((number) | (null));
-readonly "radiusTop"?: ((number) | (null));
-readonly "thetaLength"?: ((number) | (null));
-readonly "thetaStart"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
+/** The operation. */
+readonly "op"?: (InputDefinitions["og.CsgOp"]);
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
 });
 readonly "Ellipse": ({
 readonly "center": (ReadonlyArray<(number)> & { readonly length: 2 });
@@ -211,59 +114,68 @@ readonly "radii": (ReadonlyArray<(number)> & { readonly length: 2 });
 readonly "rotation"?: (number);
 readonly "start": (number);
 });
+/** Shapes pushed along +Z, or along a path, as three.js ExtrudeGeometry(shapes, options) with its option names and defaults: a closed solid, its lids from earcut and its walls ring by ring, rounded by a bevel of bevelSegments rings at each face. Unindexed as three.js's (every triangle its own vertices, flat normals), three.js's vertex order and counts; uvs from three.js's WorldUVGenerator (v flipped to run down the image). */
 readonly "ExtrudeGeometry": ({
-readonly "bevelEnabled"?: ((boolean) | (null));
-readonly "bevelOffset"?: ((number) | (null));
-readonly "bevelSegments"?: ((number) | (null));
-/** Unset is bevelThickness - 0.1, not a second fixed default. */
-readonly "bevelSize"?: ((number) | (null));
-readonly "bevelThickness"?: ((number) | (null));
-readonly "curveSegments"?: ((number) | (null));
-readonly "depth"?: ((number) | (null));
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-readonly "extrudePath"?: (((InputDefinitions["Curve"])) | ((null)));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
+/** Round the edges of both faces. */
+readonly "bevelEnabled"?: (boolean);
+/** How far the bevel starts out from the outline. */
+readonly "bevelOffset"?: (number);
+/** Rings in each bevel. */
+readonly "bevelSegments"?: (number);
+/** How far the bevel reaches out from the outline. Null or unset, bevelThickness - 0.1, as three.js derives it (0.1 at the default thickness, 0 at a thickness of 0.1). */
+readonly "bevelSize"?: (((number)) | ((null)));
+/** How far the bevel reaches beyond each face, along z. */
+readonly "bevelThickness"?: (number);
+/** Points per curve when an og.Shape's curves are flattened. */
+readonly "curveSegments"?: (number);
+/** How far the shape is pushed along +Z (without extrudePath). */
+readonly "depth"?: (number);
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
+/** The curve to extrude along instead of +Z (og.path.create's desc). */
+readonly "extrudePath"?: (((InputDefinitions["og.CurveDesc"])) | ((null)));
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
 /** Unset uses the generator's default square. */
 readonly "shapes"?: ((ReadonlyArray<(InputDefinitions["Shape"])> | (number extends ((InputDefinitions["Shape"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-readonly "steps"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
+/** Rings along the depth or the path. */
+readonly "steps"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
 });
 /** Exactly one geometry, named as the corresponding render mechanism. */
 readonly "Geometry": ((({
 readonly "desc": (InputDefinitions["ModelGeometry"]);
 readonly "kind": ("modelGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["BufferGeometry"]);
+readonly "desc": (InputDefinitions["og.BufferGeometryDesc"]);
 readonly "kind": ("bufferGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["BoxGeometry"]);
+readonly "desc": (InputDefinitions["og.BoxGeometryDesc"]);
 readonly "kind": ("boxGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["PlaneGeometry"]);
+readonly "desc": (InputDefinitions["og.PlaneGeometryDesc"]);
 readonly "kind": ("planeGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["SphereGeometry"]);
+readonly "desc": (InputDefinitions["og.SphereGeometryDesc"]);
 readonly "kind": ("sphereGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["CylinderGeometry"]);
+readonly "desc": (InputDefinitions["og.CylinderGeometryDesc"]);
 readonly "kind": ("cylinderGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["ConeGeometry"]);
+readonly "desc": (InputDefinitions["og.ConeGeometryDesc"]);
 readonly "kind": ("coneGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["CapsuleGeometry"]);
+readonly "desc": (InputDefinitions["og.CapsuleGeometryDesc"]);
 readonly "kind": ("capsuleGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["TorusGeometry"]);
+readonly "desc": (InputDefinitions["og.TorusGeometryDesc"]);
 readonly "kind": ("torusGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["RingGeometry"]);
+readonly "desc": (InputDefinitions["og.RingGeometryDesc"]);
 readonly "kind": ("ringGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["CircleGeometry"]);
+readonly "desc": (InputDefinitions["og.CircleGeometryDesc"]);
 readonly "kind": ("circleGeometry") & (string);
 })) | (({
 readonly "desc": (InputDefinitions["TubeGeometry"]);
@@ -275,22 +187,22 @@ readonly "kind": ("shapeGeometry") & (string);
 readonly "desc": (InputDefinitions["ExtrudeGeometry"]);
 readonly "kind": ("extrudeGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["LatheGeometry"]);
+readonly "desc": (InputDefinitions["og.LatheGeometryDesc"]);
 readonly "kind": ("latheGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["PolyhedronGeometry"]);
+readonly "desc": (InputDefinitions["og.PolyhedronGeometryDesc"]);
 readonly "kind": ("polyhedronGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["SolidGeometry"]);
+readonly "desc": (InputDefinitions["og.SolidGeometryDesc"]);
 readonly "kind": ("icosahedronGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["SolidGeometry"]);
+readonly "desc": (InputDefinitions["og.SolidGeometryDesc"]);
 readonly "kind": ("dodecahedronGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["SolidGeometry"]);
+readonly "desc": (InputDefinitions["og.SolidGeometryDesc"]);
 readonly "kind": ("octahedronGeometry") & (string);
 })) | (({
-readonly "desc": (InputDefinitions["SolidGeometry"]);
+readonly "desc": (InputDefinitions["og.SolidGeometryDesc"]);
 readonly "kind": ("tetrahedronGeometry") & (string);
 })) | (({
 readonly "desc": (InputDefinitions["SweepGeometry"]);
@@ -312,36 +224,20 @@ readonly "heights": (ReadonlyArray<(number)> | (number extends ((number)) ? Read
 /** Sample rows; 2..4097, ordered from -z to +z. */
 readonly "rows": (number);
 });
-readonly "LatheGeometry": ({
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-readonly "phiLength"?: ((number) | (null));
-readonly "phiStart"?: ((number) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-/** Radial x and height y, metres; unset uses the generator's profile. */
-readonly "points"?: ((ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 2 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 2 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-readonly "segments"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-});
+/** Geometries placed and merged into one, as three.js BufferGeometryUtils.mergeGeometries after applying each part's matrix: a prop of parts drawn in one draw, a mirrored half, an array (the same part at several placements). Normals follow each placement; a mirrored part turns its triangles so they still face out. Vertex colours are kept when any part has them. */
 readonly "MergeGeometries": ({
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
 readonly "parts": (ReadonlyArray<(InputDefinitions["PlacedGeometry"])> | (number extends ((InputDefinitions["PlacedGeometry"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
 });
-readonly "Mirror": ("none" | "x" | "y" | "z") & (string);
+/** A model cooked before this geometry, which no render call takes. */
 readonly "ModelGeometry": ({
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
 /** Select a mesh node, or merge the visible default scene at rest. */
 readonly "node"?: ((string) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
 /** A model cooked before this geometry; dependency cycles are domain errors. */
 readonly "source": (InputDefinitions["ContentRef"]);
 /** Scale the imported UVs. Unset means [1, 1]. */
@@ -382,37 +278,12 @@ readonly "op": ("absellipse") & (string);
 readonly "op": ("closePath") & (string);
 })) & { readonly "args"?: never; }));
 /** One CSG operand or merged part. The transform is the actual reflected
-engine component, not a copied table of position/quaternion/scale fields. */
+engine component, as a model part's placement; the geometry is given
+as data, not og.render's geometry handle (og.render's GeometryPart). */
 readonly "PlacedGeometry": ({
 readonly "geometry": (InputDefinitions["Geometry"]);
-readonly "mirror"?: (((InputDefinitions["Mirror"])) | ((null)));
+readonly "mirror"?: (((InputDefinitions["og.MirrorAxis"])) | ((null)));
 readonly "transform"?: (((InputDefinitions["Reflected_og_cook::cook::source_schemas::world::geometry::Transform"])) | ((null)));
-});
-readonly "PlaneGeometry": ({
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-/** Y extent, metres; unset 1. */
-readonly "height"?: ((number) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-/** X extent, metres; unset 1. The plane faces +Z. */
-readonly "width"?: ((number) | (null));
-});
-readonly "PolyhedronGeometry": ({
-readonly "detail"?: ((number) | (null));
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-/** At least one triangle, indexing the corner triples. */
-readonly "indices": (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-readonly "radius"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-/** Flat xyz corner coordinates, metres. */
-readonly "vertices": (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 });
 readonly "Reflected_og_cook::cook::source_schemas::procedural::terrain::Transform": ({
 /** The position, as three.js Object3D.position. */
@@ -430,75 +301,47 @@ readonly "quaternion"?: (ReadonlyArray<(number)> & { readonly length: 4 });
 /** The scale, as three.js Object3D.scale. */
 readonly "scale"?: (ReadonlyArray<(number)> & { readonly length: 3 });
 });
-readonly "RingGeometry": ({
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-readonly "innerRadius"?: ((number) | (null));
-readonly "outerRadius"?: ((number) | (null));
-readonly "phiSegments"?: ((number) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-readonly "thetaLength"?: ((number) | (null));
-readonly "thetaSegments"?: ((number) | (null));
-readonly "thetaStart"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-});
 readonly "Shape": ({
 readonly "commands": (ReadonlyArray<(InputDefinitions["Path2Command"])> | (number extends ((InputDefinitions["Path2Command"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** Hole contours cannot contain more holes. */
 readonly "holes"?: (ReadonlyArray<(ReadonlyArray<(InputDefinitions["Path2Command"])> | (number extends ((InputDefinitions["Path2Command"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))> | (number extends ((ReadonlyArray<(InputDefinitions["Path2Command"])> | (number extends ((InputDefinitions["Path2Command"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 });
+/** A flat shape with holes in the xy plane facing +Z, as three.js ShapeGeometry(shapes, curveSegments): triangulated by earcut (three.js's own port), the outline made clockwise and the holes counter-clockwise first, so its vertices and triangles are three.js's for the same shape. uvs are world x and y (v flipped to run down the image). */
 readonly "ShapeGeometry": ({
-readonly "curveSegments"?: ((number) | (null));
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
+/** Points per curve when an og.Shape's curves are flattened (three.js extractPoints(curveSegments); an ellipse takes twice as many, a spline as many per point). */
+readonly "curveSegments"?: (number);
+/** Whether og.render.updateGeometry may rewrite it later (BufferGeometryDesc.dynamic). */
+readonly "dynamic"?: (boolean);
+/** Register it as a physics mesh too (BufferGeometryDesc.physics). */
+readonly "physics"?: (boolean);
 /** Unset uses the generator's default triangle. */
 readonly "shapes"?: ((ReadonlyArray<(InputDefinitions["Shape"])> | (number extends ((InputDefinitions["Shape"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-});
-readonly "SolidGeometry": ({
-readonly "detail"?: ((number) | (null));
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-readonly "radius"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-});
-readonly "SphereGeometry": ({
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-readonly "heightSegments"?: ((number) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-readonly "radius"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-readonly "widthSegments"?: ((number) | (null));
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
 });
 readonly "StampMode": ("carve" | "hole") & (string);
+/** A section swept along a path, scaled and twisted over it: horns, tusks, handles, blades, tapered pipes, twisted columns (img2threejs's tapered sweep; three.js has no class for it). The section's x lies along the path's normal and y along its binormal (three.js's Frenet frames), rings evenly spaced along the path's length; u runs along the path, v round the section (flipped to run down the image), the sides smooth. An open path's ends are capped. */
 readonly "SweepGeometry": ({
-readonly "caps"?: ((boolean) | (null));
-readonly "curveSegments"?: ((number) | (null));
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-readonly "path": (InputDefinitions["Curve"]);
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-/** Ordered interpolation keys along the path (t, scale). */
-readonly "scale"?: ((ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 2 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 2 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
+/** Close the ends of an open path. */
+readonly "caps"?: (boolean);
+/** Points per curve when an og.Shape section is flattened. */
+readonly "curveSegments"?: (number);
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
+/** The curve swept along (og.path.create's desc). */
+readonly "path": (InputDefinitions["og.CurveDesc"]);
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
+/** The section's scale over the path (none: 1 throughout). A horn: [{ t: 0, value: 1 }, { t: 1, value: 0.05 }]. */
+readonly "scale"?: (ReadonlyArray<(InputDefinitions["og.SweepKey"])> | (number extends ((InputDefinitions["og.SweepKey"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** Cross-section without holes. Curve flattening uses curveSegments. */
 readonly "section": (ReadonlyArray<(InputDefinitions["Path2Command"])> | (number extends ((InputDefinitions["Path2Command"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-readonly "steps"?: ((number) | (null));
-/** Ordered interpolation keys (t, radians). */
-readonly "twist"?: ((ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 2 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 2 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
+/** Rings along the path, less one. */
+readonly "steps"?: (number);
+/** The section's turn round the path over its length, in radians (none: 0). */
+readonly "twist"?: (ReadonlyArray<(InputDefinitions["og.SweepKey"])> | (number extends ((InputDefinitions["og.SweepKey"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
 });
 readonly "TerrainEdit": (((({
 readonly "center": (ReadonlyArray<(number)> & { readonly length: 3 });
@@ -557,40 +400,24 @@ cell out (og.procgen.terrainVolume's holes). Exclusive with the `holes` image. *
 readonly "holes"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "kind": ("heightfield") & (string);
 })) & { readonly "height"?: never; readonly "source"?: never; }));
-readonly "TorusGeometry": ({
-readonly "arc"?: ((number) | (null));
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-readonly "radialSegments"?: ((number) | (null));
-readonly "radius"?: ((number) | (null));
-readonly "tube"?: ((number) | (null));
-readonly "tubularSegments"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-});
+/** A tube along a curve, as three.js TubeGeometry(curve, tubularSegments, radius, radialSegments, closed): its rings are evenly spaced along the curve's length (three.js getPointAt), u runs along it, v around. The curve is `path` when set (an og.path, whatever its kind, followed exactly: a scene's or a timeline's path becomes a tube), otherwise new CatmullRomCurve3(points, closed, 'centripetal') through `points`, which may come from anywhere: a rope's points, a spline a tool made. */
 readonly "TubeGeometry": ({
-/** Runtime descriptor flag; a cooked model is static source data. */
-readonly "dynamic"?: ((boolean) | (null));
-/** A sampled path or a Catmull-Rom point list, never a runtime Path handle. */
-readonly "path": (InputDefinitions["TubePath"]);
-/** Runtime descriptor flag; model import settings own cooked collision. */
-readonly "physics"?: ((boolean) | (null));
-readonly "radialSegments"?: ((number) | (null));
-readonly "radius"?: ((number) | (null));
-readonly "tubularSegments"?: ((number) | (null));
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
+/** Join the last point back to the first. */
+readonly "closed"?: (boolean);
+/** The curve the tube follows instead of `points` (og.path.create's
+desc; its `closed` is the tube's then). */
+readonly "path"?: (((InputDefinitions["og.CurveDesc"])) | ((null)));
+/** The points the curve passes through, in order (at least two), when `path` is 0. */
+readonly "points"?: (ReadonlyArray<(InputDefinitions["og.Vector3"])> | (number extends ((InputDefinitions["og.Vector3"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Segments around it. */
+readonly "radialSegments"?: (number);
+/** The tube's radius. */
+readonly "radius"?: (number);
+/** Segments along the tube. */
+readonly "tubularSegments"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
 });
-readonly "TubePath": (((({
-readonly "closed"?: ((boolean) | (null));
-readonly "kind": ("points") & (string);
-readonly "points": (ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 3 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 3 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-})) & { readonly "curve"?: never; }) | ((({
-readonly "curve": (InputDefinitions["Curve"]);
-readonly "kind": ("curve") & (string);
-})) & { readonly "closed"?: never; readonly "points"?: never; }));
 /** One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index. */
 readonly "og.BiomeRuleDesc": ({
 /** Fade band outside altitude range. */
@@ -616,6 +443,203 @@ readonly "slopeMin"?: (number);
 /** Relative rule weight. */
 readonly "weight"?: (number);
 });
+/** A box centred at the origin, as three.js BoxGeometry(width, height, depth). */
+readonly "og.BoxGeometryDesc": ({
+/** Its extent along z. */
+readonly "depth"?: (number);
+/** Its extent along y. */
+readonly "height"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs run 0 to uvRepeat instead of 0 to 1 (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). A ground grid every 10 m on a 1,600 m plane is uvRepeat 160 160. */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+/** Its extent along x. */
+readonly "width"?: (number);
+});
+/** Geometry from attribute arrays, as three.js BufferGeometry with its attributes set: one item per vertex in each array, triangles three indices each (or, with no indices, every three vertices).
+Missing normals are computed, as three.js computeVertexNormals (area-weighted: shared vertices shade smooth, an unindexed geometry flat); missing tangents are generated when a normal map needs them. An unindexed geometry whose vertex count is not a multiple of three has no triangles: it draws nothing as an og.Mesh and is a vertex set for og.Lines and og.Points. */
+readonly "og.BufferGeometryDesc": ({
+/** Linear vertex colours, r g b or r g b a per vertex, multiplied into the material's colour (three.js `color` with vertexColors); null is white. */
+readonly "colors"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
+/** Whether og.render.updateGeometry may rewrite it (a mesh made each tick: water, a deforming terrain, a trail of geometry). A static geometry is refused there. */
+readonly "dynamic"?: (boolean);
+/** Triangles, three vertex indices each, counter-clockwise seen from the front; null takes every three vertices as one. */
+readonly "indices"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
+/** Unit normals, x y z per vertex; null computes them. */
+readonly "normals"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
+/** Register it as a physics mesh too, so an og.Collider with it as `mesh` (shape trimesh or convex) collides with what is drawn; equivalent to og.physics.setMesh with its positions and indices. An update re-registers it. */
+readonly "physics"?: (boolean);
+/** The vertex positions, x y z per vertex (three.js `position`); at least one vertex. */
+readonly "positions"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Tangents, x y z w per vertex (glTF's: w the bitangent's sign); null generates them. */
+readonly "tangents"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
+/** Texture coordinates, u v per vertex, v down the image (glTF's, as og-render's); null is 0 0. */
+readonly "uvs"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
+});
+/** A capsule along +Y centred at the origin, as three.js CapsuleGeometry(radius, height, capSegments, radialSegments, heightSegments): a cylinder of `height` between two hemispheres, `height + 2 radius` long in all (an og.Collider capsule of halfHeight height / 2 and that radius matches it). */
+readonly "og.CapsuleGeometryDesc": ({
+/** Rows in each hemisphere. */
+readonly "capSegments"?: (number);
+/** The straight middle's length. */
+readonly "height"?: (number);
+/** Rows along the middle. */
+readonly "heightSegments"?: (number);
+/** Segments around. */
+readonly "radialSegments"?: (number);
+/** The radius. */
+readonly "radius"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** A disc (or a sector) in the xy plane facing +Z, as three.js CircleGeometry(radius, segments, thetaStart, thetaLength): a 2D polygon's simplest shape. */
+readonly "og.CircleGeometryDesc": ({
+/** The radius. */
+readonly "radius"?: (number);
+/** Segments around. */
+readonly "segments"?: (number);
+/** How far around it goes. */
+readonly "thetaLength"?: (number);
+/** Where it starts, from +X towards +Y. */
+readonly "thetaStart"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** A cone along +Y centred at the origin, its tip up, as three.js ConeGeometry(radius, height, radialSegments, heightSegments, openEnded). */
+readonly "og.ConeGeometryDesc": ({
+/** Its extent along y. */
+readonly "height"?: (number);
+/** Rows along the height. */
+readonly "heightSegments"?: (number);
+/** Leave the base open. */
+readonly "openEnded"?: (boolean);
+/** Segments around. */
+readonly "radialSegments"?: (number);
+/** The base's radius. */
+readonly "radius"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** Two closed geometries combined by a boolean operation, each placed first: a box with a hole bored through it, a dice, a window cut in a wall. The result is closed when both are (every edge shared by two triangles, wound opposite), every piece keeps its source's normals, uvs and colours (b's turned inside out where it is subtracted). Where a plane side or an edge crossing is decided, the decision is exact (Shewchuk's predicates), so every host makes the same cuts; faces that coincide keep one copy or none, as the operation says. */
+readonly "og.CsgGeometryDesc": ({
+/** The first operand. */
+readonly "a"?: (InputDefinitions["og.GeometryPart"]);
+/** The second operand. */
+readonly "b"?: (InputDefinitions["og.GeometryPart"]);
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
+/** The operation. */
+readonly "op"?: (InputDefinitions["og.CsgOp"]);
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** A boolean operation on two solids. */
+readonly "og.CsgOp": ("union" | "subtract" | "intersect") & (string);
+/** What makes a path (three.js's Curve; PathDesc is og.nav's path query). */
+readonly "og.CurveDesc": ({
+/** Join the last point to the first; t wraps. */
+readonly "closed"?: (boolean);
+/** How the points make the curve. */
+readonly "kind"?: (InputDefinitions["og.PathKind"]);
+/** The points, in order: at least 2 (catmullRom, linear), 3n + 1 open or 3n closed (bezier). */
+readonly "points"?: (ReadonlyArray<(InputDefinitions["og.Vector3"])> | (number extends ((InputDefinitions["og.Vector3"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** catmullRom's tangent scale, as three.js's tension. */
+readonly "tension"?: (number);
+});
+/** A cylinder (or a truncated cone) along +Y centred at the origin, as three.js CylinderGeometry(radiusTop, radiusBottom, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength). */
+readonly "og.CylinderGeometryDesc": ({
+/** Its extent along y. */
+readonly "height"?: (number);
+/** Rows along the height. */
+readonly "heightSegments"?: (number);
+/** Leave the ends open (no caps). */
+readonly "openEnded"?: (boolean);
+/** Segments around. */
+readonly "radialSegments"?: (number);
+/** The radius at the bottom. */
+readonly "radiusBottom"?: (number);
+/** The radius at the top. */
+readonly "radiusTop"?: (number);
+/** How far around the side goes; 2 pi is whole. */
+readonly "thetaLength"?: (number);
+/** Where the side starts around y, from +Z towards +X. */
+readonly "thetaStart"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** Shapes pushed along +Z, or along a path, as three.js ExtrudeGeometry(shapes, options) with its option names and defaults: a closed solid, its lids from earcut and its walls ring by ring, rounded by a bevel of bevelSegments rings at each face. Unindexed as three.js's (every triangle its own vertices, flat normals), three.js's vertex order and counts; uvs from three.js's WorldUVGenerator (v flipped to run down the image). */
+readonly "og.ExtrudeGeometryDesc": ({
+/** Round the edges of both faces. */
+readonly "bevelEnabled"?: (boolean);
+/** How far the bevel starts out from the outline. */
+readonly "bevelOffset"?: (number);
+/** Rings in each bevel. */
+readonly "bevelSegments"?: (number);
+/** How far the bevel reaches out from the outline. Null or unset, bevelThickness - 0.1, as three.js derives it (0.1 at the default thickness, 0 at a thickness of 0.1). */
+readonly "bevelSize"?: (((number)) | ((null)));
+/** How far the bevel reaches beyond each face, along z. */
+readonly "bevelThickness"?: (number);
+/** Points per curve when an og.Shape's curves are flattened. */
+readonly "curveSegments"?: (number);
+/** How far the shape is pushed along +Z (without extrudePath). */
+readonly "depth"?: (number);
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
+/** A path (og.path.create or og.path.find) to extrude along instead of +Z: the shape's x along the path's normal and y along its binormal (three.js's Frenet frames), steps rings evenly spaced along it. A path turns the bevel off, as three.js. 0 extrudes along +Z. */
+readonly "extrudePath"?: (InputDefinitions["og.Path"]);
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
+/** One og.Shape, a list of them, the outline's points, or a list of ShapePoints (og.Shape.extractPoints). Without it, three.js's default square of side 1. */
+readonly "shapes"?: ((((unknown) | ((((ReadonlyArray<unknown> | (number extends (unknown) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((((ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((ReadonlyArray<(InputDefinitions["og.ShapePoints"])> | (number extends ((InputDefinitions["og.ShapePoints"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))))))))) | ((null)));
+/** Rings along the depth or the path. */
+readonly "steps"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** Vertex and index data, as three.js BufferGeometry. Comes from a loaded glTF. */
+readonly "og.Geometry": (number);
+/** A geometry placed as an Object3D is (scale, then rotate, then move), then mirrored: one part of og.render.mergeGeometries or an operand of og.render.csgGeometry. */
+readonly "og.GeometryPart": ({
+/** Any geometry: made, a primitive or a loaded glTF's. */
+readonly "geometry"?: (InputDefinitions["og.Geometry"]);
+/** Mirror it along a world axis after placing it: a symmetric prop is one half twice, the second mirrored. */
+readonly "mirror"?: (InputDefinitions["og.MirrorAxis"]);
+/** Where it goes. */
+readonly "position"?: (InputDefinitions["og.Vector3"]);
+/** How it turns. */
+readonly "quaternion"?: (InputDefinitions["og.Quaternion"]);
+/** Its scale (a negative component mirrors it as `mirror` does). */
+readonly "scale"?: (InputDefinitions["og.Vector3"]);
+});
+/** A profile turned round +Y, as three.js LatheGeometry(points, segments, phiStart, phiLength): vases, bottles, columns, wheels. three.js's vertices, indices and smooth normals; u round the axis, v along the profile (flipped to run down the image). A whole turn's seam meets exactly. */
+readonly "og.LatheGeometryDesc": ({
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
+/** How far it turns; 2 pi is whole (clamped to it). */
+readonly "phiLength"?: (number);
+/** Where the turn starts, from +Z towards +X. */
+readonly "phiStart"?: (number);
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
+/** The profile, x the distance from the axis and y the height, in order (at least two). Without it, three.js's default (0, -0.5), (0.5, 0), (0, 0.5). */
+readonly "points"?: (ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Segments round the axis. */
+readonly "segments"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** Geometries placed and merged into one, as three.js BufferGeometryUtils.mergeGeometries after applying each part's matrix: a prop of parts drawn in one draw, a mirrored half, an array (the same part at several placements). Normals follow each placement; a mirrored part turns its triangles so they still face out. Vertex colours are kept when any part has them. */
+readonly "og.MergeGeometriesDesc": ({
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
+/** The parts, in order (at least one). */
+readonly "parts"?: (ReadonlyArray<(InputDefinitions["og.GeometryPart"])> | (number extends ((InputDefinitions["og.GeometryPart"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** The world axis a part is mirrored along, after its placement. */
+readonly "og.MirrorAxis": ("none" | "x" | "y" | "z") & (string);
 /** Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1. */
 readonly "og.MoistureDesc": ({
 /** Weight of drainage flow accumulation. */
@@ -630,6 +654,138 @@ readonly "lacunarity"?: (number);
 readonly "noise"?: (number);
 /** Flow count at which moisture reaches saturation. */
 readonly "scale"?: (number);
+});
+/** A path: its points, kind and arc-length table. */
+readonly "og.Path": (number);
+/** How the points make the curve. */
+readonly "og.PathKind": ("catmullRom" | "bezier" | "linear") & (string);
+/** A rectangle in the xy plane facing +z, centred at the origin, as three.js PlaneGeometry(width, height); turn it -pi/2 about x for a floor. */
+readonly "og.PlaneGeometryDesc": ({
+/** Its extent along y. */
+readonly "height"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs run 0 to uvRepeat instead of 0 to 1 (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). A ground grid every 10 m on a 1,600 m plane is uvRepeat 160 160. */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+/** Its extent along x. */
+readonly "width"?: (number);
+});
+/** A polyhedron from vertices and faces, every face subdivided `detail` times and every vertex pushed onto the sphere of `radius`, as three.js PolyhedronGeometry(vertices, indices, radius, detail): unindexed, flat normals at detail 0 and the sphere's above, three.js's spherical uvs. */
+readonly "og.PolyhedronGeometryDesc": ({
+/** Subdivisions of each face: (detail + 1)² triangles a face. */
+readonly "detail"?: (number);
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
+/** The faces, three corner indices each, counter-clockwise seen from outside. */
+readonly "indices"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
+/** The sphere the vertices are pushed onto. */
+readonly "radius"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+/** The corners, x y z each (three.js's flat array). */
+readonly "vertices"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+});
+/** A unit quaternion rotation, as three.js Quaternion. The zero value is the identity. */
+readonly "og.Quaternion": ({
+/** The w (scalar) component. */
+readonly "w": (number);
+/** The x component. */
+readonly "x": (number);
+/** The y component. */
+readonly "y": (number);
+/** The z component. */
+readonly "z": (number);
+});
+/** A flat ring in the xy plane facing +Z, as three.js RingGeometry(innerRadius, outerRadius, thetaSegments, phiSegments, thetaStart, thetaLength). */
+readonly "og.RingGeometryDesc": ({
+/** The hole's radius. */
+readonly "innerRadius"?: (number);
+/** The ring's radius. */
+readonly "outerRadius"?: (number);
+/** Rings from the inside out. */
+readonly "phiSegments"?: (number);
+/** How far around it goes. */
+readonly "thetaLength"?: (number);
+/** Segments around. */
+readonly "thetaSegments"?: (number);
+/** Where it starts, from +X towards +Y. */
+readonly "thetaStart"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** A flat shape with holes in the xy plane facing +Z, as three.js ShapeGeometry(shapes, curveSegments): triangulated by earcut (three.js's own port), the outline made clockwise and the holes counter-clockwise first, so its vertices and triangles are three.js's for the same shape. uvs are world x and y (v flipped to run down the image). */
+readonly "og.ShapeGeometryDesc": ({
+/** Points per curve when an og.Shape's curves are flattened (three.js extractPoints(curveSegments); an ellipse takes twice as many, a spline as many per point). */
+readonly "curveSegments"?: (number);
+/** Whether og.render.updateGeometry may rewrite it later (BufferGeometryDesc.dynamic). */
+readonly "dynamic"?: (boolean);
+/** Register it as a physics mesh too (BufferGeometryDesc.physics). */
+readonly "physics"?: (boolean);
+/** One og.Shape (an og.Path2 is a shape without holes), a list of them, the outline's points, or a list of ShapePoints (og.Shape.extractPoints; what an og.Shape crosses to the engine as). Without it, three.js's default triangle (0, 0.5), (-0.5, -0.5), (0.5, -0.5). */
+readonly "shapes"?: ((((unknown) | ((((ReadonlyArray<unknown> | (number extends (unknown) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((((ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((ReadonlyArray<(InputDefinitions["og.ShapePoints"])> | (number extends ((InputDefinitions["og.ShapePoints"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))))))))) | ((null)));
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** A shape as points, what og.Shape.extractPoints returns and what shapeGeometry, extrudeGeometry and sweepGeometry read: the outline, then each hole. A repeated closing point is dropped, as three.js drops it. */
+readonly "og.ShapePoints": ({
+/** Each hole's points, in order. */
+readonly "holes": (ReadonlyArray<(ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))> | (number extends ((ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** The outline's points, in order. */
+readonly "shape": (ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+});
+/** A regular solid, as three.js IcosahedronGeometry, DodecahedronGeometry, OctahedronGeometry and TetrahedronGeometry(radius, detail): PolyhedronGeometryDesc with the solid's own vertices and faces. An icosahedron at detail 2 or more is a sphere with even triangles. */
+readonly "og.SolidGeometryDesc": ({
+/** Subdivisions of each face. */
+readonly "detail"?: (number);
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
+/** The radius. */
+readonly "radius"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** A UV sphere centred at the origin, as three.js SphereGeometry(radius, widthSegments, heightSegments). */
+readonly "og.SphereGeometryDesc": ({
+/** Rings from pole to pole. */
+readonly "heightSegments"?: (number);
+/** Its radius. */
+readonly "radius"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs run 0 to uvRepeat instead of 0 to 1 (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). A ground grid every 10 m on a 1,600 m plane is uvRepeat 160 160. */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+/** Segments around the equator. */
+readonly "widthSegments"?: (number);
+});
+/** A section swept along a path, scaled and twisted over it: horns, tusks, handles, blades, tapered pipes, twisted columns (img2threejs's tapered sweep; three.js has no class for it). The section's x lies along the path's normal and y along its binormal (three.js's Frenet frames), rings evenly spaced along the path's length; u runs along the path, v round the section (flipped to run down the image), the sides smooth. An open path's ends are capped. */
+readonly "og.SweepGeometryDesc": ({
+/** Close the ends of an open path. */
+readonly "caps"?: (boolean);
+/** Points per curve when an og.Shape section is flattened. */
+readonly "curveSegments"?: (number);
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
+/** The path (og.path.create or og.path.find). */
+readonly "path"?: (InputDefinitions["og.Path"]);
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
+/** The section's scale over the path (none: 1 throughout). A horn: [{ t: 0, value: 1 }, { t: 1, value: 0.05 }]. */
+readonly "scale"?: (ReadonlyArray<(InputDefinitions["og.SweepKey"])> | (number extends ((InputDefinitions["og.SweepKey"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** The section's outline: an og.Shape or og.Path2 (flattened by curveSegments; holes are not swept), its points, at least three, either winding, or a ShapePoints (its holes are not swept). */
+readonly "section"?: ((((unknown) | ((((ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((InputDefinitions["og.ShapePoints"])))))) | ((null)));
+/** Rings along the path, less one. */
+readonly "steps"?: (number);
+/** The section's turn round the path over its length, in radians (none: 0). */
+readonly "twist"?: (ReadonlyArray<(InputDefinitions["og.SweepKey"])> | (number extends ((InputDefinitions["og.SweepKey"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** A value at a fraction of a sweep's path: linear between keys, held before the first and past the last. */
+readonly "og.SweepKey": ({
+/** The fraction of the path's length, 0 to 1. */
+readonly "t": (number);
+/** The value there. */
+readonly "value": (number);
 });
 /** An authored valley or river centre line in terrain-local xyz metres. The river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch. */
 readonly "og.TerrainChannelDesc": ({
@@ -756,6 +912,38 @@ readonly "moisture"?: (InputDefinitions["og.MoistureDesc"]);
 /** The rules. */
 readonly "rules"?: (ReadonlyArray<(InputDefinitions["og.BiomeRuleDesc"])> | (number extends ((InputDefinitions["og.BiomeRuleDesc"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 })) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "iterations"?: never; readonly "lines"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "threshold"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }));
+/** A torus in the xy plane around +Z, as three.js TorusGeometry(radius, tube, radialSegments, tubularSegments, arc). */
+readonly "og.TorusGeometryDesc": ({
+/** How far around the ring goes. */
+readonly "arc"?: (number);
+/** Segments around the tube. */
+readonly "radialSegments"?: (number);
+/** From the centre to the tube's centre. */
+readonly "radius"?: (number);
+/** The tube's radius. */
+readonly "tube"?: (number);
+/** Segments around the ring. */
+readonly "tubularSegments"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** A tube along a curve, as three.js TubeGeometry(curve, tubularSegments, radius, radialSegments, closed): its rings are evenly spaced along the curve's length (three.js getPointAt), u runs along it, v around. The curve is `path` when set (an og.path, whatever its kind, followed exactly: a scene's or a timeline's path becomes a tube), otherwise new CatmullRomCurve3(points, closed, 'centripetal') through `points`, which may come from anywhere: a rope's points, a spline a tool made. */
+readonly "og.TubeGeometryDesc": ({
+/** Join the last point back to the first. */
+readonly "closed"?: (boolean);
+/** A path (og.path.create, or a scene's `path` by og.path.find) the tube follows instead of the points: its own curve, kind and closed flag (`closed` is the path's then). 0 uses the points. */
+readonly "path"?: (InputDefinitions["og.Path"]);
+/** The points the curve passes through, in order (at least two), when `path` is 0. */
+readonly "points"?: (ReadonlyArray<(InputDefinitions["og.Vector3"])> | (number extends ((InputDefinitions["og.Vector3"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Segments around it. */
+readonly "radialSegments"?: (number);
+/** The tube's radius. */
+readonly "radius"?: (number);
+/** Segments along the tube. */
+readonly "tubularSegments"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
 /** A 2D vector, as three.js Vector2. */
 readonly "og.Vector2": ({
 /** The x component. */

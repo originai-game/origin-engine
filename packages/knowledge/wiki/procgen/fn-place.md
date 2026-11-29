@@ -37,4 +37,4 @@ pub fn place(
 }
 ```
 
-<sub>Module `procgen` line 378</sub>
+<sub>Module `procgen` line 382</sub>

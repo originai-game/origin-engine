@@ -29,7 +29,7 @@ fn procedural_inputs_share_their_registry_value_and_typescript_contracts() {
                 "points": [{"kind": 0, "positions": [-2, 3, 7, 5, 11, -13], "quaternions": [0, 0, 0, 1, 0, 1, 0, 0],
                     "scales": [1, 2, 3, 4, 5, 6]}],
                 "layers": [{"kind": 0, "radius": 4, "density": [{"field": "slope", "min": 0, "max": 30, "fade": 5}],
-                    "exclude": [{"mask": "layer2", "threshold": 0.5}]}],
+                    "exclude": [{"kind": "mask", "field": "layer2", "threshold": 0.5}]}],
                 "project": {"$ogRef": "base/terrain/north"}, "align": true
             }),
         ),
@@ -109,6 +109,13 @@ fn procedural_inputs_share_their_registry_value_and_typescript_contracts() {
     let points = &scatter.points.as_ref().unwrap()[0];
     assert_eq!(points.positions, [-2., 3., 7., 5., 11., -13.]);
     assert_eq!(points.scales.as_ref().unwrap(), &[1., 2., 3., 4., 5., 6.]);
+    // A layer is og.procgen.place's PlaceLayer (its defaults where the
+    // fixture is silent) with the fields it names read by the cook.
+    let Desc(layer, named) = &scatter.layers.as_ref().unwrap()[0];
+    assert_eq!((layer.radius, layer.rounds, layer.max_scale), (4.0, 8, 1.0));
+    let Desc(exclusion, mask) = &named.exclude.as_ref().unwrap()[0];
+    assert_eq!(exclusion.kind, og_api::wire::PlaceExclusionKind::Mask);
+    assert!(matches!(mask.field, Some(ScatterField::Layer2)));
     let tex = EffectTextureInput::schema().decode(texture()).unwrap();
     assert_eq!(tex.seed, 16777219);
     assert_eq!(tex.buoyancy, -0.3);

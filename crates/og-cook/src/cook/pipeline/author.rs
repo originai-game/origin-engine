@@ -545,7 +545,7 @@ pub(crate) fn sources(
                     let input: crate::cook::source_schemas::procedural::ScatterInput =
                         source.input()?;
                     let gpu = input.layers.iter().flatten().enumerate();
-                    gpu.filter(|(_, l)| l.gpu == Some(true))
+                    gpu.filter(|(_, l)| l.1.gpu == Some(true))
                         .map(|(n, _)| (scene::density_output(n), "texture".into()))
                         .chain([(scene::INSTANCES.into(), "instances".into())])
                         .collect()

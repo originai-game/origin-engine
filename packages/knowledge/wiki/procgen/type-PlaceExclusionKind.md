@@ -31,4 +31,4 @@ pub enum PlaceExclusionKind {
 }
 ```
 
-<sub>Module `procgen` line 242</sub>
+<sub>Module `procgen` line 243</sub>

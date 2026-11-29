@@ -227,6 +227,7 @@ pub fn poissonDisk(
 }
 
 /// A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end.
+#[og::desc]
 pub struct PlaceBand {
     /// The field: its index in PlaceDesc.fields.
     pub field: u32,
@@ -252,12 +253,14 @@ pub enum PlaceExclusionKind {
 }
 
 /// Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres.
+#[og::desc]
 pub struct PlaceExclusion {
     /// What it keeps clear.
     pub kind: PlaceExclusionKind,
     /// mask: the field, its index in PlaceDesc.fields.
     pub field: u32,
     /// mask: clear where the field is at least this.
+    #[og::default(0.5)]
     pub threshold: f32,
     /// circle: its centre; polygon: its corners; path: its points.
     pub points: List<Vector2>,
@@ -268,6 +271,7 @@ pub struct PlaceExclusion {
 }
 
 /// One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off.
+#[og::desc]
 pub struct PlaceLayer {
     /// Its instances' kind, 0 to 65535: what the game draws, collides with or spawns for them.
     #[og::max(65535)]

@@ -33,4 +33,4 @@ pub struct RoomPrefab {
 }
 ```
 
-<sub>Module `procgen` line 608</sub>
+<sub>Module `procgen` line 612</sub>

@@ -26,4 +26,4 @@ pub struct WfcOverlapCell {
 }
 ```
 
-<sub>Module `procgen` line 746</sub>
+<sub>Module `procgen` line 750</sub>

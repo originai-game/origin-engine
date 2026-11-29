@@ -29,4 +29,4 @@ pub struct CellRect {
 }
 ```
 
-<sub>Module `procgen` line 391</sub>
+<sub>Module `procgen` line 395</sub>

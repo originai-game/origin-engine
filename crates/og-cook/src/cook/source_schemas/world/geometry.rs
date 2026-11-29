@@ -1,6 +1,9 @@
-//! Structured inputs of model_text's geometry mechanisms. Defaults remain
-//! absent until domain normalization; no runtime handle stands in for geometry.
+//! Structured inputs of model_text's geometry mechanisms: each the IDL's
+//! desc of the same render call ([`Desc`]), with the fields that hold a
+//! run-time handle there (a path, an og.Shape, a geometry) given as data.
 use super::super::ContentRef;
+use super::super::desc::{Cooked, Desc};
+use og_api::wire;
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -16,28 +19,28 @@ use std::sync::OnceLock;
 )]
 pub enum Geometry {
     ModelGeometry(ModelGeometry),
-    BufferGeometry(BufferGeometry),
-    BoxGeometry(BoxGeometry),
-    PlaneGeometry(PlaneGeometry),
-    SphereGeometry(SphereGeometry),
-    CylinderGeometry(CylinderGeometry),
-    ConeGeometry(ConeGeometry),
-    CapsuleGeometry(CapsuleGeometry),
-    TorusGeometry(TorusGeometry),
-    RingGeometry(RingGeometry),
-    CircleGeometry(CircleGeometry),
-    TubeGeometry(TubeGeometry),
-    ShapeGeometry(ShapeGeometry),
-    ExtrudeGeometry(ExtrudeGeometry),
-    LatheGeometry(LatheGeometry),
-    PolyhedronGeometry(PolyhedronGeometry),
-    IcosahedronGeometry(SolidGeometry),
-    DodecahedronGeometry(SolidGeometry),
-    OctahedronGeometry(SolidGeometry),
-    TetrahedronGeometry(SolidGeometry),
-    SweepGeometry(SweepGeometry),
-    CsgGeometry(CsgGeometry),
-    MergeGeometries(MergeGeometries),
+    BufferGeometry(Desc<wire::BufferGeometryDesc>),
+    BoxGeometry(Desc<wire::BoxGeometryDesc>),
+    PlaneGeometry(Desc<wire::PlaneGeometryDesc>),
+    SphereGeometry(Desc<wire::SphereGeometryDesc>),
+    CylinderGeometry(Desc<wire::CylinderGeometryDesc>),
+    ConeGeometry(Desc<wire::ConeGeometryDesc>),
+    CapsuleGeometry(Desc<wire::CapsuleGeometryDesc>),
+    TorusGeometry(Desc<wire::TorusGeometryDesc>),
+    RingGeometry(Desc<wire::RingGeometryDesc>),
+    CircleGeometry(Desc<wire::CircleGeometryDesc>),
+    TubeGeometry(Desc<wire::TubeGeometryDesc, TubeGeometry>),
+    ShapeGeometry(Desc<wire::ShapeGeometryDesc, ShapeGeometry>),
+    ExtrudeGeometry(Desc<wire::ExtrudeGeometryDesc, ExtrudeGeometry>),
+    LatheGeometry(Desc<wire::LatheGeometryDesc>),
+    PolyhedronGeometry(Desc<wire::PolyhedronGeometryDesc>),
+    IcosahedronGeometry(Desc<wire::SolidGeometryDesc>),
+    DodecahedronGeometry(Desc<wire::SolidGeometryDesc>),
+    OctahedronGeometry(Desc<wire::SolidGeometryDesc>),
+    TetrahedronGeometry(Desc<wire::SolidGeometryDesc>),
+    SweepGeometry(Desc<wire::SweepGeometryDesc, SweepGeometry>),
+    CsgGeometry(Desc<wire::CsgGeometryDesc, CsgGeometry>),
+    MergeGeometries(Desc<wire::MergeGeometriesDesc, MergeGeometries>),
 }
 
 impl Geometry {
@@ -47,10 +50,7 @@ impl Geometry {
     }
 }
 
-// The three common descriptor fields are actual Rust fields in every input,
-// not a parallel string field catalogue. No IDL desc records are registered
-// in og_records::RECORDS; components such as Transform use the reflected bridge.
-macro_rules! desc {
+macro_rules! cooked {
     ($(#[$doc:meta])* $name:ident { $($(#[$attr:meta])* $field:ident: $ty:ty),* $(,)? }) => {
         $(#[$doc])*
         #[derive(Deserialize, JsonSchema)]
@@ -58,307 +58,70 @@ macro_rules! desc {
         #[serde(rename_all = "camelCase", deny_unknown_fields)]
         pub struct $name {
             $($(#[$attr])* pub $field: $ty,)*
-            /// Scale the imported UVs. Unset means [1, 1].
-            pub uv_repeat: Option<[f32; 2]>,
-            /// Runtime descriptor flag; model import settings own cooked collision.
-            pub physics: Option<bool>,
-            /// Runtime descriptor flag; a cooked model is static source data.
-            pub dynamic: Option<bool>,
         }
+        impl Cooked for $name {}
     };
 }
 
-desc!(ModelGeometry {
+/// A model cooked before this geometry, which no render call takes.
+#[derive(Deserialize, JsonSchema)]
+#[schemars(crate = "og_core::reflect::source::schemars")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModelGeometry {
     /// A model cooked before this geometry; dependency cycles are domain errors.
     #[schemars(extend("x-og-ref-kinds" = ["model"]))]
-    source: ContentRef,
+    pub source: ContentRef,
     /// Select a mesh node, or merge the visible default scene at rest.
-    node: Option<String>,
+    pub node: Option<String>,
+    /// Scale the imported UVs. Unset means [1, 1].
+    pub uv_repeat: Option<[f32; 2]>,
+}
+
+cooked!(TubeGeometry {
+    /// The curve the tube follows instead of `points` (og.path.create's
+    /// desc; its `closed` is the tube's then).
+    path: Option<Desc<wire::CurveDesc>>,
 });
-desc!(BufferGeometry {
-    /// Finite x/y/z vertex positions in metres. Triangle count, attribute
-    /// counts and index bounds are checked together by the domain validator.
-    #[schemars(length(min = 3), inner(range(min = -f32::MAX, max = f32::MAX)), extend("x-og-unit" = "m"))]
-    positions: Vec<f32>,
-    /// One xyz normal per vertex; absent computes normals.
-    #[schemars(inner(range(min = -f32::MAX, max = f32::MAX)))]
-    normals: Option<Vec<f32>>,
-    /// One uv pair per vertex; v down the image.
-    #[schemars(inner(range(min = -f32::MAX, max = f32::MAX)))]
-    uvs: Option<Vec<f32>>,
-    /// One linear RGB or RGBA colour per vertex.
-    #[schemars(inner(range(min = -f32::MAX, max = f32::MAX)))]
-    colors: Option<Vec<f32>>,
-    /// One xyzw tangent frame per vertex; w is handedness.
-    #[schemars(inner(range(min = -f32::MAX, max = f32::MAX)))]
-    tangents: Option<Vec<f32>>,
-    /// Counter-clockwise triangle indices; absent uses consecutive vertices.
-    #[schemars(length(min = 3))]
-    indices: Option<Vec<u32>>,
-});
-desc!(BoxGeometry {
-    /// X extent, metres; unset 1.
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    width: Option<f64>,
-    /// Y extent, metres; unset 1.
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    height: Option<f64>,
-    /// Z extent, metres; unset 1.
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    depth: Option<f64>,
-});
-desc!(PlaneGeometry {
-    /// X extent, metres; unset 1. The plane faces +Z.
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    width: Option<f64>,
-    /// Y extent, metres; unset 1.
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    height: Option<f64>,
-});
-desc!(SphereGeometry {
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    radius: Option<f64>,
-    #[schemars(range(min = 3, max = 512))]
-    width_segments: Option<u32>,
-    #[schemars(range(min = 2, max = 512))]
-    height_segments: Option<u32>,
-});
-desc!(CylinderGeometry {
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    radius_top: Option<f64>,
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    radius_bottom: Option<f64>,
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    height: Option<f64>,
-    #[schemars(range(min = 3, max = 65536))]
-    radial_segments: Option<u32>,
-    #[schemars(range(min = 1, max = 65536))]
-    height_segments: Option<u32>,
-    open_ended: Option<bool>,
-    #[schemars(extend("x-og-unit" = "rad"))]
-    theta_start: Option<f64>,
-    #[schemars(extend("x-og-unit" = "rad"))]
-    theta_length: Option<f64>,
-});
-desc!(ConeGeometry {
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    radius: Option<f64>,
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    height: Option<f64>,
-    #[schemars(range(min = 3, max = 65536))]
-    radial_segments: Option<u32>,
-    #[schemars(range(min = 1, max = 65536))]
-    height_segments: Option<u32>,
-    open_ended: Option<bool>,
-});
-desc!(CapsuleGeometry {
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    radius: Option<f64>,
-    /// Straight middle length, not total capsule length.
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    height: Option<f64>,
-    #[schemars(range(min = 1, max = 65536))]
-    cap_segments: Option<u32>,
-    #[schemars(range(min = 3, max = 65536))]
-    radial_segments: Option<u32>,
-    #[schemars(range(min = 1, max = 65536))]
-    height_segments: Option<u32>,
-});
-desc!(TorusGeometry {
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    radius: Option<f64>,
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    tube: Option<f64>,
-    #[schemars(range(min = 2, max = 65536))]
-    radial_segments: Option<u32>,
-    #[schemars(range(min = 3, max = 65536))]
-    tubular_segments: Option<u32>,
-    #[schemars(extend("x-og-unit" = "rad"))]
-    arc: Option<f64>,
-});
-desc!(RingGeometry {
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    inner_radius: Option<f64>,
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    outer_radius: Option<f64>,
-    #[schemars(range(min = 3, max = 65536))]
-    theta_segments: Option<u32>,
-    #[schemars(range(min = 1, max = 65536))]
-    phi_segments: Option<u32>,
-    #[schemars(extend("x-og-unit" = "rad"))]
-    theta_start: Option<f64>,
-    #[schemars(extend("x-og-unit" = "rad"))]
-    theta_length: Option<f64>,
-});
-desc!(CircleGeometry {
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    radius: Option<f64>,
-    #[schemars(range(min = 3, max = 65536))]
-    segments: Option<u32>,
-    #[schemars(extend("x-og-unit" = "rad"))]
-    theta_start: Option<f64>,
-    #[schemars(extend("x-og-unit" = "rad"))]
-    theta_length: Option<f64>,
-});
-desc!(TubeGeometry {
-    /// A sampled path or a Catmull-Rom point list, never a runtime Path handle.
-    path: TubePath,
-    #[schemars(range(min = 1, max = 65536))]
-    tubular_segments: Option<u32>,
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    radius: Option<f64>,
-    #[schemars(range(min = 3, max = 65536))]
-    radial_segments: Option<u32>,
-});
-desc!(ShapeGeometry {
+cooked!(ShapeGeometry {
     /// Unset uses the generator's default triangle.
     shapes: Option<Vec<Shape>>,
-    #[schemars(range(min = 1, max = 4096))]
-    curve_segments: Option<u32>,
 });
-desc!(ExtrudeGeometry {
+cooked!(ExtrudeGeometry {
     /// Unset uses the generator's default square.
     shapes: Option<Vec<Shape>>,
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    depth: Option<f64>,
-    #[schemars(range(min = 1, max = 65536))]
-    steps: Option<u32>,
-    bevel_enabled: Option<bool>,
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    bevel_thickness: Option<f64>,
-    /// Unset is bevelThickness - 0.1, not a second fixed default.
-    #[schemars(extend("x-og-unit" = "m"))]
-    bevel_size: Option<f64>,
-    #[schemars(extend("x-og-unit" = "m"))]
-    bevel_offset: Option<f64>,
-    #[schemars(range(min = 1, max = 4096))]
-    bevel_segments: Option<u32>,
-    #[schemars(range(min = 1, max = 4096))]
-    curve_segments: Option<u32>,
-    extrude_path: Option<Curve>,
+    /// The curve to extrude along instead of +Z (og.path.create's desc).
+    extrude_path: Option<Desc<wire::CurveDesc>>,
 });
-desc!(LatheGeometry {
-    /// Radial x and height y, metres; unset uses the generator's profile.
-    #[schemars(length(min = 2), extend("x-og-unit" = "m"))]
-    points: Option<Vec<[f64; 2]>>,
-    #[schemars(range(min = 1, max = 65536))]
-    segments: Option<u32>,
-    #[schemars(extend("x-og-unit" = "rad"))]
-    phi_start: Option<f64>,
-    #[schemars(extend("x-og-unit" = "rad"))]
-    phi_length: Option<f64>,
-});
-desc!(PolyhedronGeometry {
-    /// Flat xyz corner coordinates, metres.
-    #[schemars(length(min = 3), extend("x-og-unit" = "m"))]
-    vertices: Vec<f64>,
-    /// At least one triangle, indexing the corner triples.
-    #[schemars(length(min = 3))]
-    indices: Vec<u32>,
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    radius: Option<f64>,
-    #[schemars(range(min = 0, max = 64))]
-    detail: Option<u32>,
-});
-desc!(SolidGeometry {
-    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-    radius: Option<f64>,
-    #[schemars(range(min = 0, max = 64))]
-    detail: Option<u32>,
-});
-desc!(SweepGeometry {
+cooked!(SweepGeometry {
     /// Cross-section without holes. Curve flattening uses curveSegments.
     section: Vec<Path2Command>,
-    path: Curve,
-    #[schemars(range(min = 1, max = 65536))]
-    steps: Option<u32>,
-    /// Ordered interpolation keys along the path (t, scale).
-    scale: Option<Vec<[f64; 2]>>,
-    /// Ordered interpolation keys (t, radians).
-    twist: Option<Vec<[f64; 2]>>,
-    caps: Option<bool>,
-    #[schemars(range(min = 1, max = 4096))]
-    curve_segments: Option<u32>,
+    /// The curve swept along (og.path.create's desc).
+    path: Desc<wire::CurveDesc>,
 });
-desc!(CsgGeometry {
-    op: Option<CsgOp>,
+cooked!(CsgGeometry {
     a: PlacedGeometry,
     b: PlacedGeometry,
 });
-desc!(MergeGeometries {
+cooked!(MergeGeometries {
     #[schemars(length(min = 1))]
     parts: Vec<PlacedGeometry>,
 });
 
-#[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(rename_all = "lowercase")]
-pub enum CsgOp {
-    Union,
-    Subtract,
-    Intersect,
-}
-
 /// One CSG operand or merged part. The transform is the actual reflected
-/// engine component, not a copied table of position/quaternion/scale fields.
+/// engine component, as a model part's placement; the geometry is given
+/// as data, not og.render's geometry handle (og.render's GeometryPart).
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct PlacedGeometry {
     pub geometry: Box<Geometry>,
     pub transform: Option<super::super::reflected::Reflected<Transform>>,
-    pub mirror: Option<Mirror>,
+    pub mirror: Option<Desc<wire::MirrorAxis>>,
 }
 
 pub struct Transform;
 impl super::super::reflected::RecordMarker for Transform {
     const NAME: &'static str = "Transform";
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(rename_all = "lowercase")]
-pub enum Mirror {
-    None,
-    X,
-    Y,
-    Z,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
-pub enum TubePath {
-    Points {
-        #[schemars(length(min = 2), inner(inner(range(min = -f32::MAX, max = f32::MAX))), extend("x-og-unit" = "m"))]
-        points: Vec<[f32; 3]>,
-        closed: Option<bool>,
-    },
-    Curve {
-        curve: Curve,
-    },
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(deny_unknown_fields)]
-pub struct Curve {
-    #[schemars(length(min = 2), inner(inner(range(min = -f32::MAX, max = f32::MAX))), extend("x-og-unit" = "m"))]
-    pub points: Vec<[f32; 3]>,
-    pub kind: Option<CurveKind>,
-    pub closed: Option<bool>,
-    /// Catmull-Rom tangent scale; unset 0.5.
-    #[schemars(range(min = -f32::MAX, max = f32::MAX))]
-    pub tension: Option<f32>,
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(rename_all = "camelCase")]
-pub enum CurveKind {
-    CatmullRom,
-    Bezier,
-    Linear,
 }
 
 #[derive(Deserialize, JsonSchema)]

@@ -843,7 +843,7 @@ fn geometry_and_pack_author_contracts() {
     ] {
         geometries.push(json!({"kind":kind, "desc":{}}));
     }
-    let path = json!({"points":[[0,0,0],[2,3,1]], "kind":"linear"});
+    let path = json!({"points":[{"x":0,"y":0,"z":0},{"x":2,"y":3,"z":1}], "kind":"linear"});
     let commands = json!([
         {"op":"moveTo", "args":[0,0]}, {"op":"lineTo", "args":[2,0]},
         {"op":"lineTo", "args":[1,3]}, {"op":"closePath"}
@@ -857,9 +857,9 @@ fn geometry_and_pack_author_contracts() {
             "normals":[0,0,1,0,0,1,0,0,1], "uvs":[0,0,1,0,0,1],
             "colors":[1,0,0,0,1,0,0,0,1], "tangents":[1,0,0,1,1,0,0,1,1,0,0,1]
         }}),
-        json!({"kind":"tubeGeometry", "desc":{"path":{"kind":"curve","curve":path}}}),
+        json!({"kind":"tubeGeometry", "desc":{"path":path}}),
         json!({"kind":"polyhedronGeometry", "desc":{"vertices":[1,0,0,0,1,0,0,0,1], "indices":[0,1,2]}}),
-        json!({"kind":"sweepGeometry", "desc":{"section":commands,"path":path,"scale":[[0,1],[1,2]]}}),
+        json!({"kind":"sweepGeometry", "desc":{"section":commands,"path":path,"scale":[{"t":0,"value":1},{"t":1,"value":2}]}}),
         json!({"kind":"csgGeometry", "desc":{"op":"subtract", "a":leaf, "b":leaf}}),
         json!({"kind":"mergeGeometries", "desc":{"parts":[leaf]}}),
     ]);
@@ -869,7 +869,7 @@ fn geometry_and_pack_author_contracts() {
         json!({"kind":"polyhedronGeometry", "desc":{"vertices":[1,0,0],"indices":[0,0,0]}}),
         json!({"kind":"boxGeometry", "desc":{"width":0,"height":2}}),
         json!({"kind":"sphereGeometry", "desc":{"widthSegments":512,"heightSegments":2}}),
-        json!({"kind":"tubeGeometry", "desc":{"path":{"kind":"points","points":[[1,2,3],[4,5,6]],"closed":false}}}),
+        json!({"kind":"tubeGeometry", "desc":{"points":[{"x":1,"y":2,"z":3},{"x":4,"y":5,"z":6}],"closed":false,"uvRepeat":{"x":2,"y":1}}}),
         json!({"kind":"shapeGeometry", "desc":{"shapes":[{"commands":[
             {"op":"moveTo","args":[0,0]},
             {"op":"quadraticCurveTo","args":[1,2,3,4]},
@@ -895,11 +895,10 @@ fn geometry_and_pack_author_contracts() {
         json!({"kind":"boxGeometry", "desc":{}, "position":[0,0,0]}),
         json!({"kind":"torusKnotGeometry", "desc":{}}),
         json!({"kind":"modelGeometry", "desc":{"source":34}}),
-        json!({"kind":"bufferGeometry", "desc":{"positions":[1e39,0,0],"indices":[0,0,0]}}),
-        json!({"kind":"bufferGeometry", "desc":{"positions":[0,0,0],"normals":[0,1e39,0],"indices":[0,0,0]}}),
-        json!({"kind":"tubeGeometry", "desc":{"path":{"kind":"curve","curve":{"points":[[0,0,0],[1e39,0,0]]}}}}),
-        json!({"kind":"tubeGeometry", "desc":{"path":{"kind":"points","points":[[0,0,0]]}}}),
-        json!({"kind":"polyhedronGeometry", "desc":{"vertices":[],"indices":[0,0,0]}}),
+        json!({"kind":"tubeGeometry", "desc":{"path":{"points":[[0,0,0],[1,0,0]]}}}),
+        json!({"kind":"tubeGeometry", "desc":{"points":[[1,2,3]]}}),
+        json!({"kind":"boxGeometry", "desc":{"physics":true}}),
+        json!({"kind":"latheGeometry", "desc":{"points":[[0,1],[1,0]]}}),
         json!({"kind":"csgGeometry", "desc":{"a":leaf}}),
         json!({"kind":"mergeGeometries", "desc":{"parts":[]}}),
         json!({"kind":"mergeGeometries", "desc":{"parts":[{"geometry":geometries[0],"transform":{"typo":1}}]}}),

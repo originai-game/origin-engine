@@ -26,4 +26,4 @@ pub struct BiomesDesc {
 }
 ```
 
-<sub>Module `procgen` line 1141</sub>
+<sub>Module `procgen` line 1145</sub>

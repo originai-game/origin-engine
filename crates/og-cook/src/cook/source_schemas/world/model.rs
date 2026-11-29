@@ -2,7 +2,7 @@
 //! parent-first pivots; geometry and Transform are the existing shared schemas.
 use super::{
     super::{ContentRef, reflected::Reflected},
-    geometry::{Geometry, Mirror, Transform},
+    geometry::{Geometry, Transform},
     materials::Material,
 };
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
@@ -131,7 +131,7 @@ input!(Part {
 input!(Placement {
     transform: Option<Reflected<Transform>>,
     /// Reflections bake into geometry with corrected triangle winding.
-    mirror: Option<Mirror>,
+    mirror: Option<super::super::desc::Desc<og_api::wire::MirrorAxis>>,
 });
 
 input!(

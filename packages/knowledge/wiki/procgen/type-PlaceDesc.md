@@ -63,4 +63,4 @@ pub struct PlaceDesc {
 }
 ```
 
-<sub>Module `procgen` line 330</sub>
+<sub>Module `procgen` line 334</sub>

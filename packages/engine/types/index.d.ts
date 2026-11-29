@@ -3216,20 +3216,35 @@ export interface PoissonDesc {
 
 /**
  * A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
 export interface PlaceBand {
-  /** The field: its index in PlaceDesc.fields. */
-  readonly field: number;
-  /** Where the band starts. */
-  readonly min: number;
-  /** Where it ends. */
-  readonly max: number;
+  /**
+   * The field: its index in PlaceDesc.fields.
+   *
+   * @default 0
+   */
+  readonly field?: number;
+  /**
+   * Where the band starts.
+   *
+   * @default 0
+   */
+  readonly min?: number;
+  /**
+   * Where it ends.
+   *
+   * @default 0
+   */
+  readonly max?: number;
   /**
    * How far past either end it fades out; 0 is a hard edge.
    *
+   * @default 0
    * @range 0..
    */
-  readonly fade: number;
+  readonly fade?: number;
 }
 
 /**
@@ -3243,43 +3258,75 @@ export type PlaceExclusionKind = "mask" | "circle" | "polygon" | "path";
 
 /**
  * Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
 export interface PlaceExclusion {
-  /** What it keeps clear. */
-  readonly kind: PlaceExclusionKind;
-  /** mask: the field, its index in PlaceDesc.fields. */
-  readonly field: number;
-  /** mask: clear where the field is at least this. */
-  readonly threshold: number;
-  /** circle: its centre; polygon: its corners; path: its points. */
-  readonly points: readonly Vector2[];
+  /**
+   * What it keeps clear.
+   *
+   * @default "mask"
+   */
+  readonly kind?: PlaceExclusionKind;
+  /**
+   * mask: the field, its index in PlaceDesc.fields.
+   *
+   * @default 0
+   */
+  readonly field?: number;
+  /**
+   * mask: clear where the field is at least this.
+   *
+   * @default 0.5
+   */
+  readonly threshold?: number;
+  /**
+   * circle: its centre; polygon: its corners; path: its points.
+   *
+   * @default []
+   */
+  readonly points?: readonly Vector2[];
   /**
    * circle: its radius; path: its width.
    *
+   * @default 0
    * @range 0..
    * @unit m (metres)
    */
-  readonly size: number;
+  readonly size?: number;
 }
 
 /**
  * One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
 export interface PlaceLayer {
   /**
    * Its instances' kind, 0 to 65535: what the game draws, collides with or spawns for them.
    *
+   * @default 0
    * @range ..65535
    */
-  readonly kind: number;
-  /** Bits every one of its instances carries. */
-  readonly tags: number;
-  /** The stream's seed: `world.resource(og.Rng)`'s value `.fork("pines").seed`. */
-  readonly seed: number;
+  readonly kind?: number;
+  /**
+   * Bits every one of its instances carries.
+   *
+   * @default 0
+   */
+  readonly tags?: number;
+  /**
+   * The stream's seed: `world.resource(og.Rng)`'s value `.fork("pines").seed`.
+   *
+   * @default 0
+   */
+  readonly seed?: number;
   /**
    * Its density, the product of these bands (none: 1 everywhere): a candidate is kept with that probability, so 1 fills as tight as the radius allows.
+   *
+   * @default []
    */
-  readonly density: readonly PlaceBand[];
+  readonly density?: readonly PlaceBand[];
   /**
    * The least distance between two of its instances (two keep apart by the larger of theirs).
    *
@@ -3287,34 +3334,42 @@ export interface PlaceLayer {
    * @range 0..
    * @unit m (metres)
    */
-  readonly radius: number;
+  readonly radius?: number;
   /**
    * The least distance where radiusField is 1, radius where it is 0; 0: radius everywhere. At least radius.
    *
+   * @default 0
    * @range 0..
    * @unit m (metres)
    */
-  readonly maxRadius: number;
+  readonly maxRadius?: number;
   /**
    * The field (its index in PlaceDesc.fields, 0 to 1) that moves the least distance from radius to maxRadius.
+   *
+   * @default null
    */
-  readonly radiusField: number | null;
+  readonly radiusField?: number | null;
   /**
    * Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk.
    *
    * @default 8
    * @range 1..64
    */
-  readonly rounds: number;
-  /** Layers of a higher priority are placed first; equal priorities in list order. */
-  readonly priority: number;
+  readonly rounds?: number;
+  /**
+   * Layers of a higher priority are placed first; equal priorities in list order.
+   *
+   * @default 0
+   */
+  readonly priority?: number;
   /**
    * How far its instances keep from those of every layer placed before it: the larger of the two footprints (trees placed first keep rocks from their trunks).
    *
+   * @default 0
    * @range 0..
    * @unit m (metres)
    */
-  readonly footprint: number;
+  readonly footprint?: number;
   /**
    * The size of the patches clusterThreshold gathers instances into.
    *
@@ -3322,37 +3377,43 @@ export interface PlaceLayer {
    * @range 0.1..
    * @unit m (metres)
    */
-  readonly clusterScale: number;
+  readonly clusterScale?: number;
   /**
    * Gathers its instances into patches, as og.TerrainScatter.noiseThreshold does: kept only where a smooth noise of clusterScale patches (0 to 1, about half of it past 0.5) rises past this, thinning over a short band at the edge. 0: everywhere.
    *
+   * @default 0
    * @range 0..1
    * @unit ratio (a fraction between 0 and 1)
    */
-  readonly clusterThreshold: number;
-  /** Where it places nothing. */
-  readonly exclude: readonly PlaceExclusion[];
+  readonly clusterThreshold?: number;
+  /**
+   * Where it places nothing.
+   *
+   * @default []
+   */
+  readonly exclude?: readonly PlaceExclusion[];
   /**
    * How far its instances lean with the ground: 0 upright, 1 along its normal.
    *
+   * @default 0
    * @range 0..1
    * @unit ratio (a fraction between 0 and 1)
    */
-  readonly align: number;
+  readonly align?: number;
   /**
    * The smallest instance's uniform scale.
    *
    * @default 1
    * @range 0..
    */
-  readonly minScale: number;
+  readonly minScale?: number;
   /**
    * The largest instance's uniform scale.
    *
    * @default 1
    * @range 0..
    */
-  readonly maxScale: number;
+  readonly maxScale?: number;
 }
 
 /**

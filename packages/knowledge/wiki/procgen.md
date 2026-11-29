@@ -34,10 +34,10 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`og.procgen.noiseGrid`](procgen/fn-noiseGrid.md) | function | `(desc?: NoiseGridDesc): Result<Float32Array>` | Noise over a grid in one call, row-major as a native Float32Array: `values[j * width + i]` is the sample at (x + i * step, y + j * step). |
 | [`PoissonDesc`](procgen/type-PoissonDesc.md) | desc struct |  | Points no closer than `radius` to each other, filling an area evenly with no grid look (Bridson 2007): trees in a forest, loot in a field. |
 | [`og.procgen.poissonDisk`](procgen/fn-poissonDisk.md) | function | `(desc?: PoissonDesc): Result<readonly Vector2[]>` | Poisson-disk points in [0, width) × [0, height), in the order they were placed. |
-| [`PlaceBand`](procgen/type-PlaceBand.md) | struct |  | A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end. |
+| [`PlaceBand`](procgen/type-PlaceBand.md) | desc struct |  | A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end. |
 | [`PlaceExclusionKind`](procgen/type-PlaceExclusionKind.md) | enum |  | What a PlaceExclusion keeps clear. |
-| [`PlaceExclusion`](procgen/type-PlaceExclusion.md) | struct |  | Where a PlaceLayer places nothing. |
-| [`PlaceLayer`](procgen/type-PlaceLayer.md) | struct |  | One species for og.procgen.place: what it places and by which rules. |
+| [`PlaceExclusion`](procgen/type-PlaceExclusion.md) | desc struct |  | Where a PlaceLayer places nothing. |
+| [`PlaceLayer`](procgen/type-PlaceLayer.md) | desc struct |  | One species for og.procgen.place: what it places and by which rules. |
 | [`PlaceDesc`](procgen/type-PlaceDesc.md) | desc struct |  | Instances placed by rules over a rectangle of the world's sample lattice: trees on gentle grass, rocks off the road. |
 | [`PlaceResult`](procgen/type-PlaceResult.md) | struct |  | What og.procgen.place placed. |
 | [`og.procgen.place`](procgen/fn-place.md) | function | `(desc?: PlaceDesc): Result<PlaceResult>` | Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo. |

@@ -37,7 +37,7 @@ pub fn wfcOverlap(
 }
 ```
 
-<sub>Module `procgen` line 813</sub>
+<sub>Module `procgen` line 817</sub>
 #### Example: `content/tiles/overlap.ts`
 
 A worked example `og api gen` cooks: `base/tiles/overlap` (tilemap, 1 cooked output).

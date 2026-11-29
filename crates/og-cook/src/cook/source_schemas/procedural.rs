@@ -1,7 +1,9 @@
 //! Structured procedural author inputs.
 //! Relationships (sample counts, ordered curves, inheritance and graph cycles)
 //! remain domain validation, not independent field constraints.
+use super::desc::{Cooked, Desc};
 use super::{ContentRef, Kind};
+use og_api::wire;
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -179,7 +181,7 @@ input! {
         /// Copies at given places.
         points: Option<Vec<ScatterPoints>>,
         /// Copies placed by rules over the terrain (`project`) or `area`.
-        layers: Option<Vec<ScatterLayer>>,
+        layers: Option<Vec<Desc<wire::PlaceLayer, ScatterLayer>>>,
         /// Without `project`, the ground layers place over: x and z from
         /// -area / 2 to area / 2 at y 0.
         #[schemars(extend("x-og-unit" = "m"))]
@@ -272,61 +274,32 @@ words!(ScatterField {
     Layer15,
 });
 input! {
-    /// A band of a ground field: height (m), slope (degrees) or a terrain
-    /// layer's control weight (layer0 to layer15, 0 to 1). 1 from `min` to
-    /// `max`, falling to 0 over `fade` past either end.
+    /// og.procgen.place's PlaceBand over a ground field named, not indexed:
+    /// height (m), slope (degrees) or a terrain layer's control weight
+    /// (layer0 to layer15, 0 to 1).
     ScatterBand {
         field: ScatterField,
-        min: f32,
-        max: f32,
-        #[schemars(range(min = 0))]
-        fade: Option<f32>,
     }
 }
+impl Cooked for ScatterBand {}
 input! {
-    /// Where a layer places nothing: within `radius` of `centre`, inside
-    /// `polygon`, within `width` / 2 of `path` (xz metres), or where `mask`
-    /// is at least `threshold`.
+    /// og.procgen.place's PlaceExclusion, its points about the scatter's
+    /// centre (x and z) and a mask kind's field named.
     ScatterExclusion {
-        centre: Option<[f32; 2]>,
-        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-        radius: Option<f32>,
-        polygon: Option<Vec<[f32; 2]>>,
-        path: Option<Vec<[f32; 2]>>,
-        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-        width: Option<f32>,
-        mask: Option<ScatterField>,
-        threshold: Option<f32>,
+        field: Option<ScatterField>,
     }
 }
+impl Cooked for ScatterExclusion {}
 input! {
-    /// One species placed by rules (og.procgen.place's PlaceLayer).
+    /// One species placed by rules: og.procgen.place's PlaceLayer with its
+    /// fields named.
     ScatterLayer {
-        kind: u32,
-        seed: Option<u32>,
-        tags: Option<u32>,
         /// Kept with the probability of the product of these bands.
-        density: Option<Vec<ScatterBand>>,
-        #[schemars(range(min = 0.01), extend("x-og-unit" = "m"))]
-        radius: f32,
-        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-        max_radius: Option<f32>,
+        density: Option<Vec<Desc<wire::PlaceBand, ScatterBand>>>,
         /// The field (0 to 1) that moves the least distance from radius to
         /// maxRadius.
         radius_field: Option<ScatterField>,
-        #[schemars(range(min = 1, max = 64))]
-        rounds: Option<u32>,
-        priority: Option<u32>,
-        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-        footprint: Option<f32>,
-        #[schemars(range(min = 0.1), extend("x-og-unit" = "m"))]
-        cluster_scale: Option<f32>,
-        #[schemars(range(min = 0, max = 1))]
-        cluster_threshold: Option<f32>,
-        exclude: Option<Vec<ScatterExclusion>>,
-        #[schemars(range(min = 0, max = 1))]
-        align: Option<f32>,
-        scale: Option<[f32; 2]>,
+        exclude: Option<Vec<Desc<wire::PlaceExclusion, ScatterExclusion>>>,
         /// Place near the camera on the GPU instead of cooking instances
         /// (grass, flowers, pebbles): a draw kind over `project`. The cook
         /// writes a density map (`<id>#density-<n>`, the layer's n) that
@@ -337,6 +310,7 @@ input! {
         gpu: Option<bool>,
     }
 }
+impl Cooked for ScatterLayer {}
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]

@@ -44,7 +44,7 @@ export default file.scatter({
       clusterScale: 60,
       clusterThreshold: 0.4,
       align: 0.2,
-      scale: [0.8, 1.3],
+      minScale: 0.8, maxScale: 1.3,
     },
     {
       kind: 1,
@@ -52,7 +52,7 @@ export default file.scatter({
       radius: 5,
       density: [{ field: "slope", min: 20, max: 60, fade: 5 }],
       align: 1,
-      scale: [0.3, 0.6],
+      minScale: 0.3, maxScale: 0.6,
     },
     {
       kind: 1,
@@ -60,7 +60,7 @@ export default file.scatter({
       radius: 2,
       footprint: 1,
       density: [{ field: "layer0", min: 0.6, max: 1, fade: 0.2 }],
-      scale: [0.08, 0.15],
+      minScale: 0.08, maxScale: 0.15,
       gpu: true,
     },
   ],
@@ -105,14 +105,15 @@ for source consumers such as parameterized model programs or theme recipes. */
 readonly "ContentRef": ({
 readonly "$ogRef": (string);
 });
-/** A band of a ground field: height (m), slope (degrees) or a terrain
-layer's control weight (layer0 to layer15, 0 to 1). 1 from `min` to
-`max`, falling to 0 over `fade` past either end. */
+/** A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end. */
 readonly "ScatterBand": ({
-readonly "fade"?: ((number) | (null));
+/** How far past either end it fades out; 0 is a hard edge. */
+readonly "fade"?: (number);
 readonly "field": (InputDefinitions["ScatterField"]);
-readonly "max": (number);
-readonly "min": (number);
+/** Where it ends. */
+readonly "max"?: (number);
+/** Where the band starts. */
+readonly "min"?: (number);
 });
 /** A primitive at each copy, scaled with it (og.Collider's fields). */
 readonly "ScatterCollider": ({
@@ -122,17 +123,17 @@ readonly "radius"?: ((number) | (null));
 readonly "shape": (InputDefinitions["ScatterShape"]);
 readonly "size"?: ((ReadonlyArray<(number)> & { readonly length: 3 }) | (null));
 });
-/** Where a layer places nothing: within `radius` of `centre`, inside
-`polygon`, within `width` / 2 of `path` (xz metres), or where `mask`
-is at least `threshold`. */
+/** Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres. */
 readonly "ScatterExclusion": ({
-readonly "centre"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-readonly "mask"?: (((InputDefinitions["ScatterField"])) | ((null)));
-readonly "path"?: ((ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 2 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 2 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-readonly "polygon"?: ((ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 2 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 2 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-readonly "radius"?: ((number) | (null));
-readonly "threshold"?: ((number) | (null));
-readonly "width"?: ((number) | (null));
+readonly "field"?: (((InputDefinitions["ScatterField"])) | ((null)));
+/** What it keeps clear. */
+readonly "kind"?: (InputDefinitions["og.PlaceExclusionKind"]);
+/** circle: its centre; polygon: its corners; path: its points. */
+readonly "points"?: (ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** circle: its radius; path: its width. */
+readonly "size"?: (number);
+/** mask: clear where the field is at least this. */
+readonly "threshold"?: (number);
 });
 readonly "ScatterField": ("height" | "slope" | "layer0" | "layer1" | "layer2" | "layer3" | "layer4" | "layer5" | "layer6" | "layer7" | "layer8" | "layer9" | "layer10" | "layer11" | "layer12" | "layer13" | "layer14" | "layer15") & (string);
 /** One kind of copy: what it is and what it is at run time. */
@@ -149,15 +150,19 @@ entity: each copy a scene entity of the target. */
 readonly "role"?: (((InputDefinitions["ScatterRole"])) | ((null)));
 readonly "target": (InputDefinitions["ScatterTarget"]);
 });
-/** One species placed by rules (og.procgen.place's PlaceLayer). */
+/** One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off. */
 readonly "ScatterLayer": ({
-readonly "align"?: ((number) | (null));
-readonly "clusterScale"?: ((number) | (null));
-readonly "clusterThreshold"?: ((number) | (null));
+/** How far its instances lean with the ground: 0 upright, 1 along its normal. */
+readonly "align"?: (number);
+/** The size of the patches clusterThreshold gathers instances into. */
+readonly "clusterScale"?: (number);
+/** Gathers its instances into patches, as og.TerrainScatter.noiseThreshold does: kept only where a smooth noise of clusterScale patches (0 to 1, about half of it past 0.5) rises past this, thinning over a short band at the edge. 0: everywhere. */
+readonly "clusterThreshold"?: (number);
 /** Kept with the probability of the product of these bands. */
 readonly "density"?: ((ReadonlyArray<(InputDefinitions["ScatterBand"])> | (number extends ((InputDefinitions["ScatterBand"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "exclude"?: ((ReadonlyArray<(InputDefinitions["ScatterExclusion"])> | (number extends ((InputDefinitions["ScatterExclusion"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-readonly "footprint"?: ((number) | (null));
+/** How far its instances keep from those of every layer placed before it: the larger of the two footprints (trees placed first keep rocks from their trunks). */
+readonly "footprint"?: (number);
 /** Place near the camera on the GPU instead of cooking instances
 (grass, flowers, pebbles): a draw kind over `project`. The cook
 writes a density map (`<id>#density-<n>`, the layer's n) that
@@ -166,17 +171,27 @@ CPU placement, clear of the instance layers' footprints. The
 copies stand on og.TerrainScatter's jittered grid, so they keep
 no radius apart and are not these Poisson points. */
 readonly "gpu"?: ((boolean) | (null));
-readonly "kind": (number);
-readonly "maxRadius"?: ((number) | (null));
-readonly "priority"?: ((number) | (null));
-readonly "radius": (number);
+/** Its instances' kind, 0 to 65535: what the game draws, collides with or spawns for them. */
+readonly "kind"?: (number);
+/** The least distance where radiusField is 1, radius where it is 0; 0: radius everywhere. At least radius. */
+readonly "maxRadius"?: (number);
+/** The largest instance's uniform scale. */
+readonly "maxScale"?: (number);
+/** The smallest instance's uniform scale. */
+readonly "minScale"?: (number);
+/** Layers of a higher priority are placed first; equal priorities in list order. */
+readonly "priority"?: (number);
+/** The least distance between two of its instances (two keep apart by the larger of theirs). */
+readonly "radius"?: (number);
 /** The field (0 to 1) that moves the least distance from radius to
 maxRadius. */
 readonly "radiusField"?: (((InputDefinitions["ScatterField"])) | ((null)));
-readonly "rounds"?: ((number) | (null));
-readonly "scale"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-readonly "seed"?: ((number) | (null));
-readonly "tags"?: ((number) | (null));
+/** Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk. */
+readonly "rounds"?: (number);
+/** The stream's seed: `world.resource(og.Rng)`'s value `.fork("pines").seed`. */
+readonly "seed"?: (number);
+/** Bits every one of its instances carries. */
+readonly "tags"?: (number);
 });
 /** Copies of one kind at given places. */
 readonly "ScatterPoints": ({
@@ -195,5 +210,73 @@ readonly "kind": ("model") & (string);
 readonly "asset": (InputDefinitions["ContentRef"]);
 readonly "kind": ("prefab") & (string);
 })));
+/** A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end. */
+readonly "og.PlaceBand": ({
+/** How far past either end it fades out; 0 is a hard edge. */
+readonly "fade"?: (number);
+/** The field: its index in PlaceDesc.fields. */
+readonly "field"?: (number);
+/** Where it ends. */
+readonly "max"?: (number);
+/** Where the band starts. */
+readonly "min"?: (number);
+});
+/** Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres. */
+readonly "og.PlaceExclusion": ({
+/** mask: the field, its index in PlaceDesc.fields. */
+readonly "field"?: (number);
+/** What it keeps clear. */
+readonly "kind"?: (InputDefinitions["og.PlaceExclusionKind"]);
+/** circle: its centre; polygon: its corners; path: its points. */
+readonly "points"?: (ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** circle: its radius; path: its width. */
+readonly "size"?: (number);
+/** mask: clear where the field is at least this. */
+readonly "threshold"?: (number);
+});
+/** What a PlaceExclusion keeps clear. */
+readonly "og.PlaceExclusionKind": ("mask" | "circle" | "polygon" | "path") & (string);
+/** One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off. */
+readonly "og.PlaceLayer": ({
+/** How far its instances lean with the ground: 0 upright, 1 along its normal. */
+readonly "align"?: (number);
+/** The size of the patches clusterThreshold gathers instances into. */
+readonly "clusterScale"?: (number);
+/** Gathers its instances into patches, as og.TerrainScatter.noiseThreshold does: kept only where a smooth noise of clusterScale patches (0 to 1, about half of it past 0.5) rises past this, thinning over a short band at the edge. 0: everywhere. */
+readonly "clusterThreshold"?: (number);
+/** Its density, the product of these bands (none: 1 everywhere): a candidate is kept with that probability, so 1 fills as tight as the radius allows. */
+readonly "density"?: (ReadonlyArray<(InputDefinitions["og.PlaceBand"])> | (number extends ((InputDefinitions["og.PlaceBand"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Where it places nothing. */
+readonly "exclude"?: (ReadonlyArray<(InputDefinitions["og.PlaceExclusion"])> | (number extends ((InputDefinitions["og.PlaceExclusion"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** How far its instances keep from those of every layer placed before it: the larger of the two footprints (trees placed first keep rocks from their trunks). */
+readonly "footprint"?: (number);
+/** Its instances' kind, 0 to 65535: what the game draws, collides with or spawns for them. */
+readonly "kind"?: (number);
+/** The least distance where radiusField is 1, radius where it is 0; 0: radius everywhere. At least radius. */
+readonly "maxRadius"?: (number);
+/** The largest instance's uniform scale. */
+readonly "maxScale"?: (number);
+/** The smallest instance's uniform scale. */
+readonly "minScale"?: (number);
+/** Layers of a higher priority are placed first; equal priorities in list order. */
+readonly "priority"?: (number);
+/** The least distance between two of its instances (two keep apart by the larger of theirs). */
+readonly "radius"?: (number);
+/** The field (its index in PlaceDesc.fields, 0 to 1) that moves the least distance from radius to maxRadius. */
+readonly "radiusField"?: (((number)) | ((null)));
+/** Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk. */
+readonly "rounds"?: (number);
+/** The stream's seed: `world.resource(og.Rng)`'s value `.fork("pines").seed`. */
+readonly "seed"?: (number);
+/** Bits every one of its instances carries. */
+readonly "tags"?: (number);
+});
+/** A 2D vector, as three.js Vector2. */
+readonly "og.Vector2": ({
+/** The x component. */
+readonly "x": (number);
+/** The y component. */
+readonly "y": (number);
+});
 }
 ```

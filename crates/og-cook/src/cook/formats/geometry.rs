@@ -1,7 +1,8 @@
 //! Structured geometry calls the existing rendering and modelling kernels.
 //! Model operands are supplied by the import graph, never reopened from disk.
-use crate::cook::source_schemas::{reflected::Reflected, world::geometry as input};
+use crate::cook::source_schemas::{desc::Desc, reflected::Reflected, world::geometry as input};
 use glam::{DQuat, DVec2, DVec3, Vec3};
+use og_api::wire;
 use og_shape::generators::{self as shape, Mesh, Mirror, Placement};
 
 pub(crate) type Models<'a> = dyn Fn(&str, Option<&str>) -> Result<Mesh, String> + 'a;
@@ -44,40 +45,35 @@ pub(crate) fn placement<M>(value: Option<&Reflected<M>>) -> Result<Placement, St
     })
 }
 
+/// A part's mirror as og-shape reads it.
+pub(crate) fn mirror(value: Option<&Desc<wire::MirrorAxis>>) -> Mirror {
+    let axis = value.map_or(wire::MirrorAxis::None, |m| m.0);
+    Mirror {
+        x: axis == wire::MirrorAxis::X,
+        y: axis == wire::MirrorAxis::Y,
+        z: axis == wire::MirrorAxis::Z,
+    }
+}
+
 fn placed(value: &input::PlacedGeometry, models: &Models<'_>, detail: f64) -> Result<Mesh, String> {
-    let mirror = match value.mirror {
-        Some(input::Mirror::X) => Mirror {
-            x: true,
-            ..Default::default()
-        },
-        Some(input::Mirror::Y) => Mirror {
-            y: true,
-            ..Default::default()
-        },
-        Some(input::Mirror::Z) => Mirror {
-            z: true,
-            ..Default::default()
-        },
-        _ => Mirror::default(),
-    };
     shape::merge(&[shape::Part {
         mesh: &build_at(&value.geometry, models, detail)?,
         placement: placement(value.transform.as_ref())?,
-        mirror,
+        mirror: mirror(value.mirror.as_ref()),
     }])
 }
 
-fn path(value: &input::Curve) -> Result<og_timeline::Path, String> {
-    use input::CurveKind;
+fn path(value: &Desc<wire::CurveDesc>) -> Result<og_timeline::Path, String> {
+    let c = &value.0;
     og_timeline::Path::new(og_timeline::PathDesc {
-        points: value.points.iter().copied().map(Vec3::from_array).collect(),
-        kind: match value.kind {
-            None | Some(CurveKind::CatmullRom) => og_timeline::PathKind::CatmullRom,
-            Some(CurveKind::Bezier) => og_timeline::PathKind::Bezier,
-            Some(CurveKind::Linear) => og_timeline::PathKind::Linear,
+        points: c.points.clone(),
+        kind: match c.kind {
+            wire::PathKind::CatmullRom => og_timeline::PathKind::CatmullRom,
+            wire::PathKind::Bezier => og_timeline::PathKind::Bezier,
+            wire::PathKind::Linear => og_timeline::PathKind::Linear,
         },
-        closed: value.closed.unwrap_or(false),
-        tension: value.tension.unwrap_or(0.5),
+        closed: c.closed,
+        tension: c.tension,
     })
 }
 
@@ -191,7 +187,6 @@ pub(crate) fn build_at(
 ) -> Result<Mesh, String> {
     use input::Geometry::*;
     use og_render_data::geometry::primitives as primitive;
-    let tau = og_core::math::double::TAU;
     let scaled = |n: u32, floor: u32| {
         if detail >= 1.0 {
             n
@@ -200,12 +195,16 @@ pub(crate) fn build_at(
         }
     };
     let subdivisions = |n: u32| scaled(n + 1, 1) - 1;
-    // Every descriptor has the same UV field; physics/dynamic are runtime
-    // flags only. Collision is owned by the consuming model/terrain pipeline.
-    macro_rules! repeat { ($($kind:ident),+ $(,)?) => { match value { $($kind(d) => d.uv_repeat),+ } }; }
+    // og.render's own limit on a segment count.
+    let segments = |n: u32, floor: u32| scaled(n.min(1 << 16), floor);
+    // physics and dynamic are run-time flags only: collision is owned by the
+    // consuming model or terrain pipeline.
+    macro_rules! repeat { ($($kind:ident),+ $(,)?) => { match value {
+        ModelGeometry(d) => d.uv_repeat,
+        BufferGeometry(_) => None,
+        $($kind(d) => Some(d.0.uv_repeat.to_array())),+
+    } }; }
     let repeat = repeat!(
-        ModelGeometry,
-        BufferGeometry,
         BoxGeometry,
         PlaneGeometry,
         SphereGeometry,
@@ -230,7 +229,7 @@ pub(crate) fn build_at(
     );
     let mut mesh = match value {
         ModelGeometry(d) => models(&d.source.id, d.node.as_deref())?,
-        BufferGeometry(d) => from_render(og_render_data::geometry::buffer_geometry(
+        BufferGeometry(Desc(d, ())) => from_render(og_render_data::geometry::buffer_geometry(
             &og_render_data::geometry::BufferAttributes {
                 positions: &d.positions,
                 normals: d.normals.as_deref(),
@@ -240,89 +239,83 @@ pub(crate) fn build_at(
                 indices: d.indices.as_deref(),
             },
         )?),
-        BoxGeometry(d) => from_render(og_render_data::shapes::cuboid(Vec3::new(
-            d.width.unwrap_or(1.0) as f32,
-            d.height.unwrap_or(1.0) as f32,
-            d.depth.unwrap_or(1.0) as f32,
+        BoxGeometry(Desc(d, ())) => from_render(og_render_data::shapes::cuboid(Vec3::new(
+            d.width, d.height, d.depth,
         ))),
-        PlaneGeometry(d) => from_render(og_render_data::shapes::plane_xy(
-            d.width.unwrap_or(1.0) as f32,
-            d.height.unwrap_or(1.0) as f32,
-        )),
-        SphereGeometry(d) => {
+        PlaneGeometry(Desc(d, ())) => {
+            from_render(og_render_data::shapes::plane_xy(d.width, d.height))
+        }
+        SphereGeometry(Desc(d, ())) => {
             let mut mesh = og_render_data::shapes::sphere(
-                scaled(d.width_segments.unwrap_or(32), 5),
-                scaled(d.height_segments.unwrap_or(16), 3),
+                segments(d.width_segments, 5),
+                segments(d.height_segments, 3),
             );
             for vertex in &mut mesh.vertices {
                 for c in &mut vertex.position {
-                    *c *= d.radius.unwrap_or(1.0) as f32 * 2.0;
+                    *c *= d.radius * 2.0;
                 }
             }
             from_render(mesh)
         }
-        CylinderGeometry(d) => from_render(primitive::cylinder(&primitive::Cylinder {
-            radius_top: d.radius_top.unwrap_or(1.0) as f32,
-            radius_bottom: d.radius_bottom.unwrap_or(1.0) as f32,
-            height: d.height.unwrap_or(1.0) as f32,
-            radial_segments: scaled(d.radial_segments.unwrap_or(32), 5),
-            height_segments: scaled(d.height_segments.unwrap_or(1), 1),
-            open_ended: d.open_ended.unwrap_or(false),
-            theta_start: d.theta_start.unwrap_or(0.0) as f32,
-            theta_length: d.theta_length.unwrap_or(tau) as f32,
+        CylinderGeometry(Desc(d, ())) => from_render(primitive::cylinder(&primitive::Cylinder {
+            radius_top: d.radius_top,
+            radius_bottom: d.radius_bottom,
+            height: d.height,
+            radial_segments: segments(d.radial_segments, 5),
+            height_segments: segments(d.height_segments, 1),
+            open_ended: d.open_ended,
+            theta_start: d.theta_start,
+            theta_length: d.theta_length,
         })),
-        ConeGeometry(d) => from_render(primitive::cone(
-            d.radius.unwrap_or(1.0) as f32,
-            d.height.unwrap_or(1.0) as f32,
-            scaled(d.radial_segments.unwrap_or(32), 5),
-            scaled(d.height_segments.unwrap_or(1), 1),
-            d.open_ended.unwrap_or(false),
+        ConeGeometry(Desc(d, ())) => from_render(primitive::cone(
+            d.radius,
+            d.height,
+            segments(d.radial_segments, 5),
+            segments(d.height_segments, 1),
+            d.open_ended,
         )),
-        CapsuleGeometry(d) => from_render(primitive::capsule(
-            d.radius.unwrap_or(1.0) as f32,
-            d.height.unwrap_or(1.0) as f32,
-            scaled(d.cap_segments.unwrap_or(4), 1),
-            scaled(d.radial_segments.unwrap_or(8), 5),
-            scaled(d.height_segments.unwrap_or(1), 1),
+        CapsuleGeometry(Desc(d, ())) => from_render(primitive::capsule(
+            d.radius,
+            d.height,
+            segments(d.cap_segments, 1),
+            segments(d.radial_segments, 5),
+            segments(d.height_segments, 1),
         )),
-        TorusGeometry(d) => from_render(primitive::torus(
-            d.radius.unwrap_or(1.0) as f32,
-            d.tube.unwrap_or(0.4) as f32,
-            scaled(d.radial_segments.unwrap_or(12), 3),
-            scaled(d.tubular_segments.unwrap_or(48), 6),
-            d.arc.unwrap_or(tau) as f32,
+        TorusGeometry(Desc(d, ())) => from_render(primitive::torus(
+            d.radius,
+            d.tube,
+            segments(d.radial_segments, 3),
+            segments(d.tubular_segments, 6),
+            d.arc,
         )),
-        RingGeometry(d) => from_render(primitive::ring(
-            d.inner_radius.unwrap_or(0.5) as f32,
-            d.outer_radius.unwrap_or(1.0) as f32,
-            scaled(d.theta_segments.unwrap_or(32), 5),
-            scaled(d.phi_segments.unwrap_or(1), 1),
-            d.theta_start.unwrap_or(0.0) as f32,
-            d.theta_length.unwrap_or(tau) as f32,
+        RingGeometry(Desc(d, ())) => from_render(primitive::ring(
+            d.inner_radius,
+            d.outer_radius,
+            segments(d.theta_segments, 5),
+            segments(d.phi_segments, 1),
+            d.theta_start,
+            d.theta_length,
         )),
-        CircleGeometry(d) => from_render(primitive::circle(
-            d.radius.unwrap_or(1.0) as f32,
-            scaled(d.segments.unwrap_or(32), 5),
-            d.theta_start.unwrap_or(0.0) as f32,
-            d.theta_length.unwrap_or(tau) as f32,
+        CircleGeometry(Desc(d, ())) => from_render(primitive::circle(
+            d.radius,
+            segments(d.segments, 5),
+            d.theta_start,
+            d.theta_length,
         )),
-        TubeGeometry(d) => {
-            let t = scaled(d.tubular_segments.unwrap_or(64), 6);
-            let r = d.radius.unwrap_or(1.0) as f32;
-            let n = scaled(d.radial_segments.unwrap_or(8), 5);
-            from_render(match &d.path {
-                input::TubePath::Points { points, closed } => primitive::tube(
-                    &points
-                        .iter()
-                        .copied()
-                        .map(Vec3::from_array)
-                        .collect::<Vec<_>>(),
-                    t,
-                    r,
-                    n,
-                    closed.unwrap_or(false),
-                ),
-                input::TubePath::Curve { curve } => {
+        TubeGeometry(Desc(d, cook)) => {
+            let t = segments(d.tubular_segments, 6);
+            let n = segments(d.radial_segments, 5);
+            from_render(match &cook.path {
+                None => {
+                    if d.points.len() < 2 {
+                        return Err(format!(
+                            "a tube needs at least two points or a path, got {} point(s)",
+                            d.points.len()
+                        ));
+                    }
+                    primitive::tube(&d.points, t, d.radius, n, d.closed)
+                }
+                Some(curve) => {
                     let p = path(curve)?;
                     primitive::tube_along(
                         |t| {
@@ -330,35 +323,35 @@ pub(crate) fn build_at(
                             (s.position, s.tangent)
                         },
                         t,
-                        r,
+                        d.radius,
                         n,
                         p.desc().closed,
                     )
                 }
             })
         }
-        ShapeGeometry(d) => shape::shape_geometry(&shapes(
-            d.shapes.as_deref(),
-            scaled(d.curve_segments.unwrap_or(12), 2),
+        ShapeGeometry(Desc(d, cook)) => shape::shape_geometry(&shapes(
+            cook.shapes.as_deref(),
+            segments(d.curve_segments, 2),
             &[[0.0, 0.5], [-0.5, -0.5], [0.5, -0.5]],
         )),
-        ExtrudeGeometry(d) => {
+        ExtrudeGeometry(Desc(d, cook)) => {
             let shapes = shapes(
-                d.shapes.as_deref(),
-                scaled(d.curve_segments.unwrap_or(12), 2),
+                cook.shapes.as_deref(),
+                segments(d.curve_segments, 2),
                 &[[0.5, 0.5], [-0.5, 0.5], [-0.5, -0.5], [0.5, -0.5]],
             );
-            let thickness = d.bevel_thickness.unwrap_or(0.2);
+            let thickness = f64::from(d.bevel_thickness);
             let options = shape::Extrude {
-                depth: d.depth.unwrap_or(1.0),
-                steps: d.steps.unwrap_or(1),
-                bevel_enabled: d.bevel_enabled.unwrap_or(true),
+                depth: f64::from(d.depth),
+                steps: segments(d.steps, 1),
+                bevel_enabled: d.bevel_enabled,
                 bevel_thickness: thickness,
-                bevel_size: d.bevel_size.unwrap_or(thickness - 0.1),
-                bevel_offset: d.bevel_offset.unwrap_or(0.0),
-                bevel_segments: scaled(d.bevel_segments.unwrap_or(3), 1),
+                bevel_size: d.bevel_size.map_or(thickness - 0.1, f64::from),
+                bevel_offset: f64::from(d.bevel_offset),
+                bevel_segments: segments(d.bevel_segments, 1),
             };
-            match &d.extrude_path {
+            match &cook.extrude_path {
                 None => shape::extrude(&shapes, &options, None),
                 Some(curve) => {
                     let p = path(curve)?;
@@ -373,53 +366,65 @@ pub(crate) fn build_at(
                 }
             }
         }
-        LatheGeometry(d) => shape::lathe(&shape::Lathe {
-            points: d
-                .points
-                .as_ref()
-                .map(|p| p.iter().copied().map(DVec2::from_array).collect())
-                .unwrap_or_else(|| shape::Lathe::default().points),
-            segments: scaled(d.segments.unwrap_or(12), 5),
-            phi_start: d.phi_start.unwrap_or(0.0),
-            phi_length: d.phi_length.unwrap_or(tau),
-        }),
-        PolyhedronGeometry(d) => shape::polyhedron(&shape::Polyhedron {
-            vertices: d.vertices.clone(),
-            indices: d.indices.clone(),
-            radius: d.radius.unwrap_or(1.0),
-            detail: subdivisions(d.detail.unwrap_or(0)),
-        })?,
-        IcosahedronGeometry(d) => {
-            shape::icosahedron(d.radius.unwrap_or(1.0), subdivisions(d.detail.unwrap_or(0)))
+        LatheGeometry(Desc(d, ())) => {
+            // No points: three.js's default profile.
+            let points = if d.points.is_empty() {
+                shape::Lathe::default().points
+            } else if d.points.len() < 2 {
+                return Err(format!(
+                    "a lathe needs at least two points, got {}",
+                    d.points.len()
+                ));
+            } else {
+                d.points.iter().map(|p| p.as_dvec2()).collect()
+            };
+            shape::lathe(&shape::Lathe {
+                points,
+                segments: segments(d.segments, 5),
+                phi_start: f64::from(d.phi_start),
+                phi_length: f64::from(d.phi_length),
+            })
         }
-        DodecahedronGeometry(d) => {
-            shape::dodecahedron(d.radius.unwrap_or(1.0), subdivisions(d.detail.unwrap_or(0)))
+        PolyhedronGeometry(Desc(d, ())) => {
+            if d.indices.is_empty() {
+                return Err("a polyhedron needs at least one face (indices)".into());
+            }
+            shape::polyhedron(&shape::Polyhedron {
+                vertices: d.vertices.iter().map(|&v| f64::from(v)).collect(),
+                indices: d.indices.clone(),
+                radius: f64::from(d.radius),
+                detail: subdivisions(d.detail.min(64)),
+            })?
         }
-        OctahedronGeometry(d) => {
-            shape::octahedron(d.radius.unwrap_or(1.0), subdivisions(d.detail.unwrap_or(0)))
+        IcosahedronGeometry(Desc(d, ())) => {
+            shape::icosahedron(f64::from(d.radius), subdivisions(d.detail.min(64)))
         }
-        TetrahedronGeometry(d) => {
-            shape::tetrahedron(d.radius.unwrap_or(1.0), subdivisions(d.detail.unwrap_or(0)))
+        DodecahedronGeometry(Desc(d, ())) => {
+            shape::dodecahedron(f64::from(d.radius), subdivisions(d.detail.min(64)))
         }
-        SweepGeometry(d) => {
-            let p = path(&d.path)?;
-            let keys = |v: Option<&Vec<[f64; 2]>>| {
-                v.into_iter()
-                    .flatten()
-                    .map(|[t, value]| shape::Key {
-                        t: *t,
-                        value: *value,
+        OctahedronGeometry(Desc(d, ())) => {
+            shape::octahedron(f64::from(d.radius), subdivisions(d.detail.min(64)))
+        }
+        TetrahedronGeometry(Desc(d, ())) => {
+            shape::tetrahedron(f64::from(d.radius), subdivisions(d.detail.min(64)))
+        }
+        SweepGeometry(Desc(d, cook)) => {
+            let p = path(&cook.path)?;
+            let keys = |v: &[wire::SweepKey]| {
+                v.iter()
+                    .map(|k| shape::Key {
+                        t: f64::from(k.t),
+                        value: f64::from(k.value),
                     })
                     .collect()
             };
             shape::sweep(
                 &shape::Sweep {
-                    section: contour(&d.section)
-                        .get_points(scaled(d.curve_segments.unwrap_or(12), 2)),
-                    steps: scaled(d.steps.unwrap_or(64), 6),
-                    scale: keys(d.scale.as_ref()),
-                    twist: keys(d.twist.as_ref()),
-                    caps: d.caps.unwrap_or(true),
+                    section: contour(&cook.section).get_points(segments(d.curve_segments, 2)),
+                    steps: segments(d.steps, 6),
+                    scale: keys(&d.scale),
+                    twist: keys(&d.twist),
+                    caps: d.caps,
                 },
                 &shape::extrude::ExtrudePath {
                     sample: &|t| sample(&p, t),
@@ -427,22 +432,22 @@ pub(crate) fn build_at(
                 },
             )?
         }
-        CsgGeometry(d) => {
+        CsgGeometry(Desc(d, cook)) => {
             let op = match d.op {
-                None | Some(input::CsgOp::Union) => og_shape::boolean::CsgOp::Union,
-                Some(input::CsgOp::Subtract) => og_shape::boolean::CsgOp::Subtract,
-                Some(input::CsgOp::Intersect) => og_shape::boolean::CsgOp::Intersect,
+                wire::CsgOp::Union => og_shape::boolean::CsgOp::Union,
+                wire::CsgOp::Subtract => og_shape::boolean::CsgOp::Subtract,
+                wire::CsgOp::Intersect => og_shape::boolean::CsgOp::Intersect,
             };
             og_shape::boolean::csg(
-                &placed(&d.a, models, detail)?,
+                &placed(&cook.a, models, detail)?,
                 Placement::default(),
-                &placed(&d.b, models, detail)?,
+                &placed(&cook.b, models, detail)?,
                 Placement::default(),
                 op,
             )?
         }
-        MergeGeometries(d) => {
-            let meshes = d
+        MergeGeometries(Desc(_, cook)) => {
+            let meshes = cook
                 .parts
                 .iter()
                 .map(|v| placed(v, models, detail))

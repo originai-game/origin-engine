@@ -4,9 +4,11 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 <a id="type-PlaceBand"></a>
 
-### `PlaceBand` (struct)
+### `PlaceBand` (desc struct)
 
 A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end.
+
+A desc: every field may be omitted and takes its default; `{}` is valid.
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
@@ -17,6 +19,7 @@ A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 
 
 ```rust
 /// A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end.
+#[og::desc]
 pub struct PlaceBand {
     /// The field: its index in PlaceDesc.fields.
     pub field: u32,

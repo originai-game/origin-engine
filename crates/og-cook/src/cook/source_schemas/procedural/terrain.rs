@@ -151,7 +151,7 @@ pub enum TerrainEdit {
         layer: Option<u32>,
     },
     Stamp {
-        geometry: Geometry,
+        geometry: Box<Geometry>,
         /// Existing Transform reflection supplies placement, never a copied field table.
         transform: Option<Reflected<Transform>>,
         mode: Option<StampMode>,

@@ -50,4 +50,4 @@ pub struct SplineGround {
 }
 ```
 
-<sub>Module `procgen` line 1376</sub>
+<sub>Module `procgen` line 1380</sub>

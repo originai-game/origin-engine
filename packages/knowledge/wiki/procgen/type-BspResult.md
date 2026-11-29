@@ -29,4 +29,4 @@ pub struct BspResult {
 }
 ```
 
-<sub>Module `procgen` line 448</sub>
+<sub>Module `procgen` line 452</sub>

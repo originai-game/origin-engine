@@ -1,7 +1,7 @@
 //! Checked model declarations enter the existing glTF writer directly.
 use super::*;
 use crate::cook::formats::geometry;
-use crate::cook::source_schemas::world::{geometry::Mirror as InputMirror, model as input};
+use crate::cook::source_schemas::world::model as input;
 
 pub(crate) fn build(
     input: &input::GeometryModel,
@@ -100,22 +100,10 @@ pub(crate) fn build(
                     Some(places) => places
                         .iter()
                         .map(|p| {
-                            let mirror = match p.mirror {
-                                Some(InputMirror::X) => Mirror {
-                                    x: true,
-                                    ..Default::default()
-                                },
-                                Some(InputMirror::Y) => Mirror {
-                                    y: true,
-                                    ..Default::default()
-                                },
-                                Some(InputMirror::Z) => Mirror {
-                                    z: true,
-                                    ..Default::default()
-                                },
-                                _ => Mirror::default(),
-                            };
-                            Ok((geometry::placement(p.transform.as_ref())?, mirror))
+                            Ok((
+                                geometry::placement(p.transform.as_ref())?,
+                                geometry::mirror(p.mirror.as_ref()),
+                            ))
                         })
                         .collect::<Result<Vec<_>, String>>()?,
                 };

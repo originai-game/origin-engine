@@ -4,9 +4,11 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 <a id="type-PlaceLayer"></a>
 
-### `PlaceLayer` (struct)
+### `PlaceLayer` (desc struct)
 
 One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off.
+
+A desc: every field may be omitted and takes its default; `{}` is valid.
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
@@ -29,6 +31,7 @@ One species for og.procgen.place: what it places and by which rules. Every numbe
 
 ```rust
 /// One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off.
+#[og::desc]
 pub struct PlaceLayer {
     /// Its instances' kind, 0 to 65535: what the game draws, collides with or spawns for them.
     #[og::max(65535)]
@@ -89,4 +92,4 @@ pub struct PlaceLayer {
 }
 ```
 
-<sub>Module `procgen` line 270</sub>
+<sub>Module `procgen` line 273</sub>
