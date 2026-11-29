@@ -36,9 +36,9 @@ export function Pagination(props: PaginationProps) {
           {(p) => (
           <View class="shrink">
             <Show when={p().gap}>
-              <Text class={`text-xs font-semibold tracking-label uppercase text-fg-muted py-0 px-1`}>
-                {p().label}
-              </Text>
+              <View class="min-w-11 min-h-11 items-center justify-center rounded-control bg-tile" aria-hidden="true">
+                <Text class="font-bold text-fg-muted">{p().label}</Text>
+              </View>
             </Show>
             <Show when={!p().gap}>
               <Button variant={p().current ? "primary" : undefined} class={`min-w-11 min-h-11 font-bold rounded-control ${p().current ? "" : "bg-tile inset-ring-hairline inset-ring-border"}`} selected={p().current === true} label={p().label} onPress={(e) => props.onPage?.(e, p().id)} data-current={p().current} data-variant-primary={(p().current ? "primary" : "quiet") === "primary"} data-variant-quiet={(p().current ? "primary" : "quiet") === "quiet"}>
