@@ -148,6 +148,15 @@ seeds without reparsing a document. `scheme-dark`/`scheme-light` fixes a subtree
 for scheme-specific art. Nine-slice art, materials, emitters, icons, fonts and
 feedback travel with their owning pack and licences.
 
+A focus ring takes the focus colour of the ground its control stands on, not of
+the page's scheme alone. The ground is the nearest surface under the control: an
+ancestor that paints one or names a scheme (`scheme-*`), or a backdrop, an
+earlier sibling laid across its parent (`absolute inset-0`) that paints one. A
+fill, gradient or art counts as a surface when it covers at least half of what
+is behind it; a thinner scrim leaves the ground what it was. A control with no
+surface under it stands bare over the scene, which no scheme lightens, and wears
+the dark scheme's colour in a light page too.
+
 ### 3.3 Pack assets
 
 `packages/design/tokens/*.css` is token source, not a game stylesheet. It

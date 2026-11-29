@@ -225,7 +225,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Focus.ring",
-        "the ring a control shows while a keyboard or pad focuses it, unless its own classes style focus-visible: outside the part, a gap off it, so it reads on a filled button and never crosses a label (a drawn part's ring is its silhouette, grown)",
+        "the ring a control shows while a keyboard or pad focuses it, unless its own classes style focus-visible: outside the part, a gap off it, so it reads on a filled button and never crosses a label (a drawn part's ring is its silhouette, grown); in the focus colour of the ground it lies on: the scheme of the surface under it (an ancestor's or a backdrop's), and the dark scheme's bare over the scene",
         "outline-thick outline-focus outline-offset-2",
     ),
     (

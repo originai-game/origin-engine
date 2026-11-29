@@ -121,6 +121,33 @@ fn resolved_with(
     (base, [starting, exit])
 }
 
+/// Whether `skin` paints a surface: a fill, a gradient or drawn art that
+/// covers at least half of what is behind it. A scrim or a tint thinner
+/// than that leaves the ground what it was.
+fn covers(skin: &crate::record::Skin) -> bool {
+    const HALF: f32 = 0.5;
+    skin.fill[3] >= HALF
+        || skin.image.texture != 0
+        || skin.gradient.as_ref().is_some_and(|g| {
+            g.stops[..usize::from(g.count)]
+                .iter()
+                .all(|s| s.1[3] >= HALF)
+        })
+}
+
+/// Whether `record` lays its box across its parent's (`absolute inset-0`).
+fn fills_parent(record: &Record) -> bool {
+    let s = taffy::Style::from(&record.layout);
+    let zero = |v: taffy::LengthPercentageAuto| {
+        let raw = v.into_raw();
+        !v.is_auto() && !raw.has_calc() && raw.value() == 0.0
+    };
+    s.position == taffy::Position::Absolute
+        && [s.inset.top, s.inset.right, s.inset.bottom, s.inset.left]
+            .into_iter()
+            .all(zero)
+}
+
 impl Classes {
     /// Theme colour role `role` as `text-<role>` resolves it, in the
     /// page's scheme or the other one; transparent without a resolver.
@@ -413,6 +440,37 @@ impl Tree {
         false
     }
 
+    /// Whether the ground element `e` stands on is in the other scheme
+    /// than the page's. The ground is the nearest surface under `e`: an
+    /// ancestor that paints one ([`covers`]) or names a scheme (`scheme-*`,
+    /// a screen over its key art), or a backdrop, an earlier sibling of
+    /// `e` or of an ancestor laid across their parent (`absolute inset-0`)
+    /// that paints one. It is in the scheme it is drawn in. With none up
+    /// to the root, `e` stands bare over the scene, which no scheme
+    /// lightens: the dark one, in a light page too.
+    fn ground_other(&self, e: u32) -> bool {
+        let mut child = e;
+        let mut at = self.els[e as usize].parent;
+        while at != NONE {
+            let el = &self.els[at as usize];
+            if el.record.scheme.is_some() || covers(&el.record.skin) {
+                return el.other;
+            }
+            let backdrop = el
+                .children
+                .iter()
+                .take_while(|&&s| s != child)
+                .map(|&s| &self.els[s as usize])
+                .find(|s| !s.dead && covers(&s.record.skin) && fills_parent(&s.record));
+            if let Some(backdrop) = backdrop {
+                return backdrop.other;
+            }
+            child = at;
+            at = el.parent;
+        }
+        !self.page_dark
+    }
+
     pub(in crate::tree) fn restyle(&mut self, e: u32) {
         let class = self.els[e as usize].class;
         let mut states = self.input.per(e).map_or(0, |p| p.states);
@@ -428,16 +486,14 @@ impl Tree {
         // (An entry that reads a combination of states tracks them all, so
         // whether focus-visible changes its record is asked directly.)
         // The ring lies outside the control, on what the control stands on,
-        // so its colour is the focus colour of that ground's scheme: the
-        // parent's, where a part fixes a scheme of its own (a white plastic
-        // panel in a dark page).
+        // so its colour is the focus colour of that ground
+        // ([`Tree::ground_other`]).
         if states & FOCUS_VISIBLE != 0
             && record.skin.outline.width == 0.0
             && *self.classes.record(class, states & !FOCUS_VISIBLE, data) == record
         {
             let ring = self.classes.get("@Focus.ring", "");
-            let parent = self.els[e as usize].parent;
-            let ground = if parent != NONE && self.els[parent as usize].other {
+            let ground = if self.ground_other(e) {
                 crate::classes::OTHER_SCHEME
             } else {
                 0

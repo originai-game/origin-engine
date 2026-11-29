@@ -217,6 +217,150 @@ fn focus_ring_takes_the_focus_colour_of_the_ground_it_lies_on() {
 }
 
 #[test]
+fn a_focus_ring_bare_over_the_scene_is_the_dark_schemes_in_a_light_page() {
+    // No scheme lightens the scene: a control no surface holds (a hold
+    // button on the HUD) wears the dark scheme's ring in a light page too,
+    // and so does one a thin scrim holds. One on a surface the page paints,
+    // an ancestor or a backdrop laid under it, wears the page's.
+    use og_ui_next::{
+        classes::{Classes, Env, OTHER_SCHEME},
+        pack::{Layer, Pack, Scheme},
+    };
+    // A light page over the default pack, resolving each scheme's tokens.
+    let mut tree = pack_tree();
+    let pack = Pack::new(&[Layer::default_pack()]);
+    let classes = std::cell::RefCell::new(Scheme::ALL.map(|scheme| {
+        let mut classes = Classes::new(Some(&pack.theme_json(scheme))).unwrap().0;
+        classes.set_variants(pack.variants().clone());
+        classes
+    }));
+    tree.set_resolver(Box::new(move |class, style, states, data| {
+        let dark = states & OTHER_SCHEME != 0;
+        classes.borrow_mut()[usize::from(dark)].record_data(
+            class,
+            style,
+            &Env {
+                dark,
+                states,
+                window: [800.0, 600.0],
+                ..Default::default()
+            },
+            data,
+        )
+    }));
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "flex-col items-start size-full gap-2 p-2");
+    // A control bare over the scene, beside a swatch of the page's (the
+    // light scheme's) focus colour.
+    b.create(2, UiHostTag::View);
+    b.class(2, "w-32 h-12 bg-surface");
+    b.listen(2, UiEventKind::Press);
+    b.insert(1, 2);
+    b.create(3, UiHostTag::View);
+    b.class(3, "w-6 h-6 bg-focus");
+    b.insert(1, 3);
+    // A surface the page paints, in the page's scheme, holding a control.
+    b.create(4, UiHostTag::View);
+    b.class(4, "flex-col items-start p-8 bg-surface");
+    b.create(5, UiHostTag::View);
+    b.class(5, "w-40 h-12 bg-surface");
+    b.listen(5, UiEventKind::Press);
+    b.insert(4, 5);
+    b.insert(1, 4);
+    // A swatch of the dark scheme's focus colour.
+    b.create(6, UiHostTag::View);
+    b.class(6, "scheme-dark w-7 h-7 bg-focus");
+    b.insert(1, 6);
+    // A control over a backdrop: a sibling laid across their parent.
+    b.create(7, UiHostTag::View);
+    b.class(7, "flex-col items-start p-4");
+    b.create(8, UiHostTag::View);
+    b.class(8, "absolute inset-0 bg-surface");
+    b.insert(7, 8);
+    b.create(9, UiHostTag::View);
+    b.class(9, "w-48 h-12 bg-surface");
+    b.listen(9, UiEventKind::Press);
+    b.insert(7, 9);
+    b.insert(1, 7);
+    // A control a scrim holds: the scene shows through it.
+    b.create(10, UiHostTag::View);
+    b.class(10, "flex-col items-start p-4 bg-scrim");
+    b.create(11, UiHostTag::View);
+    b.class(11, "w-56 h-12 bg-surface");
+    b.listen(11, UiEventKind::Press);
+    b.insert(10, 11);
+    b.insert(1, 10);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    tree.set_time(0.1, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+
+    let ring = |tree: &Tree, w: f32| {
+        let q = tree
+            .drawn
+            .quads
+            .iter()
+            .find(|q| q.rect[2] > w && q.rect[2] <= w + 16.0);
+        q.expect("the focused control draws a ring").color
+    };
+    let swatch = |tree: &Tree, w: f32| {
+        let q = tree
+            .drawn
+            .quads
+            .iter()
+            .find(|q| q.rect[2] == w && q.rect[3] == w);
+        q.expect("the swatch is drawn").color
+    };
+    let (page, dark) = (swatch(&tree, 24.0), swatch(&tree, 28.0));
+    assert_ne!(page, dark, "the two schemes name different focus colours");
+
+    assert!(tree.key("Tab", false, false, false, false));
+    assert_eq!(tree.focused_id(), Some(2));
+    tree.set_time(1.0, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(
+        ring(&tree, 128.0),
+        dark,
+        "bare over the scene, the dark scheme's focus colour"
+    );
+
+    assert!(tree.key("Tab", false, false, false, false));
+    assert_eq!(tree.focused_id(), Some(5));
+    tree.set_time(2.0, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(
+        ring(&tree, 160.0),
+        page,
+        "on a surface the page paints, the page's focus colour"
+    );
+
+    assert!(tree.key("Tab", false, false, false, false));
+    assert_eq!(tree.focused_id(), Some(9));
+    tree.set_time(3.0, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(
+        ring(&tree, 192.0),
+        page,
+        "over a backdrop the page paints, the page's focus colour"
+    );
+
+    assert!(tree.key("Tab", false, false, false, false));
+    assert_eq!(tree.focused_id(), Some(11));
+    tree.set_time(4.0, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(
+        ring(&tree, 224.0),
+        dark,
+        "on a scrim over the scene, the dark scheme's focus colour"
+    );
+}
+
+#[test]
 fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
     // Focus makes a menu entry the current one, so its `focus-visible:` ink
     // changes nothing: the entry says it draws its own focus with a clear
