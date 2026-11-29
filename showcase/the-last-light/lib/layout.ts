@@ -1,12 +1,10 @@
 // Where things stand on the coast, in metres (x right, z towards the
-// viewer, the cover camera looking down -z). tools/terrain.ts makes the
-// ground from the same numbers, so both agree without measuring.
+// viewer, the cover camera looking down -z). content/terrain/coast.ts
+// makes the ground from the same numbers, so both agree without measuring.
 
 /** The terrain's side and its height samples per side. */
 export const SIZE = 480;
 export const SAMPLES = 1025;
-/** The heights the heightmap's black and white stand for; the sea is y 0. */
-export const HEIGHT_RANGE: readonly [number, number] = [-80, 80];
 
 /** The mainland's coast: the land lies at x below this, at each z. */
 export function coastX(z: number): number {

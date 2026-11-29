@@ -28,7 +28,7 @@ switches are commands, for captures and playtests: `weather:<name>`,
 
 | Path | What |
 |---|---|
-| `lib/layout.ts` | Where things stand, shared with `tools/terrain.ts` |
+| `lib/layout.ts` | Where things stand, shared with the terrain's recipe |
 | `src/coast.ts` | The ground, the buildings and rocks, what grows, the sea |
 | `src/wanderer.ts` | The wanderer, the staff, the lantern and the cloak |
 | `src/lighthouse.ts` | The lamp and its sweeping beam |
@@ -139,8 +139,8 @@ The lantern is packed by `tools/pack.ts` as the generated models are
 ### Written here
 
 `content/plants/*.ts` (the grasses, flowers and the hawthorn) and
-`content/props/staff.ts` declare models. Checked content declares the terrain;
-`tools/terrain.ts` generates `coast-height.png` and
-`coast-control.png` (pinned with the rest) from `lib/layout.ts`.
+`content/props/staff.ts` declare models. `content/terrain/coast.ts` generates the
+terrain in the cook: its macro shape from `lib/layout.ts` over og.procgen's
+noise, then the generator's stages lay the path and paint the layers.
 `assets/fonts/latin` came with `og create` (Noto Sans, OFL; its licence
 files are beside it).

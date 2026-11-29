@@ -223,18 +223,6 @@
       "visibility": "public"
     },
     {
-      "path": "assets/terrain/coast-control.png",
-      "sha256": "b3327b7b1bfcbefc597306b04fb19c882dfbb01d056027d1f65d800bfc95b6b1",
-      "size": 55480,
-      "visibility": "public"
-    },
-    {
-      "path": "assets/terrain/coast-height.png",
-      "sha256": "d994d1589164b1344f2c73093113f5041d1396a2ea2345332a9c22b747a35689",
-      "size": 803972,
-      "visibility": "public"
-    },
-    {
       "path": "assets/terrain/textures/aerial_grass_rock_diff_1k.jpg",
       "sha256": "802c867fa3ece0dc73b37c8fc053f492a2c43d405846d652edcc2663c03b3f32",
       "size": 443932,
