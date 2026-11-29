@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { og, type CaveDesc, type FractureDesc, type HeightmapDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound } from "@origingame/engine";
+import { og, type CaveDesc, type FractureDesc, type HeightmapDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainVolume } from "@origingame/engine";
 import { createEngine, type Engine, type GameToken } from "../../src/runtime.ts";
 import { readConfig } from "../../shell/page.ts";
 
@@ -146,6 +146,7 @@ if (which === "startup") {
     poisson: { seed: number; width: number; height: number; radius: number; attempts: number; maxPoints: number };
     bsp: { seed: number };
     heightmap: { generated: HeightmapDesc; processed: HeightmapDesc };
+    terrainVolume: { subdivide: number; step: number; volumes: TerrainVolume[] };
     plants: PlantDesc[];
     fracture: FractureDesc;
     wfc: {
@@ -201,6 +202,14 @@ if (which === "startup") {
   if (!generated.control || !(generated.riverLength > 0) || !(processed.riverLength > 0)) {
     throw new Error("the heightmap pin must paint biomes and carve rivers in both passes");
   }
+  // Caves, a cave field and an arch carved into the generated heights: the
+  // mesh and the terrain's hole mask.
+  const g = pin.heightmap.generated as unknown as { size: { x: number; y: number }; columns: number; rows: number };
+  const carved = must(og.procgen.terrainVolume({
+    size: g.size, columns: g.columns, rows: g.rows, heights: generated.heights,
+    subdivide: pin.terrainVolume.subdivide, step: pin.terrainVolume.step, volumes: pin.terrainVolume.volumes,
+  }));
+  if (carved.cut === 0 || carved.indices.length === 0) throw new Error("the terrain volume pin must carve the terrain");
   // Plant growth (broadleaf, conifer with flowers) and the Voronoi fracture
   // of a unit cube, every buffer and count in the hash.
   const part = (m: PlantMeshPart) => [
@@ -250,6 +259,7 @@ if (which === "startup") {
     heightmapControl: fnv(generated.control ?? []),
     heightmapRivers: fnv(f32s([generated.riverLength, processed.riverLength])),
     heightmapProcessed: fnv(f32s(processed.heights)),
+    terrainVolume: fnv([...f32s(carved.positions), ...f32s(carved.normals), ...u32s(carved.indices), ...carved.holes, ...u32s([carved.cut])]),
     plantBroadleaf: fnv(plants[0]!),
     plantConifer: fnv(plants[1]!),
     fracture: fnv(fractureBytes),

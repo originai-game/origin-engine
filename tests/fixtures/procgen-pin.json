@@ -27,6 +27,15 @@
       "channels": [{ "points": [{ "x": -300, "y": 40, "z": -200 }, { "x": 0, "y": 20, "z": 30 }, { "x": 350, "y": 5, "z": 300 }], "width": 24, "depth": 3, "river": true }]
     }
   },
+  "terrainVolume": {
+    "comment": "Carved into heightmap.generated's heights (1024 x 768 m, 129 x 97 samples).",
+    "subdivide": 2, "step": 1.5,
+    "volumes": [
+      { "kind": "tunnel", "spline": true, "blend": 4, "points": [{ "x": -300, "y": 10, "z": -120 }, { "x": -120, "y": 18, "z": -40 }, { "x": 60, "y": 14, "z": 30 }], "radius": [14, 18, 22] },
+      { "kind": "cave", "blend": 3, "threshold": 0.1, "noise": { "seed": 5, "kind": "perlin", "octaves": 3, "frequency": 0.02 }, "min": { "x": 0, "y": -10, "z": -60 }, "max": { "x": 160, "y": 40, "z": 100 } },
+      { "kind": "arch", "blend": 4, "height": 30, "radius": [8], "points": [{ "x": 200, "y": 10, "z": -200 }, { "x": 280, "y": 10, "z": -150 }] }
+    ]
+  },
   "plants": [
     { "seed": 4, "growth": "deciduous", "levels": 3, "leaves": {} },
     { "seed": 9, "growth": "evergreen", "levels": 3, "leaves": {}, "flowers": { "count": 8 } }
