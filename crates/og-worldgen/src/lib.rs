@@ -1,5 +1,6 @@
 //! World generation: fields over regions of the world's sample lattice,
-//! sources sampled in the world frame, and the terrain generator's stages.
+//! sources sampled in the world frame, the terrain generator's stages and
+//! the 2D generators over integer grids.
 //!
 //! Everything here is a pure function of its inputs and the seed, with no
 //! platform `libm`, no hash-map order and threads (og-lanes) only where
@@ -7,6 +8,7 @@
 //! bit on native and wasm.
 
 pub mod graph;
+pub mod grid;
 pub mod region;
 pub mod sample;
 pub mod simulate;

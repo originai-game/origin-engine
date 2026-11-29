@@ -4,6 +4,8 @@
 //! world frame and after erosion), and erosion keeps its books
 //! (reproduction 8).
 
+mod grid;
+
 use og_core::noise::{Fbm, NoiseKind};
 use og_worldgen::sample::{self, Noise};
 use og_worldgen::{Lattice, Region};
