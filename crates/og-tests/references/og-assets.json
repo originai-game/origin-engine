@@ -356,14 +356,14 @@
     },
     {
       "path": "vulkan/terrain-grass.png",
-      "sha256": "290107084b43c92faf5d6f88768eadf51ce0d480886798226f549bd1170830f7",
-      "size": 1291449,
+      "sha256": "cdf7a482ecec0ca09133020dbada6e59d69f9fe7a84753db32b17e29d487e1c4",
+      "size": 1287814,
       "visibility": "public"
     },
     {
       "path": "vulkan/terrain-layers.png",
-      "sha256": "a4c1188e73741426ebaec33db2df33bdc9c68c3e86cff31935d0de15a60757e6",
-      "size": 1423852,
+      "sha256": "2315845f541f7b47179b6a408a46275e03fe4ad5b16a1c7ec21c98435c0715d0",
+      "size": 1420451,
       "visibility": "public"
     },
     {
@@ -806,14 +806,14 @@
     },
     {
       "path": "webgpu-dawn/terrain-grass.png",
-      "sha256": "f3caf2b4938d872b5a78972a05176bfbaac47379a123eb0e122355ab603d8125",
-      "size": 1267081,
+      "sha256": "6e7751b6fb0d4a78cbd2c255fb7c4af2ce3095abac1eba4666dcfb418c2db74d",
+      "size": 1263971,
       "visibility": "public"
     },
     {
       "path": "webgpu-dawn/terrain-layers.png",
-      "sha256": "69a97054095f1eb2dd414e62e45c4ba75d93f933cd280347af4f90f2a94120b7",
-      "size": 1399178,
+      "sha256": "57c8d62c577bb946c12955b3d5262ec294c3af872fe890d9a918089155dae7ff",
+      "size": 1395919,
       "visibility": "public"
     },
     {
