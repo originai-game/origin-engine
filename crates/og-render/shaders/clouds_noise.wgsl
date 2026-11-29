@@ -62,6 +62,31 @@ fn cell_distance(p: vec3<f32>, f: f32, salt: u32) -> f32 {
   return clamp(sqrt(d), 0.0, 1.0);
 }
 
+// How far `p` lies from the nearest edge of a periodic lattice of `f` cells' Voronoi diagram (Worley F2 - F1;
+// Worley, "A Cellular Texture Basis Function", SIGGRAPH 1996), in [0, 1]: 0 on the edges between two cells, rising to
+// a cell's feature point.
+fn cell_edge(p: vec3<f32>, f: f32, salt: u32) -> f32 {
+  let q = p * f;
+  let cell = vec3<i32>(floor(q));
+  let fi = i32(f);
+  var d1 = 1e9;
+  var d2 = 1e9;
+  for (var z = -1; z <= 1; z++) {
+    for (var y = -1; y <= 1; y++) {
+      for (var x = -1; x <= 1; x++) {
+        let c = cell + vec3<i32>(x, y, z);
+        let w = wrap3(c, fi);
+        let fp = vec3<f32>(c) + vec3<f32>(hash_cell(w, salt), hash_cell(w, salt + 1u), hash_cell(w, salt + 2u));
+        let v = q - fp;
+        let dd = dot(v, v);
+        d2 = min(max(dd, d1), d2);
+        d1 = min(d1, dd);
+      }
+    }
+  }
+  return clamp(sqrt(d2) - sqrt(d1), 0.0, 1.0);
+}
+
 // Smooth-minimum Worley distance (log-sum-exp, k = 8): round crests with no
 // sharp ridges along Voronoi cell bisectors.
 fn cell_distance_smooth(p: vec3<f32>, f: f32, salt: u32) -> f32 {
@@ -136,12 +161,17 @@ fn ridged3(p: vec3<f32>, f: i32, salt: u32) -> f32 {
   return 1.0 - min(abs(perlin3(p, f, salt)) * 2.2, 1.0);
 }
 
-// Multi-octave Worley billows normalised across [0, 1] (0 billow core, 1 crease).
+// Multi-octave Worley billows normalised across [0, 1] (0 billow core, 1 crease): each octave's crease is the edge
+// between two cells (F2 - F1), a line, so eroding by it cuts the grooves between round billows. (By the distance to
+// the nearest point, F1, a crease's deepest places were the cells' corners, isolated points: an erosion that only
+// reached them dug a round dimple at each, and a cloud's thin parts drew as a sponge of holes of one size.)
 fn billows(p: vec3<f32>, f: f32, salt: u32) -> f32 {
-  let d = 0.50 * cell_distance(p, f, salt)
-    + 0.30 * cell_distance(p, f * 2.0, salt + 3u)
-    + 0.20 * cell_distance(p, f * 4.0, salt + 6u);
-  return clamp((d - 0.28) / 0.46, 0.0, 1.0);
+  let e = 0.50 * smoothstep(0.0, 0.6, cell_edge(p, f, salt))
+    + 0.30 * smoothstep(0.0, 0.6, cell_edge(p, f * 2.0, salt + 3u))
+    + 0.20 * smoothstep(0.0, 0.6, cell_edge(p, f * 4.0, salt + 6u));
+  // Mapped to the F1 billows' mean and spread (0.52 and 0.23, measured over 200 000 points) that the erosion's
+  // shares were set for: e's are 0.28 and 0.18.
+  return clamp((0.87 - e) / 0.81, 0.0, 1.0);
 }
 
 // Shape volume's Perlin-Worley erosion: large C2 Perlin lumps modulate billow
