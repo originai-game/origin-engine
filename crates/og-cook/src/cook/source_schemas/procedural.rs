@@ -211,13 +211,20 @@ input! {
 input! {
     /// What a scatter lays on the roads its projected terrain's roads
     /// stages laid: each road's surface as strips of a cross-section, one
-    /// material each, swept along it and draped on the conformed ground
-    /// (one model, `<id>#roads`, an entity `roads` places), and copies
-    /// along each road (lamps, posts, kerb stones) into the scatter's
-    /// instances. The terrain's roads section sets the ground's bed; the
-    /// strips set the surface on it, so make the carriageway as wide as
-    /// the section's `width`. Two roads cross at a junction, so give the
-    /// carriageway a higher `y` than the verges: it stays on top.
+    /// material each, swept along it at the road's own heights and closed
+    /// by sides and an underside 1 m down into the ground (one model,
+    /// `<id>#roads`, an entity `roads` places, and the same solid as a
+    /// trimesh og.Collider, `<id>#roads-collision`, which bridges' decks
+    /// share), and copies along each road (lamps, posts, kerb stones):
+    /// draw and collide kinds into the scatter's instances, entity kinds
+    /// as scene entities. The terrain's roads section levels the ground
+    /// under the road to one base `depth` under it across its `width`
+    /// and `shoulder`; the strips stand on that base, so keep them within
+    /// width / 2 + shoulder of the centre line, end the outermost at
+    /// `-depth` (the levelled ground) so no edge stands over it, and make
+    /// the carriageway as wide as the section's `width`. Two roads cross
+    /// at a junction, so give the carriageway a higher `y` than the
+    /// verges: it stays on top.
     ScatterRoads {
         /// The material library (`file.materials`) the strips name their
         /// materials from: a material's `tile` is the metres one texture
@@ -227,7 +234,9 @@ input! {
         #[schemars(length(min = 1, max = 64))]
         strips: Vec<ScatterStrip>,
         /// og.procgen.splineAlong's desc for each road: `kind` is the
-        /// scatter's kind (a draw or collide kind), `seed` forks per road.
+        /// scatter's kind (a draw or collide kind's copies join the
+        /// instances; an entity kind's are scene entities, such as a lamp
+        /// prefab carrying its og.PointLight), `seed` forks per road.
         along: Option<Vec<Desc<wire::SplineAlongDesc, ScatterAlong>>>,
         /// Whether the surface casts shadows (default false).
         cast_shadows: Option<bool>,
@@ -239,8 +248,8 @@ input! {
         /// A material of the library, by name.
         material: String,
         /// Its points, left to right seen along the road: metres right of
-        /// the centre line and up from the ground (a point given twice is
-        /// a hard edge, a kerb's face).
+        /// the centre line and up from the road's line (a point given
+        /// twice is a hard edge, a kerb's face).
         #[schemars(length(min = 2, max = 64), extend("x-og-unit" = "m"))]
         profile: Vec<[f32; 2]>,
         /// Lay it again mirrored across the centre line (a verge either
@@ -248,15 +257,15 @@ input! {
         mirror: Option<bool>,
         /// Where along the road it is laid (default all).
         on: Option<ScatterRoadOn>,
-        /// Metres a point stands above the ground, against z-fighting
-        /// (default 0.03).
+        /// Metres every point stands above its profile's, against
+        /// z-fighting with the levelled ground (default 0.03).
         #[schemars(range(min = 0, max = 1), extend("x-og-unit" = "m"))]
         lift: Option<f32>,
     }
 }
-// all: the whole road, at the road's own height across a bridge (its
-// deck's surface); ground: off bridges, draped on the ground; bridge: on
-// bridges only, at the road's height (a deck's slab and railings).
+// all: the whole road, a bridge's deck included; ground: off bridges;
+// bridge: on bridges only (a deck's slab and railings). Every strip
+// stands at the road's own heights.
 words!(ScatterRoadOn {
     All,
     Ground,
@@ -354,6 +363,11 @@ input! {
         /// og.TerrainScatter.hueVariation (default 0).
         #[schemars(range(min = 0, max = 1))]
         hue_variation: Option<f32>,
+        /// How much og.Wind sways drawn copies, as og.TerrainScatter.sway:
+        /// 0 still (the default: rocks, lamps, furniture), 1 as it blows
+        /// (grass, leaves).
+        #[schemars(range(min = 0, max = 2))]
+        sway: Option<f32>,
     }
 }
 words!(ScatterRole {

@@ -142,7 +142,7 @@ fn ground_under(f: &crate::cook::systems::terrain::Field, q: &[DVec2]) -> Ground
 }
 
 /// One mesh's glb, positions with flat-shaded normals, for a collider.
-fn collision_glb(m: &Mesh) -> Result<Vec<u8>, String> {
+pub(crate) fn collision_glb(m: &Mesh) -> Result<Vec<u8>, String> {
     let mut flat = Mesh::default();
     for t in m.indices.as_chunks::<3>().0 {
         let p = t.map(|i| Vec3::from_array(m.positions[i as usize]));
@@ -371,6 +371,7 @@ fn make(
                 "kind": k,
                 "distance": kind.distance.unwrap_or(200.0),
                 "castShadows": kind.cast_shadows.unwrap_or(true),
+                "sway": kind.sway.unwrap_or(0.0),
             },
         });
         if let Some(c) = &kind.collider {
@@ -442,13 +443,16 @@ pub(crate) fn expand(
                     m.model,
                 );
                 model.settings.files = m.images;
+                model.settings.role = crate::cook::conform::ModelRole::Architecture;
                 extra.push(model);
-                extra.push(Source::made(
+                let mut collision = Source::made(
                     root,
                     format!("{}#collision", s.rel),
                     &crate::cook::model::MODEL,
                     m.collision,
-                ));
+                );
+                collision.settings.role = crate::cook::conform::ModelRole::Architecture;
+                extra.push(collision);
             }
             Err(e) => s.error = Some(e),
         }

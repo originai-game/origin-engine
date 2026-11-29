@@ -28,7 +28,7 @@ Token `og.TerrainScatter`, registered under the schema name `og.TerrainScatter`;
 | `align` | `number` | `0` | 0 … 1 | `ratio` | tunable | How far copies lean with the ground: 0 upright, 1 along its normal. |
 | `seed` | `number` | `1` | — | — | — | Another seed places the copies elsewhere. |
 | `castShadows` | `boolean` | `true` | — | — | — | Whether the copies cast shadows (grass usually does not: three.js meshes cast only with castShadow set). |
-| `sway` | `number` | `1` | 0 … 2 | — | tunable | How much og.Wind sways the copies: 1 as it blows, 0 still (stones), between for stiffer stems. Each vertex above the mesh's origin moves by its height, so model the copy with its root at the origin. |
+| `sway` | `number` | `0` | 0 … 2 | — | tunable | How much og.Wind sways the copies: 0 still (the default: stones, lamps, furniture), 1 as it blows (grass, leaves), between for stiffer stems. Each vertex above the mesh's origin moves by its height, so model the copy with its root at the origin. |
 | `impostor` | `Asset` | `0` | — | — | — | A glTF (og.load.gltf) of the same mesh cooked with an octahedral impostor (`model { impostor true }`): copies past impostorDistance draw as it. Mesh and impostor bounds must agree in model space, else the scatter is skipped (render.scatterIssue). None: the mesh at every distance. |
 | `impostorDistance` | `number` | `0` | 0 … 500 | `m` | tunable | How far from the camera, along x and z, copies draw as their mesh before the impostor takes over (crossfaded over the last tenth); past it, out to `distance` (the far field), only cards draw. 0: where a card texel covers a pixel on a copy of maxScale. |
 | `noiseScale` | `number` | `8` | 0.1 … 1000 | `m` | tunable | The size of the patches noiseThreshold gathers copies into. |
@@ -116,8 +116,8 @@ pub struct TerrainScatter {
     /// Whether the copies cast shadows (grass usually does not: three.js meshes cast only with castShadow set).
     #[og::default(true)]
     pub castShadows: bool,
-    /// How much og.Wind sways the copies: 1 as it blows, 0 still (stones), between for stiffer stems. Each vertex above the mesh's origin moves by its height, so model the copy with its root at the origin.
-    #[og::default(1)]
+    /// How much og.Wind sways the copies: 0 still (the default: stones, lamps, furniture), 1 as it blows (grass, leaves), between for stiffer stems. Each vertex above the mesh's origin moves by its height, so model the copy with its root at the origin.
+    #[og::default(0)]
     #[og::min(0)]
     #[og::max(2)]
     #[og::tunable]

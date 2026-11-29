@@ -8470,7 +8470,7 @@
         {
           "name": "sway",
           "column": "f32",
-          "default": 1,
+          "default": 0,
           "tunable": true
         },
         {

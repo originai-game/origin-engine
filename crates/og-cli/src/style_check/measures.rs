@@ -707,7 +707,7 @@ pub fn judge_model(c: &Contract, id: &str, m: &ModelMeasures, role: ModelRole) -
     let (budget, name) = match role {
         ModelRole::Character => (c.character_faces, "ArtShape.characterFaces"),
         ModelRole::Prop => (c.prop_faces, "ArtShape.propFaces"),
-        ModelRole::Effect => (0, ""),
+        ModelRole::Effect | ModelRole::Architecture => (0, ""),
     };
     if budget > 0 {
         a.checks.push(Check::new(

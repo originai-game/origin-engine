@@ -464,7 +464,15 @@ pub(crate) fn insert_model(
         }
     }
     let texture_handles = parts.textures.clone();
-    let scattered = impostor.is_some();
+    // A model's copies (og.TerrainScatter, a scatter's roads) draw each
+    // part where its node places it: a model whose nodes move or scale a
+    // part carries that part placed in the model's space, which the
+    // copies draw (the parts as made when every node is the identity).
+    let scattered = impostor.is_some()
+        || parts
+            .parts
+            .iter()
+            .any(|&(_, _, local)| local != glam::Mat4::IDENTITY);
     // Each primitive's raycast BVH, cooked into the blob: loaded with the
     // mesh, so the first og.render.raycast builds nothing (a mesh shared
     // with a model loaded before has its own already).
@@ -586,15 +594,16 @@ pub(crate) fn insert_model(
                 true => scatter_meshes(&mut rs.scene, model_parts, &parts),
                 false => Vec::new(),
             };
-            (parts.iter().any(|l| !l.is_empty()) || impostor.is_some()).then(|| {
-                crate::present::extract::ModelLods {
-                    parts,
-                    materials: lod_materials,
-                    center: (model.min + model.max) * 0.5,
-                    radius: ((model.max - model.min) * 0.5).length().max(1e-3),
-                    scatter_meshes,
-                    impostor,
-                }
+            (parts.iter().any(|l| !l.is_empty())
+                || impostor.is_some()
+                || !scatter_meshes.is_empty())
+            .then(|| crate::present::extract::ModelLods {
+                parts,
+                materials: lod_materials,
+                center: (model.min + model.max) * 0.5,
+                radius: ((model.max - model.min) * 0.5).length().max(1e-3),
+                scatter_meshes,
+                impostor,
             })
         }
     };

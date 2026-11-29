@@ -85198,7 +85198,7 @@ pub mod record {
                     align: Default::default(),
                     seed: 1,
                     cast_shadows: true,
-                    sway: 1.0_f32,
+                    sway: 0.0_f32,
                     impostor: Default::default(),
                     impostor_distance: Default::default(),
                     noise_scale: 8.0_f32,

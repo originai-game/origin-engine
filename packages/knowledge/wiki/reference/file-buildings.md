@@ -92,6 +92,10 @@ readonly "hueVariation"?: ((number) | (null));
 collide (a model): drawn, and `collider` stands at each copy.
 entity: each copy a scene entity of the target. */
 readonly "role"?: (((InputDefinitions["ScatterRole"])) | ((null)));
+/** How much og.Wind sways drawn copies, as og.TerrainScatter.sway:
+0 still (the default: rocks, lamps, furniture), 1 as it blows
+(grass, leaves). */
+readonly "sway"?: ((number) | (null));
 readonly "target": (InputDefinitions["ScatterTarget"]);
 });
 readonly "ScatterRole": ("draw" | "collide" | "entity") & (string);

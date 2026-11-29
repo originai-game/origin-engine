@@ -130,7 +130,11 @@ pub(crate) fn expand(sources: &mut Vec<Source>, consumed: &mut BTreeSet<String>)
                     OutKind::Model => &crate::cook::model::MODEL,
                 },
                 settings: crate::cook::imports::Settings {
-                    effect_mesh: f.kind == OutKind::Model,
+                    role: if f.kind == OutKind::Model {
+                        crate::cook::conform::ModelRole::Effect
+                    } else {
+                        crate::cook::conform::ModelRole::Prop
+                    },
                     ..Default::default()
                 },
                 bytes: f.bytes,

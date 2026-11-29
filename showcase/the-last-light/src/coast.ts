@@ -53,7 +53,7 @@ export function buildCoast(world: World): Coast {
     const e = must(world.spawn({ name }));
     must(world.insert(e, og.TerrainScatter, {
       data: terrain.data, model: must(og.load.gltf(world, path)), layer: 0, density, distance, noiseScale: patch, noiseThreshold: threshold,
-      seed, minScale: scale[0], maxScale: scale[1], castShadows: false, avoidWater: 3,
+      seed, minScale: scale[0], maxScale: scale[1], castShadows: false, avoidWater: 3, sway: 1,
     }));
   };
   grow("plume-grass", "base/plants/plume-grass", 0.7, 9, 0.46, 3, 70, [0.75, 1.3]);

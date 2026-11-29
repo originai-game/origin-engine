@@ -547,6 +547,10 @@ readonly "hueVariation"?: ((number) | (null));
 collide (a model): drawn, and `collider` stands at each copy.
 entity: each copy a scene entity of the target. */
 readonly "role"?: (((Input_buildingsDefinitions["ScatterRole"])) | ((null)));
+/** How much og.Wind sways drawn copies, as og.TerrainScatter.sway:
+0 still (the default: rocks, lamps, furniture), 1 as it blows
+(grass, leaves). */
+readonly "sway"?: ((number) | (null));
 readonly "target": (Input_buildingsDefinitions["ScatterTarget"]);
 });
 readonly "ScatterRole": ("draw" | "collide" | "entity") & (string);
@@ -5821,6 +5825,10 @@ readonly "hueVariation"?: ((number) | (null));
 collide (a model): drawn, and `collider` stands at each copy.
 entity: each copy a scene entity of the target. */
 readonly "role"?: (((Input_scatterDefinitions["ScatterRole"])) | ((null)));
+/** How much og.Wind sways drawn copies, as og.TerrainScatter.sway:
+0 still (the default: rocks, lamps, furniture), 1 as it blows
+(grass, leaves). */
+readonly "sway"?: ((number) | (null));
 readonly "target": (Input_scatterDefinitions["ScatterTarget"]);
 });
 /** One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off. */
@@ -5881,16 +5889,25 @@ readonly "scales"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Rea
 readonly "ScatterRoadOn": ("all" | "ground" | "bridge") & (string);
 /** What a scatter lays on the roads its projected terrain's roads
 stages laid: each road's surface as strips of a cross-section, one
-material each, swept along it and draped on the conformed ground
-(one model, `<id>#roads`, an entity `roads` places), and copies
-along each road (lamps, posts, kerb stones) into the scatter's
-instances. The terrain's roads section sets the ground's bed; the
-strips set the surface on it, so make the carriageway as wide as
-the section's `width`. Two roads cross at a junction, so give the
-carriageway a higher `y` than the verges: it stays on top. */
+material each, swept along it at the road's own heights and closed
+by sides and an underside 1 m down into the ground (one model,
+`<id>#roads`, an entity `roads` places, and the same solid as a
+trimesh og.Collider, `<id>#roads-collision`, which bridges' decks
+share), and copies along each road (lamps, posts, kerb stones):
+draw and collide kinds into the scatter's instances, entity kinds
+as scene entities. The terrain's roads section levels the ground
+under the road to one base `depth` under it across its `width`
+and `shoulder`; the strips stand on that base, so keep them within
+width / 2 + shoulder of the centre line, end the outermost at
+`-depth` (the levelled ground) so no edge stands over it, and make
+the carriageway as wide as the section's `width`. Two roads cross
+at a junction, so give the carriageway a higher `y` than the
+verges: it stays on top. */
 readonly "ScatterRoads": ({
 /** og.procgen.splineAlong's desc for each road: `kind` is the
-scatter's kind (a draw or collide kind), `seed` forks per road. */
+scatter's kind (a draw or collide kind's copies join the
+instances; an entity kind's are scene entities, such as a lamp
+prefab carrying its og.PointLight), `seed` forks per road. */
 readonly "along"?: ((ReadonlyArray<(Input_scatterDefinitions["ScatterAlong"])> | (number extends ((Input_scatterDefinitions["ScatterAlong"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 /** Whether the surface casts shadows (default false). */
 readonly "castShadows"?: ((boolean) | (null));
@@ -5904,8 +5921,8 @@ readonly "ScatterRole": ("draw" | "collide" | "entity") & (string);
 readonly "ScatterShape": ("box" | "sphere" | "capsule" | "cylinder" | "cone") & (string);
 /** One strip of a road's cross-section and its material. */
 readonly "ScatterStrip": ({
-/** Metres a point stands above the ground, against z-fighting
-(default 0.03). */
+/** Metres every point stands above its profile's, against
+z-fighting with the levelled ground (default 0.03). */
 readonly "lift"?: ((number) | (null));
 /** A material of the library, by name. */
 readonly "material": (string);
@@ -5915,8 +5932,8 @@ readonly "mirror"?: ((boolean) | (null));
 /** Where along the road it is laid (default all). */
 readonly "on"?: (((Input_scatterDefinitions["ScatterRoadOn"])) | ((null)));
 /** Its points, left to right seen along the road: metres right of
-the centre line and up from the ground (a point given twice is
-a hard edge, a kerb's face). */
+the centre line and up from the road's line (a point given
+twice is a hard edge, a kerb's face). */
 readonly "profile": (ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 2 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 2 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 });
 readonly "ScatterTarget": ((({

@@ -1,0 +1,34 @@
+{
+  "breaking": [
+    {
+      "member": "ScatterRoads.strips",
+      "change": "A scatter's road strips are swept at the road's own heights over the base its conform levelled, closed by sides and an underside, and collide: the scatter adds a `roads-collision` entity whose trimesh og.Collider is `<id>#roads-collision`. Strips are no longer draped on the ground, and the road model is no longer held to the style's propFaces.",
+      "fix": "Keep the strips within the terrain section's width / 2 + shoulder; a profile's `y` and `lift` are metres above the road's line, which the section's `depth` lies under."
+    },
+    {
+      "member": "og.TerrainScatter.sway",
+      "change": "Its default is 0 (still), not 1: copies sway only when the game says they do.",
+      "fix": "Set `sway: 1` on grass, flowers and leaves; scatter kinds take `sway` too."
+    }
+  ],
+  "added": [
+    {
+      "member": "ScatterRoads.along",
+      "summary": "An entity kind's copies along a road are scene entities, so a lamp prefab with its og.PointLight can line a road."
+    },
+    {
+      "member": "ScatterKind.sway",
+      "summary": "How much og.Wind sways a scatter kind's drawn copies (default 0)."
+    }
+  ],
+  "fixed": [
+    {
+      "member": "og.TerrainScatter",
+      "summary": "A model whose nodes place its parts (a lamp's pole and head) draws every part where its node puts it; such copies were dropped."
+    },
+    {
+      "member": "ScatterRoads.strips",
+      "summary": "Where roads meet, a strip's edge just past a 16 m cell is cut along the other road's edge instead of collapsing to a spike."
+    }
+  ]
+}

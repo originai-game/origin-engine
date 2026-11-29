@@ -125,6 +125,11 @@ pub enum ModelRole {
     /// budget holds or simplifies it. `og vfx import` says it of every mesh
     /// it writes.
     Effect,
+    /// Generated architecture: a scatter's roads, a district's or
+    /// buildings' model and collision. One mesh spans a whole settlement
+    /// or road network, so a prop's face budget would ruin it; none holds
+    /// it.
+    Architecture,
 }
 
 /// The models of the project at `root` that say what they are
@@ -155,8 +160,8 @@ pub fn model_roles(root: &Path) -> Result<BTreeMap<String, ModelRole>, String> {
 /// What a model says it is ([`ModelRole`]): its checked conform choice, or
 /// the import settings of an external glTF/VOX. `off` is also read here.
 pub(super) fn model_role(s: &super::Source) -> Result<ModelRole, String> {
-    if s.settings.effect_mesh {
-        return Ok(ModelRole::Effect);
+    if s.settings.role != ModelRole::Prop {
+        return Ok(s.settings.role);
     }
     if let Some(model) = &s.authored_model {
         use super::source_schemas::world::model::Conform;

@@ -13,7 +13,7 @@ export default file.terrain({
         sites: { count: 1, spacing: 200, least: 0.05, flatness: 50,
           slope: { min: 0, max: 14, fade: 6 }, height: { min: -100, max: 100, fade: 0 },
           water: { min: 0, max: 1e9, fade: 0 } },
-        section: { width: 5, shoulder: 1.5, depth: 0.3, cutSlope: 1, fillSlope: 1.5 },
+        section: { width: 5, shoulder: 2, depth: 0.05, cutSlope: 1, fillSlope: 1.5 },
         layer: 2,
       },
       { kind: "plots", seed: 3, radius: 110, minWidth: 11, maxWidth: 16, minDepth: 15,

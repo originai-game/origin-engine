@@ -221,7 +221,6 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             };
             let lods = rs.model_lods.get(&whole);
             let mut seen = Vec::new();
-            let mut by_nodes = false;
             for (k, &(mesh, material, _)) in model.iter().enumerate() {
                 if seen.contains(&mesh) {
                     continue;
@@ -231,42 +230,34 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 let picks = lods.and_then(|l| l.parts.get(k)).map_or(Vec::new(), |l| {
                     crate::world::assets::models::scatter_picks(&rs.scene, mesh, l)
                 });
-                // Placed with the impostor's bake, or standing at the
-                // model's origin as made, with the part's own levels.
-                let placed = lods
+                // The part placed where its nodes put it (the load placed
+                // every part a node moves), or standing at the model's
+                // origin as made, with its own levels.
+                let (m, levels) = lods
                     .and_then(|l| l.scatter_meshes.iter().find(|p| p.0 == mesh))
-                    .map(|p| (p.1, p.2))
-                    .or_else(|| {
-                        let made = model.iter().filter(|p| p.0 == mesh);
-                        made.clone().all(|p| p.2 == glam::Mat4::IDENTITY).then(|| {
+                    .map_or_else(
+                        || {
                             let mut levels = [None; 2];
                             let own = lods.and_then(|l| l.parts.get(k));
                             for (to, &p) in levels.iter_mut().zip(&picks) {
                                 *to = own.map(|o| o[p]);
                             }
                             (mesh, levels)
-                        })
-                    });
-                match placed {
-                    Some((m, levels)) => parts.push((
-                        m,
-                        material,
-                        levels,
-                        std::array::from_fn(|level| {
-                            let level = picks.get(level).map_or(level, |p| *p);
-                            lods.map(|l| l.material(k, level + 1, material))
-                        }),
-                    )),
-                    None => by_nodes = true,
-                }
+                        },
+                        |p| (p.1, p.2),
+                    );
+                parts.push((
+                    m,
+                    material,
+                    levels,
+                    std::array::from_fn(|level| {
+                        let level = picks.get(level).map_or(level, |p| *p);
+                        lods.map(|l| l.material(k, level + 1, material))
+                    }),
+                ));
             }
-            if by_nodes || parts.is_empty() {
-                let issue = if by_nodes {
-                    "model has parts its nodes move or scale; cook it with `model { impostor true }`, which places them (and draws far copies as one card)"
-                } else {
-                    "model has no mesh"
-                };
-                skip(rs, issue.into());
+            if parts.is_empty() {
+                skip(rs, "model has no mesh".into());
                 continue;
             }
             lods.and_then(|l| l.impostor.map(|i| i.0))

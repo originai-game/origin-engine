@@ -447,7 +447,7 @@ impl Conform {
     /// (`conform effect`), else a prop's.
     pub(in crate::cook) fn budget(&self, src: &GltfSource) -> (u32, &'static str) {
         match src.role {
-            super::ModelRole::Effect => (0, "propFaces"),
+            super::ModelRole::Effect | super::ModelRole::Architecture => (0, "propFaces"),
             super::ModelRole::Character => (self.character_faces, "characterFaces"),
             super::ModelRole::Prop if src.doc.skins().next().is_some() => {
                 (self.character_faces, "characterFaces")

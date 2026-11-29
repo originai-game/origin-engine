@@ -35459,9 +35459,9 @@ export interface TerrainScatter {
    */
   castShadows: boolean;
   /**
-   * How much og.Wind sways the copies: 1 as it blows, 0 still (stones), between for stiffer stems. Each vertex above the mesh's origin moves by its height, so model the copy with its root at the origin.
+   * How much og.Wind sways the copies: 0 still (the default: stones, lamps, furniture), 1 as it blows (grass, leaves), between for stiffer stems. Each vertex above the mesh's origin moves by its height, so model the copy with its root at the origin.
    *
-   * @default 1
+   * @default 0
    * @range 0..2
    * @tunable
    */

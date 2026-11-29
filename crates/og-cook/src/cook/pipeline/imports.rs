@@ -15,8 +15,10 @@ pub(crate) struct Settings {
     pub pixel: bool,
     /// A generated sheet may already satisfy its renderer's art contract.
     pub conform_off: bool,
-    /// An internally produced effect mesh has no prop face budget.
-    pub effect_mesh: bool,
+    /// What an internally produced model is to the face budgets: an
+    /// effect's mesh or generated architecture (roads, buildings, their
+    /// collision) has none.
+    pub role: crate::cook::conform::ModelRole,
     /// District's internal native stamps, never an author settings document.
     pub carves: Vec<crate::cook::systems::district::terrain::DistrictCarve>,
     /// Imported animation libraries share the same captured model boundary.
@@ -148,7 +150,7 @@ impl Settings {
         h.write(&self.stamp);
         h.write_u64(u64::from(self.pixel));
         h.write_u64(u64::from(self.conform_off));
-        h.write_u64(u64::from(self.effect_mesh));
+        h.write_u64(self.role as u64);
         for (path, bytes) in &self.files {
             h.write_str(path);
             h.write(bytes);

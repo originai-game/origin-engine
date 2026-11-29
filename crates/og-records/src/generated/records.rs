@@ -35581,7 +35581,7 @@ pub const RECORDS: &[RecordDecl] = &[
             FieldDecl {
                 name: "sway",
                 column: "f32",
-                default: "1",
+                default: "0",
                 readonly: false,
                 weak: false,
                 tunable: true,
@@ -35591,7 +35591,7 @@ pub const RECORDS: &[RecordDecl] = &[
                 unit: "",
                 worldspace: "",
                 label: "",
-                doc: doc!("How much og.Wind sways the copies: 1 as it blows, 0 still (stones), between for stiffer stems. Each vertex above the mesh's origin moves by its height, so model the copy with its root at the origin."),
+                doc: doc!("How much og.Wind sways the copies: 0 still (the default: stones, lamps, furniture), 1 as it blows (grass, leaves), between for stiffer stems. Each vertex above the mesh's origin moves by its height, so model the copy with its root at the origin."),
                 variants: &[],
                 capacity: 0,
                 list: 0,

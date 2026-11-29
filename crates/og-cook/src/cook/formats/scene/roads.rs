@@ -1,16 +1,18 @@
-//! A scatter's `roads`: over the projected terrain's cooked surface, each
-//! road its roads stages laid (`settled.roads`) swept as strips of a
-//! cross-section, a material each, into one model (`<id>#roads`), and the
-//! copies laid along each road into the scatter's instance set. Both go
-//! through og-worldgen's spline mechanism, as og.procgen.splineRibbon and
-//! splineAlong do, on the conformed ground the terrain draws.
+//! A scatter's `roads`: each road its projected terrain's roads stages
+//! laid (`settled.roads`) swept as one closed cross-section: its strips,
+//! a material each, at the road's own heights (the conform levelled the
+//! ground under them to one base), closed by sides and an underside down
+//! into the ground, into one model (`<id>#roads`) and its trimesh
+//! collider (`<id>#roads-collision`), a bridge's deck included; and the
+//! copies laid along each road into the scatter's instances or entities.
+//! Both go through og-worldgen's spline mechanism, as
+//! og.procgen.splineRibbon and splineAlong do.
 use crate::cook::source_schemas::{
     desc::Desc,
     procedural::{ScatterRoadOn, ScatterRoads},
 };
 use crate::cook::systems::{district, terrain};
 use og_api::wire;
-use og_render_data::instances::Instance;
 use og_shape::generators::Mesh;
 use og_worldgen::spline::{self, Ground, Line, Ribbon, Station};
 use og_worldgen::{Field, Lattice, Region};
@@ -18,6 +20,12 @@ use std::collections::BTreeMap;
 
 /// The derived output that holds a scatter's road surfaces.
 pub(crate) const ROADS: &str = "roads";
+/// The derived output that holds their collider's mesh.
+pub(crate) const ROADS_COLLISION: &str = "roads-collision";
+/// Metres a road's sides and underside reach below its line: past any
+/// clearance its section leaves under it, so the ground buries them and
+/// they close the solid a collider and a bridge's deck need.
+const UNDERSIDE: f32 = 1.0;
 
 /// The terrain's heights on a lattice from its (-x, -z) corner, and the
 /// metres from that corner to its centre.
@@ -165,8 +173,13 @@ impl Pavement {
                         continue;
                     }
                     let cell = |v: f64| (v / CELL).floor() as i64;
-                    let (x0, x1) = (a.at[0].min(b.at[0]) - outer, a.at[0].max(b.at[0]) + outer);
-                    let (z0, z1) = (a.at[2].min(b.at[2]) - outer, a.at[2].max(b.at[2]) + outer);
+                    // Every cell within a cell of the band: a point there
+                    // finds each segment it lies within CELL of the band
+                    // of, so an edge crossing the band's edge (far
+                    // shorter than a cell) has its distance at both ends.
+                    let pad = outer + CELL;
+                    let (x0, x1) = (a.at[0].min(b.at[0]) - pad, a.at[0].max(b.at[0]) + pad);
+                    let (z0, z1) = (a.at[2].min(b.at[2]) - pad, a.at[2].max(b.at[2]) + pad);
                     for cx in cell(x0)..=cell(x1) {
                         for cz in cell(z0)..=cell(z1) {
                             cells.entry((cx, cz)).or_default().push((i, k));
@@ -179,10 +192,11 @@ impl Pavement {
     }
 
     /// Metres `(x, y, z)` lies outside the band `radius` either side of
-    /// the roads `which` admits (negative inside it; far off when none is
-    /// near); a road more than 1.5 m above or below it is another level (a
-    /// bridge over it). Inside a segment's span the distance is affine, so
-    /// a triangle cut where it crosses 0 is cut along the band's edge.
+    /// the roads `which` admits (negative inside it; CELL, outside, when
+    /// none is within a cell of it); a road more than 1.5 m above or below
+    /// it is another level (a bridge over it). Inside a segment's span the
+    /// distance is affine, so a triangle cut where it crosses 0 is cut
+    /// along the band's edge.
     fn outside(
         &self,
         laid: &Laid,
@@ -191,7 +205,7 @@ impl Pavement {
         which: impl Fn(usize) -> bool,
     ) -> f64 {
         let key = ((x / CELL).floor() as i64, (z / CELL).floor() as i64);
-        let mut best = f64::MAX;
+        let mut best = CELL;
         for &(i, k) in self.cells.get(&key).into_iter().flatten() {
             if !which(i) {
                 continue;
@@ -276,11 +290,11 @@ fn clip(m: &spline::Mesh, keep: &[f64]) -> spline::Mesh {
 
 /// The copies `roads.along` lays along every road, about the terrain's
 /// centre; `kind` checks each layer's kind against the scatter's.
-pub(super) fn along(
+pub(super) fn along<T>(
     f: &terrain::Field,
     roads: &ScatterRoads,
-    kind: &dyn Fn(u32) -> Result<(), String>,
-) -> Result<Vec<Instance>, String> {
+    kind: &dyn Fn(u32) -> Result<T, String>,
+) -> Result<Vec<spline::Laid>, String> {
     let rules = roads.along.as_deref().unwrap_or_default();
     if rules.is_empty() {
         return Ok(Vec::new());
@@ -311,18 +325,23 @@ pub(super) fn along(
                 .map_err(|e| format!("roads.along {k}: {e}"))?;
             // None stands on another road where the two meet.
             placed.retain(|p| pavement.outside(&laid, p.at, pavement.half, |j| j != i) >= 0.0);
-            out.extend(spline::pack(&placed, [laid.half[0], 0.0, laid.half[1]]).instances);
+            out.extend(placed.into_iter().map(|mut p| {
+                p.at[0] -= laid.half[0];
+                p.at[2] -= laid.half[1];
+                p
+            }));
         }
     }
     Ok(out)
 }
 
-/// A glb and the maps it names by the paths its glTF gives.
-pub(super) type Surface = (Vec<u8>, BTreeMap<String, Vec<u8>>);
+/// The roads' glb, its collider's glb, and the maps the first names by
+/// the paths its glTF gives.
+pub(super) type Surface = (Vec<u8>, Vec<u8>, BTreeMap<String, Vec<u8>>);
 
 /// The road surfaces as a glb at `rel`, its strips' materials from
-/// `materials` (a library under `module`), and the maps it names by the
-/// paths its glTF gives.
+/// `materials` (a library under `module`), the same solid as a collider's
+/// glb, and the maps it names by the paths its glTF gives.
 pub(super) fn surface(
     f: &terrain::Field,
     roads: &ScatterRoads,
@@ -334,6 +353,7 @@ pub(super) fn surface(
     let pavement = Pavement::new(&laid, roads);
     let (materials, module) = library;
     let mut acc: BTreeMap<(String, u32), Mesh> = BTreeMap::new();
+    let mut collision = Mesh::default();
     for (k, strip) in roads.strips.iter().enumerate() {
         let m = materials
             .iter()
@@ -349,9 +369,29 @@ pub(super) fn surface(
                         .join(", ")
                 )
             })?;
-        let mut profiles = vec![strip.profile.clone()];
+        // Its section closed: the strip at the road's height (plus its
+        // lift), then down its outer side, back under it and up its inner
+        // side, each corner a hard edge, so the road is a solid its
+        // collider and a bridge's deck share and no edge shows a crack.
+        let lift = strip.lift.unwrap_or(0.03);
+        let close = |open: &[[f32; 2]]| -> Vec<[f32; 2]> {
+            let mut p: Vec<[f32; 2]> = open.iter().map(|q| [q[0], q[1] + lift]).collect();
+            let (first, last) = (p[0], p[p.len() - 1]);
+            p.extend([
+                last,
+                [last[0], -UNDERSIDE],
+                [last[0], -UNDERSIDE],
+                [first[0], -UNDERSIDE],
+                [first[0], -UNDERSIDE],
+                first,
+            ]);
+            p
+        };
+        let mut profiles = vec![close(&strip.profile)];
         if strip.mirror == Some(true) {
-            profiles.push(strip.profile.iter().rev().map(|p| [-p[0], p[1]]).collect());
+            let mirrored: Vec<[f32; 2]> =
+                strip.profile.iter().rev().map(|p| [-p[0], p[1]]).collect();
+            profiles.push(close(&mirrored));
         }
         let on = strip.on.unwrap_or(ScatterRoadOn::All);
         let across =
@@ -378,9 +418,12 @@ pub(super) fn surface(
                             },
                             from: from as f32,
                             to: to as f32,
-                            drape: on != ScatterRoadOn::Bridge,
-                            lift: strip.lift.unwrap_or(0.03),
-                            follow: bridges.clone(),
+                            // At the road's own heights, over the base the
+                            // conform levelled under it: never draped on
+                            // a ground drawn at 2 m.
+                            drape: false,
+                            lift: 0.0,
+                            follow: Vec::new(),
                             widths: Vec::new(),
                             v: Vec::new(),
                         },
@@ -425,6 +468,15 @@ pub(super) fn surface(
                         .extend(swept.uvs.as_chunks::<2>().0.iter().copied());
                     mesh.colors.resize(mesh.positions.len(), [1.0; 4]);
                     mesh.indices.extend(swept.indices.iter().map(|i| first + i));
+                    let base = collision.positions.len() as u32;
+                    collision.positions.extend(
+                        swept.positions.as_chunks::<3>().0.iter().map(|p| {
+                            [p[0] - laid.half[0] as f32, p[1], p[2] - laid.half[1] as f32]
+                        }),
+                    );
+                    collision
+                        .indices
+                        .extend(swept.indices.iter().map(|i| base + i));
                 }
             }
         }
@@ -441,5 +493,9 @@ pub(super) fn surface(
     let images = district::library_images(rel, &used_owned, module, generated)?;
     let depth = rel.matches('/').count();
     let uri = |id: &str| format!("{}{id}", "../".repeat(depth));
-    Ok((district::glb::write(&acc, &used, &uri)?, images))
+    Ok((
+        district::glb::write(&acc, &used, &uri)?,
+        district::buildings::collision_glb(&collision)?,
+        images,
+    ))
 }

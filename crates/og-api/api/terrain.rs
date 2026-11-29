@@ -191,8 +191,8 @@ pub struct TerrainScatter {
     /// Whether the copies cast shadows (grass usually does not: three.js meshes cast only with castShadow set).
     #[og::default(true)]
     pub castShadows: bool,
-    /// How much og.Wind sways the copies: 1 as it blows, 0 still (stones), between for stiffer stems. Each vertex above the mesh's origin moves by its height, so model the copy with its root at the origin.
-    #[og::default(1)]
+    /// How much og.Wind sways the copies: 0 still (the default: stones, lamps, furniture), 1 as it blows (grass, leaves), between for stiffer stems. Each vertex above the mesh's origin moves by its height, so model the copy with its root at the origin.
+    #[og::default(0)]
     #[og::min(0)]
     #[og::max(2)]
     #[og::tunable]

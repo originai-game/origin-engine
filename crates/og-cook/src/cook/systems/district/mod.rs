@@ -246,6 +246,7 @@ pub(crate) fn expand(
         for (rel, glb) in out.models {
             let mut source = made(rel, &crate::cook::model::MODEL, glb);
             source.settings.files = images.clone();
+            source.settings.role = crate::cook::conform::ModelRole::Architecture;
             extra.push(source);
         }
     }

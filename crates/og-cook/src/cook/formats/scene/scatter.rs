@@ -670,15 +670,20 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
     // Copies along the projected terrain's roads.
     if let Some(roads) = &input.roads {
         let f = surface.ok_or("scatter roads need project")?;
-        let check = |k: u32| match kind_of(k, "roads.along")? {
-            ScatterRole::Entity => Err(format!(
-                "scatter roads.along: kind {k} is an entity kind; along lays draw and collide kinds"
-            )),
-            _ => Ok(()),
-        };
-        out.set
-            .instances
-            .extend(super::roads::along(f, roads, &check)?);
+        let role = |k: u32| kind_of(k, "roads.along");
+        for l in super::roads::along(f, roads, &role)? {
+            // An entity kind's copies are scene entities (a lamp prefab
+            // with its light), the rest the instance set's.
+            let at = Vec3::new(l.at[0] as f32, l.at[1] as f32, l.at[2] as f32);
+            if *role(u32::from(l.kind))? == ScatterRole::Entity {
+                out.entities
+                    .push((u32::from(l.kind), at, l.rotation, l.scale));
+            } else {
+                out.set
+                    .instances
+                    .push(Instance::new(at, l.rotation, l.scale, l.kind, l.tags));
+            }
+        }
     }
     Ok(out)
 }
@@ -844,7 +849,7 @@ fn make(
     s: &Source,
     graph: &Graph,
     libraries: &Result<district::Libraries, String>,
-) -> Result<(Document, Option<Source>), String> {
+) -> Result<(Document, Vec<Source>), String> {
     let input: ScatterInput = s.input()?;
     let placed = placement(s, graph)?;
     if let Some(i) = placed.outside.first() {
@@ -895,6 +900,7 @@ fn make(
                 "castShadows": kind.cast_shadows.unwrap_or(true),
                 "colorVariation": kind.color_variation.unwrap_or(0.0),
                 "hueVariation": kind.hue_variation.unwrap_or(0.0),
+                "sway": kind.sway.unwrap_or(0.0),
             },
         });
         if let Some(c) = &kind.collider {
@@ -942,6 +948,7 @@ fn make(
                 "castShadows": kind.cast_shadows.unwrap_or(true),
                 "colorVariation": kind.color_variation.unwrap_or(0.0),
                 "hueVariation": kind.hue_variation.unwrap_or(0.0),
+                "sway": kind.sway.unwrap_or(0.0),
                 "gpuPlacement": true,
             },
         });
@@ -986,6 +993,7 @@ fn make(
     // The road surfaces: one model, drawn by an entity at the scatter's
     // (the terrain's) frame.
     let mut model = None;
+    let mut collider = None;
     if let Some(roads) = &input.roads {
         let field = input
             .project
@@ -1003,7 +1011,16 @@ fn make(
                 )
             })?;
         let rel = format!("{}#{}", s.rel, super::roads::ROADS);
-        let (glb, images) = super::roads::surface(field, roads, &rel, library, generated)?;
+        let (glb, solid, images) = super::roads::surface(field, roads, &rel, library, generated)?;
+        let solid_rel = format!("{}#{}", s.rel, super::roads::ROADS_COLLISION);
+        let mut collision =
+            Source::made(root, solid_rel.clone(), &crate::cook::model::MODEL, solid);
+        // Made after the sources' models were loaded, as the surface's.
+        collision.gltf = Some(crate::cook::model::load_with(&collision.bytes, &|f| {
+            Err(format!("{f}: a collider names no files"))
+        })?);
+        collision.settings.role = crate::cook::conform::ModelRole::Architecture;
+        collider = Some(collision);
         let mut source = Source::made(root, rel.clone(), &crate::cook::model::MODEL, glb);
         let read = |file: &str| {
             images
@@ -1013,6 +1030,7 @@ fn make(
         };
         source.gltf = Some(crate::cook::model::load_with(&source.bytes, &read)?);
         source.settings.files = images;
+        source.settings.role = crate::cook::conform::ModelRole::Architecture;
         model = Some(source);
         doc.scene.entities.push(
             serde_json::from_value(json!({
@@ -1026,9 +1044,20 @@ fn make(
             }))
             .map_err(|e| e.to_string())?,
         );
+        // The roads and their bridges stand: a trimesh of the same solid.
+        doc.scene.entities.push(
+            serde_json::from_value(json!({
+                "name": "roads-collision",
+                "components": {
+                    "og.Transform": {"position": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": [1, 1, 1]},
+                    "og.Collider": {"shape": "trimesh", "mesh": {"$ogRef": solid_rel}},
+                },
+            }))
+            .map_err(|e| e.to_string())?,
+        );
     }
     doc.instances = Some(std::sync::Arc::new(placed.set.encode()));
-    Ok((doc, model))
+    Ok((doc, model.into_iter().chain(collider).collect()))
 }
 
 pub(crate) fn expand(root: &std::path::Path, sources: &mut Vec<Source>, graph: &Graph) {
