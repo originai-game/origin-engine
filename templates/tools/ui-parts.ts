@@ -637,6 +637,15 @@ function neon(): Pack {
   c.paint(under, "#ffffff", 0.4);
   // The underline sits in the fixed bottom slice, so a taller entry (a label over a line) keeps it under its last line.
   p.add("entry-on", c.image(), [0, 16 * S, 7 * S, 16 * S]);
+  // A selected row (Row.frame.selected): the current entry's wash and underline on the dark glass,
+  // opaque, so on a light page its words keep the dark ground they are inked for.
+  c = new Canvas(ew, eh);
+  c.paint(c.mask(() => 1), NE.glass.slice(0, 7));
+  c.paint(c.mask((x, y) => (y < eh - 5 * S ? clamp01(1 - x / ew) : 0)), NE.magenta, 0.28);
+  c.paint(c.blur(under, 3 * S), NE.magenta, 0.9);
+  c.paint(under, NE.magenta);
+  c.paint(under, "#ffffff", 0.4);
+  p.add("row-on", c.image(), [0, 16 * S, 7 * S, 16 * S]);
   // cursor: a lit chevron
   c = new Canvas(16 * S, 20 * S);
   const chev = c.poly(pts(S, 3, 3, 7, 3, 13, 10, 7, 17, 3, 17, 9, 10));

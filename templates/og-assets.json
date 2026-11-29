@@ -3967,6 +3967,12 @@
       "visibility": "public"
     },
     {
+      "path": "styles/shared/ui/neon/row-on.png",
+      "sha256": "41784cd7e20d947ef968bd44998808f89c7f1088f34dde427bc3f7d63bcdae5a",
+      "size": 4403,
+      "visibility": "public"
+    },
+    {
       "path": "styles/shared/ui/neon/slot.png",
       "sha256": "3cf3b40a601ab8e3b75cc09da4769c62d037aee571fb74e073f8a4355fa0128a",
       "size": 10267,
