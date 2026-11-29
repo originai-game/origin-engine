@@ -23,7 +23,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `slope` | `number` | `18` | 0 … 90 | `deg` | — | The steepest a plot's ground may be. |
 | `level` | `boolean` | `true` | — | — | — | Level each plot to its mean height. |
 | `bank` | `number` | `6` | ≥ 0 | `m` | — | Metres a levelled plot blends back to the ground over. |
-| `layer` | `number \| null` | `null` | — | — | — | The control-map layer the plots paint, over what the materials painted (0 to 15); absent paints none. |
+| `layer` | `number \| null` | `null` | — | — | — | The control-map layer the plots paint when this stage runs, over earlier stages' paint and under later ones' (0 to 15); absent paints none. |
 
 ```rust
 /// Plots laid along the latest roads stage's roads within `radius` of its sites: rectangles against the road, a drawn frontage set back from its centre line and a drawn depth away from it. A plot is kept when its ground is dry, off every road and earlier plot, and no steeper than `slope`; `level` levels it to its mean height, blending back to the ground over `bank`.
@@ -80,7 +80,7 @@ pub struct PlotsDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub bank: f32,
-    /// The control-map layer the plots paint, over what the materials painted (0 to 15); absent paints none.
+    /// The control-map layer the plots paint when this stage runs, over earlier stages' paint and under later ones' (0 to 15); absent paints none.
     pub layer: Option<u32>,
 }
 ```

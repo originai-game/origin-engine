@@ -5070,7 +5070,7 @@ export interface PlotsDesc {
    */
   readonly bank?: number;
   /**
-   * The control-map layer the plots paint, over what the materials painted (0 to 15); absent paints none.
+   * The control-map layer the plots paint when this stage runs, over earlier stages' paint and under later ones' (0 to 15); absent paints none.
    *
    * @default null
    */
@@ -5154,7 +5154,7 @@ export interface RoadsDesc {
    */
   readonly smooth?: number;
   /**
-   * The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the materials painted; absent paints none. 0 to 15.
+   * The control-map layer the roads paint when this stage runs (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.
    *
    * @default null
    */
@@ -5619,11 +5619,11 @@ export type TerrainStage =
   | ({ readonly kind: "preserve" } & PreserveDesc)
   /** The material control map over the heights as they stand. */
   | ({ readonly kind: "materials" } & MaterialsDesc)
-  /** Roads routed over the heights and conformed into them. */
+  /** Roads routed over the heights and conformed into them; a later stage that moves the ground carries their stations with it, except on bridges. */
   | ({ readonly kind: "roads" } & RoadsDesc)
-  /** Plots along the latest roads stage's roads, near its sites. */
+  /** Plots along the latest roads stage's roads, near its sites; their heights and slope are read from the final ground. */
   | ({ readonly kind: "plots" } & PlotsDesc)
-  /** An edit layer over everything before it. */
+  /** An edit layer over everything before it; one that moves the ground is listed before the water stage, while paint, holes and fills may follow it. */
   | ({ readonly kind: "edit" } & TerrainEditDesc);
 
 /**

@@ -317,11 +317,11 @@ impl Tiled {
         let mut wanted = vec![out.heights];
         wanted.extend(&out.lengths);
         wanted.extend(out.gathered);
-        for (w, l, _) in &out.roads {
+        for (l, _, w, _) in &out.roads {
             wanted.extend([*w, *l]);
         }
         wanted.extend(&out.sites);
-        for (k, p, _) in &out.plots {
+        for (p, k, _) in &out.plots {
             wanted.extend([*k, *p]);
         }
         wanted.extend(out.water.iter().flatten());
@@ -346,7 +346,7 @@ impl Tiled {
         };
         let mut graded = Vec::new();
         let mut roads = Vec::new();
-        for (_, _, layer) in &out.roads {
+        for (_, _, _, layer) in &out.roads {
             let (Some(Layer::F32(weight)), Some(Layer::Table(lines))) =
                 (layers.next(), layers.next())
             else {

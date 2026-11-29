@@ -23256,7 +23256,7 @@
               "type": "null"
             }
           ],
-          "description": "The control-map layer the plots paint, over what the materials painted (0 to 15); absent paints none.",
+          "description": "The control-map layer the plots paint when this stage runs, over earlier stages' paint and under later ones' (0 to 15); absent paints none.",
           "default": null
         }
       },
@@ -23356,7 +23356,7 @@
               "type": "null"
             }
           ],
-          "description": "The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the materials painted; absent paints none. 0 to 15.",
+          "description": "The control-map layer the roads paint when this stage runs (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.",
           "default": null
         }
       },
@@ -24561,7 +24561,7 @@
           "x-og-payload": "MaterialsDesc"
         },
         {
-          "description": "Roads routed over the heights and conformed into them.",
+          "description": "Roads routed over the heights and conformed into them; a later stage that moves the ground carries their stations with it, except on bridges.",
           "type": "object",
           "properties": {
             "kind": {
@@ -24655,7 +24655,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the materials painted; absent paints none. 0 to 15.",
+              "description": "The control-map layer the roads paint when this stage runs (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.",
               "default": null
             }
           },
@@ -24666,7 +24666,7 @@
           "x-og-payload": "RoadsDesc"
         },
         {
-          "description": "Plots along the latest roads stage's roads, near its sites.",
+          "description": "Plots along the latest roads stage's roads, near its sites; their heights and slope are read from the final ground.",
           "type": "object",
           "properties": {
             "kind": {
@@ -24759,7 +24759,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The control-map layer the plots paint, over what the materials painted (0 to 15); absent paints none.",
+              "description": "The control-map layer the plots paint when this stage runs, over earlier stages' paint and under later ones' (0 to 15); absent paints none.",
               "default": null
             }
           },
@@ -24770,7 +24770,7 @@
           "x-og-payload": "PlotsDesc"
         },
         {
-          "description": "An edit layer over everything before it.",
+          "description": "An edit layer over everything before it; one that moves the ground is listed before the water stage, while paint, holes and fills may follow it.",
           "type": "object",
           "properties": {
             "kind": {

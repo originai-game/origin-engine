@@ -6,7 +6,7 @@
     },
     {
       "member": "TerrainDesc.stages plots",
-      "summary": "A `plots` stage lays rectangular plots along the latest roads stage's roads within `radius` of its sites. Each has a seeded frontage and depth, is set back from the road's centre, and keeps clear of roads, water and other plots, up to `slope` degrees. With `level` it is levelled to its mean height and blended back to the ground over `bank`; `layer` paints the plots onto the control map. HeightmapResult.settlement.plots returns each TerrainPlot: a counter-clockwise footprint whose first edge is the frontage on its road, the ground's mean, lowest and highest height and slope, and its site and road. These are the plots buildings and placement fill."
+      "summary": "A `plots` stage lays rectangular plots along the latest roads stage's roads within `radius` of its sites. Each has a seeded frontage and depth, is set back from the road's centre, and keeps clear of roads, water and other plots, up to `slope` degrees. With `level` it is levelled to its mean height and blended back to the ground over `bank`; `layer` paints the plots onto the control map when the stage runs, under later stages' paint. HeightmapResult.settlement.plots returns each TerrainPlot: a counter-clockwise footprint whose first edge is the frontage on its road, the ground's mean, lowest and highest height and slope measured on the final ground (after any later edit), and its site and road. These are the plots buildings and placement fill."
     }
   ],
   "fixed": [

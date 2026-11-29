@@ -380,6 +380,17 @@ fn samples(lattice: &Lattice, f: &Field<f32>, q: &[[f64; 2]; 4], grow: f64) -> V
     out
 }
 
+/// The ground inside footprint `q` (lattice metres) on `h`: mean, lowest,
+/// highest and slope (degrees); none when no sample falls inside it.
+pub(crate) fn measure(
+    lattice: &Lattice,
+    h: &Field<f32>,
+    q: &[[f64; 2]; 4],
+) -> Option<(f32, f32, f32, f32)> {
+    let at = samples(lattice, h, q, 0.0);
+    (!at.is_empty()).then(|| ground(lattice, h, &at))
+}
+
 /// The ground inside a plot: mean, lowest, highest and slope (degrees).
 fn ground(lattice: &Lattice, h: &Field<f32>, at: &[(usize, usize)]) -> (f32, f32, f32, f32) {
     let n = at.len() as f64;

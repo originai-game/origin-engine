@@ -84,14 +84,18 @@ pub enum Step {
     },
     /// Roads routed over the heights as they stand (their rivers from the
     /// latest flow, when there is one) and conformed into them; `layer`
-    /// paints their weight onto that control-map layer once the
-    /// materials have made it. Points are terrain-centred metres.
+    /// paints their weight onto that control-map layer as the step runs,
+    /// over what earlier steps painted and under what later ones paint.
+    /// Points are terrain-centred metres. A later step that moves the
+    /// ground carries the stored stations with it (bridges keep theirs).
     Roads {
         roads: crate::road::Roads,
         layer: Option<u32>,
     },
     /// Plots along the latest roads step's roads, near its sites; `layer`
-    /// paints them onto that control-map layer.
+    /// paints them onto that control-map layer as the step runs. Each
+    /// plot's stored ground (mean, lowest, highest, slope) is measured on
+    /// the final heights.
     Plots {
         plots: crate::settle::Plots,
         layer: Option<u32>,
@@ -132,12 +136,13 @@ pub struct Outputs {
     pub control: Vec<Port>,
     /// River lengths in metres, summed in order as `f32`.
     pub lengths: Vec<Port>,
-    /// Each roads step's weight field, its roads' stations (a table) and
-    /// the layer it paints.
-    pub roads: Vec<(Port, Port, Option<u32>)>,
+    /// Each roads step's roads' stations (a table), the heights it left
+    /// (which later steps' moves of the ground are read against), its
+    /// weight field and the layer it paints.
+    pub roads: Vec<(Port, Port, Port, Option<u32>)>,
     /// Each roads step's sites (a table).
     pub sites: Vec<Port>,
-    /// Each plots step's mask, its plots (a table) and the layer it paints.
+    /// Each plots step's plots (a table), its mask and the layer it paints.
     pub plots: Vec<(Port, Port, Option<u32>)>,
     /// The water step's rivers, lakes and lake map.
     pub water: Option<[Port; 3]>,
@@ -340,12 +345,9 @@ impl Recipe {
                     roads.check().map_err(|e| format!("stages[{i}]: {e}"))?;
                     if let Some(l) = layer {
                         whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-                        if !detail_materials
-                            && !self.steps.iter().any(|s| matches!(s, Step::Materials(_)))
-                        {
-                            return Err(format!(
-                                "stages[{i}]: a road layer paints the materials' control map; list a materials stage"
-                            ));
+                        // A tiled world paints it over the detail level's materials.
+                        if !detail_materials {
+                            painted.get_or_insert_with(|| format!("the road layer of stages[{i}]"));
                         }
                     }
                     if (roads.ford_at > 0.0 || roads.deep_at > 0.0) && !flowed {
@@ -366,12 +368,9 @@ impl Recipe {
                     }
                     if let Some(l) = layer {
                         whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-                        if !detail_materials
-                            && !self.steps.iter().any(|s| matches!(s, Step::Materials(_)))
-                        {
-                            return Err(format!(
-                                "stages[{i}]: a plot layer paints the materials' control map; list a materials stage"
-                            ));
+                        // A tiled world paints it over the detail level's materials.
+                        if !detail_materials {
+                            painted.get_or_insert_with(|| format!("the plot layer of stages[{i}]"));
                         }
                     }
                 }
@@ -593,8 +592,12 @@ impl Recipe {
                         },
                         &inputs,
                     )?;
-                    roads.push((g.port(at, "weight")?, g.port(at, "lines")?, *layer));
+                    let w = g.port(at, "weight")?;
+                    roads.push((g.port(at, "lines")?, g.port(at, "heights")?, w, *layer));
                     sites.push(g.port(at, "sites")?);
+                    if let Some(l) = layer {
+                        control = paint_step(&mut g, w, *l, &control)?;
+                    }
                     laid = Some([
                         g.port(at, "blocked")?,
                         g.port(at, "lines")?,
@@ -606,7 +609,11 @@ impl Recipe {
                     let [b, l, s] = laid.ok_or("plots: list a roads step before them")?;
                     let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
                     let at = g.add(PlotsStage { plots: *p, half }, &[heights, b, l, s])?;
-                    plots.push((g.port(at, "mask")?, g.port(at, "plots")?, *layer));
+                    let w = g.port(at, "mask")?;
+                    plots.push((g.port(at, "plots")?, w, *layer));
+                    if let Some(l) = layer {
+                        control = paint_step(&mut g, w, *l, &control)?;
+                    }
                     at
                 }
                 Step::Materials(m) => {
@@ -714,13 +721,11 @@ impl Recipe {
         wanted.extend(&out.control);
         wanted.extend(out.holes);
         wanted.extend(&out.lengths);
-        for (w, l, _) in &out.roads {
-            wanted.extend([*w, *l]);
+        for (l, h, _, _) in &out.roads {
+            wanted.extend([*l, *h]);
         }
         wanted.extend(&out.sites);
-        for (m, p, _) in &out.plots {
-            wanted.extend([*m, *p]);
-        }
+        wanted.extend(out.plots.iter().map(|p| p.0));
         wanted.extend(out.water.iter().flatten());
         let region = self.region();
         let eval = g.eval_observed(
@@ -765,17 +770,33 @@ impl Recipe {
         for _ in &out.lengths {
             river_length += layers.next().ok_or("a river length is missing")?.number()? as f32;
         }
+        let lattice = self.lattice();
+        let last = Field {
+            region: self.region(),
+            data: heights.clone(),
+        };
+        let half = [
+            f64::from(self.extent()[0]) * 0.5,
+            f64::from(self.extent()[1]) * 0.5,
+        ];
         let mut roads = Vec::new();
-        for (_, _, layer) in &out.roads {
-            let (Some(Layer::F32(weight)), Some(Layer::Table(lines))) =
+        for _ in &out.roads {
+            let (Some(Layer::Table(lines)), Some(Layer::F32(laid))) =
                 (layers.next(), layers.next())
             else {
-                return Err("a roads stage's weight or lines are missing".into());
+                return Err("a roads stage's lines or heights are missing".into());
             };
-            if let (Some(l), Some(control)) = (layer, control.as_mut()) {
-                paint(control, &weight.data, *l as usize);
+            for mut road in super::Road::from_table(&lines) {
+                // The ground later steps moved carries the road with it.
+                for s in &mut road.stations {
+                    let bridged = road.bridges.iter().any(|b| s[3] >= b[0] && s[3] <= b[1]);
+                    if !bridged {
+                        let (x, z) = (f64::from(s[0]) + half[0], f64::from(s[2]) + half[1]);
+                        s[1] += sample(&lattice, &last, x, z) - sample(&lattice, &laid, x, z);
+                    }
+                }
+                roads.push(road);
             }
-            roads.extend(super::Road::from_table(&lines));
         }
         let mut sites = Vec::new();
         for _ in &out.sites {
@@ -791,16 +812,22 @@ impl Recipe {
             );
         }
         let mut plots = Vec::new();
-        for (_, _, layer) in &out.plots {
-            let (Some(Layer::F32(mask)), Some(Layer::Table(table))) =
-                (layers.next(), layers.next())
-            else {
-                return Err("a plots stage's mask or plots are missing".into());
+        for _ in &out.plots {
+            let Some(Layer::Table(table)) = layers.next() else {
+                return Err("a plots stage's plots are missing".into());
             };
-            if let (Some(l), Some(control)) = (layer, control.as_mut()) {
-                paint(control, &mask.data, *l as usize);
+            for mut p in super::Plot::from_table(&table) {
+                // Its ground as the last step left it.
+                let q = p
+                    .footprint
+                    .map(|[x, z]| [f64::from(x) + half[0], f64::from(z) + half[1]]);
+                if let Some((height, low, high, slope)) =
+                    crate::settle::measure(&lattice, &last, &q)
+                {
+                    (p.height, p.low, p.high, p.slope) = (height, low, high, slope);
+                }
+                plots.push(p);
             }
-            plots.extend(super::Plot::from_table(&table));
         }
         let water = match out.water {
             Some(_) => {
@@ -854,6 +881,45 @@ pub(super) fn paint(control: &mut [u8], weight: &[f32], layer: usize) {
             }
         }
     }
+}
+
+/// A paint node over `control` (no pages yet: blank ones) writing
+/// `weight` onto `layer`; its control pages.
+fn paint_step(
+    g: &mut Graph,
+    weight: Port,
+    layer: u32,
+    control: &[Port],
+) -> Result<Vec<Port>, String> {
+    let pages = [control.len(), control.len().max(layer as usize / 4 + 1)];
+    let mut inputs = vec![weight];
+    inputs.extend(control);
+    let at = g.add(PaintStage { layer, pages }, &inputs)?;
+    Ok((0..pages[1]).map(|slot| Port { node: at, slot }).collect())
+}
+
+/// `f` at lattice metres (x, z), bilinear between its samples and clamped
+/// to its edge.
+fn sample(lattice: &Lattice, f: &Field<f32>, x: f64, z: f64) -> f32 {
+    let first = lattice.position(f.region.index(0, 0));
+    let at = |v: f64, o: f64, s: f64, n: usize| {
+        let t = ((v - o) / s).clamp(0.0, (n - 1) as f64);
+        let i = (t.floor() as usize).min(n.saturating_sub(2));
+        (i, (t - i as f64) as f32)
+    };
+    let (c, tx) = at(x, first[0], lattice.spacing[0], f.region.columns());
+    let (r, tz) = at(z, first[1], lattice.spacing[1], f.region.rows());
+    let (c1, r1) = (
+        (c + 1).min(f.region.columns() - 1),
+        (r + 1).min(f.region.rows() - 1),
+    );
+    let top = lerp(f.at(c, r), f.at(c1, r), tx);
+    let bottom = lerp(f.at(c, r1), f.at(c1, r1), tx);
+    lerp(top, bottom, tz)
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
 }
 
 // ── stages ───────────────────────────────────────────────────────────────
@@ -1250,6 +1316,63 @@ impl Stage for ClampStage {
         let [a, b] = self.0;
         let v = i[0].f32()?.data.iter().map(|x| x.clamp(a.min(b), a.max(b)));
         Ok(vec![heights(cx, v.collect())])
+    }
+}
+
+/// The inputs of a paint node: its weight, then the control pages.
+const PAINT_READS: [&str; 5] = ["weight", "control0", "control1", "control2", "control3"];
+
+/// A roads or plots step's weight painted onto one control-map layer:
+/// each sample's weights scaled by 1 − w, then w added to the layer's
+/// channel. `pages`: those it reads and those it writes (blank ones added
+/// up to the layer's).
+struct PaintStage {
+    layer: u32,
+    pages: [usize; 2],
+}
+
+impl Stage for PaintStage {
+    fn kind(&self) -> &'static str {
+        "paint"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        &PAINT_READS[..1 + self.pages[0]]
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        &PAGES[..self.pages[1]]
+    }
+    fn reach(&self) -> Reach {
+        Reach::Local(0)
+    }
+    fn params(&self, h: &mut StableHasher) {
+        h.write_u32(self.layer);
+        h.write_u32(self.pages[1] as u32);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let weight = i[0].f32()?;
+        let mut pages = i[1..]
+            .iter()
+            .map(|l| match l {
+                Layer::Rgba8(p) => Ok(p.clone()),
+                _ => Err("paint: expected a control page".to_string()),
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        while pages.len() < self.pages[1] {
+            pages.push(Field::from_fn(cx.region, |_, _| [0; 4]));
+        }
+        let n = weight.data.len();
+        let mut flat: Vec<u8> = pages
+            .iter()
+            .flat_map(|p| p.data.iter().flatten())
+            .copied()
+            .collect();
+        paint(&mut flat, &weight.data, self.layer as usize);
+        for (page, bytes) in pages.iter_mut().zip(flat.chunks_exact(n * 4)) {
+            for (v, b) in page.data.iter_mut().zip(bytes.as_chunks::<4>().0) {
+                *v = *b;
+            }
+        }
+        Ok(pages.into_iter().map(Layer::Rgba8).collect())
     }
 }
 

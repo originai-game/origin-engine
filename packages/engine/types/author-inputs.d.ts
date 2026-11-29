@@ -6787,7 +6787,7 @@ readonly "deep"?: (number);
 /** Samples of gathered flow at which a river is water a road fords; 0: rivers are not water. */
 readonly "ford"?: (number);
 readonly "kind": ("roads");
-/** The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the materials painted; absent paints none. 0 to 15. */
+/** The control-map layer the roads paint when this stage runs (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15. */
 readonly "layer"?: (((number)) | ((null)));
 /** Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree). */
 readonly "loops"?: (number);
@@ -6809,7 +6809,7 @@ readonly "bank"?: (number);
 /** Metres between two plots along a road. */
 readonly "gap"?: (number);
 readonly "kind": ("plots");
-/** The control-map layer the plots paint, over what the materials painted (0 to 15); absent paints none. */
+/** The control-map layer the plots paint when this stage runs, over earlier stages' paint and under later ones' (0 to 15); absent paints none. */
 readonly "layer"?: (((number)) | ((null)));
 /** Level each plot to its mean height. */
 readonly "level"?: (boolean);
