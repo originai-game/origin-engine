@@ -21,7 +21,7 @@ Tagged by `kind`.
 | `kind: "clamp"` | [`ClampDesc`](../procgen/type-ClampDesc.md#type-ClampDesc) | The heights limited to a range. |
 | `kind: "channels"` | [`ChannelsDesc`](../procgen/type-ChannelsDesc.md#type-ChannelsDesc) | Authored channels. |
 | `kind: "preserve"` | [`PreserveDesc`](../procgen/type-PreserveDesc.md#type-PreserveDesc) | Blends back toward the source. |
-| `kind: "materials"` | [`MaterialsDesc`](../procgen/type-MaterialsDesc.md#type-MaterialsDesc) | The material control map over the heights as they stand. |
+| `kind: "materials"` | [`MaterialsDesc`](../procgen/type-MaterialsDesc.md#type-MaterialsDesc) | The material control map over the final heights: listed after every stage that moves the ground (roads, plots and edits that move it included), so its slopes, heights and cuts are the ones drawn; what roads, plots and edits paint lies over it. |
 | `kind: "roads"` | [`RoadsDesc`](../procgen/type-RoadsDesc.md#type-RoadsDesc) | Roads routed over the heights and conformed into them; a later stage that moves the ground carries their stations with it, except on bridges. |
 | `kind: "plots"` | [`PlotsDesc`](../procgen/type-PlotsDesc.md#type-PlotsDesc) | Plots along the latest roads stage's roads, near its sites; their heights and slope are read from the final ground. |
 | `kind: "edit"` | [`TerrainEditDesc`](../procgen/type-TerrainEditDesc.md#type-TerrainEditDesc) | An edit layer over everything before it; one that moves the ground is listed before the water stage, while paint, holes and fills may follow it. |
@@ -48,7 +48,7 @@ pub enum TerrainStage {
     channels(ChannelsDesc),
     /// Blends back toward the source.
     preserve(PreserveDesc),
-    /// The material control map over the heights as they stand.
+    /// The material control map over the final heights: listed after every stage that moves the ground (roads, plots and edits that move it included), so its slopes, heights and cuts are the ones drawn; what roads, plots and edits paint lies over it.
     materials(MaterialsDesc),
     /// Roads routed over the heights and conformed into them; a later stage that moves the ground carries their stations with it, except on bridges.
     roads(RoadsDesc),

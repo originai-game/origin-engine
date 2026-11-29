@@ -5105,7 +5105,7 @@ export interface PlotsDesc {
    */
   readonly bank?: number;
   /**
-   * The control-map layer the plots paint when this stage runs, over earlier stages' paint and under later ones' (0 to 15); absent paints none.
+   * The layer the plots paint into the terrain's paint overlay, laid over the materials, over earlier stages' paint and under later ones' (0 to 15); absent paints none.
    *
    * @default null
    */
@@ -5189,7 +5189,7 @@ export interface RoadsDesc {
    */
   readonly smooth?: number;
   /**
-   * The control-map layer the roads paint when this stage runs (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.
+   * The layer the roads paint into the terrain's paint overlay, laid over the materials (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.
    *
    * @default null
    */
@@ -5461,7 +5461,7 @@ export interface EditStampDesc {
 }
 
 /**
- * Paints one material layer into the control map inside an area, easing out over `falloff`; the terrain's first layer everywhere when it has no control map yet.
+ * Paints one material layer into the terrain's paint overlay inside an area, easing out over `falloff`: laid over the materials, as the roads' and plots' paint is.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -5611,7 +5611,7 @@ export interface EditMaskDesc {
 }
 
 /**
- * An edit layer: hand edits laid over the heights, the control map and the holes as the stages before it left them, in metres about the terrain's centre. Positions are metres, never samples, and heights it does not state come from the ground it receives, so the edits hold when the seed, the samples or an earlier stage change; editing one re-runs this stage and the stages after it.
+ * An edit layer: hand edits laid over the heights, the paint overlay and the holes as the stages before it left them, in metres about the terrain's centre. Positions are metres, never samples, and heights it does not state come from the ground it receives, so the edits hold when the seed, the samples or an earlier stage change; editing one re-runs this stage and the stages after it.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -5652,7 +5652,7 @@ export type TerrainStage =
   | ({ readonly kind: "channels" } & ChannelsDesc)
   /** Blends back toward the source. */
   | ({ readonly kind: "preserve" } & PreserveDesc)
-  /** The material control map over the heights as they stand. */
+  /** The material control map over the final heights: listed after every stage that moves the ground (roads, plots and edits that move it included), so its slopes, heights and cuts are the ones drawn; what roads, plots and edits paint lies over it. */
   | ({ readonly kind: "materials" } & MaterialsDesc)
   /** Roads routed over the heights and conformed into them; a later stage that moves the ground carries their stations with it, except on bridges. */
   | ({ readonly kind: "roads" } & RoadsDesc)
@@ -5978,7 +5978,7 @@ export interface HeightmapResult {
   /** Row-major heights in metres (`columns * rows`). */
   readonly heights: Float32Array;
   /**
-   * RGBA8 material control-map pages (`columns * rows * 4 * pages`) from the materials stage and paint stages, or null when no stage wrote one.
+   * RGBA8 material control-map pages (`columns * rows * 4 * pages`) from the materials stage with the roads', plots' and edits' paint over it, or null when no stage wrote one.
    */
   readonly control: Uint8Array | null;
   /** What its roads and plots stages laid; empty lists without them. */

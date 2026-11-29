@@ -102,11 +102,11 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`EditSmoothDesc`](procgen/type-EditSmoothDesc.md) | desc struct |  | Smooths the ground inside an area toward its local average (three box passes, about a Gaussian), easing out over `falloff`. |
 | [`EditStampBlend`](procgen/type-EditStampBlend.md) | enum |  | How a stamp's heights meet the ground. |
 | [`EditStampDesc`](procgen/type-EditStampDesc.md) | desc struct |  | A heightfield laid on the ground: `columns` × `rows` metres over a `size` rectangle centred on `centre` and turned `rotation` radians about +y, eased in over `falloff` inside its edge. |
-| [`EditPaintDesc`](procgen/type-EditPaintDesc.md) | desc struct |  | Paints one material layer into the control map inside an area, easing out over `falloff`; the terrain's first layer everywhere when it has no control map yet. |
+| [`EditPaintDesc`](procgen/type-EditPaintDesc.md) | desc struct |  | Paints one material layer into the terrain's paint overlay inside an area, easing out over `falloff`: laid over the materials, as the roads' and plots' paint is. |
 | [`EditCutDesc`](procgen/type-EditCutDesc.md) | desc struct |  | Cuts or fills the cells whose centre weighs at least a half. |
 | [`TerrainEditOp`](procgen/type-TerrainEditOp.md) | union |  | One hand edit of a terrain edit layer, run in the layer's order. |
 | [`EditMaskDesc`](procgen/type-EditMaskDesc.md) | desc struct |  | Where an edit layer acts: inside any of its areas (everywhere with none), or outside them all when inverted, times bands of the height and slope of the ground the layer receives. |
-| [`TerrainEditDesc`](procgen/type-TerrainEditDesc.md) | desc struct |  | An edit layer: hand edits laid over the heights, the control map and the holes as the stages before it left them, in metres about the terrain's centre. |
+| [`TerrainEditDesc`](procgen/type-TerrainEditDesc.md) | desc struct |  | An edit layer: hand edits laid over the heights, the paint overlay and the holes as the stages before it left them, in metres about the terrain's centre. |
 | [`TerrainStage`](procgen/type-TerrainStage.md) | union |  | One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote. |
 | [`TerrainDetailNoiseDesc`](procgen/type-TerrainDetailNoiseDesc.md) | desc struct |  | The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so m… |
 | [`TerrainDetailStage`](procgen/type-TerrainDetailStage.md) | union |  | One step of a terrain's detail level, run on every tile in the order the stages list them. |

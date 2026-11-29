@@ -25,7 +25,7 @@
 //! source's hold weight pulls every detail step back to them.
 
 use super::recipe::decode_waters;
-use super::recipe::{ClampStage, MaterialsStage, PAGES, ShoreStage, TerracesStage, float, paint};
+use super::recipe::{ClampStage, MaterialsStage, PAGES, ShoreStage, TerracesStage, compose, float};
 use super::{Generated, Input, Materials, Plot, Recipe, Road, Step, Waters};
 use crate::analyse::atan_degrees;
 use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store};
@@ -127,9 +127,12 @@ pub struct Macro {
     key: u64,
     /// The macro rivers' length in metres.
     pub river_length: f32,
-    /// Each macro roads step's weight field, then each plots step's mask,
-    /// with the layer it paints: the ground the macro level graded.
-    graded: Vec<(Arc<Field<f32>>, Option<u32>)>,
+    /// Each macro roads step's weight field, then each plots step's mask
+    /// (and the lakes'): the ground the macro level graded.
+    graded: Vec<Arc<Field<f32>>>,
+    /// The macro level's paint overlay (roads, plots, edits), one field
+    /// per layer channel, composed over each tile's materials.
+    overlay: Arc<[Field<f32>]>,
     /// The levelled pads, which the detail level levels again at its own
     /// spacing.
     pads: Arc<[Pad]>,
@@ -247,12 +250,7 @@ impl Tiled {
 
     /// Refuses what the levels would not run as stated.
     pub fn check(&self) -> Result<(), String> {
-        let materials = self
-            .detail
-            .steps
-            .iter()
-            .any(|s| matches!(s, DetailStep::Materials(_)));
-        self.macro_level.check_painted(materials)?;
+        self.macro_level.check()?;
         let d = &self.detail;
         for (key, v) in [("detail.tilesX", d.tiles[0]), ("detail.tilesZ", d.tiles[1])] {
             if !(1..=64).contains(&v) {
@@ -328,13 +326,14 @@ impl Tiled {
         let mut wanted = vec![out.heights];
         wanted.extend(&out.lengths);
         wanted.extend(out.gathered);
-        for (l, _, w, _) in &out.roads {
+        for (l, _, w) in &out.roads {
             wanted.extend([*w, *l]);
         }
         wanted.extend(&out.sites);
-        for (p, k, _) in &out.plots {
+        for (p, k) in &out.plots {
             wanted.extend([*k, *p]);
         }
+        wanted.extend(&out.overlay);
         wanted.extend(out.water.iter().flatten());
         wanted.extend(out.shore);
         let eval = g.eval(&m.lattice(), m.region(), m.seed, &wanted, store)?;
@@ -357,13 +356,13 @@ impl Tiled {
         };
         let mut graded = Vec::new();
         let mut roads = Vec::new();
-        for (_, _, _, layer) in &out.roads {
+        for _ in &out.roads {
             let (Some(Layer::F32(weight)), Some(Layer::Table(lines))) =
                 (layers.next(), layers.next())
             else {
                 return Err("a macro roads stage's weight or lines are missing".into());
             };
-            graded.push((Arc::new(weight), *layer));
+            graded.push(Arc::new(weight));
             roads.extend(Road::from_table(&lines));
         }
         let mut sites = Vec::new();
@@ -387,13 +386,13 @@ impl Tiled {
         let half = self.extent().map(|v| f64::from(v) * 0.5);
         let mut plots = Vec::new();
         let mut pads = Vec::new();
-        for ((_, _, layer), bank) in out.plots.iter().zip(banks) {
+        for (_, bank) in out.plots.iter().zip(banks) {
             let (Some(Layer::F32(mask)), Some(Layer::Table(table))) =
                 (layers.next(), layers.next())
             else {
                 return Err("a macro plots stage's mask or plots are missing".into());
             };
-            graded.push((Arc::new(mask), *layer));
+            graded.push(Arc::new(mask));
             let laid = Plot::from_table(&table);
             if let Some(bank) = bank {
                 pads.extend(laid.iter().map(|p| {
@@ -411,6 +410,18 @@ impl Tiled {
                 }));
             }
             plots.extend(laid);
+        }
+        let mut overlay = Vec::new();
+        for _ in &out.overlay {
+            let Some(Layer::Rgba8(page)) = layers.next() else {
+                return Err("a macro overlay page is not an RGBA8 field".into());
+            };
+            for k in 0..4 {
+                overlay.push(Field {
+                    region: page.region,
+                    data: page.data.iter().map(|v| f32::from(v[k])).collect(),
+                });
+            }
         }
         let water = match out.water {
             Some(_) => match (layers.next(), layers.next(), layers.next()) {
@@ -441,7 +452,7 @@ impl Tiled {
                     .map(|&k| f32::from(u8::from(k != 0)))
                     .collect(),
             });
-            graded.push((mask.clone(), None));
+            graded.push(mask.clone());
             let levels = Arc::new(Field {
                 region,
                 data: w
@@ -487,6 +498,7 @@ impl Tiled {
             key,
             river_length,
             graded,
+            overlay: overlay.into(),
             pads: pads.into(),
             roads,
             sites,
@@ -654,12 +666,24 @@ impl Tiled {
                 .get_or_insert_with(Vec::new)
                 .extend(p.data.iter().flatten());
         }
-        if let Some(pages) = pages.as_mut() {
-            for (weight, layer) in &m.graded {
-                let Some(layer) = layer else { continue };
-                let w = self.under(region, |u, v| upsample(weight, u, v).clamp(0.0, 1.0));
-                paint(pages, &w, *layer as usize);
+        // The macro level's paint over the tile's materials, as a single
+        // terrain composes its overlay.
+        if !m.overlay.is_empty() {
+            let n = region.len();
+            let channels: Vec<Vec<f32>> = m
+                .overlay
+                .iter()
+                .map(|f| self.under(region, |u, v| upsample(f, u, v).clamp(0.0, 255.0)))
+                .collect();
+            let mut over = vec![0u8; channels.len() * n];
+            for (ch, values) in channels.iter().enumerate() {
+                for (s, v) in values.iter().enumerate() {
+                    over[((ch / 4) * n + s) * 4 + ch % 4] = (v + 0.5).floor() as u8;
+                }
             }
+            let base = pages.take().unwrap_or_default();
+            let count = (base.len() / (n * 4)).max(channels.len() / 4);
+            pages = Some(compose(&base, &over, n, count));
         }
         Ok(Tile {
             region,
@@ -944,7 +968,7 @@ impl Stage for SourceStage {
                 // macro heights, a plot's pad its own height, re-levelled
                 // at the fine spacing (the macro grid would round it).
                 let mut held = 0.0f32;
-                for (w, _) in &self.m.graded {
+                for w in &self.m.graded {
                     held = held.max(upsample(w, u, v).clamp(0.0, 1.0));
                 }
                 h += (base - h) * held;
@@ -959,7 +983,9 @@ impl Stage for SourceStage {
                         1.0
                     };
                     let w = smoothstep(t);
-                    if w > held {
+                    // Its own mask holds it at the macro heights too:
+                    // the pad re-levels wherever it weighs as much.
+                    if w > 0.0 && w >= held {
                         h += (pad.height - h) * w;
                         held = w;
                     }

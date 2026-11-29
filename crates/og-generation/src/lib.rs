@@ -656,12 +656,7 @@ pub fn terrain_recipe(
         holes: None,
         steps,
     };
-    let detail_materials = d.detail.as_ref().is_some_and(|t| {
-        t.stages
-            .iter()
-            .any(|s| matches!(s, wire::TerrainDetailStage::Materials(_)))
-    });
-    recipe.check_painted(detail_materials)?;
+    recipe.check()?;
     Ok(recipe)
 }
 

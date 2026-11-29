@@ -199,9 +199,9 @@ pub struct Terrain {
     /// section states).
     pub section: Option<Desc<wire::SplineSection>>,
     /// The terrain layer its banks are painted with (a rubble or stone
-    /// face), over the terrain's own where the carve moved the ground by
-    /// more than 0.1 m, fully past 0.5 m; omitted: the terrain's own. The
-    /// terrain needs a materials stage or control maps.
+    /// face), over the terrain's materials where the carve moved the
+    /// ground by more than 0.1 m, fully past 0.5 m; omitted: the terrain's
+    /// materials, which run after the carve and classify its banks.
     #[schemars(range(min = 0, max = 15))]
     pub layer: Option<u32>,
 }

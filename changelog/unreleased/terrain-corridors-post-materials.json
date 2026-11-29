@@ -1,0 +1,22 @@
+{
+  "breaking": [
+    {
+      "member": "file.terrain stages (materials)",
+      "change": "A materials stage now runs on the final ground: no stage after it may move the ground (erosion, thermal, terraces, shore, water, roads, plots, an edit that moves heights). The roads, plots and edit paint no longer write into the control map; each paints a layer overlay that is composed over the materials' map, so painting stages may stand before the materials and fresh road cuts take the materials' rock.",
+      "fix": "List the materials stage last, after roads, plots and edits. Paint layers on roads, plots and edits keep working wherever they stand.",
+      "find": [
+        "materials"
+      ]
+    },
+    {
+      "member": "file.district terrain",
+      "change": "A district's carve is a step of its terrain's recipe, before the materials, instead of a change made after the whole terrain: the materials classify the banks it cuts and fills, `layer` paints them into the terrain's overlay (no materials stage or control maps needed), and a district on a tiled terrain is refused.",
+      "fix": "Nothing to change for an untiled terrain; give a tiled world's district an untiled terrain of its own."
+    },
+    {
+      "member": "TerrainEditPaint",
+      "change": "An edit's paint goes into the terrain's paint overlay over the materials, so painting where nothing was painted no longer fills the rest of the terrain with its first layer.",
+      "fix": "Nothing to change; list the materials after the edit that moves the ground, before or after one that only paints."
+    }
+  ]
+}

@@ -67,6 +67,7 @@ impl Prepared {
             &self.doc,
             &self.inputs,
             &self.fields,
+            &[],
             &mut store,
             &mut |_, _| {},
         )
@@ -82,8 +83,8 @@ impl Prepared {
 
     /// The surface made again, uncached, with `stage` seeing the heights
     /// after each stage that ran, by its name: the generator's
-    /// ([`og_worldgen::terrain::Recipe::run`], its edit layers among
-    /// them), then `districts` when the terrain has them.
+    /// ([`og_worldgen::terrain::Recipe::run`], its edit layers and
+    /// district carves among them).
     pub(crate) fn staged(&self, stage: &mut dyn FnMut(&str, &[f32])) -> Result<Field, String> {
         self.make(&mut og_worldgen::graph::NoStore, stage)
             .map_err(|message| self.diagnostic(&message))
@@ -94,12 +95,13 @@ impl Prepared {
         store: &mut dyn og_worldgen::graph::Store,
         stage: &mut dyn FnMut(&str, &[f32]),
     ) -> Result<Field, String> {
-        let mut field = field(&self.doc, &self.inputs, &self.fields, store, stage)?;
-        if self.carves.iter().any(|c| c.terrain == self.id) {
-            super::district::terrain::apply(&self.carves, &self.id, &mut field)?;
-            stage("districts", &field.heights);
-        }
-        Ok(field)
+        let carves: Vec<_> = self
+            .carves
+            .iter()
+            .filter(|c| c.terrain == self.id)
+            .cloned()
+            .collect();
+        field(&self.doc, &self.inputs, &self.fields, &carves, store, stage)
     }
 
     fn diagnostic(&self, message: &str) -> String {
@@ -764,11 +766,13 @@ impl Field {
     }
 }
 
-/// Reads (or makes) a terrain file's samples; `stage` as [`Prepared::staged`].
+/// Reads (or makes) a terrain file's samples, `carves` laid into its
+/// ground as steps before its materials; `stage` as [`Prepared::staged`].
 pub(crate) fn field(
     doc: &TerrainDoc,
     inputs: &std::collections::BTreeMap<String, Vec<u8>>,
     fields: &super::field::Fields,
+    carves: &[super::district::terrain::DistrictCarve],
     store: &mut dyn og_worldgen::graph::Store,
     stage: &mut dyn FnMut(&str, &[f32]),
 ) -> Result<Field, String> {
@@ -867,6 +871,17 @@ pub(crate) fn field(
         };
         let mut recipe = og_generation::terrain_recipe(d, heights, preserve)?;
         let tiled = og_generation::terrain_tiled(d, recipe.clone())?;
+        if tiled.is_some() && !carves.is_empty() {
+            return Err("a district is laid on a tiled terrain: districts carve an untiled terrain (one without generate.tiles)".into());
+        }
+        // The carves, after every stage that moves the ground and before
+        // the materials that classify it.
+        let at = recipe
+            .steps
+            .iter()
+            .position(|s| matches!(s, og_worldgen::terrain::Step::Materials(_)))
+            .unwrap_or(recipe.steps.len());
+        recipe.steps.splice(at..at, shapes(carves));
         // An untiled recipe's edits start from the source's holes, and from
         // its control images when they are a page per four layers of the
         // samples; a tiled world cuts with its holes image.
@@ -934,17 +949,70 @@ pub(crate) fn field(
     }
     let map = base.expect("an ungenerated terrain has a source");
     stage("source", &map.values);
+    let size = size_of(map.columns, map.rows);
+    let mut control = control()?;
+    let mut heights = map.values;
+    if !carves.is_empty() {
+        // Its carves run as a recipe over its samples, their paint laid
+        // over its control maps.
+        let given = control.as_ref().map(|c| [c.width, c.height]);
+        let paints = carves.iter().any(|c| c.layer.is_some());
+        if paints && given.is_some_and(|g| g != [map.columns, map.rows]) {
+            return Err(format!(
+                "a district paints its banks over control maps of {} × {}: they need the terrain's {} × {} samples",
+                given.unwrap()[0],
+                given.unwrap()[1],
+                map.columns,
+                map.rows
+            ));
+        }
+        let recipe = og_worldgen::terrain::Recipe {
+            columns: map.columns,
+            rows: map.rows,
+            size,
+            seed: 0,
+            sea: None,
+            source: og_worldgen::terrain::Source::Heights(heights.into()),
+            control: control.as_ref().map(|c| c.rgba.clone()),
+            holes: None,
+            steps: shapes(carves).collect(),
+        };
+        let made = recipe.run(store, stage)?;
+        heights = made.heights;
+        if let Some(rgba) = made.control {
+            let page = (map.columns * map.rows * 4) as usize;
+            let pages = doc.layers.len().div_ceil(4).max(rgba.len() / page);
+            let mut rgba = rgba;
+            rgba.resize(page * pages, 0);
+            control = Some(og_render_data::TerrainControl {
+                width: map.columns,
+                height: map.rows,
+                rgba: rgba.into(),
+            });
+        }
+    }
     Ok(Field {
         columns: map.columns,
         rows: map.rows,
-        heights: map.values,
-        control: control()?,
+        heights,
+        control,
         holes: holes(map.columns, map.rows)?,
-        size: size_of(map.columns, map.rows),
+        size,
         exr: map.exr,
         generated: None,
         settled: None,
         water: None,
+    })
+}
+
+/// Each carve as a recipe step.
+fn shapes(
+    carves: &[super::district::terrain::DistrictCarve],
+) -> impl Iterator<Item = og_worldgen::terrain::Step> + '_ {
+    carves.iter().map(|c| {
+        og_worldgen::terrain::Step::Shape(og_worldgen::terrain::Shape(std::sync::Arc::new(
+            c.clone(),
+        )))
     })
 }
 

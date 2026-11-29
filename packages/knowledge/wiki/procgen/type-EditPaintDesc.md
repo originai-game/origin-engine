@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `EditPaintDesc` (desc struct)
 
-Paints one material layer into the control map inside an area, easing out over `falloff`; the terrain's first layer everywhere when it has no control map yet.
+Paints one material layer into the terrain's paint overlay inside an area, easing out over `falloff`: laid over the materials, as the roads' and plots' paint is.
 
 A desc: every field may be omitted and takes its default; `{}` is valid.
 
@@ -18,7 +18,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `strength` | `number` | `1` | 0 … 1 | `ratio` | — | How far toward that layer alone (1: all the way). |
 
 ```rust
-/// Paints one material layer into the control map inside an area, easing out over `falloff`; the terrain's first layer everywhere when it has no control map yet.
+/// Paints one material layer into the terrain's paint overlay inside an area, easing out over `falloff`: laid over the materials, as the roads' and plots' paint is.
 #[og::desc]
 pub struct EditPaintDesc {
     /// Where.

@@ -1437,7 +1437,7 @@ pub struct PlotsDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub bank: f32,
-    /// The control-map layer the plots paint when this stage runs, over earlier stages' paint and under later ones' (0 to 15); absent paints none.
+    /// The layer the plots paint into the terrain's paint overlay, laid over the materials, over earlier stages' paint and under later ones' (0 to 15); absent paints none.
     pub layer: Option<u32>,
 }
 
@@ -1477,7 +1477,7 @@ pub struct RoadsDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub smooth: f32,
-    /// The control-map layer the roads paint when this stage runs (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.
+    /// The layer the roads paint into the terrain's paint overlay, laid over the materials (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.
     pub layer: Option<u32>,
 }
 
@@ -1642,7 +1642,7 @@ pub struct EditStampDesc {
     pub strength: f32,
 }
 
-/// Paints one material layer into the control map inside an area, easing out over `falloff`; the terrain's first layer everywhere when it has no control map yet.
+/// Paints one material layer into the terrain's paint overlay inside an area, easing out over `falloff`: laid over the materials, as the roads' and plots' paint is.
 #[og::desc]
 pub struct EditPaintDesc {
     /// Where.
@@ -1733,7 +1733,7 @@ pub struct EditMaskDesc {
     pub slopeFade: f32,
 }
 
-/// An edit layer: hand edits laid over the heights, the control map and the holes as the stages before it left them, in metres about the terrain's centre. Positions are metres, never samples, and heights it does not state come from the ground it receives, so the edits hold when the seed, the samples or an earlier stage change; editing one re-runs this stage and the stages after it.
+/// An edit layer: hand edits laid over the heights, the paint overlay and the holes as the stages before it left them, in metres about the terrain's centre. Positions are metres, never samples, and heights it does not state come from the ground it receives, so the edits hold when the seed, the samples or an earlier stage change; editing one re-runs this stage and the stages after it.
 #[og::desc]
 pub struct TerrainEditDesc {
     /// Where the layer acts; absent, everywhere.
@@ -1763,7 +1763,7 @@ pub enum TerrainStage {
     channels(ChannelsDesc),
     /// Blends back toward the source.
     preserve(PreserveDesc),
-    /// The material control map over the heights as they stand.
+    /// The material control map over the final heights: listed after every stage that moves the ground (roads, plots and edits that move it included), so its slopes, heights and cuts are the ones drawn; what roads, plots and edits paint lies over it.
     materials(MaterialsDesc),
     /// Roads routed over the heights and conformed into them; a later stage that moves the ground carries their stations with it, except on bridges.
     roads(RoadsDesc),
@@ -1972,7 +1972,7 @@ pub struct HeightmapResult {
     pub riverLength: f32,
     /// Row-major heights in metres (`columns * rows`).
     pub heights: Float32Array,
-    /// RGBA8 material control-map pages (`columns * rows * 4 * pages`) from the materials stage and paint stages, or null when no stage wrote one.
+    /// RGBA8 material control-map pages (`columns * rows * 4 * pages`) from the materials stage with the roads', plots' and edits' paint over it, or null when no stage wrote one.
     pub control: Option<Uint8Array>,
     /// What its roads and plots stages laid; empty lists without them.
     pub settlement: TerrainSettlement,

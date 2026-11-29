@@ -94,7 +94,9 @@ impl Relief {
         glam::DVec3::new(-dx, 1.0, -dz).normalize()
     }
 
-    /// The relief's height at `(x, z)`, bilinear between its samples.
+    /// The relief's height at `(x, z)`, on the triangle between its
+    /// samples the terrain draws (`og_core::math::heightfield_triangle`):
+    /// what the district drapes stands on the ground the carve leaves.
     pub(crate) fn at(&self, p: DVec2) -> f64 {
         let (w, h) = (self.columns as usize, self.rows as usize);
         let gx =
@@ -105,12 +107,11 @@ impl Relief {
             (gx as usize).min(w.saturating_sub(2)),
             (gz as usize).min(h.saturating_sub(2)),
         );
-        let (fx, fz) = (gx - c as f64, gz - r as f64);
-        let s = |c: usize, r: usize| f64::from(self.heights[r * w + c]);
+        let (fx, fz) = ((gx - c as f64) as f32, (gz - r as f64) as f32);
+        let s = |c: usize, r: usize| self.heights[r * w + c];
         let (c1, r1) = ((c + 1).min(w - 1), (r + 1).min(h - 1));
-        let top = s(c, r) + (s(c1, r) - s(c, r)) * fx;
-        let bottom = s(c, r1) + (s(c1, r1) - s(c, r1)) * fx;
-        top + (bottom - top) * fz
+        let h = [s(c, r), s(c1, r), s(c, r1), s(c1, r1)];
+        f64::from(og_core::math::heightfield_triangle(h, fx, fz).0)
     }
 }
 
@@ -246,49 +247,61 @@ pub(super) fn carve(d: &District, plan: &Layout, on: &OnTerrain) -> DistrictCarv
     }
 }
 
-/// Lays each district carve of terrain `rel` into `field`: every district
-/// reads the terrain before any district.
-pub(crate) fn apply(
-    carves: &[DistrictCarve],
-    rel: &str,
-    field: &mut terrain::Field,
-) -> Result<(), String> {
-    let before = field.heights.clone();
-    let (columns, rows) = (field.columns, field.rows);
-    let spacing = [
-        f64::from(field.size[0]) / f64::from(columns.max(2) - 1),
-        f64::from(field.size[1]) / f64::from(rows.max(2) - 1),
-    ];
-    let grid = og_render_data::terrain_stamp::Grid {
-        size: field.size.into(),
-        columns,
-        rows,
-    };
-    let (w, h) = (columns as usize, rows as usize);
-    let mask = |tris: &[[Vec3; 3]]| -> Vec<bool> {
-        let mut m = vec![false; w * h];
-        if let Some(([c0, r0, fw, _], v)) =
-            og_render_data::terrain_stamp::underside(grid, tris, false)
-        {
-            for (k, y) in v.iter().enumerate() {
-                if y.is_finite() {
-                    let (c, r) = (c0 as usize + k % fw as usize, r0 as usize + k / fw as usize);
-                    m[r * w + c] = true;
-                }
-            }
-        }
-        m
-    };
-    for carve in carves.iter().filter(|c| c.terrain == rel) {
-        if !carve.depth.is_finite() || !carve.smooth.is_finite() {
+/// A district carve is a step of its terrain's recipe
+/// ([`og_worldgen::terrain::Step::Shape`]), listed before its materials:
+/// it reads the ground as the stages before it left it, and the
+/// materials classify the banks it cut and filled.
+impl og_worldgen::terrain::Shaping for DistrictCarve {
+    fn params(&self, h: &mut og_core::hash::StableHasher) {
+        self.hash(h);
+    }
+
+    fn layer(&self) -> Option<u32> {
+        self.layer
+    }
+
+    fn run(
+        &self,
+        lattice: &og_worldgen::Lattice,
+        field: &mut og_worldgen::Field<f32>,
+    ) -> Result<Option<og_worldgen::Field<f32>>, String> {
+        if !self.depth.is_finite() || !self.smooth.is_finite() {
             return Err("a district's depth and smooth must be finite".to_string());
         }
-        let relief = Relief::new(&before, columns, rows, field.size, carve.smooth);
-        let covered = mask(&carve.footprint);
-        let road = mask(&carve.roadway);
+        let region = field.region;
+        let (w, h) = (region.columns(), region.rows());
+        let spacing = lattice.spacing;
+        let size = [
+            (spacing[0] * (w.max(2) - 1) as f64) as f32,
+            (spacing[1] * (h.max(2) - 1) as f64) as f32,
+        ];
+        let grid = og_render_data::terrain_stamp::Grid {
+            size: size.into(),
+            columns: w as u32,
+            rows: h as u32,
+        };
+        let mask = |tris: &[[Vec3; 3]]| -> Vec<bool> {
+            let mut m = vec![false; w * h];
+            if let Some(([c0, r0, fw, _], v)) =
+                og_render_data::terrain_stamp::underside(grid, tris, false)
+            {
+                for (k, y) in v.iter().enumerate() {
+                    if y.is_finite() {
+                        let (c, r) = (c0 as usize + k % fw as usize, r0 as usize + k / fw as usize);
+                        m[r * w + c] = true;
+                    }
+                }
+            }
+            m
+        };
+        let before = field.data.clone();
+        let relief = Relief::new(&before, w as u32, h as u32, size, self.smooth);
+        let covered = mask(&self.footprint);
+        let road = mask(&self.roadway);
         if !covered.iter().any(|&c| c) {
             return Err(format!(
-                "the district covers no height samples of terrain `{rel}`"
+                "the district covers no height samples of terrain `{}`",
+                self.terrain
             ));
         }
         // Each sample's nearest covered sample, by two sweeps each way
@@ -332,93 +345,49 @@ pub(crate) fn apply(
         let level = |i: usize| {
             f64::from(relief.heights[i])
                 + if road[i] {
-                    -f64::from(carve.depth)
+                    -f64::from(self.depth)
                 } else {
-                    f64::from((carve.kerb - 0.02).max(0.0))
+                    f64::from((self.kerb - 0.02).max(0.0))
                 }
         };
-        // Round it: level `shoulder` metres past its edge, then banked at
-        // the section's slopes to meet the ground, fading out by `reach`.
-        let s = &carve.section;
+        // Round it: level `shoulder` metres past its edge, then banked as a
+        // road's section banks (og-worldgen's spline conform: toe and crest
+        // rounded over `round`), fading out by `reach`.
+        let s = &self.section;
         let (shoulder, cut, fill) = (f64::from(s.shoulder), f64::from(s.cut), f64::from(s.fill));
-        let round = f64::from(s.round).max(1e-3);
         let reach = f64::from(s.reach);
-        let fade = round
-            .max(2.0 * spacing[0].max(spacing[1]))
-            .max(0.35 * reach);
-        let mut out = field.heights.clone();
+        let fade = s.fade(spacing[0].max(spacing[1]));
         for i in 0..w * h {
             if covered[i] {
-                out[i] = level(i) as f32;
+                field.data[i] = level(i) as f32;
                 continue;
             }
             if seed[i] == u32::MAX {
                 continue;
             }
-            let g = f64::from(field.heights[i]);
+            let g = f64::from(before[i]);
             let target = level(seed[i] as usize);
             let e = d2(i, seed[i]).sqrt() - shoulder;
-            let (hi, lo) = (target + e.max(0.0) * cut, target - e.max(0.0) * fill);
-            let mut v = g;
-            if s.lower && v > hi {
-                v = smin(v, hi, round);
-            }
-            if s.raise && v < lo {
-                v = smax(v, lo, round);
-            }
+            let (hi, lo) = (target + s.cone(e, cut), target - s.cone(e, fill));
+            let mut v = s.meet(g, hi, lo, target);
             if reach > 0.0 {
                 let t = ((e - (reach - fade)) / fade).clamp(0.0, 1.0);
                 v += (g - v) * t;
             }
-            out[i] = v as f32;
+            field.data[i] = v as f32;
         }
-        // The banks painted with the carve's layer, by how far the ground
-        // moved; the district's own ground is left to the terrain's.
-        if let Some(layer) = carve.layer {
-            let control = field.control.as_mut().ok_or_else(|| {
-                format!("a district paints its banks with layer {layer}, but terrain `{rel}` has no materials stage or control maps")
-            })?;
-            let page = w * h;
-            let pages = control.rgba.len() / (page * 4);
-            if layer as usize >= pages * 4 {
-                return Err(format!(
-                    "a district paints its banks with layer {layer}; terrain `{rel}` has {} layers' control",
-                    pages * 4
-                ));
-            }
-            let mut rgba = control.rgba.to_vec();
-            for i in 0..page {
-                let moved = f64::from((out[i] - before[i]).abs());
-                let wt = ((moved - 0.1) / 0.4).clamp(0.0, 1.0);
-                if wt <= 0.0 || covered[i] {
-                    continue;
+        // The banks' paint, by how far the ground moved; the district's
+        // own ground is left to the terrain's.
+        Ok(self.layer.map(|_| {
+            og_worldgen::Field::from_fn(region, |c, r| {
+                let i = r * w + c;
+                let moved = f64::from((field.data[i] - before[i]).abs());
+                if covered[i] {
+                    0.0
+                } else {
+                    ((moved - 0.1) / 0.4).clamp(0.0, 1.0) as f32
                 }
-                for p in 0..pages {
-                    for k in 0..4 {
-                        let a = (p * page + i) * 4 + k;
-                        let own = f64::from(rgba[a]) * (1.0 - wt);
-                        let paint = if p * 4 + k == layer as usize {
-                            255.0 * wt
-                        } else {
-                            0.0
-                        };
-                        rgba[a] = (own + paint).round() as u8;
-                    }
-                }
-            }
-            control.rgba = rgba.into();
-        }
-        field.heights = out;
+            })
+        }))
     }
-    Ok(())
-}
-
-/// The smooth minimum of `a` and `b` over `k` (Quilez's polynomial).
-fn smin(a: f64, b: f64, k: f64) -> f64 {
-    let h = (0.5 + 0.5 * (b - a) / k).clamp(0.0, 1.0);
-    b + (a - b) * h - k * h * (1.0 - h)
-}
-
-fn smax(a: f64, b: f64, k: f64) -> f64 {
-    -smin(-a, -b, k)
 }

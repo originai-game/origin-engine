@@ -85,8 +85,9 @@ pub enum Step {
     },
     /// Roads routed over the heights as they stand (their rivers from the
     /// latest flow, when there is one) and conformed into them; `layer`
-    /// paints their weight onto that control-map layer as the step runs,
-    /// over what earlier steps painted and under what later ones paint.
+    /// paints their weight on that layer into the paint overlay laid over
+    /// the materials, over what earlier steps painted and under what later
+    /// ones paint.
     /// Points are terrain-centred metres. A later step that moves the
     /// ground carries the stored stations with it (bridges keep theirs).
     Roads {
@@ -94,19 +95,51 @@ pub enum Step {
         layer: Option<u32>,
     },
     /// Plots along the latest roads step's roads, near its sites; `layer`
-    /// paints them onto that control-map layer as the step runs. Each
+    /// paints them on that layer into the paint overlay. Each
     /// plot's stored ground (mean, lowest, highest, slope) is measured on
     /// the final heights.
     Plots {
         plots: crate::settle::Plots,
         layer: Option<u32>,
     },
-    /// The material control map over the heights as they stand.
+    /// The material control map over the heights as they stand. No step
+    /// after it moves the ground: it classifies the final slopes, heights
+    /// and cuts, and what roads, plots, edits and shapes paint lies over it.
     Materials(Materials),
-    /// An edit layer over the heights, the control map and the holes as
+    /// An edit layer over the heights, the paint overlay and the holes as
     /// they stand, in metres about the terrain's centre
     /// ([`crate::edit`]).
     Edit(EditLayer),
+    /// A change to the ground made outside the recipe (a district's
+    /// carve), over the heights as they stand.
+    Shape(Shape),
+}
+
+/// A change to the whole ground a recipe's host makes ([`Step::Shape`]):
+/// it moves the heights and may paint what it moved on one layer into
+/// the paint overlay.
+pub trait Shaping: Send + Sync + std::fmt::Debug {
+    /// Every parameter that changes what it makes.
+    fn params(&self, h: &mut StableHasher);
+    /// The layer it paints (`None`: it paints nothing).
+    fn layer(&self) -> Option<u32>;
+    /// `heights` (the whole lattice) moved, and each sample's paint
+    /// weight in 0..=1 when it paints.
+    fn run(
+        &self,
+        lattice: &Lattice,
+        heights: &mut Field<f32>,
+    ) -> Result<Option<Field<f32>>, String>;
+}
+
+/// A [`Shaping`] a recipe holds; two are equal when they are the same.
+#[derive(Clone, Debug)]
+pub struct Shape(pub Arc<dyn Shaping>);
+
+impl PartialEq for Shape {
+    fn eq(&self, other: &Shape) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
 }
 
 impl Step {
@@ -125,6 +158,7 @@ impl Step {
             Step::Plots { .. } => "plots",
             Step::Materials(_) => "materials",
             Step::Edit(_) => "edit",
+            Step::Shape(_) => "shape",
         }
     }
 }
@@ -133,18 +167,25 @@ impl Step {
 pub struct Outputs {
     pub heights: Port,
     /// One RGBA8 page per four layers, up to the highest layer a rule
-    /// paints; empty without a materials step.
+    /// paints: the overlay composed over the base; empty with neither.
     pub control: Vec<Port>,
+    /// The control map under the overlay: the given one or the latest
+    /// materials step's (empty: none, which composes as layer 0).
+    pub base: Vec<Port>,
+    /// What the roads, plots and edit steps paint, composed in step
+    /// order: pages of premultiplied layer weights, each sample's sum the
+    /// share of the base it replaces (empty: nothing painted).
+    pub overlay: Vec<Port>,
     /// River lengths in metres, summed in order as `f32`.
     pub lengths: Vec<Port>,
     /// Each roads step's roads' stations (a table), the heights it left
-    /// (which later steps' moves of the ground are read against), its
-    /// weight field and the layer it paints.
-    pub roads: Vec<(Port, Port, Port, Option<u32>)>,
+    /// (which later steps' moves of the ground are read against) and its
+    /// weight field.
+    pub roads: Vec<(Port, Port, Port)>,
     /// Each roads step's sites (a table).
     pub sites: Vec<Port>,
-    /// Each plots step's plots (a table), its mask and the layer it paints.
-    pub plots: Vec<(Port, Port, Option<u32>)>,
+    /// Each plots step's plots (a table) and its mask.
+    pub plots: Vec<(Port, Port)>,
     /// The water step's rivers, lakes and lake map.
     pub water: Option<[Port; 3]>,
     /// The water step's metres to the nearest water (0 in it).
@@ -185,12 +226,6 @@ impl Recipe {
     /// a step whose sea or flow is missing, and sample arrays of the wrong
     /// size, instead of clamping one host's copy.
     pub fn check(&self) -> Result<(), String> {
-        self.check_painted(false)
-    }
-
-    /// [`Recipe::check`], where `detail_materials` says a tiled terrain's
-    /// detail level makes the control map its road layers paint.
-    pub fn check_painted(&self, detail_materials: bool) -> Result<(), String> {
         fn number(name: &str, v: f32, lo: f32, hi: f32) -> Result<(), String> {
             if v.is_finite() && (lo..=hi).contains(&v) {
                 Ok(())
@@ -265,24 +300,26 @@ impl Recipe {
         }
         let mut flowed = false;
         let mut watered = false;
-        // The control map is given or painted: a materials step would replace it.
-        let mut painted = self
-            .control
-            .as_ref()
-            .map(|_| "the control map the recipe starts from".to_string());
+        // The latest materials step: it reads the final ground, so no
+        // later step may move it.
+        let mut laid: Option<usize> = None;
         for (i, step) in self.steps.iter().enumerate() {
             let at = |key: &str| format!("stages[{i}].{key}");
-            let ground = match step {
+            let moves = match step {
                 Step::Edit(layer) => layer.moves(),
-                _ => !matches!(
-                    step,
-                    Step::Flow
-                        | Step::Water(_)
-                        | Step::Materials(_)
-                        | Step::Roads { .. }
-                        | Step::Plots { .. }
-                ),
+                _ => !matches!(step, Step::Flow | Step::Materials(_)),
             };
+            if let Some(m) = laid.filter(|_| moves) {
+                return Err(format!(
+                    "stages[{i}]: {} moves the ground the materials of stages[{m}] classify (its slopes, heights and cuts); list the materials after it",
+                    step.kind()
+                ));
+            }
+            let ground = moves
+                && !matches!(
+                    step,
+                    Step::Water(_) | Step::Roads { .. } | Step::Plots { .. } | Step::Shape(_)
+                );
             if watered && ground {
                 return Err(format!(
                     "stages[{i}]: {} changes the ground under the water; list it before the water stage",
@@ -352,10 +389,6 @@ impl Recipe {
                     roads.check().map_err(|e| format!("stages[{i}]: {e}"))?;
                     if let Some(l) = layer {
                         whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-                        // A tiled world paints it over the detail level's materials.
-                        if !detail_materials {
-                            painted.get_or_insert_with(|| format!("the road layer of stages[{i}]"));
-                        }
                     }
                     if (roads.ford_at > 0.0 || roads.deep_at > 0.0) && !flowed {
                         return Err(format!(
@@ -375,22 +408,19 @@ impl Recipe {
                     }
                     if let Some(l) = layer {
                         whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-                        // A tiled world paints it over the detail level's materials.
-                        if !detail_materials {
-                            painted.get_or_insert_with(|| format!("the plot layer of stages[{i}]"));
-                        }
                     }
                 }
-                Step::Edit(layer) => {
-                    layer.check().map_err(|e| format!("stages[{i}]: {e}"))?;
-                    if layer.pages() > 0 && painted.is_none() {
-                        painted = Some(format!("the paint of stages[{i}]"));
+                Step::Edit(layer) => layer.check().map_err(|e| format!("stages[{i}]: {e}"))?,
+                Step::Shape(s) => {
+                    if let Some(l) = s.0.layer() {
+                        whole(&at("layer"), l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
                     }
                 }
                 Step::Materials(m) => {
-                    if let Some(p) = &painted {
+                    laid = Some(i);
+                    if self.control.is_some() {
                         return Err(format!(
-                            "stages[{i}]: materials write the whole control map and would replace {p}; list the painting stage after the materials"
+                            "stages[{i}]: materials make the control map the recipe is given; give one or the other"
                         ));
                     }
                     if m.reads_flow() && !flowed {
@@ -468,7 +498,12 @@ impl Recipe {
         let mut flowed: Option<[Port; 4]> = None;
         let mut water = None;
         let mut shore = None;
+        // The control map under the overlay: given, or the latest materials'.
         let mut control = Vec::new();
+        // What roads, plots and edits paint over it, composed in step order:
+        // pages of premultiplied layer weights whose sum is how much of the
+        // control map under them each sample replaces ([`compose`]).
+        let mut overlay: Vec<Port> = Vec::new();
         if let Some(c) = &self.control {
             let page = self.columns as usize * self.rows as usize * 4;
             let pages = c.len() / page;
@@ -606,10 +641,10 @@ impl Recipe {
                         &inputs,
                     )?;
                     let w = g.port(at, "weight")?;
-                    roads.push((g.port(at, "lines")?, g.port(at, "heights")?, w, *layer));
+                    roads.push((g.port(at, "lines")?, g.port(at, "heights")?, w));
                     sites.push(g.port(at, "sites")?);
                     if let Some(l) = layer {
-                        control = paint_step(&mut g, w, *l, &control)?;
+                        overlay = paint_step(&mut g, w, *l, &overlay)?;
                     }
                     laid = Some([
                         g.port(at, "blocked")?,
@@ -623,9 +658,9 @@ impl Recipe {
                     let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
                     let at = g.add(PlotsStage { plots: *p, half }, &[heights, b, l, s])?;
                     let w = g.port(at, "mask")?;
-                    plots.push((g.port(at, "plots")?, w, *layer));
+                    plots.push((g.port(at, "plots")?, w));
                     if let Some(l) = layer {
-                        control = paint_step(&mut g, w, *l, &control)?;
+                        overlay = paint_step(&mut g, w, *l, &overlay)?;
                     }
                     at
                 }
@@ -679,19 +714,19 @@ impl Recipe {
                     let stage = EditStage {
                         layer: layer.clone(),
                         origin: centre,
-                        pages: [control.len(), control.len().max(layer.pages())],
+                        pages: [overlay.len(), overlay.len().max(layer.pages())],
                         holes: [holes.is_some(), holes.is_some() || layer.holes()],
                     };
                     let mut inputs = vec![heights];
                     inputs.extend(holes);
-                    inputs.extend(&control);
+                    inputs.extend(&overlay);
                     let (pages, cut) = (stage.pages[1], stage.holes[1]);
                     let at = g.add(stage, &inputs)?;
                     let first = 1 + usize::from(cut);
                     if cut {
                         holes = Some(Port { node: at, slot: 1 });
                     }
-                    control = (0..pages)
+                    overlay = (0..pages)
                         .map(|p| Port {
                             node: at,
                             slot: first + p,
@@ -699,14 +734,33 @@ impl Recipe {
                         .collect();
                     at
                 }
+                Step::Shape(shape) => {
+                    let at = g.add(ShapeStage(shape.clone()), &[heights])?;
+                    if let Some(l) = shape.0.layer() {
+                        let w = g.port(at, "weight")?;
+                        overlay = paint_step(&mut g, w, l, &overlay)?;
+                    }
+                    at
+                }
             };
             heights = g.port(node, "heights")?;
+        }
+        // The overlay over the control map (none: layer 0 everywhere).
+        let base = control.clone();
+        if !overlay.is_empty() {
+            let pages = [base.len(), overlay.len(), base.len().max(overlay.len())];
+            let mut inputs = base.clone();
+            inputs.extend(&overlay);
+            let at = g.add(ComposeStage { pages }, &inputs)?;
+            control = (0..pages[2]).map(|slot| Port { node: at, slot }).collect();
         }
         Ok((
             g,
             Outputs {
                 heights,
                 control,
+                base,
+                overlay,
                 lengths,
                 roads,
                 sites,
@@ -734,7 +788,7 @@ impl Recipe {
         wanted.extend(&out.control);
         wanted.extend(out.holes);
         wanted.extend(&out.lengths);
-        for (l, h, _, _) in &out.roads {
+        for (l, h, _) in &out.roads {
             wanted.extend([*l, *h]);
         }
         wanted.extend(&out.sites);
@@ -1344,10 +1398,122 @@ impl Stage for ClampStage {
 /// The inputs of a paint node: its weight, then the control pages.
 const PAINT_READS: [&str; 5] = ["weight", "control0", "control1", "control2", "control3"];
 
-/// A roads or plots step's weight painted onto one control-map layer:
-/// each sample's weights scaled by 1 − w, then w added to the layer's
-/// channel. `pages`: those it reads and those it writes (blank ones added
-/// up to the layer's).
+/// A [`Step::Shape`]: the host's change to the whole ground.
+struct ShapeStage(Shape);
+
+impl Stage for ShapeStage {
+    fn kind(&self) -> &'static str {
+        "shape"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        &["heights"]
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        &["heights", "weight"]
+    }
+    fn reach(&self) -> Reach {
+        Reach::Global
+    }
+    fn params(&self, h: &mut StableHasher) {
+        self.0.0.params(h);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let mut heights = i[0].f32()?.clone();
+        let weight = self.0.0.run(cx.lattice, &mut heights)?;
+        let weight = weight.unwrap_or_else(|| Field::from_fn(cx.region, |_, _| 0.0));
+        Ok(vec![Layer::F32(heights), Layer::F32(weight)])
+    }
+}
+
+/// The control map with the overlay over it: each sample's base weights
+/// scaled by what the overlay leaves (1 − its weights' sum), then the
+/// overlay's added. No base is layer 0 everywhere. `pages`: the base's,
+/// the overlay's and those it writes.
+pub(super) struct ComposeStage {
+    pub(super) pages: [usize; 3],
+}
+
+/// A compose node's inputs: the base's pages, then the overlay's.
+const COMPOSE_READS: [&str; 8] = [
+    "page0", "page1", "page2", "page3", "page4", "page5", "page6", "page7",
+];
+
+impl Stage for ComposeStage {
+    fn kind(&self) -> &'static str {
+        "compose"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        &COMPOSE_READS[..self.pages[0] + self.pages[1]]
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        &PAGES[..self.pages[2]]
+    }
+    fn reach(&self) -> Reach {
+        Reach::Local(0)
+    }
+    fn params(&self, h: &mut StableHasher) {
+        for p in self.pages {
+            h.write_u32(p as u32);
+        }
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let flat = |ls: &[&Layer]| {
+            ls.iter()
+                .map(|l| match l {
+                    Layer::Rgba8(p) => Ok(p.data.iter().flatten().copied().collect::<Vec<u8>>()),
+                    _ => Err("compose: expected a control page".to_string()),
+                })
+                .collect::<Result<Vec<_>, _>>()
+                .map(|v| v.concat())
+        };
+        let (base, over) = i.split_at(self.pages[0]);
+        let n = cx.region.len();
+        let out = compose(&flat(base)?, &flat(over)?, n, self.pages[2]);
+        Ok(out
+            .chunks_exact(n * 4)
+            .map(|page| {
+                let px = page.as_chunks::<4>().0;
+                Layer::Rgba8(Field::from_fn(cx.region, |c, r| {
+                    px[r * cx.region.columns() + c]
+                }))
+            })
+            .collect())
+    }
+}
+
+/// `overlay` (premultiplied layer weights, `n` samples a page) over the
+/// control map `base` (empty: layer 0 everywhere) as `pages` pages: each
+/// sample's base scaled by what the overlay leaves (1 − its weights'
+/// sum), then the overlay's weights added.
+pub(super) fn compose(base: &[u8], overlay: &[u8], n: usize, pages: usize) -> Vec<u8> {
+    let mut out = vec![0u8; pages * n * 4];
+    let at = |v: &[u8], ch: usize, s: usize| {
+        v.get(((ch / 4) * n + s) * 4 + ch % 4)
+            .map_or(0.0, |&b| f32::from(b))
+    };
+    let channels = pages * 4;
+    for s in 0..n {
+        let cover: f32 = (0..overlay.len() / n).map(|ch| at(overlay, ch, s)).sum();
+        let left = (1.0 - cover / 255.0).clamp(0.0, 1.0);
+        for ch in 0..channels {
+            let b = if base.is_empty() {
+                if ch == 0 { 255.0 } else { 0.0 }
+            } else {
+                at(base, ch, s)
+            };
+            let v = b * left + at(overlay, ch, s);
+            out[((ch / 4) * n + s) * 4 + ch % 4] = (v + 0.5).floor().clamp(0.0, 255.0) as u8;
+        }
+    }
+    out
+}
+
+/// A roads or plots step's weight painted into the overlay on one layer:
+/// each sample's overlay scaled by 1 − w, then w added to the layer's
+/// channel, so the overlay's weights are premultiplied by its coverage
+/// and a later paint lies over an earlier one. `pages`: those it reads
+/// and those it writes (blank ones, covering nothing, added up to the
+/// layer's).
 struct PaintStage {
     layer: u32,
     pages: [usize; 2],
@@ -1921,7 +2087,7 @@ fn edit_slots(holes: bool, pages: usize) -> &'static [&'static str] {
 }
 
 /// An edit layer ([`edit::apply`]): reads the heights, the holes and the
-/// control pages as they stand (`[0]`), writes them with what it made
+/// overlay pages as they stand (`[0]`), writes them with what it made
 /// (`[1]`: a painting layer adds pages, a cutting one holes).
 struct EditStage {
     layer: EditLayer,
@@ -1962,22 +2128,22 @@ impl Stage for EditStage {
             },
             false => None,
         };
-        let control = inputs
+        let overlay = inputs
             .map(|l| match l {
                 Layer::Rgba8(p) => Ok(p.clone()),
-                _ => Err("edit: expected a control page".to_string()),
+                _ => Err("edit: expected an overlay page".to_string()),
             })
             .collect::<Result<Vec<_>, _>>()?;
         let mut surface = edit::Surface {
             heights,
-            control,
+            overlay,
             holes,
         };
         edit::apply(cx.lattice, self.origin, &self.layer, &mut surface)?;
         // The pages it states, all of them, and the holes when it has any.
-        while surface.control.len() < self.pages[1] {
+        while surface.overlay.len() < self.pages[1] {
             surface
-                .control
+                .overlay
                 .push(Field::from_fn(cx.region, |_, _| [0; 4]));
         }
         let mut out = vec![Layer::F32(surface.heights)];
@@ -1992,7 +2158,7 @@ impl Stage for EditStage {
                     .unwrap_or_else(|| Field::from_fn(cells, |_, _| 0)),
             ));
         }
-        out.extend(surface.control.into_iter().map(Layer::Rgba8));
+        out.extend(surface.overlay.into_iter().map(Layer::Rgba8));
         Ok(out)
     }
 }

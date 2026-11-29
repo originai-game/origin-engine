@@ -23,7 +23,7 @@ mod water;
 pub use crate::road::Roads;
 mod tiled;
 pub use constraints::Channel;
-pub use recipe::{Outputs, Recipe, Source, Step};
+pub use recipe::{Outputs, Recipe, Shape, Shaping, Source, Step};
 pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Macro, Tile, Tiled};
 pub use water::{Lake, RiverPoint, Water, Waters};
 

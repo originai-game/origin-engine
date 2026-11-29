@@ -312,7 +312,8 @@ pub enum Op {
         strength: f32,
     },
     Stamp(Stamp),
-    /// The control map moved toward layer `layer` alone by `strength`.
+    /// The paint overlay moved toward layer `layer` alone by `strength`
+    /// (premultiplied: the overlay covers what lies under it by its sum).
     Paint {
         area: Area,
         layer: u32,
@@ -557,9 +558,10 @@ impl EditLayer {
 pub struct Surface {
     /// Metres, one per sample.
     pub heights: Field<f32>,
-    /// Control-map pages of four layer weights, one per sample; empty: no
-    /// control map yet.
-    pub control: Vec<Field<[u8; 4]>>,
+    /// Paint-overlay pages of four premultiplied layer weights, one per
+    /// sample (their sum is how much of the materials under them is
+    /// replaced); empty: nothing painted yet.
+    pub overlay: Vec<Field<[u8; 4]>>,
     /// One per cell (one fewer each way than the samples), non-zero cut
     /// out; `None`: no holes yet.
     pub holes: Option<Field<u8>>,
@@ -718,17 +720,11 @@ pub fn apply(
                 strength,
             } => {
                 let pages = *layer as usize / 4 + 1;
-                if surface.control.is_empty() {
-                    // The first layer everywhere, as og.terrain.edit's paint makes one.
-                    surface
-                        .control
-                        .push(Field::from_fn(region, |_, _| [255, 0, 0, 0]));
-                }
-                while surface.control.len() < pages {
-                    surface.control.push(Field::from_fn(region, |_, _| [0; 4]));
+                while surface.overlay.len() < pages {
+                    surface.overlay.push(Field::from_fn(region, |_, _| [0; 4]));
                 }
                 let (cr, rr) = samples(area.bounds());
-                let all = surface.control.len() * 4;
+                let all = surface.overlay.len() * 4;
                 for r in rr {
                     for c in cr.clone() {
                         let [x, z] = position(lattice, region, origin, c, r, 0.0);
@@ -737,7 +733,7 @@ pub fn apply(
                             continue;
                         }
                         for ch in 0..all {
-                            let v = &mut surface.control[ch / 4].data[r * cols + c][ch % 4];
+                            let v = &mut surface.overlay[ch / 4].data[r * cols + c][ch % 4];
                             let to = if ch == *layer as usize { 255.0 } else { 0.0 };
                             let f = f32::from(*v);
                             *v = (f + (to - f) * w).round().clamp(0.0, 255.0) as u8;

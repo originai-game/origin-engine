@@ -23332,7 +23332,7 @@
               "type": "null"
             }
           ],
-          "description": "The control-map layer the plots paint when this stage runs, over earlier stages' paint and under later ones' (0 to 15); absent paints none.",
+          "description": "The layer the plots paint into the terrain's paint overlay, laid over the materials, over earlier stages' paint and under later ones' (0 to 15); absent paints none.",
           "default": null
         }
       },
@@ -23432,7 +23432,7 @@
               "type": "null"
             }
           ],
-          "description": "The control-map layer the roads paint when this stage runs (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.",
+          "description": "The layer the roads paint into the terrain's paint overlay, laid over the materials (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.",
           "default": null
         }
       },
@@ -23746,7 +23746,7 @@
     "EditPaintDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "Paints one material layer into the control map inside an area, easing out over `falloff`; the terrain's first layer everywhere when it has no control map yet.",
+      "description": "Paints one material layer into the terrain's paint overlay inside an area, easing out over `falloff`: laid over the materials, as the roads' and plots' paint is.",
       "type": "object",
       "properties": {
         "area": {
@@ -24207,7 +24207,7 @@
     "TerrainEditDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "An edit layer: hand edits laid over the heights, the control map and the holes as the stages before it left them, in metres about the terrain's centre. Positions are metres, never samples, and heights it does not state come from the ground it receives, so the edits hold when the seed, the samples or an earlier stage change; editing one re-runs this stage and the stages after it.",
+      "description": "An edit layer: hand edits laid over the heights, the paint overlay and the holes as the stages before it left them, in metres about the terrain's centre. Positions are metres, never samples, and heights it does not state come from the ground it receives, so the edits hold when the seed, the samples or an earlier stage change; editing one re-runs this stage and the stages after it.",
       "type": "object",
       "properties": {
         "mask": {
@@ -24597,7 +24597,7 @@
           "x-og-payload": "PreserveDesc"
         },
         {
-          "description": "The material control map over the heights as they stand.",
+          "description": "The material control map over the final heights: listed after every stage that moves the ground (roads, plots and edits that move it included), so its slopes, heights and cuts are the ones drawn; what roads, plots and edits paint lies over it.",
           "type": "object",
           "properties": {
             "kind": {
@@ -24739,7 +24739,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The control-map layer the roads paint when this stage runs (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.",
+              "description": "The layer the roads paint into the terrain's paint overlay, laid over the materials (1 on the road, fading across its shoulder), over earlier stages' paint and under later ones'; absent paints none. 0 to 15.",
               "default": null
             }
           },
@@ -24843,7 +24843,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The control-map layer the plots paint when this stage runs, over earlier stages' paint and under later ones' (0 to 15); absent paints none.",
+              "description": "The layer the plots paint into the terrain's paint overlay, laid over the materials, over earlier stages' paint and under later ones' (0 to 15); absent paints none.",
               "default": null
             }
           },
@@ -25516,7 +25516,7 @@
               "type": "null"
             }
           ],
-          "description": "RGBA8 material control-map pages (`columns * rows * 4 * pages`) from the materials stage and paint stages, or null when no stage wrote one."
+          "description": "RGBA8 material control-map pages (`columns * rows * 4 * pages`) from the materials stage with the roads', plots' and edits' paint over it, or null when no stage wrote one."
         },
         "settlement": {
           "$ref": "#/$defs/TerrainSettlement",

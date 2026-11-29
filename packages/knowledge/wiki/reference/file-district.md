@@ -141,9 +141,9 @@ readonly "Terrain": ({
 /** Metres the ground lies below the roadways' surface (default 0.25). */
 readonly "depth"?: ((number) | (null));
 /** The terrain layer its banks are painted with (a rubble or stone
-face), over the terrain's own where the carve moved the ground by
-more than 0.1 m, fully past 0.5 m; omitted: the terrain's own. The
-terrain needs a materials stage or control maps. */
+face), over the terrain's materials where the carve moved the
+ground by more than 0.1 m, fully past 0.5 m; omitted: the terrain's
+materials, which run after the carve and classify its banks. */
 readonly "layer"?: ((number) | (null));
 /** The banks round what the district builds on: og.procgen's
 SplineSection by the distance from its edge (its width and depth
