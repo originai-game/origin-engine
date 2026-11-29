@@ -24,20 +24,18 @@ fn sg_reduce_luma(li: u32, sg_size: u32, sg_lane: u32, log_in: f32, luma_in: f32
     partial_luma[sg_id] = sg_luma;
   }
   workgroupBarrier();
-  var out = vec2<f32>(0.0);
-  if (sg_id == 0u) {
-    var acc_log = 0.0;
-    var acc_luma = 0.0;
-    for (var base = 0u; base < num_sgs; base += sg_size) {
-      let idx = base + sg_lane;
-      let v_log = select(0.0, partial_log[idx], idx < num_sgs);
-      let v_luma = select(0.0, partial_luma[idx], idx < num_sgs);
-      acc_log += subgroupAdd(v_log);
-      acc_luma += subgroupAdd(v_luma);
-    }
-    out = vec2<f32>(acc_log, acc_luma);
+  // All subgroups reduce the shared totals in uniform control flow; the
+  // entry point only consumes the result from local invocation zero.
+  var acc_log = 0.0;
+  var acc_luma = 0.0;
+  for (var base = 0u; base < num_sgs; base += sg_size) {
+    let idx = base + sg_lane;
+    let v_log = select(0.0, partial_log[idx], idx < num_sgs);
+    let v_luma = select(0.0, partial_luma[idx], idx < num_sgs);
+    acc_log += subgroupAdd(v_log);
+    acc_luma += subgroupAdd(v_luma);
   }
-  return out;
+  return vec2<f32>(acc_log, acc_luma);
 }
 
 @compute @workgroup_size(LANES, 1, 1)

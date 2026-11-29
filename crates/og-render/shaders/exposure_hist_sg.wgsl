@@ -82,17 +82,17 @@ fn cs_average(
     sg_f32[sg_id] = local_weighted;
   }
   workgroupBarrier();
-  if (sg_id == 0u) {
-    var total = 0u;
-    var weighted = 0.0;
-    for (var base = 0u; base < num_sgs; base += sg_size) {
-      let idx = base + sg_lane;
-      total += subgroupAdd(select(0u, sg_u32[idx], idx < num_sgs));
-      weighted += subgroupAdd(select(0.0, sg_f32[idx], idx < num_sgs));
-    }
-    if (sg_lane == 0u) {
-      let avg_log = select(MIN_LOG_LUM, weighted / f32(max(total, 1u)), total > 0u);
-      textureStore(metered_out, vec2<i32>(0, 0), vec4<f32>(avg_log, 1.0, 0.0, 1.0));
-    }
+  // Do not guard subgroup operations with local_invocation_index: Tint
+  // correctly treats that condition as non-uniform within a subgroup.
+  var total = 0u;
+  var weighted = 0.0;
+  for (var base = 0u; base < num_sgs; base += sg_size) {
+    let idx = base + sg_lane;
+    total += subgroupAdd(select(0u, sg_u32[idx], idx < num_sgs));
+    weighted += subgroupAdd(select(0.0, sg_f32[idx], idx < num_sgs));
+  }
+  if (li == 0u) {
+    let avg_log = select(MIN_LOG_LUM, weighted / f32(max(total, 1u)), total > 0u);
+    textureStore(metered_out, vec2<i32>(0, 0), vec4<f32>(avg_log, 1.0, 0.0, 1.0));
   }
 }

@@ -159,14 +159,6 @@ fn inject_subgroup_builtins(src: &mut String, fn_name: &str) {
     let inject_args =
         "@builtin(subgroup_size) _sg_sz: u32, @builtin(subgroup_invocation_id) _sg_id: u32, ";
     src.insert_str(arg_at, inject_args);
-    let after_args = arg_at + inject_args.len();
-    if let Some(rel_brace) = src[after_args..].find('{') {
-        let brace_at = after_args + rel_brace + 1;
-        src.insert_str(
-            brace_at,
-            "\n  cull_sg_size = _sg_sz;\n  cull_sg_lane = _sg_id;\n",
-        );
-    }
 }
 
 /// WebGPU browsers (wasm32) require `enable subgroups;`, whereas wgpu-core's
@@ -184,7 +176,19 @@ pub(crate) fn subgroup_scan_source(base: &str) -> String {
         "{SUBGROUP_HEADER}{}",
         base.replace("const WG: u32 = 128u;", "const WG: u32 = 256u;")
             .replace(CULL_SCAN_WGSL, CULL_SCAN_SG_WGSL)
-            .replace("scan_shared(li)", "sg_scan_shared(li)")
+            .replace("scan_shared(li)", "sg_scan_shared(li, _sg_sz, _sg_id)")
+            // Passing builtins as arguments preserves their uniformity;
+            // storing subgroup_size in a private global loses it in Tint.
+            .replace(
+                "fn scan_row_blocks(",
+                "fn scan_row_blocks(_sg_sz: u32, _sg_id: u32, ",
+            )
+            .replace(
+                "fn scan_row_prefix(",
+                "fn scan_row_prefix(_sg_sz: u32, _sg_id: u32, ",
+            )
+            .replace("scan_row_blocks(li,", "scan_row_blocks(_sg_sz, _sg_id, li,")
+            .replace("scan_row_prefix(li,", "scan_row_prefix(_sg_sz, _sg_id, li,")
     );
     inject_subgroup_builtins(&mut s, "scan_blocks");
     inject_subgroup_builtins(&mut s, "prefix");
