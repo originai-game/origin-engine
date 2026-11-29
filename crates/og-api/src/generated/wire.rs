@@ -7358,7 +7358,7 @@ pub mod procgen {
         pub step: u32,
         pub reach: u32,
         pub grade: f32,
-        pub slope_cost: f32,
+        pub climb_cost: f32,
         pub turn_cost: f32,
         pub hairpin_cost: f32,
         pub reuse: f32,
@@ -7373,7 +7373,7 @@ pub mod procgen {
                 step: 2,
                 reach: 4,
                 grade: 0.08_f32,
-                slope_cost: 4.0_f32,
+                climb_cost: 4.0_f32,
                 turn_cost: 6.0_f32,
                 hairpin_cost: 30.0_f32,
                 reuse: 0.3_f32,
@@ -7394,7 +7394,7 @@ pub mod procgen {
                 step: field(o, "step", d.step)?,
                 reach: field(o, "reach", d.reach)?,
                 grade: field(o, "grade", d.grade)?,
-                slope_cost: field(o, "slopeCost", d.slope_cost)?,
+                climb_cost: field(o, "climbCost", d.climb_cost)?,
                 turn_cost: field(o, "turnCost", d.turn_cost)?,
                 hairpin_cost: field(o, "hairpinCost", d.hairpin_cost)?,
                 reuse: field(o, "reuse", d.reuse)?,
@@ -7416,7 +7416,7 @@ pub mod procgen {
                     "step" => out.step = wire_field_over(r, "step", out.step)?,
                     "reach" => out.reach = wire_field_over(r, "reach", out.reach)?,
                     "grade" => out.grade = wire_field_over(r, "grade", out.grade)?,
-                    "slopeCost" => out.slope_cost = wire_field_over(r, "slopeCost", out.slope_cost)?,
+                    "climbCost" => out.climb_cost = wire_field_over(r, "climbCost", out.climb_cost)?,
                     "turnCost" => out.turn_cost = wire_field_over(r, "turnCost", out.turn_cost)?,
                     "hairpinCost" => out.hairpin_cost = wire_field_over(r, "hairpinCost", out.hairpin_cost)?,
                     "reuse" => out.reuse = wire_field_over(r, "reuse", out.reuse)?,
@@ -7443,8 +7443,8 @@ pub mod procgen {
             w.write_key("grade");
             self.grade.to_wire(w);
             n += 1;
-            w.write_key("slopeCost");
-            self.slope_cost.to_wire(w);
+            w.write_key("climbCost");
+            self.climb_cost.to_wire(w);
             n += 1;
             w.write_key("turnCost");
             self.turn_cost.to_wire(w);
@@ -7482,7 +7482,7 @@ pub mod procgen {
             o.insert("step".into(), self.step.to_json());
             o.insert("reach".into(), self.reach.to_json());
             o.insert("grade".into(), self.grade.to_json());
-            o.insert("slopeCost".into(), self.slope_cost.to_json());
+            o.insert("climbCost".into(), self.climb_cost.to_json());
             o.insert("turnCost".into(), self.turn_cost.to_json());
             o.insert("hairpinCost".into(), self.hairpin_cost.to_json());
             o.insert("reuse".into(), self.reuse.to_json());

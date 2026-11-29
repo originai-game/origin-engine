@@ -620,7 +620,7 @@ pub fn terrain_recipe(
                             step: r.cost.step,
                             reach: r.cost.reach,
                             grade: r.cost.grade,
-                            slope: r.cost.slope_cost,
+                            slope: r.cost.climb_cost,
                             turn: r.cost.turn_cost,
                             hairpin: r.cost.hairpin_cost,
                             reuse: r.cost.reuse,

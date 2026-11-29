@@ -6779,6 +6779,8 @@ readonly "og.RoadCostDesc": ({
 readonly "bridge"?: (number);
 /** Cost factor per metre of bridge. */
 readonly "bridgeCost"?: (number);
+/** Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit. */
+readonly "climbCost"?: (number);
 /** Cost factor per metre of ford. */
 readonly "fordCost"?: (number);
 /** The greatest rise per metre of the road (0.08 is 8 %). */
@@ -6789,8 +6791,6 @@ readonly "hairpinCost"?: (number);
 readonly "reach"?: (number);
 /** Cost factor along a road already laid, so later roads join earlier ones as trunks. */
 readonly "reuse"?: (number);
-/** Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit. */
-readonly "slopeCost"?: (number);
 /** Lattice samples between two router nodes. */
 readonly "step"?: (number);
 /** Metres of cost per 90° of turn. */

@@ -1244,7 +1244,7 @@ pub struct RoadCostDesc {
     /// Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit.
     #[og::default(4)]
     #[og::min(0)]
-    pub slopeCost: f32,
+    pub climbCost: f32,
     /// Metres of cost per 90° of turn.
     #[og::default(6)]
     #[og::min(0)]
@@ -1305,6 +1305,7 @@ pub struct SitesDesc {
     #[og::unit(ratio)]
     pub least: f32,
     /// Degrees from level of the ground averaged over `flatness`.
+    #[og::unit(deg)]
     pub slope: SiteBand,
     /// Metres the ground is averaged over before its slope is read (a settlement's breadth).
     #[og::default(60)]

@@ -22673,7 +22673,7 @@
           "maximum": 10,
           "x-og-unit": "ratio"
         },
-        "slopeCost": {
+        "climbCost": {
           "type": "number",
           "description": "Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit.",
           "default": 4,
@@ -22785,7 +22785,8 @@
             "min": 0,
             "max": 0,
             "fade": 0
-          }
+          },
+          "x-og-unit": "deg"
         },
         "flatness": {
           "type": "number",

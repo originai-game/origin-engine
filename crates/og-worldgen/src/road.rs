@@ -78,7 +78,7 @@ impl Cost {
         }
         for (key, v, lo, hi) in [
             ("grade", self.grade, 1e-3, 10.0),
-            ("slopeCost", self.slope, 0.0, 1e6),
+            ("climbCost", self.slope, 0.0, 1e6),
             ("turnCost", self.turn, 0.0, 1e6),
             ("hairpinCost", self.hairpin, 0.0, 1e6),
             ("reuse", self.reuse, 0.01, 1.0),

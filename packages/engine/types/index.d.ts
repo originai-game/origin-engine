@@ -4745,7 +4745,7 @@ export interface RoadCostDesc {
    * @default 4
    * @range 0..
    */
-  readonly slopeCost?: number;
+  readonly climbCost?: number;
   /**
    * Metres of cost per 90° of turn.
    *
@@ -4842,6 +4842,7 @@ export interface SitesDesc {
    * Degrees from level of the ground averaged over `flatness`.
    *
    * @default { min: 0, max: 0, fade: 0 }
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
    */
   readonly slope?: SiteBand;
   /**

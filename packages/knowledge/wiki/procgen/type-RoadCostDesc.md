@@ -15,7 +15,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `step` | `number` | `2` | 1 … 64 | — | — | Lattice samples between two router nodes. |
 | `reach` | `number` | `4` | 1 … 8 | — | — | The farthest move in router nodes: 1 is the eight neighbours, 4 takes a slope at 14° to its contours. |
 | `grade` | `number` | `0.08` | 0.001 … 10 | `ratio` | — | The greatest rise per metre of the road (0.08 is 8 %). |
-| `slopeCost` | `number` | `4` | ≥ 0 | — | — | Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit. |
+| `climbCost` | `number` | `4` | ≥ 0 | — | — | Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit. |
 | `turnCost` | `number` | `6` | ≥ 0 | `m` | — | Metres of cost per 90° of turn. |
 | `hairpinCost` | `number` | `30` | ≥ 0 | `m` | — | Metres of cost for a turn past 90° (a hairpin). |
 | `reuse` | `number` | `0.3` | 0.01 … 1 | `ratio` | — | Cost factor along a road already laid, so later roads join earlier ones as trunks. |
@@ -46,7 +46,7 @@ pub struct RoadCostDesc {
     /// Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit.
     #[og::default(4)]
     #[og::min(0)]
-    pub slopeCost: f32,
+    pub climbCost: f32,
     /// Metres of cost per 90° of turn.
     #[og::default(6)]
     #[og::min(0)]

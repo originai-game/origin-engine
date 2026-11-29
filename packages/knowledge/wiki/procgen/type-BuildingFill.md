@@ -28,4 +28,4 @@ pub enum BuildingFill {
 }
 ```
 
-<sub>Module `procgen` line 2059</sub>
+<sub>Module `procgen` line 2060</sub>

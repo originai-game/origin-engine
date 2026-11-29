@@ -15,7 +15,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `count` | `number` | `4` | — | — | — | The most sites. |
 | `spacing` | `number` | `300` | ≥ 0.001 | `m` | — | The least distance between two sites. |
 | `least` | `number` | `0.5` | 0 … 1 | `ratio` | — | The least score a site may have (0 to 1). |
-| `slope` | `SiteBand` | `{ min: 0, max: 0, fade: 0 }` | — | — | — | Degrees from level of the ground averaged over `flatness`. |
+| `slope` | `SiteBand` | `{ min: 0, max: 0, fade: 0 }` | — | `deg` | — | Degrees from level of the ground averaged over `flatness`. |
 | `flatness` | `number` | `60` | ≥ 0 | `m` | — | Metres the ground is averaged over before its slope is read (a settlement's breadth). |
 | `height` | `SiteBand` | `{ min: 0, max: 0, fade: 0 }` | — | — | — | The ground's height in metres. |
 | `water` | `SiteBand` | `{ min: 0, max: 0, fade: 0 }` | — | — | — | Metres to the nearest water: a river past the roads stage's `ford` flow, or the sea. With no water every sample is 1e9 m from it. |
@@ -39,6 +39,7 @@ pub struct SitesDesc {
     #[og::unit(ratio)]
     pub least: f32,
     /// Degrees from level of the ground averaged over `flatness`.
+    #[og::unit(deg)]
     pub slope: SiteBand,
     /// Metres the ground is averaged over before its slope is read (a settlement's breadth).
     #[og::default(60)]

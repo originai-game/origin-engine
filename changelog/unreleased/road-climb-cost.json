@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "RoadCostDesc.slopeCost",
+      "change": "Renamed to `climbCost`: it is a cost per metre at the full grade, not a slope in degrees.",
+      "fix": "Write `climbCost` where you wrote `slopeCost`."
+    }
+  ]
+}
