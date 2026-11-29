@@ -1,0 +1,13 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "ui built-in screens: SaveLoadScreen's Back",
+      "change": "SaveLoadScreen's Back is a plated button again, like every other screen's Back (ModeSelect, FlowChapters, FlowGallery, Leaderboard), instead of a bare muted ghost: it shows as a control at body size in each pack's own button art and ink.",
+      "fix": "Nothing to change in a game.",
+      "find": [
+        "SaveLoadScreen"
+      ]
+    }
+  ]
+}
