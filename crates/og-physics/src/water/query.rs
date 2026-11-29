@@ -26,16 +26,16 @@ pub(crate) fn level(
 ) -> Option<Volume> {
     let (x, y, z) = (point.x, point.y, point.z);
     let mut level: Option<Volume> = None;
-    let mut selected = u64::MAX;
-    let mut take = |entity: u64, height: f32, depth: f32, p: SurfacePoint| {
+    let mut selected = (u64::MAX, u32::MAX);
+    let mut take = |key: (u64, u32), height: f32, depth: f32, p: SurfacePoint| {
         if depth > 0.0
             && y + half >= height - depth
             && y - half <= height
             && level.as_ref().is_none_or(|l| {
-                height > l.surface.height || (height == l.surface.height && entity < selected)
+                height > l.surface.height || (height == l.surface.height && key < selected)
             })
         {
-            selected = entity;
+            selected = key;
             level = Some(Volume {
                 surface: SurfacePoint { height, ..p },
                 bottom: height - depth,
@@ -54,19 +54,25 @@ pub(crate) fn level(
             .find(|w| w.entity == key)
             .and_then(|w| w.surface(x64, z64, seconds))
             .unwrap_or_default();
-        take(key, position.y + sea.height, surface.depth, sea);
+        take((key, 0), position.y + sea.height, surface.depth, sea);
     }
     for w in waters {
         if surfaces.iter().any(|s| s.0.to_bits() == w.entity) {
             continue;
         }
         if let Some(p) = w.surface(x64, z64, seconds) {
-            take(w.entity, w.position.y + p.height, w.depth, p);
+            let depth = w.depth_at(p.height, x64, z64);
+            take(w.key(), w.position.y + p.height, depth, p);
         }
     }
     for (e, position, line) in lines {
         if (x - position.x).abs() <= line.width * 0.5 {
-            take(e.to_bits(), position.y, line.depth, SurfacePoint::default());
+            take(
+                (e.to_bits(), 0),
+                position.y,
+                line.depth,
+                SurfacePoint::default(),
+            );
         }
     }
     level
@@ -112,47 +118,70 @@ pub struct WaterAt {
 /// How far apart the surface is read for its slope (m).
 const SLOPE: f32 = 0.05;
 
-/// The surface of one water (its entity and world position) over world
-/// (`x`, `z`), with the waves bodies raised on its own height field or
-/// springs: its world height and its motion; `None` outside it.
+#[derive(Clone, Copy)]
+enum Candidate {
+    Field { entity: u64, centre: Vec3 },
+    Body(usize),
+}
+
+impl Candidate {
+    fn key(self, waters: &[WaterBody]) -> (u64, u32) {
+        match self {
+            Candidate::Field { entity, .. } => (entity, 0),
+            Candidate::Body(i) => waters[i].key(),
+        }
+    }
+}
+
+/// The surface of one candidate over world (`x`, `z`), with the waves bodies
+/// raised on its own height field or springs: its world height and its motion;
+/// `None` outside it.
 fn drawn(
     waters: &[WaterBody],
     surfaces: &IdMap<u64, SurfaceState>,
     lines: &IdMap<u64, LineState>,
-    (entity, centre): (u64, Vec3),
+    candidate: Candidate,
     (x, z): (f32, f32),
     seconds: f64,
 ) -> Option<SurfacePoint> {
-    let body = waters.iter().find(|w| w.entity == entity);
-    let sea = body.map(|w| w.surface(f64::from(x), f64::from(z), seconds));
-    if let Some(s) = surfaces.get(&entity) {
-        let half = s.size * 0.5;
-        if (x - centre.x).abs() > half || (z - centre.z).abs() > half {
-            return None;
+    match candidate {
+        Candidate::Field { entity, centre } => {
+            let body = waters.iter().find(|w| w.entity == entity);
+            let sea = body.map(|w| w.surface(f64::from(x), f64::from(z), seconds));
+            if let Some(s) = surfaces.get(&entity) {
+                let half = s.size * 0.5;
+                if (x - centre.x).abs() > half || (z - centre.z).abs() > half {
+                    return None;
+                }
+                let sea = sea.flatten().unwrap_or_default();
+                return Some(SurfacePoint {
+                    height: centre.y + sea.height + s.height_at(centre, x, z),
+                    velocity: sea.velocity + Vec3::Y * s.velocity_at(centre, x, z),
+                    ..sea
+                });
+            }
+            if let Some(l) = lines.get(&entity) {
+                if (x - centre.x).abs() > l.width * 0.5 {
+                    return None;
+                }
+                let flat = Vec2::new(centre.x, centre.y);
+                return Some(SurfacePoint {
+                    height: centre.y + l.height_at(flat, x),
+                    velocity: Vec3::new(l.flow_at(flat, x), l.velocity_at(flat, x), 0.0),
+                    acceleration: Vec3::ZERO,
+                });
+            }
+            None
         }
-        let sea = sea.flatten().unwrap_or_default();
-        return Some(SurfacePoint {
-            height: centre.y + sea.height + s.height_at(centre, x, z),
-            velocity: sea.velocity + Vec3::Y * s.velocity_at(centre, x, z),
-            ..sea
-        });
-    }
-    if let Some(l) = lines.get(&entity) {
-        if (x - centre.x).abs() > l.width * 0.5 {
-            return None;
+        Candidate::Body(idx) => {
+            let w = &waters[idx];
+            let p = w.surface(f64::from(x), f64::from(z), seconds)?;
+            Some(SurfacePoint {
+                height: w.position.y + p.height,
+                ..p
+            })
         }
-        let flat = Vec2::new(centre.x, centre.y);
-        return Some(SurfacePoint {
-            height: centre.y + l.height_at(flat, x),
-            velocity: Vec3::new(l.flow_at(flat, x), l.velocity_at(flat, x), 0.0),
-            acceleration: Vec3::ZERO,
-        });
     }
-    let p = sea??;
-    Some(SurfacePoint {
-        height: body?.position.y + p.height,
-        ..p
-    })
 }
 
 /// The water at world `point`: of every og.Water (`waters`) and every
@@ -170,44 +199,58 @@ pub(crate) fn at(
     point: Vec3,
     seconds: f64,
 ) -> Option<WaterAt> {
-    let read = |entity: u64, centre: Vec3, x: f32, z: f32| {
-        drawn(waters, surfaces, lines, (entity, centre), (x, z), seconds)
+    let read = |cand: Candidate, x: f32, z: f32| {
+        drawn(waters, surfaces, lines, cand, (x, z), seconds)
     };
     let fields = places
         .iter()
         .filter(|p| surfaces.contains_key(&p.0) || lines.contains_key(&p.0))
-        .copied();
+        .map(|&(entity, centre)| Candidate::Field { entity, centre });
     let alone = waters
         .iter()
-        .filter(|w| !surfaces.contains_key(&w.entity) && !lines.contains_key(&w.entity))
-        .map(|w| (w.entity, w.position));
-    let mut best: Option<(u64, Vec3, SurfacePoint)> = None;
-    for (entity, centre) in fields.chain(alone) {
-        let Some(p) = read(entity, centre, point.x, point.z) else {
+        .enumerate()
+        .filter(|(_, w)| !surfaces.contains_key(&w.entity) && !lines.contains_key(&w.entity))
+        .map(|(idx, _)| Candidate::Body(idx));
+    let mut best: Option<(Candidate, SurfacePoint)> = None;
+    for cand in fields.chain(alone) {
+        let Some(p) = read(cand, point.x, point.z) else {
             continue;
         };
-        let depth = surfaces
-            .get(&entity)
-            .map(|s| s.depth)
-            .or_else(|| lines.get(&entity).map(|l| l.depth))
-            .or_else(|| waters.iter().find(|w| w.entity == entity).map(|w| w.depth))
-            .unwrap_or(0.0);
+        let depth = match cand {
+            Candidate::Field { entity, .. } => surfaces
+                .get(&entity)
+                .map(|s| s.depth)
+                .or_else(|| lines.get(&entity).map(|l| l.depth))
+                .unwrap_or(0.0),
+            Candidate::Body(idx) => {
+                let w = &waters[idx];
+                w.depth_at(
+                    p.height - w.position.y,
+                    f64::from(point.x),
+                    f64::from(point.z),
+                )
+            }
+        };
         if depth <= 0.0 || point.y < p.height - depth || point.y > p.height {
             continue;
         }
-        if best.is_none_or(|b| p.height > b.2.height || (p.height == b.2.height && entity < b.0)) {
-            best = Some((entity, centre, p));
+        let key = cand.key(waters);
+        if best.is_none_or(|(b, bp)| {
+            p.height > bp.height || (p.height == bp.height && key < b.key(waters))
+        }) {
+            best = Some((cand, p));
         }
     }
-    let (entity, centre, p) = best?;
+    let (cand, p) = best?;
+    let entity = cand.key(waters).0;
     // The slope by central differences; a side off the water reads the middle.
     let rise = |dx: f32, dz: f32| {
-        let high = read(entity, centre, point.x + dx, point.z + dz).map_or(p.height, |s| s.height);
-        let low = read(entity, centre, point.x - dx, point.z - dz).map_or(p.height, |s| s.height);
+        let high = read(cand, point.x + dx, point.z + dz).map_or(p.height, |s| s.height);
+        let low = read(cand, point.x - dx, point.z - dz).map_or(p.height, |s| s.height);
         (high - low) / (2.0 * SLOPE)
     };
     let along = rise(SLOPE, 0.0);
-    let across = if lines.contains_key(&entity) {
+    let across = if matches!(cand, Candidate::Field { entity, .. } if lines.contains_key(&entity)) {
         0.0
     } else {
         rise(0.0, SLOPE)

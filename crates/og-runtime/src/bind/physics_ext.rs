@@ -550,29 +550,29 @@ pub(crate) fn waters(eng: &Engine, r: &Reader<'_>) -> Result<Vec<og_physics::Wat
                 else {
                     return Vec::new();
                 };
-                let body = |depth: f32| og_physics::WaterBody {
-                    entity: id,
-                    position,
-                    rotation: glam::Quat::IDENTITY,
-                    // The water's own depth, and a metre below its bed.
-                    depth: depth + 1.0,
-                    size: w.size,
-                    endless: false,
-                    sea: None,
-                    zero,
-                    shore: None,
-                    river: None,
-                    mesh: None,
-                };
-                let rivers = t.rivers.iter().map(|(river, depth)| og_physics::WaterBody {
-                    river: Some(river.clone()),
-                    ..body(*depth)
-                });
-                let lakes = t.lakes.iter().map(|(mesh, depth)| og_physics::WaterBody {
-                    mesh: Some(mesh.clone()),
-                    ..body(*depth)
-                });
-                return lakes.chain(rivers).collect();
+                let mut out = Vec::new();
+                let mut sub_id = 0u32;
+                for (mesh, depth) in &t.lakes {
+                    out.push(og_physics::WaterBody {
+                        entity: id,
+                        sub_id,
+                        position,
+                        depth: *depth + 1.0,
+                        shape: og_physics::WaterShape::Mesh(mesh.clone()),
+                    });
+                    sub_id += 1;
+                }
+                for (river, depth) in &t.rivers {
+                    out.push(og_physics::WaterBody {
+                        entity: id,
+                        sub_id,
+                        position,
+                        depth: *depth + 1.0,
+                        shape: og_physics::WaterShape::River(river.clone()),
+                    });
+                    sub_id += 1;
+                }
+                return out;
             }
             (|| {
                 if w.geometry != 0 {
@@ -581,40 +581,54 @@ pub(crate) fn waters(eng: &Engine, r: &Reader<'_>) -> Result<Vec<og_physics::Wat
                     let world = glam::Mat4::from_scale_rotation_translation(scale, q, at);
                     return Some(og_physics::WaterBody {
                         entity: id,
+                        sub_id: 0,
                         position,
-                        rotation: q,
                         depth: w.depth,
-                        size: w.size,
-                        endless: false,
-                        sea: None,
-                        zero,
-                        shore: None,
-                        river: None,
-                        mesh: Some(crate::present::atmosphere::water_mesh_of(
-                            eng.id, w.geometry, world,
-                        )?),
+                        shape: og_physics::WaterShape::Mesh(
+                            crate::present::atmosphere::water_mesh_of(eng.id, w.geometry, world)?,
+                        ),
                     });
                 }
+                if let Some(river) = crate::present::atmosphere::river_of(eng.id, &v) {
+                    return Some(og_physics::WaterBody {
+                        entity: id,
+                        sub_id: 0,
+                        position,
+                        depth: w.depth,
+                        shape: og_physics::WaterShape::River(river),
+                    });
+                }
+                let q = r.pose(e)?.1;
+                let extent = (!w.endless).then_some((w.size, q));
                 let sea = og_env::ocean::Ocean::new(w.wind, w.swell, w.choppiness);
+                let shape = match sea {
+                    Some(ocean) => {
+                        let shore = crate::bind::seabed::coast(
+                            &eng.render.borrow().terrain,
+                            terrain.as_ref(),
+                            r,
+                            &v,
+                            position,
+                            Some(&ocean),
+                        );
+                        og_physics::WaterShape::Sea {
+                            extent,
+                            ocean,
+                            zero,
+                            shore,
+                        }
+                    }
+                    None => og_physics::WaterShape::Plane {
+                        extent,
+                        shore: None,
+                    },
+                };
                 Some(og_physics::WaterBody {
                     entity: id,
+                    sub_id: 0,
                     position,
-                    rotation: r.pose(e)?.1,
                     depth: w.depth,
-                    size: w.size,
-                    endless: w.endless,
-                    shore: crate::bind::seabed::coast(
-                        &eng.render.borrow().terrain,
-                        terrain.as_ref(),
-                        r,
-                        &v,
-                        position,
-                        sea.as_ref(),
-                    ),
-                    sea,
-                    zero,
-                    river: crate::present::atmosphere::river_of(eng.id, &v),
-                    mesh: None,
+                    shape,
                 })
             })()
             .into_iter()

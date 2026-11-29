@@ -10,11 +10,11 @@ use std::collections::BTreeMap;
 /// body by less in a tick.
 const NEAR: f32 = 0.25;
 
-/// By og.Water, then by body: whether each body near its surface had its
-/// centre under it after the last step. World state (a crossing is the
-/// change from it), saved in the block's extension; a water no body is
-/// near has no entry, so a world of dry bodies saves as it did.
-pub(crate) type Under = IdMap<u64, IdMap<u64, bool>>;
+/// By og.Water `(entity, sub_id)`, then by body: whether each body near its
+/// surface had its centre under it after the last step. World state (a
+/// crossing is the change from it), saved in the block's extension; a water no
+/// body is near has no entry, so a world of dry bodies saves as it did.
+pub(crate) type Under = BTreeMap<(u64, u32), IdMap<u64, bool>>;
 
 /// What one tick's bodies do at the og.Water surfaces: the crossings (each
 /// with its water) and, per water, the bodies cutting its surface.
@@ -31,13 +31,19 @@ fn level_near(w: &WaterBody, f: &Floater, seconds: f64, dt: f32) -> Option<f32> 
     let near = NEAR + 2.0 * f.velocity.y.abs() * dt;
     // A river's level is its course's, a mesh's its triangles': only its
     // own point says how high.
-    if w.river.is_none() && w.mesh.is_none() {
+    if w.shape.is_planar_reference() {
         let reach = w.reach() + near;
         if f.min.y > w.position.y + reach || f.max.y < w.position.y - reach {
             return None;
         }
     }
     let at = w.surface(f64::from(f.centre.x), f64::from(f.centre.z), seconds)?;
+    // On a sea with a seabed, dry shore has no surface to cross.
+    if w.shape.shore().is_some()
+        && w.depth_at(at.height, f64::from(f.centre.x), f64::from(f.centre.z)) <= 0.0
+    {
+        return None;
+    }
     let level = w.position.y + at.height;
     (f.min.y <= level + near && f.max.y >= level - near).then_some(level)
 }
@@ -57,7 +63,8 @@ pub(crate) fn step<'a>(
     let mut wet = Wet::default();
     let mut next = Under::new();
     for w in waters {
-        let was = under.get(&w.entity);
+        let key = w.key();
+        let was = under.get(&key);
         let mut seen = IdMap::new();
         let cuts = wet.cuts.entry(w.entity).or_default();
         for f in floaters {
@@ -91,7 +98,7 @@ pub(crate) fn step<'a>(
             }
         }
         if !seen.is_empty() {
-            next.insert(w.entity, seen);
+            next.insert(key, seen);
         }
     }
     *under = next;

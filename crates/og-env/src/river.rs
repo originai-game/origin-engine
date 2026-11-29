@@ -185,6 +185,28 @@ impl River {
         self.along.last().copied().unwrap_or(0.0)
     }
 
+    /// World-space xz bounding box `(min, max)` covering every station expanded by half its width.
+    pub fn bounds_xz(&self) -> (Vec2, Vec2) {
+        let mut lo = Vec2::splat(f32::MAX);
+        let mut hi = Vec2::splat(f32::MIN);
+        for (&p, &w) in self.points.iter().zip(&self.widths) {
+            let half = Vec2::splat(w * 0.5);
+            let xz = p.xz();
+            lo = lo.min(xz - half);
+            hi = hi.max(xz + half);
+        }
+        (lo, hi)
+    }
+
+    /// Mean water level (world y) along the centreline.
+    pub fn mean_y(&self) -> f32 {
+        if self.points.is_empty() {
+            return 0.0;
+        }
+        let sum: f64 = self.points.iter().map(|p| f64::from(p.y)).sum();
+        (sum / self.points.len() as f64) as f32
+    }
+
     /// The river at frame point `p` (xz): None outside it (further from the
     /// centreline than half its width, or past either end).
     pub fn at(&self, p: Vec2) -> Option<RiverPoint> {

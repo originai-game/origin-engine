@@ -254,7 +254,10 @@ fn hull_cuts(
         };
         let level = w.position.y + surface.height;
         let depth = level - low;
-        if w.depth <= 0.0 || depth <= 0.0 || level >= 2.0 * centre.y - low {
+        if w.depth_at(surface.height, centre.x.into(), centre.z.into()) <= 0.0
+            || depth <= 0.0
+            || level >= 2.0 * centre.y - low
+        {
             continue;
         }
         let local = og_core::glam::Vec2::new(centre.x - w.position.x, centre.z - w.position.z);

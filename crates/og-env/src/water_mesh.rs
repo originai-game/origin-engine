@@ -135,4 +135,45 @@ impl WaterMesh {
         }
         best
     }
+
+    /// World-space xz bounding box `(min, max)` of the mesh's triangles.
+    pub fn bounds_xz(&self) -> (Vec2, Vec2) {
+        (self.min, self.max)
+    }
+
+    /// Mean world-space y height across the mesh's triangle corners.
+    pub fn mean_y(&self) -> f32 {
+        let mut sum = 0.0f64;
+        let mut count = 0u64;
+        for t in &self.triangles {
+            for p in t {
+                sum += f64::from(p.y);
+                count += 1;
+            }
+        }
+        if count > 0 {
+            (sum / count as f64) as f32
+        } else {
+            0.0
+        }
+    }
+
+    /// This mesh shifted in world space by `delta` (for floating-origin rebase).
+    pub fn translated(&self, delta: Vec3) -> WaterMesh {
+        let d2 = delta.xz();
+        WaterMesh {
+            triangles: self
+                .triangles
+                .iter()
+                .map(|t| [t[0] + delta, t[1] + delta, t[2] + delta])
+                .collect(),
+            min: self.min + d2,
+            max: self.max + d2,
+            cell: self.cell,
+            columns: self.columns,
+            rows: self.rows,
+            start: self.start.clone(),
+            index: self.index.clone(),
+        }
+    }
 }

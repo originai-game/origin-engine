@@ -86,7 +86,7 @@ mod vehicle_wheels;
 mod water;
 #[path = "soft/xpbd.rs"]
 mod xpbd;
-pub use water::{Wakes, WaterAt, WaterBody, WaterCut, WaterMesh};
+pub use water::{Wakes, WaterAt, WaterBody, WaterCut, WaterMesh, WaterShape};
 
 mod dim2;
 mod dim3;

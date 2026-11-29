@@ -33,7 +33,7 @@ mod wakes;
 
 pub use body::WaterBody;
 pub(crate) use line::LineState;
-pub use og_env::WaterMesh;
+pub use og_env::{WaterMesh, WaterShape};
 pub use query::WaterAt;
 pub(crate) use query::{at, level, ripple};
 pub(crate) use submersion::Under;

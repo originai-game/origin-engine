@@ -402,8 +402,15 @@ impl Sim {
             r.push(members_but(Record::new(e, "line"), s, "under"));
             sides(r, e, "line under", &s.under);
         }
-        for (&e, map) in self.ext.under.iter() {
-            sides(r, e, "water under", map);
+        for (&(e, sub), map) in self.ext.under.iter() {
+            for (&body, &under) in map.iter() {
+                r.push(
+                    Record::new(e, "water under")
+                        .key(Field::Entity(body))
+                        .field("sub", Field::of(&sub))
+                        .field("under", Field::of(&under)),
+                );
+            }
         }
         contact_records(w, r);
     }

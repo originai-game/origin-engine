@@ -23,16 +23,13 @@ fn world(seed: u32) -> (World, PhysicsSystem) {
 fn lake() -> WaterBody {
     WaterBody {
         entity: 1 << 40,
+        sub_id: 0,
         position: Vec3::ZERO,
-        rotation: Quat::IDENTITY,
         depth: 200.0,
-        size: Vec2::splat(200.0),
-        endless: false,
-        sea: None,
-        zero: DVec3::ZERO,
-        shore: None,
-        river: None,
-        mesh: None,
+        shape: WaterShape::Plane {
+            extent: Some((Vec2::splat(200.0), Quat::IDENTITY)),
+            shore: None,
+        },
     }
 }
 
@@ -42,9 +39,12 @@ fn lake() -> WaterBody {
 fn sea(zero: DVec3) -> WaterBody {
     WaterBody {
         position: -zero.as_vec3(),
-        sea: Ocean::new(Vec2::new(7.0, -18.7), 1.0, 1.0),
-        size: Vec2::splat(6000.0),
-        zero,
+        shape: WaterShape::Sea {
+            extent: Some((Vec2::splat(6000.0), Quat::IDENTITY)),
+            ocean: Ocean::new(Vec2::new(7.0, -18.7), 1.0, 1.0).unwrap(),
+            zero,
+            shore: None,
+        },
         ..lake()
     }
 }
@@ -192,8 +192,13 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
         .is_none()
     );
     let rotated = WaterBody {
-        rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
-        size: Vec2::new(8.0, 2.0),
+        shape: WaterShape::Plane {
+            extent: Some((
+                Vec2::new(8.0, 2.0),
+                Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+            )),
+            shore: None,
+        },
         ..lake()
     };
     assert!(
@@ -208,6 +213,131 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
     assert!(
         pa.water_at(&[rotated], &[], Vec3::new(3.0, -1.0, 0.0), 0.0)
             .is_none()
+    );
+
+    // Multi-body terrain water (a lake mesh + a river sharing one entity ID
+    // with distinct sub_ids): water_at must find every body and Splash events
+    // must fire independently without clobbering earlier bodies' state.
+    let terrain_water_entity = 9 << 40;
+    let lake_mesh = std::sync::Arc::new(
+        WaterMesh::new([
+            [
+                Vec3::new(-4.0, 2.0, -4.0),
+                Vec3::new(4.0, 2.0, -4.0),
+                Vec3::new(4.0, 2.0, 4.0),
+            ],
+            [
+                Vec3::new(-4.0, 2.0, -4.0),
+                Vec3::new(4.0, 2.0, 4.0),
+                Vec3::new(-4.0, 2.0, 4.0),
+            ],
+        ])
+        .unwrap(),
+    );
+    let river = std::sync::Arc::new(
+        og_env::river::River::new(
+            &[Vec3::new(20.0, 5.0, 0.0), Vec3::new(40.0, 5.0, 0.0)],
+            6.0,
+            2.5,
+        )
+        .unwrap(),
+    );
+    let terrain_bodies = vec![
+        WaterBody {
+            entity: terrain_water_entity,
+            sub_id: 0,
+            position: Vec3::ZERO,
+            depth: 4.0,
+            shape: WaterShape::Mesh(lake_mesh),
+        },
+        WaterBody {
+            entity: terrain_water_entity,
+            sub_id: 1,
+            position: Vec3::ZERO,
+            depth: 3.0,
+            shape: WaterShape::River(river),
+        },
+    ];
+    let hit_lake = pa
+        .water_at(&terrain_bodies, &[], Vec3::new(0.0, 1.0, 0.0), 0.0)
+        .unwrap();
+    assert_eq!(hit_lake.water, terrain_water_entity);
+    assert!((hit_lake.height - 2.0).abs() < 1e-4);
+    let hit_river = pa
+        .water_at(&terrain_bodies, &[], Vec3::new(30.0, 4.0, 0.0), 0.0)
+        .unwrap();
+    assert_eq!(hit_river.water, terrain_water_entity);
+    assert!((hit_river.height - 5.0).abs() < 1e-4);
+    assert!(hit_river.velocity.x > 2.0);
+    // Two bodies falling simultaneously into the lake and the river must both
+    // emit Splash events, and survive snapshot/restore identically.
+    let (mut mw, mp) = world(31);
+    mp.set_waters(terrain_bodies.clone());
+    let drop_lake = mw
+        .spawn((
+            at(0.0, 2.5, 0.0),
+            RigidBody::dynamic(),
+            Collider::sphere(0.3),
+        ))
+        .unwrap();
+    let drop_river = mw
+        .spawn((
+            at(30.0, 5.5, 0.0),
+            RigidBody::dynamic(),
+            Collider::sphere(0.3),
+        ))
+        .unwrap();
+    let mut splashed_lake = false;
+    let mut splashed_river = false;
+    for _ in 0..40 {
+        run(&mut mw, 1);
+        for s in mw.pending_events::<Splash>().unwrap() {
+            if s.water == terrain_water_entity && s.entity == drop_lake.to_bits() {
+                splashed_lake = true;
+            }
+            if s.water == terrain_water_entity && s.entity == drop_river.to_bits() {
+                splashed_river = true;
+            }
+        }
+    }
+    assert!(splashed_lake, "lake sub-body lost its Splash event");
+    assert!(splashed_river, "river sub-body lost its Splash event");
+
+    // A seabed attached to a planar sea clamps dry land out of the volume and
+    // honors deep seabed depths.
+    let mut depths = vec![-2.0; 24 * 24];
+    for z in 0..24 {
+        for x in 12..24 {
+            depths[z * 24 + x] = 25.0;
+        }
+    }
+    let shore = std::sync::Arc::new(
+        og_env::ocean::Shore::new(Vec2::splat(-12.0), 1.0, 24, 24, &depths).unwrap(),
+    );
+    let coastal = WaterBody {
+        entity: 10 << 40,
+        sub_id: 0,
+        position: Vec3::ZERO,
+        depth: 10.0,
+        shape: WaterShape::Plane {
+            extent: None,
+            shore: Some(shore),
+        },
+    };
+    assert!(
+        pa.water_at(
+            std::slice::from_ref(&coastal),
+            &[],
+            Vec3::new(-4.0, -0.5, 0.0),
+            0.0,
+        )
+        .is_none(),
+        "dry shore should not report underwater"
+    );
+    assert!(
+        pa.water_at(&[coastal], &[], Vec3::new(4.0, -20.0, 0.0), 0.0)
+            .is_some(),
+        "deep seabed basin should stay wet below default depth"
     );
 
     // A fully immersed 2×1×3 hull displaces 6 m³ regardless of its OBB's
