@@ -744,3 +744,98 @@ fn scatter_image(g: &Grid, field: &Field, scatters: &[Scatter]) -> RgbaImage {
         Rgba([mix(h.0[0]), mix(h.0[1]), mix(h.0[2]), 255])
     })
 }
+
+/// One copy a scatter places, in its terrain's (or area's) frame about the
+/// centre.
+pub struct Copy {
+    pub kind: u16,
+    pub position: [f32; 3],
+    pub rotation: [f32; 4],
+    pub scale: f32,
+    pub tags: u32,
+}
+
+/// A scatter's copies as the cook places them, and the largest radius of
+/// each kind's layers (index by kind; 0 for a kind no layer places):
+/// `og gen pin` turns them into pin edits.
+pub fn scatter_copies(root: &Path, id: &str) -> Result<(Vec<Copy>, Vec<f32>), String> {
+    let project = Project::open(root).map_err(|e| e.to_string())?;
+    let entries =
+        crate::cook::source_index::Index::open(root, &project).map_err(|e| e.to_string())?;
+    let entry = entries
+        .entries
+        .get(id)
+        .ok_or_else(|| format!("{id}: no such content entry"))?;
+    if entry.factory != "scatter" {
+        return Err(format!(
+            "{id} is a file.{}, not a file.scatter",
+            entry.factory
+        ));
+    }
+    let options = CookOptions {
+        roots: Some(vec![id.to_owned()]),
+        progress: false,
+        ..CookOptions::default()
+    };
+    let cook_index = index::Index::open(root, &options);
+    let mut laps = Laps::new(Instant::now(), false);
+    let made = authored(root, &options, &cook_index, None, &mut laps).map_err(|e| e.to_string())?;
+    let s = made
+        .sources
+        .iter()
+        .find(|s| s.rel == id)
+        .ok_or_else(|| format!("{id}: not prepared"))?;
+    if let Some(e) = &s.error {
+        return Err(format!("{id}: {e}"));
+    }
+    let input: ScatterInput = s.input()?;
+    let mut radius = vec![0.0f32; input.kinds.len()];
+    for l in input.layers.iter().flatten().map(|l| &l.0) {
+        if let Some(r) = radius.get_mut(l.kind as usize) {
+            *r = r.max(l.radius).max(l.max_radius);
+        }
+    }
+    let placed = crate::cook::formats::scene::placement(s, &made.content)?;
+    // The given points come first in both lists; only the layers' copies
+    // are placed (and so pinned).
+    use crate::cook::source_schemas::procedural::ScatterRole;
+    let (mut set_points, mut entity_points, mut at) = (0, 0, 0);
+    for g in input.points.iter().flatten() {
+        let entity = input
+            .kinds
+            .get(g.kind as usize)
+            .is_some_and(|k| k.role == Some(ScatterRole::Entity));
+        for _ in 0..g.positions.len() / 3 {
+            if !placed.outside.contains(&at) && !placed.holes.contains(&at) {
+                if entity {
+                    entity_points += 1;
+                } else {
+                    set_points += 1;
+                }
+            }
+            at += 1;
+        }
+    }
+    let mut copies: Vec<Copy> = placed.set.instances[set_points..]
+        .iter()
+        .map(|i| Copy {
+            kind: i.kind,
+            position: i.position,
+            rotation: i.rotation().to_array(),
+            scale: i.scale().x,
+            tags: i.tags,
+        })
+        .collect();
+    copies.extend(
+        placed.entities[entity_points..]
+            .iter()
+            .map(|(k, p, q, s)| Copy {
+                kind: *k as u16,
+                position: p.to_array(),
+                rotation: q.to_array(),
+                scale: s.x,
+                tags: 0,
+            }),
+    );
+    Ok((copies, radius))
+}

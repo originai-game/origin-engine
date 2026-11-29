@@ -238,6 +238,12 @@ commands:
                       per-stage time, heights, volume, change and slopes (default out:
                       og-out/gen-preview/<id>/); --stage adds that stage's own hillshade and
                       change images (all: every stage)
+  gen pin <scatter> (--at X,Z [--within M] | --area X,Z,R) [--clear M] [project]
+                      pin copies a scatter's layers place now as a pin edit appended to its
+                      edits (through og set), so they stay when the seed, layers or terrain
+                      change: --at the copy nearest X,Z (metres about the centre; within M,
+                      default 10) clearing its kind within its layers' radius (or --clear);
+                      --area every copy within R, replacing what the layers place there
   materials brief <library.ts> [--json]
   materials make <library.ts> [--json]
                       a material library's maps from images an image model draws: list the

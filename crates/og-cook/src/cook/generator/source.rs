@@ -222,7 +222,7 @@ impl Source {
                 location: self.location(target.span()),
                 value: match target {
                     Target::Value(e) => Some(literal(e)?),
-                    Target::Missing(_, _) => None,
+                    Target::Missing(_, _) | Target::Append(_) => None,
                 },
             })
         })
@@ -316,7 +316,7 @@ impl Source {
                     let span = target.span();
                     let before = match &target {
                         Target::Value(e) => Some(literal(e)?),
-                        Target::Missing(_, _) => None,
+                        Target::Missing(_, _) | Target::Append(_) => None,
                     };
                     if !same_optional(before.as_ref(), edit.expected.as_ref()) {
                         return Err(fail(
@@ -343,13 +343,26 @@ impl Source {
                             };
                             replacements.push((span.start, span.end, text));
                         }
-                        Target::Missing(object, key) => {
-                            if key == "__proto__" {
-                                return Err(computed(span));
-                            }
-                            let at = object.span.end - 1;
-                            let comma = object.properties.last().and_then(|p| {
-                                let end = p.span().end;
+                        Target::Missing(..) | Target::Append(_) => {
+                            let (at, last, item) = match target {
+                                Target::Missing(object, key) => {
+                                    if key == "__proto__" {
+                                        return Err(computed(span));
+                                    }
+                                    (
+                                        object.span.end - 1,
+                                        object.properties.last().map(|p| p.span().end),
+                                        format!("{}: {json}", serde_json::to_string(&key).unwrap()),
+                                    )
+                                }
+                                Target::Append(array) => (
+                                    array.span.end - 1,
+                                    array.elements.last().map(|e| e.span().end),
+                                    json,
+                                ),
+                                Target::Value(_) => unreachable!("matched above"),
+                            };
+                            let comma = last.and_then(|end| {
                                 let mut from = end;
                                 let mut comma = false;
                                 for comment in comments
@@ -367,7 +380,7 @@ impl Source {
                                 .entry(at)
                                 .or_insert_with(|| (comma, Vec::new()))
                                 .1
-                                .push(format!("{}: {json}", serde_json::to_string(&key).unwrap()));
+                                .push(item);
                         }
                     }
                     Ok(())
@@ -559,6 +572,8 @@ fn factory<'a, 's>(
 enum Target<'a, 's> {
     Value(&'s Expression<'a>),
     Missing(&'s ObjectExpression<'a>, String),
+    /// One past an array's last element: an edit there appends.
+    Append(&'s oxc_ast::ast::ArrayExpression<'a>),
 }
 
 impl Target<'_, '_> {
@@ -566,6 +581,7 @@ impl Target<'_, '_> {
         match self {
             Self::Value(e) => e.get_inner_expression().span(),
             Self::Missing(o, _) => o.span,
+            Self::Append(a) => a.span,
         }
     }
 }
@@ -661,6 +677,7 @@ fn locate<'a, 's>(expr: &'s Expression<'a>, path: &[String]) -> Result<Target<'a
                 .and_then(|e| e.as_expression())
             {
                 Some(e) => locate(e, rest),
+                None if rest.is_empty() && index == Some(a.elements.len()) => Ok(Target::Append(a)),
                 None => Err(fail(
                     "missing-source",
                     a.span,
