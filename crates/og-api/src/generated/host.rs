@@ -365,6 +365,8 @@ pub trait ProcgenApi: Wire {
     fn og_procgen_wfc_overlap(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.heightmap`
     fn og_procgen_heightmap(&self, desc: Option<Self::Bytes>, heights: Option<Self::Bytes>, preserve: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.procgen.terrainTile`
+    fn og_procgen_terrain_tile(&self, desc: Self::Bytes, x: u32, z: u32, heights: Option<Self::Bytes>, preserve: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.terrainVolume`
     fn og_procgen_terrain_volume(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.splineConform`
@@ -1729,6 +1731,7 @@ pub const SYMBOLS: &[&str] = &[
     "og_procgen_room_graph",
     "og_procgen_wfc_overlap",
     "og_procgen_heightmap",
+    "og_procgen_terrain_tile",
     "og_procgen_terrain_volume",
     "og_procgen_spline_conform",
     "og_procgen_spline_along",

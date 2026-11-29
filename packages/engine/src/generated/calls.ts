@@ -525,6 +525,7 @@ export const og = Object.freeze({
     roomGraph: (desc?: unknown): unknown => decodeWire(abi().og_procgen_room_graph(encodeWireOpt(desc))),
     wfcOverlap: (desc?: unknown): unknown => decodeWire(abi().og_procgen_wfc_overlap(encodeWireOpt(desc))),
     heightmap: (desc?: unknown, heights?: unknown, preserve?: unknown): unknown => decodeWire(abi().og_procgen_heightmap(encodeWireOpt(desc), encodeWireOpt(heights), encodeWireOpt(preserve))),
+    terrainTile: (desc: unknown, x: number, z: number, heights?: unknown, preserve?: unknown): unknown => decodeWire(abi().og_procgen_terrain_tile(encodeWire(desc ?? {}), x, z, encodeWireOpt(heights), encodeWireOpt(preserve))),
     terrainVolume: (desc?: unknown): unknown => decodeWire(abi().og_procgen_terrain_volume(encodeWireOpt(desc))),
     splineConform: (desc?: unknown, section?: unknown): unknown => decodeWire(abi().og_procgen_spline_conform(encodeWireOpt(desc), encodeWireOpt(section))),
     splineAlong: (desc?: unknown, along?: unknown): unknown => decodeWire(abi().og_procgen_spline_along(encodeWireOpt(desc), encodeWireOpt(along))),

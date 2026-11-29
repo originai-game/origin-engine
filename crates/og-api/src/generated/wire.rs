@@ -8142,6 +8142,499 @@ pub mod procgen {
         }
     }
 
+    /// `TerrainDetailNoiseDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainDetailNoiseDesc {
+        pub kind: NoiseKind,
+        pub octaves: u32,
+        pub wavelength: f32,
+        pub lacunarity: f32,
+        pub gain: f32,
+        pub amplitude: f32,
+        pub warp: f32,
+        pub fade_bottom: f32,
+        pub fade_top: f32,
+        pub floor: f32,
+    }
+
+    impl Default for TerrainDetailNoiseDesc {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                octaves: 5,
+                wavelength: 200.0_f32,
+                lacunarity: 2.0_f32,
+                gain: 0.5_f32,
+                amplitude: 8.0_f32,
+                warp: Default::default(),
+                fade_bottom: Default::default(),
+                fade_top: Default::default(),
+                floor: 0.25_f32,
+            }
+        }
+    }
+
+    impl FromJson for TerrainDetailNoiseDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                octaves: field(o, "octaves", d.octaves)?,
+                wavelength: field(o, "wavelength", d.wavelength)?,
+                lacunarity: field(o, "lacunarity", d.lacunarity)?,
+                gain: field(o, "gain", d.gain)?,
+                amplitude: field(o, "amplitude", d.amplitude)?,
+                warp: field(o, "warp", d.warp)?,
+                fade_bottom: field(o, "fadeBottom", d.fade_bottom)?,
+                fade_top: field(o, "fadeTop", d.fade_top)?,
+                floor: field(o, "floor", d.floor)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainDetailNoiseDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "octaves" => out.octaves = wire_field_over(r, "octaves", out.octaves)?,
+                    "wavelength" => out.wavelength = wire_field_over(r, "wavelength", out.wavelength)?,
+                    "lacunarity" => out.lacunarity = wire_field_over(r, "lacunarity", out.lacunarity)?,
+                    "gain" => out.gain = wire_field_over(r, "gain", out.gain)?,
+                    "amplitude" => out.amplitude = wire_field_over(r, "amplitude", out.amplitude)?,
+                    "warp" => out.warp = wire_field_over(r, "warp", out.warp)?,
+                    "fadeBottom" => out.fade_bottom = wire_field_over(r, "fadeBottom", out.fade_bottom)?,
+                    "fadeTop" => out.fade_top = wire_field_over(r, "fadeTop", out.fade_top)?,
+                    "floor" => out.floor = wire_field_over(r, "floor", out.floor)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainDetailNoiseDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("octaves");
+            self.octaves.to_wire(w);
+            n += 1;
+            w.write_key("wavelength");
+            self.wavelength.to_wire(w);
+            n += 1;
+            w.write_key("lacunarity");
+            self.lacunarity.to_wire(w);
+            n += 1;
+            w.write_key("gain");
+            self.gain.to_wire(w);
+            n += 1;
+            w.write_key("amplitude");
+            self.amplitude.to_wire(w);
+            n += 1;
+            w.write_key("warp");
+            self.warp.to_wire(w);
+            n += 1;
+            w.write_key("fadeBottom");
+            self.fade_bottom.to_wire(w);
+            n += 1;
+            w.write_key("fadeTop");
+            self.fade_top.to_wire(w);
+            n += 1;
+            w.write_key("floor");
+            self.floor.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainDetailNoiseDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainDetailNoiseDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("octaves".into(), self.octaves.to_json());
+            o.insert("wavelength".into(), self.wavelength.to_json());
+            o.insert("lacunarity".into(), self.lacunarity.to_json());
+            o.insert("gain".into(), self.gain.to_json());
+            o.insert("amplitude".into(), self.amplitude.to_json());
+            o.insert("warp".into(), self.warp.to_json());
+            o.insert("fadeBottom".into(), self.fade_bottom.to_json());
+            o.insert("fadeTop".into(), self.fade_top.to_json());
+            o.insert("floor".into(), self.floor.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerrainDetailStage`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum TerrainDetailStage {
+        Erosion(FluvialErosionDesc),
+        Thermal(ThermalErosionDesc),
+        Terraces(TerracesDesc),
+        Shore(ShoreDesc),
+        Clamp(ClampDesc),
+        Materials(MaterialsDesc),
+    }
+
+    impl Default for TerrainDetailStage {
+        fn default() -> Self {
+            Self::Erosion(Default::default())
+        }
+    }
+
+    impl TerrainDetailStage {
+        /// The tag key and the cases' tags, in order.
+        pub const TAG: &'static str = "kind";
+        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "clamp", "materials"];
+        /// This case's tag.
+        pub fn tag(&self) -> &'static str {
+            match self {
+                Self::Erosion(_) => "erosion",
+                Self::Thermal(_) => "thermal",
+                Self::Terraces(_) => "terraces",
+                Self::Shore(_) => "shore",
+                Self::Clamp(_) => "clamp",
+                Self::Materials(_) => "materials",
+            }
+        }
+    }
+
+    impl FromJson for TerrainDetailStage {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            let o = object(v)?;
+            let tag = match o.get(Self::TAG) {
+                Some(t) => text(t).map_err(|e| at(Self::TAG, e))?,
+                None => return Err(at(Self::TAG, format!("missing: one of {}", Self::TAGS.join(", ")))),
+            };
+            Ok(match tag {
+                "erosion" => Self::Erosion(FluvialErosionDesc::from_json(v)?),
+                "thermal" => Self::Thermal(ThermalErosionDesc::from_json(v)?),
+                "terraces" => Self::Terraces(TerracesDesc::from_json(v)?),
+                "shore" => Self::Shore(ShoreDesc::from_json(v)?),
+                "clamp" => Self::Clamp(ClampDesc::from_json(v)?),
+                "materials" => Self::Materials(MaterialsDesc::from_json(v)?),
+                t => return Err(at(Self::TAG, unknown_variant("TerrainDetailStage", t, Self::TAGS))),
+            })
+        }
+    }
+
+    impl FromWire for TerrainDetailStage {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            let tag = wire_union_tag(r, Self::TAG, Self::TAGS)?;
+            Ok(match tag {
+                "erosion" => Self::Erosion(FluvialErosionDesc::from_wire(r)?),
+                "thermal" => Self::Thermal(ThermalErosionDesc::from_wire(r)?),
+                "terraces" => Self::Terraces(TerracesDesc::from_wire(r)?),
+                "shore" => Self::Shore(ShoreDesc::from_wire(r)?),
+                "clamp" => Self::Clamp(ClampDesc::from_wire(r)?),
+                "materials" => Self::Materials(MaterialsDesc::from_wire(r)?),
+                t => return Err(at(Self::TAG, wire_unknown_variant("TerrainDetailStage", t, Self::TAGS))),
+            })
+        }
+    }
+
+    impl ToWire for TerrainDetailStage {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let extra = match self {
+                Self::Erosion(p) => p.write_wire_fields(w),
+                Self::Thermal(p) => p.write_wire_fields(w),
+                Self::Terraces(p) => p.write_wire_fields(w),
+                Self::Shore(p) => p.write_wire_fields(w),
+                Self::Clamp(p) => p.write_wire_fields(w),
+                Self::Materials(p) => p.write_wire_fields(w),
+            };
+            w.write_key(Self::TAG);
+            w.write_str(self.tag());
+            w.end_map_patch(pos, extra + 1);
+        }
+    }
+
+    impl ToJson for TerrainDetailStage {
+        fn to_json(&self) -> Value {
+            let mut v = match self {
+                Self::Erosion(p) => p.to_json(),
+                Self::Thermal(p) => p.to_json(),
+                Self::Terraces(p) => p.to_json(),
+                Self::Shore(p) => p.to_json(),
+                Self::Clamp(p) => p.to_json(),
+                Self::Materials(p) => p.to_json(),
+            };
+            if let Value::Object(o) = &mut v {
+                o.insert(Self::TAG.into(), Value::String(self.tag().into()));
+            }
+            v
+        }
+    }
+
+    /// `TerrainDetailDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainDetailDesc {
+        pub tiles_x: u32,
+        pub tiles_z: u32,
+        pub samples: u32,
+        pub noise: Option<TerrainDetailNoiseDesc>,
+        pub stages: Vec<TerrainDetailStage>,
+        pub breakup: Option<TerrainBreakupDesc>,
+    }
+
+    impl Default for TerrainDetailDesc {
+        fn default() -> Self {
+            Self {
+                tiles_x: 1,
+                tiles_z: 1,
+                samples: 513,
+                noise: Default::default(),
+                stages: Default::default(),
+                breakup: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for TerrainDetailDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                tiles_x: field(o, "tilesX", d.tiles_x)?,
+                tiles_z: field(o, "tilesZ", d.tiles_z)?,
+                samples: field(o, "samples", d.samples)?,
+                noise: field(o, "noise", d.noise)?,
+                stages: field(o, "stages", d.stages)?,
+                breakup: field(o, "breakup", d.breakup)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainDetailDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "tilesX" => out.tiles_x = wire_field_over(r, "tilesX", out.tiles_x)?,
+                    "tilesZ" => out.tiles_z = wire_field_over(r, "tilesZ", out.tiles_z)?,
+                    "samples" => out.samples = wire_field_over(r, "samples", out.samples)?,
+                    "noise" => out.noise = wire_field_over(r, "noise", out.noise)?,
+                    "stages" => out.stages = wire_field_over(r, "stages", out.stages)?,
+                    "breakup" => out.breakup = wire_field_over(r, "breakup", out.breakup)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainDetailDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("tilesX");
+            self.tiles_x.to_wire(w);
+            n += 1;
+            w.write_key("tilesZ");
+            self.tiles_z.to_wire(w);
+            n += 1;
+            w.write_key("samples");
+            self.samples.to_wire(w);
+            n += 1;
+            w.write_key("noise");
+            self.noise.to_wire(w);
+            n += 1;
+            w.write_key("stages");
+            self.stages.to_wire(w);
+            n += 1;
+            w.write_key("breakup");
+            self.breakup.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainDetailDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainDetailDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("tilesX".into(), self.tiles_x.to_json());
+            o.insert("tilesZ".into(), self.tiles_z.to_json());
+            o.insert("samples".into(), self.samples.to_json());
+            o.insert("noise".into(), self.noise.to_json());
+            o.insert("stages".into(), self.stages.to_json());
+            o.insert("breakup".into(), self.breakup.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerrainBreakupDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainBreakupDesc {
+        pub kind: NoiseKind,
+        pub octaves: u32,
+        pub wavelength: f32,
+        pub lacunarity: f32,
+        pub gain: f32,
+        pub amplitude: f32,
+        pub soil: f32,
+        pub slope_min: f32,
+        pub slope_max: f32,
+        pub scour: f32,
+    }
+
+    impl Default for TerrainBreakupDesc {
+        fn default() -> Self {
+            Self {
+                kind: NoiseKind::Ridged,
+                octaves: 3,
+                wavelength: 12.0_f32,
+                lacunarity: 2.0_f32,
+                gain: 0.5_f32,
+                amplitude: 0.8_f32,
+                soil: 0.3_f32,
+                slope_min: 15.0_f32,
+                slope_max: 40.0_f32,
+                scour: 0.5_f32,
+            }
+        }
+    }
+
+    impl FromJson for TerrainBreakupDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                octaves: field(o, "octaves", d.octaves)?,
+                wavelength: field(o, "wavelength", d.wavelength)?,
+                lacunarity: field(o, "lacunarity", d.lacunarity)?,
+                gain: field(o, "gain", d.gain)?,
+                amplitude: field(o, "amplitude", d.amplitude)?,
+                soil: field(o, "soil", d.soil)?,
+                slope_min: field(o, "slopeMin", d.slope_min)?,
+                slope_max: field(o, "slopeMax", d.slope_max)?,
+                scour: field(o, "scour", d.scour)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainBreakupDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "octaves" => out.octaves = wire_field_over(r, "octaves", out.octaves)?,
+                    "wavelength" => out.wavelength = wire_field_over(r, "wavelength", out.wavelength)?,
+                    "lacunarity" => out.lacunarity = wire_field_over(r, "lacunarity", out.lacunarity)?,
+                    "gain" => out.gain = wire_field_over(r, "gain", out.gain)?,
+                    "amplitude" => out.amplitude = wire_field_over(r, "amplitude", out.amplitude)?,
+                    "soil" => out.soil = wire_field_over(r, "soil", out.soil)?,
+                    "slopeMin" => out.slope_min = wire_field_over(r, "slopeMin", out.slope_min)?,
+                    "slopeMax" => out.slope_max = wire_field_over(r, "slopeMax", out.slope_max)?,
+                    "scour" => out.scour = wire_field_over(r, "scour", out.scour)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainBreakupDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("octaves");
+            self.octaves.to_wire(w);
+            n += 1;
+            w.write_key("wavelength");
+            self.wavelength.to_wire(w);
+            n += 1;
+            w.write_key("lacunarity");
+            self.lacunarity.to_wire(w);
+            n += 1;
+            w.write_key("gain");
+            self.gain.to_wire(w);
+            n += 1;
+            w.write_key("amplitude");
+            self.amplitude.to_wire(w);
+            n += 1;
+            w.write_key("soil");
+            self.soil.to_wire(w);
+            n += 1;
+            w.write_key("slopeMin");
+            self.slope_min.to_wire(w);
+            n += 1;
+            w.write_key("slopeMax");
+            self.slope_max.to_wire(w);
+            n += 1;
+            w.write_key("scour");
+            self.scour.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainBreakupDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainBreakupDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("octaves".into(), self.octaves.to_json());
+            o.insert("wavelength".into(), self.wavelength.to_json());
+            o.insert("lacunarity".into(), self.lacunarity.to_json());
+            o.insert("gain".into(), self.gain.to_json());
+            o.insert("amplitude".into(), self.amplitude.to_json());
+            o.insert("soil".into(), self.soil.to_json());
+            o.insert("slopeMin".into(), self.slope_min.to_json());
+            o.insert("slopeMax".into(), self.slope_max.to_json());
+            o.insert("scour".into(), self.scour.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `TerrainDesc`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct TerrainDesc {
@@ -8152,6 +8645,7 @@ pub mod procgen {
         pub sea: Option<f32>,
         pub noise: Option<TerrainNoiseDesc>,
         pub stages: Vec<TerrainStage>,
+        pub detail: Option<TerrainDetailDesc>,
     }
 
     impl Default for TerrainDesc {
@@ -8164,6 +8658,7 @@ pub mod procgen {
                 sea: Default::default(),
                 noise: Default::default(),
                 stages: Default::default(),
+                detail: Default::default(),
             }
         }
     }
@@ -8182,6 +8677,7 @@ pub mod procgen {
                 sea: field(o, "sea", d.sea)?,
                 noise: field(o, "noise", d.noise)?,
                 stages: field(o, "stages", d.stages)?,
+                detail: field(o, "detail", d.detail)?,
             })
         }
     }
@@ -8201,6 +8697,7 @@ pub mod procgen {
                     "sea" => out.sea = wire_field_over(r, "sea", out.sea)?,
                     "noise" => out.noise = wire_field_over(r, "noise", out.noise)?,
                     "stages" => out.stages = wire_field_over(r, "stages", out.stages)?,
+                    "detail" => out.detail = wire_field_over(r, "detail", out.detail)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -8233,6 +8730,9 @@ pub mod procgen {
             w.write_key("stages");
             self.stages.to_wire(w);
             n += 1;
+            w.write_key("detail");
+            self.detail.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -8255,6 +8755,7 @@ pub mod procgen {
             o.insert("sea".into(), self.sea.to_json());
             o.insert("noise".into(), self.noise.to_json());
             o.insert("stages".into(), self.stages.to_json());
+            o.insert("detail".into(), self.detail.to_json());
             Value::Object(o)
         }
     }

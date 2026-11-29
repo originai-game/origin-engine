@@ -362,7 +362,13 @@ pub(crate) fn declaration(
             let probe = d.noise.is_none().then(|| {
                 vec![0.0f32; d.columns.clamp(2, 4097) as usize * d.rows.clamp(2, 4097) as usize]
             });
-            og_generation::terrain_recipe(d, probe, None)?;
+            let recipe = og_generation::terrain_recipe(d, probe, None)?;
+            if og_generation::terrain_tiled(d, recipe)?.is_some() && cut.is_some() {
+                return Err(
+                    "a tiled terrain (generate.detail) cuts holes with the holes image, not source.holes"
+                        .into(),
+                );
+            }
         }
         None => {}
     }
@@ -443,6 +449,9 @@ pub(crate) fn declaration(
     if material_layers.iter().any(|&l| l as usize >= layers.len()) {
         return Err("a material rule's layer must name an existing terrain layer".into());
     }
+    let tile = input
+        .tile
+        .unwrap_or_else(|| default_tile(generate.as_ref()));
     let (lod_spacing, lod_ring) = input.lod.map_or((0.0, 0), |l| {
         (l.spacing.unwrap_or(0.0), l.ring.unwrap_or(0))
     });
@@ -454,7 +463,7 @@ pub(crate) fn declaration(
         generate,
         preserve,
         size: input.size,
-        tile: input.tile.unwrap_or(og_render_data::TERRAIN_TILE),
+        tile,
         height_blend: input.height_blend.unwrap_or(0.0),
         cast_shadows: input.cast_shadows.unwrap_or(true),
         collision: input.collision.unwrap_or(true),
@@ -467,6 +476,25 @@ pub(crate) fn declaration(
         albedo_array,
         normal_array,
     })
+}
+
+/// The render tile when the file names none: [`og_render_data::TERRAIN_TILE`]
+/// quads, doubled until a tiled world's layout holds its pyramid.
+fn default_tile(generate: Option<&og_api::wire::TerrainDesc>) -> u32 {
+    let mut tile = og_render_data::TERRAIN_TILE;
+    let Some(d) = generate else { return tile };
+    let Some(t) = &d.detail else { return tile };
+    let (columns, rows) = (
+        t.tiles_x * (t.samples.max(2) - 1) + 1,
+        t.tiles_z * (t.samples.max(2) - 1) + 1,
+    );
+    let size = glam::Vec2::new(d.size.x, d.size.y);
+    while tile < 1024
+        && og_render_data::TerrainLayout::new(size, columns, rows, tile, None).is_err()
+    {
+        tile *= 2;
+    }
+    tile
 }
 
 /// A terrain's samples, read from its heightmap (and control map) or made
@@ -828,7 +856,12 @@ pub(crate) fn field(
             }
             None => None,
         };
-        let made = og_generation::terrain_recipe(d, heights, preserve)?.run(store, stage)?;
+        let recipe = og_generation::terrain_recipe(d, heights, preserve)?;
+        // A tiled world: its macro level, then each tile in parallel.
+        let (made, columns, rows) = match og_generation::terrain_tiled(d, recipe.clone())? {
+            Some(t) => (t.run(store, stage)?, t.columns(), t.rows()),
+            None => (recipe.run(store, stage)?, d.columns, d.rows),
+        };
         let settled = (!(made.roads.is_empty() && made.sites.is_empty() && made.plots.is_empty()))
             .then(|| og_generation::settlement(d, &made));
         let size = [d.size.x, d.size.y];
@@ -838,12 +871,12 @@ pub(crate) fn field(
         // The materials' pages, then empty ones up to the layers'.
         let control = match made.control {
             Some(mut rgba) => {
-                let page = (d.columns * d.rows * 4) as usize;
+                let page = (columns * rows * 4) as usize;
                 let pages = doc.layers.len().div_ceil(4).max(rgba.len() / page);
                 rgba.resize(page * pages, 0);
                 Some(og_render_data::TerrainControl {
-                    width: d.columns,
-                    height: d.rows,
+                    width: columns,
+                    height: rows,
                     rgba: rgba.into(),
                 })
             }
@@ -851,11 +884,11 @@ pub(crate) fn field(
         };
         return edited(
             Field {
-                columns: d.columns,
-                rows: d.rows,
+                columns,
+                rows,
                 heights: made.heights,
                 control,
-                holes: holes(d.columns, d.rows)?,
+                holes: holes(columns, rows)?,
                 size,
                 exr: false,
                 generated: Some((d.sea, made.river_length)),
@@ -1161,6 +1194,16 @@ pub(crate) fn cook_terrain(
     }
     if source.exr {
         notes.push("heights from an EXR's first channel".into());
+    }
+    if let Some(t) = doc.generate.as_ref().and_then(|g| g.detail.as_ref()) {
+        notes.push(format!(
+            "tiled: {} × {} tiles of {} samples over a {} × {} macro map",
+            t.tiles_x,
+            t.tiles_z,
+            t.samples,
+            doc.generate.as_ref().map_or(0, |g| g.columns),
+            doc.generate.as_ref().map_or(0, |g| g.rows),
+        ));
     }
     if let Some(g) = &doc.generate {
         notes.push(format!(

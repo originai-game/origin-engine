@@ -1,0 +1,16 @@
+{
+  "added": [
+    {
+      "member": "TerrainDesc.detail (file.terrain generate, og.procgen.heightmap)",
+      "summary": "A terrain larger than one field, as two levels. With detail, generate's columns × rows, noise and stages are the macro map over the whole size: erosion, flow and rivers run once over the world, so drainage is continuous across tiles. The world is cut into detail.tilesX × tilesZ tiles of detail.samples samples, neighbours sharing their edge samples; each tile reads the macro map under it (bicubic), adds detail.noise (world-space fbm of a wavelength in metres, warped; floor of it below fadeBottom of macro height, all of it from fadeTop) and runs detail.stages (erosion, thermal, terraces, shore, clamp, materials), each of bounded reach, so neighbouring tiles agree at their edges bit for bit. Water, roads, sites and plots stages run on the macro level: rivers and lakes are the world's, river beds are re-carved at the fine spacing (bed below the river's level, banks rising from it) and lake basins held under their level through the detail noise and stages, and materials bands on water read the distance to them (flow, wetness and moisture bands the macro flow); og.Water.terrain on a tiled terrain gives the world's rivers and lakes; road beds and levelled pads (re-levelled at the fine spacing) keep their grade through the detail noise and stages, and their layers paint over the detail materials. HeightmapResult.settlement holds the world's roads, sites and plots, world-centred. file.terrain cooks the joined world (up to 16385 samples a side) as one streamed terrain, drawn by one clipmap without seams between tiles; without `tile`, its render tile doubles from 128 until the pyramid fits."
+    },
+    {
+      "member": "og.procgen.terrainTile",
+      "summary": "Makes one tile of a tiled TerrainDesc at run time, the samples file.terrain cooks for it: the macro level, then tile (x, z)'s detail. Its settlement's roads are the world's; its sites and plots are those whose point lies in the tile, so each belongs to one tile."
+    },
+    {
+      "member": "TerrainDetailDesc.breakup",
+      "summary": "A second, short-wavelength term (wavelength 0.5 to 30 m, ridged by default) added after the detail stages: rock breakup where the ground is steep (slopeMin to slopeMax degrees) or scoured by erosion (scour, per metre the stages removed), damped by deposited sediment and to soil × amplitude on gentle ground. Bounded reach, so tiles still agree at their edges."
+    }
+  ]
+}

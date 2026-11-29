@@ -1445,6 +1445,157 @@ pub enum TerrainStage {
     plots(PlotsDesc),
 }
 
+/// The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so mountains are more rugged than plains and plains keep relief at walking scale.
+#[og::desc]
+pub struct TerrainDetailNoiseDesc {
+    /// Noise basis or fractal shaping (ridged: sharp crests).
+    pub kind: NoiseKind,
+    /// Layers summed.
+    #[og::default(5)]
+    #[og::min(1)]
+    #[og::max(12)]
+    pub octaves: u32,
+    /// Metres between the first octave's features.
+    #[og::default(200)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub wavelength: f32,
+    /// Frequency multiplier per octave.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub lacunarity: f32,
+    /// Amplitude multiplier per octave.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub gain: f32,
+    /// Metres the noise moves the ground up and down at most.
+    #[og::default(8)]
+    #[og::min(0)]
+    #[og::max(100000)]
+    #[og::unit(m)]
+    pub amplitude: f32,
+    /// Metres two smooth noises of the first wavelength push its domain along x and z (0: none). Past about a tenth of the wavelength the domain folds and draws parallel ridges along the slopes.
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub warp: f32,
+    /// The macro height below which only `floor` of the noise shows; it fades in to all of it at fadeTop. Equal to fadeTop or above it: all of it everywhere.
+    #[og::unit(m)]
+    pub fadeBottom: f32,
+    /// The macro height from which the whole noise shows.
+    #[og::unit(m)]
+    pub fadeTop: f32,
+    /// The share of the noise kept below fadeBottom: lowlands' relief at walking scale (0: smooth plains).
+    #[og::default(0.25)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub floor: f32,
+}
+
+/// One step of a terrain's detail level, run on every tile in the order the stages list them. Each reaches a bounded distance, so a tile computes its edge as its neighbour does.
+#[og::union(tag = "kind")]
+pub enum TerrainDetailStage {
+    /// Fluvial erosion on the lattice's blocks (its `tile` and `overlap` in fine samples): local gullies and fans over the macro drainage.
+    erosion(FluvialErosionDesc),
+    /// Thermal erosion down the talus slope.
+    thermal(ThermalErosionDesc),
+    /// Terraces.
+    terraces(TerracesDesc),
+    /// The shore around the sea level.
+    shore(ShoreDesc),
+    /// The heights limited to a range.
+    clamp(ClampDesc),
+    /// The materials' control map over the tile's heights; flow, wetness and moisture read the macro flow (moisture's `scale` in macro samples) and water the distance to the macro water.
+    materials(MaterialsDesc),
+}
+
+/// A terrain larger than one field, as two levels. The TerrainDesc's columns × rows are then the macro map over the whole size: its source and stages run once over the world, so erosion, drainage and rivers organise the continent. The world is cut into tilesX × tilesZ tiles of samples × samples fine samples, neighbours sharing their edge samples; each tile reads the macro map under it (bicubic), adds the detail noise and runs the detail stages. The terrain then has tilesX × (samples - 1) + 1 columns (at most 16385), and neighbouring tiles agree at their edges bit for bit.
+#[og::desc]
+pub struct TerrainDetailDesc {
+    /// Tiles along x.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(64)]
+    pub tilesX: u32,
+    /// Tiles along z.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(64)]
+    pub tilesZ: u32,
+    /// Fine samples along each side of a tile, its edges shared with its neighbours.
+    #[og::default(513)]
+    #[og::min(17)]
+    #[og::max(4097)]
+    pub samples: u32,
+    /// Noise added to the macro heights; absent, none.
+    pub noise: Option<TerrainDetailNoiseDesc>,
+    /// The detail steps, in order.
+    pub stages: List<TerrainDetailStage>,
+    /// Walking-scale relief after the stages; absent, none.
+    pub breakup: Option<TerrainBreakupDesc>,
+}
+
+/// Walking-scale relief over a tiled terrain's detail: short-wavelength noise added after the detail stages that change the ground, before the materials, at full amplitude where the ground is steep or the stages scoured it (rock breaking through), `soil` of it where it is level and undisturbed, and less where the stages laid sediment down. Graded ground (water, road beds, pads) keeps its shape.
+#[og::desc]
+pub struct TerrainBreakupDesc {
+    /// Noise basis or fractal shaping (ridged: sharp rock; billow: rounded soil).
+    #[og::default(ridged)]
+    pub kind: NoiseKind,
+    /// Layers summed.
+    #[og::default(3)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub octaves: u32,
+    /// Metres between the first octave's features.
+    #[og::default(12)]
+    #[og::min(0.5)]
+    #[og::max(30)]
+    #[og::unit(m)]
+    pub wavelength: f32,
+    /// Frequency multiplier per octave.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub lacunarity: f32,
+    /// Amplitude multiplier per octave.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub gain: f32,
+    /// Metres the noise moves rock up and down at most.
+    #[og::default(0.8)]
+    #[og::min(0)]
+    #[og::max(20)]
+    #[og::unit(m)]
+    pub amplitude: f32,
+    /// The share of the amplitude level, undisturbed ground keeps.
+    #[og::default(0.3)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub soil: f32,
+    /// The slope at which the ground starts to turn to rock.
+    #[og::default(15)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub slopeMin: f32,
+    /// The slope from which it is all rock.
+    #[og::default(40)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub slopeMax: f32,
+    /// Metres the detail stages lowered (scoured: rock) or raised (sediment: smooth) the ground by for the whole effect.
+    #[og::default(0.5)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub scour: f32,
+}
+
 /// A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). Each stage is cached by its parameters and its inputs, so editing a late stage re-runs only the stages from it on.
 #[og::desc]
 pub struct TerrainDesc {
@@ -1472,6 +1623,8 @@ pub struct TerrainDesc {
     pub noise: Option<TerrainNoiseDesc>,
     /// The steps, in order.
     pub stages: List<TerrainStage>,
+    /// A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows.
+    pub detail: Option<TerrainDetailDesc>,
 }
 
 /// Generated procedural heightfield and optional material control map, ready for og.terrain.create.
@@ -1572,6 +1725,29 @@ pub fn heightmap(
     /// Size, source and stages.
     desc: TerrainDesc,
     /// The source when desc.noise is absent: row-major metres (columns × rows), used as they are.
+    #[og::optional]
+    heights: Option<Float32Array>,
+    /// The preserve stage's weights, columns × rows in 0..1.
+    #[og::optional]
+    preserve: Option<Float32Array>,
+) -> Result<HeightmapResult> {
+}
+
+/// Make one tile of a tiled terrain (a TerrainDesc with `detail`) at run time, as `file.terrain` cooks it: the macro level over the whole world, then tile (x, z)'s detail. Its heights and control map are samples × samples, its -x, -z corner at x × (samples - 1) × spacing and z × (samples - 1) × spacing metres from the world's -x, -z corner; neighbouring tiles share their edge samples bit for bit. Its settlement's roads are the whole world's; its sites and plots are those whose point (a plot's centre) lies in the tile, so each belongs to one tile. Positions are world-centred.
+#[og::aliases(
+    "terrain tile, tiled terrain, large world, world tiles, chunked terrain, generate terrain chunk, terrain streaming"
+)]
+#[og::returns(
+    "Refused for a desc without detail, a tile outside its tiles, or anything og.procgen.heightmap refuses."
+)]
+pub fn terrainTile(
+    /// Size, source, stages and the detail level.
+    desc: TerrainDesc,
+    /// The tile's column, 0 to detail.tilesX - 1.
+    x: u32,
+    /// The tile's row, 0 to detail.tilesZ - 1.
+    z: u32,
+    /// The macro source when desc.noise is absent: row-major metres (columns × rows), used as they are.
     #[og::optional]
     heights: Option<Float32Array>,
     /// The preserve stage's weights, columns × rows in 0..1.

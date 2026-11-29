@@ -37,4 +37,4 @@ pub struct BuildingPiece {
 }
 ```
 
-<sub>Module `procgen` line 2397</sub>
+<sub>Module `procgen` line 2573</sub>

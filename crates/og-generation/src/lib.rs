@@ -78,18 +78,22 @@ fn check_fbm(d: &wire::FbmDesc, name: &str) -> Result<(), String> {
     )
 }
 
+fn noise_kind(k: wire::NoiseKind) -> NoiseKind {
+    match k {
+        wire::NoiseKind::Perlin => NoiseKind::Perlin,
+        wire::NoiseKind::Simplex => NoiseKind::Simplex,
+        wire::NoiseKind::Worley => NoiseKind::Worley,
+        wire::NoiseKind::WorleyEdge => NoiseKind::WorleyEdge,
+        wire::NoiseKind::Ridged => NoiseKind::Ridged,
+        wire::NoiseKind::Billow => NoiseKind::Billow,
+    }
+}
+
 /// A checked FbmDesc as og-core's generator.
 fn fbm(d: &wire::FbmDesc) -> Fbm {
     Fbm {
         seed: d.seed,
-        kind: match d.kind {
-            wire::NoiseKind::Perlin => NoiseKind::Perlin,
-            wire::NoiseKind::Simplex => NoiseKind::Simplex,
-            wire::NoiseKind::Worley => NoiseKind::Worley,
-            wire::NoiseKind::WorleyEdge => NoiseKind::WorleyEdge,
-            wire::NoiseKind::Ridged => NoiseKind::Ridged,
-            wire::NoiseKind::Billow => NoiseKind::Billow,
-        },
+        kind: noise_kind(d.kind),
         octaves: d.octaves,
         frequency: d.frequency,
         lacunarity: d.lacunarity,
@@ -497,11 +501,7 @@ pub fn terrain_recipe(
     heights: Option<Vec<f32>>,
     preserve: Option<Vec<f32>>,
 ) -> Result<og_worldgen::terrain::Recipe, String> {
-    use og_worldgen::simulate::{Fluvial, Thermal};
-    use og_worldgen::terrain::{
-        Band, Breakup, Channel, Input, Mask, MaterialRule, Materials, Moisture, NoiseSource,
-        Recipe, Source, Step, Water,
-    };
+    use og_worldgen::terrain::{Channel, Mask, NoiseSource, Recipe, Source, Step, Water};
     let source = match (&d.noise, heights) {
         (Some(n), None) => Source::Noise(NoiseSource {
             height: [n.min_height, n.max_height],
@@ -535,22 +535,8 @@ pub fn terrain_recipe(
         .stages
         .iter()
         .map(|s| match s {
-            wire::TerrainStage::Erosion(e) => Step::Erosion(Fluvial {
-                steps: e.steps,
-                erosion: e.erosion,
-                deposition: e.deposition,
-                uplift: e.uplift,
-                diffusion: e.diffusion,
-                tile: e.tile,
-                overlap: e.overlap,
-                // The recipe's sea level.
-                sea: None,
-            }),
-            wire::TerrainStage::Thermal(t) => Step::Thermal(Thermal {
-                talus: t.talus,
-                iterations: t.iterations,
-                rate: t.rate,
-            }),
+            wire::TerrainStage::Erosion(e) => Step::Erosion(fluvial(e)),
+            wire::TerrainStage::Thermal(t) => Step::Thermal(thermal(t)),
             wire::TerrainStage::Terraces(t) => Step::Terraces {
                 base: t.base,
                 step: t.step,
@@ -654,50 +640,7 @@ pub fn terrain_recipe(
                 },
                 layer: p.layer,
             },
-            wire::TerrainStage::Materials(m) => Step::Materials(Materials {
-                moisture: Moisture {
-                    flow: m.moisture.flow,
-                    scale: m.moisture.scale,
-                    noise: m.moisture.noise,
-                    frequency: m.moisture.frequency,
-                    lacunarity: m.moisture.lacunarity,
-                    gain: m.moisture.gain,
-                },
-                convexity: m.convexity,
-                exposure: [m.exposure.x, m.exposure.y, m.exposure.z],
-                breakup: Breakup {
-                    wavelength: m.breakup.wavelength,
-                    octaves: m.breakup.octaves,
-                },
-                rules: m
-                    .rules
-                    .iter()
-                    .map(|r| MaterialRule {
-                        layer: r.layer,
-                        weight: r.weight,
-                        bands: r
-                            .bands
-                            .iter()
-                            .map(|b| Band {
-                                input: match b.input {
-                                    wire::MaterialInput::Height => Input::Height,
-                                    wire::MaterialInput::Slope => Input::Slope,
-                                    wire::MaterialInput::Convexity => Input::Convexity,
-                                    wire::MaterialInput::Wetness => Input::Wetness,
-                                    wire::MaterialInput::Moisture => Input::Moisture,
-                                    wire::MaterialInput::Flow => Input::Flow,
-                                    wire::MaterialInput::Exposure => Input::Exposure,
-                                    wire::MaterialInput::Noise => Input::Noise,
-                                    wire::MaterialInput::Water => Input::Water,
-                                },
-                                range: [b.min, b.max],
-                                fade: b.fade,
-                                breakup: b.breakup,
-                            })
-                            .collect(),
-                    })
-                    .collect(),
-            }),
+            wire::TerrainStage::Materials(m) => Step::Materials(materials(m)),
         })
         .collect();
     let recipe = Recipe {
@@ -709,8 +652,209 @@ pub fn terrain_recipe(
         source,
         steps,
     };
-    recipe.check()?;
+    let detail_materials = d.detail.as_ref().is_some_and(|t| {
+        t.stages
+            .iter()
+            .any(|s| matches!(s, wire::TerrainDetailStage::Materials(_)))
+    });
+    recipe.check_painted(detail_materials)?;
     Ok(recipe)
+}
+
+fn fluvial(e: &wire::FluvialErosionDesc) -> og_worldgen::simulate::Fluvial {
+    og_worldgen::simulate::Fluvial {
+        steps: e.steps,
+        erosion: e.erosion,
+        deposition: e.deposition,
+        uplift: e.uplift,
+        diffusion: e.diffusion,
+        tile: e.tile,
+        overlap: e.overlap,
+        // The recipe's sea level.
+        sea: None,
+    }
+}
+
+fn thermal(t: &wire::ThermalErosionDesc) -> og_worldgen::simulate::Thermal {
+    og_worldgen::simulate::Thermal {
+        talus: t.talus,
+        iterations: t.iterations,
+        rate: t.rate,
+    }
+}
+
+fn materials(m: &wire::MaterialsDesc) -> og_worldgen::terrain::Materials {
+    use og_worldgen::terrain::{Band, Breakup, Input, MaterialRule, Materials, Moisture};
+    Materials {
+        moisture: Moisture {
+            flow: m.moisture.flow,
+            scale: m.moisture.scale,
+            noise: m.moisture.noise,
+            frequency: m.moisture.frequency,
+            lacunarity: m.moisture.lacunarity,
+            gain: m.moisture.gain,
+        },
+        convexity: m.convexity,
+        exposure: [m.exposure.x, m.exposure.y, m.exposure.z],
+        breakup: Breakup {
+            wavelength: m.breakup.wavelength,
+            octaves: m.breakup.octaves,
+        },
+        rules: m
+            .rules
+            .iter()
+            .map(|r| MaterialRule {
+                layer: r.layer,
+                weight: r.weight,
+                bands: r
+                    .bands
+                    .iter()
+                    .map(|b| Band {
+                        input: match b.input {
+                            wire::MaterialInput::Height => Input::Height,
+                            wire::MaterialInput::Slope => Input::Slope,
+                            wire::MaterialInput::Convexity => Input::Convexity,
+                            wire::MaterialInput::Wetness => Input::Wetness,
+                            wire::MaterialInput::Moisture => Input::Moisture,
+                            wire::MaterialInput::Flow => Input::Flow,
+                            wire::MaterialInput::Exposure => Input::Exposure,
+                            wire::MaterialInput::Noise => Input::Noise,
+                            wire::MaterialInput::Water => Input::Water,
+                        },
+                        range: [b.min, b.max],
+                        fade: b.fade,
+                        breakup: b.breakup,
+                    })
+                    .collect(),
+            })
+            .collect(),
+    }
+}
+
+/// The tiled world of a desc with `detail`, over its macro level
+/// (`terrain_recipe`'s); `None` without detail.
+pub fn terrain_tiled(
+    d: &wire::TerrainDesc,
+    macro_level: og_worldgen::terrain::Recipe,
+) -> Result<Option<og_worldgen::terrain::Tiled>, String> {
+    use og_worldgen::terrain::{Detail, DetailBreakup, DetailNoise, DetailStep, Tiled};
+    let Some(t) = &d.detail else {
+        return Ok(None);
+    };
+    let noise = t.noise.as_ref().map(|n| DetailNoise {
+        fbm: Fbm {
+            // Its own stream of the terrain's seed.
+            seed: d.seed ^ 0x6465_7461,
+            kind: noise_kind(n.kind),
+            octaves: n.octaves,
+            frequency: 1.0 / n.wavelength.max(1e-6),
+            lacunarity: n.lacunarity,
+            gain: n.gain,
+        },
+        amplitude: n.amplitude,
+        warp: n.warp,
+        altitude: [n.fade_bottom, n.fade_top],
+        floor: n.floor,
+    });
+    let steps = t
+        .stages
+        .iter()
+        .map(|s| match s {
+            wire::TerrainDetailStage::Erosion(e) => DetailStep::Erosion(fluvial(e)),
+            wire::TerrainDetailStage::Thermal(t) => DetailStep::Thermal(thermal(t)),
+            wire::TerrainDetailStage::Terraces(t) => DetailStep::Terraces {
+                base: t.base,
+                step: t.step,
+                blend: t.blend,
+            },
+            wire::TerrainDetailStage::Shore(s) => DetailStep::Shore { width: s.width },
+            wire::TerrainDetailStage::Clamp(c) => DetailStep::Clamp([c.min_height, c.max_height]),
+            wire::TerrainDetailStage::Materials(m) => DetailStep::Materials(materials(m)),
+        })
+        .collect();
+    let tiled = Tiled {
+        macro_level,
+        detail: Detail {
+            tiles: [t.tiles_x, t.tiles_z],
+            samples: t.samples,
+            noise,
+            steps,
+            breakup: t.breakup.as_ref().map(|b| DetailBreakup {
+                fbm: Fbm {
+                    // Its own stream of the terrain's seed.
+                    seed: d.seed ^ 0x6272_6b75,
+                    kind: noise_kind(b.kind),
+                    octaves: b.octaves,
+                    frequency: 1.0 / b.wavelength.max(1e-6),
+                    lacunarity: b.lacunarity,
+                    gain: b.gain,
+                },
+                amplitude: b.amplitude,
+                soil: b.soil,
+                slope: [b.slope_min, b.slope_max],
+                scour: b.scour,
+            }),
+        },
+    };
+    tiled.check()?;
+    Ok(Some(tiled))
+}
+
+fn heightmap_result(
+    d: &wire::TerrainDesc,
+    columns: u32,
+    rows: u32,
+    out: og_worldgen::terrain::Generated,
+) -> Result<wire::HeightmapResult, String> {
+    let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
+    for &h in &out.heights {
+        if !h.is_finite() {
+            return Err("terrain processing produced non-finite heights; reduce the input magnitude or stage parameters".into());
+        }
+        lo = lo.min(h);
+        hi = hi.max(h);
+    }
+    let settlement = settlement(d, &out);
+    Ok(wire::HeightmapResult {
+        columns,
+        rows,
+        min_height: lo,
+        max_height: hi,
+        river_length: out.river_length,
+        heights: out.heights,
+        control: out.control,
+        settlement,
+    })
+}
+
+pub fn og_procgen_terrain_tile(
+    desc: &[u8],
+    x: u32,
+    z: u32,
+    heights: Option<&[u8]>,
+    preserve: Option<&[u8]>,
+) -> Result<wire::HeightmapResult, String> {
+    use og_worldgen::graph::NoStore;
+    let d: wire::TerrainDesc = wire::decode(Some(desc), "desc")?;
+    let heights: Option<Vec<f32>> = wire::decode(heights, "heights")?;
+    let preserve: Option<Vec<f32>> = wire::decode(preserve, "preserve")?;
+    let recipe = terrain_recipe(&d, heights, preserve)?;
+    let tiled = terrain_tiled(&d, recipe)?
+        .ok_or("desc.detail: og.procgen.terrainTile makes a tile of a tiled terrain")?;
+    let m = tiled.run_macro(&mut NoStore)?;
+    let t = tiled.tile(&m, [x, z], &mut NoStore)?;
+    let side = t.region.size[0];
+    let (sites, plots) = tiled.owned(&m, [x, z]);
+    let out = og_worldgen::terrain::Generated {
+        heights: t.heights,
+        control: t.control,
+        river_length: m.river_length,
+        water: m.water,
+        roads: m.roads,
+        sites,
+        plots,
+    };
+    heightmap_result(&d, side, side, out)
 }
 
 pub fn og_procgen_heightmap(
@@ -722,26 +866,12 @@ pub fn og_procgen_heightmap(
     let heights: Option<Vec<f32>> = wire::decode(heights, "heights")?;
     let preserve: Option<Vec<f32>> = wire::decode(preserve, "preserve")?;
     let recipe = terrain_recipe(&d, heights, preserve)?;
-    let out = recipe.run(&mut og_worldgen::graph::NoStore, &mut |_, _| {})?;
-    let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
-    for &h in &out.heights {
-        if !h.is_finite() {
-            return Err("terrain processing produced non-finite heights; reduce the input magnitude or stage parameters".into());
-        }
-        lo = lo.min(h);
-        hi = hi.max(h);
-    }
-    let settlement = settlement(&d, &out);
-    Ok(wire::HeightmapResult {
-        columns: d.columns,
-        rows: d.rows,
-        min_height: lo,
-        max_height: hi,
-        river_length: out.river_length,
-        heights: out.heights,
-        control: out.control,
-        settlement,
-    })
+    let store = &mut og_worldgen::graph::NoStore;
+    let (out, columns, rows) = match terrain_tiled(&d, recipe.clone())? {
+        Some(t) => (t.run(store, &mut |_, _| {})?, t.columns(), t.rows()),
+        None => (recipe.run(store, &mut |_, _| {})?, d.columns, d.rows),
+    };
+    heightmap_result(&d, columns, rows, out)
 }
 
 pub fn og_procgen_terrain_volume(desc: Option<&[u8]>) -> Result<wire::TerrainVolumeResult, String> {

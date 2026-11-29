@@ -19,6 +19,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `sea` | `number \| null` | `null` | — | `m` | — | The sea level: shore flattens around it, flow drains into it, rivers run into it. |
 | `noise` | `TerrainNoiseDesc \| null` | `null` | — | — | — | The noise source; absent, the heights given beside the desc are the source. |
 | `stages` | `readonly TerrainStage[]` | `[]` | — | — | — | The steps, in order. |
+| `detail` | `TerrainDetailDesc \| null` | `null` | — | — | — | A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows. |
 
 ```rust
 /// A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). Each stage is cached by its parameters and its inputs, so editing a late stage re-runs only the stages from it on.
@@ -48,7 +49,9 @@ pub struct TerrainDesc {
     pub noise: Option<TerrainNoiseDesc>,
     /// The steps, in order.
     pub stages: List<TerrainStage>,
+    /// A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows.
+    pub detail: Option<TerrainDetailDesc>,
 }
 ```
 
-<sub>Module `procgen` line 1448</sub>
+<sub>Module `procgen` line 1599</sub>

@@ -5079,6 +5079,234 @@ export type TerrainStage =
   | ({ readonly kind: "plots" } & PlotsDesc);
 
 /**
+ * The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so mountains are more rugged than plains and plains keep relief at walking scale.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface TerrainDetailNoiseDesc {
+  /**
+   * Noise basis or fractal shaping (ridged: sharp crests).
+   *
+   * @default "perlin"
+   */
+  readonly kind?: NoiseKind;
+  /**
+   * Layers summed.
+   *
+   * @default 5
+   * @range 1..12
+   */
+  readonly octaves?: number;
+  /**
+   * Metres between the first octave's features.
+   *
+   * @default 200
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly wavelength?: number;
+  /**
+   * Frequency multiplier per octave.
+   *
+   * @default 2
+   * @range 1..8
+   */
+  readonly lacunarity?: number;
+  /**
+   * Amplitude multiplier per octave.
+   *
+   * @default 0.5
+   * @range 0..1
+   */
+  readonly gain?: number;
+  /**
+   * Metres the noise moves the ground up and down at most.
+   *
+   * @default 8
+   * @range 0..100000
+   * @unit m (metres)
+   */
+  readonly amplitude?: number;
+  /**
+   * Metres two smooth noises of the first wavelength push its domain along x and z (0: none). Past about a tenth of the wavelength the domain folds and draws parallel ridges along the slopes.
+   *
+   * @default 0
+   * @range 0..1000000
+   * @unit m (metres)
+   */
+  readonly warp?: number;
+  /**
+   * The macro height below which only `floor` of the noise shows; it fades in to all of it at fadeTop. Equal to fadeTop or above it: all of it everywhere.
+   *
+   * @default 0
+   * @unit m (metres)
+   */
+  readonly fadeBottom?: number;
+  /**
+   * The macro height from which the whole noise shows.
+   *
+   * @default 0
+   * @unit m (metres)
+   */
+  readonly fadeTop?: number;
+  /**
+   * The share of the noise kept below fadeBottom: lowlands' relief at walking scale (0: smooth plains).
+   *
+   * @default 0.25
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly floor?: number;
+}
+
+/**
+ * One step of a terrain's detail level, run on every tile in the order the stages list them. Each reaches a bounded distance, so a tile computes its edge as its neighbour does.
+ */
+export type TerrainDetailStage =
+  /** Fluvial erosion on the lattice's blocks (its `tile` and `overlap` in fine samples): local gullies and fans over the macro drainage. */
+  | ({ readonly kind: "erosion" } & FluvialErosionDesc)
+  /** Thermal erosion down the talus slope. */
+  | ({ readonly kind: "thermal" } & ThermalErosionDesc)
+  /** Terraces. */
+  | ({ readonly kind: "terraces" } & TerracesDesc)
+  /** The shore around the sea level. */
+  | ({ readonly kind: "shore" } & ShoreDesc)
+  /** The heights limited to a range. */
+  | ({ readonly kind: "clamp" } & ClampDesc)
+  /** The materials' control map over the tile's heights; flow, wetness and moisture read the macro flow (moisture's `scale` in macro samples) and water the distance to the macro water. */
+  | ({ readonly kind: "materials" } & MaterialsDesc);
+
+/**
+ * A terrain larger than one field, as two levels. The TerrainDesc's columns × rows are then the macro map over the whole size: its source and stages run once over the world, so erosion, drainage and rivers organise the continent. The world is cut into tilesX × tilesZ tiles of samples × samples fine samples, neighbours sharing their edge samples; each tile reads the macro map under it (bicubic), adds the detail noise and runs the detail stages. The terrain then has tilesX × (samples - 1) + 1 columns (at most 16385), and neighbouring tiles agree at their edges bit for bit.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface TerrainDetailDesc {
+  /**
+   * Tiles along x.
+   *
+   * @default 1
+   * @range 1..64
+   */
+  readonly tilesX?: number;
+  /**
+   * Tiles along z.
+   *
+   * @default 1
+   * @range 1..64
+   */
+  readonly tilesZ?: number;
+  /**
+   * Fine samples along each side of a tile, its edges shared with its neighbours.
+   *
+   * @default 513
+   * @range 17..4097
+   */
+  readonly samples?: number;
+  /**
+   * Noise added to the macro heights; absent, none.
+   *
+   * @default null
+   */
+  readonly noise?: TerrainDetailNoiseDesc | null;
+  /**
+   * The detail steps, in order.
+   *
+   * @default []
+   */
+  readonly stages?: readonly TerrainDetailStage[];
+  /**
+   * Walking-scale relief after the stages; absent, none.
+   *
+   * @default null
+   */
+  readonly breakup?: TerrainBreakupDesc | null;
+}
+
+/**
+ * Walking-scale relief over a tiled terrain's detail: short-wavelength noise added after the detail stages that change the ground, before the materials, at full amplitude where the ground is steep or the stages scoured it (rock breaking through), `soil` of it where it is level and undisturbed, and less where the stages laid sediment down. Graded ground (water, road beds, pads) keeps its shape.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface TerrainBreakupDesc {
+  /**
+   * Noise basis or fractal shaping (ridged: sharp rock; billow: rounded soil).
+   *
+   * @default "ridged"
+   */
+  readonly kind?: NoiseKind;
+  /**
+   * Layers summed.
+   *
+   * @default 3
+   * @range 1..8
+   */
+  readonly octaves?: number;
+  /**
+   * Metres between the first octave's features.
+   *
+   * @default 12
+   * @range 0.5..30
+   * @unit m (metres)
+   */
+  readonly wavelength?: number;
+  /**
+   * Frequency multiplier per octave.
+   *
+   * @default 2
+   * @range 1..8
+   */
+  readonly lacunarity?: number;
+  /**
+   * Amplitude multiplier per octave.
+   *
+   * @default 0.5
+   * @range 0..1
+   */
+  readonly gain?: number;
+  /**
+   * Metres the noise moves rock up and down at most.
+   *
+   * @default 0.8
+   * @range 0..20
+   * @unit m (metres)
+   */
+  readonly amplitude?: number;
+  /**
+   * The share of the amplitude level, undisturbed ground keeps.
+   *
+   * @default 0.3
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly soil?: number;
+  /**
+   * The slope at which the ground starts to turn to rock.
+   *
+   * @default 15
+   * @range 0..90
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly slopeMin?: number;
+  /**
+   * The slope from which it is all rock.
+   *
+   * @default 40
+   * @range 0..90
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly slopeMax?: number;
+  /**
+   * Metres the detail stages lowered (scoured: rock) or raised (sediment: smooth) the ground by for the whole effect.
+   *
+   * @default 0.5
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly scour?: number;
+}
+
+/**
  * A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). Each stage is cached by its parameters and its inputs, so editing a late stage re-runs only the stages from it on.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
@@ -5130,6 +5358,12 @@ export interface TerrainDesc {
    * @default []
    */
   readonly stages?: readonly TerrainStage[];
+  /**
+   * A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows.
+   *
+   * @default null
+   */
+  readonly detail?: TerrainDetailDesc | null;
 }
 
 /**
@@ -5273,6 +5507,7 @@ export interface TerrainRoad {
    */
   readonly fords: readonly Vector2[];
 }
+
 
 
 /**
@@ -41458,6 +41693,17 @@ export declare namespace og {
      * @returns Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, materials or shore without the flow or sea they read.
      */
     function heightmap(desc?: TerrainDesc, heights?: Float32Array | null, preserve?: Float32Array | null): Result<HeightmapResult>;
+    /**
+     * Make one tile of a tiled terrain (a TerrainDesc with `detail`) at run time, as `file.terrain` cooks it: the macro level over the whole world, then tile (x, z)'s detail. Its heights and control map are samples × samples, its -x, -z corner at x × (samples - 1) × spacing and z × (samples - 1) × spacing metres from the world's -x, -z corner; neighbouring tiles share their edge samples bit for bit. Its settlement's roads are the whole world's; its sites and plots are those whose point (a plot's centre) lies in the tile, so each belongs to one tile. Positions are world-centred.
+     *
+     * @param desc Size, source, stages and the detail level.
+     * @param x The tile's column, 0 to detail.tilesX - 1.
+     * @param z The tile's row, 0 to detail.tilesZ - 1.
+     * @param heights The macro source when desc.noise is absent: row-major metres (columns × rows), used as they are.
+     * @param preserve The preserve stage's weights, columns × rows in 0..1.
+     * @returns Refused for a desc without detail, a tile outside its tiles, or anything og.procgen.heightmap refuses.
+     */
+    function terrainTile(desc: TerrainDesc, x: number, z: number, heights?: Float32Array | null, preserve?: Float32Array | null): Result<HeightmapResult>;
     /**
      * Caves, arches and overhangs on a heightfield: the volumes become signed distances in a voxel band around the ground they reach, and their surface is extracted by marching tetrahedra. The mesh meets the heightfield on its own edges where the hole mask ends, and two terrains that share an edge make the same vertices on it. Draw the mesh as an og.TerrainStamp (blend 1 or more) over a terrain with the holes, and make it solid with an og.Collider of shape trimesh; a cooked file.navmesh walks it as a model next to the terrain. Deterministic, bit for bit alike on every host.
      *

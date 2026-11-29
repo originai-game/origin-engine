@@ -764,6 +764,11 @@ unsafe extern "C" fn og_procgen_heightmap(args: *const crate::OgValue, out: *mut
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_procgen_terrain_tile(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProcgenApi>::og_procgen_terrain_tile(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) }, unsafe { crate::arg(args, 2) }, unsafe { crate::arg(args, 3) }, unsafe { crate::arg(args, 4) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_procgen_terrain_volume(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as ProcgenApi>::og_procgen_terrain_volume(&Host, unsafe { crate::arg(args, 0) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -3724,6 +3729,7 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_procgen_room_graph", arity: 1, call: og_procgen_room_graph },
     crate::Symbol { name: c"og_procgen_wfc_overlap", arity: 1, call: og_procgen_wfc_overlap },
     crate::Symbol { name: c"og_procgen_heightmap", arity: 3, call: og_procgen_heightmap },
+    crate::Symbol { name: c"og_procgen_terrain_tile", arity: 5, call: og_procgen_terrain_tile },
     crate::Symbol { name: c"og_procgen_terrain_volume", arity: 1, call: og_procgen_terrain_volume },
     crate::Symbol { name: c"og_procgen_spline_conform", arity: 2, call: og_procgen_spline_conform },
     crate::Symbol { name: c"og_procgen_spline_along", arity: 2, call: og_procgen_spline_along },

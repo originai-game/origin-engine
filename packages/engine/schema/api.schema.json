@@ -3842,6 +3842,10 @@
         "PlotsDesc",
         "RoadsDesc",
         "TerrainStage",
+        "TerrainDetailNoiseDesc",
+        "TerrainDetailStage",
+        "TerrainDetailDesc",
+        "TerrainBreakupDesc",
         "TerrainDesc",
         "HeightmapResult",
         "TerrainSettlement",
@@ -4195,6 +4199,45 @@
           ],
           "returns": "Result<HeightmapResult>",
           "returnsDoc": "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, materials or shore without the flow or sea they read.",
+          "publish": true
+        },
+        {
+          "name": "terrainTile",
+          "doc": "Make one tile of a tiled terrain (a TerrainDesc with `detail`) at run time, as `file.terrain` cooks it: the macro level over the whole world, then tile (x, z)'s detail. Its heights and control map are samples × samples, its -x, -z corner at x × (samples - 1) × spacing and z × (samples - 1) × spacing metres from the world's -x, -z corner; neighbouring tiles share their edge samples bit for bit. Its settlement's roads are the whole world's; its sites and plots are those whose point (a plot's centre) lies in the tile, so each belongs to one tile. Positions are world-centred.",
+          "params": [
+            {
+              "name": "desc",
+              "type": "TerrainDesc",
+              "optional": false,
+              "doc": "Size, source, stages and the detail level."
+            },
+            {
+              "name": "x",
+              "type": "u32",
+              "optional": false,
+              "doc": "The tile's column, 0 to detail.tilesX - 1."
+            },
+            {
+              "name": "z",
+              "type": "u32",
+              "optional": false,
+              "doc": "The tile's row, 0 to detail.tilesZ - 1."
+            },
+            {
+              "name": "heights",
+              "type": "Option<Float32Array>",
+              "optional": true,
+              "doc": "The macro source when desc.noise is absent: row-major metres (columns × rows), used as they are."
+            },
+            {
+              "name": "preserve",
+              "type": "Option<Float32Array>",
+              "optional": true,
+              "doc": "The preserve stage's weights, columns × rows in 0..1."
+            }
+          ],
+          "returns": "Result<HeightmapResult>",
+          "returnsDoc": "Refused for a desc without detail, a tile outside its tiles, or anything og.procgen.heightmap refuses.",
           "publish": true
         },
         {
@@ -23629,6 +23672,485 @@
         }
       ]
     },
+    "TerrainDetailNoiseDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so mountains are more rugged than plains and plains keep relief at walking scale.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/NoiseKind",
+          "description": "Noise basis or fractal shaping (ridged: sharp crests).",
+          "default": "perlin"
+        },
+        "octaves": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Layers summed.",
+          "default": 5,
+          "minimum": 1,
+          "maximum": 12
+        },
+        "wavelength": {
+          "type": "number",
+          "description": "Metres between the first octave's features.",
+          "default": 200,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "lacunarity": {
+          "type": "number",
+          "description": "Frequency multiplier per octave.",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 8
+        },
+        "gain": {
+          "type": "number",
+          "description": "Amplitude multiplier per octave.",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "amplitude": {
+          "type": "number",
+          "description": "Metres the noise moves the ground up and down at most.",
+          "default": 8,
+          "minimum": 0,
+          "maximum": 100000,
+          "x-og-unit": "m"
+        },
+        "warp": {
+          "type": "number",
+          "description": "Metres two smooth noises of the first wavelength push its domain along x and z (0: none). Past about a tenth of the wavelength the domain folds and draws parallel ridges along the slopes.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1000000,
+          "x-og-unit": "m"
+        },
+        "fadeBottom": {
+          "type": "number",
+          "description": "The macro height below which only `floor` of the noise shows; it fades in to all of it at fadeTop. Equal to fadeTop or above it: all of it everywhere.",
+          "default": 0,
+          "x-og-unit": "m"
+        },
+        "fadeTop": {
+          "type": "number",
+          "description": "The macro height from which the whole noise shows.",
+          "default": 0,
+          "x-og-unit": "m"
+        },
+        "floor": {
+          "type": "number",
+          "description": "The share of the noise kept below fadeBottom: lowlands' relief at walking scale (0: smooth plains).",
+          "default": 0.25,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        }
+      },
+      "additionalProperties": false
+    },
+    "TerrainDetailStage": {
+      "x-og-kind": "union",
+      "x-og-module": "procgen",
+      "description": "One step of a terrain's detail level, run on every tile in the order the stages list them. Each reaches a bounded distance, so a tile computes its edge as its neighbour does.",
+      "x-og-tag": "kind",
+      "oneOf": [
+        {
+          "description": "Fluvial erosion on the lattice's blocks (its `tile` and `overlap` in fine samples): local gullies and fans over the macro drainage.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "erosion"
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Time steps.",
+              "default": 60,
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "erosion": {
+              "type": "number",
+              "description": "Erodibility K·Δt of one step, per √m: a sample with drainage area A (m²) a distance L (m) above its receiver closes F / (1 + F) of the height between them, F = erosion·√A / L.",
+              "default": 0.001,
+              "minimum": 0,
+              "maximum": 1
+            },
+            "deposition": {
+              "type": "number",
+              "description": "Deposition coefficient G: a sample keeps G·Qs / A metres of the sediment Qs (m³) arriving from upstream (0: none).",
+              "default": 1,
+              "minimum": 0,
+              "maximum": 1
+            },
+            "uplift": {
+              "type": "number",
+              "description": "Uplift per step on every sample that is not an outlet.",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 1000,
+              "x-og-unit": "m"
+            },
+            "diffusion": {
+              "type": "number",
+              "description": "Hillslope diffusion Kd·Δt per step (linear creep, as FastScape): smooths slope breaks a sample or two wide, such as where eroded land meets the sea. 0: none.",
+              "default": 0.02,
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "tile": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block.",
+              "default": 256,
+              "minimum": 16,
+              "maximum": 4096
+            },
+            "overlap": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Samples each block reaches past its tile on every side, blending with its neighbour (at most half the tile).",
+              "default": 64,
+              "minimum": 1,
+              "maximum": 2048
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "FluvialErosionDesc"
+        },
+        {
+          "description": "Thermal erosion down the talus slope.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "thermal"
+            },
+            "talus": {
+              "type": "number",
+              "description": "Angle of repose above which rock/soil slumps.",
+              "default": 35,
+              "minimum": 0,
+              "maximum": 89,
+              "x-og-unit": "deg"
+            },
+            "iterations": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Relaxation passes.",
+              "default": 20,
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "rate": {
+              "type": "number",
+              "description": "Fraction of excess height moved per pass.",
+              "default": 0.5,
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "ThermalErosionDesc"
+        },
+        {
+          "description": "Terraces.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "terraces"
+            },
+            "base": {
+              "type": "number",
+              "description": "The height the steps count from (a noise source's minHeight keeps its lowest sample on a step).",
+              "default": 0,
+              "x-og-unit": "m"
+            },
+            "step": {
+              "type": "number",
+              "description": "Step height.",
+              "default": 10,
+              "minimum": 0.001,
+              "maximum": 1000000,
+              "x-og-unit": "m"
+            },
+            "blend": {
+              "type": "number",
+              "description": "The rising share of each step.",
+              "default": 0.4,
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "TerracesDesc"
+        },
+        {
+          "description": "The shore around the sea level.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "shore"
+            },
+            "width": {
+              "type": "number",
+              "description": "The band's half width in height.",
+              "default": 2,
+              "minimum": 0,
+              "maximum": 1000000,
+              "x-og-unit": "m"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "ShoreDesc"
+        },
+        {
+          "description": "The heights limited to a range.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "clamp"
+            },
+            "minHeight": {
+              "type": "number",
+              "description": "The lowest height kept.",
+              "default": 0,
+              "x-og-unit": "m"
+            },
+            "maxHeight": {
+              "type": "number",
+              "description": "The highest height kept.",
+              "default": 0,
+              "x-og-unit": "m"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "ClampDesc"
+        },
+        {
+          "description": "The materials' control map over the tile's heights; flow, wetness and moisture read the macro flow (moisture's `scale` in macro samples) and water the distance to the macro water.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "materials"
+            },
+            "moisture": {
+              "$ref": "#/$defs/MoistureDesc",
+              "description": "How the moisture input is made.",
+              "default": {}
+            },
+            "convexity": {
+              "type": "number",
+              "description": "Metres across the square the convexity input compares the ground with.",
+              "default": 24,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "exposure": {
+              "$ref": "#/$defs/Vector3",
+              "description": "The direction the exposure input measures against (y up), such as the sun's or the prevailing wind's.",
+              "default": {
+                "x": 0,
+                "y": 1,
+                "z": 0
+              }
+            },
+            "breakup": {
+              "$ref": "#/$defs/MaterialBreakupDesc",
+              "description": "The breakup noise.",
+              "default": {}
+            },
+            "rules": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/MaterialRuleDesc"
+              },
+              "description": "The rules.",
+              "default": []
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "MaterialsDesc"
+        }
+      ]
+    },
+    "TerrainDetailDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "A terrain larger than one field, as two levels. The TerrainDesc's columns × rows are then the macro map over the whole size: its source and stages run once over the world, so erosion, drainage and rivers organise the continent. The world is cut into tilesX × tilesZ tiles of samples × samples fine samples, neighbours sharing their edge samples; each tile reads the macro map under it (bicubic), adds the detail noise and runs the detail stages. The terrain then has tilesX × (samples - 1) + 1 columns (at most 16385), and neighbouring tiles agree at their edges bit for bit.",
+      "type": "object",
+      "properties": {
+        "tilesX": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Tiles along x.",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 64
+        },
+        "tilesZ": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Tiles along z.",
+          "default": 1,
+          "minimum": 1,
+          "maximum": 64
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Fine samples along each side of a tile, its edges shared with its neighbours.",
+          "default": 513,
+          "minimum": 17,
+          "maximum": 4097
+        },
+        "noise": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerrainDetailNoiseDesc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Noise added to the macro heights; absent, none.",
+          "default": null
+        },
+        "stages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TerrainDetailStage"
+          },
+          "description": "The detail steps, in order.",
+          "default": []
+        },
+        "breakup": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerrainBreakupDesc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Walking-scale relief after the stages; absent, none.",
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "TerrainBreakupDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Walking-scale relief over a tiled terrain's detail: short-wavelength noise added after the detail stages that change the ground, before the materials, at full amplitude where the ground is steep or the stages scoured it (rock breaking through), `soil` of it where it is level and undisturbed, and less where the stages laid sediment down. Graded ground (water, road beds, pads) keeps its shape.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/NoiseKind",
+          "description": "Noise basis or fractal shaping (ridged: sharp rock; billow: rounded soil).",
+          "default": "ridged"
+        },
+        "octaves": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Layers summed.",
+          "default": 3,
+          "minimum": 1,
+          "maximum": 8
+        },
+        "wavelength": {
+          "type": "number",
+          "description": "Metres between the first octave's features.",
+          "default": 12,
+          "minimum": 0.5,
+          "maximum": 30,
+          "x-og-unit": "m"
+        },
+        "lacunarity": {
+          "type": "number",
+          "description": "Frequency multiplier per octave.",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 8
+        },
+        "gain": {
+          "type": "number",
+          "description": "Amplitude multiplier per octave.",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "amplitude": {
+          "type": "number",
+          "description": "Metres the noise moves rock up and down at most.",
+          "default": 0.8,
+          "minimum": 0,
+          "maximum": 20,
+          "x-og-unit": "m"
+        },
+        "soil": {
+          "type": "number",
+          "description": "The share of the amplitude level, undisturbed ground keeps.",
+          "default": 0.3,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        },
+        "slopeMin": {
+          "type": "number",
+          "description": "The slope at which the ground starts to turn to rock.",
+          "default": 15,
+          "minimum": 0,
+          "maximum": 90,
+          "x-og-unit": "deg"
+        },
+        "slopeMax": {
+          "type": "number",
+          "description": "The slope from which it is all rock.",
+          "default": 40,
+          "minimum": 0,
+          "maximum": 90,
+          "x-og-unit": "deg"
+        },
+        "scour": {
+          "type": "number",
+          "description": "Metres the detail stages lowered (scoured: rock) or raised (sediment: smooth) the ground by for the whole effect.",
+          "default": 0.5,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        }
+      },
+      "additionalProperties": false
+    },
     "TerrainDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
@@ -23701,6 +24223,18 @@
           },
           "description": "The steps, in order.",
           "default": []
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TerrainDetailDesc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows.",
+          "default": null
         }
       },
       "additionalProperties": false

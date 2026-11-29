@@ -399,6 +399,22 @@ macro_rules! __og_host_bindings_assets {
                     preserve.as_deref(),
                 ))
             }
+            fn og_procgen_terrain_tile(
+                &self,
+                desc: Self::Bytes,
+                x: u32,
+                z: u32,
+                heights: Option<Self::Bytes>,
+                preserve: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_terrain_tile(
+                    &desc,
+                    x,
+                    z,
+                    heights.as_deref(),
+                    preserve.as_deref(),
+                ))
+            }
             fn og_procgen_terrain_volume(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_terrain_volume(
                     desc.as_deref(),

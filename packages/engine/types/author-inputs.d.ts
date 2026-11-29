@@ -6715,6 +6715,8 @@ readonly "noise"?: (number);
 /** Flow count at which moisture reaches saturation. */
 readonly "scale"?: (number);
 });
+/** Which procedural noise basis or fractal shaping. */
+readonly "og.NoiseKind": ("perlin" | "simplex" | "worley" | "worleyEdge" | "ridged" | "billow") & (string);
 /** A path: its points, kind and arc-length table. */
 readonly "og.Path": (number);
 /** How the points make the curve. */
@@ -6919,6 +6921,29 @@ readonly "t": (number);
 /** The value there. */
 readonly "value": (number);
 });
+/** Walking-scale relief over a tiled terrain's detail: short-wavelength noise added after the detail stages that change the ground, before the materials, at full amplitude where the ground is steep or the stages scoured it (rock breaking through), `soil` of it where it is level and undisturbed, and less where the stages laid sediment down. Graded ground (water, road beds, pads) keeps its shape. */
+readonly "og.TerrainBreakupDesc": ({
+/** Metres the noise moves rock up and down at most. */
+readonly "amplitude"?: (number);
+/** Amplitude multiplier per octave. */
+readonly "gain"?: (number);
+/** Noise basis or fractal shaping (ridged: sharp rock; billow: rounded soil). */
+readonly "kind"?: (Input_terrainDefinitions["og.NoiseKind"]);
+/** Frequency multiplier per octave. */
+readonly "lacunarity"?: (number);
+/** Layers summed. */
+readonly "octaves"?: (number);
+/** Metres the detail stages lowered (scoured: rock) or raised (sediment: smooth) the ground by for the whole effect. */
+readonly "scour"?: (number);
+/** The slope from which it is all rock. */
+readonly "slopeMax"?: (number);
+/** The slope at which the ground starts to turn to rock. */
+readonly "slopeMin"?: (number);
+/** The share of the amplitude level, undisturbed ground keeps. */
+readonly "soil"?: (number);
+/** Metres between the first octave's features. */
+readonly "wavelength"?: (number);
+});
 /** An authored valley or river centre line in terrain-local xyz metres. The river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch. */
 readonly "og.TerrainChannelDesc": ({
 /** Distance below the line's y to carve the bed; zero places a valley floor at the line. */
@@ -6934,6 +6959,8 @@ readonly "width"?: (number);
 readonly "og.TerrainDesc": ({
 /** Samples along x. */
 readonly "columns"?: (number);
+/** A tiled world: the source and stages above are its macro level over the whole size, and these its detail tiles. Absent, the terrain is one field of columns × rows. */
+readonly "detail"?: (((Input_terrainDefinitions["og.TerrainDetailDesc"])) | ((null)));
 /** The noise source; absent, the heights given beside the desc are the source. */
 readonly "noise"?: (((Input_terrainDefinitions["og.TerrainNoiseDesc"])) | ((null)));
 /** Samples along z. */
@@ -6947,6 +6974,100 @@ readonly "size"?: (Input_terrainDefinitions["og.Vector2"]);
 /** The steps, in order. */
 readonly "stages"?: (ReadonlyArray<(Input_terrainDefinitions["og.TerrainStage"])> | (number extends ((Input_terrainDefinitions["og.TerrainStage"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 });
+/** A terrain larger than one field, as two levels. The TerrainDesc's columns × rows are then the macro map over the whole size: its source and stages run once over the world, so erosion, drainage and rivers organise the continent. The world is cut into tilesX × tilesZ tiles of samples × samples fine samples, neighbours sharing their edge samples; each tile reads the macro map under it (bicubic), adds the detail noise and runs the detail stages. The terrain then has tilesX × (samples - 1) + 1 columns (at most 16385), and neighbouring tiles agree at their edges bit for bit. */
+readonly "og.TerrainDetailDesc": ({
+/** Walking-scale relief after the stages; absent, none. */
+readonly "breakup"?: (((Input_terrainDefinitions["og.TerrainBreakupDesc"])) | ((null)));
+/** Noise added to the macro heights; absent, none. */
+readonly "noise"?: (((Input_terrainDefinitions["og.TerrainDetailNoiseDesc"])) | ((null)));
+/** Fine samples along each side of a tile, its edges shared with its neighbours. */
+readonly "samples"?: (number);
+/** The detail steps, in order. */
+readonly "stages"?: (ReadonlyArray<(Input_terrainDefinitions["og.TerrainDetailStage"])> | (number extends ((Input_terrainDefinitions["og.TerrainDetailStage"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Tiles along x. */
+readonly "tilesX"?: (number);
+/** Tiles along z. */
+readonly "tilesZ"?: (number);
+});
+/** The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so mountains are more rugged than plains and plains keep relief at walking scale. */
+readonly "og.TerrainDetailNoiseDesc": ({
+/** Metres the noise moves the ground up and down at most. */
+readonly "amplitude"?: (number);
+/** The macro height below which only `floor` of the noise shows; it fades in to all of it at fadeTop. Equal to fadeTop or above it: all of it everywhere. */
+readonly "fadeBottom"?: (number);
+/** The macro height from which the whole noise shows. */
+readonly "fadeTop"?: (number);
+/** The share of the noise kept below fadeBottom: lowlands' relief at walking scale (0: smooth plains). */
+readonly "floor"?: (number);
+/** Amplitude multiplier per octave. */
+readonly "gain"?: (number);
+/** Noise basis or fractal shaping (ridged: sharp crests). */
+readonly "kind"?: (Input_terrainDefinitions["og.NoiseKind"]);
+/** Frequency multiplier per octave. */
+readonly "lacunarity"?: (number);
+/** Layers summed. */
+readonly "octaves"?: (number);
+/** Metres two smooth noises of the first wavelength push its domain along x and z (0: none). Past about a tenth of the wavelength the domain folds and draws parallel ridges along the slopes. */
+readonly "warp"?: (number);
+/** Metres between the first octave's features. */
+readonly "wavelength"?: (number);
+});
+/** One step of a terrain's detail level, run on every tile in the order the stages list them. Each reaches a bounded distance, so a tile computes its edge as its neighbour does. */
+readonly "og.TerrainDetailStage": (((({
+/** Deposition coefficient G: a sample keeps G·Qs / A metres of the sediment Qs (m³) arriving from upstream (0: none). */
+readonly "deposition"?: (number);
+/** Hillslope diffusion Kd·Δt per step (linear creep, as FastScape): smooths slope breaks a sample or two wide, such as where eroded land meets the sea. 0: none. */
+readonly "diffusion"?: (number);
+/** Erodibility K·Δt of one step, per √m: a sample with drainage area A (m²) a distance L (m) above its receiver closes F / (1 + F) of the height between them, F = erosion·√A / L. */
+readonly "erosion"?: (number);
+readonly "kind": ("erosion");
+/** Samples each block reaches past its tile on every side, blending with its neighbour (at most half the tile). */
+readonly "overlap"?: (number);
+/** Time steps. */
+readonly "steps"?: (number);
+/** Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block. */
+readonly "tile"?: (number);
+/** Uplift per step on every sample that is not an outlet. */
+readonly "uplift"?: (number);
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "exposure"?: never; readonly "iterations"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "talus"?: never; readonly "width"?: never; }) | ((({
+/** Relaxation passes. */
+readonly "iterations"?: (number);
+readonly "kind": ("thermal");
+/** Fraction of excess height moved per pass. */
+readonly "rate"?: (number);
+/** Angle of repose above which rock/soil slumps. */
+readonly "talus"?: (number);
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "deposition"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+/** The height the steps count from (a noise source's minHeight keeps its lowest sample on a step). */
+readonly "base"?: (number);
+/** The rising share of each step. */
+readonly "blend"?: (number);
+readonly "kind": ("terraces");
+/** Step height. */
+readonly "step"?: (number);
+})) & { readonly "breakup"?: never; readonly "convexity"?: never; readonly "deposition"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "iterations"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+readonly "kind": ("shore");
+/** The band's half width in height. */
+readonly "width"?: (number);
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "deposition"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "iterations"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; }) | ((({
+readonly "kind": ("clamp");
+/** The highest height kept. */
+readonly "maxHeight"?: (number);
+/** The lowest height kept. */
+readonly "minHeight"?: (number);
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "deposition"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "iterations"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+/** The breakup noise. */
+readonly "breakup"?: (Input_terrainDefinitions["og.MaterialBreakupDesc"]);
+/** Metres across the square the convexity input compares the ground with. */
+readonly "convexity"?: (number);
+/** The direction the exposure input measures against (y up), such as the sun's or the prevailing wind's. */
+readonly "exposure"?: (Input_terrainDefinitions["og.Vector3"]);
+readonly "kind": ("materials");
+/** How the moisture input is made. */
+readonly "moisture"?: (Input_terrainDefinitions["og.MoistureDesc"]);
+/** The rules. */
+readonly "rules"?: (ReadonlyArray<(Input_terrainDefinitions["og.MaterialRuleDesc"])> | (number extends ((Input_terrainDefinitions["og.MaterialRuleDesc"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "deposition"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "iterations"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }));
 /** The noise source's macro shape. */
 readonly "og.TerrainMask": (((({
 /** The share of the half size over which the land fades to the lowest height; zero is refused. */

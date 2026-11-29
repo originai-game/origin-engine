@@ -915,6 +915,12 @@ pub fn og_procgen_heightmap(env: Env, desc: Option<crate::NodeBytes>, heights: O
     <Host as ProcgenApi>::og_procgen_heightmap(&Host, desc, heights, preserve)
 }
 
+#[napi(js_name = "og_procgen_terrain_tile")]
+pub fn og_procgen_terrain_tile(env: Env, desc: crate::NodeBytes, x: u32, z: u32, heights: Option<crate::NodeBytes>, preserve: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ProcgenApi>::og_procgen_terrain_tile(&Host, desc, x, z, heights, preserve)
+}
+
 #[napi(js_name = "og_procgen_terrain_volume")]
 pub fn og_procgen_terrain_volume(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);

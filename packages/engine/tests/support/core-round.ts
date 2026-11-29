@@ -148,7 +148,7 @@ if (which === "startup") {
     poisson: { seed: number; width: number; height: number; radius: number; attempts: number; maxPoints: number };
     bsp: { seed: number };
     place: PlacePin;
-    heightmap: { generated: TerrainDesc; processed: TerrainDesc };
+    heightmap: { generated: TerrainDesc; tiled: TerrainDesc; processed: TerrainDesc };
     terrainVolume: { subdivide: number; step: number; volumes: TerrainVolume[] };
     plants: PlantDesc[];
     fracture: FractureDesc;
@@ -226,6 +226,13 @@ if (which === "startup") {
   const processed = must(og.procgen.heightmap(pin.heightmap.processed, generated.heights));
   if (!generated.control || !(generated.riverLength > 0) || !(processed.riverLength > 0)) {
     throw new Error("the heightmap pin must paint biomes and carve rivers in both passes");
+  }
+  // A tiled world: drainage over the macro map, detail on 2 x 2 tiles,
+  // joined and one tile on its own.
+  const tiled = must(og.procgen.heightmap(pin.heightmap.tiled));
+  const tile = must(og.procgen.terrainTile(pin.heightmap.tiled, 1, 0));
+  if (tiled.columns !== 65 || !tiled.control || tile.columns !== 33 || !(tiled.riverLength > 0)) {
+    throw new Error("the tiled pin must join 2 x 2 tiles of 33 samples with biomes and rivers");
   }
   // Caves, a cave field and an arch carved into the generated heights: the
   // mesh and the terrain's hole mask.
@@ -309,6 +316,8 @@ if (which === "startup") {
     heightmapControl: fnv(generated.control ?? []),
     heightmapRivers: fnv(f32s([generated.riverLength, processed.riverLength])),
     heightmapProcessed: fnv(f32s(processed.heights)),
+    heightmapTiled: fnv([...f32s(tiled.heights), ...(tiled.control ?? [])]),
+    terrainTile: fnv([...f32s(tile.heights), ...(tile.control ?? [])]),
     terrainVolume: fnv([...f32s(carved.positions), ...f32s(carved.normals), ...u32s(carved.indices), ...carved.holes, ...u32s([carved.cut])]),
     building: fnv(buildings.flat()),
     plantBroadleaf: fnv(plants[0]!),
