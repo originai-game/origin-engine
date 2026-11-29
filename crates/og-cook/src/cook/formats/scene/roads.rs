@@ -120,13 +120,14 @@ fn spans(on: ScatterRoadOn, bridges: &[[f64; 2]], length: f64) -> Vec<[f64; 2]> 
     }
 }
 
-/// Every road's carriageway off its bridges, for a junction: whether a
-/// point lies on another road's carriageway, and how far inside it.
+/// Every road's carriageway off its bridges, for a junction: how far a
+/// point lies outside another road's carriageway, or its verges.
 struct Pavement {
-    /// Its half-width: the furthest point of a strip across the centre.
+    /// The carriageway's half-width: the furthest point of a strip across
+    /// the centre.
     half: f64,
-    /// How far a carriageway's points rise above its lowest (its crown).
-    crown: f64,
+    /// The furthest point of any strip laid on the ground (its verges).
+    outer: f64,
     /// Segments `(road, first station)` by 16 m cell.
     cells: BTreeMap<(i64, i64), Vec<(usize, usize)>>,
 }
@@ -135,25 +136,25 @@ const CELL: f64 = 16.0;
 
 impl Pavement {
     fn new(laid: &Laid, roads: &ScatterRoads) -> Pavement {
-        // A carriageway is a strip across the centre line, laid off bridges.
-        let ways: Vec<_> = roads
+        let ground: Vec<_> = roads
             .strips
             .iter()
             .filter(|s| s.on.unwrap_or(ScatterRoadOn::All) != ScatterRoadOn::Bridge)
-            .filter(|s| {
-                let (lo, hi) = s
-                    .profile
-                    .iter()
-                    .fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[0]), h.max(p[0])));
-                lo <= 0.0 && hi >= 0.0
-            })
             .collect();
-        let points = || ways.iter().flat_map(|s| s.profile.iter());
-        let half = points().map(|p| f64::from(p[0].abs())).fold(0.0, f64::max);
-        let (lo, hi) = points().fold((f64::MAX, f64::MIN), |(l, h), p| {
-            (l.min(f64::from(p[1])), h.max(f64::from(p[1])))
+        // A carriageway is a strip across the centre line.
+        let ways = ground.iter().filter(|s| {
+            let (lo, hi) = s
+                .profile
+                .iter()
+                .fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p[0]), h.max(p[0])));
+            lo <= 0.0 && hi >= 0.0
         });
-        let crown = if ways.is_empty() { 0.0 } else { hi - lo };
+        let widest = |p: &[[f32; 2]]| p.iter().map(|p| f64::from(p[0].abs())).fold(0.0, f64::max);
+        let half = ways.map(|s| widest(&s.profile)).fold(0.0, f64::max);
+        let outer = ground
+            .iter()
+            .map(|s| widest(&s.profile))
+            .fold(half, f64::max);
         let mut cells: BTreeMap<(i64, i64), Vec<(usize, usize)>> = BTreeMap::new();
         if half > 0.0 {
             for (i, (line, bridges)) in laid.roads.iter().enumerate() {
@@ -164,8 +165,8 @@ impl Pavement {
                         continue;
                     }
                     let cell = |v: f64| (v / CELL).floor() as i64;
-                    let (x0, x1) = (a.at[0].min(b.at[0]) - half, a.at[0].max(b.at[0]) + half);
-                    let (z0, z1) = (a.at[2].min(b.at[2]) - half, a.at[2].max(b.at[2]) + half);
+                    let (x0, x1) = (a.at[0].min(b.at[0]) - outer, a.at[0].max(b.at[0]) + outer);
+                    let (z0, z1) = (a.at[2].min(b.at[2]) - outer, a.at[2].max(b.at[2]) + outer);
                     for cx in cell(x0)..=cell(x1) {
                         for cz in cell(z0)..=cell(z1) {
                             cells.entry((cx, cz)).or_default().push((i, k));
@@ -174,34 +175,103 @@ impl Pavement {
                 }
             }
         }
-        Pavement { half, crown, cells }
+        Pavement { half, outer, cells }
     }
 
-    /// Whether `(x, y, z)` lies on the carriageway of a road `which`
-    /// admits; a road more than 1.5 m above or below it is another level
-    /// (a bridge over it).
-    fn covers(&self, laid: &Laid, [x, y, z]: [f64; 3], which: impl Fn(usize) -> bool) -> bool {
+    /// Metres `(x, y, z)` lies outside the band `radius` either side of
+    /// the roads `which` admits (negative inside it; far off when none is
+    /// near); a road more than 1.5 m above or below it is another level (a
+    /// bridge over it). Inside a segment's span the distance is affine, so
+    /// a triangle cut where it crosses 0 is cut along the band's edge.
+    fn outside(
+        &self,
+        laid: &Laid,
+        [x, y, z]: [f64; 3],
+        radius: f64,
+        which: impl Fn(usize) -> bool,
+    ) -> f64 {
         let key = ((x / CELL).floor() as i64, (z / CELL).floor() as i64);
-        self.cells.get(&key).is_some_and(|segments| {
-            segments.iter().any(|&(i, k)| {
-                if !which(i) {
-                    return false;
-                }
-                let line = &laid.roads[i].0;
-                let (a, b) = (&line.stations[k], &line.stations[k + 1]);
-                let (dx, dz) = (b.at[0] - a.at[0], b.at[2] - a.at[2]);
-                let len2 = dx * dx + dz * dz;
-                let t = if len2 > 0.0 {
-                    (((x - a.at[0]) * dx + (z - a.at[2]) * dz) / len2).clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
-                let (px, pz) = (a.at[0] + dx * t - x, a.at[2] + dz * t - z);
-                let level = a.at[1] + (b.at[1] - a.at[1]) * t;
-                px * px + pz * pz < self.half * self.half && (y - level).abs() < 1.5
-            })
-        })
+        let mut best = f64::MAX;
+        for &(i, k) in self.cells.get(&key).into_iter().flatten() {
+            if !which(i) {
+                continue;
+            }
+            let line = &laid.roads[i].0;
+            let (a, b) = (&line.stations[k], &line.stations[k + 1]);
+            let (dx, dz) = (b.at[0] - a.at[0], b.at[2] - a.at[2]);
+            let len2 = dx * dx + dz * dz;
+            let t = if len2 > 0.0 {
+                (((x - a.at[0]) * dx + (z - a.at[2]) * dz) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let level = a.at[1] + (b.at[1] - a.at[1]) * t;
+            if (y - level).abs() >= 1.5 {
+                continue;
+            }
+            let (px, pz) = (a.at[0] + dx * t - x, a.at[2] + dz * t - z);
+            best = best.min((px * px + pz * pz).sqrt() - radius);
+        }
+        best
     }
+}
+
+/// `m` without what lies where `keep` (one value a vertex, linear across
+/// each triangle) is below 0: each triangle cut along where it crosses 0,
+/// its new points' normals and uvs between their edge's ends.
+fn clip(m: &spline::Mesh, keep: &[f64]) -> spline::Mesh {
+    let mut out = spline::Mesh {
+        positions: m.positions.clone(),
+        normals: m.normals.clone(),
+        uvs: m.uvs.clone(),
+        indices: Vec::new(),
+    };
+    let mut cut: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+    for t in m.indices.as_chunks::<3>().0 {
+        let s = t.map(|i| keep[i as usize]);
+        if s.iter().all(|&v| v >= 0.0) {
+            out.indices.extend(t);
+            continue;
+        }
+        if s.iter().all(|&v| v < 0.0) {
+            continue;
+        }
+        let mut poly: Vec<u32> = Vec::with_capacity(4);
+        for e in 0..3 {
+            let (a, b) = (t[e], t[(e + 1) % 3]);
+            let (sa, sb) = (s[e], s[(e + 1) % 3]);
+            if sa >= 0.0 {
+                poly.push(a);
+            }
+            if (sa >= 0.0) != (sb >= 0.0) {
+                let key = (a.min(b), a.max(b));
+                let at = *cut.entry(key).or_insert_with(|| {
+                    let (lo, hi, sl, sh) = if a < b {
+                        (a, b, sa, sb)
+                    } else {
+                        (b, a, sb, sa)
+                    };
+                    let f = (sl / (sl - sh)) as f32;
+                    let (lo, hi) = (lo as usize, hi as usize);
+                    let mix = |v: &mut Vec<f32>, n: usize| {
+                        for c in 0..n {
+                            let (p, q) = (v[lo * n + c], v[hi * n + c]);
+                            v.push(p + (q - p) * f);
+                        }
+                    };
+                    mix(&mut out.positions, 3);
+                    mix(&mut out.normals, 3);
+                    mix(&mut out.uvs, 2);
+                    (out.positions.len() / 3 - 1) as u32
+                });
+                poly.push(at);
+            }
+        }
+        for k in 1..poly.len().saturating_sub(1) {
+            out.indices.extend([poly[0], poly[k], poly[k + 1]]);
+        }
+    }
+    out
 }
 
 /// The copies `roads.along` lays along every road, about the terrain's
@@ -240,7 +310,7 @@ pub(super) fn along(
             let mut placed = spline::along(line, &al, Some(laid.ground()))
                 .map_err(|e| format!("roads.along {k}: {e}"))?;
             // None stands on another road where the two meet.
-            placed.retain(|p| !pavement.covers(&laid, p.at, |j| j != i));
+            placed.retain(|p| pavement.outside(&laid, p.at, pavement.half, |j| j != i) >= 0.0);
             out.extend(spline::pack(&placed, [laid.half[0], 0.0, laid.half[1]]).instances);
         }
     }
@@ -317,34 +387,38 @@ pub(super) fn surface(
                         Some(laid.ground()),
                     )
                     .map_err(|e| format!("roads.strips {k}: {e}"))?;
+                    // Where roads meet, the carriageway is one surface and
+                    // its verges one band round it: a later road's
+                    // carriageway is cut where an earlier one's covers it,
+                    // and a verge where any other road's carriageway or an
+                    // earlier road's verge does, each along that edge.
+                    let swept = if on == ScatterRoadOn::Bridge {
+                        swept
+                    } else {
+                        let keep: Vec<f64> = swept
+                            .positions
+                            .as_chunks::<3>()
+                            .0
+                            .iter()
+                            .map(|p| {
+                                let at = p.map(f64::from);
+                                if across {
+                                    pavement.outside(&laid, at, pavement.half, |j| j < i)
+                                } else {
+                                    pavement
+                                        .outside(&laid, at, pavement.outer, |j| j < i)
+                                        .min(pavement.outside(&laid, at, pavement.half, |j| j > i))
+                                }
+                            })
+                            .collect();
+                        clip(&swept, &keep)
+                    };
                     let first = mesh.positions.len() as u32;
-                    // Where roads meet, the carriageway is one surface: an
-                    // earlier road's carriageway covers a later one's, and
-                    // every carriageway covers the other roads' verges.
-                    // What it covers lies just under it (2 cm below its
-                    // lowest point, past its crown): sunk any deeper, the
-                    // edge's triangles would dip and open gaps.
-                    mesh.positions
-                        .extend(swept.positions.as_chunks::<3>().0.iter().map(|p| {
-                            let at = p.map(f64::from);
-                            let under = (on != ScatterRoadOn::Bridge)
-                                .then(|| {
-                                    if across {
-                                        pavement
-                                            .covers(&laid, at, |j| j < i)
-                                            .then_some(pavement.crown + 0.02)
-                                    } else {
-                                        pavement.covers(&laid, at, |j| j != i).then_some(0.05)
-                                    }
-                                })
-                                .flatten()
-                                .unwrap_or(0.0);
-                            [
-                                (at[0] - laid.half[0]) as f32,
-                                (at[1] - under) as f32,
-                                (at[2] - laid.half[1]) as f32,
-                            ]
-                        }));
+                    mesh.positions.extend(
+                        swept.positions.as_chunks::<3>().0.iter().map(|p| {
+                            [p[0] - laid.half[0] as f32, p[1], p[2] - laid.half[1] as f32]
+                        }),
+                    );
                     mesh.normals
                         .extend(swept.normals.as_chunks::<3>().0.iter().copied());
                     mesh.uvs
