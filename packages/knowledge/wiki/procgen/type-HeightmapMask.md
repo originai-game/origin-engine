@@ -28,4 +28,4 @@ pub enum HeightmapMask {
 }
 ```
 
-<sub>Module `procgen` line 389</sub>
+<sub>Module `procgen` line 664</sub>

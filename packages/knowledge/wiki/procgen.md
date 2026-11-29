@@ -2,7 +2,7 @@
 
 # The `procgen` module
 
-Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, wave function collapse, eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays.
+Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
 
 Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
 
@@ -11,7 +11,7 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 - **Index**: [every module](index.md).
 
 ```rust
-//! Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, wave function collapse, eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays.
+//! Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
 //! Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
 #![og::module(procgen, split(shape))]
   // declarations follow, each on its own page
@@ -43,6 +43,22 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`WfcDesc`](procgen/type-WfcDesc.md) | desc struct |  | Wave function collapse, the simple tiled model with AC-4 constraint propagation and Shannon entropy cell selection: a grid filled with tiles whose edges all fit; a dead end restarts on a fork of the … |
 | [`WfcResult`](procgen/type-WfcResult.md) | struct |  | What og.procgen.wfc made, row-major from the top, returned as native TypedArrays over binary wire. |
 | [`og.procgen.wfc`](procgen/fn-wfc.md) | function | `(desc?: WfcDesc): Result<WfcResult>` | A grid of tiles whose edges all fit, by wave function collapse. |
+| [`CaveDesc`](procgen/type-CaveDesc.md) | desc struct |  | Caves by cellular automaton: each cell starts as wall by a draw on its own cell index, then every step a cell is wall when at least `birth` (open cells) or `survive` (wall cells) of its eight neighbo… |
+| [`CaveResult`](procgen/type-CaveResult.md) | struct |  | What og.procgen.caves made, row-major from the top. |
+| [`og.procgen.caves`](procgen/fn-caves.md) | function | `(desc?: CaveDesc): Result<CaveResult>` | A cave map by cellular automaton, with its open regions labelled so the game can keep, join or fill them. |
+| [`RoomPrefab`](procgen/type-RoomPrefab.md) | struct |  | A room the room graph may place: `width` × `height` cells, row-major from the top: 0 outside the room (wall), 1 floor, 2 a door (floor where a corridor may start; any floor cell when it has none). |
+| [`RoomNode`](procgen/type-RoomNode.md) | struct |  | One room of the graph. |
+| [`RoomEdge`](procgen/type-RoomEdge.md) | struct |  | A connection between two rooms, a corridor in the level. |
+| [`RoomKey`](procgen/type-RoomKey.md) | struct |  | Where a key lies. |
+| [`RoomGraphDesc`](procgen/type-RoomGraphDesc.md) | desc struct |  | A level from a room graph the game writes: prefab rooms for nodes, a corridor for each edge, doors on locked edges. |
+| [`PlacedRoom`](procgen/type-PlacedRoom.md) | struct |  | A placed room. |
+| [`RoomDoor`](procgen/type-RoomDoor.md) | struct |  | A locked edge's door: the middle cell of its corridor. |
+| [`RoomGraphResult`](procgen/type-RoomGraphResult.md) | struct |  | What og.procgen.roomGraph made. |
+| [`og.procgen.roomGraph`](procgen/fn-roomGraph.md) | function | `(desc?: RoomGraphDesc): Result<RoomGraphResult>` | A level from the game's room graph: rooms are placed breadth first from the start, each beside the room that reached it at a drawn side, gap and offset; each edge becomes the shortest corridor that t… |
+| [`WfcOverlapCell`](procgen/type-WfcOverlapCell.md) | struct |  | An output cell of og.procgen.wfcOverlap fixed before generation starts (an entrance, a neighbour chunk's border). |
+| [`WfcOverlapDesc`](procgen/type-WfcOverlapDesc.md) | desc struct |  | Wave function collapse, the overlapping model (Gumin 2016): the patterns are the sample's `n` × `n` windows weighted by how often they occur, and two patterns sit side by side when they agree where t… |
+| [`WfcOverlapResult`](procgen/type-WfcOverlapResult.md) | struct |  | What og.procgen.wfcOverlap made. |
+| [`og.procgen.wfcOverlap`](procgen/fn-wfcOverlap.md) | function | `(desc?: WfcOverlapDesc): Result<WfcOverlapResult>` | A grid that looks locally like a sample, by the overlapping wave function collapse model. |
 | [`HeightmapMask`](procgen/type-HeightmapMask.md) | enum |  | Macro shaping mask applied to generated terrain heights. |
 | [`FluvialErosionDesc`](procgen/type-FluvialErosionDesc.md) | desc struct |  | Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). |
 | [`ThermalErosionDesc`](procgen/type-ThermalErosionDesc.md) | desc struct |  | CFL-stable mass-conserving talus thermal erosion pass. |

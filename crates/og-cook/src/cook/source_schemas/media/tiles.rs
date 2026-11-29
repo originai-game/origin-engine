@@ -143,7 +143,12 @@ pub struct Layer {
     /// Index into the map's declared tilesets, checked by the domain.
     pub tileset: u32,
     /// Row-major, top row first: 0 empty; otherwise tile+1 with flip bits.
+    /// With a palette, each cell is a generator's value (og.procgen's BSP,
+    /// cave, room graph or WFC cells) naming its palette entry.
     pub cells: Vec<u32>,
+    /// The packed cell (as `cells` without a palette) each generator value
+    /// becomes: value `v` is `palette[v]`.
+    pub palette: Option<Vec<u32>>,
     pub terrain: Option<String>,
     pub parallax: Option<[f32; 2]>,
     #[schemars(extend("x-og-unit" = "m"))]

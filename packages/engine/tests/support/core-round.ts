@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { og, type FractureDesc, type HeightmapDesc, type PlantDesc, type PlantMeshPart, type Sound } from "@origingame/engine";
+import { og, type CaveDesc, type FractureDesc, type HeightmapDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound } from "@origingame/engine";
 import { createEngine, type Engine, type GameToken } from "../../src/runtime.ts";
 import { readConfig } from "../../shell/page.ts";
 
@@ -148,7 +148,13 @@ if (which === "startup") {
     heightmap: { generated: HeightmapDesc; processed: HeightmapDesc };
     plants: PlantDesc[];
     fracture: FractureDesc;
-    wfc: { seed: number; width: number; height: number; wrap: boolean; attempts: number; tiles: { weight: number; sockets: [number, number, number, number]; rotations: boolean }[] };
+    wfc: {
+      seed: number; width: number; height: number; wrap: boolean; attempts: number; tiles: { weight: number; sockets: [number, number, number, number]; rotations: boolean }[];
+      chunked: { seed: number; width: number; height: number; chunk: number; attempts: number };
+    };
+    caves: CaveDesc;
+    roomGraph: Omit<RoomGraphDesc, "prefabs"> & { prefabs: { width: number; height: number; cells: number[]; weight: number }[] };
+    overlap: Omit<WfcOverlapDesc, "sample"> & { sample: number[] };
   };
   const f32s = (v: ArrayLike<number>) =>
     v instanceof Float32Array
@@ -167,12 +173,25 @@ if (which === "startup") {
       noise: { seed: pin.noise.seed, kind, octaves: pin.noise.octaves, frequency: pin.noise.frequency, threeD },
       ...pin.noise.grid,
     }));
+  const wfcTiles = pin.wfc.tiles.map((t) => ({ weight: t.weight, up: t.sockets[0], right: t.sockets[1], down: t.sockets[2], left: t.sockets[3], rotations: t.rotations }));
   const wfc = must(
     og.procgen.wfc({
-      seed: pin.wfc.seed, width: pin.wfc.width, height: pin.wfc.height, wrap: pin.wfc.wrap, attempts: pin.wfc.attempts,
-      tiles: pin.wfc.tiles.map((t) => ({ weight: t.weight, up: t.sockets[0], right: t.sockets[1], down: t.sockets[2], left: t.sockets[3], rotations: t.rotations })),
+      seed: pin.wfc.seed, width: pin.wfc.width, height: pin.wfc.height, wrap: pin.wfc.wrap, attempts: pin.wfc.attempts, tiles: wfcTiles,
     }),
   );
+  // The 2D generators: caves at a chunk's offset, a room graph with two
+  // locks, the overlapping model solved in chunks with a fixed cell, and the
+  // simple tiled model solved in chunks.
+  const wfcChunked = must(og.procgen.wfc({ ...pin.wfc.chunked, tiles: wfcTiles }));
+  const caves = must(og.procgen.caves(pin.caves));
+  const rooms = must(og.procgen.roomGraph({
+    ...pin.roomGraph,
+    prefabs: pin.roomGraph.prefabs.map((p) => ({ ...p, cells: new Uint8Array(p.cells) })),
+  }));
+  const overlap = must(og.procgen.wfcOverlap({ ...pin.overlap, sample: new Uint32Array(pin.overlap.sample) }));
+  if (caves.sizes.length < 2 || rooms.doors.length !== 2 || !rooms.solvable || overlap.patterns < 4) {
+    throw new Error("the 2D pin must find several cave regions, two doors in a solvable room graph and several patterns");
+  }
   const poisson = must(og.procgen.poissonDisk({ ...pin.poisson }));
   // The terrain generator og cook shares: noise, island mask, erosion,
   // thermal, terraces, shore, rivers and biomes; then the same stages over
@@ -219,6 +238,14 @@ if (which === "startup") {
     poisson: fnv(f32s(poisson.flatMap((p) => [p.x, p.y]))),
     bsp: fnv(must(og.procgen.bsp({ seed: pin.bsp.seed })).cells),
     wfc: fnv(wfcBytes),
+    wfcChunked: fnv(u32s(Array.from(wfcChunked.tiles, (t, i) => t * 4 + wfcChunked.rotations[i]!))),
+    caves: fnv([...caves.cells, ...u32s(caves.regions), ...u32s(caves.sizes)]),
+    roomGraph: fnv([
+      ...rooms.cells, ...u32s(rooms.order), ...u32s([rooms.attempt]),
+      ...u32s(rooms.rooms.flatMap((r) => [r.prefab, r.x, r.y, r.width, r.height])),
+      ...u32s(rooms.doors.flatMap((d) => [d.edge, d.x, d.y, d.lock])),
+    ]),
+    overlap: fnv([...u32s(overlap.values), ...u32s([overlap.patterns, overlap.attempt])]),
     heightmap: fnv(f32s(generated.heights)),
     heightmapControl: fnv(generated.control ?? []),
     heightmapRivers: fnv(f32s([generated.riverLength, processed.riverLength])),

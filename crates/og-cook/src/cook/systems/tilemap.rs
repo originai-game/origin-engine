@@ -183,6 +183,26 @@ pub(crate) fn map_declaration(
         layers: input
             .layers
             .into_iter()
+            .map(|mut l| {
+                if let Some(palette) = l.palette.take() {
+                    l.cells = l
+                        .cells
+                        .iter()
+                        .map(|&v| {
+                            palette.get(v as usize).copied().ok_or_else(|| {
+                                format!(
+                                    "layer '{}': cell value {v} is past its palette's {} entries",
+                                    l.name,
+                                    palette.len()
+                                )
+                            })
+                        })
+                        .collect::<Result<_, _>>()?;
+                }
+                Ok(l)
+            })
+            .collect::<Result<Vec<_>, String>>()?
+            .into_iter()
             .enumerate()
             .map(|(i, l)| Layer {
                 name: l.name,

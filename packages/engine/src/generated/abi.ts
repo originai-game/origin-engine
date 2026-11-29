@@ -319,6 +319,12 @@ export interface HostAbi<A, V> {
   og_procgen_bsp(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.wfc` */
   og_procgen_wfc(desc: Uint8Array | undefined): Uint8Array;
+  /** `og.procgen.caves` */
+  og_procgen_caves(desc: Uint8Array | undefined): Uint8Array;
+  /** `og.procgen.roomGraph` */
+  og_procgen_room_graph(desc: Uint8Array | undefined): Uint8Array;
+  /** `og.procgen.wfcOverlap` */
+  og_procgen_wfc_overlap(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.heightmap` */
   og_procgen_heightmap(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.plant` */
@@ -1521,6 +1527,9 @@ export const SYMBOLS: readonly string[] = [
   "og_procgen_poisson_disk",
   "og_procgen_bsp",
   "og_procgen_wfc",
+  "og_procgen_caves",
+  "og_procgen_room_graph",
+  "og_procgen_wfc_overlap",
   "og_procgen_heightmap",
   "og_procgen_plant",
   "og_procgen_fracture",

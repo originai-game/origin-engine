@@ -32,12 +32,30 @@
     { "seed": 9, "growth": "evergreen", "levels": 3, "leaves": {}, "flowers": { "count": 8 } }
   ],
   "fracture": { "chunks": 6, "seed": 5, "metric": { "x": 1, "y": 0.5, "z": 1 }, "impact": { "x": 0.3, "y": 0.2, "z": 0 }, "impactRadius": 0.6 },
+  "caves": { "seed": 4, "x": -37, "y": 1200, "width": 40, "height": 28, "fill": 0.47, "steps": 5, "birth": 5, "survive": 4 },
+  "roomGraph": {
+    "seed": 8, "width": 56, "height": 40, "start": 0, "gapMin": 2, "gapMax": 5, "padding": 1, "attempts": 10,
+    "prefabs": [
+      { "width": 5, "height": 4, "cells": [1,1,2,1,1, 1,1,1,1,1, 2,1,1,1,2, 1,1,2,1,1], "weight": 1 },
+      { "width": 7, "height": 5, "cells": [0,1,1,2,1,1,0, 1,1,1,1,1,1,1, 2,1,1,1,1,1,2, 1,1,1,1,1,1,1, 0,1,1,2,1,1,0], "weight": 2 }
+    ],
+    "nodes": [{ "prefabs": [1] }, { "prefabs": [] }, { "prefabs": [] }, { "prefabs": [0] }, { "prefabs": [] }, { "prefabs": [1] }],
+    "edges": [{ "a": 0, "b": 1, "lock": 0 }, { "a": 0, "b": 2, "lock": 1 }, { "a": 1, "b": 3, "lock": 0 }, { "a": 2, "b": 4, "lock": 0 }, { "a": 4, "b": 5, "lock": 2 }, { "a": 3, "b": 1, "lock": 0 }],
+    "keys": [{ "key": 1, "room": 3 }, { "key": 2, "room": 2 }]
+  },
+  "overlap": {
+    "seed": 2, "n": 3, "symmetry": 2, "periodicSample": true, "width": 36, "height": 26, "wrap": false, "attempts": 10, "chunk": 12,
+    "sampleWidth": 8, "sampleHeight": 8,
+    "sample": [0,0,0,0,0,0,0,0, 0,1,1,1,0,0,0,0, 0,1,2,1,0,0,0,0, 0,1,1,1,0,0,0,0, 0,0,0,0,0,1,1,0, 0,0,0,0,0,1,1,0, 0,0,0,0,0,0,0,0, 0,0,0,0,0,0,0,0],
+    "fixed": [{ "x": 18, "y": 13, "value": 2 }]
+  },
   "wfc": {
     "seed": 9, "width": 20, "height": 12, "wrap": true, "attempts": 5,
     "tiles": [
       { "weight": 2, "sockets": [0, 0, 0, 0], "rotations": false },
       { "weight": 1, "sockets": [1, 0, 1, 0], "rotations": true },
       { "weight": 1, "sockets": [1, 1, 0, 0], "rotations": true }
-    ]
+    ],
+    "chunked": { "seed": 9, "width": 70, "height": 45, "chunk": 16, "attempts": 10 }
   }
 }

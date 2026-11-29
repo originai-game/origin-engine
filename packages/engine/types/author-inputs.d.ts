@@ -6157,7 +6157,9 @@ readonly "$ogRef": (string);
 });
 readonly "Layer": ({
 readonly "cellColliders"?: ((boolean) | (null));
-/** Row-major, top row first: 0 empty; otherwise tile+1 with flip bits. */
+/** Row-major, top row first: 0 empty; otherwise tile+1 with flip bits.
+With a palette, each cell is a generator's value (og.procgen's BSP,
+cave, room graph or WFC cells) naming its palette entry. */
 readonly "cells": (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 readonly "colliderLayers"?: ((number) | (null));
 readonly "colliderMask"?: ((number) | (null));
@@ -6166,6 +6168,9 @@ readonly "lit"?: ((boolean) | (null));
 readonly "name": (string);
 readonly "offset"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 readonly "opacity"?: ((number) | (null));
+/** The packed cell (as `cells` without a palette) each generator value
+becomes: value `v` is `palette[v]`. */
+readonly "palette"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "parallax"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 readonly "repeatX"?: ((boolean) | (null));
 readonly "repeatY"?: ((boolean) | (null));

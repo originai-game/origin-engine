@@ -885,6 +885,24 @@ pub fn og_procgen_wfc(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBy
     <Host as ProcgenApi>::og_procgen_wfc(&Host, desc)
 }
 
+#[napi(js_name = "og_procgen_caves")]
+pub fn og_procgen_caves(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ProcgenApi>::og_procgen_caves(&Host, desc)
+}
+
+#[napi(js_name = "og_procgen_room_graph")]
+pub fn og_procgen_room_graph(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ProcgenApi>::og_procgen_room_graph(&Host, desc)
+}
+
+#[napi(js_name = "og_procgen_wfc_overlap")]
+pub fn og_procgen_wfc_overlap(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ProcgenApi>::og_procgen_wfc_overlap(&Host, desc)
+}
+
 #[napi(js_name = "og_procgen_heightmap")]
 pub fn og_procgen_heightmap(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);

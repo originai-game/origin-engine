@@ -3463,6 +3463,7 @@ pub mod procgen {
         pub allowed: Vec<Vec<u32>>,
         pub wrap: bool,
         pub attempts: u32,
+        pub chunk: u32,
     }
 
     impl Default for WfcDesc {
@@ -3476,6 +3477,7 @@ pub mod procgen {
                 allowed: Default::default(),
                 wrap: Default::default(),
                 attempts: 10,
+                chunk: Default::default(),
             }
         }
     }
@@ -3495,6 +3497,7 @@ pub mod procgen {
                 allowed: field(o, "allowed", d.allowed)?,
                 wrap: field(o, "wrap", d.wrap)?,
                 attempts: field(o, "attempts", d.attempts)?,
+                chunk: field(o, "chunk", d.chunk)?,
             })
         }
     }
@@ -3515,6 +3518,7 @@ pub mod procgen {
                     "allowed" => out.allowed = wire_field_over(r, "allowed", out.allowed)?,
                     "wrap" => out.wrap = wire_field_over(r, "wrap", out.wrap)?,
                     "attempts" => out.attempts = wire_field_over(r, "attempts", out.attempts)?,
+                    "chunk" => out.chunk = wire_field_over(r, "chunk", out.chunk)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -3550,6 +3554,9 @@ pub mod procgen {
             w.write_key("attempts");
             self.attempts.to_wire(w);
             n += 1;
+            w.write_key("chunk");
+            self.chunk.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -3573,6 +3580,7 @@ pub mod procgen {
             o.insert("allowed".into(), self.allowed.to_json());
             o.insert("wrap".into(), self.wrap.to_json());
             o.insert("attempts".into(), self.attempts.to_json());
+            o.insert("chunk".into(), self.chunk.to_json());
             Value::Object(o)
         }
     }
@@ -3657,6 +3665,1343 @@ pub mod procgen {
             let mut o = Map::new();
             o.insert("tiles".into(), self.tiles.to_json());
             o.insert("rotations".into(), self.rotations.to_json());
+            o.insert("attempt".into(), self.attempt.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `CaveDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct CaveDesc {
+        pub seed: u32,
+        pub x: i32,
+        pub y: i32,
+        pub width: u32,
+        pub height: u32,
+        pub fill: f32,
+        pub steps: u32,
+        pub birth: u32,
+        pub survive: u32,
+    }
+
+    impl Default for CaveDesc {
+        fn default() -> Self {
+            Self {
+                seed: Default::default(),
+                x: Default::default(),
+                y: Default::default(),
+                width: 64,
+                height: 64,
+                fill: Default::default(),
+                steps: Default::default(),
+                birth: Default::default(),
+                survive: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for CaveDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                seed: field(o, "seed", d.seed)?,
+                x: field(o, "x", d.x)?,
+                y: field(o, "y", d.y)?,
+                width: field(o, "width", d.width)?,
+                height: field(o, "height", d.height)?,
+                fill: field(o, "fill", d.fill)?,
+                steps: field(o, "steps", d.steps)?,
+                birth: field(o, "birth", d.birth)?,
+                survive: field(o, "survive", d.survive)?,
+            })
+        }
+    }
+
+    impl FromWire for CaveDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
+                    "x" => out.x = wire_field_over(r, "x", out.x)?,
+                    "y" => out.y = wire_field_over(r, "y", out.y)?,
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "fill" => out.fill = wire_field_over(r, "fill", out.fill)?,
+                    "steps" => out.steps = wire_field_over(r, "steps", out.steps)?,
+                    "birth" => out.birth = wire_field_over(r, "birth", out.birth)?,
+                    "survive" => out.survive = wire_field_over(r, "survive", out.survive)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl CaveDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("seed");
+            self.seed.to_wire(w);
+            n += 1;
+            w.write_key("x");
+            self.x.to_wire(w);
+            n += 1;
+            w.write_key("y");
+            self.y.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("fill");
+            self.fill.to_wire(w);
+            n += 1;
+            w.write_key("steps");
+            self.steps.to_wire(w);
+            n += 1;
+            w.write_key("birth");
+            self.birth.to_wire(w);
+            n += 1;
+            w.write_key("survive");
+            self.survive.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for CaveDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for CaveDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("seed".into(), self.seed.to_json());
+            o.insert("x".into(), self.x.to_json());
+            o.insert("y".into(), self.y.to_json());
+            o.insert("width".into(), self.width.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("fill".into(), self.fill.to_json());
+            o.insert("steps".into(), self.steps.to_json());
+            o.insert("birth".into(), self.birth.to_json());
+            o.insert("survive".into(), self.survive.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `CaveResult`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct CaveResult {
+        pub cells: Vec<u8>,
+        pub regions: Vec<u32>,
+        pub sizes: Vec<u32>,
+    }
+
+    impl Default for CaveResult {
+        fn default() -> Self {
+            Self {
+                cells: Default::default(),
+                regions: Default::default(),
+                sizes: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for CaveResult {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                cells: field(o, "cells", d.cells)?,
+                regions: field(o, "regions", d.regions)?,
+                sizes: field(o, "sizes", d.sizes)?,
+            })
+        }
+    }
+
+    impl FromWire for CaveResult {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "cells" => out.cells = wire_field_over(r, "cells", out.cells)?,
+                    "regions" => out.regions = wire_field_over(r, "regions", out.regions)?,
+                    "sizes" => out.sizes = wire_field_over(r, "sizes", out.sizes)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl CaveResult {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("cells");
+            write_typed_u8(w, &self.cells);
+            n += 1;
+            w.write_key("regions");
+            write_typed_u32(w, &self.regions);
+            n += 1;
+            w.write_key("sizes");
+            write_typed_u32(w, &self.sizes);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for CaveResult {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for CaveResult {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("cells".into(), self.cells.to_json());
+            o.insert("regions".into(), self.regions.to_json());
+            o.insert("sizes".into(), self.sizes.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `RoomPrefab`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RoomPrefab {
+        pub width: u32,
+        pub height: u32,
+        pub cells: Vec<u8>,
+        pub weight: f32,
+    }
+
+    impl Default for RoomPrefab {
+        fn default() -> Self {
+            Self {
+                width: Default::default(),
+                height: Default::default(),
+                cells: Default::default(),
+                weight: 1.0_f32,
+            }
+        }
+    }
+
+    impl FromJson for RoomPrefab {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                width: field(o, "width", d.width)?,
+                height: field(o, "height", d.height)?,
+                cells: field(o, "cells", d.cells)?,
+                weight: field(o, "weight", d.weight)?,
+            })
+        }
+    }
+
+    impl FromWire for RoomPrefab {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "cells" => out.cells = wire_field_over(r, "cells", out.cells)?,
+                    "weight" => out.weight = wire_field_over(r, "weight", out.weight)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RoomPrefab {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("cells");
+            write_typed_u8(w, &self.cells);
+            n += 1;
+            w.write_key("weight");
+            self.weight.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RoomPrefab {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RoomPrefab {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("width".into(), self.width.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("cells".into(), self.cells.to_json());
+            o.insert("weight".into(), self.weight.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `RoomNode`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RoomNode {
+        pub prefabs: Vec<u32>,
+    }
+
+    impl Default for RoomNode {
+        fn default() -> Self {
+            Self {
+                prefabs: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for RoomNode {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                prefabs: field(o, "prefabs", d.prefabs)?,
+            })
+        }
+    }
+
+    impl FromWire for RoomNode {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "prefabs" => out.prefabs = wire_field_over(r, "prefabs", out.prefabs)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RoomNode {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("prefabs");
+            self.prefabs.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RoomNode {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RoomNode {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("prefabs".into(), self.prefabs.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `RoomEdge`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RoomEdge {
+        pub a: u32,
+        pub b: u32,
+        pub lock: u32,
+    }
+
+    impl Default for RoomEdge {
+        fn default() -> Self {
+            Self {
+                a: Default::default(),
+                b: Default::default(),
+                lock: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for RoomEdge {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                a: field(o, "a", d.a)?,
+                b: field(o, "b", d.b)?,
+                lock: field(o, "lock", d.lock)?,
+            })
+        }
+    }
+
+    impl FromWire for RoomEdge {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "a" => out.a = wire_field_over(r, "a", out.a)?,
+                    "b" => out.b = wire_field_over(r, "b", out.b)?,
+                    "lock" => out.lock = wire_field_over(r, "lock", out.lock)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RoomEdge {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("a");
+            self.a.to_wire(w);
+            n += 1;
+            w.write_key("b");
+            self.b.to_wire(w);
+            n += 1;
+            w.write_key("lock");
+            self.lock.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RoomEdge {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RoomEdge {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("a".into(), self.a.to_json());
+            o.insert("b".into(), self.b.to_json());
+            o.insert("lock".into(), self.lock.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `RoomKey`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RoomKey {
+        pub key: u32,
+        pub room: u32,
+    }
+
+    impl Default for RoomKey {
+        fn default() -> Self {
+            Self {
+                key: Default::default(),
+                room: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for RoomKey {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                key: field(o, "key", d.key)?,
+                room: field(o, "room", d.room)?,
+            })
+        }
+    }
+
+    impl FromWire for RoomKey {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "key" => out.key = wire_field_over(r, "key", out.key)?,
+                    "room" => out.room = wire_field_over(r, "room", out.room)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RoomKey {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("key");
+            self.key.to_wire(w);
+            n += 1;
+            w.write_key("room");
+            self.room.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RoomKey {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RoomKey {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("key".into(), self.key.to_json());
+            o.insert("room".into(), self.room.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `RoomGraphDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RoomGraphDesc {
+        pub seed: u32,
+        pub width: u32,
+        pub height: u32,
+        pub prefabs: Vec<RoomPrefab>,
+        pub nodes: Vec<RoomNode>,
+        pub edges: Vec<RoomEdge>,
+        pub keys: Vec<RoomKey>,
+        pub start: u32,
+        pub gap_min: u32,
+        pub gap_max: u32,
+        pub padding: u32,
+        pub attempts: u32,
+    }
+
+    impl Default for RoomGraphDesc {
+        fn default() -> Self {
+            Self {
+                seed: Default::default(),
+                width: 64,
+                height: 64,
+                prefabs: Default::default(),
+                nodes: Default::default(),
+                edges: Default::default(),
+                keys: Default::default(),
+                start: Default::default(),
+                gap_min: 2,
+                gap_max: 6,
+                padding: 1,
+                attempts: 10,
+            }
+        }
+    }
+
+    impl FromJson for RoomGraphDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                seed: field(o, "seed", d.seed)?,
+                width: field(o, "width", d.width)?,
+                height: field(o, "height", d.height)?,
+                prefabs: field(o, "prefabs", d.prefabs)?,
+                nodes: field(o, "nodes", d.nodes)?,
+                edges: field(o, "edges", d.edges)?,
+                keys: field(o, "keys", d.keys)?,
+                start: field(o, "start", d.start)?,
+                gap_min: field(o, "gapMin", d.gap_min)?,
+                gap_max: field(o, "gapMax", d.gap_max)?,
+                padding: field(o, "padding", d.padding)?,
+                attempts: field(o, "attempts", d.attempts)?,
+            })
+        }
+    }
+
+    impl FromWire for RoomGraphDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "prefabs" => out.prefabs = wire_field_over(r, "prefabs", out.prefabs)?,
+                    "nodes" => out.nodes = wire_field_over(r, "nodes", out.nodes)?,
+                    "edges" => out.edges = wire_field_over(r, "edges", out.edges)?,
+                    "keys" => out.keys = wire_field_over(r, "keys", out.keys)?,
+                    "start" => out.start = wire_field_over(r, "start", out.start)?,
+                    "gapMin" => out.gap_min = wire_field_over(r, "gapMin", out.gap_min)?,
+                    "gapMax" => out.gap_max = wire_field_over(r, "gapMax", out.gap_max)?,
+                    "padding" => out.padding = wire_field_over(r, "padding", out.padding)?,
+                    "attempts" => out.attempts = wire_field_over(r, "attempts", out.attempts)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RoomGraphDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("seed");
+            self.seed.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("prefabs");
+            self.prefabs.to_wire(w);
+            n += 1;
+            w.write_key("nodes");
+            self.nodes.to_wire(w);
+            n += 1;
+            w.write_key("edges");
+            self.edges.to_wire(w);
+            n += 1;
+            w.write_key("keys");
+            self.keys.to_wire(w);
+            n += 1;
+            w.write_key("start");
+            self.start.to_wire(w);
+            n += 1;
+            w.write_key("gapMin");
+            self.gap_min.to_wire(w);
+            n += 1;
+            w.write_key("gapMax");
+            self.gap_max.to_wire(w);
+            n += 1;
+            w.write_key("padding");
+            self.padding.to_wire(w);
+            n += 1;
+            w.write_key("attempts");
+            self.attempts.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RoomGraphDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RoomGraphDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("seed".into(), self.seed.to_json());
+            o.insert("width".into(), self.width.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("prefabs".into(), self.prefabs.to_json());
+            o.insert("nodes".into(), self.nodes.to_json());
+            o.insert("edges".into(), self.edges.to_json());
+            o.insert("keys".into(), self.keys.to_json());
+            o.insert("start".into(), self.start.to_json());
+            o.insert("gapMin".into(), self.gap_min.to_json());
+            o.insert("gapMax".into(), self.gap_max.to_json());
+            o.insert("padding".into(), self.padding.to_json());
+            o.insert("attempts".into(), self.attempts.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `PlacedRoom`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlacedRoom {
+        pub prefab: u32,
+        pub x: u32,
+        pub y: u32,
+        pub width: u32,
+        pub height: u32,
+    }
+
+    impl Default for PlacedRoom {
+        fn default() -> Self {
+            Self {
+                prefab: Default::default(),
+                x: Default::default(),
+                y: Default::default(),
+                width: Default::default(),
+                height: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlacedRoom {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                prefab: field(o, "prefab", d.prefab)?,
+                x: field(o, "x", d.x)?,
+                y: field(o, "y", d.y)?,
+                width: field(o, "width", d.width)?,
+                height: field(o, "height", d.height)?,
+            })
+        }
+    }
+
+    impl FromWire for PlacedRoom {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "prefab" => out.prefab = wire_field_over(r, "prefab", out.prefab)?,
+                    "x" => out.x = wire_field_over(r, "x", out.x)?,
+                    "y" => out.y = wire_field_over(r, "y", out.y)?,
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlacedRoom {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("prefab");
+            self.prefab.to_wire(w);
+            n += 1;
+            w.write_key("x");
+            self.x.to_wire(w);
+            n += 1;
+            w.write_key("y");
+            self.y.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlacedRoom {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlacedRoom {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("prefab".into(), self.prefab.to_json());
+            o.insert("x".into(), self.x.to_json());
+            o.insert("y".into(), self.y.to_json());
+            o.insert("width".into(), self.width.to_json());
+            o.insert("height".into(), self.height.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `RoomDoor`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RoomDoor {
+        pub edge: u32,
+        pub x: u32,
+        pub y: u32,
+        pub lock: u32,
+    }
+
+    impl Default for RoomDoor {
+        fn default() -> Self {
+            Self {
+                edge: Default::default(),
+                x: Default::default(),
+                y: Default::default(),
+                lock: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for RoomDoor {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                edge: field(o, "edge", d.edge)?,
+                x: field(o, "x", d.x)?,
+                y: field(o, "y", d.y)?,
+                lock: field(o, "lock", d.lock)?,
+            })
+        }
+    }
+
+    impl FromWire for RoomDoor {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "edge" => out.edge = wire_field_over(r, "edge", out.edge)?,
+                    "x" => out.x = wire_field_over(r, "x", out.x)?,
+                    "y" => out.y = wire_field_over(r, "y", out.y)?,
+                    "lock" => out.lock = wire_field_over(r, "lock", out.lock)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RoomDoor {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("edge");
+            self.edge.to_wire(w);
+            n += 1;
+            w.write_key("x");
+            self.x.to_wire(w);
+            n += 1;
+            w.write_key("y");
+            self.y.to_wire(w);
+            n += 1;
+            w.write_key("lock");
+            self.lock.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RoomDoor {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RoomDoor {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("edge".into(), self.edge.to_json());
+            o.insert("x".into(), self.x.to_json());
+            o.insert("y".into(), self.y.to_json());
+            o.insert("lock".into(), self.lock.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `RoomGraphResult`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RoomGraphResult {
+        pub rooms: Vec<PlacedRoom>,
+        pub cells: Vec<u8>,
+        pub doors: Vec<RoomDoor>,
+        pub order: Vec<u32>,
+        pub solvable: bool,
+        pub attempt: u32,
+    }
+
+    impl Default for RoomGraphResult {
+        fn default() -> Self {
+            Self {
+                rooms: Default::default(),
+                cells: Default::default(),
+                doors: Default::default(),
+                order: Default::default(),
+                solvable: Default::default(),
+                attempt: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for RoomGraphResult {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                rooms: field(o, "rooms", d.rooms)?,
+                cells: field(o, "cells", d.cells)?,
+                doors: field(o, "doors", d.doors)?,
+                order: field(o, "order", d.order)?,
+                solvable: field(o, "solvable", d.solvable)?,
+                attempt: field(o, "attempt", d.attempt)?,
+            })
+        }
+    }
+
+    impl FromWire for RoomGraphResult {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "rooms" => out.rooms = wire_field_over(r, "rooms", out.rooms)?,
+                    "cells" => out.cells = wire_field_over(r, "cells", out.cells)?,
+                    "doors" => out.doors = wire_field_over(r, "doors", out.doors)?,
+                    "order" => out.order = wire_field_over(r, "order", out.order)?,
+                    "solvable" => out.solvable = wire_field_over(r, "solvable", out.solvable)?,
+                    "attempt" => out.attempt = wire_field_over(r, "attempt", out.attempt)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RoomGraphResult {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("rooms");
+            self.rooms.to_wire(w);
+            n += 1;
+            w.write_key("cells");
+            write_typed_u8(w, &self.cells);
+            n += 1;
+            w.write_key("doors");
+            self.doors.to_wire(w);
+            n += 1;
+            w.write_key("order");
+            write_typed_u32(w, &self.order);
+            n += 1;
+            w.write_key("solvable");
+            self.solvable.to_wire(w);
+            n += 1;
+            w.write_key("attempt");
+            self.attempt.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RoomGraphResult {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RoomGraphResult {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("rooms".into(), self.rooms.to_json());
+            o.insert("cells".into(), self.cells.to_json());
+            o.insert("doors".into(), self.doors.to_json());
+            o.insert("order".into(), self.order.to_json());
+            o.insert("solvable".into(), self.solvable.to_json());
+            o.insert("attempt".into(), self.attempt.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `WfcOverlapCell`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WfcOverlapCell {
+        pub x: u32,
+        pub y: u32,
+        pub value: u32,
+    }
+
+    impl Default for WfcOverlapCell {
+        fn default() -> Self {
+            Self {
+                x: Default::default(),
+                y: Default::default(),
+                value: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for WfcOverlapCell {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                x: field(o, "x", d.x)?,
+                y: field(o, "y", d.y)?,
+                value: field(o, "value", d.value)?,
+            })
+        }
+    }
+
+    impl FromWire for WfcOverlapCell {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "x" => out.x = wire_field_over(r, "x", out.x)?,
+                    "y" => out.y = wire_field_over(r, "y", out.y)?,
+                    "value" => out.value = wire_field_over(r, "value", out.value)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl WfcOverlapCell {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("x");
+            self.x.to_wire(w);
+            n += 1;
+            w.write_key("y");
+            self.y.to_wire(w);
+            n += 1;
+            w.write_key("value");
+            self.value.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for WfcOverlapCell {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for WfcOverlapCell {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("x".into(), self.x.to_json());
+            o.insert("y".into(), self.y.to_json());
+            o.insert("value".into(), self.value.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `WfcOverlapDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WfcOverlapDesc {
+        pub seed: u32,
+        pub sample: Vec<u32>,
+        pub sample_width: u32,
+        pub sample_height: u32,
+        pub n: u32,
+        pub symmetry: u32,
+        pub periodic_sample: bool,
+        pub width: u32,
+        pub height: u32,
+        pub wrap: bool,
+        pub fixed: Vec<WfcOverlapCell>,
+        pub attempts: u32,
+        pub chunk: u32,
+    }
+
+    impl Default for WfcOverlapDesc {
+        fn default() -> Self {
+            Self {
+                seed: Default::default(),
+                sample: Default::default(),
+                sample_width: Default::default(),
+                sample_height: Default::default(),
+                n: 3,
+                symmetry: 1,
+                periodic_sample: Default::default(),
+                width: 48,
+                height: 48,
+                wrap: Default::default(),
+                fixed: Default::default(),
+                attempts: 10,
+                chunk: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for WfcOverlapDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                seed: field(o, "seed", d.seed)?,
+                sample: field(o, "sample", d.sample)?,
+                sample_width: field(o, "sampleWidth", d.sample_width)?,
+                sample_height: field(o, "sampleHeight", d.sample_height)?,
+                n: field(o, "n", d.n)?,
+                symmetry: field(o, "symmetry", d.symmetry)?,
+                periodic_sample: field(o, "periodicSample", d.periodic_sample)?,
+                width: field(o, "width", d.width)?,
+                height: field(o, "height", d.height)?,
+                wrap: field(o, "wrap", d.wrap)?,
+                fixed: field(o, "fixed", d.fixed)?,
+                attempts: field(o, "attempts", d.attempts)?,
+                chunk: field(o, "chunk", d.chunk)?,
+            })
+        }
+    }
+
+    impl FromWire for WfcOverlapDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
+                    "sample" => out.sample = wire_field_over(r, "sample", out.sample)?,
+                    "sampleWidth" => out.sample_width = wire_field_over(r, "sampleWidth", out.sample_width)?,
+                    "sampleHeight" => out.sample_height = wire_field_over(r, "sampleHeight", out.sample_height)?,
+                    "n" => out.n = wire_field_over(r, "n", out.n)?,
+                    "symmetry" => out.symmetry = wire_field_over(r, "symmetry", out.symmetry)?,
+                    "periodicSample" => out.periodic_sample = wire_field_over(r, "periodicSample", out.periodic_sample)?,
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "wrap" => out.wrap = wire_field_over(r, "wrap", out.wrap)?,
+                    "fixed" => out.fixed = wire_field_over(r, "fixed", out.fixed)?,
+                    "attempts" => out.attempts = wire_field_over(r, "attempts", out.attempts)?,
+                    "chunk" => out.chunk = wire_field_over(r, "chunk", out.chunk)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl WfcOverlapDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("seed");
+            self.seed.to_wire(w);
+            n += 1;
+            w.write_key("sample");
+            write_typed_u32(w, &self.sample);
+            n += 1;
+            w.write_key("sampleWidth");
+            self.sample_width.to_wire(w);
+            n += 1;
+            w.write_key("sampleHeight");
+            self.sample_height.to_wire(w);
+            n += 1;
+            w.write_key("n");
+            self.n.to_wire(w);
+            n += 1;
+            w.write_key("symmetry");
+            self.symmetry.to_wire(w);
+            n += 1;
+            w.write_key("periodicSample");
+            self.periodic_sample.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("wrap");
+            self.wrap.to_wire(w);
+            n += 1;
+            w.write_key("fixed");
+            self.fixed.to_wire(w);
+            n += 1;
+            w.write_key("attempts");
+            self.attempts.to_wire(w);
+            n += 1;
+            w.write_key("chunk");
+            self.chunk.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for WfcOverlapDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for WfcOverlapDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("seed".into(), self.seed.to_json());
+            o.insert("sample".into(), self.sample.to_json());
+            o.insert("sampleWidth".into(), self.sample_width.to_json());
+            o.insert("sampleHeight".into(), self.sample_height.to_json());
+            o.insert("n".into(), self.n.to_json());
+            o.insert("symmetry".into(), self.symmetry.to_json());
+            o.insert("periodicSample".into(), self.periodic_sample.to_json());
+            o.insert("width".into(), self.width.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("wrap".into(), self.wrap.to_json());
+            o.insert("fixed".into(), self.fixed.to_json());
+            o.insert("attempts".into(), self.attempts.to_json());
+            o.insert("chunk".into(), self.chunk.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `WfcOverlapResult`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct WfcOverlapResult {
+        pub values: Vec<u32>,
+        pub patterns: u32,
+        pub attempt: u32,
+    }
+
+    impl Default for WfcOverlapResult {
+        fn default() -> Self {
+            Self {
+                values: Default::default(),
+                patterns: Default::default(),
+                attempt: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for WfcOverlapResult {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                values: field(o, "values", d.values)?,
+                patterns: field(o, "patterns", d.patterns)?,
+                attempt: field(o, "attempt", d.attempt)?,
+            })
+        }
+    }
+
+    impl FromWire for WfcOverlapResult {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "values" => out.values = wire_field_over(r, "values", out.values)?,
+                    "patterns" => out.patterns = wire_field_over(r, "patterns", out.patterns)?,
+                    "attempt" => out.attempt = wire_field_over(r, "attempt", out.attempt)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl WfcOverlapResult {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("values");
+            write_typed_u32(w, &self.values);
+            n += 1;
+            w.write_key("patterns");
+            self.patterns.to_wire(w);
+            n += 1;
+            w.write_key("attempt");
+            self.attempt.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for WfcOverlapResult {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for WfcOverlapResult {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("values".into(), self.values.to_json());
+            o.insert("patterns".into(), self.patterns.to_json());
             o.insert("attempt".into(), self.attempt.to_json());
             Value::Object(o)
         }

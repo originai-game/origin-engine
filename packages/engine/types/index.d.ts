@@ -2954,7 +2954,7 @@ export interface Rng {
 }
 
 // ── procgen ─────────────────────────────────────────────────────
-// Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, wave function collapse, eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays.
+// Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
 // Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
 
 /**
@@ -3369,17 +3369,17 @@ export interface WfcDesc {
    */
   readonly seed?: number;
   /**
-   * Columns.
+   * Columns (at most 1,048,576 cells solved at once, 16,777,216 in chunks).
    *
    * @default 16
-   * @range 1..1024
+   * @range 1..4096
    */
   readonly width?: number;
   /**
    * Rows.
    *
    * @default 16
-   * @range 1..1024
+   * @range 1..4096
    */
   readonly height?: number;
   /**
@@ -3407,12 +3407,19 @@ export interface WfcDesc {
    */
   readonly wrap?: boolean;
   /**
-   * Tries before refusing.
+   * Tries before refusing (per chunk).
    *
    * @default 10
    * @range 1..1000
    */
   readonly attempts?: number;
+  /**
+   * Solve in square chunks of this many cells a side, row by row from the top left, each on the seed's fork `chunk-<cx>-<cy>` with the cells of chunks already solved fixed, so every chunk border fits (0: the whole grid at once; a wrapped grid needs 0).
+   *
+   * @default 0
+   * @range ..1024
+   */
+  readonly chunk?: number;
 }
 
 /**
@@ -3424,6 +3431,382 @@ export interface WfcResult {
   /** Each cell's quarter turns clockwise (0 to 3). */
   readonly rotations: Uint8Array;
   /** The try that succeeded, from 1. */
+  readonly attempt: number;
+}
+
+
+/**
+ * Caves by cellular automaton: each cell starts as wall by a draw on its own cell index, then every step a cell is wall when at least `birth` (open cells) or `survive` (wall cells) of its eight neighbours are. A cell depends on its index alone, so chunks at any x, y meet seamlessly.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface CaveDesc {
+  /**
+   * The stream's seed: `world.resource(og.Rng)`'s value `.fork("caves").seed`.
+   *
+   * @default 0
+   */
+  readonly seed?: number;
+  /**
+   * The first column's cell index (a chunk's place in an endless map).
+   *
+   * @default 0
+   */
+  readonly x?: number;
+  /**
+   * The first row's cell index.
+   *
+   * @default 0
+   */
+  readonly y?: number;
+  /**
+   * Columns.
+   *
+   * @default 64
+   * @range 1..4096
+   */
+  readonly width?: number;
+  /**
+   * Rows.
+   *
+   * @default 64
+   * @range 1..4096
+   */
+  readonly height?: number;
+  /**
+   * The share of cells that start as wall (0 to 1; 0.45 is the classic).
+   *
+   * @default 0
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly fill?: number;
+  /**
+   * Automaton steps.
+   *
+   * @default 0
+   * @range ..64
+   */
+  readonly steps?: number;
+  /**
+   * An open cell turns wall with at least this many wall neighbours (5 is the classic).
+   *
+   * @default 0
+   * @range ..9
+   */
+  readonly birth?: number;
+  /**
+   * A wall cell stays wall with at least this many wall neighbours (4 is the classic).
+   *
+   * @default 0
+   * @range ..9
+   */
+  readonly survive?: number;
+}
+
+/** What og.procgen.caves made, row-major from the top. */
+export interface CaveResult {
+  /** 1 wall, 0 open. */
+  readonly cells: Uint8Array;
+  /**
+   * Each open cell's 4-connected region within this grid, from 1 in the order a row-major scan meets them; 0 for walls.
+   */
+  readonly regions: Uint32Array;
+  /** Each region's cell count (region k at index k - 1). */
+  readonly sizes: Uint32Array;
+}
+
+
+/**
+ * A room the room graph may place: `width` × `height` cells, row-major from the top: 0 outside the room (wall), 1 floor, 2 a door (floor where a corridor may start; any floor cell when it has none).
+ */
+export interface RoomPrefab {
+  /**
+   * Columns.
+   *
+   * @range 1..
+   */
+  readonly width: number;
+  /**
+   * Rows.
+   *
+   * @range 1..
+   */
+  readonly height: number;
+  /** The cells. */
+  readonly cells: Uint8Array;
+  /**
+   * How often it is drawn among a node's prefabs.
+   *
+   * @default 1
+   * @range 0..
+   */
+  readonly weight: number;
+}
+
+/** One room of the graph. */
+export interface RoomNode {
+  /** The prefabs it may take, by index (empty: any). */
+  readonly prefabs: readonly number[];
+}
+
+/** A connection between two rooms, a corridor in the level. */
+export interface RoomEdge {
+  /** One room's index. */
+  readonly a: number;
+  /** The other's. */
+  readonly b: number;
+  /** 0 open; otherwise the number of the key that opens its door. */
+  readonly lock: number;
+}
+
+/** Where a key lies. */
+export interface RoomKey {
+  /** The key's number (an edge's lock). */
+  readonly key: number;
+  /** The room holding it. */
+  readonly room: number;
+}
+
+/**
+ * A level from a room graph the game writes: prefab rooms for nodes, a corridor for each edge, doors on locked edges.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface RoomGraphDesc {
+  /**
+   * The stream's seed: `world.resource(og.Rng)`'s value `.fork("level").seed`.
+   *
+   * @default 0
+   */
+  readonly seed?: number;
+  /**
+   * Columns.
+   *
+   * @default 64
+   * @range 1..4096
+   */
+  readonly width?: number;
+  /**
+   * Rows.
+   *
+   * @default 64
+   * @range 1..4096
+   */
+  readonly height?: number;
+  /**
+   * The rooms nodes may take.
+   *
+   * @default []
+   */
+  readonly prefabs?: readonly RoomPrefab[];
+  /**
+   * The graph's rooms.
+   *
+   * @default []
+   */
+  readonly nodes?: readonly RoomNode[];
+  /**
+   * Its connections, in the order corridors are dug.
+   *
+   * @default []
+   */
+  readonly edges?: readonly RoomEdge[];
+  /**
+   * The keys and the rooms holding them.
+   *
+   * @default []
+   */
+  readonly keys?: readonly RoomKey[];
+  /**
+   * The room the player starts in, placed at the centre.
+   *
+   * @default 0
+   */
+  readonly start?: number;
+  /**
+   * The least wall cells between a room and the room it is placed beside.
+   *
+   * @default 2
+   * @range 1..
+   */
+  readonly gapMin?: number;
+  /**
+   * The most.
+   *
+   * @default 6
+   * @range 1..
+   */
+  readonly gapMax?: number;
+  /**
+   * Wall cells kept between any two rooms and between a room and the edge.
+   *
+   * @default 1
+   */
+  readonly padding?: number;
+  /**
+   * Tries before refusing.
+   *
+   * @default 10
+   * @range 1..1000
+   */
+  readonly attempts?: number;
+}
+
+/** A placed room. */
+export interface PlacedRoom {
+  /** Its prefab's index. */
+  readonly prefab: number;
+  /** Its rectangle's left column. */
+  readonly x: number;
+  /** Its top row. */
+  readonly y: number;
+  /** Columns. */
+  readonly width: number;
+  /** Rows. */
+  readonly height: number;
+}
+
+/** A locked edge's door: the middle cell of its corridor. */
+export interface RoomDoor {
+  /** The edge's index. */
+  readonly edge: number;
+  /** The column. */
+  readonly x: number;
+  /** The row. */
+  readonly y: number;
+  /** The key that opens it. */
+  readonly lock: number;
+}
+
+/** What og.procgen.roomGraph made. */
+export interface RoomGraphResult {
+  /** One per node, in node order. */
+  readonly rooms: readonly PlacedRoom[];
+  /**
+   * width × height, row-major from the top: 0 wall, 1 room floor, 2 corridor, 3 a locked door.
+   */
+  readonly cells: Uint8Array;
+  /** One per locked edge. */
+  readonly doors: readonly RoomDoor[];
+  /**
+   * The rooms a player reaches from the start, collecting every key on the way, in the order reached.
+   */
+  readonly order: Uint32Array;
+  /** Every room is reachable (the order holds them all). */
+  readonly solvable: boolean;
+  /** The try that succeeded, from 1. */
+  readonly attempt: number;
+}
+
+
+/**
+ * An output cell of og.procgen.wfcOverlap fixed before generation starts (an entrance, a neighbour chunk's border).
+ */
+export interface WfcOverlapCell {
+  /** The column. */
+  readonly x: number;
+  /** The row. */
+  readonly y: number;
+  /** Its value, one the sample holds. */
+  readonly value: number;
+}
+
+/**
+ * Wave function collapse, the overlapping model (Gumin 2016): the patterns are the sample's `n` × `n` windows weighted by how often they occur, and two patterns sit side by side when they agree where they overlap, so the output looks locally like the sample.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface WfcOverlapDesc {
+  /**
+   * The stream's seed: `world.resource(og.Rng)`'s value `.fork("texture").seed`.
+   *
+   * @default 0
+   */
+  readonly seed?: number;
+  /** The sample's values (tile ids, colours, anything), row-major from the top. */
+  readonly sample?: Uint32Array;
+  /**
+   * The sample's columns.
+   *
+   * @default 0
+   */
+  readonly sampleWidth?: number;
+  /**
+   * The sample's rows.
+   *
+   * @default 0
+   */
+  readonly sampleHeight?: number;
+  /**
+   * The pattern side.
+   *
+   * @default 3
+   * @range 2..5
+   */
+  readonly n?: number;
+  /**
+   * How many of each window's eight turns and mirrors count: 1 as is, 2 with its mirror, 8 all.
+   *
+   * @default 1
+   * @range 1..8
+   */
+  readonly symmetry?: number;
+  /**
+   * The sample's windows wrap round its edges.
+   *
+   * @default false
+   */
+  readonly periodicSample?: boolean;
+  /**
+   * Output columns.
+   *
+   * @default 48
+   * @range 2..4096
+   */
+  readonly width?: number;
+  /**
+   * Output rows.
+   *
+   * @default 48
+   * @range 2..4096
+   */
+  readonly height?: number;
+  /**
+   * The output wraps round its edges.
+   *
+   * @default false
+   */
+  readonly wrap?: boolean;
+  /**
+   * Output cells decided before the first draw.
+   *
+   * @default []
+   */
+  readonly fixed?: readonly WfcOverlapCell[];
+  /**
+   * Tries before refusing (per chunk).
+   *
+   * @default 10
+   * @range 1..1000
+   */
+  readonly attempts?: number;
+  /**
+   * Solve in chunks of this many patterns a side as og.procgen.wfc's chunk (0: at once; a wrapped output needs 0).
+   *
+   * @default 0
+   * @range ..1024
+   */
+  readonly chunk?: number;
+}
+
+/** What og.procgen.wfcOverlap made. */
+export interface WfcOverlapResult {
+  /** width × height values, row-major from the top. */
+  readonly values: Uint32Array;
+  /** Distinct patterns found in the sample. */
+  readonly patterns: number;
+  /** The most tries a solve took, from 1. */
   readonly attempt: number;
 }
 
@@ -38598,7 +38981,7 @@ export declare namespace og {
    */
   const Rng: ResourceType<{ readonly seed: FieldSpec<"u32">; readonly state: FieldSpec<"u32"> }, Rng>;
   /**
-   * Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, wave function collapse, eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays.
+   * Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
    * Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
    */
   namespace procgen {
@@ -38672,6 +39055,27 @@ export declare namespace og {
      * @returns Refused for an empty tile list, a fixed cell outside the grid or naming no tile, or no tiling in `attempts` tries (naming the cell the last try ran out at).
      */
     function wfc(desc?: WfcDesc): Result<WfcResult>;
+    /**
+     * A cave map by cellular automaton, with its open regions labelled so the game can keep, join or fill them.
+     *
+     * @param desc Where, how big, the fill, the steps and the rule.
+     * @returns Refused for more than 16,777,216 cells.
+     */
+    function caves(desc?: CaveDesc): Result<CaveResult>;
+    /**
+     * A level from the game's room graph: rooms are placed breadth first from the start, each beside the room that reached it at a drawn side, gap and offset; each edge becomes the shortest corridor that touches no other room or corridor, so the graph's edges are the level's only ways between rooms. Reports which rooms the lock-and-key data lets a player reach, and in what order; it never changes the graph.
+     *
+     * @param desc The grid, the prefabs, the graph and the seed.
+     * @returns Refused for a grid over 1,048,576 cells, a prefab whose cells are not width × height of 0 to 2 with a floor, an edge, key or start naming no room, a gap whose least is 0 or above its most, or no layout in `attempts` tries (naming the room or edge the last try failed at).
+     */
+    function roomGraph(desc?: RoomGraphDesc): Result<RoomGraphResult>;
+    /**
+     * A grid that looks locally like a sample, by the overlapping wave function collapse model.
+     *
+     * @param desc The sample, the pattern size, the output and the seed.
+     * @returns Refused for an n outside 2 to 5, a sample smaller than n (unless periodic) or not sampleWidth × sampleHeight, more than 1,024 patterns, an output smaller than n, over 1,048,576 cells at once or 16,777,216 in chunks, a fixed cell outside it, or no output in `attempts` tries.
+     */
+    function wfcOverlap(desc?: WfcOverlapDesc): Result<WfcOverlapResult>;
     /**
      * Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create).
      *

@@ -739,6 +739,21 @@ pub fn og_procgen_wfc(desc: Option<Vec<u8>>) -> Vec<u8> {
 }
 
 #[wasm_bindgen]
+pub fn og_procgen_caves(desc: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProcgenApi>::og_procgen_caves(&Host, desc)
+}
+
+#[wasm_bindgen]
+pub fn og_procgen_room_graph(desc: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProcgenApi>::og_procgen_room_graph(&Host, desc)
+}
+
+#[wasm_bindgen]
+pub fn og_procgen_wfc_overlap(desc: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProcgenApi>::og_procgen_wfc_overlap(&Host, desc)
+}
+
+#[wasm_bindgen]
 pub fn og_procgen_heightmap(desc: Option<Vec<u8>>) -> Vec<u8> {
     <Host as ProcgenApi>::og_procgen_heightmap(&Host, desc)
 }

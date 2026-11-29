@@ -373,6 +373,17 @@ macro_rules! __og_host_bindings_assets {
             fn og_procgen_wfc(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_wfc(desc.as_deref()))
             }
+            fn og_procgen_caves(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_caves(desc.as_deref()))
+            }
+            fn og_procgen_room_graph(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_room_graph(desc.as_deref()))
+            }
+            fn og_procgen_wfc_overlap(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_wfc_overlap(
+                    desc.as_deref(),
+                ))
+            }
             fn og_procgen_heightmap(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_heightmap(desc.as_deref()))
             }

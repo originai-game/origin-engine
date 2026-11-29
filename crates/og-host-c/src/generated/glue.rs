@@ -739,6 +739,21 @@ unsafe extern "C" fn og_procgen_wfc(args: *const crate::OgValue, out: *mut crate
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_procgen_caves(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProcgenApi>::og_procgen_caves(&Host, unsafe { crate::arg(args, 0) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_procgen_room_graph(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProcgenApi>::og_procgen_room_graph(&Host, unsafe { crate::arg(args, 0) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_procgen_wfc_overlap(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProcgenApi>::og_procgen_wfc_overlap(&Host, unsafe { crate::arg(args, 0) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_procgen_heightmap(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as ProcgenApi>::og_procgen_heightmap(&Host, unsafe { crate::arg(args, 0) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -3674,6 +3689,9 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_procgen_poisson_disk", arity: 1, call: og_procgen_poisson_disk },
     crate::Symbol { name: c"og_procgen_bsp", arity: 1, call: og_procgen_bsp },
     crate::Symbol { name: c"og_procgen_wfc", arity: 1, call: og_procgen_wfc },
+    crate::Symbol { name: c"og_procgen_caves", arity: 1, call: og_procgen_caves },
+    crate::Symbol { name: c"og_procgen_room_graph", arity: 1, call: og_procgen_room_graph },
+    crate::Symbol { name: c"og_procgen_wfc_overlap", arity: 1, call: og_procgen_wfc_overlap },
     crate::Symbol { name: c"og_procgen_heightmap", arity: 1, call: og_procgen_heightmap },
     crate::Symbol { name: c"og_procgen_plant", arity: 1, call: og_procgen_plant },
     crate::Symbol { name: c"og_procgen_fracture", arity: 1, call: og_procgen_fracture },

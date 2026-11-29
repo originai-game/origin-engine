@@ -1,4 +1,4 @@
-//! Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, wave function collapse, eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays.
+//! Procedural generation: deterministic noise and FBM, Poisson-disk sampling, BSP dungeons, cellular caves, room graphs with lock-and-key data, wave function collapse (tiled and overlapping, chunked), eroded heightmaps, plants and Voronoi mesh fracture. Bulk buffers are TypedArrays; a file.tilemap layer takes 2D cells with a palette.
 //! Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array grids into tilemap layers, og.terrain.create turns Float32Array heightmaps into live terrains, and og.render.bufferGeometry turns procedural mesh TypedArrays into GPU/physics meshes.
 #![og::module(procgen, split(shape))]
 
@@ -338,15 +338,15 @@ pub struct WfcCell {
 pub struct WfcDesc {
     /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("village").seed`.
     pub seed: u32,
-    /// Columns.
+    /// Columns (at most 1,048,576 cells solved at once, 16,777,216 in chunks).
     #[og::default(16)]
     #[og::min(1)]
-    #[og::max(1024)]
+    #[og::max(4096)]
     pub width: u32,
     /// Rows.
     #[og::default(16)]
     #[og::min(1)]
-    #[og::max(1024)]
+    #[og::max(4096)]
     pub height: u32,
     /// The tiles (with rotations, at most 1,024 variants).
     pub tiles: List<WfcTile>,
@@ -356,11 +356,14 @@ pub struct WfcDesc {
     pub allowed: List<List<u32>>,
     /// The edges wrap round (a tiling texture).
     pub wrap: bool,
-    /// Tries before refusing.
+    /// Tries before refusing (per chunk).
     #[og::default(10)]
     #[og::min(1)]
     #[og::max(1000)]
     pub attempts: u32,
+    /// Solve in square chunks of this many cells a side, row by row from the top left, each on the seed's fork `chunk-<cx>-<cy>` with the cells of chunks already solved fixed, so every chunk border fits (0: the whole grid at once; a wrapped grid needs 0).
+    #[og::max(1024)]
+    pub chunk: u32,
 }
 
 /// What og.procgen.wfc made, row-major from the top, returned as native TypedArrays over binary wire.
@@ -384,6 +387,278 @@ pub fn wfc(
     /// The grid, the tiles and the seed.
     desc: WfcDesc,
 ) -> Result<WfcResult> {
+}
+
+/// Caves by cellular automaton: each cell starts as wall by a draw on its own cell index, then every step a cell is wall when at least `birth` (open cells) or `survive` (wall cells) of its eight neighbours are. A cell depends on its index alone, so chunks at any x, y meet seamlessly.
+#[og::desc]
+pub struct CaveDesc {
+    /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("caves").seed`.
+    pub seed: u32,
+    /// The first column's cell index (a chunk's place in an endless map).
+    pub x: i32,
+    /// The first row's cell index.
+    pub y: i32,
+    /// Columns.
+    #[og::default(64)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub width: u32,
+    /// Rows.
+    #[og::default(64)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub height: u32,
+    /// The share of cells that start as wall (0 to 1; 0.45 is the classic).
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub fill: f32,
+    /// Automaton steps.
+    #[og::max(64)]
+    pub steps: u32,
+    /// An open cell turns wall with at least this many wall neighbours (5 is the classic).
+    #[og::max(9)]
+    pub birth: u32,
+    /// A wall cell stays wall with at least this many wall neighbours (4 is the classic).
+    #[og::max(9)]
+    pub survive: u32,
+}
+
+/// What og.procgen.caves made, row-major from the top.
+pub struct CaveResult {
+    /// 1 wall, 0 open.
+    pub cells: Uint8Array,
+    /// Each open cell's 4-connected region within this grid, from 1 in the order a row-major scan meets them; 0 for walls.
+    pub regions: Uint32Array,
+    /// Each region's cell count (region k at index k - 1).
+    pub sizes: Uint32Array,
+}
+
+/// A cave map by cellular automaton, with its open regions labelled so the game can keep, join or fill them.
+#[og::aliases("cellular automata caves, cave generator, organic cave map, 4-5 rule, roguelike caves")]
+#[og::returns("Refused for more than 16,777,216 cells.")]
+pub fn caves(
+    /// Where, how big, the fill, the steps and the rule.
+    desc: CaveDesc,
+) -> Result<CaveResult> {
+}
+
+/// A room the room graph may place: `width` × `height` cells, row-major from the top: 0 outside the room (wall), 1 floor, 2 a door (floor where a corridor may start; any floor cell when it has none).
+pub struct RoomPrefab {
+    /// Columns.
+    #[og::min(1)]
+    pub width: u32,
+    /// Rows.
+    #[og::min(1)]
+    pub height: u32,
+    /// The cells.
+    pub cells: Uint8Array,
+    /// How often it is drawn among a node's prefabs.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub weight: f32,
+}
+
+/// One room of the graph.
+pub struct RoomNode {
+    /// The prefabs it may take, by index (empty: any).
+    pub prefabs: List<u32>,
+}
+
+/// A connection between two rooms, a corridor in the level.
+pub struct RoomEdge {
+    /// One room's index.
+    pub a: u32,
+    /// The other's.
+    pub b: u32,
+    /// 0 open; otherwise the number of the key that opens its door.
+    pub lock: u32,
+}
+
+/// Where a key lies.
+pub struct RoomKey {
+    /// The key's number (an edge's lock).
+    pub key: u32,
+    /// The room holding it.
+    pub room: u32,
+}
+
+/// A level from a room graph the game writes: prefab rooms for nodes, a corridor for each edge, doors on locked edges.
+#[og::desc]
+pub struct RoomGraphDesc {
+    /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("level").seed`.
+    pub seed: u32,
+    /// Columns.
+    #[og::default(64)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub width: u32,
+    /// Rows.
+    #[og::default(64)]
+    #[og::min(1)]
+    #[og::max(4096)]
+    pub height: u32,
+    /// The rooms nodes may take.
+    pub prefabs: List<RoomPrefab>,
+    /// The graph's rooms.
+    pub nodes: List<RoomNode>,
+    /// Its connections, in the order corridors are dug.
+    pub edges: List<RoomEdge>,
+    /// The keys and the rooms holding them.
+    pub keys: List<RoomKey>,
+    /// The room the player starts in, placed at the centre.
+    pub start: u32,
+    /// The least wall cells between a room and the room it is placed beside.
+    #[og::default(2)]
+    #[og::min(1)]
+    pub gapMin: u32,
+    /// The most.
+    #[og::default(6)]
+    #[og::min(1)]
+    pub gapMax: u32,
+    /// Wall cells kept between any two rooms and between a room and the edge.
+    #[og::default(1)]
+    pub padding: u32,
+    /// Tries before refusing.
+    #[og::default(10)]
+    #[og::min(1)]
+    #[og::max(1000)]
+    pub attempts: u32,
+}
+
+/// A placed room.
+pub struct PlacedRoom {
+    /// Its prefab's index.
+    pub prefab: u32,
+    /// Its rectangle's left column.
+    pub x: u32,
+    /// Its top row.
+    pub y: u32,
+    /// Columns.
+    pub width: u32,
+    /// Rows.
+    pub height: u32,
+}
+
+/// A locked edge's door: the middle cell of its corridor.
+pub struct RoomDoor {
+    /// The edge's index.
+    pub edge: u32,
+    /// The column.
+    pub x: u32,
+    /// The row.
+    pub y: u32,
+    /// The key that opens it.
+    pub lock: u32,
+}
+
+/// What og.procgen.roomGraph made.
+pub struct RoomGraphResult {
+    /// One per node, in node order.
+    pub rooms: List<PlacedRoom>,
+    /// width × height, row-major from the top: 0 wall, 1 room floor, 2 corridor, 3 a locked door.
+    pub cells: Uint8Array,
+    /// One per locked edge.
+    pub doors: List<RoomDoor>,
+    /// The rooms a player reaches from the start, collecting every key on the way, in the order reached.
+    pub order: Uint32Array,
+    /// Every room is reachable (the order holds them all).
+    pub solvable: bool,
+    /// The try that succeeded, from 1.
+    pub attempt: u32,
+}
+
+/// A level from the game's room graph: rooms are placed breadth first from the start, each beside the room that reached it at a drawn side, gap and offset; each edge becomes the shortest corridor that touches no other room or corridor, so the graph's edges are the level's only ways between rooms. Reports which rooms the lock-and-key data lets a player reach, and in what order; it never changes the graph.
+#[og::aliases(
+    "room graph, prefab rooms, lock and key, dungeon graph, metroidvania layout, Zelda dungeon, mission graph, keys and doors"
+)]
+#[og::returns(
+    "Refused for a grid over 1,048,576 cells, a prefab whose cells are not width × height of 0 to 2 with a floor, an edge, key or start naming no room, a gap whose least is 0 or above its most, or no layout in `attempts` tries (naming the room or edge the last try failed at)."
+)]
+pub fn roomGraph(
+    /// The grid, the prefabs, the graph and the seed.
+    desc: RoomGraphDesc,
+) -> Result<RoomGraphResult> {
+}
+
+/// An output cell of og.procgen.wfcOverlap fixed before generation starts (an entrance, a neighbour chunk's border).
+pub struct WfcOverlapCell {
+    /// The column.
+    pub x: u32,
+    /// The row.
+    pub y: u32,
+    /// Its value, one the sample holds.
+    pub value: u32,
+}
+
+/// Wave function collapse, the overlapping model (Gumin 2016): the patterns are the sample's `n` × `n` windows weighted by how often they occur, and two patterns sit side by side when they agree where they overlap, so the output looks locally like the sample.
+#[og::desc]
+pub struct WfcOverlapDesc {
+    /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("texture").seed`.
+    pub seed: u32,
+    /// The sample's values (tile ids, colours, anything), row-major from the top.
+    pub sample: Uint32Array,
+    /// The sample's columns.
+    pub sampleWidth: u32,
+    /// The sample's rows.
+    pub sampleHeight: u32,
+    /// The pattern side.
+    #[og::default(3)]
+    #[og::min(2)]
+    #[og::max(5)]
+    pub n: u32,
+    /// How many of each window's eight turns and mirrors count: 1 as is, 2 with its mirror, 8 all.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub symmetry: u32,
+    /// The sample's windows wrap round its edges.
+    pub periodicSample: bool,
+    /// Output columns.
+    #[og::default(48)]
+    #[og::min(2)]
+    #[og::max(4096)]
+    pub width: u32,
+    /// Output rows.
+    #[og::default(48)]
+    #[og::min(2)]
+    #[og::max(4096)]
+    pub height: u32,
+    /// The output wraps round its edges.
+    pub wrap: bool,
+    /// Output cells decided before the first draw.
+    pub fixed: List<WfcOverlapCell>,
+    /// Tries before refusing (per chunk).
+    #[og::default(10)]
+    #[og::min(1)]
+    #[og::max(1000)]
+    pub attempts: u32,
+    /// Solve in chunks of this many patterns a side as og.procgen.wfc's chunk (0: at once; a wrapped output needs 0).
+    #[og::max(1024)]
+    pub chunk: u32,
+}
+
+/// What og.procgen.wfcOverlap made.
+pub struct WfcOverlapResult {
+    /// width × height values, row-major from the top.
+    pub values: Uint32Array,
+    /// Distinct patterns found in the sample.
+    pub patterns: u32,
+    /// The most tries a solve took, from 1.
+    pub attempt: u32,
+}
+
+/// A grid that looks locally like a sample, by the overlapping wave function collapse model.
+#[og::aliases(
+    "overlapping WFC, overlapping model, texture synthesis, wave function collapse from sample, example-based tilemap"
+)]
+#[og::returns(
+    "Refused for an n outside 2 to 5, a sample smaller than n (unless periodic) or not sampleWidth × sampleHeight, more than 1,024 patterns, an output smaller than n, over 1,048,576 cells at once or 16,777,216 in chunks, a fixed cell outside it, or no output in `attempts` tries."
+)]
+pub fn wfcOverlap(
+    /// The sample, the pattern size, the output and the seed.
+    desc: WfcOverlapDesc,
+) -> Result<WfcOverlapResult> {
 }
 
 /// Macro shaping mask applied to generated terrain heights.

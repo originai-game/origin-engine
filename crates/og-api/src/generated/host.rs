@@ -355,6 +355,12 @@ pub trait ProcgenApi: Wire {
     fn og_procgen_bsp(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.wfc`
     fn og_procgen_wfc(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.procgen.caves`
+    fn og_procgen_caves(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.procgen.roomGraph`
+    fn og_procgen_room_graph(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.procgen.wfcOverlap`
+    fn og_procgen_wfc_overlap(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.heightmap`
     fn og_procgen_heightmap(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.plant`
@@ -1706,6 +1712,9 @@ pub const SYMBOLS: &[&str] = &[
     "og_procgen_poisson_disk",
     "og_procgen_bsp",
     "og_procgen_wfc",
+    "og_procgen_caves",
+    "og_procgen_room_graph",
+    "og_procgen_wfc_overlap",
     "og_procgen_heightmap",
     "og_procgen_plant",
     "og_procgen_fracture",
