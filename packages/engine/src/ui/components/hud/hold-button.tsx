@@ -32,8 +32,8 @@ const VARIANT: Record<string, "danger" | "primary" | undefined> = {
 /**
  * A confirm that must be held (Delete save): its icon and words, what it
  * says while it is held, and a line under it saying what to do. Holding
- * it for `duration` seconds confirms; the hold's progress runs along the
- * button's foot and the words swap while held.
+ * it for `duration` seconds confirms; an accent bar fills inside the
+ * button's face below the words, which swap while held.
  */
 export function HoldButton(props: HoldButtonProps) {
   const variant = () => props.variant ?? "danger";
@@ -53,20 +53,20 @@ export function HoldButton(props: HoldButtonProps) {
         }}
         label={props.label}
         disabled={props.disabled}
-        class="relative overflow-hidden max-w-full"
+        class={`relative flex-col gap-2 overflow-hidden max-w-full ${packClass("Hold", "button")}`}
       >
-        <Show when={action() !== ""}>
-          <Text glyph={action()} class="shrink-0 pointer-coarse:hidden text-lg leading-none" />
-        </Show>
-        <Show when={props.icon}>
-          <Icon class="size-4 shrink-0" name={props.icon} />
-        </Show>
-        <Show when={held() && (props.holding ?? "") != ""} fallback={<Text class="text-center">{props.label}</Text>}>
-          <Text class="text-center">{props.holding}</Text>
-        </Show>
-        <Show when={held()}>
-          <View class={`absolute bottom-0 left-0 ${packClass("Hold", "fill")} ${variant() === "danger" || variant() === "primary" ? packClass("Hold", "fill", variant()) : ""}`} style={{ width: `${progress() * 100}%` }} />
-        </Show>
+        <View class="flex-row items-center justify-center gap-2 max-w-full">
+          <Show when={action() !== ""}>
+            <Text glyph={action()} class="shrink-0 pointer-coarse:hidden text-lg leading-none" />
+          </Show>
+          <Show when={props.icon}>
+            <Icon class="size-4 shrink-0" name={props.icon} />
+          </Show>
+          <Text class="text-center">{held() && (props.holding ?? "") !== "" ? props.holding : props.label}</Text>
+        </View>
+        <View class={packClass("Hold", "track")}>
+          <View class={packClass("Hold", "fill")} style={{ width: `${progress() * 100}%` }} />
+        </View>
       </Button>
       <Show when={props.hint}>
         <Text class={`text-center text-caption mt-1 py-0.5 px-2 ${packClass("Plate", "frame")} text-fg-muted`}>{props.hint}</Text>

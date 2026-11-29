@@ -39,7 +39,6 @@ export function QtePrompt(props: QtePromptProps) {
   const remaining = () => Math.min(Math.max(props.remaining ?? 0, 0), 1);
   const stateInk = () => state() === "success" ? "text-success" : state() === "failure" || state() === "expired" ? "text-danger" : "text-fg-muted";
   const holdFill = createSignal(0);
-  const held = () => holdFill() > 0;
   const action = () => (props.action ?? "").trim();
   return (
     <View
@@ -69,7 +68,7 @@ export function QtePrompt(props: QtePromptProps) {
           </Show>
         </View>
         <View
-          class={`relative flex-1 flex-row items-center justify-center min-h-11 min-w-0 max-w-full py-2 px-3 gap-x-2 bg-linear-to-b from-plate-hi to-plate-lo shadow-float ring ring-shade-deep rounded-button inset-ring-hairline inset-ring-border-strong overflow-hidden active:bg-none active:bg-tile-pressed disabled:opacity-dim`}
+          class={`relative flex-1 flex-col items-center justify-center min-h-11 min-w-0 max-w-full px-3 gap-y-2 bg-linear-to-b from-plate-hi to-plate-lo shadow-float ring ring-shade-deep rounded-button inset-ring-hairline inset-ring-border-strong overflow-hidden active:bg-none active:bg-tile-pressed disabled:opacity-dim ${hold() ? packClass("Hold", "button") : "py-2"}`}
           role="button"
           label={(props.label ?? "") !== "" ? props.label : t("hud.qte-prompt.respond")}
           hold={hold() ? Math.max(props.holdMs ?? 600, 1) / 1000 : undefined}
@@ -84,8 +83,10 @@ export function QtePrompt(props: QtePromptProps) {
           <Text class="min-w-0 text-xs font-semibold tracking-label uppercase text-shadow-xs">
             {hold() ? t("hud.qte-prompt.hold") : (props.mode ?? "press") === "mash" ? t("hud.qte-prompt.mash") : t("hud.qte-prompt.press")}
           </Text>
-          <Show when={held()}>
-            <View class="absolute bottom-0 left-0 h-0.5 bg-accent" style={{ width: `${holdFill() * 100}%` }} />
+          <Show when={hold()}>
+            <View class={packClass("Hold", "track")}>
+              <View class={packClass("Hold", "fill")} style={{ width: `${holdFill() * 100}%` }} />
+            </View>
           </Show>
         </View>
       </View>

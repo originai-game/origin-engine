@@ -20,6 +20,6 @@ A keyed prompt over the scene: what to attempt, a big trigger (press, hold or ma
 | `disabled?` | `boolean` | Temporarily unavailable even while active. |
 | `onRespond?` | `(e: UiEvent) => void` | Respond; the game owns resolution. |
 
-Pack slots: `Plate.frame`.
+Pack slots: `Hold.button`, `Hold.fill`, `Hold.track`, `Plate.frame`.
 
 Fixtures: `default`, `hold`, `mash`, `success`, `failure`, `expired`, `waiting`, `disabled`, `overflow`.

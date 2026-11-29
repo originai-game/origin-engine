@@ -1,0 +1,10 @@
+{
+  "breaking": [
+    {
+      "member": "ui HoldButton, QtePrompt and Hold pack slots",
+      "change": "Hold progress is an inset accent bar inside the button face, with reserved space below the label, rather than an ink-coloured strip on the layout edge. Both controls share Hold.button, Hold.track and Hold.fill. Hold.fill.danger and Hold.fill.primary are removed.",
+      "fix": "Restyle Hold.button for label/bar spacing, Hold.track for the inset track and Hold.fill for its growing accent fill. Remove Hold.fill.danger and Hold.fill.primary overrides; the hold fill now uses the pack accent for every button variant. Allow the button's reserved progress space in custom layouts.",
+      "find": ["HoldButton", "QtePrompt", "Hold.fill", "Hold.fill.danger", "Hold.fill.primary"]
+    }
+  ]
+}

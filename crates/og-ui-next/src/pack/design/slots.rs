@@ -1074,19 +1074,19 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "h-full rounded-capsule bg-fg-inverse",
     ),
     (
+        "Hold.button",
+        "room for a hold-to-confirm label and track, including while a pack's single-line button presses its label down",
+        "py-3 active:py-3",
+    ),
+    (
+        "Hold.track",
+        "a hold-to-confirm track inside the painted face, below the label",
+        "w-full h-3 shrink-0 rounded-capsule bg-track ring-regular ring-accent-fg overflow-hidden pointer-events-none",
+    ),
+    (
         "Hold.fill",
-        "a hold-to-confirm button's progress along its foot",
-        "h-0.5 bg-fg",
-    ),
-    (
-        "Hold.fill.danger",
-        "a destructive hold's progress",
-        "bg-danger-fg",
-    ),
-    (
-        "Hold.fill.primary",
-        "a primary hold's progress",
-        "bg-boon-fg",
+        "the pack's accent filling a hold-to-confirm track",
+        "h-full rounded-capsule bg-accent",
     ),
     (
         "Ability.chip.charges",

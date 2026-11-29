@@ -3,7 +3,7 @@
 <a id="component-HoldButton"></a>
 ### `HoldButton`
 
-A confirm that must be held (Delete save): its icon and words, what it says while it is held, and a line under it saying what to do. Holding it for `duration` seconds confirms; the hold's progress runs along the button's foot and the words swap while held.
+A confirm that must be held (Delete save): its icon and words, what it says while it is held, and a line under it saying what to do. Holding it for `duration` seconds confirms; an accent bar fills inside the button's face below the words, which swap while held.
 
 `import { HoldButton } from "@origingame/engine/ui/components"` (kit `hud`, `packages/engine/src/ui/components/hud/hold-button.tsx`).
 
@@ -19,6 +19,6 @@ A confirm that must be held (Delete save): its icon and words, what it says whil
 | `disabled?` | `boolean` | Shown but inert. |
 | `onConfirm?` | `(e: UiEvent) => void` | Confirmed, by holding it for duration seconds. |
 
-Pack slots: `Hold.fill`, `Hold.fill.…`, `Plate.frame`.
+Pack slots: `Hold.button`, `Hold.fill`, `Hold.track`, `Plate.frame`.
 
 Fixtures: `default`, `label-only`, `disabled`, `overflow`.

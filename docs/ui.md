@@ -128,3 +128,6 @@ it never skips the duration. The node's `hold` reports duration, progress and
 active state. `release`, Escape/back, focus loss or becoming unavailable
 cancels an assistive hold. Completion fires once and releases it automatically;
 physical pointer and confirm-key holds retain their own release sources.
+HoldButton and the QTE HOLD button share `Hold.button`, `Hold.track` and
+`Hold.fill`: reserved label space and an inset accent bar inside the painted
+face. Packs own its spacing, track and fill; the key's time ring is separate.
