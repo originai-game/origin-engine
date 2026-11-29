@@ -157,8 +157,14 @@ fn vs_spray(@builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32) ->
   p.y = start.y + (v0.y + vs) * (1.0 - ev) / kv - vs * tau;
   // The sprite: growing as the spray spreads, fading in as it leaves the crest and out as it settles or falls back.
   let rnd = hash_unit(hm + 6u);
-  var size = select(mix(0.2, 0.7, rnd) * (1.0 + 1.5 * tau / life), mix(1.0, 2.6, rnd) * (1.0 + 0.8 * tau / life), pop == 1u);
-  var alpha = smoothstep(0.0, 0.12 * life, tau) * (1.0 - smoothstep(0.55 * life, life, tau));
+  let spread = select(1.0 + 1.5 * tau / life, 1.0 + 0.8 * tau / life, pop == 1u);
+  var size = select(mix(0.2, 0.7, rnd), mix(1.0, 2.6, rnd), pop == 1u) * spread;
+  // As it spreads its droplets cover more of the sky but no more of them: its opacity, their optical depth, falls with
+  // the area they spread over (a droplet puff's area, a sheet's width; its length is its flight's). Held as it grew, a
+  // plume's puffs stood two and a half times as wide at full opacity by the end of their lives and drew grey blots
+  // over every crest past some 30 m.
+  var alpha = smoothstep(0.0, 0.12 * life, tau) * (1.0 - smoothstep(0.55 * life, life, tau))
+    / select(spread * spread, spread, pop == 1u);
   // The sea under it (its rest point taken as where it flies: the sea's sideways sway is a metre or two).
   let sea_y = water.model[3].y + ocean_displace(p.xz, ts).y;
   if (pop == 1u) {
