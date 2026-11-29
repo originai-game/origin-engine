@@ -4795,7 +4795,7 @@ export interface TerracesDesc {
    */
   readonly blend?: number;
   /**
-   * The least width of a riser across the ground: where the slope would squeeze a riser narrower, it takes more of its step (all of it where the ground is too steep for the step). Two samples' spacing or more keeps a riser a ramp the mesh draws without a sawtooth lip; 0 keeps blend alone.
+   * The least width of a riser across the ground: where the slope would squeeze a riser narrower it takes more of its step, at most half, so steep ground keeps a steep riser and a flat tread. Two samples' spacing or more draws without a sawtooth lip; 0 keeps blend alone.
    *
    * @default 0
    * @range 0..1000000

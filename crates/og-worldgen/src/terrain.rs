@@ -515,13 +515,24 @@ fn noise(
         .collect()
 }
 
+/// The most of its step a riser widened by `run` takes: half, so its tread
+/// keeps the other half and the riser stands at least twice as steep as
+/// the ground it was cut from. A riser that took the whole step was the
+/// source slope again: on ground steeper than step / run every terrace
+/// vanished back into the slope (the widening as ce4128b4 left it). A
+/// blend the game sets above half is its own and stays.
+pub const RISER_MAX: f32 = 0.5;
+
 /// Steps of `step` metres counted from `base`, each rising over the last
 /// `blend` of its step, and over at least `run` metres across the ground:
 /// where the source slope g would squeeze a riser into blend · step / g
-/// metres, the sample's blend grows to run · g / step (up to the whole step,
-/// where the ground is too steep for a step that wide). A riser one sample
-/// wide crosses the mesh's triangle diagonals as a sawtooth lip, so `run` of
-/// two samples or more keeps every riser a ramp the mesh can draw.
+/// metres, the sample's blend grows to run · g / step, but never past
+/// [`RISER_MAX`] of its step. A riser one sample wide crosses the mesh's
+/// triangle diagonals as a sawtooth lip, so `run` of two samples or more
+/// keeps every riser a ramp the mesh can draw; where the ground is too
+/// steep for that run the riser stays steep (as steep as 2 g at least) and
+/// its tread stays flat, a real step a cliff module can stand on, never
+/// melting back into the source slope.
 fn terraces(
     lattice: &Lattice,
     h: &Field<f32>,
@@ -534,7 +545,7 @@ fn terraces(
     Field::from_fn(h.region, |c, r| {
         let b = if run > 0.0 {
             let [gx, gz] = crate::analyse::gradient(spacing, h, c, r);
-            blend.max(run * (gx * gx + gz * gz).sqrt() / step).min(1.0)
+            blend.max((run * (gx * gx + gz * gz).sqrt() / step).min(RISER_MAX))
         } else {
             blend
         };
