@@ -34,4 +34,4 @@ pub struct PlantBranchDesc {
 }
 ```
 
-<sub>Module `procgen` line 2529</sub>
+<sub>Module `procgen` line 2536</sub>

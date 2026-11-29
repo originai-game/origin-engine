@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `HeightmapResult` (struct)
 
-Generated procedural heightfield and optional biome control map, ready for og.terrain.create.
+Generated procedural heightfield and optional material control map, ready for og.terrain.create.
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
@@ -16,11 +16,11 @@ Generated procedural heightfield and optional biome control map, ready for og.te
 | `maxHeight` | `number` | `0` | — | `m` | — | Highest generated height. |
 | `riverLength` | `number` | `0` | — | `m` | — | Total length of carved river channels. |
 | `heights` | `Float32Array` | — | — | — | — | Row-major heights in metres (`columns * rows`). |
-| `control` | `Uint8Array \| null` | `null` | — | — | — | RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given. |
+| `control` | `Uint8Array \| null` | `null` | — | — | — | RGBA8 material control-map pages (`columns * rows * 4 * pages`), or null without a materials stage. |
 | `settlement` | `TerrainSettlement` | `{ size: { x: 0, y: 0 }, sea: null, sites: [], plots: [], roads: [] }` | — | — | — | What its roads and plots stages laid; empty lists without them. |
 
 ```rust
-/// Generated procedural heightfield and optional biome control map, ready for og.terrain.create.
+/// Generated procedural heightfield and optional material control map, ready for og.terrain.create.
 pub struct HeightmapResult {
     /// Samples along x.
     pub columns: u32,
@@ -37,11 +37,11 @@ pub struct HeightmapResult {
     pub riverLength: f32,
     /// Row-major heights in metres (`columns * rows`).
     pub heights: Float32Array,
-    /// RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given.
+    /// RGBA8 material control-map pages (`columns * rows * 4 * pages`), or null without a materials stage.
     pub control: Option<Uint8Array>,
     /// What its roads and plots stages laid; empty lists without them.
     pub settlement: TerrainSettlement,
 }
 ```
 
-<sub>Module `procgen` line 1469</sub>
+<sub>Module `procgen` line 1476</sub>

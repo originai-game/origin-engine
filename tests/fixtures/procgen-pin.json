@@ -30,14 +30,15 @@
         { "kind": "flow" },
         { "kind": "water", "source": 20000, "width": 8, "maxWidth": 30, "depth": 1.5, "bank": 6 },
         {
-          "kind": "biomes", "moisture": { "noise": 0.3, "gain": 0.45 },
+          "kind": "materials", "moisture": { "noise": 0.3, "gain": 0.45 }, "breakup": { "wavelength": 30 },
           "rules": [
-            { "layer": 0, "altitudeMin": 7, "altitudeMax": 1000, "slopeMin": 0, "slopeMax": 28 },
-            { "layer": 1, "slopeMin": 28, "slopeMax": 90 },
-            { "layer": 2, "altitudeMin": -1000, "altitudeMax": 7 },
-            { "layer": 2, "moistureMin": 0.7, "moistureMax": 1, "slopeMin": 0, "slopeMax": 40 },
-            { "layer": 4, "altitudeMin": 70, "altitudeMax": 1000, "slopeMin": 0, "slopeMax": 35 },
-            { "layer": 3, "waterMax": 4, "waterFade": 4, "slopeMax": 30 }
+            { "layer": 0, "bands": [{ "input": "height", "min": 7, "max": 1000, "fade": 2 }, { "input": "slope", "min": 0, "max": 28, "fade": 4, "breakup": 3 }] },
+            { "layer": 1, "bands": [{ "input": "slope", "min": 28, "max": 90, "fade": 4, "breakup": 3 }] },
+            { "layer": 2, "bands": [{ "input": "height", "min": -1000, "max": 7, "fade": 2, "breakup": 1.5 }] },
+            { "layer": 2, "bands": [{ "input": "moisture", "min": 0.7, "max": 1, "fade": 0.1 }, { "input": "slope", "max": 40, "fade": 4 }] },
+            { "layer": 3, "bands": [{ "input": "convexity", "min": -100, "max": -0.5, "fade": 0.5 }, { "input": "wetness", "min": 9, "max": 100, "fade": 1 }] },
+            { "layer": 4, "bands": [{ "input": "height", "min": 70, "max": 1000, "fade": 2, "breakup": 6 }, { "input": "slope", "max": 35, "fade": 4 }, { "input": "exposure", "min": -1, "max": 0.9, "fade": 0.05 }] },
+            { "layer": 3, "bands": [{ "input": "water", "max": 4, "fade": 4, "breakup": 1 }, { "input": "slope", "max": 30, "fade": 4 }] }
           ]
         }
       ]

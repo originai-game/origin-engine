@@ -34,4 +34,4 @@ pub struct BuildingFoundation {
 }
 ```
 
-<sub>Module `procgen` line 2001</sub>
+<sub>Module `procgen` line 2008</sub>

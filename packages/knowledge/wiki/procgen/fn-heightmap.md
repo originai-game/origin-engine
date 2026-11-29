@@ -6,9 +6,9 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `og.procgen.heightmap`
 
-Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create).
+Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and material control map as native TypedArrays (hand directly to og.terrain.create).
 
-Also known as: runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map
+Also known as: runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map, material map, terrain texturing rules
 
 ```ts
 og.procgen.heightmap(desc?: TerrainDesc, heights?: Float32Array | null, preserve?: Float32Array | null): Result<HeightmapResult>
@@ -20,17 +20,17 @@ og.procgen.heightmap(desc?: TerrainDesc, heights?: Float32Array | null, preserve
 | `heights` | `Float32Array \| null` | yes | The source when desc.noise is absent: row-major metres (columns × rows), used as they are. |
 | `preserve` | `Float32Array \| null` | yes | The preserve stage's weights, columns × rows in 0..1. |
 
-**Returns** `Result<HeightmapResult>`: Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, biomes or shore without the flow or sea they read.
+**Returns** `Result<HeightmapResult>`: Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, materials or shore without the flow or sea they read.
 
 Binding symbol `og_procgen_heightmap` · publish builds: kept
 
 ```rust
-/// Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create).
+/// Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and material control map as native TypedArrays (hand directly to og.terrain.create).
 #[og::aliases(
-    "runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map"
+    "runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map, material map, terrain texturing rules"
 )]
 #[og::returns(
-    "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, biomes or shore without the flow or sea they read."
+    "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, materials or shore without the flow or sea they read."
 )]
 pub fn heightmap(
     /// Size, source and stages.
@@ -45,4 +45,4 @@ pub fn heightmap(
 }
 ```
 
-<sub>Module `procgen` line 1556</sub>
+<sub>Module `procgen` line 1563</sub>

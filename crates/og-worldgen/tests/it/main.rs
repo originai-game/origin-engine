@@ -559,14 +559,17 @@ fn biomes_blend_without_steps_and_agree_across_tiles() {
     }
 }
 
-/// The terrain generator's recipe as a graph: editing the biomes'
+/// The terrain generator's recipe as a graph: editing the materials'
 /// rules re-runs only the control map's nodes, and gives what a run
 /// from nothing gives.
 #[test]
-fn a_biome_edit_reruns_only_the_biomes() {
+fn a_material_edit_reruns_only_the_materials() {
     use og_worldgen::graph::MemoryStore;
     use og_worldgen::simulate::{Fluvial, Thermal};
-    use og_worldgen::terrain::{Biome, Mask, Moisture, NoiseSource, Recipe, Source, Step, Water};
+    use og_worldgen::terrain::{
+        Band, Breakup, Input, Mask, MaterialRule, Materials, Moisture, NoiseSource, Recipe, Source,
+        Step, Water,
+    };
     let recipe = |slope: f32| Recipe {
         columns: 65,
         rows: 49,
@@ -597,17 +600,42 @@ fn a_biome_edit_reruns_only_the_biomes() {
                 source: 40.0 * 16.0,
                 ..Default::default()
             }),
-            Step::Biomes {
+            Step::Materials(Materials {
                 moisture: Moisture::default(),
+                convexity: 16.0,
+                exposure: [0.0, 1.0, 0.0],
+                breakup: Breakup {
+                    wavelength: 32.0,
+                    octaves: 3,
+                },
                 rules: vec![
-                    Biome::default(),
-                    Biome {
+                    MaterialRule {
+                        layer: 0,
+                        weight: 1.0,
+                        bands: vec![],
+                    },
+                    MaterialRule {
+                        layer: 2,
+                        weight: 1.0,
+                        bands: vec![Band {
+                            input: Input::Water,
+                            range: [0.0, 3.0],
+                            fade: 2.0,
+                            breakup: 1.0,
+                        }],
+                    },
+                    MaterialRule {
                         layer: 5,
-                        slope: [slope, 90.0],
-                        ..Default::default()
+                        weight: 1.0,
+                        bands: vec![Band {
+                            input: Input::Slope,
+                            range: [slope, 90.0],
+                            fade: 4.0,
+                            breakup: 2.0,
+                        }],
                     },
                 ],
-            },
+            }),
         ],
     };
     let run = |r: &Recipe, store: &mut MemoryStore| {
@@ -625,13 +653,19 @@ fn a_biome_edit_reruns_only_the_biomes() {
     assert_eq!(
         first,
         [
-            "noise", "erosion", "thermal", "shore", "clamp", "flow", "water", "moisture", "biomes",
-            "biomes"
+            "noise",
+            "erosion",
+            "thermal",
+            "shore",
+            "clamp",
+            "flow",
+            "water",
+            "materials"
         ]
     );
     let (edited, layers) = run(&recipe(25.0), &mut store);
-    // Page 0's rule is unchanged but the page's node holds every rule.
-    assert_eq!(edited, ["biomes", "biomes"]);
+    // One node writes every page.
+    assert_eq!(edited, ["materials"]);
     let (_, fresh) = run(&recipe(25.0), &mut MemoryStore::default());
     assert_eq!(layers, fresh);
     assert_ne!(layers, run(&recipe(30.0), &mut store).1);

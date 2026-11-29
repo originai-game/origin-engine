@@ -13,7 +13,7 @@
 //!   (mean, p50, p90, max, the shares under 5° `flat` and over 35°
 //!   `steep`); `stages`, the same figures after each stage that ran
 //!   (`noise` or `source`, `erosion`, `thermal`, `terraces`, `shore`,
-//!   `rivers`, `channels`, `preserve`, `biomes`, `edits`, `districts`)
+//!   `rivers`, `channels`, `preserve`, `materials`, `edits`, `districts`)
 //!   with its time in ms and its `change` from the stage before (net and
 //!   mean metres per sample, the largest, volume in m³); each layer's
 //!   coverage; each scatter projected onto it (points, per hectare, points

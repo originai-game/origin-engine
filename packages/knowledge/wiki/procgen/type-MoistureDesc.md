@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `MoistureDesc` (desc struct)
 
-Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1.
+Moisture for the materials: the drainage gathered through each sample mixed with fbm, 0 to 1.
 
 A desc: every field may be omitted and takes its default; `{}` is valid.
 
@@ -20,7 +20,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `gain` | `number` | `0.5` | 0 … 1 | — | — | The moisture noise's amplitude multiplier per octave. |
 
 ```rust
-/// Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1.
+/// Moisture for the materials: the drainage gathered through each sample mixed with fbm, 0 to 1.
 #[og::desc]
 pub struct MoistureDesc {
     /// Weight of drainage flow accumulation.

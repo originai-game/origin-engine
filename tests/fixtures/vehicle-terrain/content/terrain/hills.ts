@@ -8,8 +8,10 @@ export default file.terrain({
     size: { x: 160, y: 160 }, columns: 129, rows: 129, seed: 7,
     noise: { minHeight: 0, maxHeight: 6, octaves: 3, frequency: 1.5, gain: 0.4 },
     stages: [
-      { kind: "flow" },
-      { kind: "biomes", moisture: { gain: 0.4 }, rules: [{ layer: 0, altitudeMin: -1000, altitudeMax: 3.5, altitudeFade: 1.5 }, { layer: 1, altitudeMin: 3.5, altitudeMax: 1000, altitudeFade: 1.5 }] },
+      { kind: "materials", rules: [
+        { layer: 0, bands: [{ input: "height", min: -1000, max: 3.5, fade: 1.5 }] },
+        { layer: 1, bands: [{ input: "height", min: 3.5, max: 1000, fade: 1.5 }] },
+      ] },
     ],
   },
   layers: [

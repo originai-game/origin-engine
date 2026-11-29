@@ -22,7 +22,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `deep` | `number` | `0` | ≥ 0 | — | — | Samples of gathered flow past which a river must be bridged; 0: never. |
 | `section` | `SplineSection` | `{}` | — | — | — | The road's cross-section conformed into the ground. |
 | `smooth` | `number` | `40` | ≥ 0 | `m` | — | Metres the road's height is smoothed over along it. |
-| `layer` | `number \| null` | `null` | — | — | — | The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15. |
+| `layer` | `number \| null` | `null` | — | — | — | The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the materials painted; absent paints none. 0 to 15. |
 
 ```rust
 /// A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the latest flow stage, the sea from the terrain's sea level.
@@ -61,9 +61,9 @@ pub struct RoadsDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub smooth: f32,
-    /// The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15.
+    /// The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the materials painted; absent paints none. 0 to 15.
     pub layer: Option<u32>,
 }
 ```
 
-<sub>Module `procgen` line 1371</sub>
+<sub>Module `procgen` line 1378</sub>

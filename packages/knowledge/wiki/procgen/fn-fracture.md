@@ -33,4 +33,4 @@ pub fn fracture(
 }
 ```
 
-<sub>Module `procgen` line 2707</sub>
+<sub>Module `procgen` line 2714</sub>

@@ -16,12 +16,12 @@ Tagged by `kind`.
 | `kind: "thermal"` | [`ThermalErosionDesc`](../procgen/type-ThermalErosionDesc.md#type-ThermalErosionDesc) | Thermal erosion down the talus slope. |
 | `kind: "terraces"` | [`TerracesDesc`](../procgen/type-TerracesDesc.md#type-TerracesDesc) | Terraces. |
 | `kind: "shore"` | [`ShoreDesc`](../procgen/type-ShoreDesc.md#type-ShoreDesc) | The shore around the sea level. |
-| `kind: "flow"` | — | Routes the heights as they stand (depressions filled) to the edge and the sea. Water and biomes read the latest flow; list it again after a step whose drainage they should see. |
+| `kind: "flow"` | — | Routes the heights as they stand (depressions filled) to the edge and the sea. Water and the materials' wetness, moisture and flow read the latest flow; list it again after a step whose drainage they should see. |
 | `kind: "water"` | [`TerrainWaterDesc`](../procgen/type-TerrainWaterDesc.md#type-TerrainWaterDesc) | Lakes and rivers on the latest flow, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it. |
 | `kind: "clamp"` | [`ClampDesc`](../procgen/type-ClampDesc.md#type-ClampDesc) | The heights limited to a range. |
 | `kind: "channels"` | [`ChannelsDesc`](../procgen/type-ChannelsDesc.md#type-ChannelsDesc) | Authored channels. |
 | `kind: "preserve"` | [`PreserveDesc`](../procgen/type-PreserveDesc.md#type-PreserveDesc) | Blends back toward the source. |
-| `kind: "biomes"` | [`BiomesDesc`](../procgen/type-BiomesDesc.md#type-BiomesDesc) | The biome control map, from the latest flow. |
+| `kind: "materials"` | [`MaterialsDesc`](../procgen/type-MaterialsDesc.md#type-MaterialsDesc) | The material control map over the heights as they stand. |
 | `kind: "roads"` | [`RoadsDesc`](../procgen/type-RoadsDesc.md#type-RoadsDesc) | Roads routed over the heights and conformed into them. |
 | `kind: "plots"` | [`PlotsDesc`](../procgen/type-PlotsDesc.md#type-PlotsDesc) | Plots along the latest roads stage's roads, near its sites. |
 
@@ -37,7 +37,7 @@ pub enum TerrainStage {
     terraces(TerracesDesc),
     /// The shore around the sea level.
     shore(ShoreDesc),
-    /// Routes the heights as they stand (depressions filled) to the edge and the sea. Water and biomes read the latest flow; list it again after a step whose drainage they should see.
+    /// Routes the heights as they stand (depressions filled) to the edge and the sea. Water and the materials' wetness, moisture and flow read the latest flow; list it again after a step whose drainage they should see.
     flow,
     /// Lakes and rivers on the latest flow, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it.
     water(TerrainWaterDesc),
@@ -47,8 +47,8 @@ pub enum TerrainStage {
     channels(ChannelsDesc),
     /// Blends back toward the source.
     preserve(PreserveDesc),
-    /// The biome control map, from the latest flow.
-    biomes(BiomesDesc),
+    /// The material control map over the heights as they stand.
+    materials(MaterialsDesc),
     /// Roads routed over the heights and conformed into them.
     roads(RoadsDesc),
     /// Plots along the latest roads stage's roads, near its sites.
@@ -56,4 +56,4 @@ pub enum TerrainStage {
 }
 ```
 
-<sub>Module `procgen` line 1411</sub>
+<sub>Module `procgen` line 1418</sub>

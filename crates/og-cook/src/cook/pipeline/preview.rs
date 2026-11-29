@@ -150,7 +150,7 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
                 label: format!("{n} {}", name.to_uppercase()),
                 image: g.fit(&g.paint(|i| grey(g.shade(heights, i)))),
             });
-            // A stage that left the heights as they were (biomes) has no change to draw.
+            // A stage that left the heights as they were (materials) has no change to draw.
             if let Some(before) = before.filter(|b| b.as_slice() != heights.as_slice()) {
                 let (img, scale) = delta(&g, before, heights);
                 record["change"]["imageScale"] = milli(scale as f64);

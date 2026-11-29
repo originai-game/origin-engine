@@ -1,6 +1,6 @@
 //! The terrain's water: lakes filled where the ground holds water, rivers
 //! traced down the drainage from where enough ground drains to them, their
-//! channels carved with banks, and the distance to water every biome rule
+//! channels carved with banks, and the distance to water every material band
 //! can read.
 //!
 //! **Lakes.** A priority flood without ε from the outlets (the edge and the

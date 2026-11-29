@@ -499,7 +499,8 @@ pub fn terrain_recipe(
 ) -> Result<og_worldgen::terrain::Recipe, String> {
     use og_worldgen::simulate::{Fluvial, Thermal};
     use og_worldgen::terrain::{
-        Biome, Channel, Mask, Moisture, NoiseSource, Recipe, Source, Step, Water,
+        Band, Breakup, Channel, Input, Mask, MaterialRule, Materials, Moisture, NoiseSource,
+        Recipe, Source, Step, Water,
     };
     let source = match (&d.noise, heights) {
         (Some(n), None) => Source::Noise(NoiseSource {
@@ -653,32 +654,50 @@ pub fn terrain_recipe(
                 },
                 layer: p.layer,
             },
-            wire::TerrainStage::Biomes(b) => Step::Biomes {
+            wire::TerrainStage::Materials(m) => Step::Materials(Materials {
                 moisture: Moisture {
-                    flow: b.moisture.flow,
-                    scale: b.moisture.scale,
-                    noise: b.moisture.noise,
-                    frequency: b.moisture.frequency,
-                    lacunarity: b.moisture.lacunarity,
-                    gain: b.moisture.gain,
+                    flow: m.moisture.flow,
+                    scale: m.moisture.scale,
+                    noise: m.moisture.noise,
+                    frequency: m.moisture.frequency,
+                    lacunarity: m.moisture.lacunarity,
+                    gain: m.moisture.gain,
                 },
-                rules: b
+                convexity: m.convexity,
+                exposure: [m.exposure.x, m.exposure.y, m.exposure.z],
+                breakup: Breakup {
+                    wavelength: m.breakup.wavelength,
+                    octaves: m.breakup.octaves,
+                },
+                rules: m
                     .rules
                     .iter()
-                    .map(|r| Biome {
+                    .map(|r| MaterialRule {
                         layer: r.layer,
                         weight: r.weight,
-                        altitude: [r.altitude_min, r.altitude_max],
-                        altitude_fade: r.altitude_fade,
-                        slope: [r.slope_min, r.slope_max],
-                        slope_fade: r.slope_fade,
-                        moisture: [r.moisture_min, r.moisture_max],
-                        moisture_fade: r.moisture_fade,
-                        water: [r.water_min, r.water_max],
-                        water_fade: r.water_fade,
+                        bands: r
+                            .bands
+                            .iter()
+                            .map(|b| Band {
+                                input: match b.input {
+                                    wire::MaterialInput::Height => Input::Height,
+                                    wire::MaterialInput::Slope => Input::Slope,
+                                    wire::MaterialInput::Convexity => Input::Convexity,
+                                    wire::MaterialInput::Wetness => Input::Wetness,
+                                    wire::MaterialInput::Moisture => Input::Moisture,
+                                    wire::MaterialInput::Flow => Input::Flow,
+                                    wire::MaterialInput::Exposure => Input::Exposure,
+                                    wire::MaterialInput::Noise => Input::Noise,
+                                    wire::MaterialInput::Water => Input::Water,
+                                },
+                                range: [b.min, b.max],
+                                fade: b.fade,
+                                breakup: b.breakup,
+                            })
+                            .collect(),
                     })
                     .collect(),
-            },
+            }),
         })
         .collect();
     let recipe = Recipe {

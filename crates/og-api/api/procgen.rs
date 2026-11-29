@@ -987,7 +987,7 @@ pub struct TerrainWaterDesc {
     pub lakeArea: f32,
 }
 
-/// Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1.
+/// Moisture for the materials: the drainage gathered through each sample mixed with fbm, 0 to 1.
 #[og::desc]
 pub struct MoistureDesc {
     /// Weight of drainage flow accumulation.
@@ -1022,77 +1022,74 @@ pub struct MoistureDesc {
     pub gain: f32,
 }
 
-/// One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index.
+/// A field a material band reads, made from the heights as the materials stage finds them.
+pub enum MaterialInput {
+    /// Metres above the terrain's origin.
+    height,
+    /// Degrees from level, 0 to 90.
+    slope,
+    /// Metres the ground stands above the mean height of the square `convexity` metres wide around it: positive on crests and ridges, negative in hollows, gullies and at a cliff's foot.
+    convexity,
+    /// The topographic wetness index ln(a / tan slope) over the latest flow: about 0 to 4 on crests, 8 to 15 in wet hollows and valley floors. Needs a flow stage before.
+    wetness,
+    /// The moisture field (the stage's `moisture`), 0 to 1. Needs a flow stage before.
+    moisture,
+    /// The upslope area draining through the sample, in m². Needs a flow stage before.
+    flow,
+    /// The cosine between the ground's normal and the stage's `exposure` direction: 1 facing it, -1 facing away.
+    exposure,
+    /// World-space fractal noise in -1..1 (the stage's `breakup` wavelength and octaves).
+    noise,
+    /// Metres to the nearest river, lake or sea of the water stage before the materials (1000000 everywhere without one): 0 to a few metres for wet banks and shores.
+    water,
+}
+
+/// One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. `breakup` (in the input's unit) adds that input's own world-space noise first, so the edge wanders instead of tracing the field's contour; every band on one input shares its noise, so two rules meeting there move together.
 #[og::desc]
-pub struct BiomeRuleDesc {
-    /// Target terrain layer index (0 to 15).
+pub struct MaterialBand {
+    /// The field it reads.
+    pub input: MaterialInput,
+    /// The lowest value inside.
+    #[og::default(-1000000)]
+    pub min: f32,
+    /// The highest value inside.
+    #[og::default(1000000)]
+    pub max: f32,
+    /// How far past each end it fades out (smoothstep; 0 is a hard edge).
+    #[og::min(0)]
+    pub fade: f32,
+    /// Amplitude of the input's breakup noise added before the band reads it (0: none).
+    pub breakup: f32,
+}
+
+/// One material rule: layer `layer` painted with `weight` times every band. A sample's layers take each rule's share of all the rules that reach it.
+#[og::desc]
+pub struct MaterialRuleDesc {
+    /// The terrain layer it paints (0 to 15).
     #[og::max(15)]
     pub layer: u32,
-    /// Relative rule weight.
+    /// Its weight against the other rules.
     #[og::default(1)]
     #[og::min(0)]
-    #[og::max(1)]
+    #[og::max(1000000)]
     pub weight: f32,
-    /// Minimum altitude.
-    #[og::default(-1000000)]
+    /// Its conditions; none paints everywhere.
+    pub bands: List<MaterialBand>,
+}
+
+/// The breakup noise the bands add to their inputs: world-space fbm.
+#[og::desc]
+pub struct MaterialBreakupDesc {
+    /// Metres across its largest features.
+    #[og::default(48)]
+    #[og::min(0.001)]
     #[og::unit(m)]
-    pub altitudeMin: f32,
-    /// Maximum altitude.
-    #[og::default(1000000)]
-    #[og::unit(m)]
-    pub altitudeMax: f32,
-    /// Fade band outside altitude range.
-    #[og::default(2)]
-    #[og::min(0)]
-    #[og::max(1000000)]
-    #[og::unit(m)]
-    pub altitudeFade: f32,
-    /// Minimum slope.
-    #[og::min(0)]
-    #[og::max(90)]
-    #[og::unit(deg)]
-    pub slopeMin: f32,
-    /// Maximum slope.
-    #[og::default(90)]
-    #[og::min(0)]
-    #[og::max(90)]
-    #[og::unit(deg)]
-    pub slopeMax: f32,
-    /// Fade band outside slope range.
+    pub wavelength: f32,
+    /// Its octaves.
     #[og::default(4)]
-    #[og::min(0)]
-    #[og::max(90)]
-    #[og::unit(deg)]
-    pub slopeFade: f32,
-    /// Minimum moisture (0 to 1).
-    #[og::min(0)]
-    #[og::max(1)]
-    pub moistureMin: f32,
-    /// Maximum moisture (0 to 1).
-    #[og::default(1)]
-    #[og::min(0)]
-    #[og::max(1)]
-    pub moistureMax: f32,
-    /// Fade band outside moisture range.
-    #[og::default(0.1)]
-    #[og::min(0)]
-    #[og::max(1)]
-    pub moistureFade: f32,
-    /// The nearest distance to water (a river, a lake or the sea of the water stage before the biomes; with none, everywhere is 1000000 m away): 0 to 2 paints a wet bank.
-    #[og::min(0)]
-    #[og::unit(m)]
-    pub waterMin: f32,
-    /// The farthest distance to water.
-    #[og::default(1000000)]
-    #[og::min(0)]
-    #[og::unit(m)]
-    pub waterMax: f32,
-    /// Fade band outside the water distance range.
-    #[og::default(1)]
-    #[og::min(0)]
-    #[og::max(1000000)]
-    #[og::unit(m)]
-    pub waterFade: f32,
+    #[og::min(1)]
+    #[og::max(12)]
+    pub octaves: u32,
 }
 
 /// An authored valley or river centre line in terrain-local xyz metres. The river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch.
@@ -1206,13 +1203,23 @@ pub struct PreserveDesc {
     pub border: u32,
 }
 
-/// The biome control map: moisture, then each rule's weight on its layer's channel (the most any rule gives). Its pages cover the highest layer a rule names.
+/// The material control map: each rule's weight over the fields its bands read, normalised over the rules, written on its layer's channel. Its pages cover the highest layer a rule names.
 #[og::desc]
-pub struct BiomesDesc {
-    /// How moisture is made.
+pub struct MaterialsDesc {
+    /// How the moisture input is made.
     pub moisture: MoistureDesc,
+    /// Metres across the square the convexity input compares the ground with.
+    #[og::default(24)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub convexity: f32,
+    /// The direction the exposure input measures against (y up), such as the sun's or the prevailing wind's.
+    #[og::default(0, 1, 0)]
+    pub exposure: Vector3,
+    /// The breakup noise.
+    pub breakup: MaterialBreakupDesc,
     /// The rules.
-    pub rules: List<BiomeRuleDesc>,
+    pub rules: List<MaterialRuleDesc>,
 }
 
 /// What a road costs to route: a move steeper than `grade` is never taken, so a climb goes across the slope and up a narrow valley as switchbacks; fordable water costs more per metre; water too deep to ford is crossed only by a bridge.
@@ -1364,7 +1371,7 @@ pub struct PlotsDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub bank: f32,
-    /// The control-map layer the plots paint, over what the biomes painted (0 to 15); absent paints none.
+    /// The control-map layer the plots paint, over what the materials painted (0 to 15); absent paints none.
     pub layer: Option<u32>,
 }
 
@@ -1404,7 +1411,7 @@ pub struct RoadsDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub smooth: f32,
-    /// The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15.
+    /// The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the materials painted; absent paints none. 0 to 15.
     pub layer: Option<u32>,
 }
 
@@ -1419,7 +1426,7 @@ pub enum TerrainStage {
     terraces(TerracesDesc),
     /// The shore around the sea level.
     shore(ShoreDesc),
-    /// Routes the heights as they stand (depressions filled) to the edge and the sea. Water and biomes read the latest flow; list it again after a step whose drainage they should see.
+    /// Routes the heights as they stand (depressions filled) to the edge and the sea. Water and the materials' wetness, moisture and flow read the latest flow; list it again after a step whose drainage they should see.
     flow,
     /// Lakes and rivers on the latest flow, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it.
     water(TerrainWaterDesc),
@@ -1429,8 +1436,8 @@ pub enum TerrainStage {
     channels(ChannelsDesc),
     /// Blends back toward the source.
     preserve(PreserveDesc),
-    /// The biome control map, from the latest flow.
-    biomes(BiomesDesc),
+    /// The material control map over the heights as they stand.
+    materials(MaterialsDesc),
     /// Roads routed over the heights and conformed into them.
     roads(RoadsDesc),
     /// Plots along the latest roads stage's roads, near its sites.
@@ -1466,7 +1473,7 @@ pub struct TerrainDesc {
     pub stages: List<TerrainStage>,
 }
 
-/// Generated procedural heightfield and optional biome control map, ready for og.terrain.create.
+/// Generated procedural heightfield and optional material control map, ready for og.terrain.create.
 pub struct HeightmapResult {
     /// Samples along x.
     pub columns: u32,
@@ -1483,7 +1490,7 @@ pub struct HeightmapResult {
     pub riverLength: f32,
     /// Row-major heights in metres (`columns * rows`).
     pub heights: Float32Array,
-    /// RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given.
+    /// RGBA8 material control-map pages (`columns * rows * 4 * pages`), or null without a materials stage.
     pub control: Option<Uint8Array>,
     /// What its roads and plots stages laid; empty lists without them.
     pub settlement: TerrainSettlement,
@@ -1553,12 +1560,12 @@ pub struct TerrainRoad {
     pub fords: List<Vector2>,
 }
 
-/// Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create).
+/// Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and material control map as native TypedArrays (hand directly to og.terrain.create).
 #[og::aliases(
-    "runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map"
+    "runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map, material map, terrain texturing rules"
 )]
 #[og::returns(
-    "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, biomes or shore without the flow or sea they read."
+    "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, materials or shore without the flow or sea they read."
 )]
 pub fn heightmap(
     /// Size, source and stages.

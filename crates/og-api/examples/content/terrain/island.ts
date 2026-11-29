@@ -3,8 +3,8 @@ import { file } from "@origingame/engine/author";
 // A generated island: noise under an island mask, eroded by water and
 // slope, a sea level and shore band, lakes and rivers where the drainage
 // gathers (channels carved with banks), and three layers placed by slope
-// and the distance to water (grass on the flats, rock on the cliffs, wet
-// earth along the banks).
+// and the distance to water, the edges broken up by noise (grass on the
+// flats, rock on the cliffs, wet earth along the banks).
 export default file.terrain({
   generate: {
     size: { x: 256, y: 256 }, columns: 129, rows: 129, seed: 11, sea: 0,
@@ -19,14 +19,11 @@ export default file.terrain({
       { kind: "clamp", minHeight: -12, maxHeight: 40 },
       { kind: "flow" },
       { kind: "water", source: 4000, width: 2, bank: 2 },
-      {
-        kind: "biomes",
-        rules: [
-          { layer: 0, slopeMax: 28 },
-          { layer: 1, slopeMin: 28 },
-          { layer: 2, waterMax: 2, waterFade: 2, slopeMax: 35 },
-        ],
-      },
+      { kind: "materials", rules: [
+        { layer: 0, bands: [{ input: "slope", max: 28, fade: 4, breakup: 4 }] },
+        { layer: 1, bands: [{ input: "slope", min: 28, max: 90, fade: 4, breakup: 4 }] },
+        { layer: 2, bands: [{ input: "water", max: 2, fade: 2, breakup: 1 }, { input: "slope", max: 35, fade: 4 }] },
+      ] },
     ],
   },
   layers: [

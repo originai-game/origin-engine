@@ -342,20 +342,17 @@ pub(crate) fn declaration(
     {
         return Err("preserve weights are given but no stage is a preserve stage".into());
     }
-    let biome_layers: Vec<u32> = generate
+    let material_layers: Vec<u32> = generate
         .iter()
         .flat_map(|d| &d.stages)
         .filter_map(|s| match s {
-            og_api::wire::TerrainStage::Biomes(b) => Some(&b.rules),
+            og_api::wire::TerrainStage::Materials(m) => Some(&m.rules),
             _ => None,
         })
         .flatten()
         .map(|r| r.layer)
         .collect();
-    let biomes = generate
-        .iter()
-        .flat_map(|d| &d.stages)
-        .any(|s| matches!(s, og_api::wire::TerrainStage::Biomes(_)));
+    let painted = !material_layers.is_empty();
     let albedo_array = input.albedo_array.map(|r| r.id);
     let normal_array = input.normal_array.map(|r| r.id);
     let arrayed = albedo_array.is_some() || normal_array.is_some();
@@ -402,11 +399,11 @@ pub(crate) fn declaration(
     if control.len() > layers.len().div_ceil(4).max(1) {
         return Err("control takes at most one map per four layers".into());
     }
-    if biomes && !control.is_empty() {
-        return Err("biomes write control; do not also name control images".into());
+    if painted && !control.is_empty() {
+        return Err("a materials stage writes control; do not also name control images".into());
     }
-    if biome_layers.iter().any(|&l| l as usize >= layers.len()) {
-        return Err("biome.layer must name an existing terrain material layer".into());
+    if material_layers.iter().any(|&l| l as usize >= layers.len()) {
+        return Err("a material rule's layer must name an existing terrain layer".into());
     }
     let (lod_spacing, lod_ring) = input.lod.map_or((0.0, 0), |l| {
         (l.spacing.unwrap_or(0.0), l.ring.unwrap_or(0))
@@ -800,7 +797,7 @@ pub(crate) fn field(
         if made.heights.iter().any(|h| !h.is_finite()) {
             return Err("terrain processing produced non-finite heights; reduce the input magnitude or stage parameters".into());
         }
-        // The biomes' pages, then empty ones up to the layers'.
+        // The materials' pages, then empty ones up to the layers'.
         let control = match made.control {
             Some(mut rgba) => {
                 let page = (d.columns * d.rows * 4) as usize;

@@ -6344,47 +6344,183 @@ pub mod procgen {
         }
     }
 
-    /// `BiomeRuleDesc`: packages/knowledge/wiki/procgen.md.
-    #[derive(Clone, Debug, PartialEq)]
-    pub struct BiomeRuleDesc {
-        pub layer: u32,
-        pub weight: f32,
-        pub altitude_min: f32,
-        pub altitude_max: f32,
-        pub altitude_fade: f32,
-        pub slope_min: f32,
-        pub slope_max: f32,
-        pub slope_fade: f32,
-        pub moisture_min: f32,
-        pub moisture_max: f32,
-        pub moisture_fade: f32,
-        pub water_min: f32,
-        pub water_max: f32,
-        pub water_fade: f32,
+    /// `MaterialInput`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum MaterialInput {
+        #[default]
+        Height,
+        Slope,
+        Convexity,
+        Wetness,
+        Moisture,
+        Flow,
+        Exposure,
+        Noise,
+        Water,
     }
 
-    impl Default for BiomeRuleDesc {
-        fn default() -> Self {
-            Self {
-                layer: Default::default(),
-                weight: 1.0_f32,
-                altitude_min: -1000000.0_f32,
-                altitude_max: 1000000.0_f32,
-                altitude_fade: 2.0_f32,
-                slope_min: Default::default(),
-                slope_max: 90.0_f32,
-                slope_fade: 4.0_f32,
-                moisture_min: Default::default(),
-                moisture_max: 1.0_f32,
-                moisture_fade: 0.1_f32,
-                water_min: Default::default(),
-                water_max: 1000000.0_f32,
-                water_fade: 1.0_f32,
+    impl MaterialInput {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["height", "slope", "convexity", "wetness", "moisture", "flow", "exposure", "noise", "water"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Height, Self::Slope, Self::Convexity, Self::Wetness, Self::Moisture, Self::Flow, Self::Exposure, Self::Noise, Self::Water];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("MaterialInput", s, Self::NAMES)),
             }
         }
     }
 
-    impl FromJson for BiomeRuleDesc {
+    impl FromJson for MaterialInput {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "MaterialInput", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for MaterialInput {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "MaterialInput", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for MaterialInput {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for MaterialInput {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `MaterialBand`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct MaterialBand {
+        pub input: MaterialInput,
+        pub min: f32,
+        pub max: f32,
+        pub fade: f32,
+        pub breakup: f32,
+    }
+
+    impl Default for MaterialBand {
+        fn default() -> Self {
+            Self {
+                input: Default::default(),
+                min: -1000000.0_f32,
+                max: 1000000.0_f32,
+                fade: Default::default(),
+                breakup: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for MaterialBand {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                input: field(o, "input", d.input)?,
+                min: field(o, "min", d.min)?,
+                max: field(o, "max", d.max)?,
+                fade: field(o, "fade", d.fade)?,
+                breakup: field(o, "breakup", d.breakup)?,
+            })
+        }
+    }
+
+    impl FromWire for MaterialBand {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "input" => out.input = wire_field_over(r, "input", out.input)?,
+                    "min" => out.min = wire_field_over(r, "min", out.min)?,
+                    "max" => out.max = wire_field_over(r, "max", out.max)?,
+                    "fade" => out.fade = wire_field_over(r, "fade", out.fade)?,
+                    "breakup" => out.breakup = wire_field_over(r, "breakup", out.breakup)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl MaterialBand {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("input");
+            self.input.to_wire(w);
+            n += 1;
+            w.write_key("min");
+            self.min.to_wire(w);
+            n += 1;
+            w.write_key("max");
+            self.max.to_wire(w);
+            n += 1;
+            w.write_key("fade");
+            self.fade.to_wire(w);
+            n += 1;
+            w.write_key("breakup");
+            self.breakup.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for MaterialBand {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for MaterialBand {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("input".into(), self.input.to_json());
+            o.insert("min".into(), self.min.to_json());
+            o.insert("max".into(), self.max.to_json());
+            o.insert("fade".into(), self.fade.to_json());
+            o.insert("breakup".into(), self.breakup.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `MaterialRuleDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct MaterialRuleDesc {
+        pub layer: u32,
+        pub weight: f32,
+        pub bands: Vec<MaterialBand>,
+    }
+
+    impl Default for MaterialRuleDesc {
+        fn default() -> Self {
+            Self {
+                layer: Default::default(),
+                weight: 1.0_f32,
+                bands: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for MaterialRuleDesc {
         fn from_json(v: &Value) -> Result<Self, String> {
             Self::from_json_over(v, Self::default())
         }
@@ -6393,23 +6529,12 @@ pub mod procgen {
             Ok(Self {
                 layer: field(o, "layer", d.layer)?,
                 weight: field(o, "weight", d.weight)?,
-                altitude_min: field(o, "altitudeMin", d.altitude_min)?,
-                altitude_max: field(o, "altitudeMax", d.altitude_max)?,
-                altitude_fade: field(o, "altitudeFade", d.altitude_fade)?,
-                slope_min: field(o, "slopeMin", d.slope_min)?,
-                slope_max: field(o, "slopeMax", d.slope_max)?,
-                slope_fade: field(o, "slopeFade", d.slope_fade)?,
-                moisture_min: field(o, "moistureMin", d.moisture_min)?,
-                moisture_max: field(o, "moistureMax", d.moisture_max)?,
-                moisture_fade: field(o, "moistureFade", d.moisture_fade)?,
-                water_min: field(o, "waterMin", d.water_min)?,
-                water_max: field(o, "waterMax", d.water_max)?,
-                water_fade: field(o, "waterFade", d.water_fade)?,
+                bands: field(o, "bands", d.bands)?,
             })
         }
     }
 
-    impl FromWire for BiomeRuleDesc {
+    impl FromWire for MaterialRuleDesc {
         fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
             Self::from_wire_over(r, Self::default())
         }
@@ -6419,18 +6544,7 @@ pub mod procgen {
                 match r.read_key()? {
                     "layer" => out.layer = wire_field_over(r, "layer", out.layer)?,
                     "weight" => out.weight = wire_field_over(r, "weight", out.weight)?,
-                    "altitudeMin" => out.altitude_min = wire_field_over(r, "altitudeMin", out.altitude_min)?,
-                    "altitudeMax" => out.altitude_max = wire_field_over(r, "altitudeMax", out.altitude_max)?,
-                    "altitudeFade" => out.altitude_fade = wire_field_over(r, "altitudeFade", out.altitude_fade)?,
-                    "slopeMin" => out.slope_min = wire_field_over(r, "slopeMin", out.slope_min)?,
-                    "slopeMax" => out.slope_max = wire_field_over(r, "slopeMax", out.slope_max)?,
-                    "slopeFade" => out.slope_fade = wire_field_over(r, "slopeFade", out.slope_fade)?,
-                    "moistureMin" => out.moisture_min = wire_field_over(r, "moistureMin", out.moisture_min)?,
-                    "moistureMax" => out.moisture_max = wire_field_over(r, "moistureMax", out.moisture_max)?,
-                    "moistureFade" => out.moisture_fade = wire_field_over(r, "moistureFade", out.moisture_fade)?,
-                    "waterMin" => out.water_min = wire_field_over(r, "waterMin", out.water_min)?,
-                    "waterMax" => out.water_max = wire_field_over(r, "waterMax", out.water_max)?,
-                    "waterFade" => out.water_fade = wire_field_over(r, "waterFade", out.water_fade)?,
+                    "bands" => out.bands = wire_field_over(r, "bands", out.bands)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -6438,7 +6552,7 @@ pub mod procgen {
         }
     }
 
-    impl BiomeRuleDesc {
+    impl MaterialRuleDesc {
         #[doc(hidden)]
         pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
             let mut n = 0u32;
@@ -6448,47 +6562,14 @@ pub mod procgen {
             w.write_key("weight");
             self.weight.to_wire(w);
             n += 1;
-            w.write_key("altitudeMin");
-            self.altitude_min.to_wire(w);
-            n += 1;
-            w.write_key("altitudeMax");
-            self.altitude_max.to_wire(w);
-            n += 1;
-            w.write_key("altitudeFade");
-            self.altitude_fade.to_wire(w);
-            n += 1;
-            w.write_key("slopeMin");
-            self.slope_min.to_wire(w);
-            n += 1;
-            w.write_key("slopeMax");
-            self.slope_max.to_wire(w);
-            n += 1;
-            w.write_key("slopeFade");
-            self.slope_fade.to_wire(w);
-            n += 1;
-            w.write_key("moistureMin");
-            self.moisture_min.to_wire(w);
-            n += 1;
-            w.write_key("moistureMax");
-            self.moisture_max.to_wire(w);
-            n += 1;
-            w.write_key("moistureFade");
-            self.moisture_fade.to_wire(w);
-            n += 1;
-            w.write_key("waterMin");
-            self.water_min.to_wire(w);
-            n += 1;
-            w.write_key("waterMax");
-            self.water_max.to_wire(w);
-            n += 1;
-            w.write_key("waterFade");
-            self.water_fade.to_wire(w);
+            w.write_key("bands");
+            self.bands.to_wire(w);
             n += 1;
             n
         }
     }
 
-    impl ToWire for BiomeRuleDesc {
+    impl ToWire for MaterialRuleDesc {
         fn to_wire(&self, w: &mut WireWriter) {
             let pos = w.begin_map_patch();
             let n = self.write_wire_fields(w);
@@ -6496,23 +6577,89 @@ pub mod procgen {
         }
     }
 
-    impl ToJson for BiomeRuleDesc {
+    impl ToJson for MaterialRuleDesc {
         fn to_json(&self) -> Value {
             let mut o = Map::new();
             o.insert("layer".into(), self.layer.to_json());
             o.insert("weight".into(), self.weight.to_json());
-            o.insert("altitudeMin".into(), self.altitude_min.to_json());
-            o.insert("altitudeMax".into(), self.altitude_max.to_json());
-            o.insert("altitudeFade".into(), self.altitude_fade.to_json());
-            o.insert("slopeMin".into(), self.slope_min.to_json());
-            o.insert("slopeMax".into(), self.slope_max.to_json());
-            o.insert("slopeFade".into(), self.slope_fade.to_json());
-            o.insert("moistureMin".into(), self.moisture_min.to_json());
-            o.insert("moistureMax".into(), self.moisture_max.to_json());
-            o.insert("moistureFade".into(), self.moisture_fade.to_json());
-            o.insert("waterMin".into(), self.water_min.to_json());
-            o.insert("waterMax".into(), self.water_max.to_json());
-            o.insert("waterFade".into(), self.water_fade.to_json());
+            o.insert("bands".into(), self.bands.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `MaterialBreakupDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct MaterialBreakupDesc {
+        pub wavelength: f32,
+        pub octaves: u32,
+    }
+
+    impl Default for MaterialBreakupDesc {
+        fn default() -> Self {
+            Self {
+                wavelength: 48.0_f32,
+                octaves: 4,
+            }
+        }
+    }
+
+    impl FromJson for MaterialBreakupDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                wavelength: field(o, "wavelength", d.wavelength)?,
+                octaves: field(o, "octaves", d.octaves)?,
+            })
+        }
+    }
+
+    impl FromWire for MaterialBreakupDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "wavelength" => out.wavelength = wire_field_over(r, "wavelength", out.wavelength)?,
+                    "octaves" => out.octaves = wire_field_over(r, "octaves", out.octaves)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl MaterialBreakupDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("wavelength");
+            self.wavelength.to_wire(w);
+            n += 1;
+            w.write_key("octaves");
+            self.octaves.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for MaterialBreakupDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for MaterialBreakupDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("wavelength".into(), self.wavelength.to_json());
+            o.insert("octaves".into(), self.octaves.to_json());
             Value::Object(o)
         }
     }
@@ -7104,23 +7251,29 @@ pub mod procgen {
         }
     }
 
-    /// `BiomesDesc`: packages/knowledge/wiki/procgen.md.
+    /// `MaterialsDesc`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
-    pub struct BiomesDesc {
+    pub struct MaterialsDesc {
         pub moisture: MoistureDesc,
-        pub rules: Vec<BiomeRuleDesc>,
+        pub convexity: f32,
+        pub exposure: Vec3,
+        pub breakup: MaterialBreakupDesc,
+        pub rules: Vec<MaterialRuleDesc>,
     }
 
-    impl Default for BiomesDesc {
+    impl Default for MaterialsDesc {
         fn default() -> Self {
             Self {
                 moisture: Default::default(),
+                convexity: 24.0_f32,
+                exposure: Vec3::new(0.0_f32, 1.0_f32, 0.0_f32),
+                breakup: Default::default(),
                 rules: Default::default(),
             }
         }
     }
 
-    impl FromJson for BiomesDesc {
+    impl FromJson for MaterialsDesc {
         fn from_json(v: &Value) -> Result<Self, String> {
             Self::from_json_over(v, Self::default())
         }
@@ -7128,12 +7281,15 @@ pub mod procgen {
             let o = object(v)?;
             Ok(Self {
                 moisture: field(o, "moisture", d.moisture)?,
+                convexity: field(o, "convexity", d.convexity)?,
+                exposure: field(o, "exposure", d.exposure)?,
+                breakup: field(o, "breakup", d.breakup)?,
                 rules: field(o, "rules", d.rules)?,
             })
         }
     }
 
-    impl FromWire for BiomesDesc {
+    impl FromWire for MaterialsDesc {
         fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
             Self::from_wire_over(r, Self::default())
         }
@@ -7142,6 +7298,9 @@ pub mod procgen {
             for _ in 0..count {
                 match r.read_key()? {
                     "moisture" => out.moisture = wire_field_over(r, "moisture", out.moisture)?,
+                    "convexity" => out.convexity = wire_field_over(r, "convexity", out.convexity)?,
+                    "exposure" => out.exposure = wire_field_over(r, "exposure", out.exposure)?,
+                    "breakup" => out.breakup = wire_field_over(r, "breakup", out.breakup)?,
                     "rules" => out.rules = wire_field_over(r, "rules", out.rules)?,
                     _ => r.skip_value()?,
                 }
@@ -7150,12 +7309,21 @@ pub mod procgen {
         }
     }
 
-    impl BiomesDesc {
+    impl MaterialsDesc {
         #[doc(hidden)]
         pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
             let mut n = 0u32;
             w.write_key("moisture");
             self.moisture.to_wire(w);
+            n += 1;
+            w.write_key("convexity");
+            self.convexity.to_wire(w);
+            n += 1;
+            w.write_key("exposure");
+            self.exposure.to_wire(w);
+            n += 1;
+            w.write_key("breakup");
+            self.breakup.to_wire(w);
             n += 1;
             w.write_key("rules");
             self.rules.to_wire(w);
@@ -7164,7 +7332,7 @@ pub mod procgen {
         }
     }
 
-    impl ToWire for BiomesDesc {
+    impl ToWire for MaterialsDesc {
         fn to_wire(&self, w: &mut WireWriter) {
             let pos = w.begin_map_patch();
             let n = self.write_wire_fields(w);
@@ -7172,10 +7340,13 @@ pub mod procgen {
         }
     }
 
-    impl ToJson for BiomesDesc {
+    impl ToJson for MaterialsDesc {
         fn to_json(&self) -> Value {
             let mut o = Map::new();
             o.insert("moisture".into(), self.moisture.to_json());
+            o.insert("convexity".into(), self.convexity.to_json());
+            o.insert("exposure".into(), self.exposure.to_json());
+            o.insert("breakup".into(), self.breakup.to_json());
             o.insert("rules".into(), self.rules.to_json());
             Value::Object(o)
         }
@@ -7842,7 +8013,7 @@ pub mod procgen {
         Clamp(ClampDesc),
         Channels(ChannelsDesc),
         Preserve(PreserveDesc),
-        Biomes(BiomesDesc),
+        Materials(MaterialsDesc),
         Roads(RoadsDesc),
         Plots(PlotsDesc),
     }
@@ -7856,7 +8027,7 @@ pub mod procgen {
     impl TerrainStage {
         /// The tag key and the cases' tags, in order.
         pub const TAG: &'static str = "kind";
-        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "water", "clamp", "channels", "preserve", "biomes", "roads", "plots"];
+        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "water", "clamp", "channels", "preserve", "materials", "roads", "plots"];
         /// This case's tag.
         pub fn tag(&self) -> &'static str {
             match self {
@@ -7869,7 +8040,7 @@ pub mod procgen {
                 Self::Clamp(_) => "clamp",
                 Self::Channels(_) => "channels",
                 Self::Preserve(_) => "preserve",
-                Self::Biomes(_) => "biomes",
+                Self::Materials(_) => "materials",
                 Self::Roads(_) => "roads",
                 Self::Plots(_) => "plots",
             }
@@ -7893,7 +8064,7 @@ pub mod procgen {
                 "clamp" => Self::Clamp(ClampDesc::from_json(v)?),
                 "channels" => Self::Channels(ChannelsDesc::from_json(v)?),
                 "preserve" => Self::Preserve(PreserveDesc::from_json(v)?),
-                "biomes" => Self::Biomes(BiomesDesc::from_json(v)?),
+                "materials" => Self::Materials(MaterialsDesc::from_json(v)?),
                 "roads" => Self::Roads(RoadsDesc::from_json(v)?),
                 "plots" => Self::Plots(PlotsDesc::from_json(v)?),
                 t => return Err(at(Self::TAG, unknown_variant("TerrainStage", t, Self::TAGS))),
@@ -7917,7 +8088,7 @@ pub mod procgen {
                 "clamp" => Self::Clamp(ClampDesc::from_wire(r)?),
                 "channels" => Self::Channels(ChannelsDesc::from_wire(r)?),
                 "preserve" => Self::Preserve(PreserveDesc::from_wire(r)?),
-                "biomes" => Self::Biomes(BiomesDesc::from_wire(r)?),
+                "materials" => Self::Materials(MaterialsDesc::from_wire(r)?),
                 "roads" => Self::Roads(RoadsDesc::from_wire(r)?),
                 "plots" => Self::Plots(PlotsDesc::from_wire(r)?),
                 t => return Err(at(Self::TAG, wire_unknown_variant("TerrainStage", t, Self::TAGS))),
@@ -7938,7 +8109,7 @@ pub mod procgen {
                 Self::Clamp(p) => p.write_wire_fields(w),
                 Self::Channels(p) => p.write_wire_fields(w),
                 Self::Preserve(p) => p.write_wire_fields(w),
-                Self::Biomes(p) => p.write_wire_fields(w),
+                Self::Materials(p) => p.write_wire_fields(w),
                 Self::Roads(p) => p.write_wire_fields(w),
                 Self::Plots(p) => p.write_wire_fields(w),
             };
@@ -7960,7 +8131,7 @@ pub mod procgen {
                 Self::Clamp(p) => p.to_json(),
                 Self::Channels(p) => p.to_json(),
                 Self::Preserve(p) => p.to_json(),
-                Self::Biomes(p) => p.to_json(),
+                Self::Materials(p) => p.to_json(),
                 Self::Roads(p) => p.to_json(),
                 Self::Plots(p) => p.to_json(),
             };

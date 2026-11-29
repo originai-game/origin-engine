@@ -23,4 +23,4 @@ pub struct BuildingShape {
 }
 ```
 
-<sub>Module `procgen` line 2257</sub>
+<sub>Module `procgen` line 2264</sub>

@@ -253,7 +253,7 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
                 {"kind": "channels", "lines": [{"points": [{"x": -1, "y": 3, "z": 2}, {"x": 4, "y": 2, "z": 7}], "width": 2.5, "river": true}]},
                 {"kind": "preserve", "border": 1},
                 {"kind": "flow"},
-                {"kind": "biomes", "rules": [{"layer": 0, "altitudeMin": -13, "altitudeMax": 7, "weight": 0.7}]}
+                {"kind": "materials", "rules": [{"layer": 0, "weight": 0.7, "bands": [{"input": "height", "min": -13, "max": 7, "fade": 2, "breakup": 0.5}]}]}
             ]
         },
         "preserve": {"$ogRef": "base/field/cliffs"}, "tile": 16,

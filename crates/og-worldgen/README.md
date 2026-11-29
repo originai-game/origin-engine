@@ -26,8 +26,11 @@ World generation on the CPU, deterministic on native and wasm.
 - `terrain`: the terrain generator as a `Recipe`: a source (noise and
   mask, or given heights) and steps in the game's order (erosion and
   thermal through `simulate` over the terrain's own region, terraces,
-  shore, flow, rivers, clamp, channels, preservation and biome control
-  maps painted through `classify`), each a node of the stage graph.
+  shore, flow, rivers, clamp, channels, preservation and the material
+  control map: rules of bands over height, slope, convexity, wetness,
+  moisture, flow, exposure and world-space noise, each band's edge broken
+  up by its input's own noise, normalised through `classify`), each a
+  node of the stage graph.
   `file.terrain` cooks it and `og.procgen.heightmap` runs it.
 - `grid`: 2D generators over integer grids, each a plain function and a
   stage: cellular caves (chunks join by cell index), room graphs of

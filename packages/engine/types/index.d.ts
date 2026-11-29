@@ -4324,7 +4324,7 @@ export interface TerrainWaterDesc {
 }
 
 /**
- * Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1.
+ * Moisture for the materials: the drainage gathered through each sample mixed with fbm, 0 to 1.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -4374,116 +4374,107 @@ export interface MoistureDesc {
 }
 
 /**
- * One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index.
+ * A field a material band reads, made from the heights as the materials stage finds them.
+ * - `"height"`: Metres above the terrain's origin.
+ * - `"slope"`: Degrees from level, 0 to 90.
+ * - `"convexity"`: Metres the ground stands above the mean height of the square `convexity` metres wide around it: positive on crests and ridges, negative in hollows, gullies and at a cliff's foot.
+ * - `"wetness"`: The topographic wetness index ln(a / tan slope) over the latest flow: about 0 to 4 on crests, 8 to 15 in wet hollows and valley floors. Needs a flow stage before.
+ * - `"moisture"`: The moisture field (the stage's `moisture`), 0 to 1. Needs a flow stage before.
+ * - `"flow"`: The upslope area draining through the sample, in m². Needs a flow stage before.
+ * - `"exposure"`: The cosine between the ground's normal and the stage's `exposure` direction: 1 facing it, -1 facing away.
+ * - `"noise"`: World-space fractal noise in -1..1 (the stage's `breakup` wavelength and octaves).
+ * - `"water"`: Metres to the nearest river, lake or sea of the water stage before the materials (1000000 everywhere without one): 0 to a few metres for wet banks and shores.
+ */
+export type MaterialInput = "height" | "slope" | "convexity" | "wetness" | "moisture" | "flow" | "exposure" | "noise" | "water";
+
+/**
+ * One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. `breakup` (in the input's unit) adds that input's own world-space noise first, so the edge wanders instead of tracing the field's contour; every band on one input shares its noise, so two rules meeting there move together.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
-export interface BiomeRuleDesc {
+export interface MaterialBand {
   /**
-   * Target terrain layer index (0 to 15).
+   * The field it reads.
+   *
+   * @default "height"
+   */
+  readonly input?: MaterialInput;
+  /**
+   * The lowest value inside.
+   *
+   * @default -1000000
+   */
+  readonly min?: number;
+  /**
+   * The highest value inside.
+   *
+   * @default 1000000
+   */
+  readonly max?: number;
+  /**
+   * How far past each end it fades out (smoothstep; 0 is a hard edge).
+   *
+   * @default 0
+   * @range 0..
+   */
+  readonly fade?: number;
+  /**
+   * Amplitude of the input's breakup noise added before the band reads it (0: none).
+   *
+   * @default 0
+   */
+  readonly breakup?: number;
+}
+
+/**
+ * One material rule: layer `layer` painted with `weight` times every band. A sample's layers take each rule's share of all the rules that reach it.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface MaterialRuleDesc {
+  /**
+   * The terrain layer it paints (0 to 15).
    *
    * @default 0
    * @range ..15
    */
   readonly layer?: number;
   /**
-   * Relative rule weight.
+   * Its weight against the other rules.
    *
    * @default 1
-   * @range 0..1
+   * @range 0..1000000
    */
   readonly weight?: number;
   /**
-   * Minimum altitude.
+   * Its conditions; none paints everywhere.
    *
-   * @default -1000000
+   * @default []
+   */
+  readonly bands?: readonly MaterialBand[];
+}
+
+/**
+ * The breakup noise the bands add to their inputs: world-space fbm.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface MaterialBreakupDesc {
+  /**
+   * Metres across its largest features.
+   *
+   * @default 48
+   * @range 0.001..
    * @unit m (metres)
    */
-  readonly altitudeMin?: number;
+  readonly wavelength?: number;
   /**
-   * Maximum altitude.
-   *
-   * @default 1000000
-   * @unit m (metres)
-   */
-  readonly altitudeMax?: number;
-  /**
-   * Fade band outside altitude range.
-   *
-   * @default 2
-   * @range 0..1000000
-   * @unit m (metres)
-   */
-  readonly altitudeFade?: number;
-  /**
-   * Minimum slope.
-   *
-   * @default 0
-   * @range 0..90
-   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
-   */
-  readonly slopeMin?: number;
-  /**
-   * Maximum slope.
-   *
-   * @default 90
-   * @range 0..90
-   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
-   */
-  readonly slopeMax?: number;
-  /**
-   * Fade band outside slope range.
+   * Its octaves.
    *
    * @default 4
-   * @range 0..90
-   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   * @range 1..12
    */
-  readonly slopeFade?: number;
-  /**
-   * Minimum moisture (0 to 1).
-   *
-   * @default 0
-   * @range 0..1
-   */
-  readonly moistureMin?: number;
-  /**
-   * Maximum moisture (0 to 1).
-   *
-   * @default 1
-   * @range 0..1
-   */
-  readonly moistureMax?: number;
-  /**
-   * Fade band outside moisture range.
-   *
-   * @default 0.1
-   * @range 0..1
-   */
-  readonly moistureFade?: number;
-  /**
-   * The nearest distance to water (a river, a lake or the sea of the water stage before the biomes; with none, everywhere is 1000000 m away): 0 to 2 paints a wet bank.
-   *
-   * @default 0
-   * @range 0..
-   * @unit m (metres)
-   */
-  readonly waterMin?: number;
-  /**
-   * The farthest distance to water.
-   *
-   * @default 1000000
-   * @range 0..
-   * @unit m (metres)
-   */
-  readonly waterMax?: number;
-  /**
-   * Fade band outside the water distance range.
-   *
-   * @default 1
-   * @range 0..1000000
-   * @unit m (metres)
-   */
-  readonly waterFade?: number;
+  readonly octaves?: number;
 }
 
 /**
@@ -4681,23 +4672,43 @@ export interface PreserveDesc {
 }
 
 /**
- * The biome control map: moisture, then each rule's weight on its layer's channel (the most any rule gives). Its pages cover the highest layer a rule names.
+ * The material control map: each rule's weight over the fields its bands read, normalised over the rules, written on its layer's channel. Its pages cover the highest layer a rule names.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
-export interface BiomesDesc {
+export interface MaterialsDesc {
   /**
-   * How moisture is made.
+   * How the moisture input is made.
    *
    * @default {}
    */
   readonly moisture?: MoistureDesc;
   /**
+   * Metres across the square the convexity input compares the ground with.
+   *
+   * @default 24
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly convexity?: number;
+  /**
+   * The direction the exposure input measures against (y up), such as the sun's or the prevailing wind's.
+   *
+   * @default { x: 0, y: 1, z: 0 }
+   */
+  readonly exposure?: Vector3;
+  /**
+   * The breakup noise.
+   *
+   * @default {}
+   */
+  readonly breakup?: MaterialBreakupDesc;
+  /**
    * The rules.
    *
    * @default []
    */
-  readonly rules?: readonly BiomeRuleDesc[];
+  readonly rules?: readonly MaterialRuleDesc[];
 }
 
 /**
@@ -4946,7 +4957,7 @@ export interface PlotsDesc {
    */
   readonly bank?: number;
   /**
-   * The control-map layer the plots paint, over what the biomes painted (0 to 15); absent paints none.
+   * The control-map layer the plots paint, over what the materials painted (0 to 15); absent paints none.
    *
    * @default null
    */
@@ -5030,7 +5041,7 @@ export interface RoadsDesc {
    */
   readonly smooth?: number;
   /**
-   * The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15.
+   * The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the materials painted; absent paints none. 0 to 15.
    *
    * @default null
    */
@@ -5049,7 +5060,7 @@ export type TerrainStage =
   | ({ readonly kind: "terraces" } & TerracesDesc)
   /** The shore around the sea level. */
   | ({ readonly kind: "shore" } & ShoreDesc)
-  /** Routes the heights as they stand (depressions filled) to the edge and the sea. Water and biomes read the latest flow; list it again after a step whose drainage they should see. */
+  /** Routes the heights as they stand (depressions filled) to the edge and the sea. Water and the materials' wetness, moisture and flow read the latest flow; list it again after a step whose drainage they should see. */
   | { readonly kind: "flow" }
   /** Lakes and rivers on the latest flow, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it. */
   | ({ readonly kind: "water" } & TerrainWaterDesc)
@@ -5059,8 +5070,8 @@ export type TerrainStage =
   | ({ readonly kind: "channels" } & ChannelsDesc)
   /** Blends back toward the source. */
   | ({ readonly kind: "preserve" } & PreserveDesc)
-  /** The biome control map, from the latest flow. */
-  | ({ readonly kind: "biomes" } & BiomesDesc)
+  /** The material control map over the heights as they stand. */
+  | ({ readonly kind: "materials" } & MaterialsDesc)
   /** Roads routed over the heights and conformed into them. */
   | ({ readonly kind: "roads" } & RoadsDesc)
   /** Plots along the latest roads stage's roads, near its sites. */
@@ -5121,7 +5132,7 @@ export interface TerrainDesc {
 }
 
 /**
- * Generated procedural heightfield and optional biome control map, ready for og.terrain.create.
+ * Generated procedural heightfield and optional material control map, ready for og.terrain.create.
  */
 export interface HeightmapResult {
   /** Samples along x. */
@@ -5149,7 +5160,7 @@ export interface HeightmapResult {
   /** Row-major heights in metres (`columns * rows`). */
   readonly heights: Float32Array;
   /**
-   * RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given.
+   * RGBA8 material control-map pages (`columns * rows * 4 * pages`), or null without a materials stage.
    */
   readonly control: Uint8Array | null;
   /** What its roads and plots stages laid; empty lists without them. */
@@ -41198,12 +41209,12 @@ export declare namespace og {
      */
     function wfcOverlap(desc?: WfcOverlapDesc): Result<WfcOverlapResult>;
     /**
-     * Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create).
+     * Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and material control map as native TypedArrays (hand directly to og.terrain.create).
      *
      * @param desc Size, source and stages.
      * @param heights The source when desc.noise is absent: row-major metres (columns × rows), used as they are.
      * @param preserve The preserve stage's weights, columns × rows in 0..1.
-     * @returns Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, biomes or shore without the flow or sea they read.
+     * @returns Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, materials or shore without the flow or sea they read.
      */
     function heightmap(desc?: TerrainDesc, heights?: Float32Array | null, preserve?: Float32Array | null): Result<HeightmapResult>;
     /**

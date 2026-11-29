@@ -28,4 +28,4 @@ pub enum PlantLeafShape {
 }
 ```
 
-<sub>Module `procgen` line 2354</sub>
+<sub>Module `procgen` line 2361</sub>

@@ -10,7 +10,7 @@ use serde::Deserialize;
 /// ascending bands, channels, layer indices and projected edits remain domain
 /// validation; this does not run or replace the existing terrain cooker.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, landscape, world generation, Unity Terrain, Gaea, World Machine"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, materials, terrain texturing, landscape, world generation, Unity Terrain, Gaea, World Machine"))]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct TerrainInput {
     /// The heightfield og.procgen.heightmap makes: samples, size, seed, sea,
@@ -27,7 +27,7 @@ pub struct TerrainInput {
     /// The preserve stage's weights: a field of `generate`'s columns × rows, one channel, in 0..1.
     #[schemars(extend("x-og-ref-kinds" = ["field"]))]
     pub preserve: Option<ContentRef>,
-    /// RGBA control images, one per four layers. Exclusive with biome rules.
+    /// RGBA control images, one per four layers. Exclusive with a materials stage.
     #[schemars(length(min = 1, max = 4), extend("x-og-input" = "bytes"))]
     pub control: Option<Vec<String>>,
     /// Raw hole image relative to the owning module: black/transparent cuts cells.
@@ -124,6 +124,11 @@ input! {
         displacement: Option<f32>,
         #[schemars(range(min = 0, max = 1))]
         cell_variation: Option<f32>,
+        surface_only: Option<bool>,
+        #[schemars(range(min = 0, max = 64))]
+        detail: Option<f32>,
+        #[schemars(range(min = 0, max = 4))]
+        detail_strength: Option<f32>,
     }
 }
 

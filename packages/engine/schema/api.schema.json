@@ -3824,7 +3824,10 @@
         "ThermalErosionDesc",
         "TerrainWaterDesc",
         "MoistureDesc",
-        "BiomeRuleDesc",
+        "MaterialInput",
+        "MaterialBand",
+        "MaterialRuleDesc",
+        "MaterialBreakupDesc",
         "TerrainChannelDesc",
         "TerrainNoiseDesc",
         "TerracesDesc",
@@ -3832,7 +3835,7 @@
         "ClampDesc",
         "ChannelsDesc",
         "PreserveDesc",
-        "BiomesDesc",
+        "MaterialsDesc",
         "RoadCostDesc",
         "SiteBand",
         "SitesDesc",
@@ -4163,7 +4166,7 @@
         },
         {
           "name": "heightmap",
-          "doc": "Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create).",
+          "doc": "Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and material control map as native TypedArrays (hand directly to og.terrain.create).",
           "params": [
             {
               "name": "desc",
@@ -4185,7 +4188,7 @@
             }
           ],
           "returns": "Result<HeightmapResult>",
-          "returnsDoc": "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, biomes or shore without the flow or sea they read.",
+          "returnsDoc": "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, materials or shore without the flow or sea they read.",
           "publish": true
         },
         {
@@ -22213,7 +22216,7 @@
     "MoistureDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1.",
+      "description": "Moisture for the materials: the drainage gathered through each sample mixed with fbm, 0 to 1.",
       "type": "object",
       "properties": {
         "flow": {
@@ -22261,113 +22264,122 @@
       },
       "additionalProperties": false
     },
-    "BiomeRuleDesc": {
+    "MaterialInput": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "A field a material band reads, made from the heights as the materials stage finds them.",
+      "type": "string",
+      "enum": [
+        "height",
+        "slope",
+        "convexity",
+        "wetness",
+        "moisture",
+        "flow",
+        "exposure",
+        "noise",
+        "water"
+      ],
+      "x-og-variants": {
+        "height": "Metres above the terrain's origin.",
+        "slope": "Degrees from level, 0 to 90.",
+        "convexity": "Metres the ground stands above the mean height of the square `convexity` metres wide around it: positive on crests and ridges, negative in hollows, gullies and at a cliff's foot.",
+        "wetness": "The topographic wetness index ln(a / tan slope) over the latest flow: about 0 to 4 on crests, 8 to 15 in wet hollows and valley floors. Needs a flow stage before.",
+        "moisture": "The moisture field (the stage's `moisture`), 0 to 1. Needs a flow stage before.",
+        "flow": "The upslope area draining through the sample, in m². Needs a flow stage before.",
+        "exposure": "The cosine between the ground's normal and the stage's `exposure` direction: 1 facing it, -1 facing away.",
+        "noise": "World-space fractal noise in -1..1 (the stage's `breakup` wavelength and octaves).",
+        "water": "Metres to the nearest river, lake or sea of the water stage before the materials (1000000 everywhere without one): 0 to a few metres for wet banks and shores."
+      }
+    },
+    "MaterialBand": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index.",
+      "description": "One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. `breakup` (in the input's unit) adds that input's own world-space noise first, so the edge wanders instead of tracing the field's contour; every band on one input shares its noise, so two rules meeting there move together.",
+      "type": "object",
+      "properties": {
+        "input": {
+          "$ref": "#/$defs/MaterialInput",
+          "description": "The field it reads.",
+          "default": "height"
+        },
+        "min": {
+          "type": "number",
+          "description": "The lowest value inside.",
+          "default": -1000000
+        },
+        "max": {
+          "type": "number",
+          "description": "The highest value inside.",
+          "default": 1000000
+        },
+        "fade": {
+          "type": "number",
+          "description": "How far past each end it fades out (smoothstep; 0 is a hard edge).",
+          "default": 0,
+          "minimum": 0
+        },
+        "breakup": {
+          "type": "number",
+          "description": "Amplitude of the input's breakup noise added before the band reads it (0: none).",
+          "default": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "MaterialRuleDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "One material rule: layer `layer` painted with `weight` times every band. A sample's layers take each rule's share of all the rules that reach it.",
       "type": "object",
       "properties": {
         "layer": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "Target terrain layer index (0 to 15).",
+          "description": "The terrain layer it paints (0 to 15).",
           "default": 0,
           "maximum": 15
         },
         "weight": {
           "type": "number",
-          "description": "Relative rule weight.",
+          "description": "Its weight against the other rules.",
           "default": 1,
           "minimum": 0,
-          "maximum": 1
+          "maximum": 1000000
         },
-        "altitudeMin": {
+        "bands": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MaterialBand"
+          },
+          "description": "Its conditions; none paints everywhere.",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "MaterialBreakupDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "The breakup noise the bands add to their inputs: world-space fbm.",
+      "type": "object",
+      "properties": {
+        "wavelength": {
           "type": "number",
-          "description": "Minimum altitude.",
-          "default": -1000000,
+          "description": "Metres across its largest features.",
+          "default": 48,
+          "minimum": 0.001,
           "x-og-unit": "m"
         },
-        "altitudeMax": {
-          "type": "number",
-          "description": "Maximum altitude.",
-          "default": 1000000,
-          "x-og-unit": "m"
-        },
-        "altitudeFade": {
-          "type": "number",
-          "description": "Fade band outside altitude range.",
-          "default": 2,
+        "octaves": {
+          "type": "integer",
           "minimum": 0,
-          "maximum": 1000000,
-          "x-og-unit": "m"
-        },
-        "slopeMin": {
-          "type": "number",
-          "description": "Minimum slope.",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 90,
-          "x-og-unit": "deg"
-        },
-        "slopeMax": {
-          "type": "number",
-          "description": "Maximum slope.",
-          "default": 90,
-          "minimum": 0,
-          "maximum": 90,
-          "x-og-unit": "deg"
-        },
-        "slopeFade": {
-          "type": "number",
-          "description": "Fade band outside slope range.",
+          "maximum": 4294967295,
+          "description": "Its octaves.",
           "default": 4,
-          "minimum": 0,
-          "maximum": 90,
-          "x-og-unit": "deg"
-        },
-        "moistureMin": {
-          "type": "number",
-          "description": "Minimum moisture (0 to 1).",
-          "default": 0,
-          "minimum": 0,
-          "maximum": 1
-        },
-        "moistureMax": {
-          "type": "number",
-          "description": "Maximum moisture (0 to 1).",
-          "default": 1,
-          "minimum": 0,
-          "maximum": 1
-        },
-        "moistureFade": {
-          "type": "number",
-          "description": "Fade band outside moisture range.",
-          "default": 0.1,
-          "minimum": 0,
-          "maximum": 1
-        },
-        "waterMin": {
-          "type": "number",
-          "description": "The nearest distance to water (a river, a lake or the sea of the water stage before the biomes; with none, everywhere is 1000000 m away): 0 to 2 paints a wet bank.",
-          "default": 0,
-          "minimum": 0,
-          "x-og-unit": "m"
-        },
-        "waterMax": {
-          "type": "number",
-          "description": "The farthest distance to water.",
-          "default": 1000000,
-          "minimum": 0,
-          "x-og-unit": "m"
-        },
-        "waterFade": {
-          "type": "number",
-          "description": "Fade band outside the water distance range.",
-          "default": 1,
-          "minimum": 0,
-          "maximum": 1000000,
-          "x-og-unit": "m"
+          "minimum": 1,
+          "maximum": 12
         }
       },
       "additionalProperties": false
@@ -22580,21 +22592,42 @@
       },
       "additionalProperties": false
     },
-    "BiomesDesc": {
+    "MaterialsDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "The biome control map: moisture, then each rule's weight on its layer's channel (the most any rule gives). Its pages cover the highest layer a rule names.",
+      "description": "The material control map: each rule's weight over the fields its bands read, normalised over the rules, written on its layer's channel. Its pages cover the highest layer a rule names.",
       "type": "object",
       "properties": {
         "moisture": {
           "$ref": "#/$defs/MoistureDesc",
-          "description": "How moisture is made.",
+          "description": "How the moisture input is made.",
+          "default": {}
+        },
+        "convexity": {
+          "type": "number",
+          "description": "Metres across the square the convexity input compares the ground with.",
+          "default": 24,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "exposure": {
+          "$ref": "#/$defs/Vector3",
+          "description": "The direction the exposure input measures against (y up), such as the sun's or the prevailing wind's.",
+          "default": {
+            "x": 0,
+            "y": 1,
+            "z": 0
+          }
+        },
+        "breakup": {
+          "$ref": "#/$defs/MaterialBreakupDesc",
+          "description": "The breakup noise.",
           "default": {}
         },
         "rules": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/BiomeRuleDesc"
+            "$ref": "#/$defs/MaterialRuleDesc"
           },
           "description": "The rules.",
           "default": []
@@ -22869,7 +22902,7 @@
               "type": "null"
             }
           ],
-          "description": "The control-map layer the plots paint, over what the biomes painted (0 to 15); absent paints none.",
+          "description": "The control-map layer the plots paint, over what the materials painted (0 to 15); absent paints none.",
           "default": null
         }
       },
@@ -22969,7 +23002,7 @@
               "type": "null"
             }
           ],
-          "description": "The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15.",
+          "description": "The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the materials painted; absent paints none. 0 to 15.",
           "default": null
         }
       },
@@ -23147,7 +23180,7 @@
           "x-og-payload": "ShoreDesc"
         },
         {
-          "description": "Routes the heights as they stand (depressions filled) to the edge and the sea. Water and biomes read the latest flow; list it again after a step whose drainage they should see.",
+          "description": "Routes the heights as they stand (depressions filled) to the edge and the sea. Water and the materials' wetness, moisture and flow read the latest flow; list it again after a step whose drainage they should see.",
           "type": "object",
           "properties": {
             "kind": {
@@ -23331,21 +23364,42 @@
           "x-og-payload": "PreserveDesc"
         },
         {
-          "description": "The biome control map, from the latest flow.",
+          "description": "The material control map over the heights as they stand.",
           "type": "object",
           "properties": {
             "kind": {
-              "const": "biomes"
+              "const": "materials"
             },
             "moisture": {
               "$ref": "#/$defs/MoistureDesc",
-              "description": "How moisture is made.",
+              "description": "How the moisture input is made.",
+              "default": {}
+            },
+            "convexity": {
+              "type": "number",
+              "description": "Metres across the square the convexity input compares the ground with.",
+              "default": 24,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "exposure": {
+              "$ref": "#/$defs/Vector3",
+              "description": "The direction the exposure input measures against (y up), such as the sun's or the prevailing wind's.",
+              "default": {
+                "x": 0,
+                "y": 1,
+                "z": 0
+              }
+            },
+            "breakup": {
+              "$ref": "#/$defs/MaterialBreakupDesc",
+              "description": "The breakup noise.",
               "default": {}
             },
             "rules": {
               "type": "array",
               "items": {
-                "$ref": "#/$defs/BiomeRuleDesc"
+                "$ref": "#/$defs/MaterialRuleDesc"
               },
               "description": "The rules.",
               "default": []
@@ -23355,7 +23409,7 @@
             "kind"
           ],
           "additionalProperties": false,
-          "x-og-payload": "BiomesDesc"
+          "x-og-payload": "MaterialsDesc"
         },
         {
           "description": "Roads routed over the heights and conformed into them.",
@@ -23452,7 +23506,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15.",
+              "description": "The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the materials painted; absent paints none. 0 to 15.",
               "default": null
             }
           },
@@ -23556,7 +23610,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The control-map layer the plots paint, over what the biomes painted (0 to 15); absent paints none.",
+              "description": "The control-map layer the plots paint, over what the materials painted (0 to 15); absent paints none.",
               "default": null
             }
           },
@@ -23647,7 +23701,7 @@
     "HeightmapResult": {
       "x-og-kind": "struct",
       "x-og-module": "procgen",
-      "description": "Generated procedural heightfield and optional biome control map, ready for og.terrain.create.",
+      "description": "Generated procedural heightfield and optional material control map, ready for og.terrain.create.",
       "type": "object",
       "properties": {
         "columns": {
@@ -23696,7 +23750,7 @@
               "type": "null"
             }
           ],
-          "description": "RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given."
+          "description": "RGBA8 material control-map pages (`columns * rows * 4 * pages`), or null without a materials stage."
         },
         "settlement": {
           "$ref": "#/$defs/TerrainSettlement",

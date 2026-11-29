@@ -72,8 +72,11 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`FluvialErosionDesc`](procgen/type-FluvialErosionDesc.md) | desc struct |  | Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). |
 | [`ThermalErosionDesc`](procgen/type-ThermalErosionDesc.md) | desc struct |  | CFL-stable mass-conserving talus thermal erosion pass. |
 | [`TerrainWaterDesc`](procgen/type-TerrainWaterDesc.md) | desc struct |  | The terrain's water on the latest flow: lakes where the ground holds water, rivers down the drainage from where enough ground drains to them, their channels carved with banks, and each sample's dista… |
-| [`MoistureDesc`](procgen/type-MoistureDesc.md) | desc struct |  | Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1. |
-| [`BiomeRuleDesc`](procgen/type-BiomeRuleDesc.md) | desc struct |  | One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index. |
+| [`MoistureDesc`](procgen/type-MoistureDesc.md) | desc struct |  | Moisture for the materials: the drainage gathered through each sample mixed with fbm, 0 to 1. |
+| [`MaterialInput`](procgen/type-MaterialInput.md) | enum |  | A field a material band reads, made from the heights as the materials stage finds them. |
+| [`MaterialBand`](procgen/type-MaterialBand.md) | desc struct |  | One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. |
+| [`MaterialRuleDesc`](procgen/type-MaterialRuleDesc.md) | desc struct |  | One material rule: layer `layer` painted with `weight` times every band. |
+| [`MaterialBreakupDesc`](procgen/type-MaterialBreakupDesc.md) | desc struct |  | The breakup noise the bands add to their inputs: world-space fbm. |
 | [`TerrainChannelDesc`](procgen/type-TerrainChannelDesc.md) | desc struct |  | An authored valley or river centre line in terrain-local xyz metres. |
 | [`TerrainNoiseDesc`](procgen/type-TerrainNoiseDesc.md) | desc struct |  | The noise source: fbm with its domain warp over the terrain's own extent and the mask, normalised so its lowest and highest samples stand at minHeight and maxHeight. |
 | [`TerracesDesc`](procgen/type-TerracesDesc.md) | desc struct |  | Steps of `step` metres counted from `base`, each rising over the last `blend` of its step. |
@@ -81,7 +84,7 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`ClampDesc`](procgen/type-ClampDesc.md) | desc struct |  | Limits every height to a range. |
 | [`ChannelsDesc`](procgen/type-ChannelsDesc.md) | desc struct |  | Authored valley and river centre lines, carved after the steps before them. |
 | [`PreserveDesc`](procgen/type-PreserveDesc.md) | desc struct |  | Blends the heights back toward the source's: by the preserve weights given beside the desc (columns × rows in 0..1: 0 free, 1 the source's exact bits) and fully within `border` samples of the edge. |
-| [`BiomesDesc`](procgen/type-BiomesDesc.md) | desc struct |  | The biome control map: moisture, then each rule's weight on its layer's channel (the most any rule gives). |
+| [`MaterialsDesc`](procgen/type-MaterialsDesc.md) | desc struct |  | The material control map: each rule's weight over the fields its bands read, normalised over the rules, written on its layer's channel. |
 | [`RoadCostDesc`](procgen/type-RoadCostDesc.md) | desc struct |  | What a road costs to route: a move steeper than `grade` is never taken, so a climb goes across the slope and up a narrow valley as switchbacks; fordable water costs more per metre; water too deep to … |
 | [`SiteBand`](procgen/type-SiteBand.md) | struct |  | A band of one terrain measure for site scoring: 1 from `min` to `max`, falling to 0 over `fade` past either end. |
 | [`SitesDesc`](procgen/type-SitesDesc.md) | desc struct |  | Settlement sites chosen from the terrain: every sample scored by the product of its bands, then the best picked no closer than `spacing` to each other, best first (the flatter ground among equal scor… |
@@ -89,12 +92,12 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`RoadsDesc`](procgen/type-RoadsDesc.md) | desc struct |  | A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are gi… |
 | [`TerrainStage`](procgen/type-TerrainStage.md) | union |  | One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote. |
 | [`TerrainDesc`](procgen/type-TerrainDesc.md) | desc struct |  | A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). |
-| [`HeightmapResult`](procgen/type-HeightmapResult.md) | struct |  | Generated procedural heightfield and optional biome control map, ready for og.terrain.create. |
+| [`HeightmapResult`](procgen/type-HeightmapResult.md) | struct |  | Generated procedural heightfield and optional material control map, ready for og.terrain.create. |
 | [`TerrainSettlement`](procgen/type-TerrainSettlement.md) | struct |  | What a terrain's roads and plots stages laid, as a cooked `file.terrain` keeps it beside its heights: the shape a building or scatter asset that names the terrain by content ref reads. |
 | [`TerrainSite`](procgen/type-TerrainSite.md) | struct |  | A settlement site a roads stage chose. |
 | [`TerrainPlot`](procgen/type-TerrainPlot.md) | struct |  | A plot a plots stage laid: the ground a building, a yard or placement fills. |
 | [`TerrainRoad`](procgen/type-TerrainRoad.md) | struct |  | A road a roads stage laid, in terrain-local metres. |
-| [`og.procgen.heightmap`](procgen/fn-heightmap.md) | function | `(desc?: TerrainDesc, heights?: Float32Array \| null, preserve?: Float32Array \| null): Result<HeightmapResult>` | Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create). |
+| [`og.procgen.heightmap`](procgen/fn-heightmap.md) | function | `(desc?: TerrainDesc, heights?: Float32Array \| null, preserve?: Float32Array \| null): Result<HeightmapResult>` | Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and material control map as native TypedArrays (hand directly to og.terrain.create). |
 | [`TerrainVolumeKind`](procgen/type-TerrainVolumeKind.md) | enum |  | What a terrain volume does to the ground. |
 | [`TerrainVolume`](procgen/type-TerrainVolume.md) | desc struct |  | One volume carved into a terrain or added onto it, in terrain-local metres (the terrain centred on its entity, as og.terrain.create's heights). |
 | [`TerrainVolumeDesc`](procgen/type-TerrainVolumeDesc.md) | desc struct |  | A terrain's heights and the volumes carved into or added onto them, in order. |

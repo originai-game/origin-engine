@@ -4,8 +4,8 @@
 
 use super::water::{self, Lake, RiverPoint, Water, Waters};
 use super::{
-    Biome, Generated, Mask, Moisture, NoiseSource, biome_page, constraints, flow, moisture, noise,
-    shore, terraces,
+    Band, Generated, Input, Mask, Materials, NoiseSource, constraints, flow, material_inputs,
+    material_page, noise, shore, terraces,
 };
 use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store, Table};
 use crate::region::{Field, Lattice, Region};
@@ -39,8 +39,9 @@ pub enum Source {
 }
 
 /// One step of a recipe. Each reads the heights the step before it wrote;
-/// `Water` and `Biomes` also read the flow of the latest `Flow` step, and
-/// `Biomes` the distance to the water of the `Water` step before it.
+/// `Water`, and `Materials` bands on wetness, moisture or flow, also read
+/// the flow of the latest `Flow` step; `Materials` bands on water the
+/// distance to the water of the `Water` step before them.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     /// Fluvial erosion over the whole terrain (its edge and the sea are
@@ -76,8 +77,8 @@ pub enum Step {
     },
     /// Roads routed over the heights as they stand (their rivers from the
     /// latest flow, when there is one) and conformed into them; `layer`
-    /// paints their weight onto that control-map layer once the biomes
-    /// have made it. Points are terrain-centred metres.
+    /// paints their weight onto that control-map layer once the
+    /// materials have made it. Points are terrain-centred metres.
     Roads {
         roads: crate::road::Roads,
         layer: Option<u32>,
@@ -88,11 +89,8 @@ pub enum Step {
         plots: crate::settle::Plots,
         layer: Option<u32>,
     },
-    /// The control map: moisture from the flow and noise, then each rule.
-    Biomes {
-        moisture: Moisture,
-        rules: Vec<Biome>,
-    },
+    /// The material control map over the heights as they stand.
+    Materials(Materials),
 }
 
 impl Step {
@@ -109,7 +107,7 @@ impl Step {
             Step::Preserve { .. } => "preserve",
             Step::Roads { .. } => "roads",
             Step::Plots { .. } => "plots",
-            Step::Biomes { .. } => "biomes",
+            Step::Materials(_) => "materials",
         }
     }
 }
@@ -118,7 +116,7 @@ impl Step {
 pub struct Outputs {
     pub heights: Port,
     /// One RGBA8 page per four layers, up to the highest layer a rule
-    /// writes; empty without biomes.
+    /// paints; empty without a materials step.
     pub control: Vec<Port>,
     /// River lengths in metres, summed in order as `f32`.
     pub lengths: Vec<Port>,
@@ -227,7 +225,7 @@ impl Recipe {
                 step,
                 Step::Flow
                     | Step::Water(_)
-                    | Step::Biomes { .. }
+                    | Step::Materials(_)
                     | Step::Roads { .. }
                     | Step::Plots { .. }
             );
@@ -294,9 +292,9 @@ impl Recipe {
                     roads.check().map_err(|e| format!("stages[{i}]: {e}"))?;
                     if let Some(l) = layer {
                         whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-                        if !self.steps.iter().any(|s| matches!(s, Step::Biomes { .. })) {
+                        if !self.steps.iter().any(|s| matches!(s, Step::Materials(_))) {
                             return Err(format!(
-                                "stages[{i}]: a road layer paints the biomes' control map; list a biomes stage"
+                                "stages[{i}]: a road layer paints the materials' control map; list a materials stage"
                             ));
                         }
                     }
@@ -318,45 +316,57 @@ impl Recipe {
                     }
                     if let Some(l) = layer {
                         whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-                        if !self.steps.iter().any(|s| matches!(s, Step::Biomes { .. })) {
+                        if !self.steps.iter().any(|s| matches!(s, Step::Materials(_))) {
                             return Err(format!(
-                                "stages[{i}]: a plot layer paints the biomes' control map; list a biomes stage"
+                                "stages[{i}]: a plot layer paints the materials' control map; list a materials stage"
                             ));
                         }
                     }
                 }
-                Step::Biomes { moisture: m, rules } => {
-                    if !flowed {
+                Step::Materials(m) => {
+                    if m.reads_flow() && !flowed {
                         return Err(format!(
-                            "stages[{i}]: biomes read flow; list a flow stage before them"
+                            "stages[{i}]: a band on wetness, moisture or flow reads flow; list a flow stage before the materials"
                         ));
                     }
+                    let mo = &m.moisture;
                     for (key, v, lo, hi) in [
-                        ("moisture.flow", m.flow, 0.0, 1e6),
-                        ("moisture.scale", m.scale, 1e-3, 1e9),
-                        ("moisture.noise", m.noise, 0.0, 1e6),
-                        ("moisture.frequency", m.frequency, 1e-3, 1e4),
-                        ("moisture.lacunarity", m.lacunarity, 1.0, 8.0),
-                        ("moisture.gain", m.gain, 0.0, 1.0),
+                        ("moisture.flow", mo.flow, 0.0, 1e6),
+                        ("moisture.scale", mo.scale, 1e-3, 1e9),
+                        ("moisture.noise", mo.noise, 0.0, 1e6),
+                        ("moisture.frequency", mo.frequency, 1e-3, 1e4),
+                        ("moisture.lacunarity", mo.lacunarity, 1.0, 8.0),
+                        ("moisture.gain", mo.gain, 0.0, 1.0),
+                        ("convexity", m.convexity, 0.0, 1e6),
+                        ("breakup.wavelength", m.breakup.wavelength, 1e-3, 1e7),
                     ] {
                         number(&at(key), v, lo, hi)?;
                     }
-                    for (j, b) in rules.iter().enumerate() {
+                    whole(&at("breakup.octaves"), m.breakup.octaves, 1, 12)?;
+                    if m.exposure.iter().any(|v| !v.is_finite()) {
+                        return Err(format!("{}: must be finite", at("exposure")));
+                    }
+                    if m.rules.is_empty() {
+                        return Err(format!("{}: at least one rule", at("rules")));
+                    }
+                    for (j, r) in m.rules.iter().enumerate() {
                         let at = |key: &str| format!("stages[{i}].rules[{j}].{key}");
-                        whole(&at("layer"), b.layer, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-                        for (key, v, hi) in [
-                            ("weight", b.weight, 1.0),
-                            ("altitudeFade", b.altitude_fade, 1e6),
-                            ("slopeFade", b.slope_fade, 90.0),
-                            ("moistureFade", b.moisture_fade, 1.0),
-                            ("waterFade", b.water_fade, 1e6),
-                        ] {
-                            number(&at(key), v, 0.0, hi)?;
+                        whole(&at("layer"), r.layer, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
+                        number(&at("weight"), r.weight, 0.0, 1e6)?;
+                        for (
+                            k,
+                            Band {
+                                range: rg,
+                                fade,
+                                breakup,
+                                ..
+                            },
+                        ) in r.bands.iter().enumerate()
+                        {
+                            range(&at(&format!("bands[{k}].range")), *rg)?;
+                            number(&at(&format!("bands[{k}].fade")), *fade, 0.0, 1e9)?;
+                            number(&at(&format!("bands[{k}].breakup")), *breakup, -1e9, 1e9)?;
                         }
-                        range(&at("altitude"), b.altitude)?;
-                        range(&at("slope"), b.slope)?;
-                        range(&at("moisture"), b.moisture)?;
-                        range(&at("water"), b.water)?;
                     }
                 }
             }
@@ -364,8 +374,8 @@ impl Recipe {
         Ok(())
     }
 
-    /// The stage graph: one node per step (biomes: moisture, then a node
-    /// per control page).
+    /// The stage graph: one node per step (materials: one node writing
+    /// every control page).
     pub fn graph(&self) -> Result<(Graph, Outputs), String> {
         let mut g = Graph::new();
         let size = self.extent();
@@ -495,37 +505,48 @@ impl Recipe {
                     plots.push((g.port(at, "mask")?, g.port(at, "plots")?, *layer));
                     at
                 }
-                Step::Biomes { moisture, rules } => {
-                    let [_, _, a, _] = needs_flow()?;
-                    let m = g.add(
-                        MoistureStage {
-                            moisture: *moisture,
-                            longer: size[0].max(size[1]),
-                        },
-                        &[a],
-                    )?;
-                    let m = g.port(m, "moisture")?;
-                    let w = match shore {
-                        Some(p) => p,
-                        None => {
-                            let at = g.add(DryStage, &[])?;
-                            g.port(at, "shore")?
-                        }
-                    };
-                    let pages = rules
+                Step::Materials(m) => {
+                    let pages = m
+                        .rules
                         .iter()
-                        .map(|b| (b.layer as usize).min(MAX_TERRAIN_LAYERS - 1) / 4 + 1)
+                        .map(|r| (r.layer as usize).min(MAX_TERRAIN_LAYERS - 1) / 4 + 1)
                         .max()
                         .unwrap_or(1);
-                    for page in 0..pages {
-                        let at = g.add(
-                            BiomesStage {
-                                page: page as u32,
-                                rules: rules.clone(),
-                            },
-                            &[heights, m, w],
-                        )?;
-                        control.push(g.port(at, "control")?);
+                    let stage = MaterialsStage {
+                        materials: m.clone(),
+                        pages,
+                        flow: m.reads_flow(),
+                        water: m.reads(Input::Water),
+                        longer: size[0].max(size[1]),
+                        reach: {
+                            let l = self.lattice();
+                            let half = |d: f64| {
+                                ((f64::from(m.convexity) * 0.5 / d.max(1e-6)).round() as u32).max(1)
+                            };
+                            if m.reads(Input::Convexity) {
+                                half(l.spacing[0]).max(half(l.spacing[1]))
+                            } else {
+                                1
+                            }
+                        },
+                    };
+                    let mut inputs = vec![heights];
+                    if stage.flow {
+                        let [_, _, a, _] = needs_flow()?;
+                        inputs.push(a);
+                    }
+                    if stage.water {
+                        inputs.push(match shore {
+                            Some(p) => p,
+                            None => {
+                                let at = g.add(DryStage, &[])?;
+                                g.port(at, "shore")?
+                            }
+                        });
+                    }
+                    let at = g.add(stage, &inputs)?;
+                    for port in &PAGES[..pages] {
+                        control.push(g.port(at, port)?);
                     }
                     continue;
                 }
@@ -548,7 +569,7 @@ impl Recipe {
 
     /// Runs the recipe, reading and keeping finished steps in `store`.
     /// `stage` sees the heights after each step that writes them, by its
-    /// kind (first the source's), then `biomes` with the final heights
+    /// kind (first the source's), then `materials` with the final heights
     /// once the control map is made.
     pub fn run(
         &self,
@@ -651,7 +672,7 @@ impl Recipe {
             None => None,
         };
         if control.is_some() {
-            stage("biomes", &heights);
+            stage("materials", &heights);
         }
         Ok(Generated {
             heights,
@@ -1143,110 +1164,104 @@ impl Stage for PreserveStage {
     }
 }
 
-struct MoistureStage {
-    moisture: Moisture,
-    /// The terrain's longer extent, which the noise's frequency spans.
+const PAGES: [&str; MAX_TERRAIN_LAYERS / 4] = ["control0", "control1", "control2", "control3"];
+
+/// The materials over the heights (and the latest flow's gathered samples,
+/// when a band reads it): every control page in one node, so the fields the
+/// bands read are made once.
+struct MaterialsStage {
+    materials: Materials,
+    pages: usize,
+    flow: bool,
+    /// Whether a band reads the distance to water (the water stage's
+    /// `shore`, or everywhere far without one).
+    water: bool,
+    /// The terrain's longer extent in metres: moisture's noise scale.
     longer: f32,
+    /// Samples the local inputs read around each one: the gradients' 1,
+    /// or convexity's half box. Flow and the distance to water come in as
+    /// fields, so a tile with this halo paints its edge exactly.
+    reach: u32,
 }
 
-impl Stage for MoistureStage {
-    slots!("moisture", ["gathered"], ["moisture"], Reach::Local(0));
+impl Stage for MaterialsStage {
+    fn kind(&self) -> &'static str {
+        "materials"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        match (self.flow, self.water) {
+            (true, true) => &["heights", "gathered", "shore"],
+            (true, false) => &["heights", "gathered"],
+            (false, true) => &["heights", "shore"],
+            (false, false) => &["heights"],
+        }
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        &PAGES[..self.pages]
+    }
+    fn reach(&self) -> Reach {
+        Reach::Local(self.reach)
+    }
     fn params(&self, h: &mut StableHasher) {
-        let Moisture {
-            flow,
-            scale,
-            noise,
-            frequency,
-            lacunarity,
-            gain,
-        } = self.moisture;
+        let Materials {
+            moisture: mo,
+            convexity,
+            exposure,
+            breakup,
+            rules,
+        } = &self.materials;
         float(
             h,
-            &[self.longer, flow, scale, noise, frequency, lacunarity, gain],
+            &[
+                mo.flow,
+                mo.scale,
+                mo.noise,
+                mo.frequency,
+                mo.lacunarity,
+                mo.gain,
+                *convexity,
+                self.longer,
+            ],
         );
-    }
-    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
-        let a = &i[0].f32()?.data;
-        let (cols, rows) = (cx.region.columns(), cx.region.rows());
-        let v = moisture(
-            &self.moisture,
-            a,
-            cols,
-            rows,
-            cell(cx),
-            self.longer,
-            cx.seed,
-        );
-        Ok(vec![Layer::F32(Field {
-            region: cx.region,
-            data: v,
-        })])
-    }
-}
-
-struct BiomesStage {
-    page: u32,
-    rules: Vec<Biome>,
-}
-
-impl Stage for BiomesStage {
-    // Slopes clamp at the region's edge, so global.
-    slots!(
-        "biomes",
-        ["heights", "moisture", "shore"],
-        ["control"],
-        Reach::Global
-    );
-    fn params(&self, h: &mut StableHasher) {
-        h.write_u32(self.page);
-        h.write_u64(self.rules.len() as u64);
-        for &Biome {
-            layer,
-            weight,
-            altitude,
-            altitude_fade,
-            slope,
-            slope_fade,
-            moisture,
-            moisture_fade,
-            water,
-            water_fade,
-        } in &self.rules
-        {
-            h.write_u32(layer);
-            float(
-                h,
-                &[
-                    weight,
-                    altitude[0],
-                    altitude[1],
-                    altitude_fade,
-                    slope[0],
-                    slope[1],
-                    slope_fade,
-                    moisture[0],
-                    moisture[1],
-                    moisture_fade,
-                    water[0],
-                    water[1],
-                    water_fade,
-                ],
-            );
+        float(h, exposure);
+        float(h, &[breakup.wavelength]);
+        h.write_u32(breakup.octaves);
+        h.write_u64(rules.len() as u64);
+        for r in rules {
+            h.write_u32(r.layer);
+            float(h, &[r.weight]);
+            h.write_u64(r.bands.len() as u64);
+            for b in &r.bands {
+                h.write_u32(Input::ALL.iter().position(|&i| i == b.input).unwrap_or(0) as u32);
+                float(h, &[b.range[0], b.range[1], b.fade, b.breakup]);
+            }
         }
     }
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
-        let page = biome_page(
-            &self.rules,
-            self.page as usize,
+        let gathered = if self.flow { Some(i[1].f32()?) } else { None };
+        let water = if self.water {
+            Some(i[i.len() - 1].f32()?)
+        } else {
+            None
+        };
+        let inputs = material_inputs(
+            &self.materials,
+            cx.lattice,
             i[0].f32()?,
-            i[1].f32()?,
-            i[2].f32()?,
-            cell(cx),
-        );
-        Ok(vec![Layer::Rgba8(Field {
-            region: cx.region,
-            data: page,
-        })])
+            gathered,
+            water,
+            self.longer,
+            cx.seed,
+        )?;
+        (0..self.pages)
+            .map(|page| {
+                let data = material_page(&self.materials, page, &inputs, cx.lattice, cx.seed)?;
+                Ok(Layer::Rgba8(Field {
+                    region: cx.region,
+                    data,
+                }))
+            })
+            .collect()
     }
 }
 

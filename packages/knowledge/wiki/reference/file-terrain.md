@@ -5,7 +5,7 @@
 
 A terrain's source, processing and material declarations. Sample counts, ascending bands, channels, layer indices and projected edits remain domain validation; this does not run or replace the existing terrain cooker.
 
-Also known as: generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, landscape, world generation, Unity Terrain, Gaea, World Machine
+Also known as: generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, materials, terrain texturing, landscape, world generation, Unity Terrain, Gaea, World Machine
 
 #### Example: `content/terrain/island.ts`
 
@@ -17,8 +17,8 @@ import { file } from "@origingame/engine/author";
 // A generated island: noise under an island mask, eroded by water and
 // slope, a sea level and shore band, lakes and rivers where the drainage
 // gathers (channels carved with banks), and three layers placed by slope
-// and the distance to water (grass on the flats, rock on the cliffs, wet
-// earth along the banks).
+// and the distance to water, the edges broken up by noise (grass on the
+// flats, rock on the cliffs, wet earth along the banks).
 export default file.terrain({
   generate: {
     size: { x: 256, y: 256 }, columns: 129, rows: 129, seed: 11, sea: 0,
@@ -33,14 +33,11 @@ export default file.terrain({
       { kind: "clamp", minHeight: -12, maxHeight: 40 },
       { kind: "flow" },
       { kind: "water", source: 4000, width: 2, bank: 2 },
-      {
-        kind: "biomes",
-        rules: [
-          { layer: 0, slopeMax: 28 },
-          { layer: 1, slopeMin: 28 },
-          { layer: 2, waterMax: 2, waterFade: 2, slopeMax: 35 },
-        ],
-      },
+      { kind: "materials", rules: [
+        { layer: 0, bands: [{ input: "slope", max: 28, fade: 4, breakup: 4 }] },
+        { layer: 1, bands: [{ input: "slope", min: 28, max: 90, fade: 4, breakup: 4 }] },
+        { layer: 2, bands: [{ input: "water", max: 2, fade: 2, breakup: 1 }, { input: "slope", max: 35, fade: 4 }] },
+      ] },
     ],
   },
   layers: [
@@ -61,7 +58,7 @@ export type Input = ({
 readonly "albedoArray"?: (((InputDefinitions["ContentRef"])) | ((null)));
 readonly "castShadows"?: ((boolean) | (null));
 readonly "collision"?: ((boolean) | (null));
-/** RGBA control images, one per four layers. Exclusive with biome rules. */
+/** RGBA control images, one per four layers. Exclusive with a materials stage. */
 readonly "control"?: ((ReadonlyArray<(string)> | (number extends ((string)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 /** Brushes and stamps in their written order, after generation/processing. */
 readonly "edits"?: ((ReadonlyArray<(InputDefinitions["TerrainEdit"])> | (number extends ((InputDefinitions["TerrainEdit"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
@@ -378,6 +375,8 @@ readonly "altitudeFade"?: ((number) | (null));
 readonly "antiTiling"?: ((number) | (null));
 readonly "cellVariation"?: ((number) | (null));
 readonly "color"?: ((ReadonlyArray<(number)> & { readonly length: 3 }) | (null));
+readonly "detail"?: ((number) | (null));
+readonly "detailStrength"?: ((number) | (null));
 readonly "displacement"?: ((number) | (null));
 readonly "heightContrast"?: ((number) | (null));
 readonly "macroVariation"?: ((number) | (null));
@@ -388,6 +387,7 @@ readonly "projectSlope"?: ((number) | (null));
 readonly "roughness"?: ((number) | (null));
 readonly "slope"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 readonly "slopeFade"?: ((number) | (null));
+readonly "surfaceOnly"?: ((boolean) | (null));
 readonly "tile"?: ((number) | (null));
 readonly "triplanar"?: ((boolean) | (null));
 });
@@ -427,37 +427,6 @@ readonly "radius"?: (number);
 readonly "tubularSegments"?: (number);
 /** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
 readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
-});
-/** One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index. */
-readonly "og.BiomeRuleDesc": ({
-/** Fade band outside altitude range. */
-readonly "altitudeFade"?: (number);
-/** Maximum altitude. */
-readonly "altitudeMax"?: (number);
-/** Minimum altitude. */
-readonly "altitudeMin"?: (number);
-/** Target terrain layer index (0 to 15). */
-readonly "layer"?: (number);
-/** Fade band outside moisture range. */
-readonly "moistureFade"?: (number);
-/** Maximum moisture (0 to 1). */
-readonly "moistureMax"?: (number);
-/** Minimum moisture (0 to 1). */
-readonly "moistureMin"?: (number);
-/** Fade band outside slope range. */
-readonly "slopeFade"?: (number);
-/** Maximum slope. */
-readonly "slopeMax"?: (number);
-/** Minimum slope. */
-readonly "slopeMin"?: (number);
-/** Fade band outside the water distance range. */
-readonly "waterFade"?: (number);
-/** The farthest distance to water. */
-readonly "waterMax"?: (number);
-/** The nearest distance to water (a river, a lake or the sea of the water stage before the biomes; with none, everywhere is 1000000 m away): 0 to 2 paints a wet bank. */
-readonly "waterMin"?: (number);
-/** Relative rule weight. */
-readonly "weight"?: (number);
 });
 /** A box centred at the origin, as three.js BoxGeometry(width, height, depth). */
 readonly "og.BoxGeometryDesc": ({
@@ -643,6 +612,37 @@ readonly "segments"?: (number);
 /** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
 readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
 });
+/** One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. `breakup` (in the input's unit) adds that input's own world-space noise first, so the edge wanders instead of tracing the field's contour; every band on one input shares its noise, so two rules meeting there move together. */
+readonly "og.MaterialBand": ({
+/** Amplitude of the input's breakup noise added before the band reads it (0: none). */
+readonly "breakup"?: (number);
+/** How far past each end it fades out (smoothstep; 0 is a hard edge). */
+readonly "fade"?: (number);
+/** The field it reads. */
+readonly "input"?: (InputDefinitions["og.MaterialInput"]);
+/** The highest value inside. */
+readonly "max"?: (number);
+/** The lowest value inside. */
+readonly "min"?: (number);
+});
+/** The breakup noise the bands add to their inputs: world-space fbm. */
+readonly "og.MaterialBreakupDesc": ({
+/** Its octaves. */
+readonly "octaves"?: (number);
+/** Metres across its largest features. */
+readonly "wavelength"?: (number);
+});
+/** A field a material band reads, made from the heights as the materials stage finds them. */
+readonly "og.MaterialInput": ("height" | "slope" | "convexity" | "wetness" | "moisture" | "flow" | "exposure" | "noise" | "water") & (string);
+/** One material rule: layer `layer` painted with `weight` times every band. A sample's layers take each rule's share of all the rules that reach it. */
+readonly "og.MaterialRuleDesc": ({
+/** Its conditions; none paints everywhere. */
+readonly "bands"?: (ReadonlyArray<(InputDefinitions["og.MaterialBand"])> | (number extends ((InputDefinitions["og.MaterialBand"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** The terrain layer it paints (0 to 15). */
+readonly "layer"?: (number);
+/** Its weight against the other rules. */
+readonly "weight"?: (number);
+});
 /** Geometries placed and merged into one, as three.js BufferGeometryUtils.mergeGeometries after applying each part's matrix: a prop of parts drawn in one draw, a mirrored half, an array (the same part at several placements). Normals follow each placement; a mirrored part turns its triangles so they still face out. Vertex colours are kept when any part has them. */
 readonly "og.MergeGeometriesDesc": ({
 /** Whether og.render.updateGeometry may rewrite it later. */
@@ -656,7 +656,7 @@ readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
 });
 /** The world axis a part is mirrored along, after its placement. */
 readonly "og.MirrorAxis": ("none" | "x" | "y" | "z") & (string);
-/** Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1. */
+/** Moisture for the materials: the drainage gathered through each sample mixed with fbm, 0 to 1. */
 readonly "og.MoistureDesc": ({
 /** Weight of drainage flow accumulation. */
 readonly "flow"?: (number);
@@ -949,7 +949,7 @@ readonly "steps"?: (number);
 readonly "tile"?: (number);
 /** Uplift per step on every sample that is not an outlet. */
 readonly "uplift"?: (number);
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "depth"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "talus"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "depth"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "talus"?: never; readonly "width"?: never; }) | ((({
 /** Relaxation passes. */
 readonly "iterations"?: (number);
 readonly "kind": ("thermal");
@@ -957,7 +957,7 @@ readonly "kind": ("thermal");
 readonly "rate"?: (number);
 /** Angle of repose above which rock/soil slumps. */
 readonly "talus"?: (number);
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 /** The height the steps count from (a noise source's minHeight keeps its lowest sample on a step). */
 readonly "base"?: (number);
 /** The rising share of each step. */
@@ -965,13 +965,13 @@ readonly "blend"?: (number);
 readonly "kind": ("terraces");
 /** Step height. */
 readonly "step"?: (number);
-})) & { readonly "bank"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 readonly "kind": ("shore");
 /** The band's half width in height. */
 readonly "width"?: (number);
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; }) | ((({
 readonly "kind": ("flow");
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 /** The bank's run from the water's edge up to the ground at a river's source, growing with its width; a river cut deep gets a longer bank, never steeper than about 35 degrees. */
 readonly "bank"?: (number);
 /** A river's depth at its source; it deepens as the ground draining to it to the power 0.4. */
@@ -995,26 +995,32 @@ readonly "roughness"?: (number);
 readonly "source"?: (number);
 /** A river's width at its source; it widens as the square root of the ground draining to it (Leopold & Maddock 1953). */
 readonly "width"?: (number);
-})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxHeight"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; }) | ((({
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxHeight"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; }) | ((({
 readonly "kind": ("clamp");
 /** The highest height kept. */
 readonly "maxHeight"?: (number);
 /** The lowest height kept. */
 readonly "minHeight"?: (number);
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 readonly "kind": ("channels");
 /** The lines; their river segments' lengths add to riverLength. */
 readonly "lines"?: (ReadonlyArray<(InputDefinitions["og.TerrainChannelDesc"])> | (number extends ((InputDefinitions["og.TerrainChannelDesc"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 /** Width in samples of the edge band pinned to the source; it overrides the weights. */
 readonly "border"?: (number);
 readonly "kind": ("preserve");
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
-readonly "kind": ("biomes");
-/** How moisture is made. */
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+/** The breakup noise. */
+readonly "breakup"?: (InputDefinitions["og.MaterialBreakupDesc"]);
+/** Metres across the square the convexity input compares the ground with. */
+readonly "convexity"?: (number);
+/** The direction the exposure input measures against (y up), such as the sun's or the prevailing wind's. */
+readonly "exposure"?: (InputDefinitions["og.Vector3"]);
+readonly "kind": ("materials");
+/** How the moisture input is made. */
 readonly "moisture"?: (InputDefinitions["og.MoistureDesc"]);
 /** The rules. */
-readonly "rules"?: (ReadonlyArray<(InputDefinitions["og.BiomeRuleDesc"])> | (number extends ((InputDefinitions["og.BiomeRuleDesc"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+readonly "rules"?: (ReadonlyArray<(InputDefinitions["og.MaterialRuleDesc"])> | (number extends ((InputDefinitions["og.MaterialRuleDesc"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 })) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 /** What routing costs. */
 readonly "cost"?: (InputDefinitions["og.RoadCostDesc"]);
@@ -1023,7 +1029,7 @@ readonly "deep"?: (number);
 /** Samples of gathered flow at which a river is water a road fords; 0: rivers are not water. */
 readonly "ford"?: (number);
 readonly "kind": ("roads");
-/** The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15. */
+/** The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the materials painted; absent paints none. 0 to 15. */
 readonly "layer"?: (((number)) | ((null)));
 /** Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree). */
 readonly "loops"?: (number);
@@ -1039,13 +1045,13 @@ readonly "simplify"?: (number);
 readonly "sites"?: (((InputDefinitions["og.SitesDesc"])) | ((null)));
 /** Metres the road's height is smoothed over along it. */
 readonly "smooth"?: (number);
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "slope"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "slope"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 /** Metres a levelled plot blends back to the ground over. */
 readonly "bank"?: (number);
 /** Metres between two plots along a road. */
 readonly "gap"?: (number);
 readonly "kind": ("plots");
-/** The control-map layer the plots paint, over what the biomes painted (0 to 15); absent paints none. */
+/** The control-map layer the plots paint, over what the materials painted (0 to 15); absent paints none. */
 readonly "layer"?: (((number)) | ((null)));
 /** Level each plot to its mean height. */
 readonly "level"?: (boolean);
@@ -1065,7 +1071,7 @@ readonly "seed"?: (number);
 readonly "setback"?: (number);
 /** The steepest a plot's ground may be. */
 readonly "slope"?: (number);
-})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }));
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }));
 /** A torus in the xy plane around +Z, as three.js TorusGeometry(radius, tube, radialSegments, tubularSegments, arc). */
 readonly "og.TorusGeometryDesc": ({
 /** How far around the ring goes. */

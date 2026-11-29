@@ -28,4 +28,4 @@ pub enum BuildingSize {
 }
 ```
 
-<sub>Module `procgen` line 2057</sub>
+<sub>Module `procgen` line 2064</sub>

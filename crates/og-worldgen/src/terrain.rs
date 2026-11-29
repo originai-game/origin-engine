@@ -1,7 +1,7 @@
-//! Procedural terrain heightfield and biome control-map generator:
+//! Procedural terrain heightfield and material control-map generator:
 //! fractal Perlin noise with domain warp, island or ridge mask, fluvial
 //! and thermal erosion ([`crate::simulate`]), terraces, a sea level with its shore flattened, lakes
-//! and rivers where the water gathers ([`water`]), and biome rules writing the control map.
+//! and rivers where the water gathers ([`water`]), and material rules writing the control map.
 //!
 //! **Determinism.** Every step uses only IEEE-exact arithmetic (`+`, `-`,
 //! `*`, `/`, `sqrt`, `floor`, `min`, `max`, comparisons) and integer
@@ -74,47 +74,127 @@ impl Default for Moisture {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Biome {
-    pub layer: u32,
-    pub weight: f32,
-    pub altitude: [f32; 2],
-    pub altitude_fade: f32,
-    pub slope: [f32; 2],
-    pub slope_fade: f32,
-    pub moisture: [f32; 2],
-    pub moisture_fade: f32,
-    /// Metres from the nearest water (the latest water stage's rivers,
-    /// lakes and sea; 1e6 without one).
-    pub water: [f32; 2],
-    pub water_fade: f32,
+/// A field a material rule's band reads, each made from the heights as
+/// the materials step finds them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Input {
+    /// Metres above the terrain's origin.
+    Height,
+    /// Degrees from level, 0 to 90.
+    Slope,
+    /// Metres the ground stands above the mean of the square
+    /// [`Materials::convexity`] metres wide around it: positive on crests
+    /// and ridges, negative in hollows, gullies and at the foot of a cliff.
+    Convexity,
+    /// The topographic wetness index `ln(a / tan β)` over the latest flow
+    /// ([`crate::analyse::wetness`]): high in wet hollows and valley floors.
+    Wetness,
+    /// The moisture field ([`Moisture`]), 0 to 1.
+    Moisture,
+    /// The upslope area draining through the sample, in m².
+    Flow,
+    /// The cosine between the ground's normal and [`Materials::exposure`].
+    Exposure,
+    /// World-space fractal noise in -1..1 ([`Materials::breakup`]).
+    Noise,
+    /// Metres to the nearest water: the rivers, lakes and sea of the water
+    /// stage before the materials (1e6 everywhere without one), so banks
+    /// and shores take wet ground.
+    Water,
 }
 
-impl Default for Biome {
-    fn default() -> Self {
-        Biome {
-            layer: 0,
-            weight: 1.0,
-            altitude: [-1.0e6, 1.0e6],
-            altitude_fade: 2.0,
-            slope: [0.0, 90.0],
-            slope_fade: 4.0,
-            moisture: [0.0, 1.0],
-            moisture_fade: 0.1,
-            water: [0.0, 1.0e6],
-            water_fade: 1.0,
-        }
+impl Input {
+    /// Every input, in the order their breakup noises are seeded.
+    pub const ALL: [Input; 9] = [
+        Input::Height,
+        Input::Slope,
+        Input::Convexity,
+        Input::Wetness,
+        Input::Moisture,
+        Input::Flow,
+        Input::Exposure,
+        Input::Noise,
+        Input::Water,
+    ];
+
+    fn index(self) -> usize {
+        Input::ALL.iter().position(|&i| i == self).unwrap_or(0)
+    }
+
+    /// Whether it reads the latest flow step.
+    pub fn reads_flow(self) -> bool {
+        matches!(self, Input::Wetness | Input::Moisture | Input::Flow)
     }
 }
 
-/// A generated heightfield and optional biome control map.
+/// One condition of a material rule: `input` inside `range`, fading to
+/// nothing over `fade` beyond each end, after the input's own breakup
+/// noise times `breakup` (in the input's unit) is added to it, so the
+/// edge wanders instead of following the field's contour. Every band of
+/// one input shares that input's noise: two rules meeting at the same
+/// value of it move together, with no gap or overlap between them.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Band {
+    pub input: Input,
+    pub range: [f32; 2],
+    pub fade: f32,
+    pub breakup: f32,
+}
+
+/// A rule painting layer `layer` with `weight` times every band.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MaterialRule {
+    pub layer: u32,
+    pub weight: f32,
+    pub bands: Vec<Band>,
+}
+
+/// The breakup noise: fbm of `octaves` with features `wavelength` metres
+/// across, in world space (a sample's value depends on its position
+/// alone).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Breakup {
+    pub wavelength: f32,
+    pub octaves: u32,
+}
+
+/// The material map: each rule's share of the rules that reach a sample
+/// ([`crate::classify::biomes`]'s normalisation), summed on its layer's
+/// channel of the control map.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Materials {
+    pub moisture: Moisture,
+    /// Metres across the square [`Input::Convexity`] averages over.
+    pub convexity: f32,
+    /// The direction [`Input::Exposure`] measures against (y up).
+    pub exposure: [f32; 3],
+    pub breakup: Breakup,
+    pub rules: Vec<MaterialRule>,
+}
+
+impl Materials {
+    /// Whether any band reads `input`.
+    pub fn reads(&self, input: Input) -> bool {
+        self.rules
+            .iter()
+            .flat_map(|r| &r.bands)
+            .any(|b| b.input == input)
+    }
+
+    /// Whether any band reads the latest flow.
+    pub fn reads_flow(&self) -> bool {
+        Input::ALL.iter().any(|&i| i.reads_flow() && self.reads(i))
+    }
+}
+
+/// A generated heightfield and optional material control map.
 #[derive(Clone, Debug)]
 pub struct Generated {
     /// Metres above the origin, row-major from -z to +z and -x to +x.
     pub heights: Vec<f32>,
-    /// The biomes' control map (`columns` × `rows` RGBA8 per page of four
-    /// layers, enough pages for the highest layer a biome writes), with
-    /// biomes.
+    /// The materials' control map (`columns` × `rows` RGBA8 per page of
+    /// four layers, enough pages for the highest layer a rule paints), with
+    /// a materials step.
     pub control: Option<Vec<u8>>,
     /// The rivers' length in metres along their centrelines.
     pub river_length: f32,
@@ -563,90 +643,229 @@ fn flow(
 /// Moisture in 0..1: the flow gathered through each sample, eased by
 /// `scale`, mixed with fbm of `frequency` features across the terrain's
 /// longer extent.
-#[allow(clippy::too_many_arguments)]
+/// The noise is placed by each sample's lattice position, so a tile of the
+/// terrain reads the same values as the whole.
 fn moisture(
     m: &Moisture,
-    gathered: &[f32],
-    cols: usize,
-    rows: usize,
-    cell: [f32; 2],
+    gathered: &Field<f32>,
+    lattice: &Lattice,
     longer: f32,
     seed: u32,
-) -> Vec<f32> {
-    let mut out = vec![0.0f32; cols * rows];
-    for r in 0..rows {
-        for c in 0..cols {
-            let i = r * cols + c;
-            let a = gathered[i];
-            let flow = a / (a + m.scale.max(1e-3));
-            let (x, y) = (
-                c as f32 * cell[0] / longer * m.frequency,
-                r as f32 * cell[1] / longer * m.frequency,
-            );
-            let noise = 0.5 + 0.5 * fbm(seed ^ 0x6d6f_6973, x, y, 4, m.lacunarity, m.gain).0;
-            let weights = m.flow + m.noise;
-            out[i] = if weights > 0.0 {
-                ((m.flow * flow + m.noise * noise) / weights).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
+) -> Field<f32> {
+    let region = gathered.region;
+    let k = f64::from(m.frequency) / f64::from(longer.max(1e-6));
+    Field::from_fn(region, |c, r| {
+        let a = gathered.at(c, r);
+        let flow = a / (a + m.scale.max(1e-3));
+        let [x, z] = lattice.position(region.index(c, r));
+        let (x, z) = ((x * k) as f32, (z * k) as f32);
+        let noise = 0.5 + 0.5 * fbm(seed ^ 0x6d6f_6973, x, z, 4, m.lacunarity, m.gain).0;
+        let weights = m.flow + m.noise;
+        if weights > 0.0 {
+            ((m.flow * flow + m.noise * noise) / weights).clamp(0.0, 1.0)
+        } else {
+            0.0
         }
-    }
-    out
+    })
 }
 
-/// One page of the biomes' control map (layers `4 · page` to `4 · page +
-/// 3`): each rule a biome over the height, slope (degrees), moisture and
-/// distance-to-water fields ([`crate::classify::biomes`]), so a layer's channel is the share
-/// of all the rules that paint it (the shares sum to 1 where any rule
-/// reaches; all 0 where none does).
-fn biome_page(
-    rules: &[Biome],
-    page: usize,
+/// The inputs of a materials step over the final heights: each one a band
+/// reads, as a field (None for the rest). `gathered` is the latest flow's
+/// samples gathered through each sample, when a band reads it; `water` the
+/// distance to water, when a band reads it; `longer` the terrain's longer
+/// extent in metres (moisture's noise scale).
+pub(crate) fn material_inputs(
+    m: &Materials,
+    lattice: &Lattice,
     height: &Field<f32>,
-    moisture: &Field<f32>,
-    water: &Field<f32>,
-    cell: [f32; 2],
-) -> Vec<[u8; 4]> {
-    use crate::classify::{self, Band, Rule};
-    let lattice = Lattice {
-        spacing: [f64::from(cell[0]), f64::from(cell[1])],
+    gathered: Option<&Field<f32>>,
+    water: Option<&Field<f32>>,
+    longer: f32,
+    seed: u32,
+) -> Result<[Option<Field<f32>>; 9], String> {
+    use crate::analyse;
+    let region = height.region;
+    let cell = [lattice.spacing[0] as f32, lattice.spacing[1] as f32];
+    let flow = |what: &str| {
+        gathered.ok_or_else(|| format!("{what} reads flow; list a flow step before the materials"))
     };
-    let slope = crate::analyse::slope(&lattice, height);
-    let table: Vec<Rule> = rules
+    let mut out: [Option<Field<f32>>; 9] = Default::default();
+    for input in Input::ALL {
+        if !m.reads(input) {
+            continue;
+        }
+        let f = match input {
+            Input::Height => height.clone(),
+            Input::Slope => analyse::slope(lattice, height),
+            Input::Convexity => convexity(height, cell, m.convexity),
+            Input::Wetness => {
+                let a = flow("wetness")?;
+                analyse::wetness(lattice, height, &area(a, cell))
+            }
+            Input::Flow => area(flow("flow")?, cell),
+            Input::Moisture => moisture(&m.moisture, flow("moisture")?, lattice, longer, seed),
+            Input::Exposure => analyse::exposure(lattice, height, m.exposure),
+            Input::Noise => breakup_noise(lattice, region, &m.breakup, seed, Input::Noise),
+            Input::Water => water
+                .ok_or("water: the materials read no distance to water")?
+                .clone(),
+        };
+        out[input.index()] = Some(f);
+    }
+    Ok(out)
+}
+
+/// Samples gathered (a count) as upslope area in m².
+fn area(gathered: &Field<f32>, cell: [f32; 2]) -> Field<f32> {
+    let a = cell[0] * cell[1];
+    Field {
+        region: gathered.region,
+        data: gathered.data.iter().map(|g| g * a).collect(),
+    }
+}
+
+/// The breakup noise of `input` over `region`: world-space fbm in -1..1,
+/// seeded by the terrain's seed and the input.
+fn breakup_noise(
+    lattice: &Lattice,
+    region: crate::region::Region,
+    b: &Breakup,
+    seed: u32,
+    input: Input,
+) -> Field<f32> {
+    let k = 1.0 / f64::from(b.wavelength.max(1e-3));
+    let s = (seed ^ 0x6272_6b75).wrapping_add((input.index() as u32).wrapping_mul(0x85eb_ca6b));
+    Field::from_fn(region, |c, r| {
+        let [x, z] = lattice.position(region.index(c, r));
+        fbm(s, (x * k) as f32, (z * k) as f32, b.octaves, 2.0, 0.5).0
+    })
+}
+
+/// How far each sample stands above the mean of the heights in the square
+/// `width` metres wide around it (at least the 3 × 3 samples around it;
+/// clamped at the field's edge): two passes of a running box sum, so its
+/// cost does not grow with the width.
+fn convexity(height: &Field<f32>, cell: [f32; 2], width: f32) -> Field<f32> {
+    let (cols, rows) = (height.region.columns(), height.region.rows());
+    let half = |d: f32| ((width * 0.5 / d.max(1e-6)).round() as usize).max(1);
+    let (kx, kz) = (half(cell[0]), half(cell[1]));
+    // f64 running sums, re-summed per row and column: exact enough that
+    // every host takes the same rounding, as every step is IEEE-exact.
+    let box1 = |line: &[f32], k: usize| -> Vec<f32> {
+        let n = line.len();
+        let mut prefix = vec![0.0f64; n + 1];
+        for (i, &v) in line.iter().enumerate() {
+            prefix[i + 1] = prefix[i] + f64::from(v);
+        }
+        (0..n)
+            .map(|i| {
+                let (a, b) = (i.saturating_sub(k), (i + k + 1).min(n));
+                ((prefix[b] - prefix[a]) / (b - a) as f64) as f32
+            })
+            .collect()
+    };
+    let mut rowsum = vec![0.0f32; cols * rows];
+    for r in 0..rows {
+        let line = &height.data[r * cols..(r + 1) * cols];
+        rowsum[r * cols..(r + 1) * cols].copy_from_slice(&box1(line, kx));
+    }
+    let mut mean = vec![0.0f32; cols * rows];
+    let mut column = vec![0.0f32; rows];
+    for c in 0..cols {
+        for r in 0..rows {
+            column[r] = rowsum[r * cols + c];
+        }
+        for (r, v) in box1(&column, kz).into_iter().enumerate() {
+            mean[r * cols + c] = v;
+        }
+    }
+    Field {
+        region: height.region,
+        data: height.data.iter().zip(&mean).map(|(h, m)| h - m).collect(),
+    }
+}
+
+/// One page of the materials' control map (layers `4 · page` to
+/// `4 · page + 3`): each rule's weight over `inputs` ([`material_inputs`]), each band
+/// reading its input plus that input's breakup noise times its `breakup`,
+/// normalised over the rules ([`crate::classify::biomes`]), so a layer's
+/// channel is the share of all the rules that paint it (the shares sum to
+/// 1 where any rule reaches; all 0 where none does).
+pub(crate) fn material_page(
+    m: &Materials,
+    page: usize,
+    inputs: &[Option<Field<f32>>; 9],
+    lattice: &Lattice,
+    seed: u32,
+) -> Result<Vec<[u8; 4]>, String> {
+    use crate::classify::{self, Band as ClassBand, Rule};
+    let region = inputs
         .iter()
-        .map(|b| Rule {
-            weight: b.weight,
-            bands: vec![
-                Band {
-                    input: 0,
-                    range: b.altitude,
-                    fade: b.altitude_fade,
-                },
-                Band {
-                    input: 1,
-                    range: b.slope,
-                    fade: b.slope_fade,
-                },
-                Band {
-                    input: 2,
-                    range: b.moisture,
-                    fade: b.moisture_fade,
-                },
-                Band {
-                    input: 3,
-                    range: b.water,
-                    fade: b.water_fade,
-                },
-            ],
-        })
-        .collect();
-    // The recipe's check validated every rule's numbers.
-    let shares =
-        classify::biomes(&[height, &slope, moisture, water], &table).expect("checked biome rules");
-    let mut weights = vec![[0.0f32; 4]; height.data.len()];
-    for (b, share) in rules.iter().zip(&shares) {
-        let k = (b.layer as usize).min(MAX_TERRAIN_LAYERS - 1);
+        .flatten()
+        .next()
+        .ok_or("materials: no rule reads a field")?
+        .region;
+    // One field per (input, breakup) pair the bands read: the input with
+    // its noise times the breakup added.
+    let mut keys: Vec<(Input, u32)> = Vec::new();
+    let mut fields: Vec<Field<f32>> = Vec::new();
+    let mut noises: [Option<Field<f32>>; 9] = Default::default();
+    let mut table = Vec::with_capacity(m.rules.len());
+    for rule in &m.rules {
+        let mut bands = Vec::with_capacity(rule.bands.len());
+        for b in &rule.bands {
+            let key = (b.input, b.breakup.to_bits());
+            let at = match keys.iter().position(|k| *k == key) {
+                Some(at) => at,
+                None => {
+                    let base = inputs[b.input.index()]
+                        .as_ref()
+                        .ok_or("materials: an input was not made")?;
+                    let field = if b.breakup == 0.0 {
+                        base.clone()
+                    } else {
+                        let n = noises[b.input.index()].get_or_insert_with(|| {
+                            breakup_noise(lattice, region, &m.breakup, seed, b.input)
+                        });
+                        Field {
+                            region,
+                            data: base
+                                .data
+                                .iter()
+                                .zip(&n.data)
+                                .map(|(v, n)| v + n * b.breakup)
+                                .collect(),
+                        }
+                    };
+                    keys.push(key);
+                    fields.push(field);
+                    keys.len() - 1
+                }
+            };
+            bands.push(ClassBand {
+                input: at,
+                range: b.range,
+                fade: b.fade,
+            });
+        }
+        table.push(Rule {
+            weight: rule.weight,
+            bands,
+        });
+    }
+    if fields.is_empty() {
+        // No band anywhere: each rule its weight alone, over a field of
+        // the region's size.
+        fields.push(Field {
+            region,
+            data: vec![0.0; region.len()],
+        });
+    }
+    let refs: Vec<&Field<f32>> = fields.iter().collect();
+    let shares = classify::biomes(&refs, &table)?;
+    let mut weights = vec![[0.0f32; 4]; region.len()];
+    for (rule, share) in m.rules.iter().zip(&shares) {
+        let k = (rule.layer as usize).min(MAX_TERRAIN_LAYERS - 1);
         if k / 4 != page {
             continue;
         }
@@ -654,8 +873,8 @@ fn biome_page(
             w[k % 4] += s;
         }
     }
-    weights
+    Ok(weights
         .iter()
         .map(|w| w.map(|v| (v * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8))
-        .collect()
+        .collect())
 }
