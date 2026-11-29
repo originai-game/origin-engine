@@ -44,4 +44,4 @@ pub struct MoistureDesc {
 }
 ```
 
-<sub>Module `procgen` line 913</sub>
+<sub>Module `procgen` line 918</sub>

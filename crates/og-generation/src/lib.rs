@@ -529,6 +529,7 @@ pub fn og_procgen_heightmap(desc: Option<&[u8]>) -> Result<wire::HeightmapResult
         erosion: e.erosion,
         deposition: e.deposition,
         uplift: e.uplift,
+        diffusion: e.diffusion,
         tile: e.tile,
         overlap: e.overlap,
         sea: None,

@@ -5726,6 +5726,7 @@ pub mod procgen {
         pub erosion: f32,
         pub deposition: f32,
         pub uplift: f32,
+        pub diffusion: f32,
         pub tile: u32,
         pub overlap: u32,
     }
@@ -5737,6 +5738,7 @@ pub mod procgen {
                 erosion: 0.001_f32,
                 deposition: 1.0_f32,
                 uplift: Default::default(),
+                diffusion: 0.02_f32,
                 tile: 256,
                 overlap: 64,
             }
@@ -5754,6 +5756,7 @@ pub mod procgen {
                 erosion: field(o, "erosion", d.erosion)?,
                 deposition: field(o, "deposition", d.deposition)?,
                 uplift: field(o, "uplift", d.uplift)?,
+                diffusion: field(o, "diffusion", d.diffusion)?,
                 tile: field(o, "tile", d.tile)?,
                 overlap: field(o, "overlap", d.overlap)?,
             })
@@ -5772,6 +5775,7 @@ pub mod procgen {
                     "erosion" => out.erosion = wire_field_over(r, "erosion", out.erosion)?,
                     "deposition" => out.deposition = wire_field_over(r, "deposition", out.deposition)?,
                     "uplift" => out.uplift = wire_field_over(r, "uplift", out.uplift)?,
+                    "diffusion" => out.diffusion = wire_field_over(r, "diffusion", out.diffusion)?,
                     "tile" => out.tile = wire_field_over(r, "tile", out.tile)?,
                     "overlap" => out.overlap = wire_field_over(r, "overlap", out.overlap)?,
                     _ => r.skip_value()?,
@@ -5796,6 +5800,9 @@ pub mod procgen {
             n += 1;
             w.write_key("uplift");
             self.uplift.to_wire(w);
+            n += 1;
+            w.write_key("diffusion");
+            self.diffusion.to_wire(w);
             n += 1;
             w.write_key("tile");
             self.tile.to_wire(w);
@@ -5822,6 +5829,7 @@ pub mod procgen {
             o.insert("erosion".into(), self.erosion.to_json());
             o.insert("deposition".into(), self.deposition.to_json());
             o.insert("uplift".into(), self.uplift.to_json());
+            o.insert("diffusion".into(), self.diffusion.to_json());
             o.insert("tile".into(), self.tile.to_json());
             o.insert("overlap".into(), self.overlap.to_json());
             Value::Object(o)

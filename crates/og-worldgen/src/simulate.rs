@@ -44,6 +44,10 @@ pub struct Fluvial {
     pub deposition: f32,
     /// Uplift in metres per step on every sample that is not an outlet.
     pub uplift: f32,
+    /// Hillslope diffusion `Kd·Δt` of one step, in m² (FastScape's
+    /// linear creep term): smooths breaks of slope a sample or two wide,
+    /// such as where the eroded land meets the fixed sea (0: none).
+    pub diffusion: f32,
     /// Lattice samples between the blocks the drainage is solved on.
     pub tile: u32,
     /// Samples each block reaches past its tile on every side, over which
@@ -60,6 +64,7 @@ impl Default for Fluvial {
             erosion: 1.0e-3,
             deposition: 1.0,
             uplift: 0.0,
+            diffusion: 0.02,
             tile: 256,
             overlap: 64,
             sea: None,
@@ -93,6 +98,7 @@ impl Fluvial {
         finite("erosion", self.erosion, 1.0)?;
         finite("deposition", self.deposition, 1.0)?;
         finite("uplift", self.uplift, 1e3)?;
+        finite("diffusion", self.diffusion, 1e3)?;
         if !(16..=4096).contains(&self.tile) {
             return Err(format!(
                 "erosion.tile: expected 16..=4096, got {}",
@@ -391,6 +397,12 @@ fn solve(mut h: Vec<f32>, cols: usize, rows: usize, at: [f32; 2], sea: f32, p: &
     let mut water = vec![f32::NEG_INFINITY; n];
     let mut lakes = Lakes::new(n);
     let mut pits = Vec::new();
+    let mut prev = vec![0.0f32; if p.diffusion > 0.0 { n } else { 0 }];
+    let creep = {
+        let [cx, cz] = [p.diffusion / (at[0] * at[0]), p.diffusion / (at[1] * at[1])];
+        let scale = (0.5 / (cx + cz)).min(1.0);
+        [cx * scale, cz * scale]
+    };
     let mut surface = vec![0.0f32; n];
     let mut order = vec![0u64; n];
     let mut share = [0.0f32; 8];
@@ -530,6 +542,31 @@ fn solve(mut h: Vec<f32>, cols: usize, rows: usize, at: [f32; 2], sea: f32, p: &
             sediment[i] += dep;
             wear[i] += worn[i];
             flux[d.rcv[i] as usize] += (inflow + (worn[i] - dep) * cell).max(0.0);
+        }
+
+        // Hillslope diffusion, explicit over the four axis neighbours, the
+        // block's edge fixed. It creeps across the waterline too (the sea
+        // floor is not fixed for it), so the break of slope where the
+        // lowered land meets the sea smooths on both sides. Its weights are
+        // clamped to sum to at most one, so each new height is a convex
+        // combination of old ones (stable, never below the lowest sample).
+        if p.diffusion > 0.0 {
+            prev.copy_from_slice(&h);
+            for i in 0..n {
+                let (c, r) = (i % cols, i / cols);
+                if c == 0 || r == 0 || c == cols - 1 || r == rows - 1 {
+                    continue;
+                }
+                let lap_x = prev[i - 1] + prev[i + 1] - 2.0 * prev[i];
+                let lap_z = prev[i - cols] + prev[i + cols] - 2.0 * prev[i];
+                let dh = creep[0] * lap_x + creep[1] * lap_z;
+                h[i] += dh;
+                if dh < 0.0 {
+                    wear[i] -= dh;
+                } else {
+                    sediment[i] += dh;
+                }
+            }
         }
     }
     if p.steps == 0 {
@@ -744,7 +781,7 @@ impl Stage for Fluvial {
         for v in [self.steps, self.tile, self.overlap] {
             h.write_u32(v);
         }
-        for v in [self.erosion, self.deposition, self.uplift] {
+        for v in [self.erosion, self.deposition, self.uplift, self.diffusion] {
             h.write_u32(v.to_bits());
         }
         h.write_u64(self.sea.map_or(1 << 32, |s| u64::from(s.to_bits())));

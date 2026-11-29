@@ -27,7 +27,9 @@ pub(crate) fn processing(
     }
     g.erosion = input.erosion.map(|v| {
         let mut out = Fluvial::default();
-        patch!(out, v, steps, erosion, deposition, uplift, tile, overlap);
+        patch!(
+            out, v, steps, erosion, deposition, uplift, diffusion, tile, overlap
+        );
         out
     });
     g.thermal = input.thermal.map(|v| {

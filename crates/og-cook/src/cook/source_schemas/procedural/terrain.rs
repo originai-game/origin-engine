@@ -139,6 +139,8 @@ input! {
         deposition: Option<f32>,
         #[schemars(range(min = 0, max = 1000), extend("x-og-unit" = "m"))]
         uplift: Option<f32>,
+        #[schemars(range(min = 0, max = 1000), extend("x-og-unit" = "m²"))]
+        diffusion: Option<f32>,
         #[schemars(range(min = 16, max = 4096), extend("x-og-unit" = "samples"))]
         tile: Option<u32>,
         #[schemars(range(min = 1, max = 2048), extend("x-og-unit" = "samples"))]

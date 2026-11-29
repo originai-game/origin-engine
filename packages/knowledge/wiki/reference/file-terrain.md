@@ -234,6 +234,7 @@ readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (nul
 });
 readonly "FluvialInput": ({
 readonly "deposition"?: ((number) | (null));
+readonly "diffusion"?: ((number) | (null));
 readonly "erosion"?: ((number) | (null));
 readonly "overlap"?: ((number) | (null));
 readonly "steps"?: ((number) | (null));

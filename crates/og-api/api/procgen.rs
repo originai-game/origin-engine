@@ -856,6 +856,11 @@ pub struct FluvialErosionDesc {
     #[og::max(1000)]
     #[og::unit(m)]
     pub uplift: f32,
+    /// Hillslope diffusion Kd·Δt per step (linear creep, as FastScape): smooths slope breaks a sample or two wide, such as where eroded land meets the sea. 0: none.
+    #[og::default(0.02)]
+    #[og::min(0)]
+    #[og::max(1000)]
+    pub diffusion: f32,
     /// Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block.
     #[og::default(256)]
     #[og::min(16)]

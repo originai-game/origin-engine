@@ -4086,6 +4086,13 @@ export interface FluvialErosionDesc {
    */
   readonly uplift?: number;
   /**
+   * Hillslope diffusion Kd·Δt per step (linear creep, as FastScape): smooths slope breaks a sample or two wide, such as where eroded land meets the sea. 0: none.
+   *
+   * @default 0.02
+   * @range 0..1000
+   */
+  readonly diffusion?: number;
+  /**
    * Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block.
    *
    * @default 256

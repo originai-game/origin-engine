@@ -434,12 +434,18 @@ pub fn process(
         && g.shore > 0.0
     {
         for x in &mut h {
-            // d · (2t - t²), t = |d| / shore: flat at the sea level, the
-            // land's own slope again at the band's edge, monotone between.
+            // d · (k + (1 - k)(2t - t²)), t = |d| / shore: a share k of
+            // the land's slope at the sea level, the land's own slope again
+            // at the band's edge, and its slope k + (1 - k)(4t - 3t²) ≥ k
+            // between, so the band never turns flat. Flat at the waterline
+            // (k = 0), every coast showed a one-sample crease in the
+            // hillshade where the slope fell to zero (stream H, 1025²
+            // island at shore 4).
             let d = *x - sea;
             let t = d.abs() / g.shore;
             if t < 1.0 {
-                let flat = sea + d * (t * (2.0 - t));
+                const KEEP: f32 = 0.5;
+                let flat = sea + d * (KEEP + (1.0 - KEEP) * (t * (2.0 - t)));
                 // The sea stays below its level, however near it rounds.
                 *x = if d < 0.0 {
                     flat.min(sea.next_down())

@@ -21857,6 +21857,13 @@
           "maximum": 1000,
           "x-og-unit": "m"
         },
+        "diffusion": {
+          "type": "number",
+          "description": "Hillslope diffusion Kd·Δt per step (linear creep, as FastScape): smooths slope breaks a sample or two wide, such as where eroded land meets the sea. 0: none.",
+          "default": 0.02,
+          "minimum": 0,
+          "maximum": 1000
+        },
         "tile": {
           "type": "integer",
           "minimum": 0,
