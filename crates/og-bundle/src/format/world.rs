@@ -837,6 +837,7 @@ row!(
         /// og-render's `TerrainLayer` material v2 fields.
         anti_tiling: f32,
         height_contrast: f32,
+        cover: f32,
         macro_variation: f32,
         /// og-render's `TerrainLayer::macro_color`.
         macro_r: f32,

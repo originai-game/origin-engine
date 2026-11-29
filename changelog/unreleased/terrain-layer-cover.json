@@ -1,0 +1,9 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "TerrainLayerDesc cover (file.terrain layers, og.terrain.create, setLayer)",
+      "summary": "How far a layer settles into the low points of the layers it blends with instead of standing on its own height map: in the height blend its height becomes theirs inverted. Partial snow, sand, silt or standing water then fills the hollows first, the others' high points show through, and its edge thins out instead of ending on a line."
+    }
+  ]
+}

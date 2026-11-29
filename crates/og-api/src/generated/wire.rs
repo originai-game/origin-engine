@@ -60394,6 +60394,7 @@ pub mod terrain {
         pub triplanar: bool,
         pub anti_tiling: f32,
         pub height_contrast: f32,
+        pub cover: f32,
         pub macro_variation: f32,
         pub macro_color: Color,
         pub far: f32,
@@ -60421,6 +60422,7 @@ pub mod terrain {
                 triplanar: Default::default(),
                 anti_tiling: Default::default(),
                 height_contrast: Default::default(),
+                cover: Default::default(),
                 macro_variation: Default::default(),
                 macro_color: Color { r: 1.0_f32, g: 1.0_f32, b: 1.0_f32 },
                 far: Default::default(),
@@ -60454,6 +60456,7 @@ pub mod terrain {
                 triplanar: field(o, "triplanar", d.triplanar)?,
                 anti_tiling: field(o, "antiTiling", d.anti_tiling)?,
                 height_contrast: field(o, "heightContrast", d.height_contrast)?,
+                cover: field(o, "cover", d.cover)?,
                 macro_variation: field(o, "macroVariation", d.macro_variation)?,
                 macro_color: field(o, "macroColor", d.macro_color)?,
                 far: field(o, "far", d.far)?,
@@ -60488,6 +60491,7 @@ pub mod terrain {
                     "triplanar" => out.triplanar = wire_field_over(r, "triplanar", out.triplanar)?,
                     "antiTiling" => out.anti_tiling = wire_field_over(r, "antiTiling", out.anti_tiling)?,
                     "heightContrast" => out.height_contrast = wire_field_over(r, "heightContrast", out.height_contrast)?,
+                    "cover" => out.cover = wire_field_over(r, "cover", out.cover)?,
                     "macroVariation" => out.macro_variation = wire_field_over(r, "macroVariation", out.macro_variation)?,
                     "macroColor" => out.macro_color = wire_field_over(r, "macroColor", out.macro_color)?,
                     "far" => out.far = wire_field_over(r, "far", out.far)?,
@@ -60532,6 +60536,9 @@ pub mod terrain {
             n += 1;
             w.write_key("heightContrast");
             self.height_contrast.to_wire(w);
+            n += 1;
+            w.write_key("cover");
+            self.cover.to_wire(w);
             n += 1;
             w.write_key("macroVariation");
             self.macro_variation.to_wire(w);
@@ -60602,6 +60609,7 @@ pub mod terrain {
             o.insert("triplanar".into(), self.triplanar.to_json());
             o.insert("antiTiling".into(), self.anti_tiling.to_json());
             o.insert("heightContrast".into(), self.height_contrast.to_json());
+            o.insert("cover".into(), self.cover.to_json());
             o.insert("macroVariation".into(), self.macro_variation.to_json());
             o.insert("macroColor".into(), self.macro_color.to_json());
             o.insert("far".into(), self.far.to_json());

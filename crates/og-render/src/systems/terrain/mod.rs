@@ -118,7 +118,7 @@ struct LayerGpu {
     /// (`origin.rs`): the layers' patterns stay put when it moves; w its
     /// displacement in world metres.
     offset: [f32; 4],
-    /// Anti-tiling, height contrast, unused, macro variation.
+    /// Anti-tiling, height contrast, cover, macro variation.
     look: [f32; 4],
     /// The hex-tiling lattice at the scene's origin per plane ([`hex_lattice`]).
     hex: [[f32; 4]; 3],

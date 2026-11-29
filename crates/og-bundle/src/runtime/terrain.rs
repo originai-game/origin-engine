@@ -475,6 +475,7 @@ impl Bundle {
                     normal_layer: (l.normal_layer != format::NONE).then_some(l.normal_layer),
                     anti_tiling: l.anti_tiling,
                     height_contrast: l.height_contrast,
+                    cover: l.cover,
                     macro_variation: l.macro_variation,
                     macro_color: glam::Vec3::new(l.macro_r, l.macro_g, l.macro_b),
                     displacement: l.displacement,

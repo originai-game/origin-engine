@@ -134,6 +134,7 @@ readonly "altitudeFade"?: ((number) | (null));
 readonly "antiTiling"?: ((number) | (null));
 readonly "cellVariation"?: ((number) | (null));
 readonly "color"?: ((ReadonlyArray<(number)> & { readonly length: 3 }) | (null));
+readonly "cover"?: ((number) | (null));
 readonly "detail"?: ((number) | (null));
 readonly "detailStrength"?: ((number) | (null));
 readonly "displacement"?: ((number) | (null));

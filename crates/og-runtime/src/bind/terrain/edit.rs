@@ -204,6 +204,7 @@ fn layer_desc(l: &TerrainLayer) -> TerrainLayerDesc {
         altitude_fade: l.altitude_fade,
         anti_tiling: l.anti_tiling,
         height_contrast: l.height_contrast,
+        cover: l.cover,
         macro_variation: l.macro_variation,
         macro_color: Color {
             r: l.macro_color.x,
@@ -270,6 +271,7 @@ pub fn og_terrain_set_layer(
             altitude_fade: v.altitude_fade.max(0.0),
             anti_tiling: v.anti_tiling.clamp(0.0, 1.0),
             height_contrast: v.height_contrast.clamp(0.0, 1.0),
+            cover: v.cover.clamp(0.0, 1.0),
             macro_variation: v.macro_variation.clamp(0.0, 1.0),
             macro_color: Vec3::new(v.macro_color.r, v.macro_color.g, v.macro_color.b),
             displacement: v.displacement.clamp(0.0, 4.0),

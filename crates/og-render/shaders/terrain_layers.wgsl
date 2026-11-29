@@ -529,16 +529,33 @@ fn pick_layers(p: vec3<f32>, n: vec3<f32>, c: array<vec4<f32>, 4>, under: f32) -
 // The picked layers' weights (summing to 1), sharpened by their heights:
 // each layer keeps what its weight plus its height (times the terrain's
 // height blend) reaches within its window of the highest, the window
-// 0.15 narrowed by the layer's height contrast (to a tenth at 1).
+// 0.15 narrowed by the layer's height contrast (to a tenth at 1). A
+// cover layer's height leans (by its `cover`) to the inverse of the
+// others' weighted height, so it fills their hollows before their
+// crests, as snow, silt and puddles settle (the height-lerp layering
+// of Frostbite's terrain, Andersson 2007, and Unreal's height blends,
+// with the base height inverted for accumulation).
 fn blend_weights(pick: LayerPick, heights_of: vec4<f32>) -> vec4<f32> {
   var w = pick.w;
   let hb = terrain.params.x;
   if (hb > 0.0 && !pick.fallback) {
+    // What a cover settles into: the other layers' height, weighted.
+    var under = 0.0;
+    var under_w = 0.0;
+    for (var k = 0u; k < 4u; k++) {
+      if (k < pick.n && w[k] > 1e-3) {
+        let o = 1.0 - clamp(terrain.layers[pick.ids[k]].look.z, 0.0, 1.0);
+        under += heights_of[k] * w[k] * o;
+        under_w += w[k] * o;
+      }
+    }
+    under = select(0.5, under / under_w, under_w > 1e-4);
     var ha = vec4<f32>(-1e9);
     var top = -1e9;
     for (var k = 0u; k < 4u; k++) {
       if (k < pick.n && w[k] > 1e-3) {
-        ha[k] = w[k] + heights_of[k] * hb;
+        let cover = clamp(terrain.layers[pick.ids[k]].look.z, 0.0, 1.0);
+        ha[k] = w[k] + mix(heights_of[k], 1.0 - under, cover) * hb;
         top = max(top, ha[k]);
       }
     }

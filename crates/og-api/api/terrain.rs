@@ -685,6 +685,11 @@ pub struct TerrainLayerDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub heightContrast: f32,
+    /// How far the layer (snow, sand, silt, water) settles into the hollows of the layers it blends with: in the height blend its height becomes theirs inverted, so partial cover fills their low points first and its edge thins out. 0: its own height map; 1: theirs inverted.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub cover: f32,
     /// A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none.
     #[og::min(0)]
     #[og::max(1)]

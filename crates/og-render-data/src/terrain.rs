@@ -224,6 +224,10 @@ pub struct TerrainLayer {
     /// How sharp the height blend is at this layer's edges, 0 to 1 (0: the
     /// terrain's window of 0.15, 1: a tenth of it).
     pub height_contrast: f32,
+    /// How far the layer's height in the height blend is the inverse of
+    /// the other layers' (0 to 1): a cover such as snow fills their
+    /// hollows first where it is partly there.
+    pub cover: f32,
     /// Low-frequency drift over the ground, 0 to 1: brightness by up to
     /// ±30 %, and patches leaning towards [`TerrainLayer::macro_color`].
     pub macro_variation: f32,
@@ -277,6 +281,7 @@ impl Default for TerrainLayer {
             normal_layer: None,
             anti_tiling: 0.0,
             height_contrast: 0.0,
+            cover: 0.0,
             macro_variation: 0.0,
             macro_color: Vec3::ONE,
             displacement: 0.0,
