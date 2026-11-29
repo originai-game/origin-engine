@@ -399,76 +399,6 @@ fn smoothstep(t: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// The segments of a line bucketed over the ground, so each sample finds
-/// the segments within the band of it.
-struct Buckets {
-    origin: [f64; 2],
-    cell: f64,
-    size: [usize; 2],
-    cells: Vec<Vec<u32>>,
-}
-
-impl Buckets {
-    fn new(line: &Line, band: f64) -> Buckets {
-        let s = &line.stations;
-        let (mut lo, mut hi) = ([f64::MAX; 2], [f64::MIN; 2]);
-        for st in s {
-            lo = [lo[0].min(st.at[0]), lo[1].min(st.at[2])];
-            hi = [hi[0].max(st.at[0]), hi[1].max(st.at[2])];
-        }
-        let origin = [lo[0] - band, lo[1] - band];
-        let extent = [hi[0] - lo[0] + 2.0 * band, hi[1] - lo[1] + 2.0 * band];
-        let mut cell = (band * 2.0).max(1.0);
-        while (extent[0] / cell).ceil() * (extent[1] / cell).ceil() > (1 << 20) as f64 {
-            cell *= 2.0;
-        }
-        let size = [
-            (extent[0] / cell).ceil() as usize + 1,
-            (extent[1] / cell).ceil() as usize + 1,
-        ];
-        let mut cells = vec![Vec::new(); size[0] * size[1]];
-        for (k, w) in s.windows(2).enumerate() {
-            let [c0, r0] = [
-                ((w[0].at[0].min(w[1].at[0]) - band - origin[0]) / cell).floor(),
-                ((w[0].at[2].min(w[1].at[2]) - band - origin[1]) / cell).floor(),
-            ];
-            let [c1, r1] = [
-                ((w[0].at[0].max(w[1].at[0]) + band - origin[0]) / cell).floor(),
-                ((w[0].at[2].max(w[1].at[2]) + band - origin[1]) / cell).floor(),
-            ];
-            for r in (r0.max(0.0) as usize)..=(r1.max(0.0) as usize).min(size[1] - 1) {
-                for c in (c0.max(0.0) as usize)..=(c1.max(0.0) as usize).min(size[0] - 1) {
-                    cells[r * size[0] + c].push(k as u32);
-                }
-            }
-        }
-        Buckets {
-            origin,
-            cell,
-            size,
-            cells,
-        }
-    }
-
-    /// The nearest segment to `(x, z)` within the band: its index, its
-    /// parameter and the distance.
-    fn nearest(&self, line: &Line, x: f64, z: f64) -> Option<(usize, f64, f64)> {
-        let c = ((x - self.origin[0]) / self.cell).floor();
-        let r = ((z - self.origin[1]) / self.cell).floor();
-        if c < 0.0 || r < 0.0 || c as usize >= self.size[0] || r as usize >= self.size[1] {
-            return None;
-        }
-        let mut best: Option<(usize, f64, f64)> = None;
-        for &k in &self.cells[r as usize * self.size[0] + c as usize] {
-            let (t, d) = project(line, k as usize, x, z);
-            if best.is_none_or(|(_, _, bd)| d < bd) {
-                best = Some((k as usize, t, d));
-            }
-        }
-        best
-    }
-}
-
 /// Segment `k`'s parameter nearest `(x, z)` and the distance to it, across
 /// the ground.
 fn project(line: &Line, k: usize, x: f64, z: f64) -> (f64, f64) {
@@ -507,10 +437,53 @@ pub fn conform(
         return Err("a conform's weight must be over the heights' region".into());
     }
     let band = section.band();
-    let buckets = Buckets::new(line, band);
     let region = heights.region;
     let (columns, rows) = (region.columns(), region.rows());
     let first = region.index(0, 0);
+    let s = &line.stations;
+    // Each sample's nearest segment within the band: one sweep over each
+    // segment's box, the nearest kept (the earlier segment on a tie).
+    let mut nearest: Vec<(f64, u32, f64)> = vec![(f64::INFINITY, u32::MAX, 0.0); columns * rows];
+    let axis = |lo: f64, hi: f64, spacing: f64, first: i64, n: usize| {
+        let a = ((lo - band) / spacing).ceil() as i64 - first;
+        let b = ((hi + band) / spacing).floor() as i64 - first;
+        (a.max(0), b.min(n as i64 - 1))
+    };
+    let (mut c_lo, mut c_hi, mut r_lo, mut r_hi) = (i64::MAX, i64::MIN, i64::MAX, i64::MIN);
+    for k in 0..s.len() - 1 {
+        let (a, b) = (&s[k], &s[k + 1]);
+        let (c0, c1) = axis(
+            a.at[0].min(b.at[0]),
+            a.at[0].max(b.at[0]),
+            lattice.spacing[0],
+            first[0],
+            columns,
+        );
+        let (r0, r1) = axis(
+            a.at[2].min(b.at[2]),
+            a.at[2].max(b.at[2]),
+            lattice.spacing[1],
+            first[1],
+            rows,
+        );
+        if c1 < c0 || r1 < r0 {
+            continue;
+        }
+        (c_lo, c_hi, r_lo, r_hi) = (c_lo.min(c0), c_hi.max(c1), r_lo.min(r0), r_hi.max(r1));
+        for r in r0 as usize..=r1 as usize {
+            for c in c0 as usize..=c1 as usize {
+                let [x, z] = lattice.position(region.index(c, r));
+                let (t, d) = project(line, k, x, z);
+                let slot = &mut nearest[r * columns + c];
+                if d <= band && d < slot.0 {
+                    *slot = (d, k as u32, t);
+                }
+            }
+        }
+    }
+    if c_hi < c_lo {
+        return Ok(());
+    }
     let half = f64::from(section.width) * 0.5;
     let flat = half + f64::from(section.shoulder);
     let (reach, round) = (f64::from(section.reach), f64::from(section.round));
@@ -520,78 +493,116 @@ pub fn conform(
         f64::from(section.depth),
     );
     let fade = round.max(lattice.spacing[0].max(lattice.spacing[1]));
-    let s = &line.stations;
-    let axis = |v: f64, spacing: f64, first: i64, n: usize| {
-        let lo = ((v - band) / spacing).ceil() as i64 - first;
-        let hi = ((v + band) / spacing).floor() as i64 - first;
-        (lo.max(0) as usize, hi.min(n as i64 - 1))
-    };
-    for k in 0..s.len() - 1 {
-        let (a, b) = (&s[k], &s[k + 1]);
-        let (c0, c1) = axis(a.at[0].min(b.at[0]), lattice.spacing[0], first[0], columns);
-        let c1 = c1.max(axis(a.at[0].max(b.at[0]), lattice.spacing[0], first[0], columns).1);
-        let (r0, r1) = axis(a.at[2].min(b.at[2]), lattice.spacing[1], first[1], rows);
-        let r1 = r1.max(axis(a.at[2].max(b.at[2]), lattice.spacing[1], first[1], rows).1);
-        if c1 < c0 as i64 || r1 < r0 as i64 {
-            continue;
+    // Each station's bank gradients, left and right: the section's, or
+    // steeper where the ground falls (or rises) away faster, so the bank
+    // meets the ground within `reach` instead of ending in a wall.
+    let span = flat + reach;
+    let mut banks: Vec<[[f64; 2]; 2]> = s
+        .iter()
+        .map(|st| {
+            let right = st.right();
+            [-1.0f64, 1.0].map(|side| {
+                let (x, z) = (
+                    st.at[0] + right[0] * side * span,
+                    st.at[2] + right[1] * side * span,
+                );
+                match crate::place::sample(lattice, heights, x, z) {
+                    Some((g, _, _)) if reach > 0.0 => {
+                        let rise = (f64::from(g) - st.at[1]) / reach;
+                        [cut.max(rise), fill.max(-rise)]
+                    }
+                    _ => [cut, fill],
+                }
+            })
+        })
+        .collect();
+    // Turned smoothly along the line instead of stepping at each station:
+    // the steepest within three windows, then averaged (three box passes
+    // reach no further), so no station's bank falls below what it needs.
+    let spacing = line.length() / (s.len() - 1).max(1) as f64;
+    if spacing > 0.0 {
+        let radius = (reach * 0.5 / spacing) as usize;
+        for side in 0..2 {
+            for i in 0..2 {
+                let mut v: Vec<f64> = (0..banks.len())
+                    .map(|k| {
+                        let (a, b) = (
+                            k.saturating_sub(3 * radius),
+                            (k + 3 * radius).min(banks.len() - 1),
+                        );
+                        (a..=b).map(|j| banks[j][side][i]).fold(f64::MIN, f64::max)
+                    })
+                    .collect();
+                smooth(&mut v, radius);
+                for (b, v) in banks.iter_mut().zip(v) {
+                    b[side][i] = v;
+                }
+            }
         }
-        for r in r0..=r1 as usize {
-            for c in c0..=c1 as usize {
-                let [x, z] = lattice.position(region.index(c, r));
-                let Some((near, t, d)) = buckets.nearest(line, x, z) else {
-                    continue;
-                };
-                if near != k || d > band {
-                    continue;
-                }
-                let along = a.distance + (b.distance - a.distance) * t;
-                if inside(skip, along).is_some() {
-                    continue;
-                }
-                let target = a.at[1] + (b.at[1] - a.at[1]) * t;
-                let at = r * columns + c;
-                let g = f64::from(heights.data[at]);
-                let surface = if d <= flat {
-                    let bed = if d <= half {
-                        if section.bowl {
-                            let u = d / half.max(1e-9);
-                            target - depth * (1.0 - u * u)
-                        } else {
-                            target - depth
-                        }
+    }
+    for r in r_lo as usize..=r_hi as usize {
+        for c in c_lo as usize..=c_hi as usize {
+            let at = r * columns + c;
+            let (d, k, t) = nearest[at];
+            if k == u32::MAX {
+                continue;
+            }
+            let (a, b) = (&s[k as usize], &s[k as usize + 1]);
+            let along = a.distance + (b.distance - a.distance) * t;
+            if inside(skip, along).is_some() {
+                continue;
+            }
+            let target = a.at[1] + (b.at[1] - a.at[1]) * t;
+            let g = f64::from(heights.data[at]);
+            let [x, z] = lattice.position(region.index(c, r));
+            let side = usize::from(
+                (b.at[0] - a.at[0]) * (z - a.at[2]) - (b.at[2] - a.at[2]) * (x - a.at[0]) > 0.0,
+            );
+            let lerp = |i: usize| {
+                let (p, q) = (banks[k as usize][side][i], banks[k as usize + 1][side][i]);
+                p + (q - p) * t
+            };
+            let (cut, fill) = (lerp(0), lerp(1));
+            let surface = if d <= flat {
+                let bed = if d <= half {
+                    if section.bowl {
+                        let u = d / half.max(1e-9);
+                        target - depth * (1.0 - u * u)
                     } else {
-                        target
-                    };
-                    match (section.lower, section.raise) {
-                        (true, true) => bed,
-                        (true, false) => g.min(bed),
-                        (false, true) => g.max(bed),
-                        (false, false) => g,
+                        target - depth
                     }
                 } else {
-                    let out = d - flat;
-                    let banked = if g > target && section.lower {
-                        // Rounded where it meets the ground, never below the line.
-                        smin(g, target + out * cut, round).max(target)
-                    } else if g < target && section.raise {
-                        smax(g, target - out * fill, round).min(target)
-                    } else {
-                        g
-                    };
-                    let keep = smoothstep((reach - out) / fade);
-                    g + (banked - g) * keep
+                    target
                 };
-                heights.data[at] = surface as f32;
-                if let Some(w) = weight.as_deref_mut() {
-                    let v = if d <= half {
-                        1.0
-                    } else if d < flat {
-                        1.0 - (d - half) / (flat - half)
-                    } else {
-                        0.0
-                    };
-                    w.data[at] = w.data[at].max(v as f32);
+                match (section.lower, section.raise) {
+                    (true, true) => bed,
+                    (true, false) => g.min(bed),
+                    (false, true) => g.max(bed),
+                    (false, false) => g,
                 }
+            } else {
+                let out = d - flat;
+                let banked = if g > target && section.lower {
+                    // Rounded where it meets the ground, never below the line.
+                    smin(g, target + out * cut, round).max(target)
+                } else if g < target && section.raise {
+                    smax(g, target - out * fill, round).min(target)
+                } else {
+                    g
+                };
+                let keep = smoothstep((reach - out) / fade);
+                g + (banked - g) * keep
+            };
+            heights.data[at] = surface as f32;
+            if let Some(w) = weight.as_deref_mut() {
+                let v = if d <= half {
+                    1.0
+                } else if d < flat {
+                    1.0 - (d - half) / (flat - half)
+                } else {
+                    0.0
+                };
+                w.data[at] = w.data[at].max(v as f32);
             }
         }
     }
