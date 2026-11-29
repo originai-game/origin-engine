@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "TerrainWaterDesc",
+      "change": "A generated river's white water comes from its steps: above a 3 % slope the river drops in steps a slope-dependent spacing apart (one to four widths), each white below and clearing over the pool beneath, so a hillside stream reads as clear water with white at its steps instead of white churn its whole length; flow past Froude 1 also breaks white. Where the ground under a river falls steeper than 45° its water now falls there instead of being spread over the reach above.",
+      "fix": "Nothing to change; regenerate the terrain to see it."
+    }
+  ]
+}

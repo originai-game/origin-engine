@@ -191,6 +191,66 @@ fn sample(h: &[f32], cols: usize, rows: usize, cell: [f32; 2], x: f32, z: f32) -
     a + (b - a) * fv
 }
 
+/// The steepest reach still read as plane bed (Montgomery & Buffington
+/// 1997: step-pool channels from some 3 %); and the reach over which a
+/// step-pool's slope is taken, in widths.
+const STEP_SLOPE: f32 = 0.03;
+const STEP_REACH: f32 = 3.0;
+
+/// White water at a steep stream's steps. Above [`STEP_SLOPE`] a channel
+/// drops its head in steps with pools between (Montgomery & Buffington
+/// 1997), not as a continuous white chute: the steps lie a wavelength apart
+/// that shortens with the slope, from four widths to one (Grant, Swanson &
+/// Wolman 1990: 1 to 4 widths; Chin 1999: L ∝ S^-1.2), jittered ±30 %, each
+/// as high as `1.5 S L` (Abrahams, Li & Atkinson 1995: H/L between S and
+/// 2S at the most resistant arrangement). Below each the plunging water is
+/// white over `1.5 H` plus a quarter width of roil, easing out as (1-t)²;
+/// a step under some 0.3 m only flecks. Between them the pool runs clear.
+fn steps(points: &mut [RiverPoint], along: &[f32], river: u64) {
+    let m = points.len();
+    let mut slope = vec![0.0f32; m];
+    for (j, s) in slope.iter_mut().enumerate() {
+        let half = 0.5 * STEP_REACH * points[j].width;
+        let u = along.partition_point(|&a| a < along[j] - half).min(j);
+        let w = (along.partition_point(|&a| a <= along[j] + half)).clamp(j + 1, m) - 1;
+        let run = along[w] - along[u];
+        *s = if run > 1e-3 {
+            ((points[u].level - points[w].level) / run).max(0.0)
+        } else {
+            0.0
+        };
+    }
+    let jitter = |k: u64| {
+        let h = og_core::hash::mix64(river.wrapping_mul(og_core::hash::GOLDEN64) ^ k);
+        0.7 + 0.6 * og_core::hash::unit24_of64(h)
+    };
+    let widths: Vec<f32> = points.iter().map(|p| p.width).collect();
+    let spacing = |j: usize, k: u64| {
+        let s = slope[j].max(STEP_SLOPE);
+        widths[j] * (0.12 / s).clamp(1.0, 4.0) * jitter(k)
+    };
+    let mut k = 0u64;
+    let mut next = along[0] + spacing(0, k) * 0.5;
+    // The latest step: where, how long its white runs and how white.
+    let mut last: Option<(f32, f32, f32)> = None;
+    for j in 0..m {
+        while along[j] >= next {
+            let l = spacing(j, k);
+            k += 1;
+            last = (slope[j] > STEP_SLOPE).then(|| {
+                let h = 1.5 * slope[j] * l;
+                (next, 1.5 * h + 0.25 * widths[j], (h / 0.3).min(1.0))
+            });
+            next += spacing(j, k);
+        }
+        if let Some((at, run, peak)) = last {
+            let t = ((along[j] - at) / run.max(1e-3)).clamp(0.0, 1.0);
+            let w = &mut points[j].white;
+            *w = w.max(peak * (1.0 - t) * (1.0 - t));
+        }
+    }
+}
+
 /// Lakes: each sample's flat fill level and the kept basins.
 fn lakes(
     h: &[f32],
@@ -749,7 +809,7 @@ pub(super) fn water(
         // then sheer drops. Each drop is spread over the flat before it, the
         // water running straight from where one level begins to where the
         // next does: never above the staircase, so still under the banks,
-        // and steep (white) only where the ground falls over a short run.
+        // and steep only where the ground falls over a short run.
         let mut along = vec![0.0f32; m];
         for j in 1..m {
             along[j] = along[j - 1] + dist(line[j - 1].at, line[j].at);
@@ -760,8 +820,18 @@ pub(super) fn water(
         if m > 0 && starts.last() != Some(&(m - 1)) {
             starts.push(m - 1);
         }
+        // A drop where the ground under the centre itself falls steeper
+        // than 45° is a fall: kept where it stands, the flat above it its
+        // lip's pool.
+        let ground: Vec<f32> = line
+            .iter()
+            .map(|v| sample(h, cols, rows, cell, v.at[0], v.at[1]))
+            .collect();
         for w in starts.windows(2) {
             let (a, b) = (w[0], w[1]);
+            if b > a && ground[b - 1] - ground[b] > dist(line[b - 1].at, line[b].at) {
+                continue;
+            }
             let (la, lb) = (line[a].level, line[b].level);
             let span = (along[b] - along[a]).max(1e-6);
             for j in a + 1..b {
@@ -899,14 +969,14 @@ pub(super) fn water(
     // by Manning over the slope of its water around each point.
     let mut rivers = Vec::new();
     let mut length = 0.0f32;
-    for line in lines.iter().filter(|l| l.len() >= 2) {
+    for (river, line) in lines.iter().enumerate().filter(|(_, l)| l.len() >= 2) {
         let m = line.len();
         let mut along = vec![0.0f32; m];
         for j in 1..m {
             along[j] = along[j - 1] + dist(line[j - 1].at, line[j].at);
         }
         length += along[m - 1];
-        let points: Vec<RiverPoint> = (0..m)
+        let mut points: Vec<RiverPoint> = (0..m)
             .map(|j| {
                 let v = line[j];
                 let width = 2.0 * v.half;
@@ -937,15 +1007,13 @@ pub(super) fn water(
                     width: width + 2.0 * margin,
                     depth: v.depth,
                     speed,
-                    // Supercritical flow, or a step-pool and cascade
-                    // reach (Montgomery & Buffington 1997: 3 % to 8 % and
-                    // steeper), breaks white.
-                    white: ((froude - 0.8) / 0.7)
-                        .max((slope - 0.03) / 0.07)
-                        .clamp(0.0, 1.0),
+                    // Supercritical flow breaks white (a hydraulic jump
+                    // past Froude 1); steps add theirs below.
+                    white: ((froude - 0.9) / 0.4).clamp(0.0, 1.0),
                 }
             })
             .collect();
+        steps(&mut points, &along, river as u64);
         rivers.push(points);
     }
     // The sea as carved: a channel cut below it is sea too.

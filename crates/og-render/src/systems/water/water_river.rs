@@ -32,11 +32,6 @@ const STEP: f32 = 1.0;
 const FALL_SLOPE: f32 = 1.0;
 /// The most a fall's arc runs or drops between two rows (m).
 const NAPPE_ROW: f32 = 0.25;
-/// The churn of the whitest rapids, as a share of a fall's foot: the
-/// flow map's b, whose cut leaves about half the surface white in
-/// patches, the water's colour between them (judged on frames; a full
-/// share drew a closed sheet).
-const RAPIDS: f32 = 0.5;
 
 /// How far below a fall of `drop` metres a river `width` across churns
 /// white (m). The plunging jet carries air down into its pool and the
@@ -181,13 +176,11 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
             (1.0 - t) * (1.0 - t)
         });
     }
-    // Rapids churn as their course says, but as broken white over the
-    // water's colour, never a plunge pool's closed sheet: at their whitest
-    // RAPIDS of a fall's foot (a cascade reach drawn at a pool's full churn
-    // read as one opaque white board down the whole hillside).
+    // Rapids and a steep stream's steps churn as their course says (the
+    // water stage's white: at each step, clearing over the pool below).
     for (i, c) in churn.iter_mut().enumerate() {
         if fallen[i] == 0.0 || fallen[i] >= 1.0 {
-            *c = c.max(RAPIDS * at(river.white(), i));
+            *c = c.max(at(river.white(), i));
         }
     }
     let mut flow = vec![[128u8, 128, 0, 255]; ACROSS as usize * n];
