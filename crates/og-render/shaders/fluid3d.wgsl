@@ -223,7 +223,15 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   // the surface.
   let uv = in.pos.xy * fluid.screen.zw;
   let path = min(a / max(fluid.look.z, 1e-4), 2.0);
-  let into = refract(-v, n, 1.0 / 1.333);
+  // The refraction bends by the surface's slope over a particle's radius as seen there, not by the pixel's own:
+  // its path is metres long, so the slope's last pixel-scale ripple (the smoothed spheres' residue) moved what is
+  // seen through the fluid by whole pixels from one pixel to the next, and every edge under it tore into steps.
+  var reach = fluid.right.w * fluid.look.w;
+  if (fluid.look.y < 0.5) { reach /= max(d, 1e-3); }
+  let k = i32(clamp(round(reach), 1.0, 16.0));
+  let wc = cross(tangent(px, rel, d, vec2<i32>(0, k)), tangent(px, rel, d, vec2<i32>(k, 0)));
+  let n_wide = select(n, wc * inverseSqrt(max(dot(wc, wc), 1e-30)), dot(wc, wc) > 1e-20);
+  let into = refract(-v, n_wide, 1.0 / 1.333);
   let exit = frame.view_proj * vec4<f32>(p + into * path * fluid.look.x, 1.0);
   var ruv = uv;
   if (exit.w > 1e-4) {
