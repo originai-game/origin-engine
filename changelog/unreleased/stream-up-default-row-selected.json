@@ -1,0 +1,13 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "ui pack slots: Row.frame.selected (default pack)",
+      "change": "The default pack's selected row is a fainter accent plate (`from-accent/18 to-accent/5`, was /35 to /10) with the same glow, so a row's muted ink (a subtitle, a time, a status) holds 4.5:1 on its leading edge (it read 3.0 to 3.9:1 in the dark scheme: a spectated player, a loadout's ammo, a save's place and time).",
+      "fix": "A pack that wants a stronger selected row sets its own `Row.frame.selected`.",
+      "find": [
+        "Row.frame.selected"
+      ]
+    }
+  ]
+}

@@ -1690,7 +1690,7 @@
     "Ring.track": "rounded-full bg-glass",
     "Row.frame": "rounded-control bg-layer-3 text-fg",
     "Row.frame.muted": "rounded-control bg-layer-3 text-fg-muted",
-    "Row.frame.selected": "rounded-control bg-linear-to-r from-accent/35 to-accent/10 text-fg shadow-glow shadow-accent/50",
+    "Row.frame.selected": "rounded-control bg-linear-to-r from-accent/18 to-accent/5 text-fg shadow-glow shadow-accent/50",
     "Screen.backdrop": "bg-layer-2 bg-linear-to-br from-info/40 via-layer-2 to-warn/35",
     "Screen.figure": "font-display text-display-3xl leading-none font-bold tabular-nums text-fg text-shadow-sm text-shadow-bg",
     "Screen.frame": "transition duration-180 ease-out starting:opacity-0 starting:scale-104 exit:opacity-0 exit:scale-98 exit:duration-120 exit:ease-exit",

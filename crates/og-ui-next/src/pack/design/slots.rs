@@ -1607,7 +1607,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Row.frame.selected",
         "the chosen row, or the local player's, found at a glance among its neighbours: a plate in the accent, strongest at its leading edge, and the accent's glow; a fill and a glow rather than an edge, since themes frame rows with nine-slice art",
-        "rounded-control bg-linear-to-r from-accent/35 to-accent/10 text-fg shadow-glow shadow-accent/50",
+        "rounded-control bg-linear-to-r from-accent/18 to-accent/5 text-fg shadow-glow shadow-accent/50",
     ),
     (
         "Row.frame.muted",
