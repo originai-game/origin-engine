@@ -26,10 +26,10 @@ export function DataList(props: DataListProps) {
         }>
           <For each={props.rows ?? []}>
             {(r) => (
-              <Button class={`w-full min-w-0 justify-stretch flex-row items-center gap-3 py-2 px-4 border-b border-border-muted text-fg`} onPress={(e) => props.onChoose?.(e, r().id)}>
+              <Button variant="ghost" class={`w-full min-w-0 justify-stretch flex-row items-center gap-3 py-2 px-4 border-b border-border-muted`} onPress={(e) => props.onChoose?.(e, r().id)}>
                 <View class="flex-col items-start gap-0.5 grow shrink basis-0 min-w-0 text-start">
                   <Text class={`font-semibold text-start m-0`}>{r().title}</Text>
-                  <Text class={`opacity-muted text-start m-0 shrink`}>{r().detail}</Text>
+                  <Text class={`text-fg-muted text-start m-0 shrink`}>{r().detail}</Text>
                 </View>
                 <Text class={`text-caption font-bold tabular-nums whitespace-nowrap shrink`}>{r().value}</Text>
               </Button>

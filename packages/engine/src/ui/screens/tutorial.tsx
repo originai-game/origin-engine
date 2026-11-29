@@ -68,7 +68,7 @@ function StepCard(props: TutorialScreenProps) {
       </Text>
       {props.hint?.()}
       <View class="flex-row flex-wrap items-center justify-between gap-y-2 gap-x-2 mt-1">
-        <Button class="text-fg-muted compact:-ml-2 shrink" onPress={(e) => props.onSkip?.(e)}>
+        <Button variant="ghost-muted" class="compact:-ml-2 shrink" onPress={(e) => props.onSkip?.(e)}>
           <Text>{t("screen.tutorial.skip")}</Text>
         </Button>
         <Show when={!props.waits}>

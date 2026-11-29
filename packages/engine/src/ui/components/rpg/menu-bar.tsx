@@ -25,11 +25,11 @@ export function RpgMenuBar(props: RpgMenuBarProps) {
   return (
     <View class={`flex-row items-center w-full text-fg gap-x-2 compact:gap-x-0`} role="navigation" label={t("rpg.menu.name")}
       onAction={{ tabPrev: (e) => props.onTabPrev?.(e), tabNext: (e) => props.onTabNext?.(e), back: (e) => props.onClose?.(e) }}>
-      <View class="relative flex-1 min-w-0 inset-shadow-underline inset-shadow-sheen">
+      <View class={`relative flex-1 min-w-0 ${packClass("Plate", "frame")}`}>
         <View class="flex-row w-full">
           <For each={props.tabs ?? []} key={(c) => c.id}>
             {(c) => (
-            <View class={`group/tab flex-1 min-w-0 compact:flex-none compact:basis-auto flex-row items-center justify-center min-h-11 px-4 compact:px-3 whitespace-nowrap text-base compact:text-caption font-bold tracking-wide compact:tracking-sm uppercase bg-glass text-fg-muted hover:bg-surface-hover data-selected:text-fg data-selected:bg-surface-hover focus-visible:inset-ring-regular focus-visible:inset-ring-knob ${packClass("Button", "plate")}`} role="tab" label={c().label} selected={c().id === props.tab} data-selected={c().id === props.tab} onPress={(e) => props.onChoose?.(e, c().id)}>
+            <View class={`group/tab flex-1 min-w-0 compact:flex-none compact:basis-auto flex-row items-center justify-center min-h-11 px-4 compact:px-3 whitespace-nowrap text-base compact:text-caption font-bold tracking-wide compact:tracking-sm uppercase focus-visible:inset-ring-regular focus-visible:inset-ring-knob ${packClass("Tab", "item")}`} role="tab" label={c().label} selected={c().id === props.tab} data-selected={c().id === props.tab} onPress={(e) => props.onChoose?.(e, c().id)}>
               <Show when={c().id === props.tab}><View class={`absolute inset-x-1 bottom-0 h-0.75 bg-hud-accent shadow-glow pointer-events-none ${packClass("Tab", "indicator")}`} /></Show>
               <Text class="whitespace-nowrap overflow-hidden">
                 {c().label}
@@ -39,7 +39,7 @@ export function RpgMenuBar(props: RpgMenuBarProps) {
           </For>
         </View>
       </View>
-      <View class={`shrink-0 size-11 flex-row items-center justify-center text-fg ${packClass("Button", "plate")}`} role="button" label={t("rpg.menu.close")} onPress={(e) => props.onClose?.(e)}>
+      <View class={`shrink-0 size-11 flex-row items-center justify-center ${packClass("Button", "plate")}`} role="button" label={t("rpg.menu.close")} onPress={(e) => props.onClose?.(e)}>
         <Icon class="size-1/2" name="close" />
       </View>
     </View>

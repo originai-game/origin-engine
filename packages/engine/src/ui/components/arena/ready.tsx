@@ -41,7 +41,7 @@ export interface ArenaReadyProps {
  * list's foot is dropped.
  */
 const CARD = `w-full max-h-full p-4 ${packClass("Panel", "frame")}`;
-const BUTTON = `flex-1 basis-44 flex-row items-center justify-center gap-x-1 min-h-11 px-4 text-caption font-bold tracking-label uppercase text-fg disabled:opacity-dim ${packClass("Button", "plate")}`;
+const BUTTON = `flex-1 basis-44 flex-row items-center justify-center gap-x-1 min-h-11 px-4 text-caption font-bold tracking-label uppercase disabled:opacity-dim ${packClass("Button", "plate")}`;
 
 /**
  * A ready check: the players asked and their answers, the time left as the
@@ -117,7 +117,7 @@ export function ArenaReady(props: ArenaReadyProps) {
           onPress={(e) => props.onDecline?.(e)}
           data-selected={props.response == "declined"}
         >
-          <Text class="text-fg">{t("ready.decline")}</Text>
+          <Text>{t("ready.decline")}</Text>
         </View>
       </View>
     </View>

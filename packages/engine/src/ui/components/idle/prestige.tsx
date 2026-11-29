@@ -140,7 +140,7 @@ export function IdlePrestige(props: IdlePrestigeProps) {
             <Button class={`min-h-11 min-w-30 gap-1 compact:min-w-0 compact:grow compact:shrink compact:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onCancel?.(e)}>
               <Text>{t("idle.prestige.cancel")}</Text>
             </Button>
-            <Button class={`text-danger min-h-11 min-w-30 gap-1 compact:min-w-0 compact:grow compact:shrink compact:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onConfirm?.(e)}>
+            <Button variant="danger" class={`min-h-11 min-w-30 gap-1 compact:min-w-0 compact:grow compact:shrink compact:basis-0 pointer-coarse:grow pointer-coarse:shrink pointer-coarse:basis-0`} onPress={(e) => props.onConfirm?.(e)}>
               <Text>{t("idle.prestige.confirm")}</Text>
             </Button>
           </View>

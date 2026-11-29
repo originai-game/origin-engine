@@ -47,7 +47,7 @@ export function RpgPlaceCard(props: RpgPlaceCardProps) {
           </Text>
         </Show>
         <View class="flex-row w-full shrink-0 gap-1 pt-1">
-          <View class={`transition duration-fast flex-1 min-w-0 min-h-11 flex-row items-center justify-center gap-1 px-2 compact:px-1 text-caption font-bold tracking-label uppercase text-fg data-marked:text-gold ${packClass("Button", "plate")}`} role="button" label={props.marked ? t("rpg.place.unmark") : t("rpg.place.mark")} pressed={props.marked} selected={props.marked} data-marked={props.marked} onPress={(e) => props.onMark?.(e)}>
+          <View class={`transition duration-fast flex-1 min-w-0 min-h-11 flex-row items-center justify-center gap-1 px-2 compact:px-1 text-caption font-bold tracking-label uppercase ${packClass("Button", "plate")}`} role="button" label={props.marked ? t("rpg.place.unmark") : t("rpg.place.mark")} pressed={props.marked} selected={props.marked} data-marked={props.marked} onPress={(e) => props.onMark?.(e)}>
             <Icon class="shrink-0 size-3.75 compact:hidden" name="flag" />
             <Text class="whitespace-nowrap">{props.marked ? t("rpg.place.unmark") : t("rpg.place.mark")}</Text>
           </View>

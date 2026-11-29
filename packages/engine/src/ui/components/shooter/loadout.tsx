@@ -56,7 +56,7 @@ export function Loadout(props: LoadoutProps) {
   const selected = () => (props.slots ?? []).find((s) => s.id == props.selected);
   const categoryLabel = (c: LoadoutCategory) => (c.label ?? "") != "" ? c.label : t(`shooter.loadout.category.${c.id}`);
   const KEY = "shrink-0 pointer-coarse:hidden text-xl leading-none";
-  const BUTTON = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-26.25 text-caption font-bold tracking-label uppercase text-fg bg-raised-lo hover:bg-raised-hover-lo disabled:opacity-dim compact:flex-1 ${packClass("Button", "plate")}`;
+  const BUTTON = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-26.25 text-caption font-bold tracking-label uppercase bg-raised-lo hover:bg-raised-hover-lo disabled:opacity-dim compact:flex-1 ${packClass("Button", "plate")}`;
   return (
     <View class={`flex-col w-full h-full max-w-full gap-y-4 p-4 ${packClass("Panel", "frame")}`} role="group" label={heading()}>
       <Text class="max-w-full text-display-xl leading-none font-bold uppercase tracking-sm compact:text-display-sm">{heading()}</Text>
@@ -117,7 +117,7 @@ export function Loadout(props: LoadoutProps) {
         <View class="flex-row flex-wrap justify-end gap-x-2 gap-y-2">
           <View class={BUTTON} role="button" label={t("shooter.loadout.back")} onPress={(e) => props.onBack?.(e)}>
             <Text class={KEY} glyph="back" />
-            <Text class="text-fg">{t("shooter.loadout.back")}</Text>
+            <Text>{t("shooter.loadout.back")}</Text>
           </View>
           <Show when={selected()}>
             <View

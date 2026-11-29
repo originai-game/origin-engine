@@ -16,6 +16,6 @@ The menu's top bar: its screens as tabs and a close button. Reports choose (a sc
 | `onTabNext?` | `(e: UiEvent) => void` | Next screen. |
 | `onClose?` | `(e: UiEvent) => void` | Close (the button, Escape or B). |
 
-Pack slots: `Button.plate`, `Tab.indicator`.
+Pack slots: `Button.plate`, `Plate.frame`, `Tab.indicator`, `Tab.item`.
 
 Fixtures: `default`.

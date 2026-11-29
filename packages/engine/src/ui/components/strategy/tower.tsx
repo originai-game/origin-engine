@@ -115,7 +115,7 @@ export function StrategyTower(props: StrategyTowerProps) {
                     </Text>
                   </Show>
                   <Show when={p().state !== "maxed" && p().cost}>
-                    <Text class={`max-w-full whitespace-nowrap text-base font-bold tabular-nums text-fg data-unaffordable:text-danger`} data-unaffordable={p().state === "unaffordable"}>
+                    <Text class={`max-w-full whitespace-nowrap text-base font-bold tabular-nums`}>
                       {p().cost}
                     </Text>
                   </Show>
@@ -127,10 +127,10 @@ export function StrategyTower(props: StrategyTowerProps) {
         </Scroll>
       </Show>
       <View class="flex-row justify-end compact:justify-stretch">
-        <View class={`flex-row justify-center items-center gap-x-1 min-h-11 py-0.5 px-3 text-xs font-bold tracking-label uppercase compact:w-full text-fg ${packClass("Button", "plate")}`} role="button" label={t("strategy.tower.sell")} disabled={!(props.canSell ?? false)} onPress={(e) => props.onSell?.(e)}>
+        <View class={`flex-row justify-center items-center gap-x-1 min-h-11 py-0.5 px-3 text-xs font-bold tracking-label uppercase compact:w-full ${packClass("Button", "plate")}`} role="button" label={t("strategy.tower.sell")} disabled={!(props.canSell ?? false)} onPress={(e) => props.onSell?.(e)}>
           <Text>{t("strategy.tower.sell")}</Text>
           <Show when={props.sellText !== ""}>
-            <Text class={`min-w-0 whitespace-nowrap overflow-hidden text-gold tracking-normal normal-case`}>
+            <Text class={`min-w-0 whitespace-nowrap overflow-hidden tracking-normal normal-case`}>
               {props.sellText}
             </Text>
           </Show>

@@ -112,7 +112,7 @@ export function RpgConversation(props: RpgConversationProps) {
             <View class={`flex-row gap-1 min-h-11 shrink px-4 items-center justify-center ${packClass("Button", "plate")}`} role="button" disabled={!(props.canSkip ?? false)} onPress={(e) => props.onSkip?.(e)}>
               <Text>{t("rpg.talk.skip")}</Text>
             </View>
-            <View class={`flex-row gap-1 group/auto relative min-h-11 shrink px-4 items-center justify-center data-selected:text-gold ${packClass("Button", "plate")}`} role="button" pressed={(props.auto ?? false)} disabled={!(props.canAuto ?? true)} onPress={(e) => props.onToggleAuto?.(e)} data-selected={(props.auto ?? false)}>
+            <View class={`flex-row gap-1 group/auto relative min-h-11 shrink px-4 items-center justify-center ${packClass("Button", "plate")}`} role="button" pressed={(props.auto ?? false)} disabled={!(props.canAuto ?? true)} onPress={(e) => props.onToggleAuto?.(e)} data-selected={(props.auto ?? false)}>
               <View class="absolute left-0 inset-y-0 w-0.75 bg-gold hidden group-data-selected/auto:block" />
               <Text>{t("rpg.talk.auto")}</Text>
             </View>

@@ -60,7 +60,7 @@ export interface ArenaLobbyProps {
  * dropped, and a long word wraps without breaking.
  */
 const CARD = `w-full max-h-full p-4 flex-col gap-y-3 compact:p-2 ${packClass("Panel", "frame")}`;
-const BUTTON = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-30 text-caption font-bold tracking-label uppercase text-fg disabled:opacity-dim compact:flex-1 ${packClass("Button", "plate")}`;
+const BUTTON = `flex-row items-center justify-center gap-x-1 min-h-11 px-4 min-w-30 text-caption font-bold tracking-label uppercase disabled:opacity-dim compact:flex-1 ${packClass("Button", "plate")}`;
 const KEYCAP = "shrink-0 pointer-coarse:hidden text-xl leading-none";
 /** A tag in a state's own colour (an accent or gold fill and its ink): the pack's neutral chip does not dress it. */
 const ACCENT_TAG = `shrink-0 py-0 px-1 text-xs leading-normal font-bold tracking-label uppercase whitespace-nowrap rounded-control`;
@@ -150,12 +150,12 @@ export function ArenaLobby(props: ArenaLobbyProps) {
         <Show when={props.isReady} fallback={
           <View class={BUTTON} role="button" label={t("arena.lobby.readyUp")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onReady?.(e)}>
             <Text class={KEYCAP} glyph="details" />
-            <Text class="text-caption font-bold tracking-label uppercase text-fg">{t("arena.lobby.readyUp")}</Text>
+            <Text class="text-caption font-bold tracking-label uppercase">{t("arena.lobby.readyUp")}</Text>
           </View>
         }>
           <View class={BUTTON} role="button" label={t("arena.lobby.unready")} disabled={!(props.canReady ?? false)} onPress={(e) => props.onUnready?.(e)}>
             <Text class={KEYCAP} glyph="details" />
-            <Text class="text-caption font-bold tracking-label uppercase text-fg">{t("arena.lobby.unready")}</Text>
+            <Text class="text-caption font-bold tracking-label uppercase">{t("arena.lobby.unready")}</Text>
           </View>
         </Show>
         <Show when={props.isHost}>
