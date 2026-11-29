@@ -52672,7 +52672,7 @@
         },
         "value": {
           "type": "string",
-          "description": "Property value."
+          "description": "Property text, not JSON. String properties retain their exact spelling;\nboolean and numeric properties parse according to their name. Empty clears."
         }
       },
       "required": [
@@ -53019,7 +53019,7 @@
             },
             "value": {
               "type": "string",
-              "description": "Property value."
+              "description": "Property text, not JSON. String properties retain their exact spelling;\nboolean and numeric properties parse according to their name. Empty clears."
             }
           },
           "required": [

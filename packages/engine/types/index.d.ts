@@ -29379,7 +29379,10 @@ export interface UiPropOp {
   readonly id: number;
   /** Property name. */
   readonly name: string;
-  /** Property value. */
+  /**
+   * Property text, not JSON. String properties retain their exact spelling;
+   * boolean and numeric properties parse according to their name. Empty clears.
+   */
   readonly value: string;
 }
 

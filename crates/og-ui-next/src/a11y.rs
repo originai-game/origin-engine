@@ -282,49 +282,53 @@ impl Semantics {
         }
     }
 
-    /// `setProp` with its value as JSON text (`null` or empty unsets it;
-    /// unquoted text is a string). Answers
-    /// whether the name is one of §Accessibility's; others are left to
-    /// their owners.
+    /// A generated `setProp` value is text. Only boolean and numeric
+    /// properties parse it; names and values retain their exact spelling.
+    /// Empty text unsets a property. Others are left to their owners.
     pub fn prop(&mut self, id: Id, name: &str, value: &str) -> bool {
-        let v = Scalar::parse(value);
+        let text = (!value.is_empty()).then_some(value);
+        let flag = || value.parse::<bool>().ok();
+        let number = || value.parse::<f64>().ok().filter(|n| n.is_finite());
+        let toggled = || match value {
+            "mixed" => Some(Toggled::Mixed),
+            _ => flag().map(Toggled::from),
+        };
         let was = self.get(id).clone();
         let s = self.at(id);
         match name {
-            "role" => s.role = v.text().map(role_of),
-            "label" => s.label = v.text().map(Into::into),
-            "description" => s.description = v.text().map(Into::into),
-            "value" => s.value = v.words().map(Into::into),
-            "valueText" => s.value_text = v.text().map(Into::into),
-            "checked" => s.checked = v.toggled(),
-            "pressed" => s.pressed = v.toggled(),
-            "selected" => s.selected = v.flag(),
-            "expanded" => s.expanded = v.flag(),
-            "busy" => s.busy = v.flag() == Some(true),
-            "invalid" => s.invalid = v.flag() == Some(true),
-            "hidden" => s.hidden = v.flag() == Some(true),
-            "modal" => s.modal = v.flag() == Some(true),
-            "current" => s.current = v.flag() == Some(true),
-            "disabled" => s.disabled = v.flag() == Some(true),
-            "tabIndex" => s.tab_index = v.number().map(|n| n as i32),
-            "agentActions" => s.agent = v.text().is_some_and(|t| !t.trim().is_empty()),
+            "role" => s.role = text.map(role_of),
+            "label" => s.label = text.map(Into::into),
+            "description" => s.description = text.map(Into::into),
+            "value" => s.value = text.map(Into::into),
+            "valueText" => s.value_text = text.map(Into::into),
+            "checked" => s.checked = toggled(),
+            "pressed" => s.pressed = toggled(),
+            "selected" => s.selected = flag(),
+            "expanded" => s.expanded = flag(),
+            "busy" => s.busy = flag() == Some(true),
+            "invalid" => s.invalid = flag() == Some(true),
+            "hidden" => s.hidden = flag() == Some(true),
+            "modal" => s.modal = flag() == Some(true),
+            "current" => s.current = flag() == Some(true),
+            "disabled" => s.disabled = flag() == Some(true),
+            "tabIndex" => s.tab_index = number().map(|n| n as i32),
+            "agentActions" => s.agent = text.is_some_and(|t| !t.trim().is_empty()),
             "level" => {
-                s.level = v
-                    .number()
+                s.level = number()
                     .filter(|n| (1.0..=6.0).contains(n))
                     .map(|n| n as u8)
             }
             "live" => {
-                s.live = match v.text() {
+                s.live = match text {
                     Some("polite") => Some(Live::Polite),
                     Some("assertive") => Some(Live::Assertive),
                     Some("off") => Some(Live::Off),
                     _ => None,
                 }
             }
-            "valueMin" => s.range[0] = v.number(),
-            "valueMax" => s.range[1] = v.number(),
-            "valueNow" => s.range[2] = v.number(),
+            "valueMin" => s.range[0] = number(),
+            "valueMax" => s.range[1] = number(),
+            "valueNow" => s.range[2] = number(),
             _ => return false,
         }
         s.reprint();
@@ -338,69 +342,6 @@ impl Semantics {
             }
         }
         true
-    }
-}
-
-/// A prop's JSON scalar.
-enum Scalar<'a> {
-    Null,
-    Bool(bool),
-    Number(f64),
-    Text(std::borrow::Cow<'a, str>),
-}
-
-impl<'a> Scalar<'a> {
-    fn parse(json: &'a str) -> Scalar<'a> {
-        let t = json.trim();
-        match t {
-            "null" | "" => Scalar::Null,
-            "true" => Scalar::Bool(true),
-            "false" => Scalar::Bool(false),
-            _ if t.starts_with('"') => match serde_json::from_str::<std::borrow::Cow<'a, str>>(t) {
-                Ok(s) => Scalar::Text(s),
-                Err(_) => Scalar::Null,
-            },
-            _ => t.parse().map_or(Scalar::Text(t.into()), Scalar::Number),
-        }
-    }
-
-    fn text(&self) -> Option<&str> {
-        match self {
-            Scalar::Text(s) => Some(s),
-            _ => None,
-        }
-    }
-
-    /// A string, or a number or bool as its words (an input's value).
-    fn words(&self) -> Option<String> {
-        match self {
-            Scalar::Text(s) => Some(s.to_string()),
-            Scalar::Number(n) => Some(n.to_string()),
-            Scalar::Bool(b) => Some(b.to_string()),
-            Scalar::Null => None,
-        }
-    }
-
-    fn flag(&self) -> Option<bool> {
-        match self {
-            Scalar::Bool(b) => Some(*b),
-            _ => None,
-        }
-    }
-
-    fn number(&self) -> Option<f64> {
-        match self {
-            Scalar::Number(n) if n.is_finite() => Some(*n),
-            _ => None,
-        }
-    }
-
-    fn toggled(&self) -> Option<Toggled> {
-        match self {
-            Scalar::Bool(b) => Some(Toggled::from(*b)),
-            Scalar::Text(s) if s == "mixed" => Some(Toggled::Mixed),
-            _ => None,
-        }
     }
 }
 

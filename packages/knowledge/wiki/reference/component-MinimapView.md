@@ -34,4 +34,4 @@ Each `MinimapViewMarker`:
 
 Pack slots: `Plate.frame`.
 
-Fixtures: `pinned`, `default`.
+Fixtures: `pinned`, `default`, `interactive`.

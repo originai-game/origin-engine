@@ -1,0 +1,10 @@
+{
+  "breaking": [
+    {
+      "member": "ui built-in semantic reach",
+      "change": "Primitive roots expose their stable ID without requiring custom agent actions. MinimapView exposes its marker subtree and a separate Pick button only when onPick exists. Equipment unequip, quest track, open-level details and addable-card inspect are published agent actions; tracked quests, current levels, menu entries and buy-amount radios export semantic state. DataGrid rows/cells and Table cells/headers have direct accessible names. Chart uses the supported group role. Semantic export retains table/header/tree/search and landmark roles. String labels, descriptions and values are exact text rather than JSON scalars, preserving numeric-looking strings, booleans, null, quotes and whitespace.",
+      "fix": "Drive ordinary Button/IconButton roots by #id. Use ui_act act with name unequip, track, details or inspect on the corresponding item instead of coordinates or shortcut key injection. Query the named minimap group and its Pick button separately; read checked/current states rather than data attributes. Select DataGrid rows by their comma-separated cell text and cells/headers by their text. Query the declared table/header/tree/landmark role instead of group. Supply label/description/value/valueText as literal text, not JSON-quoted strings; clear them with empty text.",
+      "find": ["MinimapView", "RpgCharacter", "RpgQuestLog", "PuzzleLevelPath", "CardCollection", "IdlePurchases", "DataGrid", "Table", "Chart", "MenuEntry"]
+    }
+  ]
+}

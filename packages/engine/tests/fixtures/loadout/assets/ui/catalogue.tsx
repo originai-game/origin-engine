@@ -1,0 +1,65 @@
+import { createSignal, For, Match, Switch, Text, View, type UiChild } from "@origingame/engine/ui";
+import { Button, CardCollection, DataGrid, IconButton, IdlePurchases, MinimapView, PuzzleLevelPath, RpgCharacter, RpgQuestLog, Table } from "@origingame/engine/ui/components";
+
+/** Pages driven by semantic-ui.test.ts, with game-owned callbacks made observable. */
+export function SemanticCatalogue(props: { children: () => UiChild }) {
+  const page = createSignal("loadout");
+  const intent = createSignal("none");
+  const tracked = createSignal("crown");
+  const amount = createSignal("10");
+  return (
+    <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show"
+      onAgent={(e) => { if (e.key === "show") { intent.set("none"); page.set(e.value); } }}>
+      <View class="grow shrink min-h-0">
+        <Switch fallback={props.children()}>
+          <Match when={page() === "buttons"}>
+            <Button id="plain-button" onPress={() => intent.set("button")}><Text>Continue</Text></Button>
+            <IconButton id="icon-button" label="Mute" icon="sound" onPress={() => intent.set("icon")} />
+            <For each={["0037", "false", "null", ' "quoted" ']}>
+              {(label) => <View role="button" label={label()} valueText={label()} onPress={() => intent.set(label())}><Text>{label()}</Text></View>}
+            </For>
+          </Match>
+          <Match when={page() === "map"}>
+            <MinimapView zone="Ashen Vale" markers={[{ id: "stairs", x: 0.5, y: 0.5, label: "Stairs", elevation: "above" }]}
+              onPick={() => intent.set("pick")} />
+          </Match>
+          <Match when={page() === "equipment"}>
+            <RpgCharacter title="Equipment" name="Nyx" line="Rogue" portrait={0} figure={0} selected="weapon" compact={false} dense={false}
+              slots={[{ id: "weapon", side: "start", label: "Blade", icon: "sword", rarity: "rare" }, { id: "ring", side: "end", label: "Ring", icon: "star", rarity: "rare" }]}
+              onChoose={(_e, id) => intent.set(`choose:${id}`)} onUnequip={(_e, id) => intent.set(`unequip:${id}`)} />
+          </Match>
+          <Match when={page() === "quests"}>
+            <RpgQuestLog title="Journal" groups={[{ id: "main", label: "Main quests", done: false }]} selected="crown"
+              quests={[{ id: "crown", group: "main", name: "The Crown", tracked: tracked() === "crown", fresh: false }, { id: "bell", group: "main", name: "The Bell", tracked: tracked() === "bell", fresh: true }]}
+              onChoose={(_e, id) => intent.set(`choose:${id}`)} onTrack={(_e, id) => { tracked.set(id ?? ""); intent.set(`track:${id}`); }} />
+          </Match>
+          <Match when={page() === "levels"}>
+            <PuzzleLevelPath selected="l1" chapters={[{ id: "c", label: "Meadow", earned: 0, total: 6 }]}
+              levels={[{ id: "l1", chapter: "c", number: 1, state: "current", stars: 0, maxStars: 3, x: 0.5 }, { id: "l2", chapter: "c", number: 2, state: "locked", stars: 0, maxStars: 3, x: 0.5 }]}
+              onChoose={(_e, id) => intent.set(`choose:${id}`)} onDetails={(_e, id) => intent.set(`details:${id}`)} />
+          </Match>
+          <Match when={page() === "cards"}>
+            <CardCollection title="Collection" filters={[]} filter="" selected="fire" empty=""
+              cards={[{ id: "fire", name: "Fire", cost: "2", icon: "flame", art: 0, type: "spell", typeLabel: "Spell", rarity: "rare", text: "Deal 12 damage.", owned: 2, inDeck: 0, canAdd: true, locked: false, reason: "" }]}
+              onAdd={(_e, id) => intent.set(`add:${id}`)} onInspect={(_e, id) => intent.set(`inspect:${id}`)} />
+          </Match>
+          <Match when={page() === "shop"}>
+            <IdlePurchases title="Upgrades" amount={amount()} amounts={[{ id: "1", label: "Buy one" }, { id: "10", label: "Buy ten" }]}
+              onChooseamount={(_e, id) => amount.set(id ?? "")} />
+          </Match>
+          <Match when={page() === "grid"}>
+            <DataGrid label="Scores" columns={[{ id: "name", label: "Player", numeric: false }, { id: "score", label: "Score", numeric: true }]}
+              rows={[{ id: "nyx", cells: [{ id: "name", text: "Nyx", numeric: false }, { id: "score", text: "37", numeric: true }] }, { id: "sol", cells: [{ id: "name", text: "Sol", numeric: false }, { id: "score", text: "81", numeric: true }] }]}
+              tracks="2fr 1fr" selected="sol" error="" empty="" hint="" onChoose={(_e, id) => intent.set(`row:${id}`)} />
+          </Match>
+          <Match when={page() === "table"}>
+            <Table label="Standings" columns={[{ id: "team", label: "Team" }, { id: "wins", label: "Wins" }, { id: "points", label: "Points" }]}
+              cells={[{ id: "ravens.team", row: "ravens", text: "Ravens" }, { id: "ravens.wins", row: "ravens", text: "9" }, { id: "ravens.points", row: "ravens", text: "27" }]}
+              onChoose={(_e, id) => intent.set(`cell:${id}`)} />
+          </Match>
+        </Switch>
+      </View>
+      <Text role="status" label="Last intent" valueText={intent()}>{intent()}</Text>
+    </View>
+  );
+}

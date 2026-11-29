@@ -162,16 +162,13 @@ export function MinimapView(props: MinimapViewProps) {
   const round = () => !(props.square ?? false);
   const mapSide = () => SIDE / zoom();
   return (
-    <View class="flex-col items-center gap-y-1" role="image" label={props.zone || t("component.minimap-view.name")} data-square={props.square === true}>
+    <View class="flex-col items-center gap-y-1" role="group" label={props.zone || t("component.minimap-view.name")} data-square={props.square === true}>
       <View
         class={`relative rounded-full p-1.25 data-square:rounded-panel bg-conic from-rim-strong via-rim-soft to-rim-strong shadow-float`}
         data-square={props.square === true}
       >
         <View
           class={`flex-row items-center justify-center gap-1 relative size-48 overflow-hidden rounded-full data-square:rounded-card bg-raised-lo pointer-events-auto`}
-          role="button"
-          label={t("component.minimap-view.name")}
-          onPress={(e) => props.onPick?.(e)}
           data-square={props.square === true}
         >
           <View
@@ -228,6 +225,9 @@ export function MinimapView(props: MinimapViewProps) {
             />
           </View>
           <View class="absolute inset-0 rounded-full pointer-events-none inset-shadow-sunk inset-ring-hairline inset-ring-border data-square:rounded-card" data-square={props.square === true} />
+          <Show when={props.onPick}>
+            <View class="absolute inset-0" role="button" label={t("component.minimap-view.name")} onPress={(e) => props.onPick?.(e)} />
+          </Show>
         </View>
         <View
           class="absolute inset-0 pointer-events-none"
@@ -256,4 +256,5 @@ export function MinimapView(props: MinimapViewProps) {
 export const fixtures: Record<string, Partial<MinimapViewProps>> = {
   pinned: {"centerX":0.5,"centerY":0.5,"zoom":0.2,"heading":0,"zone":"Drowned Abbey","markers":[{"id":"quest","kind":"objective","x":0.9,"y":0.2,"label":"Quest","pinned":true},{"id":"mira","kind":"ally","x":0.1,"y":0.7,"label":"Mira","pinned":true},{"id":"far","kind":"enemy","x":0.95,"y":0.95,"label":"Enemy"},{"id":"up","kind":"poi","x":0.53,"y":0.45,"label":"Stairs","elevation":"above"},{"id":"down","kind":"enemy","x":0.45,"y":0.55,"label":"Enemy","elevation":"below"}]},
   default: {"texture":0,"centerX":0.5,"centerY":0.5,"zoom":0.3,"heading":30,"rotate":false,"square":false,"zone":"Ashen Vale","markers":[{"id":"ally","kind":"ally","x":0.45,"y":0.42,"label":"Mira"},{"id":"foe","kind":"enemy","x":0.58,"y":0.55,"label":"Enemy"},{"id":"quest","kind":"objective","x":0.6,"y":0.38,"label":"Quest"},{"id":"ping","kind":"ping","x":0.42,"y":0.6,"label":"Ping"},{"id":"chest","kind":"loot","x":0.53,"y":0.47,"label":"Chest"}]},
+  interactive: { square: true, zone: "Ashen Vale", markers: [{ id: "stairs", kind: "poi", x: 0.53, y: 0.45, label: "Stairs", elevation: "above" }], onPick: () => {} },
 };

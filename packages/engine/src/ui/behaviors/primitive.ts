@@ -451,9 +451,9 @@ function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, us
       const own = typeof def.class === "function" ? def.class(s, info) : def.class;
       out.class = [own, token, ...classes, user.class].filter(Boolean).join(" ");
       for (const [k, h] of Object.entries(handlers)) out[k] = h;
+      if (slotName === "root") out.agentId = inst.id;
       if (slotName === "root" && agentNames.length) {
         out.agentActions = agentNames.join(" ");
-        out.agentId = inst.id;
         out.onAgent = onAgent;
       }
       const names = new Set([...ownActions.keys(), ...Object.keys((user.onAction as object | undefined) ?? {})]);

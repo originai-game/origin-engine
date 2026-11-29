@@ -25,7 +25,7 @@ const repo = join(pkg, "..", "..");
 const game = join(pkg, "tests/fixtures/loadout");
 const env = { ...process.env, OG_BIN: ogBin(), OG_ENGINE_PACKAGE: pkg, OG_RENDERER: "none", OG_SESSION: "0" };
 
-interface UiNode { ref: string; role: string; name: string; states: string[]; actions: string[]; id?: string; agent?: string[]; rect: { x: number; y: number; width: number; height: number } }
+interface UiNode { ref: string; role: string; name: string; value: string; states: string[]; actions: string[]; id?: string; agent?: string[]; rect: { x: number; y: number; width: number; height: number } }
 interface UiTree { ok: boolean; focus: string; nodes: UiNode[] }
 
 test("named source checkpoints restore atomically and hydrate a fresh world's TS stores", () => {
@@ -186,6 +186,78 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     const refused = await wire.answer("uiAct", { action: "focus" }, 0).catch((e: unknown) => e);
     expect(refused).toBeInstanceOf(WireError);
     expect((refused as WireError).code).toBe("refused");
+
+    const act = (target: string, action: string, name = "", value = "") => {
+      expect(probe("ui_act", { target, action, name, value })).toMatchObject({ ok: true });
+      probe("advance", { steps: 3 });
+    };
+    const show = (page: string) => act("#catalogue", "act", "show", page);
+    const intent = () => ui().nodes.find((n) => n.name === "Last intent")?.value;
+
+    // Plain primitive roots have stable IDs even without a custom agent API.
+    show("buttons");
+    act("#plain-button", "activate");
+    expect(intent()).toBe("button");
+    act("#icon-button", "activate");
+    expect(intent()).toBe("icon");
+
+    // String properties stay strings, including JSON-looking text and whitespace.
+    for (const label of ["0037", "false", "null", ' "quoted" ']) {
+      const node = ui().nodes.find((n) => n.role === "button" && n.name === label)!;
+      expect(node).toMatchObject({ name: label, value: label });
+      act(`@${node.ref}`, "activate");
+      expect(intent()).toBe(label);
+    }
+
+    // The map's Pick is a sibling of its readable marker subtree, not its ancestor.
+    show("map");
+    expect(ui().nodes.some((n) => n.name === "Stairs")).toBe(true);
+    act("button/Minimap", "activate");
+    expect(intent()).toBe("pick");
+
+    // A secondary operation must not silently activate the primary operation.
+    show("equipment");
+    act("button/Blade", "activate");
+    expect(intent()).toBe("choose:weapon");
+    act("button/Blade", "act", "unequip");
+    expect(intent()).toBe("unequip:weapon");
+    act("button/Ring", "act", "unequip");
+    expect(intent()).toBe("unequip:ring");
+
+    show("quests");
+    act("option/The Bell", "act", "track");
+    expect(intent()).toBe("track:bell");
+    expect(ui().nodes.find((n) => n.name === "The Bell")?.states).toContain("current");
+    expect(ui().nodes.find((n) => n.name === "The Crown")?.states).not.toContain("current");
+
+    show("levels");
+    const levels = ui().nodes.filter((n) => n.role === "option");
+    const current = levels.find((n) => n.states.includes("current"))!;
+    act(`@${current.ref}`, "act", "details");
+    expect(intent()).toBe("details:l1");
+    const locked = levels.find((n) => n.states.includes("disabled"))!;
+    expect(probe("ui_act", { target: `@${locked.ref}`, action: "act", name: "details" }).ok).toBe(false);
+
+    show("cards");
+    act("gridcell/Fire", "act", "inspect");
+    expect(intent()).toBe("inspect:fire");
+    act("gridcell/Fire", "activate");
+    expect(intent()).toBe("add:fire");
+
+    show("shop");
+    expect(ui().nodes.find((n) => n.name === "Buy ten")?.states).toContain("checked");
+    act("radio/Buy one", "activate");
+    expect(ui().nodes.find((n) => n.name === "Buy one")?.states).toContain("checked");
+    expect(ui().nodes.find((n) => n.name === "Buy ten")?.states).not.toContain("checked");
+
+    show("grid");
+    expect(ui().nodes.map(({ role, name }) => ({ role, name }))).toContainEqual({ role: "gridcell", name: "37" });
+    act("row/Nyx, 37", "activate");
+    expect(intent()).toBe("row:nyx");
+    show("table");
+    expect(ui().nodes.some((n) => n.role === "columnheader" && n.name === "Team")).toBe(true);
+    act("gridcell/Ravens", "activate");
+    expect(intent()).toBe("cell:ravens.team");
 
     expect(probe("commands", { script: "0:quit" }).warnings).toEqual([]);
     expect(await child.exited).toBe(0);

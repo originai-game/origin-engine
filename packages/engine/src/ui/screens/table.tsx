@@ -22,7 +22,7 @@ export function Table(props: TableProps) {
       <View class={`min-h-12 border-b border-border-muted grid w-full p-2`} style={template()} role="row">
         <For each={props.columns}>
           {(c, i) => (
-          <Text class={`tracking-label uppercase text-fg-muted text-xs font-semibold px-2 m-0 data-end:text-end`} role="columnheader" data-end={i() > 0}>
+          <Text class={`tracking-label uppercase text-fg-muted text-xs font-semibold px-2 m-0 data-end:text-end`} role="columnheader" label={c().label} data-end={i() > 0}>
             {c().label}
           </Text>
           )}
@@ -32,7 +32,7 @@ export function Table(props: TableProps) {
         <View class="grid grid-cols-[2fr_1fr_1fr] w-full px-2">
           <For each={props.cells}>
             {(c, i) => (
-            <View class={`group/table w-full min-h-11 justify-center text-start border-b border-border-muted px-2 data-figure:items-end data-figure:text-end data-figure:font-bold`} role="cell" onPress={(e) => props.onChoose?.(e, c().id)} data-figure={i() % 3 !== 0}>
+            <View class={`group/table w-full min-h-11 justify-center text-start border-b border-border-muted px-2 data-figure:items-end data-figure:text-end data-figure:font-bold`} role="cell" label={c().text} onPress={(e) => props.onChoose?.(e, c().id)} data-figure={i() % 3 !== 0}>
               <Text class="whitespace-normal group-data-figure/table:tabular-nums">{c().text}</Text>
             </View>
             )}

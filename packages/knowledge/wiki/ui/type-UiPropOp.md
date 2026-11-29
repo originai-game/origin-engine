@@ -12,7 +12,7 @@ A node property.
 |---|---|---|---|---|---|---|
 | `id` | `number` | `0` | — | — | — | Renderer node ID. |
 | `name` | `string` | `""` | — | — | — | Property name. |
-| `value` | `string` | `""` | — | — | — | Property value. |
+| `value` | `string` | `""` | — | — | — | Property text, not JSON. String properties retain their exact spelling; boolean and numeric properties parse according to their name. Empty clears. |
 
 ```rust
 /// A node property.
@@ -21,7 +21,8 @@ pub struct UiPropOp {
     pub id: u32,
     /// Property name.
     pub name: String,
-    /// Property value.
+    /// Property text, not JSON. String properties retain their exact spelling;
+    /// boolean and numeric properties parse according to their name. Empty clears.
     pub value: String,
 }
 ```

@@ -102,6 +102,8 @@ export function RpgCharacter(props: RpgCharacterProps) {
                 data-rarity-mythic={!!s().icon && s().rarity === "mythic"}
                 onPress={(e) => props.onChoose?.(e, s().id)}
                 onAction={{ details: (e) => props.onUnequip?.(e, s().id) }}
+                agentActions={props.onUnequip ? "unequip" : undefined}
+                onAgent={(e) => { if (e.key === "unequip") props.onUnequip?.(e, s().id); }}
               >
                 <View class={`flex-col justify-center items-center w-full h-full`}>
                   <Icon
@@ -133,6 +135,8 @@ export function RpgCharacter(props: RpgCharacterProps) {
                 data-rarity-mythic={!!s().icon && s().rarity === "mythic"}
                 onPress={(e) => props.onChoose?.(e, s().id)}
                 onAction={{ details: (e) => props.onUnequip?.(e, s().id) }}
+                agentActions={props.onUnequip ? "unequip" : undefined}
+                onAgent={(e) => { if (e.key === "unequip") props.onUnequip?.(e, s().id); }}
               >
                 <View class={`flex-col justify-center items-center w-full h-full`}>
                   <Icon

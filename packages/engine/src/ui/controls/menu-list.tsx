@@ -40,7 +40,7 @@ export const MenuListPrimitive = definePrimitive({
       focus: "self",
       class: (_s, p) =>
         `group/entry flex-row items-center justify-center font-semibold transition-transform duration-control active:scale-press min-h-11 px-4 gap-2 text-base ${packClass("Button", "plate", buttonVariant(p.props.danger ? "menu-danger" : "menu"))} ${packClass("List", "item")}`,
-      attrs: (_s, p) => ({ name: p.key }),
+      attrs: (s, p) => ({ name: p.key, current: lit(s, p) }),
       state: (s, p) => ({ current: lit(s, p) }),
       on: {
         focus: (_e, c) => {
