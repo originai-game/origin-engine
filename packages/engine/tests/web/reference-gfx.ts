@@ -1,23 +1,19 @@
-// The browser tiers of og-tests' own gfx scenes: crates/og-tests-web (the
-// scenes of crates/og-tests/src/scenes.rs compiled to wasm32, their assets
-// compiled in) rendered in headless Chrome on WebGPU at 1280×720, each scene drawn exactly as the native harness
-// draws it (`og_tests::gfx::render_built`: its frames, its update before
-// each, the offscreen target read back), and compared with
-// crates/og-tests/references/<tier>/ (`webgpu`) when that frame
-// is committed, else with the recording tier's (`RECORDING`, png.ts), under crates/og-tests/src/compare.rs's rule
-// (`tolerance_for`): the scene's tolerance against its own tier's frame, its
-// cross-platform one against another tier's (`Tolerance::CROSS_PLATFORM`
-// unless the scene names its own; a channel off by more than 32/255 is an outlier).
-// Every frame is also compared with its recording-tier reference, reported and kept
-// in the JSON whether or not it is the frame the run is judged against.
+// og-tests' shared gfx scenes compiled to wasm32, with their assets, on
+// WebGPU in a browser or Node/Dawn. Each draws the native harness's frames
+// and update-before-render order, then reads the offscreen target back.
+// Browser tiers fall back to webgpu then the Vulkan recording reference;
+// Dawn requires its own references/webgpu-dawn frame. Moved frames are
+// reported for visual review, never scored as a landing failure. Missing,
+// blank, wrong-size and GPU-validation-error frames fail on every host.
 //
 //   bun tests/web/reference-gfx.ts [--build-only | --prebuilt] [--record] [--scene a,b | --check-scatter | --check-taau] [--time <frames>] [--cpu-culling] [--cull-dump] [--bisect <spec;spec>] [--perf-out <dir>] [--out <dir>] [--chrome <path> | --firefox [<path>] | --safari]
 //   node tests/web/reference-gfx.ts --dawn [the same scene, record and timing options]
 // --dawn runs the same wasm scene functions directly under Node/V8 and Dawn,
 // without a page or browser; references/webgpu-dawn sits beside Vulkan.
 //
-// First, every WGSL module the renderer compiles (og_gfx_shader_sources)
-// goes through the browser's own compiler; one it refuses fails the run.
+// First, every supported WGSL module (og_gfx_shader_sources) goes through
+// the device's own compiler; one it refuses fails the run. Unsupported
+// capabilities are reported as skipped, never validated on a weaker device.
 // A scene with no reference on the tier (scenes::Applies) is listed as
 // not applying, not rendered.
 // --record writes the frames as references/<tier>/ instead of comparing.
@@ -108,9 +104,10 @@ const COSTS = [
 ];
 const cpuCulling = args.includes("--cpu-culling");
 const cullDump = args.includes("--cull-dump");
+const checkShaders = args.includes("--check-shaders");
 const checkScatter = args.includes("--check-scatter");
 const checkTaau = args.includes("--check-taau");
-const checksOnly = checkScatter || checkTaau;
+const checksOnly = checkShaders || checkScatter || checkTaau;
 const perfOut = opt("--perf-out");
 
 function run(cmd: string[]): string {
@@ -214,8 +211,8 @@ try {
   // Every WGSL module the renderer compiles, through the browser's compiler (Tint): naga, which the
   // gate validates them with natively, misses part of WGSL's uniformity rules, and a module the
   // browser refuses invalidates every frame that uses it. Not with --scene: a run of chosen scenes.
-  if (!opt("--scene") && !checksOnly) {
-    const refused = await tab.eval<Array<{ label: string; messages: string[] }>>(`(async () => {
+  if ((!opt("--scene") && !checksOnly) || checkShaders) {
+    const shaders = await tab.eval<{ checked: number; skipped: { label: string; missing: string[] }[]; refused: { label: string; messages: string[] }[] }>(`(async () => {
       // Match the player's adapter options; a cold NVIDIA GPU process can also answer null initially.
       const deadline = performance.now() + 30_000;
       let adapter;
@@ -230,21 +227,40 @@ try {
         if (!adapter) await new Promise((resolve) => setTimeout(resolve, 100));
       } while (!adapter && performance.now() < deadline);
       if (!adapter) throw new Error("the browser found no WebGPU adapter after 30000 ms");
-      const device = await adapter.requestDevice();
-      const out = [];
+      const requiredFeatures = ["subgroups", "shader-f16"].filter(f => adapter.features.has(f));
+      const requiredLimits = {};
+      for (const name of ["maxSampledTexturesPerShaderStage", "maxStorageBuffersPerShaderStage", "maxStorageBuffersInVertexStage"]) {
+        if (adapter.limits[name] !== undefined) requiredLimits[name] = adapter.limits[name];
+      }
+      const device = await adapter.requestDevice({ requiredFeatures, requiredLimits });
+      // ShaderSource.needs is the renderer's capability contract, not a
+      // label/extension guess. WebGPU never grants native binding arrays.
+      const caps = new Set();
+      if (device.features.has("subgroups")) caps.add("subgroup");
+      if (device.features.has("shader-f16")) caps.add("shaderF16");
+      if (device.limits.maxStorageBuffersInVertexStage > 0 ||
+          device.limits.maxStorageBuffersInVertexStage === undefined) caps.add("vertexStorage");
+      if (device.limits.maxSampledTexturesPerShaderStage >= 24 &&
+          device.limits.maxStorageBuffersPerShaderStage >= 8) caps.add("highBindingSlots");
+      const refused = [], skipped = [];
+      let checked = 0;
       for (const s of JSON.parse(globalThis.__gfx.og_gfx_shader_sources())) {
+        const missing = s.needs.filter(cap => !caps.has(cap));
+        if (missing.length) { skipped.push({ label: s.label, missing }); continue; }
         const info = await device.createShaderModule({ label: s.label, code: s.wgsl }).getCompilationInfo();
         const errors = info.messages.filter((m) => m.type === "error").map((m) => m.lineNum + ":" + m.linePos + ": " + m.message);
-        if (errors.length) out.push({ label: s.label, messages: errors });
+        checked++;
+        if (errors.length) refused.push({ label: s.label, messages: errors });
       }
       device.destroy();
-      return out;
+      return { checked, skipped, refused, features: [...device.features], caps: [...caps] };
     })()`);
-    result["shaders"] = refused;
-    if (refused.length > 0) {
+    result["shaders"] = shaders;
+    for (const s of shaders.skipped) console.log(`skip shader ${s.label} (${tier}): device lacks ${s.missing.join(", ")}`);
+    if (shaders.refused.length > 0) {
       failures++;
-      for (const r of refused) console.error(`FAIL shader ${r.label} (${tier}): ${r.messages.slice(0, 3).join("; ")}`);
-    } else console.log(`ok   every renderer shader module compiles in the browser (${tier})`);
+      for (const r of shaders.refused) console.error(`FAIL shader ${r.label} (${tier}): ${r.messages.slice(0, 3).join("; ")}`);
+    } else console.log(`ok   ${shaders.checked} supported shader modules compile (${tier}); ${shaders.skipped.length} skipped`);
   }
   // A correct indirect count does not prove the copies reached the draw:
   // the browser's scatter scan once left holes in its compacted list.

@@ -140,6 +140,60 @@ fn every_module_validates_and_translates_to_msl_spirv_and_hlsl() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// The real device compiler, with exactly the features it granted. Naga's
+/// offline translation above still covers modules unavailable on this GPU.
+#[test]
+#[ignore = "requires GPU"]
+fn supported_modules_compile_on_the_device() {
+    use og_render::{Caps, wgpu};
+    pollster::block_on(async {
+        let instance =
+            wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+        let adapter = instance
+            .request_adapter(&wgpu::RequestAdapterOptions::default())
+            .await
+            .expect("GPU adapter");
+        let available = adapter.features();
+        let mut features = available & (wgpu::Features::SUBGROUP | wgpu::Features::SHADER_F16);
+        let bindless = wgpu::Features::TEXTURE_BINDING_ARRAY
+            | wgpu::Features::SAMPLED_TEXTURE_AND_STORAGE_BUFFER_ARRAY_NON_UNIFORM_INDEXING
+            | wgpu::Features::PARTIALLY_BOUND_BINDING_ARRAY;
+        if available.contains(bindless) {
+            features |= bindless;
+        }
+        let (device, _) = adapter
+            .request_device(&wgpu::DeviceDescriptor {
+                required_features: features,
+                required_limits: adapter.limits(),
+                ..Default::default()
+            })
+            .await
+            .expect("device with supported shader features");
+        let caps = Caps::of(
+            device.features(),
+            adapter.get_downlevel_capabilities().flags,
+            &device.limits(),
+        );
+        let mut failures = Vec::new();
+        for source in og_render::shader_sources() {
+            let missing = caps.missing(source.needs);
+            if missing != Caps::NONE {
+                eprintln!("skip shader {}: device lacks {missing:?}", source.label);
+                continue;
+            }
+            let errors = device.push_error_scope(wgpu::ErrorFilter::Validation);
+            let _module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some(&source.label),
+                source: wgpu::ShaderSource::Wgsl(source.wgsl.into()),
+            });
+            if let Some(error) = errors.pop().await {
+                failures.push(format!("{}: {error}", source.label));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n\n"));
+    });
+}
+
 /// A mechanism's shader code has one copy, in the file that owns it: no
 /// other file writes these tokens (a definition of a library function or
 /// of a constant pi; Oklab's matrix, or Rec.601's weights where every
