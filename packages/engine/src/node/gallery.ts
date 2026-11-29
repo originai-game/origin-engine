@@ -348,19 +348,36 @@ export function decodePng(bytes: Uint8Array): { width: number; height: number; r
   return { width, height, rgba };
 }
 
+/** The roles of a control a player works, which is never a wrapper however wide it lies. */
+const CONTROL_ROLES = new Set(["button", "link", "checkbox", "radio", "switch", "slider", "spinbutton", "textbox", "combobox", "tab", "menuitem", "menuitemcheckbox", "menuitemradio", "option", "progressbar", "meter"]);
+
 /**
  * The frame-pixel box a fixture's own elements cover in a UI dump: every element but the ones that
  * span the stage's width or height (the backdrop, a veil, the page's wrappers, a toast viewport) and the page's caption, padded. A
- * piece of a panel counts only what the panel's body holds, so its cut is the piece on the panel's face. A moving backdrop never
- * widens it.
+ * control that fills the stage one way and the surface that holds it (a bottom sheet and its rows) are the fixture's own. A
+ * piece of a panel counts only what the panel's body holds, so its cut is the piece on the panel's face, unless it opens something
+ * past the panel's edge (a menu's list): then the cut is the panel and what hangs off it. A moving backdrop never widens it.
  */
-export function fixtureBox(dump: { elements?: Array<{ id?: string; parent?: string; text?: string; x?: number; y?: number; width?: number; height?: number }> }, caption: string, size: [number, number], scale: number, panel = false): [number, number, number, number] | undefined {
+export function fixtureBox(dump: { elements?: Array<{ id?: string; parent?: string; text?: string; role?: string; x?: number; y?: number; width?: number; height?: number }> }, caption: string, size: [number, number], scale: number, panel = false): [number, number, number, number] | undefined {
   const [W, H] = size;
   const els = dump.elements ?? [];
   let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
   // The caption's words and the text element that holds them.
   const label = new Set(els.filter((e) => e.text === caption).flatMap((e) => [e.id, e.parent]));
-  const own = els.filter((e) => (e.width ?? 0) > 0 && (e.height ?? 0) > 0 && (e.width ?? 0) < W * 0.9 && (e.height ?? 0) < H * 0.9 && !label.has(e.id));
+  const sized = els.filter((e) => (e.width ?? 0) > 0 && (e.height ?? 0) > 0 && !label.has(e.id));
+  const [wide, tall] = [(e: { width?: number }) => (e.width ?? 0) >= W * 0.9, (e: { height?: number }) => (e.height ?? 0) >= H * 0.9];
+  // A control that fills the stage one way (a bottom sheet's rows, a bar across the screen) is the fixture's own, and so is the
+  // surface that holds it (the sheet); what spans the stage only to place smaller pieces (a wrapper, a toast stack) is not.
+  const across = new Set(sized.filter((e) => wide(e) !== tall(e) && CONTROL_ROLES.has(e.role ?? "")).map((e) => e.id));
+  for (let grew = true; grew; ) {
+    grew = false;
+    for (const e of sized) {
+      if (wide(e) === tall(e) || across.has(e.id) || !sized.some((c) => c.parent === e.id && across.has(c.id))) continue;
+      across.add(e.id);
+      grew = true;
+    }
+  }
+  const own = sized.filter((e) => (!wide(e) && !tall(e)) || across.has(e.id));
   let kept = own;
   // The panel body's box, inside which a piece's cut stays (a slider's thumb overhangs its track, and the margin would reach the frame's drawn edge).
   let inside: [number, number, number, number] = [0, 0, W, H];
@@ -376,6 +393,13 @@ export function fixtureBox(dump: { elements?: Array<{ id?: string; parent?: stri
     const b = own.find((e) => e.id === body);
     const inset = 14 / scale;
     if (b) inside = [(b.x ?? 0) + inset, (b.y ?? 0) + inset, (b.x ?? 0) + (b.width ?? 0) - inset, (b.y ?? 0) + (b.height ?? 0) - inset];
+    // What the piece opens past the panel's own edge (a menu's list, a select's options, a tooltip) is part of it: the cut is then
+    // the whole panel and what hangs off it, not the panel's face alone.
+    const [fx0, fy0, fx1, fy1] = frame ? [frame.x ?? 0, frame.y ?? 0, (frame.x ?? 0) + (frame.width ?? 0), (frame.y ?? 0) + (frame.height ?? 0)] : [0, 0, W, H];
+    if (frame && kept.some((e) => (e.x ?? 0) < fx0 || (e.y ?? 0) < fy0 || (e.x ?? 0) + (e.width ?? 0) > fx1 || (e.y ?? 0) + (e.height ?? 0) > fy1)) {
+      kept = [...kept, frame];
+      inside = [0, 0, W, H];
+    }
   }
   for (const e of kept) {
     const [x, y, w, h] = [e.x ?? 0, e.y ?? 0, e.width ?? 0, e.height ?? 0];
