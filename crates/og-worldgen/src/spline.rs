@@ -1101,6 +1101,11 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
     let m = profile.len();
     let mut p = Vec::with_capacity(n * m);
     let mut mesh = Mesh::default();
+    // Each profile point's last place: on the inside of a bend tighter
+    // than its offset a point would step back along the line and fold
+    // the ribbon over itself, so it holds there until the line's turn
+    // carries its place forward again (the inner edge pinches).
+    let mut held: Vec<Option<(f64, f64)>> = vec![None; m];
     for s in &stations {
         let right = s.right();
         let follow = inside(&r.follow, s.distance).is_some();
@@ -1116,7 +1121,13 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
         };
         for (j, q) in profile.iter().enumerate() {
             let across = f64::from(q[0]) * scale;
-            let (x, z) = (s.at[0] + right[0] * across, s.at[2] + right[1] * across);
+            let (mut x, mut z) = (s.at[0] + right[0] * across, s.at[2] + right[1] * across);
+            if let Some((hx, hz)) = held[j]
+                && (x - hx) * s.forward[0] + (z - hz) * s.forward[1] <= 0.0
+            {
+                (x, z) = (hx, hz);
+            }
+            held[j] = Some((x, z));
             let y = match ground
                 .filter(|_| r.drape && !follow)
                 .and_then(|g| g.at(x, z))
