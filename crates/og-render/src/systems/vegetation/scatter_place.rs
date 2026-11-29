@@ -205,7 +205,13 @@ pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
         base.layers[i] = LayerGpu {
             shape: [s.cell(), s.scale[0], s.scale[1], s.align],
             rules: [s.noise_scale, s.noise_threshold, s.footprint, s.avoid_water],
-            grid: [crate::scatter::seed_hash(s.seed), cx, cz, s.layer],
+            // scatter_place.wgsl `ANY_LAYER`: every layer grows it.
+            grid: [
+                crate::scatter::seed_hash(s.seed),
+                cx,
+                cz,
+                if s.any_layer { u32::MAX } else { s.layer },
+            ],
             region,
             bits: [first, evaluated, 0, 0],
         };

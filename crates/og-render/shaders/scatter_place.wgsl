@@ -199,12 +199,16 @@ fn place_band(x: f32, lo: f32, hi: f32, fade: f32) -> f32 {
   return smoothstep(lo - f, lo, x) * (1.0 - smoothstep(hi, hi + f, x));
 }
 
+// TerrainScatter::any_layer: a layer that grows on every layer.
+const ANY_LAYER: u32 = 0xffffffffu;
+
 // sample.rs Terrain::weights_on, then drawn_weights: layer `layer`'s
 // weight at `p`, its control channel times its slope and altitude rules
 // over every layer's (the first layer where none shows), then as the
 // height blend shows it at equal heights: within its window under the
 // strongest.
 fn place_weight(p: vec2<f32>, n: vec3<f32>, altitude: f32, layer: u32) -> f32 {
+  if (layer == ANY_LAYER) { return 1.0; }
   let count = min(u32(terrain.origin.w), 16u);
   let angle = degrees(acos(clamp(n.y, -1.0, 1.0)));
   var w: array<f32, 16>;

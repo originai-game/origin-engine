@@ -9,14 +9,15 @@ Also known as: place trees, scatter objects, foliage placement, forest, rocks on
 
 #### Example: `content/scatter/pines.ts`
 
-A worked example `og api gen` cooks: `base/scatter/pines` (scatter, 2 cooked outputs).
+A worked example `og api gen` cooks: `base/scatter/pines` (scatter, 3 cooked outputs).
 
 ```ts
 import { file, ref } from "@origingame/engine/author";
 
 // Pines on the island's gentle ground, 8 to 14 m apart, gathered into
 // stands and kept off the shore, each with a trunk collider; rocks after
-// them on the steeper slopes, clear of the trunks.
+// them on the steeper slopes, clear of the trunks; and seedlings on the
+// grass layer, placed near the camera on the GPU from a cooked density map.
 export default file.scatter({
   kinds: [
     {
@@ -52,6 +53,15 @@ export default file.scatter({
       density: [{ field: "slope", min: 20, max: 60, fade: 5 }],
       align: 1,
       scale: [0.3, 0.6],
+    },
+    {
+      kind: 1,
+      seed: 7,
+      radius: 2,
+      footprint: 1,
+      density: [{ field: "layer0", min: 0.6, max: 1, fade: 0.2 }],
+      scale: [0.08, 0.15],
+      gpu: true,
     },
   ],
 });
@@ -148,6 +158,14 @@ readonly "clusterThreshold"?: ((number) | (null));
 readonly "density"?: ((ReadonlyArray<(InputDefinitions["ScatterBand"])> | (number extends ((InputDefinitions["ScatterBand"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "exclude"?: ((ReadonlyArray<(InputDefinitions["ScatterExclusion"])> | (number extends ((InputDefinitions["ScatterExclusion"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "footprint"?: ((number) | (null));
+/** Place near the camera on the GPU instead of cooking instances
+(grass, flowers, pebbles): a draw kind over `project`. The cook
+writes a density map (`<id>#density-<n>`, the layer's n) that
+gives this layer's copies per square metre, calibrated to the
+CPU placement, clear of the instance layers' footprints. The
+copies stand on og.TerrainScatter's jittered grid, so they keep
+no radius apart and are not these Poisson points. */
+readonly "gpu"?: ((boolean) | (null));
 readonly "kind": (number);
 readonly "maxRadius"?: ((number) | (null));
 readonly "priority"?: ((number) | (null));

@@ -13,7 +13,7 @@ use std::sync::Arc;
 mod input;
 mod scatter;
 pub use input::{Document, SourceSite};
-pub(crate) use scatter::{INSTANCES, expand, placement};
+pub(crate) use scatter::{INSTANCES, density_output, expand, placement};
 
 /// Direct placements plus those inherited from every reached prefab.
 pub fn subscenes(doc: &Document, documents: &BTreeMap<String, Arc<Document>>) -> Vec<String> {
@@ -485,8 +485,41 @@ fn plan_scene<'a>(
             Box::new(InstancesJob(set.clone())),
         ));
     }
+    for (n, size, map) in &doc.densities {
+        let st = stamp(
+            &[Area::Scene],
+            &[
+                b"scatter-density",
+                &hash,
+                &size[0].to_le_bytes(),
+                map.as_slice(),
+                format!("{:?}", cx.options.texture).as_bytes(),
+            ],
+        );
+        outs.push((
+            format!("{}#{}", s.rel, scatter::density_output(*n)),
+            format::Texture::NAME,
+            st,
+            Box::new(DensityJob(*size, map.clone())),
+        ));
+    }
     if s.kind == &SCENE {
         super::hlod::plan(cx, state, s, doc, outs);
+    }
+}
+
+/// A scatter GPU layer's density map into a single-channel texture.
+struct DensityJob([u32; 2], std::sync::Arc<Vec<u8>>);
+impl Job for DensityJob {
+    fn cook(&self, p: &Planned, ex: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
+        let [width, height] = self.0;
+        let img = super::texture::Image {
+            width,
+            height,
+            rgba: self.1.iter().flat_map(|&v| [v, v, v, 255]).collect(),
+        };
+        let blob = super::texture::cook(&img, format::kind::SINGLE, &ex.options.texture, p.stamp)?;
+        Ok((blob, vec![format!("{width} × {height} density map")]))
     }
 }
 

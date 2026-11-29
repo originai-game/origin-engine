@@ -85,7 +85,11 @@ impl Terrain {
         if p.x > half.x || p.y > half.y {
             return Some(None);
         }
-        let weight = self.drawn_weights(self.weights_on(g, p)?)[s.layer as usize];
+        let weights = self.weights_on(g, p)?;
+        let weight = match s.any_layer {
+            true => 1.0,
+            false => self.drawn_weights(weights)[s.layer as usize],
+        };
         if unit(h3) >= weight || g.hole(p)? {
             return Some(None);
         }

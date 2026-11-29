@@ -312,6 +312,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
         };
         let scatter = og_render::TerrainScatter {
             layer: v.layer,
+            any_layer: v.any_layer,
             density: v.density,
             distance: v.distance,
             fade: v.fade,

@@ -542,7 +542,13 @@ pub(crate) fn sources(
                 doc.locate(&content);
                 source.scene = Some(std::sync::Arc::new(doc));
                 Ok(if entry.factory == "scatter" {
-                    BTreeMap::from([(scene::INSTANCES.into(), "instances".into())])
+                    let input: crate::cook::source_schemas::procedural::ScatterInput =
+                        source.input()?;
+                    let gpu = input.layers.iter().flatten().enumerate();
+                    gpu.filter(|(_, l)| l.gpu == Some(true))
+                        .map(|(n, _)| (scene::density_output(n), "texture".into()))
+                        .chain([(scene::INSTANCES.into(), "instances".into())])
+                        .collect()
                 } else {
                     BTreeMap::new()
                 })

@@ -3,7 +3,9 @@
 //! projected terrain's cooked surface or a flat area. Drawn and colliding
 //! kinds cook to one instance set (`<id>#instances`, 32 bytes a copy) that
 //! an entity per kind draws (og.TerrainScatter) and collides with
-//! (og.Collider); an entity kind's copies are scene entities.
+//! (og.Collider); an entity kind's copies are scene entities. A `gpu`
+//! layer cooks instead to a density map over the terrain (`<id>#density-<n>`)
+//! that an og.TerrainScatter places from on the GPU near the camera.
 use super::{Document, Source};
 use crate::cook::{
     source_content::Graph,
@@ -22,6 +24,103 @@ use serde_json::json;
 /// The derived output that holds a scatter's instance set.
 pub(crate) const INSTANCES: &str = "instances";
 
+/// The derived output that holds GPU layer `n`'s density map.
+pub(crate) fn density_output(n: usize) -> String {
+    format!("density-{n}")
+}
+
+/// A layer placed on the GPU (`gpu`): its density map over the terrain's
+/// samples, row 0 along -z as its control map, 255 where it keeps
+/// `density` copies per square metre.
+pub(crate) struct GpuLayer {
+    /// Its index among the scatter's layers.
+    pub index: usize,
+    pub kind: u32,
+    pub columns: u32,
+    pub rows: u32,
+    pub map: Vec<u8>,
+    pub density: f32,
+    pub seed: u32,
+    pub scale: [f32; 2],
+    pub align: f32,
+    pub footprint: f32,
+    pub priority: u32,
+}
+
+/// A layer's keep, measured once per `rounds` and widest radius over its
+/// least (`spread`): copies per square metre at a least radius of 1 m by
+/// [`place::intensity`], against the chance at a radius of 1 (denser near
+/// 0, where it is steepest) and against the radius at a chance of 1.
+/// Taken as the product of the two, the copies a GPU layer's map asks
+/// for were within 1.3 % of the CPU's over a 384 to 512 m slope-banded
+/// field (radii 1, 2 or 2 to 4 m, 4 or 8 rounds, clusters or none), 1.2 to
+/// 5.5 % RMS per 32 m block.
+struct Keep {
+    chance: Vec<(f32, f64)>,
+    radius: Vec<(f32, f64)>,
+}
+
+fn keep(rounds: u32, spread: f32) -> Result<std::sync::Arc<Keep>, String> {
+    use std::sync::{Arc, Mutex, OnceLock};
+    type Cache = Mutex<std::collections::HashMap<(u32, u32), Arc<Keep>>>;
+    static KEEPS: OnceLock<Cache> = OnceLock::new();
+    let key = (rounds, spread.to_bits());
+    if let Some(k) = KEEPS
+        .get_or_init(Default::default)
+        .lock()
+        .unwrap()
+        .get(&key)
+    {
+        return Ok(k.clone());
+    }
+    let chances = [
+        0.0,
+        1.0 / 64.0,
+        1.0 / 32.0,
+        1.0 / 16.0,
+        0.125,
+        0.25,
+        0.5,
+        0.75,
+        1.0,
+    ];
+    let chance = chances
+        .iter()
+        .map(|&c| {
+            Ok((
+                c,
+                if c == 0.0 {
+                    0.0
+                } else {
+                    place::intensity(rounds, 1.0, c)?
+                },
+            ))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let radius = (0..if spread > 1.0 { 5 } else { 1 })
+        .map(|k| {
+            let r = 1.0 + (spread - 1.0) * k as f32 / 4.0;
+            Ok((r, place::intensity(rounds, r, 1.0)?))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    let k = Arc::new(Keep { chance, radius });
+    KEEPS.get().unwrap().lock().unwrap().insert(key, k.clone());
+    Ok(k)
+}
+
+/// `curve` at `x`, linear between its knots, held past its ends.
+fn lerp_at(curve: &[(f32, f64)], x: f32) -> f64 {
+    let k = curve
+        .iter()
+        .position(|p| p.0 >= x)
+        .unwrap_or(curve.len() - 1);
+    if k == 0 {
+        return curve[0].1;
+    }
+    let ((x0, v0), (x1, v1)) = (curve[k - 1], curve[k]);
+    v0 + (v1 - v0) * f64::from(((x - x0) / (x1 - x0).max(1e-9)).clamp(0.0, 1.0))
+}
+
 /// Where a scatter's copies are, before they are written.
 pub(crate) struct Placement {
     /// The drawn and colliding kinds' copies, in the terrain's (or the
@@ -33,6 +132,8 @@ pub(crate) struct Placement {
     /// terrain, and in its holes.
     pub outside: Vec<usize>,
     pub holes: Vec<usize>,
+    /// The layers placed on the GPU, by their density maps.
+    pub gpu: Vec<GpuLayer>,
 }
 
 /// The flat or projected ground layers are placed over, its samples on a
@@ -313,6 +414,7 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
         entities: Vec::new(),
         outside: Vec::new(),
         holes: Vec::new(),
+        gpu: Vec::new(),
     };
     // Given points, dropped onto the terrain.
     let align = input.align.unwrap_or(false);
@@ -400,20 +502,31 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
             }
             _ => return Err("scatter layers need project or an area above 0".into()),
         };
-        for l in rules {
-            kind_of(l.kind, "layer")?;
+        for (i, l) in rules.iter().enumerate() {
+            let role = kind_of(l.kind, "layer")?;
+            if l.gpu == Some(true) && (*role != ScatterRole::Draw || surface.is_none()) {
+                return Err(format!(
+                    "scatter layer {i}: a gpu layer places a draw kind over project"
+                ));
+            }
         }
         let (layers, made, named) = layers(&ground, rules)?;
         let fields: Vec<&Field<f32>> = named.into_iter().chain(made.iter()).collect();
-        let placed = place::place(
-            &Ground {
-                lattice: ground.lattice,
-                region: ground.region,
-                height: Some(&ground.height),
-                fields: &fields,
-            },
-            &layers,
-        )?;
+        let g = Ground {
+            lattice: ground.lattice,
+            region: ground.region,
+            height: Some(&ground.height),
+            fields: &fields,
+        };
+        let on_gpu = |i: usize| rules[i].gpu == Some(true);
+        let cpu: Vec<Layer> = (0..layers.len())
+            .filter(|&i| !on_gpu(i))
+            .map(|i| layers[i].clone())
+            .collect();
+        let placed = place::place(&g, &cpu)?;
+        for (i, l) in layers.iter().enumerate().filter(|(i, _)| on_gpu(*i)) {
+            out.gpu.push(gpu_layer(&g, &ground, i, l, &cpu, &placed)?);
+        }
         for p in placed {
             if ground.in_hole(p.at[0], p.at[2]) {
                 continue;
@@ -435,6 +548,85 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
         }
     }
     Ok(out)
+}
+
+/// Layer `index`'s density map over `ground`'s samples: at each, the
+/// copies per square metre the CPU would place there (its
+/// [`place::chance`] and [`place::radius_at`] through [`keep`]) as a share
+/// of the most, at a chance of 1 and the least radius; 0 within the larger
+/// footprint of the instance layers' copies (`cpu`, `placed`).
+fn gpu_layer(
+    g: &Ground,
+    ground: &Ground2,
+    index: usize,
+    l: &Layer,
+    cpu: &[Layer],
+    placed: &[place::Placed],
+) -> Result<GpuLayer, String> {
+    let r0 = f64::from(l.radius[0]);
+    let spread = if l.radius_field.is_some() {
+        l.radius[1] / l.radius[0]
+    } else {
+        1.0
+    };
+    let keep = keep(l.rounds, spread)?;
+    let most = lerp_at(&keep.chance, 1.0);
+    let (columns, rows) = (ground.region.columns(), ground.region.rows());
+    let [sx, sz] = ground.lattice.spacing;
+    let mut map = vec![0u8; columns * rows];
+    for r in 0..rows {
+        for c in 0..columns {
+            let (x, z) = (c as f64 * sx, r as f64 * sz);
+            let wide = (f64::from(place::radius_at(g, l, x, z)) / r0) as f32;
+            let share = lerp_at(&keep.chance, place::chance(g, l, x, z)) / most
+                * lerp_at(&keep.radius, wide)
+                / keep.radius[0].1;
+            map[r * columns + c] = (share.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    }
+    for p in placed {
+        let d = cpu
+            .iter()
+            .filter(|o| o.kind == p.kind)
+            .map(|o| o.footprint)
+            .fold(l.footprint, f32::max);
+        if d <= 0.0 {
+            continue;
+        }
+        let d = f64::from(d);
+        let span = |v: f64, s: f64, n: usize| {
+            let lo = ((v - d) / s).ceil().max(0.0) as usize;
+            let hi = (((v + d) / s).floor().max(-1.0) + 1.0).min(n as f64) as usize;
+            lo..hi
+        };
+        for r in span(p.at[2], sz, rows) {
+            for c in span(p.at[0], sx, columns) {
+                let (dx, dz) = (c as f64 * sx - p.at[0], r as f64 * sz - p.at[2]);
+                if dx * dx + dz * dz < d * d {
+                    map[r * columns + c] = 0;
+                }
+            }
+        }
+    }
+    let density = (most / (r0 * r0)) as f32;
+    if !density.is_finite() || density > 400.0 {
+        return Err(format!(
+            "scatter layer {index}: a gpu layer of radius {r0} m places {density:.0} copies per square metre, past 400"
+        ));
+    }
+    Ok(GpuLayer {
+        index,
+        kind: u32::from(l.kind),
+        columns: columns as u32,
+        rows: rows as u32,
+        map,
+        density,
+        seed: l.seed,
+        scale: l.scale,
+        align: l.align,
+        footprint: l.footprint,
+        priority: l.priority,
+    })
 }
 
 fn collider(c: &ScatterCollider) -> serde_json::Value {
@@ -522,6 +714,52 @@ fn make(s: &Source, graph: &Graph) -> Result<Document, String> {
             serde_json::from_value(json!({"name": format!("kind-{k}"), "components": components}))
                 .map_err(|e| e.to_string())?,
         );
+    }
+    // A GPU layer: an og.TerrainScatter over the projected terrain, placed
+    // from its density map wherever the terrain is drawn.
+    let terrain = input
+        .project
+        .as_ref()
+        .map(|r| graph.outputs[&r.id].asset.clone());
+    for l in &placed.gpu {
+        let kind = &input.kinds[l.kind as usize];
+        let ScatterTarget::Model { asset } = &kind.target else {
+            return Err(format!(
+                "scatter kind {}: a gpu layer draws a model",
+                l.kind
+            ));
+        };
+        let map = format!("{}#{}", s.rel, density_output(l.index));
+        let components = json!({
+            "og.Transform": {"position": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": [1, 1, 1]},
+            "og.TerrainScatter": {
+                "model": {"$ogRef": graph.outputs[&asset.id].asset},
+                "data": {"$ogRef": terrain},
+                "anyLayer": true,
+                "density": l.density,
+                "densityMap": {"$ogRef": map},
+                "minScale": l.scale[0],
+                "maxScale": l.scale[1],
+                "align": l.align,
+                "seed": l.seed,
+                "footprint": l.footprint,
+                "priority": l.priority,
+                "distance": kind.distance.unwrap_or(200.0),
+                "castShadows": kind.cast_shadows.unwrap_or(true),
+                "gpuPlacement": true,
+            },
+        });
+        doc.scene.entities.push(
+            serde_json::from_value(
+                json!({"name": format!("layer-{}", l.index), "components": components}),
+            )
+            .map_err(|e| e.to_string())?,
+        );
+        doc.densities.push((
+            l.index,
+            [l.columns, l.rows],
+            std::sync::Arc::new(l.map.clone()),
+        ));
     }
     for (i, (k, p, q, scale)) in placed.entities.iter().enumerate() {
         let (model, asset) = match &input.kinds[*k as usize].target {

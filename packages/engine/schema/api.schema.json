@@ -59391,6 +59391,11 @@
           "default": 0,
           "maximum": 15
         },
+        "anyLayer": {
+          "type": "boolean",
+          "description": "Grow on every layer, `layer` unread: densityMap and the other rules say where (a cooked file.scatter GPU layer).",
+          "default": false
+        },
         "density": {
           "type": "number",
           "description": "Copies per square metre where the layer's weight is 1.",

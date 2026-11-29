@@ -31,6 +31,11 @@ pub struct Document {
     /// `#instances` output.
     #[serde(skip)]
     pub instances: Option<std::sync::Arc<Vec<u8>>>,
+    /// A scatter's GPU layers' density maps (`scatter.rs`): the layer's
+    /// index, the map's columns and rows and a byte each, cooked as its
+    /// `#density-<n>` outputs.
+    #[serde(skip)]
+    pub densities: Vec<(usize, [u32; 2], std::sync::Arc<Vec<u8>>)>,
 }
 
 impl Document {
@@ -44,6 +49,7 @@ impl Document {
             lines: BTreeMap::new(),
             sites: BTreeMap::new(),
             instances: None,
+            densities: Vec::new(),
         }
     }
 

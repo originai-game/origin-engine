@@ -5125,6 +5125,14 @@ readonly "clusterThreshold"?: ((number) | (null));
 readonly "density"?: ((ReadonlyArray<(Input_scatterDefinitions["ScatterBand"])> | (number extends ((Input_scatterDefinitions["ScatterBand"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "exclude"?: ((ReadonlyArray<(Input_scatterDefinitions["ScatterExclusion"])> | (number extends ((Input_scatterDefinitions["ScatterExclusion"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "footprint"?: ((number) | (null));
+/** Place near the camera on the GPU instead of cooking instances
+(grass, flowers, pebbles): a draw kind over `project`. The cook
+writes a density map (`<id>#density-<n>`, the layer's n) that
+gives this layer's copies per square metre, calibrated to the
+CPU placement, clear of the instance layers' footprints. The
+copies stand on og.TerrainScatter's jittered grid, so they keep
+no radius apart and are not these Poisson points. */
+readonly "gpu"?: ((boolean) | (null));
 readonly "kind": (number);
 readonly "maxRadius"?: ((number) | (null));
 readonly "priority"?: ((number) | (null));

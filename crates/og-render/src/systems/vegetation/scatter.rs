@@ -82,6 +82,9 @@ pub struct TerrainScatter {
     /// ([`Terrain::drawn_weights`]): a layer whose texture stands higher
     /// shows a little past where copies stop.
     pub layer: u32,
+    /// Grows wherever the ground is, whatever its layers: `layer` is not
+    /// read (a density map or the other rules say where).
+    pub any_layer: bool,
     /// Instances per square metre where the layer's weight is 1.
     pub density: f32,
     /// How far from the camera (along x and z) instances are drawn.
@@ -232,6 +235,7 @@ impl Default for TerrainScatter {
     fn default() -> Self {
         TerrainScatter {
             layer: 0,
+            any_layer: false,
             density: 2.0,
             distance: 40.0,
             fade: 0.3,
@@ -298,7 +302,7 @@ fn vertex_offset(h: Hook, p: Params) -> vec3<f32> {
 
 impl TerrainScatter {
     /// What places its copies, as bits (a chunk's key).
-    fn placement_bits(&self) -> [u32; 11] {
+    fn placement_bits(&self) -> [u32; 12] {
         [
             self.density,
             self.scale[0],
@@ -311,12 +315,13 @@ impl TerrainScatter {
             self.footprint,
             self.priority as f32,
             self.avoid_water,
+            f32::from(u8::from(self.any_layer)),
         ]
         .map(f32::to_bits)
     }
 
     fn usable(&self, layers: usize) -> bool {
-        (self.layer as usize) < layers.min(MAX_TERRAIN_LAYERS)
+        (self.any_layer || (self.layer as usize) < layers.min(MAX_TERRAIN_LAYERS))
             && self.density > 0.0
             && self.distance > 0.0
             && self.density.is_finite()

@@ -8363,6 +8363,11 @@
           "default": 0
         },
         {
+          "name": "anyLayer",
+          "column": "bool",
+          "default": false
+        },
+        {
           "name": "density",
           "column": "f32",
           "default": 2,
