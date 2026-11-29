@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "RoadsDesc.paths, RoadCostDesc.grade",
+      "change": "A road given in a roads stage's `paths` follows the ground's grade, smoothed by `smooth`; `cost.grade` now holds only the roads the stage routes. Before, a laid path was held to `cost.grade` (8 % by default) and cut into or built up over the slopes it crossed.",
+      "fix": "Drop a large `cost.grade` (such as `grade: 2`) that only kept a laid path on the ground. A laid path that must keep a grade is routed instead: give its ends in `points`."
+    }
+  ]
+}

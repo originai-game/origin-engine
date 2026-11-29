@@ -879,6 +879,11 @@ impl Roads {
             };
             network(t, &self.network, &points)?
         };
+        // The roads given in `paths` follow the ground's grade: the grade
+        // is the router's, and holding a laid road to it would cut it into
+        // the hills it was laid over.
+        // The router's roads come first, then the given ones.
+        let planned = routed.len();
         for p in &self.paths {
             routed.push(Road {
                 points: p
@@ -899,14 +904,18 @@ impl Roads {
             data: vec![0.0f32; height.data.len()],
         };
         let step = lattice.spacing[0].min(lattice.spacing[1]);
-        let profile = Profile {
-            height: Height::Ground,
-            smooth: self.smooth,
-            grade: self.network.cost.grade,
-            lift: 0.0,
-        };
         let mut laid = Vec::with_capacity(routed.len());
-        for road in &routed {
+        for (k, road) in routed.iter().enumerate() {
+            let profile = Profile {
+                height: Height::Ground,
+                smooth: self.smooth,
+                grade: if k < planned {
+                    self.network.cost.grade
+                } else {
+                    0.0
+                },
+                lift: 0.0,
+            };
             let mut points: Vec<Vec3> = road
                 .points
                 .iter()

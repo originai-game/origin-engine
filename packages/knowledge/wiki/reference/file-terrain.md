@@ -270,7 +270,7 @@ readonly "bridgeCost"?: (number);
 readonly "climbCost"?: (number);
 /** Cost factor per metre of ford. */
 readonly "fordCost"?: (number);
-/** The greatest rise per metre of the road (0.08 is 8 %). */
+/** The greatest rise per metre of a routed road (0.08 is 8 %); a road given in `paths` follows the ground's. */
 readonly "grade"?: (number);
 /** Metres of cost for a turn past 90° (a hairpin). */
 readonly "hairpinCost"?: (number);
@@ -691,7 +691,7 @@ readonly "kind": ("roads");
 readonly "layer"?: (((number)) | ((null)));
 /** Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree). */
 readonly "loops"?: (number);
-/** Roads given as the points their spline passes through, terrain-local x and z. */
+/** Roads given as the points their spline passes through, terrain-local x and z. They follow the ground's grade, smoothed; `cost.grade` holds only the routed roads. */
 readonly "paths"?: (ReadonlyArray<(ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))> | (number extends ((ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** Places to join, terrain-local x and z metres (a Vector2's y is z). */
 readonly "points"?: (ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));

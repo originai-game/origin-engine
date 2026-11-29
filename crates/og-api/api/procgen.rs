@@ -1300,7 +1300,7 @@ pub struct RoadCostDesc {
     #[og::min(1)]
     #[og::max(8)]
     pub reach: u32,
-    /// The greatest rise per metre of the road (0.08 is 8 %).
+    /// The greatest rise per metre of a routed road (0.08 is 8 %); a road given in `paths` follows the ground's.
     #[og::default(0.08)]
     #[og::min(0.001)]
     #[og::max(10)]
@@ -1449,7 +1449,7 @@ pub struct RoadsDesc {
     pub points: List<Vector2>,
     /// Sites chosen from the terrain and joined with the points; absent chooses none.
     pub sites: Option<SitesDesc>,
-    /// Roads given as the points their spline passes through, terrain-local x and z.
+    /// Roads given as the points their spline passes through, terrain-local x and z. They follow the ground's grade, smoothed; `cost.grade` holds only the routed roads.
     #[og::unit(m)]
     pub paths: List<List<Vector2>>,
     /// What routing costs.

@@ -14,7 +14,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 |---|---|---|---|---|---|---|
 | `points` | `readonly Vector2[]` | `[]` | — | `m` | — | Places to join, terrain-local x and z metres (a Vector2's y is z). |
 | `sites` | `SitesDesc \| null` | `null` | — | — | — | Sites chosen from the terrain and joined with the points; absent chooses none. |
-| `paths` | `readonly (readonly Vector2[])[]` | `[]` | — | `m` | — | Roads given as the points their spline passes through, terrain-local x and z. |
+| `paths` | `readonly (readonly Vector2[])[]` | `[]` | — | `m` | — | Roads given as the points their spline passes through, terrain-local x and z. They follow the ground's grade, smoothed; `cost.grade` holds only the routed roads. |
 | `cost` | `RoadCostDesc` | `{}` | — | — | — | What routing costs. |
 | `loops` | `number` | `0` | 0 … 8 | `ratio` | — | Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree). |
 | `simplify` | `number` | `1.5` | ≥ 0 | `m` | — | Metres a routed road's points may stray before its spline drops them. |
@@ -33,7 +33,7 @@ pub struct RoadsDesc {
     pub points: List<Vector2>,
     /// Sites chosen from the terrain and joined with the points; absent chooses none.
     pub sites: Option<SitesDesc>,
-    /// Roads given as the points their spline passes through, terrain-local x and z.
+    /// Roads given as the points their spline passes through, terrain-local x and z. They follow the ground's grade, smoothed; `cost.grade` holds only the routed roads.
     #[og::unit(m)]
     pub paths: List<List<Vector2>>,
     /// What routing costs.

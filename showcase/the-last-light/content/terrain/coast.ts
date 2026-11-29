@@ -15,7 +15,7 @@ export default file.terrain({
     stages: [
       { kind: 'flow' },
       // The path, trodden a hand's breadth into the turf (layer 2).
-      { kind: 'roads', paths: [PATH.map(([x, z]) => ({ x, y: z }))], smooth: 0, cost: { grade: 2 }, layer: 2,
+      { kind: 'roads', paths: [PATH.map(([x, z]) => ({ x, y: z }))], smooth: 0, layer: 2,
         section: { width: 1.2, shoulder: 0, depth: 0.09, reach: 0.6, round: 0.4, raise: false } },
       { kind: 'materials', breakup: { wavelength: 10 }, rules: [
         // Turf wherever it holds; rock where it is too steep or low.

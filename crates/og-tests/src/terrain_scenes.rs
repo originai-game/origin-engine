@@ -85,7 +85,7 @@ fn island_track() -> Vec<Vec2> {
 fn island_desc() -> og_api::wire::TerrainDesc {
     use og_api::wire::{
         FluvialErosionDesc, MaterialBand, MaterialInput, MaterialRuleDesc, MaterialsDesc,
-        RoadCostDesc, RoadsDesc, SplineSection, TerrainDesc, TerrainStage, ThermalErosionDesc,
+        RoadsDesc, SplineSection, TerrainDesc, TerrainStage, ThermalErosionDesc,
     };
     let band = |input, min, max, fade, breakup| MaterialBand {
         input,
@@ -126,12 +126,6 @@ fn island_desc() -> og_api::wire::TerrainDesc {
             TerrainStage::Flow,
             TerrainStage::Roads(RoadsDesc {
                 paths: vec![island_track()],
-                // A laid track, not a routed road: no grade to hold, so it
-                // follows the ground instead of cutting through it.
-                cost: RoadCostDesc {
-                    grade: 2.0,
-                    ..Default::default()
-                },
                 section: SplineSection {
                     width: 9.0,
                     shoulder: 1.5,

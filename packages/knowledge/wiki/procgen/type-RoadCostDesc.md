@@ -14,7 +14,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 |---|---|---|---|---|---|---|
 | `step` | `number` | `2` | 1 … 64 | — | — | Lattice samples between two router nodes. |
 | `reach` | `number` | `4` | 1 … 8 | — | — | The farthest move in router nodes: 1 is the eight neighbours, 4 takes a slope at 14° to its contours. |
-| `grade` | `number` | `0.08` | 0.001 … 10 | `ratio` | — | The greatest rise per metre of the road (0.08 is 8 %). |
+| `grade` | `number` | `0.08` | 0.001 … 10 | `ratio` | — | The greatest rise per metre of a routed road (0.08 is 8 %); a road given in `paths` follows the ground's. |
 | `climbCost` | `number` | `4` | ≥ 0 | — | — | Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit. |
 | `turnCost` | `number` | `6` | ≥ 0 | `m` | — | Metres of cost per 90° of turn. |
 | `hairpinCost` | `number` | `30` | ≥ 0 | `m` | — | Metres of cost for a turn past 90° (a hairpin). |
@@ -37,7 +37,7 @@ pub struct RoadCostDesc {
     #[og::min(1)]
     #[og::max(8)]
     pub reach: u32,
-    /// The greatest rise per metre of the road (0.08 is 8 %).
+    /// The greatest rise per metre of a routed road (0.08 is 8 %); a road given in `paths` follows the ground's.
     #[og::default(0.08)]
     #[og::min(0.001)]
     #[og::max(10)]

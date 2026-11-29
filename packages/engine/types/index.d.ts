@@ -4859,7 +4859,7 @@ export interface RoadCostDesc {
    */
   readonly reach?: number;
   /**
-   * The greatest rise per metre of the road (0.08 is 8 %).
+   * The greatest rise per metre of a routed road (0.08 is 8 %); a road given in `paths` follows the ground's.
    *
    * @default 0.08
    * @range 0.001..10
@@ -5112,7 +5112,7 @@ export interface RoadsDesc {
    */
   readonly sites?: SitesDesc | null;
   /**
-   * Roads given as the points their spline passes through, terrain-local x and z.
+   * Roads given as the points their spline passes through, terrain-local x and z. They follow the ground's grade, smoothed; `cost.grade` holds only the routed roads.
    *
    * @default []
    * @unit m (metres)
