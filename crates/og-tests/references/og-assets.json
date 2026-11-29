@@ -356,44 +356,14 @@
     },
     {
       "path": "vulkan/terrain-grass.png",
-      "sha256": "748a79c5ac51dbf5346b196a5967f7d73a19fcf32c9bd7067f5ef6fccd95893b",
-      "size": 1315323,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/terrain-holes-four-tile-corner.png",
-      "sha256": "96ba4aa3a4d2742dae406dd010daa4766d6149ca045ba590571539328a1f164b",
-      "size": 50658,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/terrain-holes-inside-tile.png",
-      "sha256": "7b420a3517e5524c818215995501a58251a98fe3455c08ec1b38e8f92a99d6db",
-      "size": 25333,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/terrain-holes-low-wall.png",
-      "sha256": "65dc5f6f7f1a8281886b13bd122f6fb953d34733e6eb88df4a8326d60610e1d0",
-      "size": 44264,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/terrain-holes-overview.png",
-      "sha256": "8f086918f048681bf9442a5b269bfc7933bc16ce23b95eeb5fab84a744f2aa75",
-      "size": 83691,
-      "visibility": "public"
-    },
-    {
-      "path": "vulkan/terrain-holes-tile-edge.png",
-      "sha256": "514b7b926282b8f4d06f6411974c52a3ae5bd0d59b435b4d9d07483fc3593497",
-      "size": 49731,
+      "sha256": "290107084b43c92faf5d6f88768eadf51ce0d480886798226f549bd1170830f7",
+      "size": 1291449,
       "visibility": "public"
     },
     {
       "path": "vulkan/terrain-layers.png",
-      "sha256": "aff4c7331aa415b9e6b91bfeff6fe443b96c4cf560335234c18d76e09510ebb5",
-      "size": 1428817,
+      "sha256": "a4c1188e73741426ebaec33db2df33bdc9c68c3e86cff31935d0de15a60757e6",
+      "size": 1423852,
       "visibility": "public"
     },
     {
@@ -494,26 +464,26 @@
     },
     {
       "path": "vulkan/water-planar.png",
-      "sha256": "688b591adb287757b4c692ff036856bf4c4b178e8bec1896f016131d0c0f1c11",
-      "size": 432346,
+      "sha256": "b4032372252df91d2da0930461e325fd2208d99fb6645419939c0f8937bc8466",
+      "size": 613664,
       "visibility": "public"
     },
     {
       "path": "vulkan/water-shadows.png",
-      "sha256": "628adeb4c2c9f4c3265162ec7e3d900164375a71d482c1897d03c45c39295525",
-      "size": 640108,
+      "sha256": "2c6e9ece7a1746f0f39e321781b01efc950dfb33a7a8964993e6121a99416649",
+      "size": 792188,
       "visibility": "public"
     },
     {
       "path": "vulkan/water-underwater-shafts.png",
-      "sha256": "1dcb00de36b09a08cf483a7e88fe5a7a554f3d61952fb4ff5609101644531455",
-      "size": 389718,
+      "sha256": "c09fc16de0175c03e7f805f7f2299e276363c67a97405d872a0c9dd6b803a5e3",
+      "size": 627587,
       "visibility": "public"
     },
     {
       "path": "vulkan/water-underwater.png",
-      "sha256": "183864e986cc7f5e9c9e5909659f42123c058bfad7b6cba9a4c46ab5229dfc69",
-      "size": 471320,
+      "sha256": "602b53b06fc26174c292e258d50837348487092035ff2b73017d01c040fe9727",
+      "size": 649271,
       "visibility": "public"
     },
     {
@@ -836,14 +806,14 @@
     },
     {
       "path": "webgpu-dawn/terrain-grass.png",
-      "sha256": "0aefe0a14eb8b4f45167399dd35152f37932a63e847af42d430a9a7a890849fd",
-      "size": 1350179,
+      "sha256": "f3caf2b4938d872b5a78972a05176bfbaac47379a123eb0e122355ab603d8125",
+      "size": 1267081,
       "visibility": "public"
     },
     {
       "path": "webgpu-dawn/terrain-layers.png",
-      "sha256": "4028fa7e8e0edc77c9eb6c98c21327e78e34bcc3781c7bcee9933428eaaa8af2",
-      "size": 1395365,
+      "sha256": "69a97054095f1eb2dd414e62e45c4ba75d93f933cd280347af4f90f2a94120b7",
+      "size": 1399178,
       "visibility": "public"
     },
     {
@@ -938,26 +908,26 @@
     },
     {
       "path": "webgpu-dawn/water-planar.png",
-      "sha256": "605e31b08efeb0278afb83aa8438847e94c469d2bdf954e6a0ae2f51e10d1c98",
-      "size": 612343,
+      "sha256": "24f55516c65e534c29ad43895a620a6ded2584564d19d33563a005f95d5d4934",
+      "size": 598923,
       "visibility": "public"
     },
     {
       "path": "webgpu-dawn/water-shadows.png",
-      "sha256": "f86935fa98f217a7c649bfbe69d806ea0c575920a836b1413758e607e74b55af",
-      "size": 793488,
+      "sha256": "334a4a957d9a48373ac9c02e62b26905634b6e11a7b383b4186196a1bc1391e9",
+      "size": 781182,
       "visibility": "public"
     },
     {
       "path": "webgpu-dawn/water-underwater-shafts.png",
-      "sha256": "5e16919f8dae3cf7bb86f02e3d6d741905c77eb92fd805ef25850defd888aa06",
-      "size": 612896,
+      "sha256": "ebaa6310f6dcfc3197e5da25d9df80cf9001c62866153ca03dbbc68ac721a35f",
+      "size": 611868,
       "visibility": "public"
     },
     {
       "path": "webgpu-dawn/water-underwater.png",
-      "sha256": "24e8bd2ff89f0e1a51d78f2a94642c050371238c4108eaeb26f5ed9ee4cabef3",
-      "size": 645873,
+      "sha256": "acadeb973a85f1636a7eed7823d99cf0c37ac2d487e057031fea6c17ffc40340",
+      "size": 634016,
       "visibility": "public"
     },
     {
