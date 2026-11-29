@@ -67,11 +67,13 @@ pub enum Site {
     Physics,
     /// og.motion: the model's generations on the CPU, a share of each a tick.
     Motion,
+    /// og-worldgen: erosion's blocks and per-sample passes.
+    Worldgen,
 }
 
 impl Site {
     /// The number of sites.
-    pub const COUNT: usize = 5;
+    pub const COUNT: usize = 6;
     /// Every site, in report order.
     pub const ALL: [Site; Site::COUNT] = [
         Site::Anim,
@@ -79,18 +81,19 @@ impl Site {
         Site::Cull,
         Site::Physics,
         Site::Motion,
+        Site::Worldgen,
     ];
 
     fn from_index(i: usize) -> Option<Site> {
         Site::ALL.get(i).copied()
     }
 
-    /// The site of a report name (`anim`, `extract`, `cull`, `physics`, `motion`).
+    /// The site of a report name (`anim`, `extract`, `cull`, `physics`, `motion`, `worldgen`).
     pub fn from_name(name: &str) -> Option<Site> {
         Site::ALL.into_iter().find(|s| s.name() == name)
     }
 
-    /// The site's name in the report (`anim`, `extract`, `cull`, `physics`, `motion`).
+    /// The site's name in the report (`anim`, `extract`, `cull`, `physics`, `motion`, `worldgen`).
     pub fn name(self) -> &'static str {
         match self {
             Site::Anim => "anim",
@@ -98,6 +101,7 @@ impl Site {
             Site::Cull => "cull",
             Site::Physics => "physics",
             Site::Motion => "motion",
+            Site::Worldgen => "worldgen",
         }
     }
 }
