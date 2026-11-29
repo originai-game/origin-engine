@@ -8,4 +8,4 @@ Two runs end on one hash. Its slot classes and pack variants are what
 `og check` reads for OG9105 and OG9114.
 
 Read by its `tests/loadout.og.ts`. Inputs: packages/engine/src/ui,
-og-ui-next, og-runtime, og-probe. Warm: about 1.2 s.
+og-ui-next, og-runtime, og-probe.

@@ -1,6 +1,6 @@
 # Moods
 
-A look's `mood: "<word>"` (docs/art.md §2.10). A preset's own `mood` field names
+A look's `mood: "<word>"` ([art contract](../../../docs/art.md#210-mood)). A preset's own `mood` field names
 the mood it is drawn in. A game's look that asks for another mood has the
 mood's layer laid over the preset its `extends` chain reaches, before the
 game's own fields:
@@ -11,7 +11,7 @@ game's own fields:
   the field's range); any other value (a bool, a variant, a colour, a palette)
   replaces the preset's.
 
-All six shipped looks and their retained variants use these generic layers.
+The five shipped looks use these generic layers.
 
 A layer sets the frame's grading, light and palette only: `PostEffects`,
 `RenderSettings`, `Environment`, `Fog`, `Sky`, `Stylise.palette` and

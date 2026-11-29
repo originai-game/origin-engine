@@ -1,8 +1,8 @@
 # Origin Engine repository guidance
 
 Current rules only; history is in git. Design `docs/design.md`, UI
-`docs/ui.md`, gate and toolchain `docs/ci.md`, release `docs/release.md`,
-status `docs/roadmap.md`. Platform contracts implemented here:
+`docs/ui.md`, gate and toolchain `docs/ci.md`, release `docs/release.md`.
+Platform contracts implemented here:
 `origingame/docs/game-workflow.md` and
 `origin-agent/packages/contracts/src/probe.ts` (current probe shape, exact engine build identity).
 

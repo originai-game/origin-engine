@@ -1,8 +1,6 @@
 # UI text and icon loading
 
-Fonts, licences, locale tables and icon sources remain because kept engine tests load them. No gallery, scenes, character art, audio, or gallery reference frames remain.
-
-Readers: og-ui font/shaping tests, og-cook font/string tests, og-tests-cooked text/material frames, engine i18n and UI component tests.
-
-Run through the named tests, not as a gameplay template. Asset-only fixtures
-have no standalone playtest; their owning tests control the cook and assertions.
+Fonts, licences, locale tables and icons for shaping, font/string cooking,
+cooked UI text/material rendering, i18n and component tests.
+Asset-only: owning Rust/TypeScript tests control cooking and assertions.
+Install pinned assets and preserve the adjacent `LICENSES.md`.

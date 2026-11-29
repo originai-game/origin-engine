@@ -14,8 +14,7 @@ What it checks (`tests/timing.og.ts`, `og test tests/fixtures/input-timing`):
 - two runs end on one hash. The time comes from the press events' `at`,
   which a replay carries with them.
 
-The rules themselves (the window's edges, a later press restarting it, a
-press waiting through a snapshot, which control's time counts) are
-og-input's `tests/actions.rs`.
+The action-window and restore contract is also covered by
+[`og-input` tests](../../../crates/og-input/tests/actions.rs).
 
-Budget: under 10 s warm. No frames.
+No frames.

@@ -11,7 +11,6 @@ hashes, and rejects any desync. The engine compares hashes every ten ticks.
 `packages/engine/tests/rooms.test.ts` additionally checks rollback under
 latency, jitter and packet loss, quick play, stalled-seat drop/rejoin and
 room playtest `then` steps. `web-rooms.test.ts` checks Worker-hosted pages
-joining through Play links. Their command/resource names stay compatible
-with the former arena fixture; coin gameplay is not part of these tests.
+joining through Play links.
 
-Run with `og test tests/fixtures/lockstep-room`. Warm budget: under 10 s.
+Run with `og test tests/fixtures/lockstep-room`.

@@ -7,10 +7,8 @@ legality or loot.
 
 Every genre uses the backpack, item card, quest log, conversation and its
 backlog, crafting, trade and loot, so they are in `../panels/`, and the
-combat log and quest tracker in `../hud/`. `RpgConversation` shows history,
-skip and auto buttons with `showControls`; its `backlog`, `skip` and
-`toggleAuto` intents ask the game, which opens history, skips or advances
-and feeds its auto setting back through `auto`.
+combat log and quest tracker in `../hud/`. Conversation callbacks ask the game
+to open history, skip or advance; the game supplies the resulting state.
 
 A game imports one by name from `@origingame/engine/ui/components`, with
 its props as typed in its `.tsx` (`<Name>Props`, each prop documented

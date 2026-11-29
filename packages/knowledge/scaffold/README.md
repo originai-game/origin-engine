@@ -1,30 +1,15 @@
-# The Origin Engine scaffold
+# Platform scaffold
 
-The scaffold is `packages/create/template/`: one empty project for every
-genre and view. The platform mounts its text as
-`game-scaffold/origin-engine-ts/`. It does not layer over the web scaffold.
+The platform mounts [`packages/create/template`](../../create/template/) at
+`game-scaffold/origin-engine-ts/`. It is one project structure, not a web-scaffold
+overlay or genre game. The raw payload includes the connected menu/navigation
+shell, checked `project.ts`, identity metadata and a smoke playtest.
 
-| Path | Role |
-|---|---|
-| `AGENTS.md` | The project layout, `og api` lookup, commands and rules for an agent |
-| `og-project.json` | Sole project marker and authority for name, engine pin and optional look |
-| `project.ts` | `defineProject`: id, entry, tick rate, seed, modules and publish settings |
-| `src/main.ts` | An empty `export default og.game({})` |
-| `package.json` | Commands that call the installed `og` |
-| `tsconfig.json` | Strict TypeScript over source and tests |
-| `tests/smoke.og.ts` | A start-and-quit playtest (bun:test, `runPlaytest`) |
-| `assets/.gitkeep` | Keeps the empty source-asset directory in the payload |
-| `.gitignore` | Excludes cooked assets, build output, and local installs |
-| `.gitattributes` | Routes future media through Git LFS |
+`og create` fills identity and choices, optionally adds a look declaration and
+installs requested fonts/locales; mounting raw text alone does not do that.
+[Create](../../create/README.md) owns this behavior.
 
-`og create` fills the name and id and writes the agent's choices in
-`project.ts`'s `create` object. Genre, view, look and variant, UI style, platform, input, players,
-languages, and music are constraints and hints. Create also writes
-`content/looks/<id>.ts` with the preset, variant and UI (it draws in the
-preset's own mood), and names its canonical `base/looks/<id>` reference in
-og-project.json. Mounting the raw payload alone does not perform this step.
-No gameplay or art is generated.
-
-`origin-engine.json` pins the engine and probe protocol. `distribution.json`
-keeps its schema and has an empty file list: the skeleton has no binary
-assets. `bun scripts/scaffold.ts --write` regenerates that manifest.
+`origin-engine.json` identifies the engine, substrate and template.
+`distribution.json` lists binary files (empty for this text skeleton).
+`bun scripts/scaffold.ts --write` regenerates it from the knowledge package.
+The [mount contract](../README.md#platform-contracts) owns destination cleanup.

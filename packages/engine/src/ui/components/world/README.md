@@ -7,7 +7,7 @@ draw what the game tells them: every figure, state, timing and decision
 (reaction, health, cast progress, what is near or far, when a bubble times
 out) is the game's. Marks on the ground (selection rings, telegraphs,
 placement ghosts, paths) are not UI: they are og.Decal and og.render.lines
-(the effects guide).
+(`og api show effects`).
 
 A game imports one by name from `@origingame/engine/ui/components`, with
 its props as typed in its `.tsx` (`<Name>Props`, each prop documented
@@ -45,9 +45,8 @@ template. Where a component accepts `range`, `edge`, `compact` or `more`,
 the game still supplies that presentation data. A clamped bubble's tail
 is not automatically aimed at the target; an unclamped label can extend
 past an edge; a prompt's priority does not reserve a telegraph. Loot's
-overflow count is game-provided. Overhead bars are TSX rows, not the old
-GPU mass-anchor markup. Do not copy document-era anchor attributes or CSS
-custom properties into these props. Ground effects remain decals/lines.
+overflow count is game-provided. Overhead bars are TSX rows.
+Ground effects remain decals/lines.
 
 ## Gallery
 

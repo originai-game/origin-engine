@@ -1,24 +1,10 @@
-# destruction-yard
+# Destruction yard
 
-og.destruction on three props a game breaks: a brick wall (a charge at its
-foot, `boom`), a concrete pillar (a blow, `strike`) and a glass pane (a
-thrown ball, `throw`), on a static slab, with dust (`content/fx/dust.ts`).
-Checked TypeScript declarations cook the models, fractures and effects.
+A brick wall, concrete pillar and glass pane break through the `boom`,
+`strike` and `throw` commands. Checked content declares fracture and dust;
+`src/main.ts` owns beats and slab/settling assertions.
 
-What it checks:
-
-- `tests/yard.og.ts` (`og test tests/fixtures/destruction-yard`): each prop
-  breaks on its beat, the game's `og.assert` sites hold on every tick (no
-  chunk falls through the slab, read from `og.MatrixWorld` inside the
-  slab's footprint), and one frame of the settled yard matches
-  `references/vulkan/yard.png` (rmse ≤ 3).
-- `packages/engine/tests/destruction.test.ts` with
-  `support/destruction-hash.ts` and `support/yard-piers.ts`: the yard's
-  world hash after the beats (`BEATS` in `src/main.ts`) is the same on the
-  native and the wasm host, and the wall's piers and the pillar's stump
-  settle where they did (the determinism golden: tick 330, hash
-  `470e7c1791d227d5`).
-
-Budget: under 10 s warm for `og test` (measured 3.5 to 6 s of run plus the
-cook's 3.7 s, which reruns the fracture before it can see the cook is up
-to date).
+`tests/yard.og.ts` drives the breaks and captures the settled yard.
+Engine integration tests reuse it for native/wasm determinism.
+Run `og test tests/fixtures/destruction-yard` from repository root;
+[CI](../../../docs/ci.md#the-gpu-host) owns frame-review requirements.

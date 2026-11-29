@@ -41,7 +41,7 @@ switches are commands, for captures and playtests: `weather:<name>`,
 No binary asset is in git. The models, the terrain's maps and textures and
 the HUD font are pinned in `og-assets.json` (path, sha256, size,
 visibility; docs/ci.md §The asset store), which also lists them in
-`.gitignore`: 17 files, 50.9 MB.
+`.gitignore`.
 Install them before the first cook:
 
 ```sh
@@ -80,8 +80,8 @@ The wanderer is three tasks: the mesh from a front and a back view
 `Long_Breathe_and_Look_Around`). After packing, `tools/cloak.ts` gives it
 its cloak: a second mesh skinned to the spine, its cloth drawn by
 ImageMagick, which og.Garment simulates. The pinned GLB retains the original
-body weights. Its `wanderer.glb.ogt` import sidecar opts into
-`model { relaxSkin true }`: the cook relaxes the armpit regions flagged by
+body weights. Its checked model import opts into
+`relaxSkin: true`: the cook relaxes the armpit regions flagged by
 its skin probes before welding and LODs, leaving the cloak's weights alone.
 The cook report lists changed vertices and any remaining stretch; the
 source checksum is the original, unsmoothed cloaked file's.
@@ -139,8 +139,8 @@ The lantern is packed by `tools/pack.ts` as the generated models are
 ### Written here
 
 `content/plants/*.ts` (the grasses, flowers and the hawthorn) and
-`content/props/staff.ts` declare models. `assets/terrain/coast.ogt` is
-terrain text; `tools/terrain.ts` generates `coast-height.png` and
+`content/props/staff.ts` declare models. Checked content declares the terrain;
+`tools/terrain.ts` generates `coast-height.png` and
 `coast-control.png` (pinned with the rest) from `src/layout.ts`.
 `assets/fonts/latin` came with `og create` (Noto Sans, OFL; its licence
 files are beside it).

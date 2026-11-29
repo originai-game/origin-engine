@@ -12,7 +12,6 @@ What it checks (`tests/plate.og.ts`, `og test tests/fixtures/sensors`):
   og.SensorEntered and og.SensorExited added up to; every crate enters and
   leaves once; two crates stand on it at once; two runs end on one hash.
 
-The contents across a restore and a hit stop are og-physics'
-`tests/sensors.rs` (a game cannot keep a save's text in world state).
+Physics integration tests also cover sensor contents across restore and hit stop.
 
-Budget: under 10 s warm. No frames: nothing here is drawn.
+No frames: nothing here is drawn.

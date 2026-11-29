@@ -19,4 +19,4 @@ What it checks (`tests/tables.og.ts`, `og test tests/fixtures/data-tables`):
 The pure component definitions in src/schema/items.ts are shared by cook and runtime.
 The cook contract also covers invalid author input and cross-table row lookup.
 
-Budget: under 10 s warm. No frames: nothing here is drawn.
+No frames: nothing here is drawn.

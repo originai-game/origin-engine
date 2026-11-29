@@ -1,8 +1,7 @@
 # Animation import
 
-Models, a clip library and rig settings preserve animation channels, retargeting and motion-action composition. No showcase code or frame is copied.
+Models, a clip library and rig settings for animation-channel preservation,
+retargeting, compression, motion-action composition and model LOD tests.
+Install pinned assets; licences are in `LICENSES.md`.
 
-Readers: og-cook retarget and animation-compression tests; og-runtime motion-performance and model-LOD tests.
-
-Run through the named tests, not as a gameplay template. Asset-only fixtures
-have no standalone playtest; their owning tests control the cook and assertions.
+Asset-only: run through owning cook/runtime tests, not as a standalone game.
