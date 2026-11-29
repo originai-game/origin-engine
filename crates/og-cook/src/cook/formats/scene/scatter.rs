@@ -555,6 +555,9 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
     }
     // Copies placed by rules.
     let rules = input.layers.as_deref().unwrap_or_default();
+    if rules.is_empty() && input.edits.as_ref().is_some_and(|e| !e.is_empty()) {
+        return Err("scatter edits act on the copies layers place; give layers (copies at given places are points)".into());
+    }
     if !rules.is_empty() {
         let ground = match (surface, input.area) {
             (Some(f), _) => Ground2::of(f),
@@ -574,6 +577,22 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
         let (mut layers, made, named) = layers(&ground, rules)?;
         let mut fields: Vec<&Field<f32>> = named.into_iter().chain(made.iter()).collect();
         let on_gpu = |i: usize| rules[i].1.gpu == Some(true);
+        let edits = og_generation::place_edits(
+            &input
+                .edits
+                .iter()
+                .flatten()
+                .map(|e| e.0.clone())
+                .collect::<Vec<_>>(),
+            ground.half,
+        )?;
+        for (i, e) in edits.iter().enumerate() {
+            if let place::Edit::Pin { pins, .. } = e {
+                for p in pins {
+                    kind_of(u32::from(p.kind), &format!("edits[{i}] pin"))?;
+                }
+            }
+        }
         // The GPU layers' maps before the instance layers clear them; an
         // instance layer placed after a GPU layer keeps clear of where it
         // can place, by the larger footprint.
@@ -586,7 +605,7 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
             };
             (0..layers.len())
                 .filter(|&i| on_gpu(i))
-                .map(|i| Ok((i, gpu_map(&g, &ground, &layers[i])?)))
+                .map(|i| Ok((i, gpu_map(&g, &ground, &layers[i], &edits)?)))
                 .collect::<Result<Vec<_>, String>>()?
         };
         let before = |a: usize, b: usize| {
@@ -621,7 +640,7 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
             .filter(|&i| !on_gpu(i))
             .map(|i| layers[i].clone())
             .collect();
-        let placed = place::place(&g, &cpu)?;
+        let placed = place::edit(&g, place::place(&g, &cpu)?, &edits)?;
         for (i, map) in maps {
             out.gpu
                 .push(gpu_layer(&ground, i, &layers[i], map, &cpu, &placed)?);
@@ -665,8 +684,14 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
 /// Layer `l`'s density map over `ground`'s samples: at each, the copies
 /// per square metre the CPU would place there (its [`place::chance`] and
 /// [`place::radius_at`] through [`keep`]) as a share of the most (the
-/// second value, at a chance of 1 and the least radius).
-fn gpu_map(g: &Ground, ground: &Ground2, l: &Layer) -> Result<(Vec<u8>, f64), String> {
+/// second value, at a chance of 1 and the least radius); 0 where one of
+/// `edits` erases its kind.
+fn gpu_map(
+    g: &Ground,
+    ground: &Ground2,
+    l: &Layer,
+    edits: &[place::Edit],
+) -> Result<(Vec<u8>, f64), String> {
     let r0 = f64::from(l.radius[0]);
     let spread = if l.radius_field.is_some() {
         l.radius[1] / l.radius[0]
@@ -685,7 +710,12 @@ fn gpu_map(g: &Ground, ground: &Ground2, l: &Layer) -> Result<(Vec<u8>, f64), St
             let share = lerp_at(&keep.chance, place::chance(g, l, x, z)) / most
                 * lerp_at(&keep.radius, wide)
                 / keep.radius[0].1;
-            map[r * columns + c] = (share.clamp(0.0, 1.0) * 255.0).round() as u8;
+            let erased = edits.iter().any(|e| e.erases(l.kind, x, z));
+            map[r * columns + c] = if erased {
+                0
+            } else {
+                (share.clamp(0.0, 1.0) * 255.0).round() as u8
+            };
         }
     }
     Ok((map, most))
@@ -737,6 +767,7 @@ fn gpu_layer(
     let (columns, rows) = (ground.region.columns(), ground.region.rows());
     let [sx, sz] = ground.lattice.spacing;
     for p in placed {
+        // A pin keeps the larger of its kind's and this layer's footprint.
         let d = cpu
             .iter()
             .filter(|o| o.kind == p.kind)

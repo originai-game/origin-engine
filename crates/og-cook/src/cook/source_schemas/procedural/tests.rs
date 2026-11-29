@@ -253,15 +253,16 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
                 {"kind": "channels", "lines": [{"points": [{"x": -1, "y": 3, "z": 2}, {"x": 4, "y": 2, "z": 7}], "width": 2.5, "river": true}]},
                 {"kind": "preserve", "border": 1},
                 {"kind": "flow"},
-                {"kind": "materials", "rules": [{"layer": 0, "weight": 0.7, "bands": [{"input": "height", "min": -13, "max": 7, "fade": 2, "breakup": 0.5}]}]}
+                {"kind": "materials", "rules": [{"layer": 0, "weight": 0.7, "bands": [{"input": "height", "min": -13, "max": 7, "fade": 2, "breakup": 0.5}]}]},
+                {"kind": "edit", "mask": {"minSlope": 4, "slopeFade": 2}, "edits": [
+                    {"kind": "paint", "area": {"kind": "circle", "centre": {"x": -2, "y": 3}, "radius": 2}, "layer": 0},
+                    {"kind": "flatten", "area": {"kind": "polygon", "points": [{"x": -4, "y": 1}, {"x": 3, "y": 2}, {"x": 0, "y": 6}]}, "falloff": 1.5, "side": "up"},
+                    {"kind": "stamp", "centre": {"x": 2, "y": -1}, "size": {"x": 4, "y": 4}, "columns": 2, "rows": 2, "heights": [0, 1, 1, 2], "blend": "raise"}
+                ]}
             ]
         },
         "preserve": {"$ogRef": "base/field/cliffs"}, "tile": 16,
-        "layers": [{"albedo": {"$ogRef": "base/texture/rock"}, "roughness": 0.4, "normalStrength": 2.3}],
-        "edits": [
-            {"kind": "brush", "mode": "paint", "center": [-2, 1, 3], "radius": 2, "layer": 0},
-            {"kind": "stamp", "geometry": {"kind": "boxGeometry", "desc": {"width": 3, "height": 2, "depth": 5}}, "transform": {"position": [-2, 1, 7], "quaternion": [0, 0, 0, 1]}, "mode": "carve", "depth": 0.2}
-        ]
+        "layers": [{"albedo": {"$ogRef": "base/texture/rock"}, "roughness": 0.4, "normalStrength": 2.3}]
     });
     let theme = json!({
         "about": "Cold brass", "extends": {"$ogRef": "base/theme/common"},
@@ -301,16 +302,20 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
     };
     // The IDL's reader filled what the fixture left out with its defaults.
     let generate = decoded.generate.unwrap().0;
-    assert_eq!((generate.seed, generate.stages.len()), (16777219, 6));
+    assert_eq!((generate.seed, generate.stages.len()), (16777219, 7));
     let og_api::wire::TerrainStage::Erosion(erosion) = &generate.stages[0] else {
         panic!("the first stage is erosion")
     };
     assert_eq!((erosion.steps, erosion.tile, erosion.overlap), (17, 32, 64));
     field.validate().unwrap();
     assert_eq!(field.heights, [-2., 3., 7., 11., -13., 17.]);
-    let edits = decoded.edits.unwrap();
-    assert!(matches!(edits[0], terrain::TerrainEdit::Brush { .. }));
-    assert!(matches!(edits[1], terrain::TerrainEdit::Stamp { .. }));
+    let og_api::wire::TerrainStage::Edit(edit) = &generate.stages[6] else {
+        panic!("the last stage is an edit layer")
+    };
+    let og_api::wire::TerrainEditOp::Flatten(flatten) = &edit.edits[1] else {
+        panic!("the second edit flattens")
+    };
+    assert_eq!((flatten.strength, flatten.height), (1.0, None));
     let decoded = ThemeInput::schema().decode(fixtures[1].2.clone()).unwrap();
     assert_eq!(decoded.typeface.as_deref(), Some("editorial"));
     assert_eq!(decoded.pack.unwrap().fonts[0].id, "base/font/display");
@@ -351,13 +356,13 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
         ("terrain", "/preserve", json!("base/field/cliffs")),
         (
             "terrain",
-            "/edits",
-            json!([{"kind": "stamp", "geometry": {"kind": "boxGeometry", "desc": {"width": "3"}}}]),
+            "/generate/stages/6/edits/0",
+            json!({"kind": "paint", "area": {"kind": "square"}}),
         ),
         (
             "terrain",
-            "/edits",
-            json!([{"kind": "stamp", "geometry": {"kind": "boxGeometry", "desc": {}}, "transform": {"position": [1, 2]}}]),
+            "/generate/stages/6/edits/1",
+            json!({"kind": "flatten", "strength": 1.5}),
         ),
         ("theme", "/pack", json!("{\"scheme\":\"dark\"}")),
         (

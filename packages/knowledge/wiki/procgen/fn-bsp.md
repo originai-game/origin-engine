@@ -30,7 +30,7 @@ pub fn bsp(
 }
 ```
 
-<sub>Module `procgen` line 464</sub>
+<sub>Module `procgen` line 520</sub>
 #### Example: `content/tiles/dungeon.ts`
 
 A worked example `og api gen` cooks: `base/tiles/dungeon` (tilemap, 1 cooked output).

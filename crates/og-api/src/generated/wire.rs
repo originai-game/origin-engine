@@ -3350,6 +3350,361 @@ pub mod procgen {
         }
     }
 
+    /// `PlacePin`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlacePin {
+        pub position: Vec3,
+        pub quaternion: Quat,
+        pub scale: f32,
+        pub kind: u32,
+        pub tags: u32,
+    }
+
+    impl Default for PlacePin {
+        fn default() -> Self {
+            Self {
+                position: Default::default(),
+                quaternion: Default::default(),
+                scale: 1.0_f32,
+                kind: Default::default(),
+                tags: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlacePin {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                position: field(o, "position", d.position)?,
+                quaternion: field(o, "quaternion", d.quaternion)?,
+                scale: field(o, "scale", d.scale)?,
+                kind: field(o, "kind", d.kind)?,
+                tags: field(o, "tags", d.tags)?,
+            })
+        }
+    }
+
+    impl FromWire for PlacePin {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "position" => out.position = wire_field_over(r, "position", out.position)?,
+                    "quaternion" => out.quaternion = wire_field_over(r, "quaternion", out.quaternion)?,
+                    "scale" => out.scale = wire_field_over(r, "scale", out.scale)?,
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "tags" => out.tags = wire_field_over(r, "tags", out.tags)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlacePin {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("position");
+            self.position.to_wire(w);
+            n += 1;
+            w.write_key("quaternion");
+            self.quaternion.to_wire(w);
+            n += 1;
+            w.write_key("scale");
+            self.scale.to_wire(w);
+            n += 1;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("tags");
+            self.tags.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlacePin {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlacePin {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("position".into(), self.position.to_json());
+            o.insert("quaternion".into(), self.quaternion.to_json());
+            o.insert("scale".into(), self.scale.to_json());
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("tags".into(), self.tags.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `PlaceAreaEdit`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlaceAreaEdit {
+        pub area: EditShape,
+        pub kinds: Vec<u32>,
+    }
+
+    impl Default for PlaceAreaEdit {
+        fn default() -> Self {
+            Self {
+                area: Default::default(),
+                kinds: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlaceAreaEdit {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                area: field(o, "area", d.area)?,
+                kinds: field(o, "kinds", d.kinds)?,
+            })
+        }
+    }
+
+    impl FromWire for PlaceAreaEdit {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "area" => out.area = wire_field_over(r, "area", out.area)?,
+                    "kinds" => out.kinds = wire_field_over(r, "kinds", out.kinds)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlaceAreaEdit {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("area");
+            self.area.to_wire(w);
+            n += 1;
+            w.write_key("kinds");
+            self.kinds.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlaceAreaEdit {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlaceAreaEdit {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("area".into(), self.area.to_json());
+            o.insert("kinds".into(), self.kinds.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `PlacePinEdit`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlacePinEdit {
+        pub pins: Vec<PlacePin>,
+        pub area: Option<EditShape>,
+        pub clear: f32,
+        pub kinds: Vec<u32>,
+    }
+
+    impl Default for PlacePinEdit {
+        fn default() -> Self {
+            Self {
+                pins: Default::default(),
+                area: Default::default(),
+                clear: Default::default(),
+                kinds: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlacePinEdit {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                pins: field(o, "pins", d.pins)?,
+                area: field(o, "area", d.area)?,
+                clear: field(o, "clear", d.clear)?,
+                kinds: field(o, "kinds", d.kinds)?,
+            })
+        }
+    }
+
+    impl FromWire for PlacePinEdit {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "pins" => out.pins = wire_field_over(r, "pins", out.pins)?,
+                    "area" => out.area = wire_field_over(r, "area", out.area)?,
+                    "clear" => out.clear = wire_field_over(r, "clear", out.clear)?,
+                    "kinds" => out.kinds = wire_field_over(r, "kinds", out.kinds)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlacePinEdit {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("pins");
+            self.pins.to_wire(w);
+            n += 1;
+            w.write_key("area");
+            self.area.to_wire(w);
+            n += 1;
+            w.write_key("clear");
+            self.clear.to_wire(w);
+            n += 1;
+            w.write_key("kinds");
+            self.kinds.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlacePinEdit {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlacePinEdit {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("pins".into(), self.pins.to_json());
+            o.insert("area".into(), self.area.to_json());
+            o.insert("clear".into(), self.clear.to_json());
+            o.insert("kinds".into(), self.kinds.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `PlaceEdit`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum PlaceEdit {
+        Exclude(PlaceAreaEdit),
+        Include(PlaceAreaEdit),
+        Pin(PlacePinEdit),
+    }
+
+    impl Default for PlaceEdit {
+        fn default() -> Self {
+            Self::Exclude(Default::default())
+        }
+    }
+
+    impl PlaceEdit {
+        /// The tag key and the cases' tags, in order.
+        pub const TAG: &'static str = "kind";
+        pub const TAGS: &'static [&'static str] = &["exclude", "include", "pin"];
+        /// This case's tag.
+        pub fn tag(&self) -> &'static str {
+            match self {
+                Self::Exclude(_) => "exclude",
+                Self::Include(_) => "include",
+                Self::Pin(_) => "pin",
+            }
+        }
+    }
+
+    impl FromJson for PlaceEdit {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            let o = object(v)?;
+            let tag = match o.get(Self::TAG) {
+                Some(t) => text(t).map_err(|e| at(Self::TAG, e))?,
+                None => return Err(at(Self::TAG, format!("missing: one of {}", Self::TAGS.join(", ")))),
+            };
+            Ok(match tag {
+                "exclude" => Self::Exclude(PlaceAreaEdit::from_json(v)?),
+                "include" => Self::Include(PlaceAreaEdit::from_json(v)?),
+                "pin" => Self::Pin(PlacePinEdit::from_json(v)?),
+                t => return Err(at(Self::TAG, unknown_variant("PlaceEdit", t, Self::TAGS))),
+            })
+        }
+    }
+
+    impl FromWire for PlaceEdit {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            let tag = wire_union_tag(r, Self::TAG, Self::TAGS)?;
+            Ok(match tag {
+                "exclude" => Self::Exclude(PlaceAreaEdit::from_wire(r)?),
+                "include" => Self::Include(PlaceAreaEdit::from_wire(r)?),
+                "pin" => Self::Pin(PlacePinEdit::from_wire(r)?),
+                t => return Err(at(Self::TAG, wire_unknown_variant("PlaceEdit", t, Self::TAGS))),
+            })
+        }
+    }
+
+    impl ToWire for PlaceEdit {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let extra = match self {
+                Self::Exclude(p) => p.write_wire_fields(w),
+                Self::Include(p) => p.write_wire_fields(w),
+                Self::Pin(p) => p.write_wire_fields(w),
+            };
+            w.write_key(Self::TAG);
+            w.write_str(self.tag());
+            w.end_map_patch(pos, extra + 1);
+        }
+    }
+
+    impl ToJson for PlaceEdit {
+        fn to_json(&self) -> Value {
+            let mut v = match self {
+                Self::Exclude(p) => p.to_json(),
+                Self::Include(p) => p.to_json(),
+                Self::Pin(p) => p.to_json(),
+            };
+            if let Value::Object(o) = &mut v {
+                o.insert(Self::TAG.into(), Value::String(self.tag().into()));
+            }
+            v
+        }
+    }
+
     /// `PlaceDesc`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct PlaceDesc {
@@ -3363,6 +3718,7 @@ pub mod procgen {
         pub heights: Vec<f32>,
         pub fields: Vec<f32>,
         pub layers: Vec<PlaceLayer>,
+        pub edits: Vec<PlaceEdit>,
     }
 
     impl Default for PlaceDesc {
@@ -3378,6 +3734,7 @@ pub mod procgen {
                 heights: Default::default(),
                 fields: Default::default(),
                 layers: Default::default(),
+                edits: Default::default(),
             }
         }
     }
@@ -3399,6 +3756,7 @@ pub mod procgen {
                 heights: field(o, "heights", d.heights)?,
                 fields: field(o, "fields", d.fields)?,
                 layers: field(o, "layers", d.layers)?,
+                edits: field(o, "edits", d.edits)?,
             })
         }
     }
@@ -3421,6 +3779,7 @@ pub mod procgen {
                     "heights" => out.heights = wire_field_over(r, "heights", out.heights)?,
                     "fields" => out.fields = wire_field_over(r, "fields", out.fields)?,
                     "layers" => out.layers = wire_field_over(r, "layers", out.layers)?,
+                    "edits" => out.edits = wire_field_over(r, "edits", out.edits)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -3462,6 +3821,9 @@ pub mod procgen {
             w.write_key("layers");
             self.layers.to_wire(w);
             n += 1;
+            w.write_key("edits");
+            self.edits.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -3487,6 +3849,7 @@ pub mod procgen {
             o.insert("heights".into(), self.heights.to_json());
             o.insert("fields".into(), self.fields.to_json());
             o.insert("layers".into(), self.layers.to_json());
+            o.insert("edits".into(), self.edits.to_json());
             Value::Object(o)
         }
     }
@@ -8001,6 +8364,1177 @@ pub mod procgen {
         }
     }
 
+    /// `EditShapeKind`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum EditShapeKind {
+        #[default]
+        Circle,
+        Polygon,
+        Path,
+    }
+
+    impl EditShapeKind {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["circle", "polygon", "path"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Circle, Self::Polygon, Self::Path];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("EditShapeKind", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for EditShapeKind {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "EditShapeKind", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for EditShapeKind {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "EditShapeKind", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for EditShapeKind {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for EditShapeKind {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `EditShape`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EditShape {
+        pub kind: EditShapeKind,
+        pub centre: Vec2,
+        pub radius: f32,
+        pub points: Vec<Vec2>,
+        pub width: f32,
+    }
+
+    impl Default for EditShape {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                centre: Default::default(),
+                radius: 10.0_f32,
+                points: Default::default(),
+                width: 4.0_f32,
+            }
+        }
+    }
+
+    impl FromJson for EditShape {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                centre: field(o, "centre", d.centre)?,
+                radius: field(o, "radius", d.radius)?,
+                points: field(o, "points", d.points)?,
+                width: field(o, "width", d.width)?,
+            })
+        }
+    }
+
+    impl FromWire for EditShape {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "centre" => out.centre = wire_field_over(r, "centre", out.centre)?,
+                    "radius" => out.radius = wire_field_over(r, "radius", out.radius)?,
+                    "points" => out.points = wire_field_over(r, "points", out.points)?,
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EditShape {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("centre");
+            self.centre.to_wire(w);
+            n += 1;
+            w.write_key("radius");
+            self.radius.to_wire(w);
+            n += 1;
+            w.write_key("points");
+            self.points.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EditShape {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EditShape {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("centre".into(), self.centre.to_json());
+            o.insert("radius".into(), self.radius.to_json());
+            o.insert("points".into(), self.points.to_json());
+            o.insert("width".into(), self.width.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EditRaiseDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EditRaiseDesc {
+        pub area: EditShape,
+        pub falloff: f32,
+        pub amount: f32,
+    }
+
+    impl Default for EditRaiseDesc {
+        fn default() -> Self {
+            Self {
+                area: Default::default(),
+                falloff: Default::default(),
+                amount: 1.0_f32,
+            }
+        }
+    }
+
+    impl FromJson for EditRaiseDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                area: field(o, "area", d.area)?,
+                falloff: field(o, "falloff", d.falloff)?,
+                amount: field(o, "amount", d.amount)?,
+            })
+        }
+    }
+
+    impl FromWire for EditRaiseDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "area" => out.area = wire_field_over(r, "area", out.area)?,
+                    "falloff" => out.falloff = wire_field_over(r, "falloff", out.falloff)?,
+                    "amount" => out.amount = wire_field_over(r, "amount", out.amount)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EditRaiseDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("area");
+            self.area.to_wire(w);
+            n += 1;
+            w.write_key("falloff");
+            self.falloff.to_wire(w);
+            n += 1;
+            w.write_key("amount");
+            self.amount.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EditRaiseDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EditRaiseDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("area".into(), self.area.to_json());
+            o.insert("falloff".into(), self.falloff.to_json());
+            o.insert("amount".into(), self.amount.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EditFlattenSide`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum EditFlattenSide {
+        #[default]
+        Both,
+        Up,
+        Down,
+    }
+
+    impl EditFlattenSide {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["both", "up", "down"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Both, Self::Up, Self::Down];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("EditFlattenSide", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for EditFlattenSide {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "EditFlattenSide", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for EditFlattenSide {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "EditFlattenSide", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for EditFlattenSide {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for EditFlattenSide {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `EditFlattenDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EditFlattenDesc {
+        pub area: EditShape,
+        pub falloff: f32,
+        pub height: Option<f32>,
+        pub strength: f32,
+        pub side: EditFlattenSide,
+    }
+
+    impl Default for EditFlattenDesc {
+        fn default() -> Self {
+            Self {
+                area: Default::default(),
+                falloff: Default::default(),
+                height: Default::default(),
+                strength: 1.0_f32,
+                side: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EditFlattenDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                area: field(o, "area", d.area)?,
+                falloff: field(o, "falloff", d.falloff)?,
+                height: field(o, "height", d.height)?,
+                strength: field(o, "strength", d.strength)?,
+                side: field(o, "side", d.side)?,
+            })
+        }
+    }
+
+    impl FromWire for EditFlattenDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "area" => out.area = wire_field_over(r, "area", out.area)?,
+                    "falloff" => out.falloff = wire_field_over(r, "falloff", out.falloff)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "strength" => out.strength = wire_field_over(r, "strength", out.strength)?,
+                    "side" => out.side = wire_field_over(r, "side", out.side)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EditFlattenDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("area");
+            self.area.to_wire(w);
+            n += 1;
+            w.write_key("falloff");
+            self.falloff.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("strength");
+            self.strength.to_wire(w);
+            n += 1;
+            w.write_key("side");
+            self.side.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EditFlattenDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EditFlattenDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("area".into(), self.area.to_json());
+            o.insert("falloff".into(), self.falloff.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("strength".into(), self.strength.to_json());
+            o.insert("side".into(), self.side.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EditSmoothDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EditSmoothDesc {
+        pub area: EditShape,
+        pub falloff: f32,
+        pub radius: f32,
+        pub strength: f32,
+    }
+
+    impl Default for EditSmoothDesc {
+        fn default() -> Self {
+            Self {
+                area: Default::default(),
+                falloff: Default::default(),
+                radius: 4.0_f32,
+                strength: 1.0_f32,
+            }
+        }
+    }
+
+    impl FromJson for EditSmoothDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                area: field(o, "area", d.area)?,
+                falloff: field(o, "falloff", d.falloff)?,
+                radius: field(o, "radius", d.radius)?,
+                strength: field(o, "strength", d.strength)?,
+            })
+        }
+    }
+
+    impl FromWire for EditSmoothDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "area" => out.area = wire_field_over(r, "area", out.area)?,
+                    "falloff" => out.falloff = wire_field_over(r, "falloff", out.falloff)?,
+                    "radius" => out.radius = wire_field_over(r, "radius", out.radius)?,
+                    "strength" => out.strength = wire_field_over(r, "strength", out.strength)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EditSmoothDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("area");
+            self.area.to_wire(w);
+            n += 1;
+            w.write_key("falloff");
+            self.falloff.to_wire(w);
+            n += 1;
+            w.write_key("radius");
+            self.radius.to_wire(w);
+            n += 1;
+            w.write_key("strength");
+            self.strength.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EditSmoothDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EditSmoothDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("area".into(), self.area.to_json());
+            o.insert("falloff".into(), self.falloff.to_json());
+            o.insert("radius".into(), self.radius.to_json());
+            o.insert("strength".into(), self.strength.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EditStampBlend`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum EditStampBlend {
+        #[default]
+        Add,
+        Raise,
+        Lower,
+        Replace,
+    }
+
+    impl EditStampBlend {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["add", "raise", "lower", "replace"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Add, Self::Raise, Self::Lower, Self::Replace];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("EditStampBlend", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for EditStampBlend {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "EditStampBlend", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for EditStampBlend {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "EditStampBlend", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for EditStampBlend {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for EditStampBlend {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `EditStampDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EditStampDesc {
+        pub centre: Vec2,
+        pub size: Vec2,
+        pub rotation: f32,
+        pub columns: u32,
+        pub rows: u32,
+        pub heights: Vec<f32>,
+        pub height: Option<f32>,
+        pub scale: f32,
+        pub blend: EditStampBlend,
+        pub falloff: f32,
+        pub strength: f32,
+    }
+
+    impl Default for EditStampDesc {
+        fn default() -> Self {
+            Self {
+                centre: Default::default(),
+                size: Vec2::new(16.0_f32, 16.0_f32),
+                rotation: Default::default(),
+                columns: 2,
+                rows: 2,
+                heights: Default::default(),
+                height: Default::default(),
+                scale: 1.0_f32,
+                blend: Default::default(),
+                falloff: Default::default(),
+                strength: 1.0_f32,
+            }
+        }
+    }
+
+    impl FromJson for EditStampDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                centre: field(o, "centre", d.centre)?,
+                size: field(o, "size", d.size)?,
+                rotation: field(o, "rotation", d.rotation)?,
+                columns: field(o, "columns", d.columns)?,
+                rows: field(o, "rows", d.rows)?,
+                heights: field(o, "heights", d.heights)?,
+                height: field(o, "height", d.height)?,
+                scale: field(o, "scale", d.scale)?,
+                blend: field(o, "blend", d.blend)?,
+                falloff: field(o, "falloff", d.falloff)?,
+                strength: field(o, "strength", d.strength)?,
+            })
+        }
+    }
+
+    impl FromWire for EditStampDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "centre" => out.centre = wire_field_over(r, "centre", out.centre)?,
+                    "size" => out.size = wire_field_over(r, "size", out.size)?,
+                    "rotation" => out.rotation = wire_field_over(r, "rotation", out.rotation)?,
+                    "columns" => out.columns = wire_field_over(r, "columns", out.columns)?,
+                    "rows" => out.rows = wire_field_over(r, "rows", out.rows)?,
+                    "heights" => out.heights = wire_field_over(r, "heights", out.heights)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "scale" => out.scale = wire_field_over(r, "scale", out.scale)?,
+                    "blend" => out.blend = wire_field_over(r, "blend", out.blend)?,
+                    "falloff" => out.falloff = wire_field_over(r, "falloff", out.falloff)?,
+                    "strength" => out.strength = wire_field_over(r, "strength", out.strength)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EditStampDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("centre");
+            self.centre.to_wire(w);
+            n += 1;
+            w.write_key("size");
+            self.size.to_wire(w);
+            n += 1;
+            w.write_key("rotation");
+            self.rotation.to_wire(w);
+            n += 1;
+            w.write_key("columns");
+            self.columns.to_wire(w);
+            n += 1;
+            w.write_key("rows");
+            self.rows.to_wire(w);
+            n += 1;
+            w.write_key("heights");
+            self.heights.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("scale");
+            self.scale.to_wire(w);
+            n += 1;
+            w.write_key("blend");
+            self.blend.to_wire(w);
+            n += 1;
+            w.write_key("falloff");
+            self.falloff.to_wire(w);
+            n += 1;
+            w.write_key("strength");
+            self.strength.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EditStampDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EditStampDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("centre".into(), self.centre.to_json());
+            o.insert("size".into(), self.size.to_json());
+            o.insert("rotation".into(), self.rotation.to_json());
+            o.insert("columns".into(), self.columns.to_json());
+            o.insert("rows".into(), self.rows.to_json());
+            o.insert("heights".into(), self.heights.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("scale".into(), self.scale.to_json());
+            o.insert("blend".into(), self.blend.to_json());
+            o.insert("falloff".into(), self.falloff.to_json());
+            o.insert("strength".into(), self.strength.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EditPaintDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EditPaintDesc {
+        pub area: EditShape,
+        pub falloff: f32,
+        pub layer: u32,
+        pub strength: f32,
+    }
+
+    impl Default for EditPaintDesc {
+        fn default() -> Self {
+            Self {
+                area: Default::default(),
+                falloff: Default::default(),
+                layer: Default::default(),
+                strength: 1.0_f32,
+            }
+        }
+    }
+
+    impl FromJson for EditPaintDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                area: field(o, "area", d.area)?,
+                falloff: field(o, "falloff", d.falloff)?,
+                layer: field(o, "layer", d.layer)?,
+                strength: field(o, "strength", d.strength)?,
+            })
+        }
+    }
+
+    impl FromWire for EditPaintDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "area" => out.area = wire_field_over(r, "area", out.area)?,
+                    "falloff" => out.falloff = wire_field_over(r, "falloff", out.falloff)?,
+                    "layer" => out.layer = wire_field_over(r, "layer", out.layer)?,
+                    "strength" => out.strength = wire_field_over(r, "strength", out.strength)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EditPaintDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("area");
+            self.area.to_wire(w);
+            n += 1;
+            w.write_key("falloff");
+            self.falloff.to_wire(w);
+            n += 1;
+            w.write_key("layer");
+            self.layer.to_wire(w);
+            n += 1;
+            w.write_key("strength");
+            self.strength.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EditPaintDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EditPaintDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("area".into(), self.area.to_json());
+            o.insert("falloff".into(), self.falloff.to_json());
+            o.insert("layer".into(), self.layer.to_json());
+            o.insert("strength".into(), self.strength.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `EditCutDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EditCutDesc {
+        pub area: EditShape,
+        pub falloff: f32,
+    }
+
+    impl Default for EditCutDesc {
+        fn default() -> Self {
+            Self {
+                area: Default::default(),
+                falloff: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EditCutDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                area: field(o, "area", d.area)?,
+                falloff: field(o, "falloff", d.falloff)?,
+            })
+        }
+    }
+
+    impl FromWire for EditCutDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "area" => out.area = wire_field_over(r, "area", out.area)?,
+                    "falloff" => out.falloff = wire_field_over(r, "falloff", out.falloff)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EditCutDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("area");
+            self.area.to_wire(w);
+            n += 1;
+            w.write_key("falloff");
+            self.falloff.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EditCutDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EditCutDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("area".into(), self.area.to_json());
+            o.insert("falloff".into(), self.falloff.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerrainEditOp`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum TerrainEditOp {
+        Raise(EditRaiseDesc),
+        Flatten(EditFlattenDesc),
+        Smooth(EditSmoothDesc),
+        Stamp(EditStampDesc),
+        Paint(EditPaintDesc),
+        Hole(EditCutDesc),
+        Fill(EditCutDesc),
+    }
+
+    impl Default for TerrainEditOp {
+        fn default() -> Self {
+            Self::Raise(Default::default())
+        }
+    }
+
+    impl TerrainEditOp {
+        /// The tag key and the cases' tags, in order.
+        pub const TAG: &'static str = "kind";
+        pub const TAGS: &'static [&'static str] = &["raise", "flatten", "smooth", "stamp", "paint", "hole", "fill"];
+        /// This case's tag.
+        pub fn tag(&self) -> &'static str {
+            match self {
+                Self::Raise(_) => "raise",
+                Self::Flatten(_) => "flatten",
+                Self::Smooth(_) => "smooth",
+                Self::Stamp(_) => "stamp",
+                Self::Paint(_) => "paint",
+                Self::Hole(_) => "hole",
+                Self::Fill(_) => "fill",
+            }
+        }
+    }
+
+    impl FromJson for TerrainEditOp {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            let o = object(v)?;
+            let tag = match o.get(Self::TAG) {
+                Some(t) => text(t).map_err(|e| at(Self::TAG, e))?,
+                None => return Err(at(Self::TAG, format!("missing: one of {}", Self::TAGS.join(", ")))),
+            };
+            Ok(match tag {
+                "raise" => Self::Raise(EditRaiseDesc::from_json(v)?),
+                "flatten" => Self::Flatten(EditFlattenDesc::from_json(v)?),
+                "smooth" => Self::Smooth(EditSmoothDesc::from_json(v)?),
+                "stamp" => Self::Stamp(EditStampDesc::from_json(v)?),
+                "paint" => Self::Paint(EditPaintDesc::from_json(v)?),
+                "hole" => Self::Hole(EditCutDesc::from_json(v)?),
+                "fill" => Self::Fill(EditCutDesc::from_json(v)?),
+                t => return Err(at(Self::TAG, unknown_variant("TerrainEditOp", t, Self::TAGS))),
+            })
+        }
+    }
+
+    impl FromWire for TerrainEditOp {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            let tag = wire_union_tag(r, Self::TAG, Self::TAGS)?;
+            Ok(match tag {
+                "raise" => Self::Raise(EditRaiseDesc::from_wire(r)?),
+                "flatten" => Self::Flatten(EditFlattenDesc::from_wire(r)?),
+                "smooth" => Self::Smooth(EditSmoothDesc::from_wire(r)?),
+                "stamp" => Self::Stamp(EditStampDesc::from_wire(r)?),
+                "paint" => Self::Paint(EditPaintDesc::from_wire(r)?),
+                "hole" => Self::Hole(EditCutDesc::from_wire(r)?),
+                "fill" => Self::Fill(EditCutDesc::from_wire(r)?),
+                t => return Err(at(Self::TAG, wire_unknown_variant("TerrainEditOp", t, Self::TAGS))),
+            })
+        }
+    }
+
+    impl ToWire for TerrainEditOp {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let extra = match self {
+                Self::Raise(p) => p.write_wire_fields(w),
+                Self::Flatten(p) => p.write_wire_fields(w),
+                Self::Smooth(p) => p.write_wire_fields(w),
+                Self::Stamp(p) => p.write_wire_fields(w),
+                Self::Paint(p) => p.write_wire_fields(w),
+                Self::Hole(p) => p.write_wire_fields(w),
+                Self::Fill(p) => p.write_wire_fields(w),
+            };
+            w.write_key(Self::TAG);
+            w.write_str(self.tag());
+            w.end_map_patch(pos, extra + 1);
+        }
+    }
+
+    impl ToJson for TerrainEditOp {
+        fn to_json(&self) -> Value {
+            let mut v = match self {
+                Self::Raise(p) => p.to_json(),
+                Self::Flatten(p) => p.to_json(),
+                Self::Smooth(p) => p.to_json(),
+                Self::Stamp(p) => p.to_json(),
+                Self::Paint(p) => p.to_json(),
+                Self::Hole(p) => p.to_json(),
+                Self::Fill(p) => p.to_json(),
+            };
+            if let Value::Object(o) = &mut v {
+                o.insert(Self::TAG.into(), Value::String(self.tag().into()));
+            }
+            v
+        }
+    }
+
+    /// `EditMaskDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EditMaskDesc {
+        pub areas: Vec<EditShape>,
+        pub falloff: f32,
+        pub invert: bool,
+        pub min_height: f32,
+        pub max_height: f32,
+        pub height_fade: f32,
+        pub min_slope: f32,
+        pub max_slope: f32,
+        pub slope_fade: f32,
+    }
+
+    impl Default for EditMaskDesc {
+        fn default() -> Self {
+            Self {
+                areas: Default::default(),
+                falloff: Default::default(),
+                invert: Default::default(),
+                min_height: -1000000.0_f32,
+                max_height: 1000000.0_f32,
+                height_fade: Default::default(),
+                min_slope: Default::default(),
+                max_slope: 90.0_f32,
+                slope_fade: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for EditMaskDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                areas: field(o, "areas", d.areas)?,
+                falloff: field(o, "falloff", d.falloff)?,
+                invert: field(o, "invert", d.invert)?,
+                min_height: field(o, "minHeight", d.min_height)?,
+                max_height: field(o, "maxHeight", d.max_height)?,
+                height_fade: field(o, "heightFade", d.height_fade)?,
+                min_slope: field(o, "minSlope", d.min_slope)?,
+                max_slope: field(o, "maxSlope", d.max_slope)?,
+                slope_fade: field(o, "slopeFade", d.slope_fade)?,
+            })
+        }
+    }
+
+    impl FromWire for EditMaskDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "areas" => out.areas = wire_field_over(r, "areas", out.areas)?,
+                    "falloff" => out.falloff = wire_field_over(r, "falloff", out.falloff)?,
+                    "invert" => out.invert = wire_field_over(r, "invert", out.invert)?,
+                    "minHeight" => out.min_height = wire_field_over(r, "minHeight", out.min_height)?,
+                    "maxHeight" => out.max_height = wire_field_over(r, "maxHeight", out.max_height)?,
+                    "heightFade" => out.height_fade = wire_field_over(r, "heightFade", out.height_fade)?,
+                    "minSlope" => out.min_slope = wire_field_over(r, "minSlope", out.min_slope)?,
+                    "maxSlope" => out.max_slope = wire_field_over(r, "maxSlope", out.max_slope)?,
+                    "slopeFade" => out.slope_fade = wire_field_over(r, "slopeFade", out.slope_fade)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl EditMaskDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("areas");
+            self.areas.to_wire(w);
+            n += 1;
+            w.write_key("falloff");
+            self.falloff.to_wire(w);
+            n += 1;
+            w.write_key("invert");
+            self.invert.to_wire(w);
+            n += 1;
+            w.write_key("minHeight");
+            self.min_height.to_wire(w);
+            n += 1;
+            w.write_key("maxHeight");
+            self.max_height.to_wire(w);
+            n += 1;
+            w.write_key("heightFade");
+            self.height_fade.to_wire(w);
+            n += 1;
+            w.write_key("minSlope");
+            self.min_slope.to_wire(w);
+            n += 1;
+            w.write_key("maxSlope");
+            self.max_slope.to_wire(w);
+            n += 1;
+            w.write_key("slopeFade");
+            self.slope_fade.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for EditMaskDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for EditMaskDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("areas".into(), self.areas.to_json());
+            o.insert("falloff".into(), self.falloff.to_json());
+            o.insert("invert".into(), self.invert.to_json());
+            o.insert("minHeight".into(), self.min_height.to_json());
+            o.insert("maxHeight".into(), self.max_height.to_json());
+            o.insert("heightFade".into(), self.height_fade.to_json());
+            o.insert("minSlope".into(), self.min_slope.to_json());
+            o.insert("maxSlope".into(), self.max_slope.to_json());
+            o.insert("slopeFade".into(), self.slope_fade.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerrainEditDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainEditDesc {
+        pub mask: Option<EditMaskDesc>,
+        pub edits: Vec<TerrainEditOp>,
+    }
+
+    impl Default for TerrainEditDesc {
+        fn default() -> Self {
+            Self {
+                mask: Default::default(),
+                edits: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for TerrainEditDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                mask: field(o, "mask", d.mask)?,
+                edits: field(o, "edits", d.edits)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainEditDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "mask" => out.mask = wire_field_over(r, "mask", out.mask)?,
+                    "edits" => out.edits = wire_field_over(r, "edits", out.edits)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainEditDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("mask");
+            self.mask.to_wire(w);
+            n += 1;
+            w.write_key("edits");
+            self.edits.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainEditDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainEditDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("mask".into(), self.mask.to_json());
+            o.insert("edits".into(), self.edits.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `TerrainStage`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
     pub enum TerrainStage {
@@ -8016,6 +9550,7 @@ pub mod procgen {
         Materials(MaterialsDesc),
         Roads(RoadsDesc),
         Plots(PlotsDesc),
+        Edit(TerrainEditDesc),
     }
 
     impl Default for TerrainStage {
@@ -8027,7 +9562,7 @@ pub mod procgen {
     impl TerrainStage {
         /// The tag key and the cases' tags, in order.
         pub const TAG: &'static str = "kind";
-        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "water", "clamp", "channels", "preserve", "materials", "roads", "plots"];
+        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "water", "clamp", "channels", "preserve", "materials", "roads", "plots", "edit"];
         /// This case's tag.
         pub fn tag(&self) -> &'static str {
             match self {
@@ -8043,6 +9578,7 @@ pub mod procgen {
                 Self::Materials(_) => "materials",
                 Self::Roads(_) => "roads",
                 Self::Plots(_) => "plots",
+                Self::Edit(_) => "edit",
             }
         }
     }
@@ -8067,6 +9603,7 @@ pub mod procgen {
                 "materials" => Self::Materials(MaterialsDesc::from_json(v)?),
                 "roads" => Self::Roads(RoadsDesc::from_json(v)?),
                 "plots" => Self::Plots(PlotsDesc::from_json(v)?),
+                "edit" => Self::Edit(TerrainEditDesc::from_json(v)?),
                 t => return Err(at(Self::TAG, unknown_variant("TerrainStage", t, Self::TAGS))),
             })
         }
@@ -8091,6 +9628,7 @@ pub mod procgen {
                 "materials" => Self::Materials(MaterialsDesc::from_wire(r)?),
                 "roads" => Self::Roads(RoadsDesc::from_wire(r)?),
                 "plots" => Self::Plots(PlotsDesc::from_wire(r)?),
+                "edit" => Self::Edit(TerrainEditDesc::from_wire(r)?),
                 t => return Err(at(Self::TAG, wire_unknown_variant("TerrainStage", t, Self::TAGS))),
             })
         }
@@ -8112,6 +9650,7 @@ pub mod procgen {
                 Self::Materials(p) => p.write_wire_fields(w),
                 Self::Roads(p) => p.write_wire_fields(w),
                 Self::Plots(p) => p.write_wire_fields(w),
+                Self::Edit(p) => p.write_wire_fields(w),
             };
             w.write_key(Self::TAG);
             w.write_str(self.tag());
@@ -8134,6 +9673,7 @@ pub mod procgen {
                 Self::Materials(p) => p.to_json(),
                 Self::Roads(p) => p.to_json(),
                 Self::Plots(p) => p.to_json(),
+                Self::Edit(p) => p.to_json(),
             };
             if let Value::Object(o) = &mut v {
                 o.insert(Self::TAG.into(), Value::String(self.tag().into()));
@@ -8771,6 +10311,7 @@ pub mod procgen {
         pub heights: Vec<f32>,
         pub control: Option<Vec<u8>>,
         pub settlement: TerrainSettlement,
+        pub holes: Option<Vec<u8>>,
     }
 
     impl Default for HeightmapResult {
@@ -8784,6 +10325,7 @@ pub mod procgen {
                 heights: Default::default(),
                 control: Default::default(),
                 settlement: Default::default(),
+                holes: Default::default(),
             }
         }
     }
@@ -8803,6 +10345,7 @@ pub mod procgen {
                 heights: field(o, "heights", d.heights)?,
                 control: field(o, "control", d.control)?,
                 settlement: field(o, "settlement", d.settlement)?,
+                holes: field(o, "holes", d.holes)?,
             })
         }
     }
@@ -8823,6 +10366,7 @@ pub mod procgen {
                     "heights" => out.heights = wire_field_over(r, "heights", out.heights)?,
                     "control" => out.control = wire_field_over(r, "control", out.control)?,
                     "settlement" => out.settlement = wire_field_over(r, "settlement", out.settlement)?,
+                    "holes" => out.holes = wire_field_over(r, "holes", out.holes)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -8858,6 +10402,9 @@ pub mod procgen {
             w.write_key("settlement");
             self.settlement.to_wire(w);
             n += 1;
+            w.write_key("holes");
+            match &self.holes { Some(v) => write_typed_u8(w, v), None => w.write_null() };
+            n += 1;
             n
         }
     }
@@ -8881,6 +10428,7 @@ pub mod procgen {
             o.insert("heights".into(), self.heights.to_json());
             o.insert("control".into(), self.control.to_json());
             o.insert("settlement".into(), self.settlement.to_json());
+            o.insert("holes".into(), self.holes.to_json());
             Value::Object(o)
         }
     }

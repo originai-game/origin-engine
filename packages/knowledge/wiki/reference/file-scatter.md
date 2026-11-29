@@ -3,9 +3,9 @@
 <a id="file-scatter"></a>
 ### `file:scatter`
 
-Copies of models and prefabs: at given points and placed by rules (density from the ground's fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment; the kernel of og.procgen.place), optionally on a terrain. They cook to an instance set of 32 bytes a copy (`<id>#instances`), drawn, collided with or spawned per kind. Array counts, field names, terrain surface and holes are checked when the scatter is expanded.
+Copies of models and prefabs: at given points and placed by rules (density from the ground's fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment; the kernel of og.procgen.place) with hand edits over them, optionally on a terrain. They cook to an instance set of 32 bytes a copy (`<id>#instances`), drawn, collided with or spawned per kind. Array counts, field names, terrain surface and holes are checked when the scatter is expanded.
 
-Also known as: place trees, scatter objects, foliage placement, forest, rocks on terrain, instances on the ground, procedural placement, populate a world, Poisson scatter, rule-based placement, species, density by slope, exclusion zones, Unreal PCG, Houdini scatter
+Also known as: place trees, scatter objects, foliage placement, forest, rocks on terrain, instances on the ground, procedural placement, populate a world, Poisson scatter, rule-based placement, species, density by slope, exclusion zones, Unreal PCG, Houdini scatter, erase trees in an area, pin an instance, hand-placed props
 
 #### Example: `content/scatter/pines.ts`
 
@@ -17,7 +17,8 @@ import { file, ref } from "@origingame/engine/author";
 // Pines on the island's gentle ground, 8 to 14 m apart, gathered into
 // stands and kept off the shore, each with a trunk collider; rocks after
 // them on the steeper slopes, clear of the trunks; and seedlings on the
-// grass layer, placed near the camera on the GPU from a cooked density map.
+// grass layer, placed near the camera on the GPU from a cooked density map;
+// the camp the terrain levels is kept clear and one pine is pinned by hand.
 export default file.scatter({
   kinds: [
     {
@@ -64,6 +65,15 @@ export default file.scatter({
       gpu: true,
     },
   ],
+  // Hand edits over the placed copies, in metres about the island's
+  // centre: the camp kept clear, and one pine pinned beside it.
+  edits: [
+    { kind: "exclude", area: { kind: "circle", centre: { x: -20, y: 10 }, radius: 14 } },
+    {
+      kind: "pin", clear: 6,
+      pins: [{ position: { x: -6, y: 0, z: 18 }, quaternion: { x: 0, y: 0.38, z: 0, w: 0.92 }, scale: 1.2, kind: 0 }],
+    },
+  ],
 });
 ```
 
@@ -73,7 +83,8 @@ Checked `file["scatter"](input)` declaration from `@origingame/engine/author`.
 /** Copies of models and prefabs: at given points and placed by rules
 (density from the ground's fields, variable-radius Poisson, species
 by priority and footprint, clusters, exclusions, alignment; the
-kernel of og.procgen.place), optionally on a terrain. They cook to an
+kernel of og.procgen.place) with hand edits over them, optionally
+on a terrain. They cook to an
 instance set of 32 bytes a copy (`<id>#instances`), drawn, collided
 with or spawned per kind. Array counts, field names, terrain
 surface and holes are checked when the scatter is expanded. */
@@ -84,6 +95,13 @@ readonly "align"?: ((boolean) | (null));
 /** Without `project`, the ground layers place over: x and z from
 -area / 2 to area / 2 at y 0. */
 readonly "area"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
+/** Hand edits over the copies the layers placed, in order
+(og.procgen.place's PlaceEdit): erase the copies inside
+(`exclude`) or outside (`include`) an area, or `pin` copies
+placed by hand, clearing placed ones around them. x and z are
+metres about the terrain's (or the area's) centre, so the edits
+hold when the seed, the layers or the terrain change. */
+readonly "edits"?: ((ReadonlyArray<(InputDefinitions["og.PlaceEdit"])> | (number extends ((InputDefinitions["og.PlaceEdit"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 /** What the copies are, by index (a point's or layer's `kind`). */
 readonly "kinds": (ReadonlyArray<(InputDefinitions["ScatterKind"])> | (number extends ((InputDefinitions["ScatterKind"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** Copies placed by rules over the terrain (`project`) or `area`. */
@@ -294,6 +312,21 @@ readonly "kind": ("model") & (string);
 readonly "asset": (InputDefinitions["ContentRef"]);
 readonly "kind": ("prefab") & (string);
 })));
+/** An outline in metres along x and z (a Vector2's y is z): about a terrain's centre in a terrain edit, in the world frame in a placement edit. */
+readonly "og.EditShape": ({
+/** circle: its centre. */
+readonly "centre"?: (InputDefinitions["og.Vector2"]);
+/** What it outlines. */
+readonly "kind"?: (InputDefinitions["og.EditShapeKind"]);
+/** polygon: its corners; path: its points. */
+readonly "points"?: (ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** circle: its radius. */
+readonly "radius"?: (number);
+/** path: its full width. */
+readonly "width"?: (number);
+});
+/** What an EditShape outlines. */
+readonly "og.EditShapeKind": ("circle" | "polygon" | "path") & (string);
 /** A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end. */
 readonly "og.PlaceBand": ({
 /** How far past either end it fades out; 0 is a hard edge. */
@@ -305,6 +338,30 @@ readonly "max"?: (number);
 /** Where the band starts. */
 readonly "min"?: (number);
 });
+/** A hand edit over placed copies, run after every layer is placed and in order, each over what the edits before it left. Edits never move the copies they keep, and each reads only a copy's own position, so tiles agree. */
+readonly "og.PlaceEdit": (((({
+/** The area, in the world frame. */
+readonly "area"?: (InputDefinitions["og.EditShape"]);
+readonly "kind": ("exclude");
+/** The kinds it erases; empty, every kind. */
+readonly "kinds"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+})) & { readonly "clear"?: never; readonly "pins"?: never; }) | ((({
+/** The area, in the world frame. */
+readonly "area"?: (InputDefinitions["og.EditShape"]);
+readonly "kind": ("include");
+/** The kinds it erases; empty, every kind. */
+readonly "kinds"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+})) & { readonly "clear"?: never; readonly "pins"?: never; }) | (({
+/** An area whose placed copies it replaces with the pins (a hand-dressed clearing); absent, none. */
+readonly "area"?: (((InputDefinitions["og.EditShape"])) | ((null)));
+/** Metres around each pin kept clear of placed copies. */
+readonly "clear"?: (number);
+readonly "kind": ("pin");
+/** The kinds it erases; empty, every kind. */
+readonly "kinds"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** The copies. */
+readonly "pins"?: (ReadonlyArray<(InputDefinitions["og.PlacePin"])> | (number extends ((InputDefinitions["og.PlacePin"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+})));
 /** Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres. */
 readonly "og.PlaceExclusion": ({
 /** mask: the field, its index in PlaceDesc.fields. */
@@ -355,6 +412,30 @@ readonly "seed"?: (number);
 /** Bits every one of its instances carries. */
 readonly "tags"?: (number);
 });
+/** A copy placed by hand: it stands at x and z on the ground, keeps its turn and scale, and holds when the seed or the layers change. */
+readonly "og.PlacePin": ({
+/** Its kind, 0 to 65535. */
+readonly "kind"?: (number);
+/** World x and z; y is metres above the ground there (0 stands on it). */
+readonly "position"?: (InputDefinitions["og.Vector3"]);
+/** Its rotation, as is (not leant with the ground). */
+readonly "quaternion"?: (InputDefinitions["og.Quaternion"]);
+/** Its uniform scale. */
+readonly "scale"?: (number);
+/** Its bits. */
+readonly "tags"?: (number);
+});
+/** A unit quaternion rotation, as three.js Quaternion. The zero value is the identity. */
+readonly "og.Quaternion": ({
+/** The w (scalar) component. */
+readonly "w": (number);
+/** The x component. */
+readonly "x": (number);
+/** The y component. */
+readonly "y": (number);
+/** The z component. */
+readonly "z": (number);
+});
 /** Instances laid along a spline: posts, lamps, rocks, kerb stones; with `stretch`, a panel between each two stations (a fence's rails, a wall's run). */
 readonly "og.SplineAlongDesc": ({
 /** The chance each is kept. */
@@ -400,6 +481,15 @@ readonly "og.Vector2": ({
 readonly "x": (number);
 /** The y component. */
 readonly "y": (number);
+});
+/** A 3D vector, as three.js Vector3. The engine is right-handed with +Y up, as three.js. */
+readonly "og.Vector3": ({
+/** The x component. */
+readonly "x": (number);
+/** The y component. */
+readonly "y": (number);
+/** The z component. */
+readonly "z": (number);
 });
 }
 ```

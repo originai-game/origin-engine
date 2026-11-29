@@ -97,6 +97,10 @@ impl Cooked for () {
     }
 }
 
+impl IdlType for og_api::wire::PlaceEdit {
+    const NAME: &'static str = "PlaceEdit";
+}
+
 /// An IDL desc, checked against the IDL's schema and read by its generated
 /// reader (absent fields take the IDL's defaults). With a [`Cooked`] `X`,
 /// `X`'s fields replace the desc's of the same names (in schema and value;

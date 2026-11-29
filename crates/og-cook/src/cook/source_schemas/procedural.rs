@@ -169,11 +169,12 @@ input! {
     /// Copies of models and prefabs: at given points and placed by rules
     /// (density from the ground's fields, variable-radius Poisson, species
     /// by priority and footprint, clusters, exclusions, alignment; the
-    /// kernel of og.procgen.place), optionally on a terrain. They cook to an
+    /// kernel of og.procgen.place) with hand edits over them, optionally
+    /// on a terrain. They cook to an
     /// instance set of 32 bytes a copy (`<id>#instances`), drawn, collided
     /// with or spawned per kind. Array counts, field names, terrain
     /// surface and holes are checked when the scatter is expanded.
-    #[schemars(extend("x-og-aliases" = "place trees, scatter objects, foliage placement, forest, rocks on terrain, instances on the ground, procedural placement, populate a world, Poisson scatter, rule-based placement, species, density by slope, exclusion zones, Unreal PCG, Houdini scatter"))]
+    #[schemars(extend("x-og-aliases" = "place trees, scatter objects, foliage placement, forest, rocks on terrain, instances on the ground, procedural placement, populate a world, Poisson scatter, rule-based placement, species, density by slope, exclusion zones, Unreal PCG, Houdini scatter, erase trees in an area, pin an instance, hand-placed props"))]
     ScatterInput {
         /// What the copies are, by index (a point's or layer's `kind`).
         #[schemars(length(min = 1, max = 65_536))]
@@ -198,6 +199,13 @@ input! {
         /// Surfaces swept along the projected terrain's roads and copies
         /// laid along them.
         roads: Option<ScatterRoads>,
+        /// Hand edits over the copies the layers placed, in order
+        /// (og.procgen.place's PlaceEdit): erase the copies inside
+        /// (`exclude`) or outside (`include`) an area, or `pin` copies
+        /// placed by hand, clearing placed ones around them. x and z are
+        /// metres about the terrain's (or the area's) centre, so the edits
+        /// hold when the seed, the layers or the terrain change.
+        edits: Option<Vec<super::desc::Desc<og_api::wire::PlaceEdit>>>,
     }
 }
 input! {

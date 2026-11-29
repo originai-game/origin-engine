@@ -63,4 +63,4 @@ pub struct ModularDesc {
 }
 ```
 
-<sub>Module `procgen` line 2704</sub>
+<sub>Module `procgen` line 3025</sub>

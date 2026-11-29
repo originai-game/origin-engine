@@ -3,7 +3,8 @@ import { file, ref } from "@origingame/engine/author";
 // Pines on the island's gentle ground, 8 to 14 m apart, gathered into
 // stands and kept off the shore, each with a trunk collider; rocks after
 // them on the steeper slopes, clear of the trunks; and seedlings on the
-// grass layer, placed near the camera on the GPU from a cooked density map.
+// grass layer, placed near the camera on the GPU from a cooked density map;
+// the camp the terrain levels is kept clear and one pine is pinned by hand.
 export default file.scatter({
   kinds: [
     {
@@ -48,6 +49,15 @@ export default file.scatter({
       density: [{ field: "layer0", min: 0.6, max: 1, fade: 0.2 }],
       minScale: 0.08, maxScale: 0.15,
       gpu: true,
+    },
+  ],
+  // Hand edits over the placed copies, in metres about the island's
+  // centre: the camp kept clear, and one pine pinned beside it.
+  edits: [
+    { kind: "exclude", area: { kind: "circle", centre: { x: -20, y: 10 }, radius: 14 } },
+    {
+      kind: "pin", clear: 6,
+      pins: [{ position: { x: -6, y: 0, z: 18 }, quaternion: { x: 0, y: 0.38, z: 0, w: 0.92 }, scale: 1.2, kind: 0 }],
     },
   ],
 });

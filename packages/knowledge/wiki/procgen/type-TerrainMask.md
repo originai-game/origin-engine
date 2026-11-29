@@ -26,4 +26,4 @@ pub enum TerrainMask {
 }
 ```
 
-<sub>Module `procgen` line 830</sub>
+<sub>Module `procgen` line 886</sub>

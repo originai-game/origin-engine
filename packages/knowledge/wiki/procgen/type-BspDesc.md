@@ -71,4 +71,4 @@ pub struct BspDesc {
 }
 ```
 
-<sub>Module `procgen` line 407</sub>
+<sub>Module `procgen` line 463</sub>

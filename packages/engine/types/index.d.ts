@@ -3417,6 +3417,112 @@ export interface PlaceLayer {
 }
 
 /**
+ * A copy placed by hand: it stands at x and z on the ground, keeps its turn and scale, and holds when the seed or the layers change.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface PlacePin {
+  /**
+   * World x and z; y is metres above the ground there (0 stands on it).
+   *
+   * @default { x: 0, y: 0, z: 0 }
+   * @unit m (metres)
+   */
+  readonly position?: Vector3;
+  /**
+   * Its rotation, as is (not leant with the ground).
+   *
+   * @default { x: 0, y: 0, z: 0, w: 1 }
+   */
+  readonly quaternion?: Quaternion;
+  /**
+   * Its uniform scale.
+   *
+   * @default 1
+   * @range 0..
+   */
+  readonly scale?: number;
+  /**
+   * Its kind, 0 to 65535.
+   *
+   * @default 0
+   * @range ..65535
+   */
+  readonly kind?: number;
+  /**
+   * Its bits.
+   *
+   * @default 0
+   */
+  readonly tags?: number;
+}
+
+/**
+ * Erases placed copies inside (exclude) or outside (include) an area.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface PlaceAreaEdit {
+  /**
+   * The area, in the world frame.
+   *
+   * @default {}
+   */
+  readonly area?: EditShape;
+  /**
+   * The kinds it erases; empty, every kind.
+   *
+   * @default []
+   */
+  readonly kinds?: readonly number[];
+}
+
+/**
+ * Adds copies placed by hand, after erasing the placed copies inside `area` and within `clear` of a pin.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface PlacePinEdit {
+  /**
+   * The copies.
+   *
+   * @default []
+   */
+  readonly pins?: readonly PlacePin[];
+  /**
+   * An area whose placed copies it replaces with the pins (a hand-dressed clearing); absent, none.
+   *
+   * @default null
+   */
+  readonly area?: EditShape | null;
+  /**
+   * Metres around each pin kept clear of placed copies.
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly clear?: number;
+  /**
+   * The kinds it erases; empty, every kind.
+   *
+   * @default []
+   */
+  readonly kinds?: readonly number[];
+}
+
+/**
+ * A hand edit over placed copies, run after every layer is placed and in order, each over what the edits before it left. Edits never move the copies they keep, and each reads only a copy's own position, so tiles agree.
+ */
+export type PlaceEdit =
+  /** Erase the copies inside an area. */
+  | ({ readonly kind: "exclude" } & PlaceAreaEdit)
+  /** Erase the copies outside an area. */
+  | ({ readonly kind: "include" } & PlaceAreaEdit)
+  /** Pin copies placed by hand. */
+  | ({ readonly kind: "pin" } & PlacePinEdit);
+
+/**
  * Instances placed by rules over a rectangle of the world's sample lattice: trees on gentle grass, rocks off the road. Sample [i, j] stands at (i · spacingX, j · spacingZ) metres; fields hold one value per sample of the rectangle and its halo. Candidates come from a grid fixed to the world, so a tile whose halo · spacing reaches at least the sum over its layers of 2 · rounds · (the larger radius + footprint) (PlaceResult.reach) places what its neighbours and any larger rectangle place, exactly. The same kernel places `file.scatter` layers in the cook.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
@@ -3485,6 +3591,12 @@ export interface PlaceDesc {
    * @default []
    */
   readonly layers?: readonly PlaceLayer[];
+  /**
+   * Hand edits over what the layers placed, in order.
+   *
+   * @default []
+   */
+  readonly edits?: readonly PlaceEdit[];
 }
 
 /**
@@ -5050,6 +5162,440 @@ export interface RoadsDesc {
 }
 
 /**
+ * What an EditShape outlines.
+ * - `"circle"`: Within `radius` of `centre`.
+ * - `"polygon"`: Inside the polygon `points` (even-odd; at least three).
+ * - `"path"`: Within `width` / 2 of the polyline `points` (a road, a riverbank; at least two).
+ */
+export type EditShapeKind = "circle" | "polygon" | "path";
+
+/**
+ * An outline in metres along x and z (a Vector2's y is z): about a terrain's centre in a terrain edit, in the world frame in a placement edit.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface EditShape {
+  /**
+   * What it outlines.
+   *
+   * @default "circle"
+   */
+  readonly kind?: EditShapeKind;
+  /**
+   * circle: its centre.
+   *
+   * @default { x: 0, y: 0 }
+   * @unit m (metres)
+   */
+  readonly centre?: Vector2;
+  /**
+   * circle: its radius.
+   *
+   * @default 10
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly radius?: number;
+  /**
+   * polygon: its corners; path: its points.
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly points?: readonly Vector2[];
+  /**
+   * path: its full width.
+   *
+   * @default 4
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly width?: number;
+}
+
+/**
+ * Raises the ground inside an area (lowers it with a negative amount), easing to nothing over `falloff` beyond its outline.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface EditRaiseDesc {
+  /**
+   * Where.
+   *
+   * @default {}
+   */
+  readonly area?: EditShape;
+  /**
+   * Metres beyond the outline over which it eases out (0: a hard edge).
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly falloff?: number;
+  /**
+   * How far the ground moves up; negative moves it down.
+   *
+   * @default 1
+   * @unit m (metres)
+   */
+  readonly amount?: number;
+}
+
+/**
+ * Which way a flatten moves the ground.
+ * - `"both"`: Up and down.
+ * - `"up"`: Only up: fills ground below the height.
+ * - `"down"`: Only down: cuts ground above it.
+ */
+export type EditFlattenSide = "both" | "up" | "down";
+
+/**
+ * Flattens the ground inside an area toward one height, easing out over `falloff`: a building pad, a camp, a plaza.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface EditFlattenDesc {
+  /**
+   * Where.
+   *
+   * @default {}
+   */
+  readonly area?: EditShape;
+  /**
+   * Metres beyond the outline over which it eases out (0: a hard edge).
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly falloff?: number;
+  /**
+   * The height it flattens to; absent, the mean of the ground inside the outline as it stands, so the pad follows the land when the stages before it change.
+   *
+   * @default null
+   * @unit m (metres)
+   */
+  readonly height?: number | null;
+  /**
+   * How far toward the height (1: all the way).
+   *
+   * @default 1
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly strength?: number;
+  /**
+   * Which way it moves the ground.
+   *
+   * @default "both"
+   */
+  readonly side?: EditFlattenSide;
+}
+
+/**
+ * Smooths the ground inside an area toward its local average (three box passes, about a Gaussian), easing out over `falloff`.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface EditSmoothDesc {
+  /**
+   * Where.
+   *
+   * @default {}
+   */
+  readonly area?: EditShape;
+  /**
+   * Metres beyond the outline over which it eases out (0: a hard edge).
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly falloff?: number;
+  /**
+   * How far each sample's average reaches.
+   *
+   * @default 4
+   * @range 0.001..10000
+   * @unit m (metres)
+   */
+  readonly radius?: number;
+  /**
+   * How far toward the average (1: all the way).
+   *
+   * @default 1
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly strength?: number;
+}
+
+/**
+ * How a stamp's heights meet the ground.
+ * - `"add"`: The ground plus the stamp's heights (a mound, a crater).
+ * - `"raise"`: The higher of the ground and the stamp's surface.
+ * - `"lower"`: The lower of the two.
+ * - `"replace"`: The stamp's surface.
+ */
+export type EditStampBlend = "add" | "raise" | "lower" | "replace";
+
+/**
+ * A heightfield laid on the ground: `columns` × `rows` metres over a `size` rectangle centred on `centre` and turned `rotation` radians about +y, eased in over `falloff` inside its edge.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface EditStampDesc {
+  /**
+   * Its centre.
+   *
+   * @default { x: 0, y: 0 }
+   * @unit m (metres)
+   */
+  readonly centre?: Vector2;
+  /**
+   * Its extent along its own x and z.
+   *
+   * @default { x: 16, y: 16 }
+   * @unit m (metres)
+   */
+  readonly size?: Vector2;
+  /**
+   * Its turn about +y (π/2 takes its +x to the terrain's -z).
+   *
+   * @default 0
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   */
+  readonly rotation?: number;
+  /**
+   * Samples along its x.
+   *
+   * @default 2
+   * @range 2..1025
+   */
+  readonly columns?: number;
+  /**
+   * Samples along its z.
+   *
+   * @default 2
+   * @range 2..1025
+   */
+  readonly rows?: number;
+  /**
+   * Its heights in metres, columns × rows, rows from -z, each from -x.
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly heights?: readonly number[];
+  /**
+   * The height its zero stands at (raise, lower, replace); absent, the mean of the ground under it as it stands.
+   *
+   * @default null
+   * @unit m (metres)
+   */
+  readonly height?: number | null;
+  /**
+   * Multiplies its heights.
+   *
+   * @default 1
+   */
+  readonly scale?: number;
+  /**
+   * How it meets the ground.
+   *
+   * @default "add"
+   */
+  readonly blend?: EditStampBlend;
+  /**
+   * Metres inside its edge over which it eases in (0: a hard edge).
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly falloff?: number;
+  /**
+   * How far toward its result (1: all the way).
+   *
+   * @default 1
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly strength?: number;
+}
+
+/**
+ * Paints one material layer into the control map inside an area, easing out over `falloff`; the terrain's first layer everywhere when it has no control map yet.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface EditPaintDesc {
+  /**
+   * Where.
+   *
+   * @default {}
+   */
+  readonly area?: EditShape;
+  /**
+   * Metres beyond the outline over which it eases out (0: a hard edge).
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly falloff?: number;
+  /**
+   * The terrain layer (0 to 15).
+   *
+   * @default 0
+   * @range ..15
+   */
+  readonly layer?: number;
+  /**
+   * How far toward that layer alone (1: all the way).
+   *
+   * @default 1
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly strength?: number;
+}
+
+/**
+ * Cuts or fills the cells whose centre weighs at least a half.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface EditCutDesc {
+  /**
+   * Where.
+   *
+   * @default {}
+   */
+  readonly area?: EditShape;
+  /**
+   * Metres beyond the outline over which its weight eases out; cells past half of it are untouched.
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly falloff?: number;
+}
+
+/** One hand edit of a terrain edit layer, run in the layer's order. */
+export type TerrainEditOp =
+  /** Raise or lower. */
+  | ({ readonly kind: "raise" } & EditRaiseDesc)
+  /** Flatten toward a height. */
+  | ({ readonly kind: "flatten" } & EditFlattenDesc)
+  /** Smooth. */
+  | ({ readonly kind: "smooth" } & EditSmoothDesc)
+  /** Lay a heightfield. */
+  | ({ readonly kind: "stamp" } & EditStampDesc)
+  /** Paint a material layer. */
+  | ({ readonly kind: "paint" } & EditPaintDesc)
+  /** Cut holes. */
+  | ({ readonly kind: "hole" } & EditCutDesc)
+  /** Fill holes. */
+  | ({ readonly kind: "fill" } & EditCutDesc);
+
+/**
+ * Where an edit layer acts: inside any of its areas (everywhere with none), or outside them all when inverted, times bands of the height and slope of the ground the layer receives.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface EditMaskDesc {
+  /**
+   * The areas; empty, everywhere.
+   *
+   * @default []
+   */
+  readonly areas?: readonly EditShape[];
+  /**
+   * Metres beyond each area's outline over which it eases out.
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly falloff?: number;
+  /**
+   * Acts outside the areas instead.
+   *
+   * @default false
+   */
+  readonly invert?: boolean;
+  /**
+   * The lowest height it acts on.
+   *
+   * @default -1000000
+   * @unit m (metres)
+   */
+  readonly minHeight?: number;
+  /**
+   * The highest height it acts on.
+   *
+   * @default 1000000
+   * @unit m (metres)
+   */
+  readonly maxHeight?: number;
+  /**
+   * Metres past either height over which it fades out.
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly heightFade?: number;
+  /**
+   * The gentlest slope it acts on.
+   *
+   * @default 0
+   * @range 0..90
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly minSlope?: number;
+  /**
+   * The steepest slope it acts on.
+   *
+   * @default 90
+   * @range 0..90
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly maxSlope?: number;
+  /**
+   * Degrees past either slope over which it fades out.
+   *
+   * @default 0
+   * @range 0..90
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly slopeFade?: number;
+}
+
+/**
+ * An edit layer: hand edits laid over the heights, the control map and the holes as the stages before it left them, in metres about the terrain's centre. Positions are metres, never samples, and heights it does not state come from the ground it receives, so the edits hold when the seed, the samples or an earlier stage change; editing one re-runs this stage and the stages after it.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface TerrainEditDesc {
+  /**
+   * Where the layer acts; absent, everywhere.
+   *
+   * @default null
+   */
+  readonly mask?: EditMaskDesc | null;
+  /**
+   * The edits, in order, each over what the one before it left.
+   *
+   * @default []
+   */
+  readonly edits?: readonly TerrainEditOp[];
+}
+
+/**
  * One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
  */
 export type TerrainStage =
@@ -5076,7 +5622,9 @@ export type TerrainStage =
   /** Roads routed over the heights and conformed into them. */
   | ({ readonly kind: "roads" } & RoadsDesc)
   /** Plots along the latest roads stage's roads, near its sites. */
-  | ({ readonly kind: "plots" } & PlotsDesc);
+  | ({ readonly kind: "plots" } & PlotsDesc)
+  /** An edit layer over everything before it. */
+  | ({ readonly kind: "edit" } & TerrainEditDesc);
 
 /**
  * The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so mountains are more rugged than plains and plains keep relief at walking scale.
@@ -5395,11 +5943,15 @@ export interface HeightmapResult {
   /** Row-major heights in metres (`columns * rows`). */
   readonly heights: Float32Array;
   /**
-   * RGBA8 material control-map pages (`columns * rows * 4 * pages`), or null without a materials stage.
+   * RGBA8 material control-map pages (`columns * rows * 4 * pages`) from the materials stage and paint stages, or null when no stage wrote one.
    */
   readonly control: Uint8Array | null;
   /** What its roads and plots stages laid; empty lists without them. */
   readonly settlement: TerrainSettlement;
+  /**
+   * One byte per cell (`(columns - 1) * (rows - 1)`, 1 cut out) from hole and fill edits, or null when no edit cut one: og.terrain.create's holes.
+   */
+  readonly holes: Uint8Array | null;
 }
 
 /**
@@ -41826,7 +42378,7 @@ export declare namespace og {
      * Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo.
      *
      * @param desc The rectangle, its fields and the layers.
-     * @returns Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, or a radius so small one layer needs more than 16,777,216 candidate cells.
+     * @returns Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells.
      */
     function place(desc?: PlaceDesc): Result<PlaceResult>;
     /**
@@ -41870,7 +42422,7 @@ export declare namespace og {
      * @param desc Size, source and stages.
      * @param heights The source when desc.noise is absent: row-major metres (columns × rows), used as they are.
      * @param preserve The preserve stage's weights, columns × rows in 0..1.
-     * @returns Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, materials or shore without the flow or sea they read.
+     * @returns Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, rivers, materials or shore without the flow or sea they read, materials after a painting stage, or an edit's shape or stamp that is not finite or whole.
      */
     function heightmap(desc?: TerrainDesc, heights?: Float32Array | null, preserve?: Float32Array | null): Result<HeightmapResult>;
     /**

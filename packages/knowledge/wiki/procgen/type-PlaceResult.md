@@ -26,4 +26,4 @@ pub struct PlaceResult {
 }
 ```
 
-<sub>Module `procgen` line 372</sub>
+<sub>Module `procgen` line 428</sub>

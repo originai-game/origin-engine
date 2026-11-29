@@ -5642,7 +5642,8 @@ readonly "uv": (ReadonlyArray<(number)> & { readonly length: 2 });
 /** Copies of models and prefabs: at given points and placed by rules
 (density from the ground's fields, variable-radius Poisson, species
 by priority and footprint, clusters, exclusions, alignment; the
-kernel of og.procgen.place), optionally on a terrain. They cook to an
+kernel of og.procgen.place) with hand edits over them, optionally
+on a terrain. They cook to an
 instance set of 32 bytes a copy (`<id>#instances`), drawn, collided
 with or spawned per kind. Array counts, field names, terrain
 surface and holes are checked when the scatter is expanded. */
@@ -5653,6 +5654,13 @@ readonly "align"?: ((boolean) | (null));
 /** Without `project`, the ground layers place over: x and z from
 -area / 2 to area / 2 at y 0. */
 readonly "area"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
+/** Hand edits over the copies the layers placed, in order
+(og.procgen.place's PlaceEdit): erase the copies inside
+(`exclude`) or outside (`include`) an area, or `pin` copies
+placed by hand, clearing placed ones around them. x and z are
+metres about the terrain's (or the area's) centre, so the edits
+hold when the seed, the layers or the terrain change. */
+readonly "edits"?: ((ReadonlyArray<(Input_scatterDefinitions["og.PlaceEdit"])> | (number extends ((Input_scatterDefinitions["og.PlaceEdit"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 /** What the copies are, by index (a point's or layer's `kind`). */
 readonly "kinds": (ReadonlyArray<(Input_scatterDefinitions["ScatterKind"])> | (number extends ((Input_scatterDefinitions["ScatterKind"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** Copies placed by rules over the terrain (`project`) or `area`. */
@@ -5863,6 +5871,21 @@ readonly "kind": ("model") & (string);
 readonly "asset": (Input_scatterDefinitions["ContentRef"]);
 readonly "kind": ("prefab") & (string);
 })));
+/** An outline in metres along x and z (a Vector2's y is z): about a terrain's centre in a terrain edit, in the world frame in a placement edit. */
+readonly "og.EditShape": ({
+/** circle: its centre. */
+readonly "centre"?: (Input_scatterDefinitions["og.Vector2"]);
+/** What it outlines. */
+readonly "kind"?: (Input_scatterDefinitions["og.EditShapeKind"]);
+/** polygon: its corners; path: its points. */
+readonly "points"?: (ReadonlyArray<(Input_scatterDefinitions["og.Vector2"])> | (number extends ((Input_scatterDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** circle: its radius. */
+readonly "radius"?: (number);
+/** path: its full width. */
+readonly "width"?: (number);
+});
+/** What an EditShape outlines. */
+readonly "og.EditShapeKind": ("circle" | "polygon" | "path") & (string);
 /** A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end. */
 readonly "og.PlaceBand": ({
 /** How far past either end it fades out; 0 is a hard edge. */
@@ -5874,6 +5897,30 @@ readonly "max"?: (number);
 /** Where the band starts. */
 readonly "min"?: (number);
 });
+/** A hand edit over placed copies, run after every layer is placed and in order, each over what the edits before it left. Edits never move the copies they keep, and each reads only a copy's own position, so tiles agree. */
+readonly "og.PlaceEdit": (((({
+/** The area, in the world frame. */
+readonly "area"?: (Input_scatterDefinitions["og.EditShape"]);
+readonly "kind": ("exclude");
+/** The kinds it erases; empty, every kind. */
+readonly "kinds"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+})) & { readonly "clear"?: never; readonly "pins"?: never; }) | ((({
+/** The area, in the world frame. */
+readonly "area"?: (Input_scatterDefinitions["og.EditShape"]);
+readonly "kind": ("include");
+/** The kinds it erases; empty, every kind. */
+readonly "kinds"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+})) & { readonly "clear"?: never; readonly "pins"?: never; }) | (({
+/** An area whose placed copies it replaces with the pins (a hand-dressed clearing); absent, none. */
+readonly "area"?: (((Input_scatterDefinitions["og.EditShape"])) | ((null)));
+/** Metres around each pin kept clear of placed copies. */
+readonly "clear"?: (number);
+readonly "kind": ("pin");
+/** The kinds it erases; empty, every kind. */
+readonly "kinds"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** The copies. */
+readonly "pins"?: (ReadonlyArray<(Input_scatterDefinitions["og.PlacePin"])> | (number extends ((Input_scatterDefinitions["og.PlacePin"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+})));
 /** Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres. */
 readonly "og.PlaceExclusion": ({
 /** mask: the field, its index in PlaceDesc.fields. */
@@ -5924,6 +5971,30 @@ readonly "seed"?: (number);
 /** Bits every one of its instances carries. */
 readonly "tags"?: (number);
 });
+/** A copy placed by hand: it stands at x and z on the ground, keeps its turn and scale, and holds when the seed or the layers change. */
+readonly "og.PlacePin": ({
+/** Its kind, 0 to 65535. */
+readonly "kind"?: (number);
+/** World x and z; y is metres above the ground there (0 stands on it). */
+readonly "position"?: (Input_scatterDefinitions["og.Vector3"]);
+/** Its rotation, as is (not leant with the ground). */
+readonly "quaternion"?: (Input_scatterDefinitions["og.Quaternion"]);
+/** Its uniform scale. */
+readonly "scale"?: (number);
+/** Its bits. */
+readonly "tags"?: (number);
+});
+/** A unit quaternion rotation, as three.js Quaternion. The zero value is the identity. */
+readonly "og.Quaternion": ({
+/** The w (scalar) component. */
+readonly "w": (number);
+/** The x component. */
+readonly "x": (number);
+/** The y component. */
+readonly "y": (number);
+/** The z component. */
+readonly "z": (number);
+});
 /** Instances laid along a spline: posts, lamps, rocks, kerb stones; with `stretch`, a panel between each two stations (a fence's rails, a wall's run). */
 readonly "og.SplineAlongDesc": ({
 /** The chance each is kept. */
@@ -5969,6 +6040,15 @@ readonly "og.Vector2": ({
 readonly "x": (number);
 /** The y component. */
 readonly "y": (number);
+});
+/** A 3D vector, as three.js Vector3. The engine is right-handed with +Y up, as three.js. */
+readonly "og.Vector3": ({
+/** The x component. */
+readonly "x": (number);
+/** The y component. */
+readonly "y": (number);
+/** The z component. */
+readonly "z": (number);
 });
 }
 /** Procedural sound: optional preset plus explicit oscillator/sample layers.
@@ -6098,19 +6178,20 @@ readonly "$ogRef": (string);
 });
 readonly "Direction": ("ltr" | "rtl") & (string);
 }
-/** A terrain's source, processing and material declarations. Sample counts,
-ascending bands, channels, layer indices and projected edits remain domain
-validation; this does not run or replace the existing terrain cooker. */
+/** A terrain's source, generation (with its edit layers) and material
+declarations. Sample counts, ascending bands, channels and layer indices
+remain domain validation; this does not run the terrain cooker. */
 export type Input_terrain = ({
 readonly "albedoArray"?: (((Input_terrainDefinitions["ContentRef"])) | ((null)));
 readonly "castShadows"?: ((boolean) | (null));
 readonly "collision"?: ((boolean) | (null));
 /** RGBA control images, one per four layers. Exclusive with a materials stage. */
 readonly "control"?: ((ReadonlyArray<(string)> | (number extends ((string)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-/** Brushes and stamps in their written order, after generation/processing. */
-readonly "edits"?: ((ReadonlyArray<(Input_terrainDefinitions["TerrainEdit"])> | (number extends ((Input_terrainDefinitions["TerrainEdit"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 /** The heightfield og.procgen.heightmap makes: samples, size, seed, sea,
-an optional noise source and the stages, in order. Absent, `source`'s
+an optional noise source and the stages, in order, among them edit
+layers (`{ kind: "edit", edits: [...] }`: raise, flatten, smooth,
+stamp, paint, hole and fill in metres about the terrain's centre,
+kept when the seed or an earlier stage changes). Absent, `source`'s
 samples are the terrain as they are. */
 readonly "generate"?: (((Input_terrainDefinitions["og.TerrainDesc"])) | ((null)));
 readonly "heightBlend"?: ((number) | (null));
@@ -6130,14 +6211,6 @@ readonly "source"?: (((Input_terrainDefinitions["TerrainSource"])) | ((null)));
 readonly "tile"?: ((number) | (null));
 });
 export interface Input_terrainDefinitions {
-readonly "Arc": ({
-readonly "center": (ReadonlyArray<(number)> & { readonly length: 2 });
-readonly "clockwise"?: (boolean);
-readonly "end": (number);
-readonly "radius": (number);
-readonly "start": (number);
-});
-readonly "BrushMode": ("raise" | "lower" | "flatten" | "smooth" | "paint" | "hole" | "fill") & (string);
 /** A content identity, never a runtime handle or an instruction to evaluate
 another entry. The project graph validates names, existence, subresources,
 module access and target kinds. A field declares its allowed kinds with
@@ -6147,127 +6220,6 @@ for source consumers such as parameterized model programs or theme recipes. */
 readonly "ContentRef": ({
 readonly "$ogRef": (string);
 });
-/** Two closed geometries combined by a boolean operation, each placed first: a box with a hole bored through it, a dice, a window cut in a wall. The result is closed when both are (every edge shared by two triangles, wound opposite), every piece keeps its source's normals, uvs and colours (b's turned inside out where it is subtracted). Where a plane side or an edge crossing is decided, the decision is exact (Shewchuk's predicates), so every host makes the same cuts; faces that coincide keep one copy or none, as the operation says. */
-readonly "CsgGeometry": ({
-readonly "a": (Input_terrainDefinitions["PlacedGeometry"]);
-readonly "b": (Input_terrainDefinitions["PlacedGeometry"]);
-/** Whether og.render.updateGeometry may rewrite it later. */
-readonly "dynamic"?: (boolean);
-/** The operation. */
-readonly "op"?: (Input_terrainDefinitions["og.CsgOp"]);
-/** Register it as a physics mesh too. */
-readonly "physics"?: (boolean);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-readonly "Ellipse": ({
-readonly "center": (ReadonlyArray<(number)> & { readonly length: 2 });
-readonly "clockwise"?: (boolean);
-readonly "end": (number);
-readonly "radii": (ReadonlyArray<(number)> & { readonly length: 2 });
-readonly "rotation"?: (number);
-readonly "start": (number);
-});
-/** Shapes pushed along +Z, or along a path, as three.js ExtrudeGeometry(shapes, options) with its option names and defaults: a closed solid, its lids from earcut and its walls ring by ring, rounded by a bevel of bevelSegments rings at each face. Unindexed as three.js's (every triangle its own vertices, flat normals), three.js's vertex order and counts; uvs from three.js's WorldUVGenerator (v flipped to run down the image). */
-readonly "ExtrudeGeometry": ({
-/** Round the edges of both faces. */
-readonly "bevelEnabled"?: (boolean);
-/** How far the bevel starts out from the outline. */
-readonly "bevelOffset"?: (number);
-/** Rings in each bevel. */
-readonly "bevelSegments"?: (number);
-/** How far the bevel reaches out from the outline. Null or unset, bevelThickness - 0.1, as three.js derives it (0.1 at the default thickness, 0 at a thickness of 0.1). */
-readonly "bevelSize"?: (((number)) | ((null)));
-/** How far the bevel reaches beyond each face, along z. */
-readonly "bevelThickness"?: (number);
-/** Points per curve when an og.Shape's curves are flattened. */
-readonly "curveSegments"?: (number);
-/** How far the shape is pushed along +Z (without extrudePath). */
-readonly "depth"?: (number);
-/** Whether og.render.updateGeometry may rewrite it later. */
-readonly "dynamic"?: (boolean);
-/** The curve to extrude along instead of +Z (og.path.create's desc). */
-readonly "extrudePath"?: (((Input_terrainDefinitions["og.CurveDesc"])) | ((null)));
-/** Register it as a physics mesh too. */
-readonly "physics"?: (boolean);
-/** Unset uses the generator's default square. */
-readonly "shapes"?: ((ReadonlyArray<(Input_terrainDefinitions["Shape"])> | (number extends ((Input_terrainDefinitions["Shape"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-/** Rings along the depth or the path. */
-readonly "steps"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** Exactly one geometry, named as the corresponding render mechanism. */
-readonly "Geometry": ((({
-readonly "desc": (Input_terrainDefinitions["ModelGeometry"]);
-readonly "kind": ("modelGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.BufferGeometryDesc"]);
-readonly "kind": ("bufferGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.BoxGeometryDesc"]);
-readonly "kind": ("boxGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.PlaneGeometryDesc"]);
-readonly "kind": ("planeGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.SphereGeometryDesc"]);
-readonly "kind": ("sphereGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.CylinderGeometryDesc"]);
-readonly "kind": ("cylinderGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.ConeGeometryDesc"]);
-readonly "kind": ("coneGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.CapsuleGeometryDesc"]);
-readonly "kind": ("capsuleGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.TorusGeometryDesc"]);
-readonly "kind": ("torusGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.RingGeometryDesc"]);
-readonly "kind": ("ringGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.CircleGeometryDesc"]);
-readonly "kind": ("circleGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["TubeGeometry"]);
-readonly "kind": ("tubeGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["ShapeGeometry"]);
-readonly "kind": ("shapeGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["ExtrudeGeometry"]);
-readonly "kind": ("extrudeGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.LatheGeometryDesc"]);
-readonly "kind": ("latheGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.PolyhedronGeometryDesc"]);
-readonly "kind": ("polyhedronGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.SolidGeometryDesc"]);
-readonly "kind": ("icosahedronGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.SolidGeometryDesc"]);
-readonly "kind": ("dodecahedronGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.SolidGeometryDesc"]);
-readonly "kind": ("octahedronGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["og.SolidGeometryDesc"]);
-readonly "kind": ("tetrahedronGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["SweepGeometry"]);
-readonly "kind": ("sweepGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["CsgGeometry"]);
-readonly "kind": ("csgGeometry") & (string);
-})) | (({
-readonly "desc": (Input_terrainDefinitions["MergeGeometries"]);
-readonly "kind": ("mergeGeometries") & (string);
-})));
 /** A heightfield uses metres, not a normalised 0..1 image. Range mapping is
 exclusively the terrain file's explicit `height` setting. */
 readonly "Heightfield": ({
@@ -6278,142 +6230,6 @@ readonly "heights": (ReadonlyArray<(number)> | (number extends ((number)) ? Read
 /** Sample rows; 2..4097, ordered from -z to +z. */
 readonly "rows": (number);
 });
-/** Geometries placed and merged into one, as three.js BufferGeometryUtils.mergeGeometries after applying each part's matrix: a prop of parts drawn in one draw, a mirrored half, an array (the same part at several placements). Normals follow each placement; a mirrored part turns its triangles so they still face out. Vertex colours are kept when any part has them. */
-readonly "MergeGeometries": ({
-/** Whether og.render.updateGeometry may rewrite it later. */
-readonly "dynamic"?: (boolean);
-readonly "parts": (ReadonlyArray<(Input_terrainDefinitions["PlacedGeometry"])> | (number extends ((Input_terrainDefinitions["PlacedGeometry"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Register it as a physics mesh too. */
-readonly "physics"?: (boolean);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** A model cooked before this geometry, which no render call takes. */
-readonly "ModelGeometry": ({
-/** Select a mesh node, or merge the visible default scene at rest. */
-readonly "node"?: ((string) | (null));
-/** A model cooked before this geometry; dependency cycles are domain errors. */
-readonly "source": (Input_terrainDefinitions["ContentRef"]);
-/** Scale the imported UVs. Unset means [1, 1]. */
-readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-});
-/** Ordered Path2 operations. */
-readonly "Path2Command": ((({
-readonly "args": (ReadonlyArray<(number)> & { readonly length: 2 });
-readonly "op": ("moveTo") & (string);
-})) | (({
-readonly "args": (ReadonlyArray<(number)> & { readonly length: 2 });
-readonly "op": ("lineTo") & (string);
-})) | (({
-readonly "args": (ReadonlyArray<(number)> & { readonly length: 4 });
-readonly "op": ("quadraticCurveTo") & (string);
-})) | (({
-readonly "args": (ReadonlyArray<(number)> & { readonly length: 6 });
-readonly "op": ("bezierCurveTo") & (string);
-})) | (({
-readonly "args": (ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 2 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 2 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-readonly "op": ("splineThru") & (string);
-})) | (({
-readonly "args": (ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 2 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 2 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-readonly "op": ("points") & (string);
-})) | (({
-readonly "args": (Input_terrainDefinitions["Arc"]);
-readonly "op": ("arc") & (string);
-})) | (({
-readonly "args": (Input_terrainDefinitions["Arc"]);
-readonly "op": ("absarc") & (string);
-})) | (({
-readonly "args": (Input_terrainDefinitions["Ellipse"]);
-readonly "op": ("ellipse") & (string);
-})) | (({
-readonly "args": (Input_terrainDefinitions["Ellipse"]);
-readonly "op": ("absellipse") & (string);
-})) | ((({
-readonly "op": ("closePath") & (string);
-})) & { readonly "args"?: never; }));
-/** One CSG operand or merged part. The transform is the actual reflected
-engine component, as a model part's placement; the geometry is given
-as data, not og.render's geometry handle (og.render's GeometryPart). */
-readonly "PlacedGeometry": ({
-readonly "geometry": (Input_terrainDefinitions["Geometry"]);
-readonly "mirror"?: (((Input_terrainDefinitions["og.MirrorAxis"])) | ((null)));
-readonly "transform"?: (((Input_terrainDefinitions["Reflected_og_cook::cook::source_schemas::world::geometry::Transform"])) | ((null)));
-});
-readonly "Reflected_og_cook::cook::source_schemas::procedural::terrain::Transform": ({
-/** The position, as three.js Object3D.position. */
-readonly "position"?: (ReadonlyArray<(number)> & { readonly length: 3 });
-/** The rotation, as three.js Object3D.quaternion. */
-readonly "quaternion"?: (ReadonlyArray<(number)> & { readonly length: 4 });
-/** The scale, as three.js Object3D.scale. */
-readonly "scale"?: (ReadonlyArray<(number)> & { readonly length: 3 });
-});
-readonly "Reflected_og_cook::cook::source_schemas::world::geometry::Transform": ({
-/** The position, as three.js Object3D.position. */
-readonly "position"?: (ReadonlyArray<(number)> & { readonly length: 3 });
-/** The rotation, as three.js Object3D.quaternion. */
-readonly "quaternion"?: (ReadonlyArray<(number)> & { readonly length: 4 });
-/** The scale, as three.js Object3D.scale. */
-readonly "scale"?: (ReadonlyArray<(number)> & { readonly length: 3 });
-});
-readonly "Shape": ({
-readonly "commands": (ReadonlyArray<(Input_terrainDefinitions["Path2Command"])> | (number extends ((Input_terrainDefinitions["Path2Command"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Hole contours cannot contain more holes. */
-readonly "holes"?: (ReadonlyArray<(ReadonlyArray<(Input_terrainDefinitions["Path2Command"])> | (number extends ((Input_terrainDefinitions["Path2Command"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))> | (number extends ((ReadonlyArray<(Input_terrainDefinitions["Path2Command"])> | (number extends ((Input_terrainDefinitions["Path2Command"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-});
-/** A flat shape with holes in the xy plane facing +Z, as three.js ShapeGeometry(shapes, curveSegments): triangulated by earcut (three.js's own port), the outline made clockwise and the holes counter-clockwise first, so its vertices and triangles are three.js's for the same shape. uvs are world x and y (v flipped to run down the image). */
-readonly "ShapeGeometry": ({
-/** Points per curve when an og.Shape's curves are flattened (three.js extractPoints(curveSegments); an ellipse takes twice as many, a spline as many per point). */
-readonly "curveSegments"?: (number);
-/** Whether og.render.updateGeometry may rewrite it later (BufferGeometryDesc.dynamic). */
-readonly "dynamic"?: (boolean);
-/** Register it as a physics mesh too (BufferGeometryDesc.physics). */
-readonly "physics"?: (boolean);
-/** Unset uses the generator's default triangle. */
-readonly "shapes"?: ((ReadonlyArray<(Input_terrainDefinitions["Shape"])> | (number extends ((Input_terrainDefinitions["Shape"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-readonly "StampMode": ("carve" | "hole") & (string);
-/** A section swept along a path, scaled and twisted over it: horns, tusks, handles, blades, tapered pipes, twisted columns (img2threejs's tapered sweep; three.js has no class for it). The section's x lies along the path's normal and y along its binormal (three.js's Frenet frames), rings evenly spaced along the path's length; u runs along the path, v round the section (flipped to run down the image), the sides smooth. An open path's ends are capped. */
-readonly "SweepGeometry": ({
-/** Close the ends of an open path. */
-readonly "caps"?: (boolean);
-/** Points per curve when an og.Shape section is flattened. */
-readonly "curveSegments"?: (number);
-/** Whether og.render.updateGeometry may rewrite it later. */
-readonly "dynamic"?: (boolean);
-/** The curve swept along (og.path.create's desc). */
-readonly "path": (Input_terrainDefinitions["og.CurveDesc"]);
-/** Register it as a physics mesh too. */
-readonly "physics"?: (boolean);
-/** The section's scale over the path (none: 1 throughout). A horn: [{ t: 0, value: 1 }, { t: 1, value: 0.05 }]. */
-readonly "scale"?: (ReadonlyArray<(Input_terrainDefinitions["og.SweepKey"])> | (number extends ((Input_terrainDefinitions["og.SweepKey"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Cross-section without holes. Curve flattening uses curveSegments. */
-readonly "section": (ReadonlyArray<(Input_terrainDefinitions["Path2Command"])> | (number extends ((Input_terrainDefinitions["Path2Command"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Rings along the path, less one. */
-readonly "steps"?: (number);
-/** The section's turn round the path over its length, in radians (none: 0). */
-readonly "twist"?: (ReadonlyArray<(Input_terrainDefinitions["og.SweepKey"])> | (number extends ((Input_terrainDefinitions["og.SweepKey"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-readonly "TerrainEdit": (((({
-readonly "center": (ReadonlyArray<(number)> & { readonly length: 3 });
-readonly "falloff"?: ((number) | (null));
-readonly "kind": ("brush") & (string);
-readonly "layer"?: ((number) | (null));
-readonly "mode": (Input_terrainDefinitions["BrushMode"]);
-readonly "radius": (number);
-/** Raise/lower use metres; other brush modes clamp strength to one. */
-readonly "strength"?: ((number) | (null));
-})) & { readonly "depth"?: never; readonly "geometry"?: never; readonly "transform"?: never; }) | ((({
-readonly "depth"?: ((number) | (null));
-readonly "geometry": (Input_terrainDefinitions["Geometry"]);
-readonly "kind": ("stamp") & (string);
-readonly "mode"?: (((Input_terrainDefinitions["StampMode"])) | ((null)));
-/** Existing Transform reflection supplies placement, never a copied field table. */
-readonly "transform"?: (((Input_terrainDefinitions["Reflected_og_cook::cook::source_schemas::procedural::terrain::Transform"])) | ((null)));
-})) & { readonly "center"?: never; readonly "falloff"?: never; readonly "layer"?: never; readonly "radius"?: never; readonly "strength"?: never; }));
 readonly "TerrainLayerInput": ({
 readonly "albedo"?: (((Input_terrainDefinitions["ContentRef"])) | ((null)));
 readonly "albedoLayer"?: ((number) | (null));
@@ -6460,208 +6276,46 @@ cell out (og.procgen.terrainVolume's holes). Exclusive with the `holes` image. *
 readonly "holes"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "kind": ("heightfield") & (string);
 })) & { readonly "height"?: never; readonly "source"?: never; }));
-/** A tube along a curve, as three.js TubeGeometry(curve, tubularSegments, radius, radialSegments, closed): its rings are evenly spaced along the curve's length (three.js getPointAt), u runs along it, v around. The curve is `path` when set (an og.path, whatever its kind, followed exactly: a scene's or a timeline's path becomes a tube), otherwise new CatmullRomCurve3(points, closed, 'centripetal') through `points`, which may come from anywhere: a rope's points, a spline a tool made. */
-readonly "TubeGeometry": ({
-/** Join the last point back to the first. */
-readonly "closed"?: (boolean);
-/** The curve the tube follows instead of `points` (og.path.create's
-desc; its `closed` is the tube's then). */
-readonly "path"?: (((Input_terrainDefinitions["og.CurveDesc"])) | ((null)));
-/** The points the curve passes through, in order (at least two), when `path` is 0. */
-readonly "points"?: (ReadonlyArray<(Input_terrainDefinitions["og.Vector3"])> | (number extends ((Input_terrainDefinitions["og.Vector3"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Segments around it. */
-readonly "radialSegments"?: (number);
-/** The tube's radius. */
-readonly "radius"?: (number);
-/** Segments along the tube. */
-readonly "tubularSegments"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
+/** Which way a flatten moves the ground. */
+readonly "og.EditFlattenSide": ("both" | "up" | "down") & (string);
+/** Where an edit layer acts: inside any of its areas (everywhere with none), or outside them all when inverted, times bands of the height and slope of the ground the layer receives. */
+readonly "og.EditMaskDesc": ({
+/** The areas; empty, everywhere. */
+readonly "areas"?: (ReadonlyArray<(Input_terrainDefinitions["og.EditShape"])> | (number extends ((Input_terrainDefinitions["og.EditShape"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Metres beyond each area's outline over which it eases out. */
+readonly "falloff"?: (number);
+/** Metres past either height over which it fades out. */
+readonly "heightFade"?: (number);
+/** Acts outside the areas instead. */
+readonly "invert"?: (boolean);
+/** The highest height it acts on. */
+readonly "maxHeight"?: (number);
+/** The steepest slope it acts on. */
+readonly "maxSlope"?: (number);
+/** The lowest height it acts on. */
+readonly "minHeight"?: (number);
+/** The gentlest slope it acts on. */
+readonly "minSlope"?: (number);
+/** Degrees past either slope over which it fades out. */
+readonly "slopeFade"?: (number);
 });
-/** A box centred at the origin, as three.js BoxGeometry(width, height, depth). */
-readonly "og.BoxGeometryDesc": ({
-/** Its extent along z. */
-readonly "depth"?: (number);
-/** Its extent along y. */
-readonly "height"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs run 0 to uvRepeat instead of 0 to 1 (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). A ground grid every 10 m on a 1,600 m plane is uvRepeat 160 160. */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-/** Its extent along x. */
+/** An outline in metres along x and z (a Vector2's y is z): about a terrain's centre in a terrain edit, in the world frame in a placement edit. */
+readonly "og.EditShape": ({
+/** circle: its centre. */
+readonly "centre"?: (Input_terrainDefinitions["og.Vector2"]);
+/** What it outlines. */
+readonly "kind"?: (Input_terrainDefinitions["og.EditShapeKind"]);
+/** polygon: its corners; path: its points. */
+readonly "points"?: (ReadonlyArray<(Input_terrainDefinitions["og.Vector2"])> | (number extends ((Input_terrainDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** circle: its radius. */
+readonly "radius"?: (number);
+/** path: its full width. */
 readonly "width"?: (number);
 });
-/** Geometry from attribute arrays, as three.js BufferGeometry with its attributes set: one item per vertex in each array, triangles three indices each (or, with no indices, every three vertices).
-Missing normals are computed, as three.js computeVertexNormals (area-weighted: shared vertices shade smooth, an unindexed geometry flat); missing tangents are generated when a normal map needs them. An unindexed geometry whose vertex count is not a multiple of three has no triangles: it draws nothing as an og.Mesh and is a vertex set for og.Lines and og.Points. */
-readonly "og.BufferGeometryDesc": ({
-/** Linear vertex colours, r g b or r g b a per vertex, multiplied into the material's colour (three.js `color` with vertexColors); null is white. */
-readonly "colors"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
-/** Whether og.render.updateGeometry may rewrite it (a mesh made each tick: water, a deforming terrain, a trail of geometry). A static geometry is refused there. */
-readonly "dynamic"?: (boolean);
-/** Triangles, three vertex indices each, counter-clockwise seen from the front; null takes every three vertices as one. */
-readonly "indices"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
-/** Unit normals, x y z per vertex; null computes them. */
-readonly "normals"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
-/** Register it as a physics mesh too, so an og.Collider with it as `mesh` (shape trimesh or convex) collides with what is drawn; equivalent to og.physics.setMesh with its positions and indices. An update re-registers it. */
-readonly "physics"?: (boolean);
-/** The vertex positions, x y z per vertex (three.js `position`); at least one vertex. */
-readonly "positions"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Tangents, x y z w per vertex (glTF's: w the bitangent's sign); null generates them. */
-readonly "tangents"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
-/** Texture coordinates, u v per vertex, v down the image (glTF's, as og-render's); null is 0 0. */
-readonly "uvs"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
-});
-/** A capsule along +Y centred at the origin, as three.js CapsuleGeometry(radius, height, capSegments, radialSegments, heightSegments): a cylinder of `height` between two hemispheres, `height + 2 radius` long in all (an og.Collider capsule of halfHeight height / 2 and that radius matches it). */
-readonly "og.CapsuleGeometryDesc": ({
-/** Rows in each hemisphere. */
-readonly "capSegments"?: (number);
-/** The straight middle's length. */
-readonly "height"?: (number);
-/** Rows along the middle. */
-readonly "heightSegments"?: (number);
-/** Segments around. */
-readonly "radialSegments"?: (number);
-/** The radius. */
-readonly "radius"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** A disc (or a sector) in the xy plane facing +Z, as three.js CircleGeometry(radius, segments, thetaStart, thetaLength): a 2D polygon's simplest shape. */
-readonly "og.CircleGeometryDesc": ({
-/** The radius. */
-readonly "radius"?: (number);
-/** Segments around. */
-readonly "segments"?: (number);
-/** How far around it goes. */
-readonly "thetaLength"?: (number);
-/** Where it starts, from +X towards +Y. */
-readonly "thetaStart"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** A cone along +Y centred at the origin, its tip up, as three.js ConeGeometry(radius, height, radialSegments, heightSegments, openEnded). */
-readonly "og.ConeGeometryDesc": ({
-/** Its extent along y. */
-readonly "height"?: (number);
-/** Rows along the height. */
-readonly "heightSegments"?: (number);
-/** Leave the base open. */
-readonly "openEnded"?: (boolean);
-/** Segments around. */
-readonly "radialSegments"?: (number);
-/** The base's radius. */
-readonly "radius"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** Two closed geometries combined by a boolean operation, each placed first: a box with a hole bored through it, a dice, a window cut in a wall. The result is closed when both are (every edge shared by two triangles, wound opposite), every piece keeps its source's normals, uvs and colours (b's turned inside out where it is subtracted). Where a plane side or an edge crossing is decided, the decision is exact (Shewchuk's predicates), so every host makes the same cuts; faces that coincide keep one copy or none, as the operation says. */
-readonly "og.CsgGeometryDesc": ({
-/** The first operand. */
-readonly "a"?: (Input_terrainDefinitions["og.GeometryPart"]);
-/** The second operand. */
-readonly "b"?: (Input_terrainDefinitions["og.GeometryPart"]);
-/** Whether og.render.updateGeometry may rewrite it later. */
-readonly "dynamic"?: (boolean);
-/** The operation. */
-readonly "op"?: (Input_terrainDefinitions["og.CsgOp"]);
-/** Register it as a physics mesh too. */
-readonly "physics"?: (boolean);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** A boolean operation on two solids. */
-readonly "og.CsgOp": ("union" | "subtract" | "intersect") & (string);
-/** What makes a path (three.js's Curve; PathDesc is og.nav's path query). */
-readonly "og.CurveDesc": ({
-/** Join the last point to the first; t wraps. */
-readonly "closed"?: (boolean);
-/** How the points make the curve. */
-readonly "kind"?: (Input_terrainDefinitions["og.PathKind"]);
-/** The points, in order: at least 2 (catmullRom, linear), 3n + 1 open or 3n closed (bezier). */
-readonly "points"?: (ReadonlyArray<(Input_terrainDefinitions["og.Vector3"])> | (number extends ((Input_terrainDefinitions["og.Vector3"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** catmullRom's tangent scale, as three.js's tension. */
-readonly "tension"?: (number);
-});
-/** A cylinder (or a truncated cone) along +Y centred at the origin, as three.js CylinderGeometry(radiusTop, radiusBottom, height, radialSegments, heightSegments, openEnded, thetaStart, thetaLength). */
-readonly "og.CylinderGeometryDesc": ({
-/** Its extent along y. */
-readonly "height"?: (number);
-/** Rows along the height. */
-readonly "heightSegments"?: (number);
-/** Leave the ends open (no caps). */
-readonly "openEnded"?: (boolean);
-/** Segments around. */
-readonly "radialSegments"?: (number);
-/** The radius at the bottom. */
-readonly "radiusBottom"?: (number);
-/** The radius at the top. */
-readonly "radiusTop"?: (number);
-/** How far around the side goes; 2 pi is whole. */
-readonly "thetaLength"?: (number);
-/** Where the side starts around y, from +Z towards +X. */
-readonly "thetaStart"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** Shapes pushed along +Z, or along a path, as three.js ExtrudeGeometry(shapes, options) with its option names and defaults: a closed solid, its lids from earcut and its walls ring by ring, rounded by a bevel of bevelSegments rings at each face. Unindexed as three.js's (every triangle its own vertices, flat normals), three.js's vertex order and counts; uvs from three.js's WorldUVGenerator (v flipped to run down the image). */
-readonly "og.ExtrudeGeometryDesc": ({
-/** Round the edges of both faces. */
-readonly "bevelEnabled"?: (boolean);
-/** How far the bevel starts out from the outline. */
-readonly "bevelOffset"?: (number);
-/** Rings in each bevel. */
-readonly "bevelSegments"?: (number);
-/** How far the bevel reaches out from the outline. Null or unset, bevelThickness - 0.1, as three.js derives it (0.1 at the default thickness, 0 at a thickness of 0.1). */
-readonly "bevelSize"?: (((number)) | ((null)));
-/** How far the bevel reaches beyond each face, along z. */
-readonly "bevelThickness"?: (number);
-/** Points per curve when an og.Shape's curves are flattened. */
-readonly "curveSegments"?: (number);
-/** How far the shape is pushed along +Z (without extrudePath). */
-readonly "depth"?: (number);
-/** Whether og.render.updateGeometry may rewrite it later. */
-readonly "dynamic"?: (boolean);
-/** A path (og.path.create or og.path.find) to extrude along instead of +Z: the shape's x along the path's normal and y along its binormal (three.js's Frenet frames), steps rings evenly spaced along it. A path turns the bevel off, as three.js. 0 extrudes along +Z. */
-readonly "extrudePath"?: (Input_terrainDefinitions["og.Path"]);
-/** Register it as a physics mesh too. */
-readonly "physics"?: (boolean);
-/** One og.Shape, a list of them, the outline's points, or a list of ShapePoints (og.Shape.extractPoints). Without it, three.js's default square of side 1. */
-readonly "shapes"?: ((((unknown) | ((((ReadonlyArray<unknown> | (number extends (unknown) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((((ReadonlyArray<(Input_terrainDefinitions["og.Vector2"])> | (number extends ((Input_terrainDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((ReadonlyArray<(Input_terrainDefinitions["og.ShapePoints"])> | (number extends ((Input_terrainDefinitions["og.ShapePoints"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))))))))) | ((null)));
-/** Rings along the depth or the path. */
-readonly "steps"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** Vertex and index data, as three.js BufferGeometry. Comes from a loaded glTF. */
-readonly "og.Geometry": (number);
-/** A geometry placed as an Object3D is (scale, then rotate, then move), then mirrored: one part of og.render.mergeGeometries or an operand of og.render.csgGeometry. */
-readonly "og.GeometryPart": ({
-/** Any geometry: made, a primitive or a loaded glTF's. */
-readonly "geometry"?: (Input_terrainDefinitions["og.Geometry"]);
-/** Mirror it along a world axis after placing it: a symmetric prop is one half twice, the second mirrored. */
-readonly "mirror"?: (Input_terrainDefinitions["og.MirrorAxis"]);
-/** Where it goes. */
-readonly "position"?: (Input_terrainDefinitions["og.Vector3"]);
-/** How it turns. */
-readonly "quaternion"?: (Input_terrainDefinitions["og.Quaternion"]);
-/** Its scale (a negative component mirrors it as `mirror` does). */
-readonly "scale"?: (Input_terrainDefinitions["og.Vector3"]);
-});
-/** A profile turned round +Y, as three.js LatheGeometry(points, segments, phiStart, phiLength): vases, bottles, columns, wheels. three.js's vertices, indices and smooth normals; u round the axis, v along the profile (flipped to run down the image). A whole turn's seam meets exactly. */
-readonly "og.LatheGeometryDesc": ({
-/** Whether og.render.updateGeometry may rewrite it later. */
-readonly "dynamic"?: (boolean);
-/** How far it turns; 2 pi is whole (clamped to it). */
-readonly "phiLength"?: (number);
-/** Where the turn starts, from +Z towards +X. */
-readonly "phiStart"?: (number);
-/** Register it as a physics mesh too. */
-readonly "physics"?: (boolean);
-/** The profile, x the distance from the axis and y the height, in order (at least two). Without it, three.js's default (0, -0.5), (0.5, 0), (0, 0.5). */
-readonly "points"?: (ReadonlyArray<(Input_terrainDefinitions["og.Vector2"])> | (number extends ((Input_terrainDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Segments round the axis. */
-readonly "segments"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
+/** What an EditShape outlines. */
+readonly "og.EditShapeKind": ("circle" | "polygon" | "path") & (string);
+/** How a stamp's heights meet the ground. */
+readonly "og.EditStampBlend": ("add" | "raise" | "lower" | "replace") & (string);
 /** One condition of a material rule: its input inside [min, max], fading to nothing over `fade` beyond each end. `breakup` (in the input's unit) adds that input's own world-space noise first, so the edge wanders instead of tracing the field's contour; every band on one input shares its noise, so two rules meeting there move together. */
 readonly "og.MaterialBand": ({
 /** Amplitude of the input's breakup noise added before the band reads it (0: none). */
@@ -6693,19 +6347,6 @@ readonly "layer"?: (number);
 /** Its weight against the other rules. */
 readonly "weight"?: (number);
 });
-/** Geometries placed and merged into one, as three.js BufferGeometryUtils.mergeGeometries after applying each part's matrix: a prop of parts drawn in one draw, a mirrored half, an array (the same part at several placements). Normals follow each placement; a mirrored part turns its triangles so they still face out. Vertex colours are kept when any part has them. */
-readonly "og.MergeGeometriesDesc": ({
-/** Whether og.render.updateGeometry may rewrite it later. */
-readonly "dynamic"?: (boolean);
-/** The parts, in order (at least one). */
-readonly "parts"?: (ReadonlyArray<(Input_terrainDefinitions["og.GeometryPart"])> | (number extends ((Input_terrainDefinitions["og.GeometryPart"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Register it as a physics mesh too. */
-readonly "physics"?: (boolean);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** The world axis a part is mirrored along, after its placement. */
-readonly "og.MirrorAxis": ("none" | "x" | "y" | "z") & (string);
 /** Moisture for the materials: the drainage gathered through each sample mixed with fbm, 0 to 1. */
 readonly "og.MoistureDesc": ({
 /** Weight of drainage flow accumulation. */
@@ -6723,64 +6364,6 @@ readonly "scale"?: (number);
 });
 /** Which procedural noise basis or fractal shaping. */
 readonly "og.NoiseKind": ("perlin" | "simplex" | "worley" | "worleyEdge" | "ridged" | "billow") & (string);
-/** A path: its points, kind and arc-length table. */
-readonly "og.Path": (number);
-/** How the points make the curve. */
-readonly "og.PathKind": ("catmullRom" | "bezier" | "linear") & (string);
-/** A rectangle in the xy plane facing +z, centred at the origin, as three.js PlaneGeometry(width, height); turn it -pi/2 about x for a floor. */
-readonly "og.PlaneGeometryDesc": ({
-/** Its extent along y. */
-readonly "height"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs run 0 to uvRepeat instead of 0 to 1 (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). A ground grid every 10 m on a 1,600 m plane is uvRepeat 160 160. */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-/** Its extent along x. */
-readonly "width"?: (number);
-});
-/** A polyhedron from vertices and faces, every face subdivided `detail` times and every vertex pushed onto the sphere of `radius`, as three.js PolyhedronGeometry(vertices, indices, radius, detail): unindexed, flat normals at detail 0 and the sphere's above, three.js's spherical uvs. */
-readonly "og.PolyhedronGeometryDesc": ({
-/** Subdivisions of each face: (detail + 1)² triangles a face. */
-readonly "detail"?: (number);
-/** Whether og.render.updateGeometry may rewrite it later. */
-readonly "dynamic"?: (boolean);
-/** The faces, three corner indices each, counter-clockwise seen from outside. */
-readonly "indices"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Register it as a physics mesh too. */
-readonly "physics"?: (boolean);
-/** The sphere the vertices are pushed onto. */
-readonly "radius"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-/** The corners, x y z each (three.js's flat array). */
-readonly "vertices"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-});
-/** A unit quaternion rotation, as three.js Quaternion. The zero value is the identity. */
-readonly "og.Quaternion": ({
-/** The w (scalar) component. */
-readonly "w": (number);
-/** The x component. */
-readonly "x": (number);
-/** The y component. */
-readonly "y": (number);
-/** The z component. */
-readonly "z": (number);
-});
-/** A flat ring in the xy plane facing +Z, as three.js RingGeometry(innerRadius, outerRadius, thetaSegments, phiSegments, thetaStart, thetaLength). */
-readonly "og.RingGeometryDesc": ({
-/** The hole's radius. */
-readonly "innerRadius"?: (number);
-/** The ring's radius. */
-readonly "outerRadius"?: (number);
-/** Rings from the inside out. */
-readonly "phiSegments"?: (number);
-/** How far around it goes. */
-readonly "thetaLength"?: (number);
-/** Segments around. */
-readonly "thetaSegments"?: (number);
-/** Where it starts, from +X towards +Y. */
-readonly "thetaStart"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
 /** What a road costs to route: a move steeper than `grade` is never taken, so a climb goes across the slope and up a narrow valley as switchbacks; fordable water costs more per metre; water too deep to ford is crossed only by a bridge. */
 readonly "og.RoadCostDesc": ({
 /** The longest bridge; 0 builds none. */
@@ -6803,26 +6386,6 @@ readonly "reuse"?: (number);
 readonly "step"?: (number);
 /** Metres of cost per 90° of turn. */
 readonly "turnCost"?: (number);
-});
-/** A flat shape with holes in the xy plane facing +Z, as three.js ShapeGeometry(shapes, curveSegments): triangulated by earcut (three.js's own port), the outline made clockwise and the holes counter-clockwise first, so its vertices and triangles are three.js's for the same shape. uvs are world x and y (v flipped to run down the image). */
-readonly "og.ShapeGeometryDesc": ({
-/** Points per curve when an og.Shape's curves are flattened (three.js extractPoints(curveSegments); an ellipse takes twice as many, a spline as many per point). */
-readonly "curveSegments"?: (number);
-/** Whether og.render.updateGeometry may rewrite it later (BufferGeometryDesc.dynamic). */
-readonly "dynamic"?: (boolean);
-/** Register it as a physics mesh too (BufferGeometryDesc.physics). */
-readonly "physics"?: (boolean);
-/** One og.Shape (an og.Path2 is a shape without holes), a list of them, the outline's points, or a list of ShapePoints (og.Shape.extractPoints; what an og.Shape crosses to the engine as). Without it, three.js's default triangle (0, 0.5), (-0.5, -0.5), (0.5, -0.5). */
-readonly "shapes"?: ((((unknown) | ((((ReadonlyArray<unknown> | (number extends (unknown) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((((ReadonlyArray<(Input_terrainDefinitions["og.Vector2"])> | (number extends ((Input_terrainDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((ReadonlyArray<(Input_terrainDefinitions["og.ShapePoints"])> | (number extends ((Input_terrainDefinitions["og.ShapePoints"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))))))))) | ((null)));
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** A shape as points, what og.Shape.extractPoints returns and what shapeGeometry, extrudeGeometry and sweepGeometry read: the outline, then each hole. A repeated closing point is dropped, as three.js drops it. */
-readonly "og.ShapePoints": ({
-/** Each hole's points, in order. */
-readonly "holes": (ReadonlyArray<(ReadonlyArray<(Input_terrainDefinitions["og.Vector2"])> | (number extends ((Input_terrainDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))> | (number extends ((ReadonlyArray<(Input_terrainDefinitions["og.Vector2"])> | (number extends ((Input_terrainDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** The outline's points, in order. */
-readonly "shape": (ReadonlyArray<(Input_terrainDefinitions["og.Vector2"])> | (number extends ((Input_terrainDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 });
 /** A band of one terrain measure for site scoring: 1 from `min` to `max`, falling to 0 over `fade` past either end. */
 readonly "og.SiteBand": ({
@@ -6850,30 +6413,6 @@ readonly "spacing"?: (number);
 /** Metres to the nearest water: a river past the roads stage's `ford` flow, or the sea. With no water every sample is 1e9 m from it. */
 readonly "water"?: (Input_terrainDefinitions["og.SiteBand"]);
 });
-/** A regular solid, as three.js IcosahedronGeometry, DodecahedronGeometry, OctahedronGeometry and TetrahedronGeometry(radius, detail): PolyhedronGeometryDesc with the solid's own vertices and faces. An icosahedron at detail 2 or more is a sphere with even triangles. */
-readonly "og.SolidGeometryDesc": ({
-/** Subdivisions of each face. */
-readonly "detail"?: (number);
-/** Whether og.render.updateGeometry may rewrite it later. */
-readonly "dynamic"?: (boolean);
-/** Register it as a physics mesh too. */
-readonly "physics"?: (boolean);
-/** The radius. */
-readonly "radius"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** A UV sphere centred at the origin, as three.js SphereGeometry(radius, widthSegments, heightSegments). */
-readonly "og.SphereGeometryDesc": ({
-/** Rings from pole to pole. */
-readonly "heightSegments"?: (number);
-/** Its radius. */
-readonly "radius"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs run 0 to uvRepeat instead of 0 to 1 (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). A ground grid every 10 m on a 1,600 m plane is uvRepeat 160 160. */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-/** Segments around the equator. */
-readonly "widthSegments"?: (number);
-});
 /** A cross-section stamped into the ground along a spline: a bed, a level shoulder, then banks that cut down into ground above the line and fill up from ground below it. */
 readonly "og.SplineSection": ({
 /** The bed is a bowl: depth at its centre, 0 at its edges (a river); otherwise flat (a road). */
@@ -6896,36 +6435,6 @@ readonly "round"?: (number);
 readonly "shoulder"?: (number);
 /** The bed's full width. */
 readonly "width"?: (number);
-});
-/** A section swept along a path, scaled and twisted over it: horns, tusks, handles, blades, tapered pipes, twisted columns (img2threejs's tapered sweep; three.js has no class for it). The section's x lies along the path's normal and y along its binormal (three.js's Frenet frames), rings evenly spaced along the path's length; u runs along the path, v round the section (flipped to run down the image), the sides smooth. An open path's ends are capped. */
-readonly "og.SweepGeometryDesc": ({
-/** Close the ends of an open path. */
-readonly "caps"?: (boolean);
-/** Points per curve when an og.Shape section is flattened. */
-readonly "curveSegments"?: (number);
-/** Whether og.render.updateGeometry may rewrite it later. */
-readonly "dynamic"?: (boolean);
-/** The path (og.path.create or og.path.find). */
-readonly "path"?: (Input_terrainDefinitions["og.Path"]);
-/** Register it as a physics mesh too. */
-readonly "physics"?: (boolean);
-/** The section's scale over the path (none: 1 throughout). A horn: [{ t: 0, value: 1 }, { t: 1, value: 0.05 }]. */
-readonly "scale"?: (ReadonlyArray<(Input_terrainDefinitions["og.SweepKey"])> | (number extends ((Input_terrainDefinitions["og.SweepKey"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** The section's outline: an og.Shape or og.Path2 (flattened by curveSegments; holes are not swept), its points, at least three, either winding, or a ShapePoints (its holes are not swept). */
-readonly "section"?: ((((unknown) | ((((ReadonlyArray<(Input_terrainDefinitions["og.Vector2"])> | (number extends ((Input_terrainDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((Input_terrainDefinitions["og.ShapePoints"])))))) | ((null)));
-/** Rings along the path, less one. */
-readonly "steps"?: (number);
-/** The section's turn round the path over its length, in radians (none: 0). */
-readonly "twist"?: (ReadonlyArray<(Input_terrainDefinitions["og.SweepKey"])> | (number extends ((Input_terrainDefinitions["og.SweepKey"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** A value at a fraction of a sweep's path: linear between keys, held before the first and past the last. */
-readonly "og.SweepKey": ({
-/** The fraction of the path's length, 0 to 1. */
-readonly "t": (number);
-/** The value there. */
-readonly "value": (number);
 });
 /** Walking-scale relief over a tiled terrain's detail: short-wavelength noise added after the detail stages that change the ground, before the materials, at full amplitude where the ground is steep or the stages scoured it (rock breaking through), `soil` of it where it is level and undisturbed, and less where the stages laid sediment down. Graded ground (water, road beds, pads) keeps its shape. */
 readonly "og.TerrainBreakupDesc": ({
@@ -7074,6 +6583,84 @@ readonly "moisture"?: (Input_terrainDefinitions["og.MoistureDesc"]);
 /** The rules. */
 readonly "rules"?: (ReadonlyArray<(Input_terrainDefinitions["og.MaterialRuleDesc"])> | (number extends ((Input_terrainDefinitions["og.MaterialRuleDesc"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 })) & { readonly "base"?: never; readonly "blend"?: never; readonly "deposition"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "iterations"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }));
+/** One hand edit of a terrain edit layer, run in the layer's order. */
+readonly "og.TerrainEditOp": (((({
+/** How far the ground moves up; negative moves it down. */
+readonly "amount"?: (number);
+/** Where. */
+readonly "area"?: (Input_terrainDefinitions["og.EditShape"]);
+/** Metres beyond the outline over which it eases out (0: a hard edge). */
+readonly "falloff"?: (number);
+readonly "kind": ("raise");
+})) & { readonly "blend"?: never; readonly "centre"?: never; readonly "columns"?: never; readonly "height"?: never; readonly "heights"?: never; readonly "layer"?: never; readonly "radius"?: never; readonly "rotation"?: never; readonly "rows"?: never; readonly "scale"?: never; readonly "side"?: never; readonly "size"?: never; readonly "strength"?: never; }) | ((({
+/** Where. */
+readonly "area"?: (Input_terrainDefinitions["og.EditShape"]);
+/** Metres beyond the outline over which it eases out (0: a hard edge). */
+readonly "falloff"?: (number);
+/** The height it flattens to; absent, the mean of the ground inside the outline as it stands, so the pad follows the land when the stages before it change. */
+readonly "height"?: (((number)) | ((null)));
+readonly "kind": ("flatten");
+/** Which way it moves the ground. */
+readonly "side"?: (Input_terrainDefinitions["og.EditFlattenSide"]);
+/** How far toward the height (1: all the way). */
+readonly "strength"?: (number);
+})) & { readonly "amount"?: never; readonly "blend"?: never; readonly "centre"?: never; readonly "columns"?: never; readonly "heights"?: never; readonly "layer"?: never; readonly "radius"?: never; readonly "rotation"?: never; readonly "rows"?: never; readonly "scale"?: never; readonly "size"?: never; }) | ((({
+/** Where. */
+readonly "area"?: (Input_terrainDefinitions["og.EditShape"]);
+/** Metres beyond the outline over which it eases out (0: a hard edge). */
+readonly "falloff"?: (number);
+readonly "kind": ("smooth");
+/** How far each sample's average reaches. */
+readonly "radius"?: (number);
+/** How far toward the average (1: all the way). */
+readonly "strength"?: (number);
+})) & { readonly "amount"?: never; readonly "blend"?: never; readonly "centre"?: never; readonly "columns"?: never; readonly "height"?: never; readonly "heights"?: never; readonly "layer"?: never; readonly "rotation"?: never; readonly "rows"?: never; readonly "scale"?: never; readonly "side"?: never; readonly "size"?: never; }) | ((({
+/** How it meets the ground. */
+readonly "blend"?: (Input_terrainDefinitions["og.EditStampBlend"]);
+/** Its centre. */
+readonly "centre"?: (Input_terrainDefinitions["og.Vector2"]);
+/** Samples along its x. */
+readonly "columns"?: (number);
+/** Metres inside its edge over which it eases in (0: a hard edge). */
+readonly "falloff"?: (number);
+/** The height its zero stands at (raise, lower, replace); absent, the mean of the ground under it as it stands. */
+readonly "height"?: (((number)) | ((null)));
+/** Its heights in metres, columns × rows, rows from -z, each from -x. */
+readonly "heights"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+readonly "kind": ("stamp");
+/** Its turn about +y (π/2 takes its +x to the terrain's -z). */
+readonly "rotation"?: (number);
+/** Samples along its z. */
+readonly "rows"?: (number);
+/** Multiplies its heights. */
+readonly "scale"?: (number);
+/** Its extent along its own x and z. */
+readonly "size"?: (Input_terrainDefinitions["og.Vector2"]);
+/** How far toward its result (1: all the way). */
+readonly "strength"?: (number);
+})) & { readonly "amount"?: never; readonly "area"?: never; readonly "layer"?: never; readonly "radius"?: never; readonly "side"?: never; }) | ((({
+/** Where. */
+readonly "area"?: (Input_terrainDefinitions["og.EditShape"]);
+/** Metres beyond the outline over which it eases out (0: a hard edge). */
+readonly "falloff"?: (number);
+readonly "kind": ("paint");
+/** The terrain layer (0 to 15). */
+readonly "layer"?: (number);
+/** How far toward that layer alone (1: all the way). */
+readonly "strength"?: (number);
+})) & { readonly "amount"?: never; readonly "blend"?: never; readonly "centre"?: never; readonly "columns"?: never; readonly "height"?: never; readonly "heights"?: never; readonly "radius"?: never; readonly "rotation"?: never; readonly "rows"?: never; readonly "scale"?: never; readonly "side"?: never; readonly "size"?: never; }) | ((({
+/** Where. */
+readonly "area"?: (Input_terrainDefinitions["og.EditShape"]);
+/** Metres beyond the outline over which its weight eases out; cells past half of it are untouched. */
+readonly "falloff"?: (number);
+readonly "kind": ("hole");
+})) & { readonly "amount"?: never; readonly "blend"?: never; readonly "centre"?: never; readonly "columns"?: never; readonly "height"?: never; readonly "heights"?: never; readonly "layer"?: never; readonly "radius"?: never; readonly "rotation"?: never; readonly "rows"?: never; readonly "scale"?: never; readonly "side"?: never; readonly "size"?: never; readonly "strength"?: never; }) | ((({
+/** Where. */
+readonly "area"?: (Input_terrainDefinitions["og.EditShape"]);
+/** Metres beyond the outline over which its weight eases out; cells past half of it are untouched. */
+readonly "falloff"?: (number);
+readonly "kind": ("fill");
+})) & { readonly "amount"?: never; readonly "blend"?: never; readonly "centre"?: never; readonly "columns"?: never; readonly "height"?: never; readonly "heights"?: never; readonly "layer"?: never; readonly "radius"?: never; readonly "rotation"?: never; readonly "rows"?: never; readonly "scale"?: never; readonly "side"?: never; readonly "size"?: never; readonly "strength"?: never; }));
 /** The noise source's macro shape. */
 readonly "og.TerrainMask": (((({
 /** The share of the half size over which the land fades to the lowest height; zero is refused. */
@@ -7120,7 +6707,7 @@ readonly "steps"?: (number);
 readonly "tile"?: (number);
 /** Uplift per step on every sample that is not an outlet. */
 readonly "uplift"?: (number);
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "depth"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "talus"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "depth"?: never; readonly "edits"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "mask"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "talus"?: never; readonly "width"?: never; }) | ((({
 /** Relaxation passes. */
 readonly "iterations"?: (number);
 readonly "kind": ("thermal");
@@ -7128,7 +6715,7 @@ readonly "kind": ("thermal");
 readonly "rate"?: (number);
 /** Angle of repose above which rock/soil slumps. */
 readonly "talus"?: (number);
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "edits"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "mask"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 /** The height the steps count from (a noise source's minHeight keeps its lowest sample on a step). */
 readonly "base"?: (number);
 /** The rising share of each step. */
@@ -7136,13 +6723,13 @@ readonly "blend"?: (number);
 readonly "kind": ("terraces");
 /** Step height. */
 readonly "step"?: (number);
-})) & { readonly "bank"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "edits"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "mask"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 readonly "kind": ("shore");
 /** The band's half width in height. */
 readonly "width"?: (number);
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "edits"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "mask"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; }) | ((({
 readonly "kind": ("flow");
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "edits"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "mask"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 /** The bank's run from the water's edge up to the ground at a river's source, growing with its width; a river cut deep gets a longer bank, never steeper than about 35 degrees. */
 readonly "bank"?: (number);
 /** A river's depth at its source; it deepens as the ground draining to it to the power 0.4. */
@@ -7166,21 +6753,21 @@ readonly "roughness"?: (number);
 readonly "source"?: (number);
 /** A river's width at its source; it widens as the square root of the ground draining to it (Leopold & Maddock 1953). */
 readonly "width"?: (number);
-})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxHeight"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; }) | ((({
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "diffusion"?: never; readonly "edits"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "mask"?: never; readonly "maxHeight"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; }) | ((({
 readonly "kind": ("clamp");
 /** The highest height kept. */
 readonly "maxHeight"?: (number);
 /** The lowest height kept. */
 readonly "minHeight"?: (number);
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "edits"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "mask"?: never; readonly "maxDepth"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 readonly "kind": ("channels");
 /** The lines; their river segments' lengths add to riverLength. */
 readonly "lines"?: (ReadonlyArray<(Input_terrainDefinitions["og.TerrainChannelDesc"])> | (number extends ((Input_terrainDefinitions["og.TerrainChannelDesc"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "edits"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "loops"?: never; readonly "mask"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 /** Width in samples of the edge band pinned to the source; it overrides the weights. */
 readonly "border"?: (number);
 readonly "kind": ("preserve");
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "edits"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "mask"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 /** The breakup noise. */
 readonly "breakup"?: (Input_terrainDefinitions["og.MaterialBreakupDesc"]);
 /** Metres across the square the convexity input compares the ground with. */
@@ -7192,7 +6779,7 @@ readonly "kind": ("materials");
 readonly "moisture"?: (Input_terrainDefinitions["og.MoistureDesc"]);
 /** The rules. */
 readonly "rules"?: (ReadonlyArray<(Input_terrainDefinitions["og.MaterialRuleDesc"])> | (number extends ((Input_terrainDefinitions["og.MaterialRuleDesc"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "edits"?: never; readonly "erosion"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "mask"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 /** What routing costs. */
 readonly "cost"?: (Input_terrainDefinitions["og.RoadCostDesc"]);
 /** Samples of gathered flow past which a river must be bridged; 0: never. */
@@ -7216,7 +6803,7 @@ readonly "simplify"?: (number);
 readonly "sites"?: (((Input_terrainDefinitions["og.SitesDesc"])) | ((null)));
 /** Metres the road's height is smoothed over along it. */
 readonly "smooth"?: (number);
-})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "slope"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "edits"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "mask"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "slope"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
 /** Metres a levelled plot blends back to the ground over. */
 readonly "bank"?: (number);
 /** Metres between two plots along a road. */
@@ -7242,39 +6829,13 @@ readonly "seed"?: (number);
 readonly "setback"?: (number);
 /** The steepest a plot's ground may be. */
 readonly "slope"?: (number);
-})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }));
-/** A torus in the xy plane around +Z, as three.js TorusGeometry(radius, tube, radialSegments, tubularSegments, arc). */
-readonly "og.TorusGeometryDesc": ({
-/** How far around the ring goes. */
-readonly "arc"?: (number);
-/** Segments around the tube. */
-readonly "radialSegments"?: (number);
-/** From the centre to the tube's centre. */
-readonly "radius"?: (number);
-/** The tube's radius. */
-readonly "tube"?: (number);
-/** Segments around the ring. */
-readonly "tubularSegments"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
-/** A tube along a curve, as three.js TubeGeometry(curve, tubularSegments, radius, radialSegments, closed): its rings are evenly spaced along the curve's length (three.js getPointAt), u runs along it, v around. The curve is `path` when set (an og.path, whatever its kind, followed exactly: a scene's or a timeline's path becomes a tube), otherwise new CatmullRomCurve3(points, closed, 'centripetal') through `points`, which may come from anywhere: a rope's points, a spline a tool made. */
-readonly "og.TubeGeometryDesc": ({
-/** Join the last point back to the first. */
-readonly "closed"?: (boolean);
-/** A path (og.path.create, or a scene's `path` by og.path.find) the tube follows instead of the points: its own curve, kind and closed flag (`closed` is the path's then). 0 uses the points. */
-readonly "path"?: (Input_terrainDefinitions["og.Path"]);
-/** The points the curve passes through, in order (at least two), when `path` is 0. */
-readonly "points"?: (ReadonlyArray<(Input_terrainDefinitions["og.Vector3"])> | (number extends ((Input_terrainDefinitions["og.Vector3"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-/** Segments around it. */
-readonly "radialSegments"?: (number);
-/** The tube's radius. */
-readonly "radius"?: (number);
-/** Segments along the tube. */
-readonly "tubularSegments"?: (number);
-/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
-readonly "uvRepeat"?: (Input_terrainDefinitions["og.Vector2"]);
-});
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "edits"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "mask"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+/** The edits, in order, each over what the one before it left. */
+readonly "edits"?: (ReadonlyArray<(Input_terrainDefinitions["og.TerrainEditOp"])> | (number extends ((Input_terrainDefinitions["og.TerrainEditOp"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+readonly "kind": ("edit");
+/** Where the layer acts; absent, everywhere. */
+readonly "mask"?: (((Input_terrainDefinitions["og.EditMaskDesc"])) | ((null)));
+})) & { readonly "bank"?: never; readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "breakup"?: never; readonly "convexity"?: never; readonly "cost"?: never; readonly "deep"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "exposure"?: never; readonly "ford"?: never; readonly "freeboard"?: never; readonly "gap"?: never; readonly "iterations"?: never; readonly "lakeArea"?: never; readonly "lakeDepth"?: never; readonly "layer"?: never; readonly "level"?: never; readonly "lines"?: never; readonly "loops"?: never; readonly "maxDepth"?: never; readonly "maxHeight"?: never; readonly "maxWidth"?: never; readonly "minDepth"?: never; readonly "minHeight"?: never; readonly "minLength"?: never; readonly "minWidth"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "paths"?: never; readonly "points"?: never; readonly "radius"?: never; readonly "rate"?: never; readonly "roughness"?: never; readonly "rules"?: never; readonly "section"?: never; readonly "seed"?: never; readonly "setback"?: never; readonly "simplify"?: never; readonly "sites"?: never; readonly "slope"?: never; readonly "smooth"?: never; readonly "source"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }));
 /** A 2D vector, as three.js Vector2. */
 readonly "og.Vector2": ({
 /** The x component. */

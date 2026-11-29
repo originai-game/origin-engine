@@ -33,4 +33,4 @@ pub struct BuildingTrim {
 }
 ```
 
-<sub>Module `procgen` line 2219</sub>
+<sub>Module `procgen` line 2540</sub>

@@ -1,20 +1,23 @@
 //! Terrain source data, its generation (the IDL's TerrainDesc) and materials,
 //! without embedded author scripts.
-use super::{ContentRef, InputSchema, JsonSchema, OnceLock, Reflected};
+use super::{ContentRef, InputSchema, JsonSchema, OnceLock};
+use crate::cook::generator::Heightfield;
 use crate::cook::source_schemas::desc::Desc;
-use crate::cook::{generator::Heightfield, source_schemas::world::geometry::Geometry};
 use og_api::wire::TerrainDesc;
 use serde::Deserialize;
 
-/// A terrain's source, processing and material declarations. Sample counts,
-/// ascending bands, channels, layer indices and projected edits remain domain
-/// validation; this does not run or replace the existing terrain cooker.
+/// A terrain's source, generation (with its edit layers) and material
+/// declarations. Sample counts, ascending bands, channels and layer indices
+/// remain domain validation; this does not run the terrain cooker.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, materials, terrain texturing, landscape, world generation, Unity Terrain, Gaea, World Machine"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, materials, terrain texturing, landscape, world generation, Unity Terrain, Gaea, World Machine, terrain edit layer, sculpt, flatten a building pad, paint terrain, hand edits that survive regeneration"))]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct TerrainInput {
     /// The heightfield og.procgen.heightmap makes: samples, size, seed, sea,
-    /// an optional noise source and the stages, in order. Absent, `source`'s
+    /// an optional noise source and the stages, in order, among them edit
+    /// layers (`{ kind: "edit", edits: [...] }`: raise, flatten, smooth,
+    /// stamp, paint, hole and fill in metres about the terrain's centre,
+    /// kept when the seed or an earlier stage changes). Absent, `source`'s
     /// samples are the terrain as they are.
     pub generate: Option<Desc<TerrainDesc>>,
     /// An image or an evaluated TS heightfield: `generate`'s source when it
@@ -46,8 +49,6 @@ pub struct TerrainInput {
     pub albedo_array: Option<ContentRef>,
     #[schemars(extend("x-og-ref-kinds" = ["texture-array"]))]
     pub normal_array: Option<ContentRef>,
-    /// Brushes and stamps in their written order, after generation/processing.
-    pub edits: Option<Vec<TerrainEdit>>,
 }
 
 impl TerrainInput {
@@ -136,46 +137,3 @@ input! {
         far_distance: Option<f32>,
     }
 }
-
-pub struct Transform;
-impl super::super::reflected::RecordMarker for Transform {
-    const NAME: &'static str = "Transform";
-}
-
-#[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum TerrainEdit {
-    Brush {
-        mode: BrushMode,
-        #[schemars(extend("x-og-unit" = "m"))]
-        center: [f32; 3],
-        #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m"))]
-        radius: f32,
-        /// Raise/lower use metres; other brush modes clamp strength to one.
-        #[schemars(range(min = 0))]
-        strength: Option<f32>,
-        #[schemars(range(min = 0, max = 1))]
-        falloff: Option<f32>,
-        #[schemars(range(max = 15))]
-        layer: Option<u32>,
-    },
-    Stamp {
-        geometry: Box<Geometry>,
-        /// Existing Transform reflection supplies placement, never a copied field table.
-        transform: Option<Reflected<Transform>>,
-        mode: Option<StampMode>,
-        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
-        depth: Option<f32>,
-    },
-}
-words!(BrushMode {
-    Raise,
-    Lower,
-    Flatten,
-    Smooth,
-    Paint,
-    Hole,
-    Fill
-});
-words!(StampMode { Carve, Hole });

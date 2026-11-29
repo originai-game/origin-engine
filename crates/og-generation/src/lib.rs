@@ -640,6 +640,7 @@ pub fn terrain_recipe(
                 },
                 layer: p.layer,
             },
+            wire::TerrainStage::Edit(e) => Step::Edit(edit_layer(e)),
             wire::TerrainStage::Materials(m) => Step::Materials(materials(m)),
         })
         .collect();
@@ -826,6 +827,7 @@ fn heightmap_result(
         heights: out.heights,
         control: out.control,
         settlement,
+        holes: out.holes,
     })
 }
 
@@ -855,8 +857,165 @@ pub fn og_procgen_terrain_tile(
         roads: m.roads,
         sites,
         plots,
+        holes: None,
     };
     heightmap_result(&d, side, side, out)
+}
+
+/// An EditShape as og-worldgen's, its points moved by `offset` metres (the
+/// authored frame's origin in the frame the kernel runs in).
+pub fn edit_shape(s: &wire::EditShape, offset: [f64; 2]) -> og_worldgen::edit::Shape {
+    use og_worldgen::edit::Shape;
+    let p = |v: &Vec2| [f64::from(v.x) + offset[0], f64::from(v.y) + offset[1]];
+    match s.kind {
+        wire::EditShapeKind::Circle => Shape::Circle {
+            centre: p(&s.centre),
+            radius: f64::from(s.radius),
+        },
+        wire::EditShapeKind::Polygon => Shape::Polygon {
+            points: s.points.iter().map(p).collect(),
+        },
+        wire::EditShapeKind::Path => Shape::Path {
+            points: s.points.iter().map(p).collect(),
+            width: f64::from(s.width),
+        },
+    }
+}
+
+/// A TerrainEditDesc as og-worldgen's edit layer (checked by the recipe).
+pub fn edit_layer(d: &wire::TerrainEditDesc) -> og_worldgen::edit::EditLayer {
+    use og_worldgen::edit::{Area, Blend, EditLayer, Mask, Op, Side, Stamp};
+    use og_worldgen::place::Band;
+    let area = |s: &wire::EditShape, falloff: f32| Area {
+        shape: edit_shape(s, [0.0, 0.0]),
+        falloff: f64::from(falloff),
+    };
+    let mask = match &d.mask {
+        None => Mask::default(),
+        Some(m) => Mask {
+            areas: m.areas.iter().map(|s| area(s, m.falloff)).collect(),
+            invert: m.invert,
+            height: Band {
+                min: m.min_height,
+                max: m.max_height,
+                fade: m.height_fade,
+            },
+            slope: Band {
+                min: m.min_slope,
+                max: m.max_slope,
+                fade: m.slope_fade,
+            },
+        },
+    };
+    let ops = d
+        .edits
+        .iter()
+        .map(|e| match e {
+            wire::TerrainEditOp::Raise(r) => Op::Raise {
+                area: area(&r.area, r.falloff),
+                amount: r.amount,
+            },
+            wire::TerrainEditOp::Flatten(f) => Op::Flatten {
+                area: area(&f.area, f.falloff),
+                height: f.height,
+                strength: f.strength,
+                side: match f.side {
+                    wire::EditFlattenSide::Both => Side::Both,
+                    wire::EditFlattenSide::Up => Side::Up,
+                    wire::EditFlattenSide::Down => Side::Down,
+                },
+            },
+            wire::TerrainEditOp::Smooth(s) => Op::Smooth {
+                area: area(&s.area, s.falloff),
+                radius: s.radius,
+                strength: s.strength,
+            },
+            wire::TerrainEditOp::Stamp(s) => Op::Stamp(Stamp {
+                centre: [f64::from(s.centre.x), f64::from(s.centre.y)],
+                size: [f64::from(s.size.x), f64::from(s.size.y)],
+                rotation: s.rotation,
+                columns: s.columns,
+                rows: s.rows,
+                heights: s.heights.clone().into(),
+                height: s.height,
+                scale: s.scale,
+                blend: match s.blend {
+                    wire::EditStampBlend::Add => Blend::Add,
+                    wire::EditStampBlend::Raise => Blend::Raise,
+                    wire::EditStampBlend::Lower => Blend::Lower,
+                    wire::EditStampBlend::Replace => Blend::Replace,
+                },
+                falloff: f64::from(s.falloff),
+                strength: s.strength,
+            }),
+            wire::TerrainEditOp::Paint(p) => Op::Paint {
+                area: area(&p.area, p.falloff),
+                layer: p.layer,
+                strength: p.strength,
+            },
+            wire::TerrainEditOp::Hole(c) => Op::Hole {
+                area: area(&c.area, c.falloff),
+            },
+            wire::TerrainEditOp::Fill(c) => Op::Fill {
+                area: area(&c.area, c.falloff),
+            },
+        })
+        .collect();
+    EditLayer { mask, ops }
+}
+
+/// PlaceEdits as og-worldgen's, positions moved by `offset` metres (the
+/// authored frame's origin in the lattice's world frame).
+pub fn place_edits(
+    edits: &[wire::PlaceEdit],
+    offset: [f64; 2],
+) -> Result<Vec<og_worldgen::place::Edit>, String> {
+    use og_worldgen::place::{Edit, Pin};
+    let kinds = |k: &[u32], i: usize| {
+        k.iter()
+            .map(|&k| u16::try_from(k).map_err(|_| format!("edits[{i}]: kind {k} is past 65535")))
+            .collect::<Result<Vec<u16>, String>>()
+    };
+    edits
+        .iter()
+        .enumerate()
+        .map(|(i, e)| {
+            Ok(match e {
+                wire::PlaceEdit::Exclude(a) => Edit::Exclude {
+                    area: edit_shape(&a.area, offset),
+                    kinds: kinds(&a.kinds, i)?,
+                },
+                wire::PlaceEdit::Include(a) => Edit::Include {
+                    area: edit_shape(&a.area, offset),
+                    kinds: kinds(&a.kinds, i)?,
+                },
+                wire::PlaceEdit::Pin(p) => Edit::Pin {
+                    pins: p
+                        .pins
+                        .iter()
+                        .map(|q| {
+                            Ok(Pin {
+                                at: [
+                                    f64::from(q.position.x) + offset[0],
+                                    f64::from(q.position.y),
+                                    f64::from(q.position.z) + offset[1],
+                                ],
+                                quaternion: q.quaternion.to_array(),
+                                scale: q.scale,
+                                kind: u16::try_from(q.kind).map_err(|_| {
+                                    format!("edits[{i}]: kind {} is past 65535", q.kind)
+                                })?,
+                                tags: q.tags,
+                            })
+                        })
+                        .collect::<Result<_, String>>()?,
+                    area: p.area.as_ref().map(|a| edit_shape(a, offset)),
+                    clear: f64::from(p.clear),
+                    kinds: kinds(&p.kinds, i)?,
+                },
+            })
+        })
+        .collect()
 }
 
 pub fn og_procgen_heightmap(
@@ -1453,14 +1612,16 @@ pub fn og_procgen_place(desc: Option<&[u8]>) -> Result<wire::PlaceResult, String
         });
     }
     let refs: Vec<&Field<f32>> = fields.iter().collect();
-    let placed = place::place(
-        &Ground {
-            lattice,
-            region,
-            height: height.as_ref(),
-            fields: &refs,
-        },
-        &layers,
+    let ground = Ground {
+        lattice,
+        region,
+        height: height.as_ref(),
+        fields: &refs,
+    };
+    let placed = place::edit(
+        &ground,
+        place::place(&ground, &layers)?,
+        &place_edits(&d.edits, [0.0, 0.0])?,
     )?;
     let origin = lattice.position(region.start);
     let set = place::pack(&placed, [origin[0], 0.0, origin[1]]);

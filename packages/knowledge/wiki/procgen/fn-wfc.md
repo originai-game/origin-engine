@@ -37,7 +37,7 @@ pub fn wfc(
 }
 ```
 
-<sub>Module `procgen` line 545</sub>
+<sub>Module `procgen` line 601</sub>
 #### Example: `content/tiles/roads.ts`
 
 A worked example `og api gen` cooks: `base/tiles/roads` (tilemap, 1 cooked output).

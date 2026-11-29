@@ -331,6 +331,60 @@ pub struct PlaceLayer {
     pub maxScale: f32,
 }
 
+/// A copy placed by hand: it stands at x and z on the ground, keeps its turn and scale, and holds when the seed or the layers change.
+#[og::desc]
+pub struct PlacePin {
+    /// World x and z; y is metres above the ground there (0 stands on it).
+    #[og::unit(m)]
+    pub position: Vector3,
+    /// Its rotation, as is (not leant with the ground).
+    pub quaternion: Quaternion,
+    /// Its uniform scale.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub scale: f32,
+    /// Its kind, 0 to 65535.
+    #[og::max(65535)]
+    pub kind: u32,
+    /// Its bits.
+    pub tags: u32,
+}
+
+/// Erases placed copies inside (exclude) or outside (include) an area.
+#[og::desc]
+pub struct PlaceAreaEdit {
+    /// The area, in the world frame.
+    pub area: EditShape,
+    /// The kinds it erases; empty, every kind.
+    pub kinds: List<u32>,
+}
+
+/// Adds copies placed by hand, after erasing the placed copies inside `area` and within `clear` of a pin.
+#[og::desc]
+pub struct PlacePinEdit {
+    /// The copies.
+    pub pins: List<PlacePin>,
+    /// An area whose placed copies it replaces with the pins (a hand-dressed clearing); absent, none.
+    pub area: Option<EditShape>,
+    /// Metres around each pin kept clear of placed copies.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub clear: f32,
+    /// The kinds it erases; empty, every kind.
+    pub kinds: List<u32>,
+}
+
+/// A hand edit over placed copies, run after every layer is placed and in order, each over what the edits before it left. Edits never move the copies they keep, and each reads only a copy's own position, so tiles agree.
+#[og::union(tag = "kind")]
+pub enum PlaceEdit {
+    /// Erase the copies inside an area.
+    exclude(PlaceAreaEdit),
+    /// Erase the copies outside an area.
+    include(PlaceAreaEdit),
+    /// Pin copies placed by hand.
+    pin(PlacePinEdit),
+}
+
 /// Instances placed by rules over a rectangle of the world's sample lattice: trees on gentle grass, rocks off the road. Sample [i, j] stands at (i · spacingX, j · spacingZ) metres; fields hold one value per sample of the rectangle and its halo. Candidates come from a grid fixed to the world, so a tile whose halo · spacing reaches at least the sum over its layers of 2 · rounds · (the larger radius + footprint) (PlaceResult.reach) places what its neighbours and any larger rectangle place, exactly. The same kernel places `file.scatter` layers in the cook.
 #[og::desc]
 pub struct PlaceDesc {
@@ -367,6 +421,8 @@ pub struct PlaceDesc {
     pub fields: Float32Array,
     /// The species, placed by priority.
     pub layers: List<PlaceLayer>,
+    /// Hand edits over what the layers placed, in order.
+    pub edits: List<PlaceEdit>,
 }
 
 /// What og.procgen.place placed. Each instance is 32 bytes, little-endian: position as three f32, metres from (startX · spacingX, 0, startZ · spacingZ); rotation as a unit quaternion x, y, z, w in four i16, each round(q · 32767); scale x, y, z as three IEEE half floats; kind as a u16; tags as a u32. `file.scatter` cooks its instances in the same layout.
@@ -381,10 +437,10 @@ pub struct PlaceResult {
 
 /// Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo.
 #[og::aliases(
-    "place trees, scatter by rules, procedural placement, foliage placement, species, biome scatter, PCG, Houdini scatter, density map, exclusion zones, forest"
+    "place trees, scatter by rules, procedural placement, foliage placement, species, biome scatter, PCG, Houdini scatter, density map, exclusion zones, forest, erase trees, pin instance, hand placed, clearing"
 )]
 #[og::returns(
-    "Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, or a radius so small one layer needs more than 16,777,216 candidate cells."
+    "Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells."
 )]
 pub fn place(
     /// The rectangle, its fields and the layers.
@@ -1416,6 +1472,267 @@ pub struct RoadsDesc {
     pub layer: Option<u32>,
 }
 
+/// What an EditShape outlines.
+pub enum EditShapeKind {
+    /// Within `radius` of `centre`.
+    circle,
+    /// Inside the polygon `points` (even-odd; at least three).
+    polygon,
+    /// Within `width` / 2 of the polyline `points` (a road, a riverbank; at least two).
+    path,
+}
+
+/// An outline in metres along x and z (a Vector2's y is z): about a terrain's centre in a terrain edit, in the world frame in a placement edit.
+#[og::desc]
+pub struct EditShape {
+    /// What it outlines.
+    pub kind: EditShapeKind,
+    /// circle: its centre.
+    #[og::unit(m)]
+    pub centre: Vector2,
+    /// circle: its radius.
+    #[og::default(10)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// polygon: its corners; path: its points.
+    #[og::unit(m)]
+    pub points: List<Vector2>,
+    /// path: its full width.
+    #[og::default(4)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub width: f32,
+}
+
+/// Raises the ground inside an area (lowers it with a negative amount), easing to nothing over `falloff` beyond its outline.
+#[og::desc]
+pub struct EditRaiseDesc {
+    /// Where.
+    pub area: EditShape,
+    /// Metres beyond the outline over which it eases out (0: a hard edge).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub falloff: f32,
+    /// How far the ground moves up; negative moves it down.
+    #[og::default(1)]
+    #[og::unit(m)]
+    pub amount: f32,
+}
+
+/// Which way a flatten moves the ground.
+pub enum EditFlattenSide {
+    /// Up and down.
+    both,
+    /// Only up: fills ground below the height.
+    up,
+    /// Only down: cuts ground above it.
+    down,
+}
+
+/// Flattens the ground inside an area toward one height, easing out over `falloff`: a building pad, a camp, a plaza.
+#[og::desc]
+pub struct EditFlattenDesc {
+    /// Where.
+    pub area: EditShape,
+    /// Metres beyond the outline over which it eases out (0: a hard edge).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub falloff: f32,
+    /// The height it flattens to; absent, the mean of the ground inside the outline as it stands, so the pad follows the land when the stages before it change.
+    #[og::unit(m)]
+    pub height: Option<f32>,
+    /// How far toward the height (1: all the way).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub strength: f32,
+    /// Which way it moves the ground.
+    pub side: EditFlattenSide,
+}
+
+/// Smooths the ground inside an area toward its local average (three box passes, about a Gaussian), easing out over `falloff`.
+#[og::desc]
+pub struct EditSmoothDesc {
+    /// Where.
+    pub area: EditShape,
+    /// Metres beyond the outline over which it eases out (0: a hard edge).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub falloff: f32,
+    /// How far each sample's average reaches.
+    #[og::default(4)]
+    #[og::min(0.001)]
+    #[og::max(10000)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// How far toward the average (1: all the way).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub strength: f32,
+}
+
+/// How a stamp's heights meet the ground.
+pub enum EditStampBlend {
+    /// The ground plus the stamp's heights (a mound, a crater).
+    add,
+    /// The higher of the ground and the stamp's surface.
+    raise,
+    /// The lower of the two.
+    lower,
+    /// The stamp's surface.
+    replace,
+}
+
+/// A heightfield laid on the ground: `columns` × `rows` metres over a `size` rectangle centred on `centre` and turned `rotation` radians about +y, eased in over `falloff` inside its edge.
+#[og::desc]
+pub struct EditStampDesc {
+    /// Its centre.
+    #[og::unit(m)]
+    pub centre: Vector2,
+    /// Its extent along its own x and z.
+    #[og::default(16, 16)]
+    #[og::unit(m)]
+    pub size: Vector2,
+    /// Its turn about +y (π/2 takes its +x to the terrain's -z).
+    #[og::unit(rad)]
+    pub rotation: f32,
+    /// Samples along its x.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(1025)]
+    pub columns: u32,
+    /// Samples along its z.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(1025)]
+    pub rows: u32,
+    /// Its heights in metres, columns × rows, rows from -z, each from -x.
+    #[og::unit(m)]
+    pub heights: List<f32>,
+    /// The height its zero stands at (raise, lower, replace); absent, the mean of the ground under it as it stands.
+    #[og::unit(m)]
+    pub height: Option<f32>,
+    /// Multiplies its heights.
+    #[og::default(1)]
+    pub scale: f32,
+    /// How it meets the ground.
+    pub blend: EditStampBlend,
+    /// Metres inside its edge over which it eases in (0: a hard edge).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub falloff: f32,
+    /// How far toward its result (1: all the way).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub strength: f32,
+}
+
+/// Paints one material layer into the control map inside an area, easing out over `falloff`; the terrain's first layer everywhere when it has no control map yet.
+#[og::desc]
+pub struct EditPaintDesc {
+    /// Where.
+    pub area: EditShape,
+    /// Metres beyond the outline over which it eases out (0: a hard edge).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub falloff: f32,
+    /// The terrain layer (0 to 15).
+    #[og::max(15)]
+    pub layer: u32,
+    /// How far toward that layer alone (1: all the way).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub strength: f32,
+}
+
+/// Cuts or fills the cells whose centre weighs at least a half.
+#[og::desc]
+pub struct EditCutDesc {
+    /// Where.
+    pub area: EditShape,
+    /// Metres beyond the outline over which its weight eases out; cells past half of it are untouched.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub falloff: f32,
+}
+
+/// One hand edit of a terrain edit layer, run in the layer's order.
+#[og::union(tag = "kind")]
+pub enum TerrainEditOp {
+    /// Raise or lower.
+    raise(EditRaiseDesc),
+    /// Flatten toward a height.
+    flatten(EditFlattenDesc),
+    /// Smooth.
+    smooth(EditSmoothDesc),
+    /// Lay a heightfield.
+    stamp(EditStampDesc),
+    /// Paint a material layer.
+    paint(EditPaintDesc),
+    /// Cut holes.
+    hole(EditCutDesc),
+    /// Fill holes.
+    fill(EditCutDesc),
+}
+
+/// Where an edit layer acts: inside any of its areas (everywhere with none), or outside them all when inverted, times bands of the height and slope of the ground the layer receives.
+#[og::desc]
+pub struct EditMaskDesc {
+    /// The areas; empty, everywhere.
+    pub areas: List<EditShape>,
+    /// Metres beyond each area's outline over which it eases out.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub falloff: f32,
+    /// Acts outside the areas instead.
+    pub invert: bool,
+    /// The lowest height it acts on.
+    #[og::default(-1000000)]
+    #[og::unit(m)]
+    pub minHeight: f32,
+    /// The highest height it acts on.
+    #[og::default(1000000)]
+    #[og::unit(m)]
+    pub maxHeight: f32,
+    /// Metres past either height over which it fades out.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub heightFade: f32,
+    /// The gentlest slope it acts on.
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub minSlope: f32,
+    /// The steepest slope it acts on.
+    #[og::default(90)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub maxSlope: f32,
+    /// Degrees past either slope over which it fades out.
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub slopeFade: f32,
+}
+
+/// An edit layer: hand edits laid over the heights, the control map and the holes as the stages before it left them, in metres about the terrain's centre. Positions are metres, never samples, and heights it does not state come from the ground it receives, so the edits hold when the seed, the samples or an earlier stage change; editing one re-runs this stage and the stages after it.
+#[og::desc]
+pub struct TerrainEditDesc {
+    /// Where the layer acts; absent, everywhere.
+    pub mask: Option<EditMaskDesc>,
+    /// The edits, in order, each over what the one before it left.
+    pub edits: List<TerrainEditOp>,
+}
+
 /// One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
 #[og::union(tag = "kind")]
 pub enum TerrainStage {
@@ -1443,6 +1760,8 @@ pub enum TerrainStage {
     roads(RoadsDesc),
     /// Plots along the latest roads stage's roads, near its sites.
     plots(PlotsDesc),
+    /// An edit layer over everything before it.
+    edit(TerrainEditDesc),
 }
 
 /// The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so mountains are more rugged than plains and plains keep relief at walking scale.
@@ -1644,10 +1963,12 @@ pub struct HeightmapResult {
     pub riverLength: f32,
     /// Row-major heights in metres (`columns * rows`).
     pub heights: Float32Array,
-    /// RGBA8 material control-map pages (`columns * rows * 4 * pages`), or null without a materials stage.
+    /// RGBA8 material control-map pages (`columns * rows * 4 * pages`) from the materials stage and paint stages, or null when no stage wrote one.
     pub control: Option<Uint8Array>,
     /// What its roads and plots stages laid; empty lists without them.
     pub settlement: TerrainSettlement,
+    /// One byte per cell (`(columns - 1) * (rows - 1)`, 1 cut out) from hole and fill edits, or null when no edit cut one: og.terrain.create's holes.
+    pub holes: Option<Uint8Array>,
 }
 
 /// What a terrain's roads and plots stages laid, as a cooked `file.terrain` keeps it beside its heights: the shape a building or scatter asset that names the terrain by content ref reads. Terrain-local metres: x and z about the terrain's centre (its entity's origin, the og.Terrain's frame), y the height as the terrain draws it; the terrain's entity's og.Transform places them in the world.
@@ -1716,10 +2037,10 @@ pub struct TerrainRoad {
 
 /// Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and material control map as native TypedArrays (hand directly to og.terrain.create).
 #[og::aliases(
-    "runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map, material map, terrain texturing rules"
+    "runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map, material map, terrain texturing rules, terrain edit layer, sculpt, flatten, brush, stamp, paint terrain, non-destructive edit"
 )]
 #[og::returns(
-    "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, materials or shore without the flow or sea they read."
+    "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, rivers, materials or shore without the flow or sea they read, materials after a painting stage, or an edit's shape or stamp that is not finite or whole."
 )]
 pub fn heightmap(
     /// Size, source and stages.

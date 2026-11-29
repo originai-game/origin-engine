@@ -24,6 +24,7 @@ Tagged by `kind`.
 | `kind: "materials"` | [`MaterialsDesc`](../procgen/type-MaterialsDesc.md#type-MaterialsDesc) | The material control map over the heights as they stand. |
 | `kind: "roads"` | [`RoadsDesc`](../procgen/type-RoadsDesc.md#type-RoadsDesc) | Roads routed over the heights and conformed into them. |
 | `kind: "plots"` | [`PlotsDesc`](../procgen/type-PlotsDesc.md#type-PlotsDesc) | Plots along the latest roads stage's roads, near its sites. |
+| `kind: "edit"` | [`TerrainEditDesc`](../procgen/type-TerrainEditDesc.md#type-TerrainEditDesc) | An edit layer over everything before it. |
 
 ```rust
 /// One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
@@ -53,7 +54,9 @@ pub enum TerrainStage {
     roads(RoadsDesc),
     /// Plots along the latest roads stage's roads, near its sites.
     plots(PlotsDesc),
+    /// An edit layer over everything before it.
+    edit(TerrainEditDesc),
 }
 ```
 
-<sub>Module `procgen` line 1419</sub>
+<sub>Module `procgen` line 1736</sub>

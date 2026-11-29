@@ -31,7 +31,6 @@ pub(super) mod strings;
 pub mod strings_extract;
 pub(super) mod table;
 pub(super) mod terrain;
-pub(super) mod terrain_edit;
 pub(super) mod terrain_stages;
 pub mod tilemap;
 pub(super) mod vfx;

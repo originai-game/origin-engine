@@ -27,4 +27,4 @@ pub struct SiteBand {
 }
 ```
 
-<sub>Module `procgen` line 1279</sub>
+<sub>Module `procgen` line 1335</sub>

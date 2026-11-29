@@ -38,6 +38,10 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`PlaceExclusionKind`](procgen/type-PlaceExclusionKind.md) | enum |  | What a PlaceExclusion keeps clear. |
 | [`PlaceExclusion`](procgen/type-PlaceExclusion.md) | desc struct |  | Where a PlaceLayer places nothing. |
 | [`PlaceLayer`](procgen/type-PlaceLayer.md) | desc struct |  | One species for og.procgen.place: what it places and by which rules. |
+| [`PlacePin`](procgen/type-PlacePin.md) | desc struct |  | A copy placed by hand: it stands at x and z on the ground, keeps its turn and scale, and holds when the seed or the layers change. |
+| [`PlaceAreaEdit`](procgen/type-PlaceAreaEdit.md) | desc struct |  | Erases placed copies inside (exclude) or outside (include) an area. |
+| [`PlacePinEdit`](procgen/type-PlacePinEdit.md) | desc struct |  | Adds copies placed by hand, after erasing the placed copies inside `area` and within `clear` of a pin. |
+| [`PlaceEdit`](procgen/type-PlaceEdit.md) | union |  | A hand edit over placed copies, run after every layer is placed and in order, each over what the edits before it left. |
 | [`PlaceDesc`](procgen/type-PlaceDesc.md) | desc struct |  | Instances placed by rules over a rectangle of the world's sample lattice: trees on gentle grass, rocks off the road. |
 | [`PlaceResult`](procgen/type-PlaceResult.md) | struct |  | What og.procgen.place placed. |
 | [`og.procgen.place`](procgen/fn-place.md) | function | `(desc?: PlaceDesc): Result<PlaceResult>` | Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo. |
@@ -90,6 +94,19 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`SitesDesc`](procgen/type-SitesDesc.md) | desc struct |  | Settlement sites chosen from the terrain: every sample scored by the product of its bands, then the best picked no closer than `spacing` to each other, best first (the flatter ground among equal scor… |
 | [`PlotsDesc`](procgen/type-PlotsDesc.md) | desc struct |  | Plots laid along the latest roads stage's roads within `radius` of its sites: rectangles against the road, a drawn frontage set back from its centre line and a drawn depth away from it. |
 | [`RoadsDesc`](procgen/type-RoadsDesc.md) | desc struct |  | A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are gi… |
+| [`EditShapeKind`](procgen/type-EditShapeKind.md) | enum |  | What an EditShape outlines. |
+| [`EditShape`](procgen/type-EditShape.md) | desc struct |  | An outline in metres along x and z (a Vector2's y is z): about a terrain's centre in a terrain edit, in the world frame in a placement edit. |
+| [`EditRaiseDesc`](procgen/type-EditRaiseDesc.md) | desc struct |  | Raises the ground inside an area (lowers it with a negative amount), easing to nothing over `falloff` beyond its outline. |
+| [`EditFlattenSide`](procgen/type-EditFlattenSide.md) | enum |  | Which way a flatten moves the ground. |
+| [`EditFlattenDesc`](procgen/type-EditFlattenDesc.md) | desc struct |  | Flattens the ground inside an area toward one height, easing out over `falloff`: a building pad, a camp, a plaza. |
+| [`EditSmoothDesc`](procgen/type-EditSmoothDesc.md) | desc struct |  | Smooths the ground inside an area toward its local average (three box passes, about a Gaussian), easing out over `falloff`. |
+| [`EditStampBlend`](procgen/type-EditStampBlend.md) | enum |  | How a stamp's heights meet the ground. |
+| [`EditStampDesc`](procgen/type-EditStampDesc.md) | desc struct |  | A heightfield laid on the ground: `columns` × `rows` metres over a `size` rectangle centred on `centre` and turned `rotation` radians about +y, eased in over `falloff` inside its edge. |
+| [`EditPaintDesc`](procgen/type-EditPaintDesc.md) | desc struct |  | Paints one material layer into the control map inside an area, easing out over `falloff`; the terrain's first layer everywhere when it has no control map yet. |
+| [`EditCutDesc`](procgen/type-EditCutDesc.md) | desc struct |  | Cuts or fills the cells whose centre weighs at least a half. |
+| [`TerrainEditOp`](procgen/type-TerrainEditOp.md) | union |  | One hand edit of a terrain edit layer, run in the layer's order. |
+| [`EditMaskDesc`](procgen/type-EditMaskDesc.md) | desc struct |  | Where an edit layer acts: inside any of its areas (everywhere with none), or outside them all when inverted, times bands of the height and slope of the ground the layer receives. |
+| [`TerrainEditDesc`](procgen/type-TerrainEditDesc.md) | desc struct |  | An edit layer: hand edits laid over the heights, the control map and the holes as the stages before it left them, in metres about the terrain's centre. |
 | [`TerrainStage`](procgen/type-TerrainStage.md) | union |  | One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote. |
 | [`TerrainDetailNoiseDesc`](procgen/type-TerrainDetailNoiseDesc.md) | desc struct |  | The detail level's noise: fractal noise in the world frame added to the macro heights, its domain warped, faded in by the macro height from `floor` of it on low ground to all of it from fadeTop, so m… |
 | [`TerrainDetailStage`](procgen/type-TerrainDetailStage.md) | union |  | One step of a terrain's detail level, run on every tile in the order the stages list them. |

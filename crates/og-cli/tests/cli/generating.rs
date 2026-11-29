@@ -619,10 +619,10 @@ fn typed_locale_tools_extract_and_eject_without_overwriting_sources() {
     assert!(!root.join("assets/ui").exists());
 }
 
-/// Typed terrain sources preserve raw-image ownership, ordered native edits,
-/// material bundle references and per-input cache invalidation.
+/// Typed terrain sources preserve raw-image ownership, ordered edit
+/// stages, material bundle references and per-input cache invalidation.
 #[test]
-fn typed_terrains_load_module_images_noise_and_ordered_model_stamps() {
+fn typed_terrains_load_module_images_noise_and_ordered_edit_stages() {
     let root = TempDir::new("og-typed-terrain");
     let write = |file: &str, text: &str| {
         let path = root.join(file);
@@ -671,10 +671,6 @@ fn typed_terrains_load_module_images_noise_and_ordered_model_stamps() {
         .unwrap()
         .save(root.join("modules/north/assets/holes.png"))
         .unwrap();
-    write(
-        "content/edited.ts",
-        "import {file,ref} from '@origingame/engine/author';export default file.terrain({source:{kind:'heightfield',field:{columns:5,rows:3,heights:Float32Array.from({length:15},()=>20)}},size:[8,4],tile:16,edits:[{kind:'brush',mode:'raise',center:[-2,0,0],radius:0.5,strength:3},{kind:'stamp',geometry:{kind:'modelGeometry',desc:{source:ref('base/stamp')}},transform:{position:[0,8,0]}},{kind:'brush',mode:'raise',center:[0,0,0],radius:0.5,strength:2}]});",
-    );
     let mut previous_noise = None;
     let mut previous_image = None;
     for run in 0..3 {
@@ -691,11 +687,12 @@ fn typed_terrains_load_module_images_noise_and_ordered_model_stamps() {
             .unwrap()
             .save(root.join("modules/north/assets/height.png"))
             .unwrap();
+        // Ordered edits: the centre flattened, then raised over it.
         write(
-            "content/stamp.ts",
+            "content/edited.ts",
             &format!(
-                "import {{file}} from '@origingame/engine/author';export default file.model({{kind:'geometry',desc:{{conform:'off',items:[{{name:'stamp',input:{{kind:'part',desc:{{geometry:{{kind:'boxGeometry',desc:{{width:2,height:{},depth:2}}}}}}}}}}]}}}});",
-                if changed { 4 } else { 2 }
+                "import {{file}} from '@origingame/engine/author';export default file.terrain({{source:{{kind:'heightfield',field:{{columns:5,rows:3,heights:Float32Array.from({{length:15}},()=>20)}}}},generate:{{size:{{x:8,y:4}},columns:5,rows:3,stages:[{{kind:'edit',edits:[{{kind:'raise',area:{{kind:'circle',centre:{{x:-2,y:0}},radius:0.5}},amount:3}},{{kind:'flatten',area:{{kind:'circle',centre:{{x:0,y:0}},radius:0.5}},height:{}}},{{kind:'raise',area:{{kind:'circle',centre:{{x:0,y:0}},radius:0.5}},amount:2}}]}}]}},tile:16}});",
+                if changed { 6 } else { 7 }
             ),
         );
         write(

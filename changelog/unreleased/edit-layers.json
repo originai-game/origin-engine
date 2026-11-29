@@ -1,0 +1,24 @@
+{
+  "breaking": [
+    {
+      "member": "file.terrain",
+      "change": "Hand edits are edit layers, stages of `generate` (`{ kind: \"edit\", mask, edits: [...] }`), run in the recipe's order with each stage cached, so editing one re-runs only it and the stages after it, and og.procgen.heightmap runs the same edits at run time. The top-level `edits` list of brushes and mesh stamps, applied after generation, is gone.",
+      "fix": "Move each `edits` entry into a `{ kind: \"edit\", edits: [...] }` stage at the end of `generate.stages` (give an image or heightfield terrain a `generate` with its columns and rows): a raise or lower brush is `{ kind: \"raise\", area: { kind: \"circle\", centre: { x, y: z }, radius }, falloff, amount }` (negative to lower), flatten is `{ kind: \"flatten\", area, falloff, height }`, smooth `{ kind: \"smooth\", area, falloff, radius }`, paint `{ kind: \"paint\", area, falloff, layer }` and hole and fill `{ kind: \"hole\" | \"fill\", area }`. A brush's radius with `falloff: f` becomes `radius: radius · (1 - f)` and `falloff: radius · f`. A mesh stamp's carve is a `{ kind: \"stamp\", blend: \"lower\", heights }` heightfield, or og.procgen.terrainVolume for caves and arches.",
+      "find": ["edits:", "kind: \"brush\"", "kind: \"stamp\""]
+    }
+  ],
+  "added": [
+    {
+      "member": "og.procgen.heightmap",
+      "summary": "The `edit` stage lays hand edits over everything before it: raise or lower, flatten toward a height (or the ground's own mean, so a pad follows the land), smooth, a heightfield stamp (add, raise, lower or replace, turned `rotation` radians about +y and eased in), paint a material layer, and cut or fill holes, each in an area (circle, polygon or path) with a soft falloff, all limited by the layer's mask (areas, inverted or not, and height and slope bands). Positions are metres about the terrain's centre, never samples, so edits hold when the seed, the samples or an earlier stage change. `HeightmapResult.holes` holds the cut cells for og.terrain.create."
+    },
+    {
+      "member": "og.procgen.place",
+      "summary": "`PlaceDesc.edits` run after the layers, in order: `exclude` and `include` erase the copies inside or outside an area (of some kinds or all), and `pin` adds copies placed by hand (a world x and z, a height above the ground, a `quaternion`, scale, kind, tags), erasing placed copies within `clear` of each pin and inside an optional area. Edits never move the copies they keep and read only a copy's own position, so tiles still join."
+    },
+    {
+      "member": "file.scatter",
+      "summary": "`edits` take og.procgen.place's PlaceEdit list in metres about the terrain's (or area's) centre, so hand-erased clearings and pinned copies survive a new seed or new layers; a gpu layer's density map is cleared where an edit erases its kind."
+    }
+  ]
+}

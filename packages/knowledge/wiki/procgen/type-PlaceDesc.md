@@ -22,6 +22,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `heights` | `Float32Array` | — | — | — | — | The ground's height at each sample, (columns + 2 · halo) × (rows + 2 · halo), rows from -z, each from -x; instances stand on it and lean with its normal. Empty: y = 0, upright. |
 | `fields` | `Float32Array` | — | — | — | — | The fields bands, radiusField and masks read, each as many samples as heights, one after another. |
 | `layers` | `readonly PlaceLayer[]` | `[]` | — | — | — | The species, placed by priority. |
+| `edits` | `readonly PlaceEdit[]` | `[]` | — | — | — | Hand edits over what the layers placed, in order. |
 
 ```rust
 /// Instances placed by rules over a rectangle of the world's sample lattice: trees on gentle grass, rocks off the road. Sample [i, j] stands at (i · spacingX, j · spacingZ) metres; fields hold one value per sample of the rectangle and its halo. Candidates come from a grid fixed to the world, so a tile whose halo · spacing reaches at least the sum over its layers of 2 · rounds · (the larger radius + footprint) (PlaceResult.reach) places what its neighbours and any larger rectangle place, exactly. The same kernel places `file.scatter` layers in the cook.
@@ -60,7 +61,9 @@ pub struct PlaceDesc {
     pub fields: Float32Array,
     /// The species, placed by priority.
     pub layers: List<PlaceLayer>,
+    /// Hand edits over what the layers placed, in order.
+    pub edits: List<PlaceEdit>,
 }
 ```
 
-<sub>Module `procgen` line 334</sub>
+<sub>Module `procgen` line 388</sub>

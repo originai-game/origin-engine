@@ -735,21 +735,7 @@ pub(crate) fn sources(
             .iter()
             .find(|s| s.rel == id)
             .expect("checked terrain source");
-        let models = |id: &str, node: Option<&str>| {
-            let asset = graph
-                .asset(id)
-                .ok_or_else(|| format!("modelGeometry '{id}' is not a content ID"))?;
-            let source = sources
-                .iter()
-                .find(|s| s.rel == asset)
-                .ok_or_else(|| format!("modelGeometry '{id}' has not been imported"))?;
-            let gltf = source
-                .gltf
-                .as_ref()
-                .ok_or_else(|| format!("modelGeometry '{id}' has no checked mesh"))?;
-            model::operand_geometry(gltf, node)
-        };
-        let terrain = terrain::declaration(input, &models).and_then(|doc| {
+        let terrain = terrain::declaration(input).and_then(|doc| {
             terrain::prepare(
                 root,
                 source,

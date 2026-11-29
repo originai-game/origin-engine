@@ -3795,6 +3795,10 @@
         "PlaceExclusionKind",
         "PlaceExclusion",
         "PlaceLayer",
+        "PlacePin",
+        "PlaceAreaEdit",
+        "PlacePinEdit",
+        "PlaceEdit",
         "PlaceDesc",
         "PlaceResult",
         "CellRect",
@@ -3841,6 +3845,19 @@
         "SitesDesc",
         "PlotsDesc",
         "RoadsDesc",
+        "EditShapeKind",
+        "EditShape",
+        "EditRaiseDesc",
+        "EditFlattenSide",
+        "EditFlattenDesc",
+        "EditSmoothDesc",
+        "EditStampBlend",
+        "EditStampDesc",
+        "EditPaintDesc",
+        "EditCutDesc",
+        "TerrainEditOp",
+        "EditMaskDesc",
+        "TerrainEditDesc",
         "TerrainStage",
         "TerrainDetailNoiseDesc",
         "TerrainDetailStage",
@@ -4103,7 +4120,7 @@
             }
           ],
           "returns": "Result<PlaceResult>",
-          "returnsDoc": "Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, or a radius so small one layer needs more than 16,777,216 candidate cells.",
+          "returnsDoc": "Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, a pin not finite or with a zero quaternion, or a radius needing over 16,777,216 candidate cells.",
           "publish": true
         },
         {
@@ -4205,7 +4222,7 @@
             }
           ],
           "returns": "Result<HeightmapResult>",
-          "returnsDoc": "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, materials or shore without the flow or sea they read.",
+          "returnsDoc": "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, rivers, materials or shore without the flow or sea they read, materials after a painting stage, or an edit's shape or stamp that is not finite or whole.",
           "publish": true
         },
         {
@@ -20869,6 +20886,243 @@
       },
       "additionalProperties": false
     },
+    "PlacePin": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "A copy placed by hand: it stands at x and z on the ground, keeps its turn and scale, and holds when the seed or the layers change.",
+      "type": "object",
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/Vector3",
+          "description": "World x and z; y is metres above the ground there (0 stands on it).",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0
+          },
+          "x-og-unit": "m"
+        },
+        "quaternion": {
+          "$ref": "#/$defs/Quaternion",
+          "description": "Its rotation, as is (not leant with the ground).",
+          "default": {
+            "x": 0,
+            "y": 0,
+            "z": 0,
+            "w": 1
+          }
+        },
+        "scale": {
+          "type": "number",
+          "description": "Its uniform scale.",
+          "default": 1,
+          "minimum": 0
+        },
+        "kind": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Its kind, 0 to 65535.",
+          "default": 0,
+          "maximum": 65535
+        },
+        "tags": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Its bits.",
+          "default": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "PlaceAreaEdit": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Erases placed copies inside (exclude) or outside (include) an area.",
+      "type": "object",
+      "properties": {
+        "area": {
+          "$ref": "#/$defs/EditShape",
+          "description": "The area, in the world frame.",
+          "default": {}
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "description": "The kinds it erases; empty, every kind.",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "PlacePinEdit": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Adds copies placed by hand, after erasing the placed copies inside `area` and within `clear` of a pin.",
+      "type": "object",
+      "properties": {
+        "pins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlacePin"
+          },
+          "description": "The copies.",
+          "default": []
+        },
+        "area": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EditShape"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "An area whose placed copies it replaces with the pins (a hand-dressed clearing); absent, none.",
+          "default": null
+        },
+        "clear": {
+          "type": "number",
+          "description": "Metres around each pin kept clear of placed copies.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "kinds": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "description": "The kinds it erases; empty, every kind.",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "PlaceEdit": {
+      "x-og-kind": "union",
+      "x-og-module": "procgen",
+      "description": "A hand edit over placed copies, run after every layer is placed and in order, each over what the edits before it left. Edits never move the copies they keep, and each reads only a copy's own position, so tiles agree.",
+      "x-og-tag": "kind",
+      "oneOf": [
+        {
+          "description": "Erase the copies inside an area.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "exclude"
+            },
+            "area": {
+              "$ref": "#/$defs/EditShape",
+              "description": "The area, in the world frame.",
+              "default": {}
+            },
+            "kinds": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "description": "The kinds it erases; empty, every kind.",
+              "default": []
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "PlaceAreaEdit"
+        },
+        {
+          "description": "Erase the copies outside an area.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "include"
+            },
+            "area": {
+              "$ref": "#/$defs/EditShape",
+              "description": "The area, in the world frame.",
+              "default": {}
+            },
+            "kinds": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "description": "The kinds it erases; empty, every kind.",
+              "default": []
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "PlaceAreaEdit"
+        },
+        {
+          "description": "Pin copies placed by hand.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "pin"
+            },
+            "pins": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/PlacePin"
+              },
+              "description": "The copies.",
+              "default": []
+            },
+            "area": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EditShape"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "An area whose placed copies it replaces with the pins (a hand-dressed clearing); absent, none.",
+              "default": null
+            },
+            "clear": {
+              "type": "number",
+              "description": "Metres around each pin kept clear of placed copies.",
+              "default": 0,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "kinds": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "description": "The kinds it erases; empty, every kind.",
+              "default": []
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "PlacePinEdit"
+        }
+      ]
+    },
     "PlaceDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
@@ -20945,6 +21199,14 @@
             "$ref": "#/$defs/PlaceLayer"
           },
           "description": "The species, placed by priority.",
+          "default": []
+        },
+        "edits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlaceEdit"
+          },
+          "description": "Hand edits over what the layers placed, in order.",
           "default": []
         }
       },
@@ -23100,6 +23362,801 @@
       },
       "additionalProperties": false
     },
+    "EditShapeKind": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "What an EditShape outlines.",
+      "type": "string",
+      "enum": [
+        "circle",
+        "polygon",
+        "path"
+      ],
+      "x-og-variants": {
+        "circle": "Within `radius` of `centre`.",
+        "polygon": "Inside the polygon `points` (even-odd; at least three).",
+        "path": "Within `width` / 2 of the polyline `points` (a road, a riverbank; at least two)."
+      }
+    },
+    "EditShape": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "An outline in metres along x and z (a Vector2's y is z): about a terrain's centre in a terrain edit, in the world frame in a placement edit.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/EditShapeKind",
+          "description": "What it outlines.",
+          "default": "circle"
+        },
+        "centre": {
+          "$ref": "#/$defs/Vector2",
+          "description": "circle: its centre.",
+          "default": {
+            "x": 0,
+            "y": 0
+          },
+          "x-og-unit": "m"
+        },
+        "radius": {
+          "type": "number",
+          "description": "circle: its radius.",
+          "default": 10,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "polygon: its corners; path: its points.",
+          "default": [],
+          "x-og-unit": "m"
+        },
+        "width": {
+          "type": "number",
+          "description": "path: its full width.",
+          "default": 4,
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EditRaiseDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Raises the ground inside an area (lowers it with a negative amount), easing to nothing over `falloff` beyond its outline.",
+      "type": "object",
+      "properties": {
+        "area": {
+          "$ref": "#/$defs/EditShape",
+          "description": "Where.",
+          "default": {}
+        },
+        "falloff": {
+          "type": "number",
+          "description": "Metres beyond the outline over which it eases out (0: a hard edge).",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "amount": {
+          "type": "number",
+          "description": "How far the ground moves up; negative moves it down.",
+          "default": 1,
+          "x-og-unit": "m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EditFlattenSide": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "Which way a flatten moves the ground.",
+      "type": "string",
+      "enum": [
+        "both",
+        "up",
+        "down"
+      ],
+      "x-og-variants": {
+        "both": "Up and down.",
+        "up": "Only up: fills ground below the height.",
+        "down": "Only down: cuts ground above it."
+      }
+    },
+    "EditFlattenDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Flattens the ground inside an area toward one height, easing out over `falloff`: a building pad, a camp, a plaza.",
+      "type": "object",
+      "properties": {
+        "area": {
+          "$ref": "#/$defs/EditShape",
+          "description": "Where.",
+          "default": {}
+        },
+        "falloff": {
+          "type": "number",
+          "description": "Metres beyond the outline over which it eases out (0: a hard edge).",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The height it flattens to; absent, the mean of the ground inside the outline as it stands, so the pad follows the land when the stages before it change.",
+          "default": null,
+          "x-og-unit": "m"
+        },
+        "strength": {
+          "type": "number",
+          "description": "How far toward the height (1: all the way).",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        },
+        "side": {
+          "$ref": "#/$defs/EditFlattenSide",
+          "description": "Which way it moves the ground.",
+          "default": "both"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EditSmoothDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Smooths the ground inside an area toward its local average (three box passes, about a Gaussian), easing out over `falloff`.",
+      "type": "object",
+      "properties": {
+        "area": {
+          "$ref": "#/$defs/EditShape",
+          "description": "Where.",
+          "default": {}
+        },
+        "falloff": {
+          "type": "number",
+          "description": "Metres beyond the outline over which it eases out (0: a hard edge).",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "radius": {
+          "type": "number",
+          "description": "How far each sample's average reaches.",
+          "default": 4,
+          "minimum": 0.001,
+          "maximum": 10000,
+          "x-og-unit": "m"
+        },
+        "strength": {
+          "type": "number",
+          "description": "How far toward the average (1: all the way).",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EditStampBlend": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "How a stamp's heights meet the ground.",
+      "type": "string",
+      "enum": [
+        "add",
+        "raise",
+        "lower",
+        "replace"
+      ],
+      "x-og-variants": {
+        "add": "The ground plus the stamp's heights (a mound, a crater).",
+        "raise": "The higher of the ground and the stamp's surface.",
+        "lower": "The lower of the two.",
+        "replace": "The stamp's surface."
+      }
+    },
+    "EditStampDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "A heightfield laid on the ground: `columns` × `rows` metres over a `size` rectangle centred on `centre` and turned `rotation` radians about +y, eased in over `falloff` inside its edge.",
+      "type": "object",
+      "properties": {
+        "centre": {
+          "$ref": "#/$defs/Vector2",
+          "description": "Its centre.",
+          "default": {
+            "x": 0,
+            "y": 0
+          },
+          "x-og-unit": "m"
+        },
+        "size": {
+          "$ref": "#/$defs/Vector2",
+          "description": "Its extent along its own x and z.",
+          "default": {
+            "x": 16,
+            "y": 16
+          },
+          "x-og-unit": "m"
+        },
+        "rotation": {
+          "type": "number",
+          "description": "Its turn about +y (π/2 takes its +x to the terrain's -z).",
+          "default": 0,
+          "x-og-unit": "rad"
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples along its x.",
+          "default": 2,
+          "minimum": 2,
+          "maximum": 1025
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples along its z.",
+          "default": 2,
+          "minimum": 2,
+          "maximum": 1025
+        },
+        "heights": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Its heights in metres, columns × rows, rows from -z, each from -x.",
+          "default": [],
+          "x-og-unit": "m"
+        },
+        "height": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The height its zero stands at (raise, lower, replace); absent, the mean of the ground under it as it stands.",
+          "default": null,
+          "x-og-unit": "m"
+        },
+        "scale": {
+          "type": "number",
+          "description": "Multiplies its heights.",
+          "default": 1
+        },
+        "blend": {
+          "$ref": "#/$defs/EditStampBlend",
+          "description": "How it meets the ground.",
+          "default": "add"
+        },
+        "falloff": {
+          "type": "number",
+          "description": "Metres inside its edge over which it eases in (0: a hard edge).",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "strength": {
+          "type": "number",
+          "description": "How far toward its result (1: all the way).",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EditPaintDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Paints one material layer into the control map inside an area, easing out over `falloff`; the terrain's first layer everywhere when it has no control map yet.",
+      "type": "object",
+      "properties": {
+        "area": {
+          "$ref": "#/$defs/EditShape",
+          "description": "Where.",
+          "default": {}
+        },
+        "falloff": {
+          "type": "number",
+          "description": "Metres beyond the outline over which it eases out (0: a hard edge).",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "layer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The terrain layer (0 to 15).",
+          "default": 0,
+          "maximum": 15
+        },
+        "strength": {
+          "type": "number",
+          "description": "How far toward that layer alone (1: all the way).",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EditCutDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Cuts or fills the cells whose centre weighs at least a half.",
+      "type": "object",
+      "properties": {
+        "area": {
+          "$ref": "#/$defs/EditShape",
+          "description": "Where.",
+          "default": {}
+        },
+        "falloff": {
+          "type": "number",
+          "description": "Metres beyond the outline over which its weight eases out; cells past half of it are untouched.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "TerrainEditOp": {
+      "x-og-kind": "union",
+      "x-og-module": "procgen",
+      "description": "One hand edit of a terrain edit layer, run in the layer's order.",
+      "x-og-tag": "kind",
+      "oneOf": [
+        {
+          "description": "Raise or lower.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "raise"
+            },
+            "area": {
+              "$ref": "#/$defs/EditShape",
+              "description": "Where.",
+              "default": {}
+            },
+            "falloff": {
+              "type": "number",
+              "description": "Metres beyond the outline over which it eases out (0: a hard edge).",
+              "default": 0,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "amount": {
+              "type": "number",
+              "description": "How far the ground moves up; negative moves it down.",
+              "default": 1,
+              "x-og-unit": "m"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "EditRaiseDesc"
+        },
+        {
+          "description": "Flatten toward a height.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "flatten"
+            },
+            "area": {
+              "$ref": "#/$defs/EditShape",
+              "description": "Where.",
+              "default": {}
+            },
+            "falloff": {
+              "type": "number",
+              "description": "Metres beyond the outline over which it eases out (0: a hard edge).",
+              "default": 0,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "height": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The height it flattens to; absent, the mean of the ground inside the outline as it stands, so the pad follows the land when the stages before it change.",
+              "default": null,
+              "x-og-unit": "m"
+            },
+            "strength": {
+              "type": "number",
+              "description": "How far toward the height (1: all the way).",
+              "default": 1,
+              "minimum": 0,
+              "maximum": 1,
+              "x-og-unit": "ratio"
+            },
+            "side": {
+              "$ref": "#/$defs/EditFlattenSide",
+              "description": "Which way it moves the ground.",
+              "default": "both"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "EditFlattenDesc"
+        },
+        {
+          "description": "Smooth.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "smooth"
+            },
+            "area": {
+              "$ref": "#/$defs/EditShape",
+              "description": "Where.",
+              "default": {}
+            },
+            "falloff": {
+              "type": "number",
+              "description": "Metres beyond the outline over which it eases out (0: a hard edge).",
+              "default": 0,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "radius": {
+              "type": "number",
+              "description": "How far each sample's average reaches.",
+              "default": 4,
+              "minimum": 0.001,
+              "maximum": 10000,
+              "x-og-unit": "m"
+            },
+            "strength": {
+              "type": "number",
+              "description": "How far toward the average (1: all the way).",
+              "default": 1,
+              "minimum": 0,
+              "maximum": 1,
+              "x-og-unit": "ratio"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "EditSmoothDesc"
+        },
+        {
+          "description": "Lay a heightfield.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "stamp"
+            },
+            "centre": {
+              "$ref": "#/$defs/Vector2",
+              "description": "Its centre.",
+              "default": {
+                "x": 0,
+                "y": 0
+              },
+              "x-og-unit": "m"
+            },
+            "size": {
+              "$ref": "#/$defs/Vector2",
+              "description": "Its extent along its own x and z.",
+              "default": {
+                "x": 16,
+                "y": 16
+              },
+              "x-og-unit": "m"
+            },
+            "rotation": {
+              "type": "number",
+              "description": "Its turn about +y (π/2 takes its +x to the terrain's -z).",
+              "default": 0,
+              "x-og-unit": "rad"
+            },
+            "columns": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Samples along its x.",
+              "default": 2,
+              "minimum": 2,
+              "maximum": 1025
+            },
+            "rows": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Samples along its z.",
+              "default": 2,
+              "minimum": 2,
+              "maximum": 1025
+            },
+            "heights": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "description": "Its heights in metres, columns × rows, rows from -z, each from -x.",
+              "default": [],
+              "x-og-unit": "m"
+            },
+            "height": {
+              "anyOf": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The height its zero stands at (raise, lower, replace); absent, the mean of the ground under it as it stands.",
+              "default": null,
+              "x-og-unit": "m"
+            },
+            "scale": {
+              "type": "number",
+              "description": "Multiplies its heights.",
+              "default": 1
+            },
+            "blend": {
+              "$ref": "#/$defs/EditStampBlend",
+              "description": "How it meets the ground.",
+              "default": "add"
+            },
+            "falloff": {
+              "type": "number",
+              "description": "Metres inside its edge over which it eases in (0: a hard edge).",
+              "default": 0,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "strength": {
+              "type": "number",
+              "description": "How far toward its result (1: all the way).",
+              "default": 1,
+              "minimum": 0,
+              "maximum": 1,
+              "x-og-unit": "ratio"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "EditStampDesc"
+        },
+        {
+          "description": "Paint a material layer.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "paint"
+            },
+            "area": {
+              "$ref": "#/$defs/EditShape",
+              "description": "Where.",
+              "default": {}
+            },
+            "falloff": {
+              "type": "number",
+              "description": "Metres beyond the outline over which it eases out (0: a hard edge).",
+              "default": 0,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "layer": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "The terrain layer (0 to 15).",
+              "default": 0,
+              "maximum": 15
+            },
+            "strength": {
+              "type": "number",
+              "description": "How far toward that layer alone (1: all the way).",
+              "default": 1,
+              "minimum": 0,
+              "maximum": 1,
+              "x-og-unit": "ratio"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "EditPaintDesc"
+        },
+        {
+          "description": "Cut holes.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "hole"
+            },
+            "area": {
+              "$ref": "#/$defs/EditShape",
+              "description": "Where.",
+              "default": {}
+            },
+            "falloff": {
+              "type": "number",
+              "description": "Metres beyond the outline over which its weight eases out; cells past half of it are untouched.",
+              "default": 0,
+              "minimum": 0,
+              "x-og-unit": "m"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "EditCutDesc"
+        },
+        {
+          "description": "Fill holes.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "fill"
+            },
+            "area": {
+              "$ref": "#/$defs/EditShape",
+              "description": "Where.",
+              "default": {}
+            },
+            "falloff": {
+              "type": "number",
+              "description": "Metres beyond the outline over which its weight eases out; cells past half of it are untouched.",
+              "default": 0,
+              "minimum": 0,
+              "x-og-unit": "m"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "EditCutDesc"
+        }
+      ]
+    },
+    "EditMaskDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Where an edit layer acts: inside any of its areas (everywhere with none), or outside them all when inverted, times bands of the height and slope of the ground the layer receives.",
+      "type": "object",
+      "properties": {
+        "areas": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EditShape"
+          },
+          "description": "The areas; empty, everywhere.",
+          "default": []
+        },
+        "falloff": {
+          "type": "number",
+          "description": "Metres beyond each area's outline over which it eases out.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "invert": {
+          "type": "boolean",
+          "description": "Acts outside the areas instead.",
+          "default": false
+        },
+        "minHeight": {
+          "type": "number",
+          "description": "The lowest height it acts on.",
+          "default": -1000000,
+          "x-og-unit": "m"
+        },
+        "maxHeight": {
+          "type": "number",
+          "description": "The highest height it acts on.",
+          "default": 1000000,
+          "x-og-unit": "m"
+        },
+        "heightFade": {
+          "type": "number",
+          "description": "Metres past either height over which it fades out.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "minSlope": {
+          "type": "number",
+          "description": "The gentlest slope it acts on.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 90,
+          "x-og-unit": "deg"
+        },
+        "maxSlope": {
+          "type": "number",
+          "description": "The steepest slope it acts on.",
+          "default": 90,
+          "minimum": 0,
+          "maximum": 90,
+          "x-og-unit": "deg"
+        },
+        "slopeFade": {
+          "type": "number",
+          "description": "Degrees past either slope over which it fades out.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 90,
+          "x-og-unit": "deg"
+        }
+      },
+      "additionalProperties": false
+    },
+    "TerrainEditDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "An edit layer: hand edits laid over the heights, the control map and the holes as the stages before it left them, in metres about the terrain's centre. Positions are metres, never samples, and heights it does not state come from the ground it receives, so the edits hold when the seed, the samples or an earlier stage change; editing one re-runs this stage and the stages after it.",
+      "type": "object",
+      "properties": {
+        "mask": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EditMaskDesc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the layer acts; absent, everywhere.",
+          "default": null
+        },
+        "edits": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TerrainEditOp"
+          },
+          "description": "The edits, in order, each over what the one before it left.",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
     "TerrainStage": {
       "x-og-kind": "union",
       "x-og-module": "procgen",
@@ -23711,6 +24768,40 @@
           ],
           "additionalProperties": false,
           "x-og-payload": "PlotsDesc"
+        },
+        {
+          "description": "An edit layer over everything before it.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "edit"
+            },
+            "mask": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/EditMaskDesc"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Where the layer acts; absent, everywhere.",
+              "default": null
+            },
+            "edits": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TerrainEditOp"
+              },
+              "description": "The edits, in order, each over what the one before it left.",
+              "default": []
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "TerrainEditDesc"
         }
       ]
     },
@@ -24333,11 +25424,25 @@
               "type": "null"
             }
           ],
-          "description": "RGBA8 material control-map pages (`columns * rows * 4 * pages`), or null without a materials stage."
+          "description": "RGBA8 material control-map pages (`columns * rows * 4 * pages`) from the materials stage and paint stages, or null when no stage wrote one."
         },
         "settlement": {
           "$ref": "#/$defs/TerrainSettlement",
           "description": "What its roads and plots stages laid; empty lists without them."
+        },
+        "holes": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "One byte per cell (`(columns - 1) * (rows - 1)`, 1 cut out) from hole and fill edits, or null when no edit cut one: og.terrain.create's holes."
         }
       },
       "required": [
@@ -24348,7 +25453,8 @@
         "riverLength",
         "heights",
         "control",
-        "settlement"
+        "settlement",
+        "holes"
       ],
       "additionalProperties": false
     },

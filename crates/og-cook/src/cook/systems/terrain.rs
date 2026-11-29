@@ -82,8 +82,8 @@ impl Prepared {
 
     /// The surface made again, uncached, with `stage` seeing the heights
     /// after each stage that ran, by its name: the generator's
-    /// ([`og_worldgen::terrain::Recipe::run`]), then `edits` and
-    /// `districts` when the terrain has them.
+    /// ([`og_worldgen::terrain::Recipe::run`], its edit layers among
+    /// them), then `districts` when the terrain has them.
     pub(crate) fn staged(&self, stage: &mut dyn FnMut(&str, &[f32])) -> Result<Field, String> {
         self.make(&mut og_worldgen::graph::NoStore, stage)
             .map_err(|message| self.diagnostic(&message))
@@ -152,15 +152,6 @@ pub(crate) fn prepare(
         hash.write_u64(super::hash_bytes(&bytes));
         inputs.insert(path.clone(), bytes);
         paths.push(checked);
-    }
-    // Imported mesh operands can change without changing the declaration.
-    // Hash their actual projected geometry before any costly terrain stages.
-    for step in &doc.edits {
-        if let super::terrain_edit::Step::Stamp { triangles, .. } = step {
-            for value in triangles.iter().flatten().flat_map(|v| v.to_array()) {
-                hash.write_u32(value.to_bits());
-            }
-        }
     }
     if let Some(id) = &doc.preserve {
         hash.write_u64(super::field::get(&s.fields, id)?.hash);
@@ -270,7 +261,6 @@ pub(crate) struct TerrainDoc {
     pub generate: Option<og_api::wire::TerrainDesc>,
     pub heightfield: Option<super::super::generator::Heightfield>,
     pub preserve: Option<String>,
-    pub edits: Vec<super::terrain_edit::Step>,
     /// The control maps (asset paths), one per four layers.
     pub control: Vec<String>,
     /// The hole map (an asset path).
@@ -293,7 +283,6 @@ pub(crate) struct TerrainDoc {
 
 pub(crate) fn declaration(
     input: crate::cook::source_schemas::procedural::terrain::TerrainInput,
-    models: &crate::cook::formats::geometry::Models<'_>,
 ) -> Result<TerrainDoc, String> {
     use crate::cook::source_schemas::procedural::terrain::TerrainSource;
     let generate = input.generate.map(|d| d.0);
@@ -458,8 +447,25 @@ pub(crate) fn declaration(
     let (lod_spacing, lod_ring) = input.lod.map_or((0.0, 0), |l| {
         (l.spacing.unwrap_or(0.0), l.ring.unwrap_or(0))
     });
+    if let Some(layer) = generate
+        .iter()
+        .flat_map(|d| &d.stages)
+        .filter_map(|s| match s {
+            og_api::wire::TerrainStage::Edit(e) => Some(&e.edits),
+            _ => None,
+        })
+        .flatten()
+        .find_map(|e| match e {
+            og_api::wire::TerrainEditOp::Paint(p) => Some(p.layer),
+            _ => None,
+        })
+        .filter(|&l| l as usize >= layers.len().max(1))
+    {
+        return Err(format!(
+            "an edit paints layer {layer}: name an existing terrain material layer"
+        ));
+    }
     Ok(TerrainDoc {
-        edits: super::terrain_edit::prepare(input.edits.unwrap_or_default(), layers.len(), models)?,
         heightmap,
         heightfield,
         height,
@@ -859,9 +865,34 @@ pub(crate) fn field(
             }
             None => None,
         };
-        let recipe = og_generation::terrain_recipe(d, heights, preserve)?;
+        let mut recipe = og_generation::terrain_recipe(d, heights, preserve)?;
+        let tiled = og_generation::terrain_tiled(d, recipe.clone())?;
+        // An untiled recipe's edits start from the source's holes, and from
+        // its control images when they are a page per four layers of the
+        // samples; a tiled world cuts with its holes image.
+        let images = control()?;
+        if tiled.is_none() {
+            recipe.holes = holes(d.columns, d.rows)?.map(Into::into);
+            let paints = d.stages.iter().any(|s| {
+                matches!(s, og_api::wire::TerrainStage::Edit(e)
+                    if e.edits.iter().any(|o| matches!(o, og_api::wire::TerrainEditOp::Paint(_))))
+            });
+            match &images {
+                Some(c) if [c.width, c.height] == [d.columns, d.rows] => {
+                    recipe.control = Some(c.rgba.clone());
+                }
+                Some(c) if paints => {
+                    return Err(format!(
+                        "an edit paints over control images of {} × {}: they need the terrain's {} × {} samples",
+                        c.width, c.height, d.columns, d.rows
+                    ));
+                }
+                _ => {}
+            }
+            recipe.check()?;
+        }
         // A tiled world: its macro level, then each tile in parallel.
-        let (made, columns, rows) = match og_generation::terrain_tiled(d, recipe.clone())? {
+        let (made, columns, rows) = match tiled {
             Some(t) => (t.run(store, stage)?, t.columns(), t.rows()),
             None => (recipe.run(store, stage)?, d.columns, d.rows),
         };
@@ -883,57 +914,38 @@ pub(crate) fn field(
                     rgba: rgba.into(),
                 })
             }
-            None => control()?,
+            None => images,
         };
-        return edited(
-            Field {
-                columns,
-                rows,
-                heights: made.heights,
-                control,
-                holes: holes(columns, rows)?,
-                size,
-                exr: false,
-                generated: Some((d.sea, made.river_length)),
-                settled,
-                water: made.water.as_ref().map(|w| Water::of(w, size)),
+        return Ok(Field {
+            columns,
+            rows,
+            heights: made.heights,
+            control,
+            holes: match made.holes {
+                Some(h) => Some(h).filter(|h| h.iter().any(|&v| v != 0)),
+                None => holes(columns, rows)?,
             },
-            &doc.edits,
-            stage,
-        );
+            size,
+            exr: false,
+            generated: Some((d.sea, made.river_length)),
+            settled,
+            water: made.water.as_ref().map(|w| Water::of(w, size)),
+        });
     }
     let map = base.expect("an ungenerated terrain has a source");
     stage("source", &map.values);
-    edited(
-        Field {
-            columns: map.columns,
-            rows: map.rows,
-            heights: map.values,
-            control: control()?,
-            holes: holes(map.columns, map.rows)?,
-            size: size_of(map.columns, map.rows),
-            exr: map.exr,
-            generated: None,
-            settled: None,
-            water: None,
-        },
-        &doc.edits,
-        stage,
-    )
-}
-
-/// `field` with the terrain's edits applied, which `stage` sees as `edits`.
-fn edited(
-    field: Field,
-    edits: &[super::terrain_edit::Step],
-    stage: &mut dyn FnMut(&str, &[f32]),
-) -> Result<Field, String> {
-    if edits.is_empty() {
-        return Ok(field);
-    }
-    let field = super::terrain_edit::apply(field, edits)?;
-    stage("edits", &field.heights);
-    Ok(field)
+    Ok(Field {
+        columns: map.columns,
+        rows: map.rows,
+        heights: map.values,
+        control: control()?,
+        holes: holes(map.columns, map.rows)?,
+        size: size_of(map.columns, map.rows),
+        exr: map.exr,
+        generated: None,
+        settled: None,
+        water: None,
+    })
 }
 
 pub(crate) fn cook_terrain(

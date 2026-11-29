@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { og, type BuildingDesc, type BuildingRoof, type CaveDesc, type FractureDesc, type ModularDesc, type PlaceDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainDesc, type TerrainVolume } from "@origingame/engine";
+import { og, type BuildingDesc, type BuildingRoof, type CaveDesc, type FractureDesc, type ModularDesc, type PlaceDesc, type PlaceEdit, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainDesc, type TerrainVolume } from "@origingame/engine";
 import { createEngine, type Engine, type GameToken } from "../../src/runtime.ts";
 import { readConfig } from "../../shell/page.ts";
 
@@ -148,7 +148,8 @@ if (which === "startup") {
     poisson: { seed: number; width: number; height: number; radius: number; attempts: number; maxPoints: number };
     bsp: { seed: number };
     place: PlacePin;
-    heightmap: { generated: TerrainDesc; tiled: TerrainDesc; processed: TerrainDesc };
+    placeEdits: PlaceEdit[];
+    heightmap: { generated: TerrainDesc; tiled: TerrainDesc; processed: TerrainDesc; edited: TerrainDesc };
     terrainVolume: { subdivide: number; step: number; volumes: TerrainVolume[] };
     plants: PlantDesc[];
     fracture: FractureDesc;
@@ -220,6 +221,15 @@ if (which === "startup") {
     fields: Float32Array.from(fieldNoise.flatMap((n) => Array.from(lattice(n)))),
   }));
   if (placed.count < 50 || placed.instances.length !== placed.count * 32) throw new Error("the place pin must place 32-byte instances");
+  // The same layers with hand edits: an erased clearing, rocks kept to a
+  // strip, and a pin that clears its kind along a path and around it.
+  const edited = must(og.procgen.place({
+    ...place,
+    heights: lattice(heightNoise),
+    fields: Float32Array.from(fieldNoise.flatMap((n) => Array.from(lattice(n)))),
+    edits: pin.placeEdits,
+  }));
+  if (edited.count === 0 || edited.count >= placed.count) throw new Error("the place edits pin must erase copies and pin one");
   // The terrain generator og cook shares: noise, island mask, erosion,
   // thermal, terraces, shore, rivers and biomes; then the same stages over
   // that field as authored heights, with a border kept and a channel carved.
@@ -234,6 +244,12 @@ if (which === "startup") {
   const tile = must(og.procgen.terrainTile(pin.heightmap.tiled, 1, 0));
   if (tiled.columns !== 65 || !tiled.control || tile.columns !== 33 || !(tiled.riverLength > 0)) {
     throw new Error("the tiled pin must join 2 x 2 tiles of 33 samples with biomes and rivers");
+  }
+  // Edit layers over the generated heights: every op, masks, paint after
+  // the materials and a hole partly filled again.
+  const sculpted = must(og.procgen.heightmap(pin.heightmap.edited, generated.heights));
+  if (!sculpted.control || !sculpted.holes || !sculpted.holes.includes(1)) {
+    throw new Error("the edited heightmap pin must paint and cut holes");
   }
   // Caves, a cave field and an arch carved into the generated heights: the
   // mesh and the terrain's hole mask.
@@ -325,6 +341,7 @@ if (which === "startup") {
     simplex3: fnv(f32s(grid("simplex", true))),
     poisson: fnv(f32s(poisson.flatMap((p) => [p.x, p.y]))),
     place: fnv(placed.instances),
+    placeEdited: fnv(edited.instances),
     bsp: fnv(must(og.procgen.bsp({ seed: pin.bsp.seed })).cells),
     wfc: fnv(wfcBytes),
     wfcChunked: fnv(u32s(Array.from(wfcChunked.tiles, (t, i) => t * 4 + wfcChunked.rotations[i]!))),
@@ -341,6 +358,7 @@ if (which === "startup") {
     heightmapProcessed: fnv(f32s(processed.heights)),
     heightmapTiled: fnv([...f32s(tiled.heights), ...(tiled.control ?? [])]),
     terrainTile: fnv([...f32s(tile.heights), ...(tile.control ?? [])]),
+    heightmapEdited: fnv([...f32s(sculpted.heights), ...(sculpted.control ?? []), ...(sculpted.holes ?? [])]),
     terrainVolume: fnv([...f32s(carved.positions), ...f32s(carved.normals), ...u32s(carved.indices), ...carved.holes, ...u32s([carved.cut])]),
     building: fnv(buildings.flat()),
     modular: fnv(modularBytes),
