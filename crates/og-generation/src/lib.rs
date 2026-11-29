@@ -353,6 +353,7 @@ pub fn og_procgen_wfc(desc: Option<&[u8]>) -> Result<wire::WfcResult, String> {
         allowed: d.allowed,
         wrap: d.wrap,
         attempts: d.attempts.clamp(1, 1000),
+        chunk: 0,
     })
     .map_err(|e| e.reason().to_string())?;
     Ok(wire::WfcResult {

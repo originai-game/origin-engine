@@ -34,6 +34,10 @@ pub struct Wfc {
     pub wrap: bool,
     /// Tries before refusing, each on the seed's fork `attempt-<n>`.
     pub attempts: u32,
+    /// Solve in square chunks of this many cells a side, each on its own
+    /// fork of the seed with the cells of chunks already solved fixed
+    /// ([`collapse_chunks`]); 0 solves the grid at once.
+    pub chunk: u32,
 }
 
 /// What [`wfc`] made: per cell (row-major from the top) its tile and rotation.
@@ -51,7 +55,172 @@ struct Variant {
     rot: u32,
     sockets: [u32; 4],
     weight: f64,
-    w_log_w: f64,
+}
+
+/// What [`collapse`] solves: a grid of cells, each to become one of
+/// `weights.len()` variants (tiles, turned tiles or overlapping patterns),
+/// where `compat[d][a]` lists the variants that may sit in direction `d`
+/// (0 up, 1 right, 2 down, 3 left) of variant `a`. At most 1,024 variants.
+pub struct Adjacency<'a> {
+    pub width: u32,
+    pub height: u32,
+    /// Edges wrap around.
+    pub wrap: bool,
+    /// Each variant's weight; zero or non-finite is drawn only when no
+    /// positive weight is left in the cell.
+    pub weights: &'a [f64],
+    pub compat: &'a [Vec<Vec<u16>>; 4],
+}
+
+/// [`collapse`] up to `attempts` times, the first on `seed` and each later
+/// one on its fork `attempt-<n>`: the variant of every cell and the try that
+/// succeeded (from 1), or the cell the last try ran out of variants at.
+pub fn collapse_tries(
+    seed: u32,
+    attempts: u32,
+    model: &Adjacency,
+    domains: &[(usize, Vec<u16>)],
+    fixed: &[(usize, usize)],
+) -> std::result::Result<(Vec<usize>, u32), usize> {
+    let root = Rng::new(seed);
+    let mut last = 0;
+    for attempt in 1..=attempts.max(1) {
+        let mut rng = if attempt == 1 {
+            root
+        } else {
+            root.fork(&format!("attempt-{attempt}"))
+        };
+        match collapse(&mut rng, model, domains, fixed) {
+            Ok(cells) => return Ok((cells, attempt)),
+            Err(cell) => last = cell,
+        }
+    }
+    Err(last)
+}
+
+/// The most cells [`collapse`] solves at once.
+pub const MAX_SOLVE_CELLS: u64 = 1 << 20;
+/// The most cells [`collapse_chunks`] solves in chunks.
+pub const MAX_CHUNKED_CELLS: u64 = 1 << 24;
+/// Unsolved cells a chunk solves past each edge and discards, and the
+/// solved cells around it a failed chunk solves again. Overlapping model,
+/// an 8 × 8 rooms sample (n 3, 75 patterns), 64 × 48 in 12- and 16-cell
+/// chunks, 20 seeds: a margin of 1 solved 15 of 40 grids, 4 solved 29 and
+/// 6 solved 35. A margin of 4 with the re-solve solved all 80 grids of 40
+/// seeds, and all 80 of a 34-pattern sample with a fixed cell.
+const CHUNK_MARGIN: usize = 4;
+
+/// [`collapse_tries`] over `model`'s grid in `chunk` × `chunk` chunks, row by
+/// row from the top left, so a grid larger than one solve can hold is filled
+/// and each chunk costs its own cells only. Chunk `[cx, cy]` solves on the
+/// seed's fork `chunk-<cx>-<cy>` over its cells plus one cell on every side
+/// inside the grid: the cells of chunks already solved are fixed there, so
+/// every edge between two chunks fits, and the unsolved ring ahead keeps
+/// the next chunk's border satisfiable. Returns every cell's variant and the
+/// most tries a chunk took, or the chunk and cell the last try of a chunk
+/// ran out at. `chunk` 0 or covering the grid is one [`collapse_tries`];
+/// a wrapped model needs that.
+pub fn collapse_chunks(
+    seed: u32,
+    attempts: u32,
+    model: &Adjacency,
+    domains: &[(usize, Vec<u16>)],
+    fixed: &[(usize, usize)],
+    chunk: u32,
+) -> std::result::Result<(Vec<usize>, u32), ([u32; 2], usize)> {
+    let (w, h) = (model.width as usize, model.height as usize);
+    let c = chunk as usize;
+    if c == 0 || (c >= w && c >= h) {
+        return collapse_tries(seed, attempts, model, domains, fixed)
+            .map_err(|cell| ([0, 0], cell));
+    }
+    let mut domain_of: Vec<Option<usize>> = vec![None; w * h];
+    for (i, (cell, _)) in domains.iter().enumerate() {
+        domain_of[*cell] = Some(i);
+    }
+    let mut fixed_of: Vec<Option<usize>> = vec![None; w * h];
+    for &(cell, v) in fixed {
+        fixed_of[cell] = Some(v);
+    }
+    let mut out: Vec<Option<usize>> = vec![None; w * h];
+    let root = Rng::new(seed);
+    let mut most = 1;
+    let m = CHUNK_MARGIN;
+    for cy in 0..h.div_ceil(c) {
+        for cx in 0..w.div_ceil(c) {
+            let (x0, y0) = (cx * c, cy * c);
+            let (x1, y1) = ((x0 + c).min(w), (y0 + c).min(h));
+            let label = format!("chunk-{cx}-{cy}");
+            let mut failed = 0;
+            // First the chunk alone; then the chunk with the solved cells
+            // within the margin solved again.
+            for reopen in [0, m] {
+                let (rx0, ry0) = (x0.saturating_sub(reopen), y0.saturating_sub(reopen));
+                let (rx1, ry1) = ((x1 + reopen).min(w), (y1 + reopen).min(h));
+                let (sx0, sy0) = (rx0.saturating_sub(m), ry0.saturating_sub(m));
+                let (sx1, sy1) = ((rx1 + m).min(w), (ry1 + m).min(h));
+                let sw = sx1 - sx0;
+                let inner = |x: usize, y: usize| x >= rx0 && x < rx1 && y >= ry0 && y < ry1;
+                let mut sub_domains = Vec::new();
+                let mut sub_fixed = Vec::new();
+                for y in sy0..sy1 {
+                    for x in sx0..sx1 {
+                        let (g, l) = (y * w + x, (y - sy0) * sw + (x - sx0));
+                        let solved = if inner(x, y) { None } else { out[g] };
+                        if let Some(v) = fixed_of[g].or(solved) {
+                            sub_fixed.push((l, v));
+                        } else if let Some(i) = domain_of[g] {
+                            sub_domains.push((l, domains[i].1.clone()));
+                        }
+                    }
+                }
+                let sub = Adjacency {
+                    width: sw as u32,
+                    height: (sy1 - sy0) as u32,
+                    wrap: false,
+                    weights: model.weights,
+                    compat: model.compat,
+                };
+                let fork = if reopen == 0 {
+                    label.clone()
+                } else {
+                    format!("{label}-reopened")
+                };
+                match collapse_tries(
+                    root.fork(&fork).seed(),
+                    attempts,
+                    &sub,
+                    &sub_domains,
+                    &sub_fixed,
+                ) {
+                    Ok((cells, attempt)) => {
+                        most = most.max(attempt);
+                        for y in ry0..ry1 {
+                            for x in rx0..rx1 {
+                                let g = y * w + x;
+                                let chunk_cell = x >= x0 && x < x1 && y >= y0 && y < y1;
+                                if chunk_cell || out[g].is_some() {
+                                    out[g] = Some(cells[(y - sy0) * sw + (x - sx0)]);
+                                }
+                            }
+                        }
+                        failed = 0;
+                        break;
+                    }
+                    Err(l) => failed = (sy0 + l / sw) * w + sx0 + l % sw,
+                }
+            }
+            if out[y0 * w + x0].is_none() {
+                return Err(([cx as u32, cy as u32], failed));
+            }
+        }
+    }
+    Ok((
+        out.into_iter()
+            .map(|v| v.expect("every chunk solved"))
+            .collect(),
+        most,
+    ))
 }
 
 /// Deterministic min-heap entry ordered by `(entropy_bits, cell_index)`.
@@ -94,6 +263,45 @@ fn rotate_sockets(s: [u32; 4], r: u32) -> [u32; 4] {
     ]
 }
 
+/// The simple tiled model of a [`Wfc`] as an [`Adjacency`]'s parts: its
+/// variants (a tile and a unique quarter turn), their weights and
+/// compatibility lists, each cell's domain and the fixed cells.
+pub struct Tiled {
+    /// Each variant's `(tile, quarter_turns)`.
+    pub variants: Vec<(u32, u32)>,
+    pub weights: Vec<f64>,
+    pub compat: [Vec<Vec<u16>>; 4],
+    /// `(cell, variants it may take)` for each restricted cell.
+    pub domains: Vec<(usize, Vec<u16>)>,
+    /// `(cell, variant)` decided before the first draw.
+    pub fixed: Vec<(usize, usize)>,
+    /// The quarter turn each fixed cell asked for.
+    turns: Vec<(usize, u32)>,
+}
+
+impl Tiled {
+    /// What a solve's variant per cell means: each cell's tile and turn.
+    pub fn out(&self, desc: &Wfc, cells: &[usize], attempt: u32) -> WfcOut {
+        let mut tiles = Vec::with_capacity(cells.len());
+        let mut rotations = Vec::with_capacity(cells.len());
+        for &v in cells {
+            tiles.push(self.variants[v].0);
+            rotations.push(self.variants[v].1);
+        }
+        // Preserve exact requested quarter turns on symmetric fixed cells.
+        for &(idx, rot) in &self.turns {
+            if desc.tiles[tiles[idx] as usize].rotations {
+                rotations[idx] = rot;
+            }
+        }
+        WfcOut {
+            tiles,
+            rotations,
+            attempt,
+        }
+    }
+}
+
 /// Wave function collapse, the simple tiled model: every cell starts as every
 /// variant (a tile and a unique rotation); the cell with lowest Shannon
 /// entropy (ties broken deterministically by per-cell noise) collapses to one
@@ -101,13 +309,72 @@ fn rotate_sockets(s: [u32; 4], r: u32) -> [u32; 4] {
 /// counts. Contradictions backtrack before restarting on a fork of the seed,
 /// up to `attempts` tries.
 pub fn wfc(desc: &Wfc) -> Result<WfcOut> {
+    let chunked = desc.chunk > 0 && (desc.chunk < desc.width || desc.chunk < desc.height);
+    if chunked && desc.wrap {
+        return Err(Error::new(
+            ErrorKind::Invalid,
+            "WFC: a wrapped grid is solved at once: chunk must be 0",
+        ));
+    }
+    if u64::from(desc.chunk).pow(2) > MAX_SOLVE_CELLS {
+        return Err(Error::new(
+            ErrorKind::Invalid,
+            format!("WFC: chunk {} is more than 1,024 cells a side", desc.chunk),
+        ));
+    }
+    let model = tiled(
+        desc,
+        if chunked {
+            MAX_CHUNKED_CELLS
+        } else {
+            MAX_SOLVE_CELLS
+        },
+    )?;
+    let adjacency = Adjacency {
+        width: desc.width,
+        height: desc.height,
+        wrap: desc.wrap,
+        weights: &model.weights,
+        compat: &model.compat,
+    };
+    match collapse_chunks(
+        desc.seed,
+        desc.attempts,
+        &adjacency,
+        &model.domains,
+        &model.fixed,
+        desc.chunk,
+    ) {
+        Ok((cells, attempt)) => Ok(model.out(desc, &cells, attempt)),
+        Err((at, cell)) => Err(Error::new(
+            ErrorKind::Invalid,
+            format!(
+                "WFC: no tiling in {} tries{}; the last ran out of tiles at cell ({}, {}): the sockets may not fit",
+                desc.attempts.max(1),
+                if chunked {
+                    format!(" of chunk ({}, {})", at[0], at[1])
+                } else {
+                    String::new()
+                },
+                cell % desc.width as usize,
+                cell / desc.width as usize
+            ),
+        )),
+    }
+}
+
+/// `desc`'s simple tiled model, refused past `max_cells` cells, for no
+/// tiles, bad domains or fixed cells.
+pub fn tiled(desc: &Wfc, max_cells: u64) -> Result<Tiled> {
     let cells_u64 = u64::from(desc.width).saturating_mul(u64::from(desc.height));
-    if cells_u64 == 0 || cells_u64 > (1 << 20) {
+    if cells_u64 == 0 || cells_u64 > max_cells {
         return Err(Error::new(
             ErrorKind::Invalid,
             format!(
-                "WFC: the grid is {} x {}; it must have 1 to 1,048,576 cells",
-                desc.width, desc.height
+                "WFC: the grid is {} x {}; it must have 1 to {} cells",
+                desc.width,
+                desc.height,
+                thousands(max_cells)
             ),
         ));
     }
@@ -151,11 +418,6 @@ pub fn wfc(desc: &Wfc) -> Result<WfcOut> {
         } else {
             raw_w / unique.len() as f64
         };
-        let w_log_w = if share > 0.0 {
-            share * f64::from(math::ln(share as f32))
-        } else {
-            0.0
-        };
         let base = variants.len();
         for (r, turned) in &unique {
             variants.push(Variant {
@@ -163,7 +425,6 @@ pub fn wfc(desc: &Wfc) -> Result<WfcOut> {
                 rot: *r,
                 sockets: *turned,
                 weight: share,
-                w_log_w,
             });
         }
         for r in 0..turns {
@@ -229,46 +490,40 @@ pub fn wfc(desc: &Wfc) -> Result<WfcOut> {
         fixed.push((y as usize * w + x as usize, v, r_mod));
     }
 
-    let root = Rng::new(desc.seed);
-    let mut last = (0, 0);
-    for attempt in 1..=desc.attempts.max(1) {
-        let mut rng = if attempt == 1 {
-            root
-        } else {
-            root.fork(&format!("attempt-{attempt}"))
-        };
-        match solve(&mut rng, desc, &variants, &compat, &fixed, &desc.allowed) {
-            Ok(cells) => {
-                let mut tiles = Vec::with_capacity(cells.len());
-                let mut rotations = Vec::with_capacity(cells.len());
-                for &v in &cells {
-                    tiles.push(variants[v].tile);
-                    rotations.push(variants[v].rot);
-                }
-                // Preserve exact requested quarter turns on symmetric fixed cells.
-                for &(idx, _, rot) in &fixed {
-                    if desc.tiles[tiles[idx] as usize].rotations {
-                        rotations[idx] = rot;
-                    }
-                }
-                return Ok(WfcOut {
-                    tiles,
-                    rotations,
-                    attempt,
-                });
-            }
-            Err(cell) => last = (cell % w, cell / w),
+    let weights: Vec<f64> = variants.iter().map(|v| v.weight).collect();
+    let domains: Vec<(usize, Vec<u16>)> = desc
+        .allowed
+        .iter()
+        .enumerate()
+        .map(|(c, domain)| {
+            let vs = (0..n)
+                .filter(|&v| domain.contains(&variants[v].tile))
+                .map(|v| v as u16)
+                .collect();
+            (c, vs)
+        })
+        .collect();
+    Ok(Tiled {
+        variants: variants.iter().map(|v| (v.tile, v.rot)).collect(),
+        weights,
+        compat,
+        domains,
+        fixed: fixed.iter().map(|&(c, v, _)| (c, v)).collect(),
+        turns: fixed.iter().map(|&(c, _, r)| (c, r)).collect(),
+    })
+}
+
+/// `n` with a comma between each three digits.
+fn thousands(n: u64) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
         }
+        out.push(ch);
     }
-    Err(Error::new(
-        ErrorKind::Invalid,
-        format!(
-            "WFC: no tiling in {} tries; the last ran out of tiles at cell ({}, {}): the sockets may not fit",
-            desc.attempts.max(1),
-            last.0,
-            last.1
-        ),
-    ))
+    out
 }
 
 #[inline]
@@ -321,7 +576,9 @@ struct Solver<'a> {
     wrap: bool,
     n: usize,
     words: usize,
-    variants: &'a [Variant],
+    weights: &'a [f64],
+    /// Each variant's `weight · ln(weight)`, 0 for a weight that is not positive.
+    w_log_w: Vec<f64>,
     compat: &'a [Vec<Vec<u16>>; 4],
     /// Bitset of remaining variants per cell (`cells * words`).
     wave: Vec<u64>,
@@ -350,11 +607,25 @@ impl<'a> Solver<'a> {
         w: usize,
         h: usize,
         wrap: bool,
-        variants: &'a [Variant],
+        weights: &'a [f64],
         compat: &'a [Vec<Vec<u16>>; 4],
     ) -> Self {
         let cells = w * h;
-        let n = variants.len();
+        let n = weights.len();
+        let weights_ok: Vec<f64> = weights
+            .iter()
+            .map(|&w| if w.is_finite() && w > 0.0 { w } else { 0.0 })
+            .collect();
+        let w_log_w: Vec<f64> = weights_ok
+            .iter()
+            .map(|&w| {
+                if w > 0.0 {
+                    w * f64::from(math::ln(w as f32))
+                } else {
+                    0.0
+                }
+            })
+            .collect();
         let words = n.div_ceil(64);
         let mut full = vec![!0u64; words];
         if !n.is_multiple_of(64) {
@@ -377,9 +648,12 @@ impl<'a> Solver<'a> {
             support.extend_from_slice(&base_sup);
         }
 
-        let total_w: f64 = variants.iter().map(|v| v.weight).sum();
-        let total_w_log_w: f64 = variants.iter().map(|v| v.w_log_w).sum();
-        let total_pos = variants.iter().filter(|v| v.weight > 0.0).count() as u16;
+        let total_w: f64 = weights.iter().filter(|&&w| w.is_finite() && w > 0.0).sum();
+        let total_w_log_w: f64 = w_log_w.iter().sum();
+        let total_pos = weights
+            .iter()
+            .filter(|&&w| w.is_finite() && w > 0.0)
+            .count() as u16;
 
         let mut tie = Vec::with_capacity(cells);
         for _ in 0..cells {
@@ -392,7 +666,8 @@ impl<'a> Solver<'a> {
             wrap,
             n,
             words,
-            variants,
+            weights,
+            w_log_w,
             compat,
             wave,
             support,
@@ -419,6 +694,13 @@ impl<'a> Solver<'a> {
             }
         }
         s
+    }
+
+    /// Variant `v`'s weight, 0 when it is not positive and finite.
+    #[inline]
+    fn weights_ok(&self, v: usize) -> f64 {
+        let w = self.weights[v];
+        if w.is_finite() && w > 0.0 { w } else { 0.0 }
     }
 
     #[inline]
@@ -451,11 +733,11 @@ impl<'a> Solver<'a> {
         }
         *word &= !bit;
         self.count[c] -= 1;
-        let var = self.variants[v];
-        if var.weight > 0.0 {
+        let weight = self.weights[v];
+        if weight.is_finite() && weight > 0.0 {
             self.pos_count[c] -= 1;
-            self.sum_w[c] = (self.sum_w[c] - var.weight).max(0.0);
-            self.sum_w_log_w[c] -= var.w_log_w;
+            self.sum_w[c] = (self.sum_w[c] - weight).max(0.0);
+            self.sum_w_log_w[c] -= self.w_log_w[v];
         }
         self.trail.push((c, v));
         self.stack.push((c, v));
@@ -524,11 +806,11 @@ impl<'a> Solver<'a> {
             let word = &mut self.wave[c * self.words + (v >> 6)];
             *word |= 1u64 << (v & 63);
             self.count[c] += 1;
-            let var = self.variants[v];
-            if var.weight > 0.0 {
+            let weight = self.weights[v];
+            if weight.is_finite() && weight > 0.0 {
                 self.pos_count[c] += 1;
-                self.sum_w[c] += var.weight;
-                self.sum_w_log_w[c] += var.w_log_w;
+                self.sum_w[c] += weight;
+                self.sum_w_log_w[c] += self.w_log_w[v];
             }
             if self.count[c] > 1 {
                 let e = self.entropy(c);
@@ -579,23 +861,32 @@ impl<'a> Solver<'a> {
     }
 }
 
-/// One solve attempt with bounded chronological backtracking.
-fn solve(
+/// One solve of `model` with bounded chronological backtracking, drawing
+/// from `rng`: the variant of every cell (row-major from the top), or the
+/// cell that ran out of variants. `domains` restricts `(cell, variants)`;
+/// `fixed` decides `(cell, variant)` pairs before the first draw.
+pub fn collapse(
     rng: &mut Rng,
-    desc: &Wfc,
-    variants: &[Variant],
-    compat: &[Vec<Vec<u16>>; 4],
-    fixed: &[(usize, usize, u32)],
-    allowed: &[Vec<u32>],
+    model: &Adjacency,
+    domains: &[(usize, Vec<u16>)],
+    fixed: &[(usize, usize)],
 ) -> std::result::Result<Vec<usize>, usize> {
-    let (w, h, wrap) = (desc.width as usize, desc.height as usize, desc.wrap);
-    let mut s = Solver::new(rng, w, h, wrap, variants, compat);
+    let (w, h, wrap) = (model.width as usize, model.height as usize, model.wrap);
+    let variants = model.weights;
+    let mut s = Solver::new(rng, w, h, wrap, variants, model.compat);
     let cells = w * h;
     let n = variants.len();
 
-    for (c, domain) in allowed.iter().enumerate() {
-        for (v, variant) in variants.iter().enumerate() {
-            if !domain.contains(&variant.tile) {
+    let mut keep = vec![false; n];
+    for &(c, ref domain) in domains {
+        keep.fill(false);
+        for &v in domain {
+            if let Some(k) = keep.get_mut(usize::from(v)) {
+                *k = true;
+            }
+        }
+        for (v, &kept) in keep.iter().enumerate() {
+            if !kept {
                 s.banish(c, v)?;
             }
         }
@@ -621,7 +912,7 @@ fn solve(
     }
 
     // Apply fixed cells before the first draw.
-    for &(c, v, _) in fixed {
+    for &(c, v) in fixed {
         if !s.has(c, v) {
             return Err(c);
         }
@@ -643,7 +934,7 @@ fn solve(
         let has_pos = s.pos_count[c] > 0;
         for (v, wt) in weights.iter_mut().enumerate() {
             *wt = if s.has(c, v) {
-                if has_pos { variants[v].weight } else { 1.0 }
+                if has_pos { s.weights_ok(v) } else { 1.0 }
             } else {
                 0.0
             };

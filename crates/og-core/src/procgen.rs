@@ -18,7 +18,10 @@ mod wfc;
 
 pub use bsp::{BspDesc, BspLayout, CellRect, bsp_rooms};
 pub use poisson::{PoissonInput, poisson_disk, poisson_disk_ex, poisson_disk_in};
-pub use wfc::{Wfc, WfcOut, WfcTile, wfc};
+pub use wfc::{
+    Adjacency, MAX_CHUNKED_CELLS, MAX_SOLVE_CELLS, Tiled, Wfc, WfcOut, WfcTile, collapse,
+    collapse_chunks, collapse_tries, tiled, wfc,
+};
 
 /// The index of a weight drawn in proportion to it (one draw), among the
 /// positive finite weights; `None` when there is none.
