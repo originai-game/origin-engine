@@ -227,6 +227,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     continue;
                 }
                 seen.push(mesh);
+                // The coarser levels it draws (scatter_picks).
+                let picks = lods.and_then(|l| l.parts.get(k)).map_or(Vec::new(), |l| {
+                    crate::world::assets::models::scatter_picks(&rs.scene, mesh, l)
+                });
                 // Placed with the impostor's bake, or standing at the
                 // model's origin as made, with the part's own levels.
                 let placed = lods
@@ -236,9 +240,9 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                         let made = model.iter().filter(|p| p.0 == mesh);
                         made.clone().all(|p| p.2 == glam::Mat4::IDENTITY).then(|| {
                             let mut levels = [None; 2];
-                            let own = lods.and_then(|l| l.parts.get(k)).into_iter().flatten();
-                            for (to, &level) in levels.iter_mut().zip(own) {
-                                *to = Some(level);
+                            let own = lods.and_then(|l| l.parts.get(k));
+                            for (to, &p) in levels.iter_mut().zip(&picks) {
+                                *to = own.map(|o| o[p]);
                             }
                             (mesh, levels)
                         })
@@ -249,6 +253,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                         material,
                         levels,
                         std::array::from_fn(|level| {
+                            let level = picks.get(level).map_or(level, |p| *p);
                             lods.map(|l| l.material(k, level + 1, material))
                         }),
                     )),
@@ -279,7 +284,14 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 .models
                 .get(&model)
                 .and_then(|p| p.iter().position(|p| p.0 == mesh));
+            let picks = part
+                .zip(lods)
+                .and_then(|(p, l)| l.parts.get(p))
+                .map_or(Vec::new(), |l| {
+                    crate::world::assets::models::scatter_picks(&rs.scene, mesh, l)
+                });
             let lod_materials = std::array::from_fn(|level| {
+                let level = picks.get(level).map_or(level, |p| *p);
                 part.and_then(|p| lods.map(|l| l.material(p, level + 1, material)))
             });
             let impostor = lods.and_then(|l| l.impostor.map(|i| i.0));

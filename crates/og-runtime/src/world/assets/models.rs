@@ -294,6 +294,34 @@ pub(super) fn add_gltf(
     Ok(index)
 }
 
+/// Which of a part's coarser `levels` (finest first) a scattered copy of
+/// `mesh` draws, by index: all when they fit in a scatter's two
+/// (`og_render::scatter_cull::SCATTER_LEVELS`), else the coarsest and the
+/// one whose triangles are nearest the geometric mean of the mesh's and
+/// the coarsest's, so the three stand evenly apart in triangles (a plant's
+/// 48k, 2.6k and a few hundred) and the copies reach the coarsest before
+/// their card.
+pub(crate) fn scatter_picks(
+    scene: &og_render::RenderScene,
+    mesh: og_render::MeshHandle,
+    levels: &[(og_render::MeshHandle, f32)],
+) -> Vec<usize> {
+    if levels.len() <= 2 {
+        return (0..levels.len()).collect();
+    }
+    let tris =
+        |m: og_render::MeshHandle| scene.mesh(m).map_or(1, |d| d.indices.len() / 3).max(1) as f64;
+    let last = levels.len() - 1;
+    let mean = (tris(mesh).ln() + tris(levels[last].0).ln()) * 0.5;
+    let middle = (0..last)
+        .min_by(|&a, &b| {
+            let off = |k: usize| (tris(levels[k].0).ln() - mean).abs();
+            off(a).total_cmp(&off(b))
+        })
+        .unwrap_or(0);
+    vec![middle, last]
+}
+
 /// Place each primitive in the same model space used by its impostor bake,
 /// and its coarser levels (`levels`: per part, each level's mesh and its
 /// error at the part's scale) with it.
@@ -314,7 +342,9 @@ fn scatter_meshes(
         let placements: Vec<_> = parts.iter().filter(|p| p.0 == mesh).map(|p| p.2).collect();
         // A level's error where the part is placed largest.
         let mut lods = [None; 2];
-        for (k, to) in lods.iter_mut().enumerate() {
+        let first = parts.iter().zip(levels).find(|(p, _)| p.0 == mesh);
+        let picks = first.map_or(Vec::new(), |(_, l)| scatter_picks(scene, mesh, l));
+        for (&k, to) in picks.iter().zip(lods.iter_mut()) {
             let placed = parts.iter().zip(levels).filter(|(p, _)| p.0 == mesh);
             let level: Option<Vec<_>> = placed.map(|(_, l)| l.get(k).copied()).collect();
             let Some(level) = level.filter(|l| !l.is_empty()) else {

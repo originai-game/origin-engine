@@ -22,7 +22,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 mod bindings;
 mod bundles;
 mod closure;
-mod models;
+pub(crate) mod models;
 mod recovery;
 mod release;
 mod sound;

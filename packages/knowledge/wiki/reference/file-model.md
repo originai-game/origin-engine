@@ -9,7 +9,7 @@ Also known as: procedural tree, plant, foliage, vegetation, generated model, mes
 
 #### Example: `content/models/pine.ts`
 
-A worked example `og api gen` cooks: `base/models/pine` (model, 1 cooked output).
+A worked example `og api gen` cooks: `base/models/pine` (model, 4 cooked outputs).
 
 ```ts
 import { file } from "@origingame/engine/author";

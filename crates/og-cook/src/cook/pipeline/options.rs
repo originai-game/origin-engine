@@ -364,6 +364,14 @@ pub(crate) fn mesh_for(s: &Source, options: &CookOptions) -> Result<MeshOptions,
             .for_input(s.settings.model().map(|d| &d.options)),
     }
     .map_err(CookError)?;
+    // A plant bakes its impostor unless it says otherwise: a wood's far
+    // copies draw as cards (impostor.rs).
+    if let Some(model) = &s.authored_model
+        && model.grows_plant()
+        && model.options().and_then(|o| o.impostor).is_none()
+    {
+        m.impostor = Some(model::ImpostorBake::default());
+    }
     if conform_off(s, options) {
         m.conform = None;
     }

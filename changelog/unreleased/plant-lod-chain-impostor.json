@@ -1,0 +1,12 @@
+{
+  "breaking": [
+    {
+      "member": "file.model",
+      "change": "A plant item cooks a level-of-detail chain down to a few hundred triangles: after the kite level, far levels keep the thickest thirty-second and sixty-fourth of its limbs and as many leaves, each larger (a 48k-triangle pine draws 31k, 654, 330 and fewer). A model with a plant also bakes its octahedral impostor unless options.impostor is false, adding its #impostor, #impostor-normal and #impostor-material outputs and their cook time.",
+      "fix": "To keep a plant without a card (a close-up hero tree), set options: { impostor: false }; to size the card, set impostorGrid and impostorSize as before.",
+      "find": [
+        "kind: \"plant\""
+      ]
+    }
+  ]
+}

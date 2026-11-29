@@ -99,6 +99,17 @@ impl Prepared {
         }
     }
 
+    /// Whether it grows a plant (an item of kind plant).
+    pub fn grows_plant(&self) -> bool {
+        match &self.input {
+            input::ModelInput::Geometry(d) => d
+                .items
+                .iter()
+                .any(|i| matches!(i.input, input::ItemInput::Plant(_))),
+            input::ModelInput::Program(_) => false,
+        }
+    }
+
     pub fn options(&self) -> Option<&input::ModelOptions> {
         match &self.input {
             input::ModelInput::Geometry(d) => d.options.as_ref(),

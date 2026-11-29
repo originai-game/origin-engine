@@ -429,13 +429,16 @@ pub fn plant(p: &Plant, detail: f64) -> Result<PlantMesh, String> {
     grow(p, detail, Leafing::Thinned)
 }
 
-/// The same plant as a coarser level of detail: its wood at `detail` (as
-/// [`plant`]'s) and every leaf and petal where it grows, each blade as its
-/// kite, two triangles through its base, its widest row and its tip (the
-/// full blade's own corners). A level that drops leaves cannot stand in
-/// for few long blades (a reed's, a grass's) up close: the ones it keeps
-/// must grow longer to cover as much, so the tuft changes height; a kite
-/// moves none of its outline's ends.
+/// The same plant as a coarser level of detail, each blade as its kite,
+/// two triangles through its base, its widest row and its tip (the full
+/// blade's own corners). At a `detail` of 1 it keeps every limb and every
+/// leaf and petal where it grows: a level that drops leaves cannot stand
+/// in for few long blades (a reed's, a grass's) up close, as the ones it
+/// keeps must grow longer to cover as much, while a kite moves none of
+/// its outline's ends. Below 1 (down to 1/64) it is a far level: its wood
+/// at `detail` (as [`plant`]'s) and only the thickest `detail` of its
+/// limbs (the trunk always; the leaves of the others stay), and every
+/// `1 / detail`th leaf as a kite, as much larger in area.
 pub fn plant_level(p: &Plant, detail: f64) -> Result<PlantMesh, String> {
     grow(p, detail, Leafing::Kites)
 }
@@ -445,7 +448,8 @@ pub fn plant_level(p: &Plant, detail: f64) -> Result<PlantMesh, String> {
 enum Leafing {
     /// Every `1 / detail`th leaf, each larger, each blade whole.
     Thinned,
-    /// Every leaf, each blade a kite.
+    /// Each blade a kite: every leaf at a detail of 1, else as
+    /// `Thinned`, and only the thickest limbs.
     Kites,
 }
 
@@ -761,7 +765,7 @@ fn grow(p: &Plant, detail: f64, leafing: Leafing) -> Result<PlantMesh, String> {
     }
 
     let detail = if detail.is_finite() {
-        detail.clamp(1.0 / 16.0, 1.0)
+        detail.clamp(1.0 / 64.0, 1.0)
     } else {
         1.0
     };
@@ -770,13 +774,28 @@ fn grow(p: &Plant, detail: f64, leafing: Leafing) -> Result<PlantMesh, String> {
         branches: limbs.len(),
         ..PlantMesh::default()
     };
-    for limb in &limbs {
+    let kite = leafing == Leafing::Kites;
+    // A far level keeps the thickest limbs: the twigs it drops are under
+    // a pixel where it draws, and their leaves stay.
+    let mut kept = vec![true; limbs.len()];
+    if kite && stride > 1 {
+        let mut order: Vec<usize> = (1..limbs.len()).collect();
+        order.sort_by(|a, b| {
+            limbs[*b]
+                .base_radius
+                .total_cmp(&limbs[*a].base_radius)
+                .then(a.cmp(b))
+        });
+        let keep = ((limbs.len() as f64 * detail).ceil() as usize).max(1) - 1;
+        for &i in &order[keep.min(order.len())..] {
+            kept[i] = false;
+        }
+    }
+    for (limb, _) in limbs.iter().zip(&kept).filter(|(_, k)| **k) {
         wood(&mut out, limb, stride, detail);
     }
-    let kite = leafing == Leafing::Kites;
     if let Some(lv) = &p.leaves {
         // Fewer leaves cover as much: each as much larger in area.
-        let stride = if kite { 1 } else { stride };
         let scale = (stride as f64).sqrt();
         for leaf in leaf_list.iter().step_by(stride) {
             let u = colour.next_f64() as f32;
