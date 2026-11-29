@@ -9,7 +9,8 @@
 //! transform to the millimetre; a skinned one in its bind pose, since a
 //! pose changes every frame), each terrain whose bounds reach it (its
 //! height field's revision, transform and layers), each scatter over such
-//! a terrain, the local lights whose range reaches it, the sun and the
+//! a terrain, each copy of a cooked instance set's scatter that reaches it
+//! (as an instance), the local lights whose range reaches it, the sun and the
 //! environment. Content is hashed by value, never by handle, so the same
 //! room loaded in another order is the same key. Meshes and textures are
 //! hashed once per revision ([`ProbeContent`] keeps them).
@@ -252,6 +253,28 @@ impl ProbeContent {
                 room.materials.push(s.material);
             }
             items.push(h.finish());
+        }
+        // A cooked instance set's copies stand where the set put them, over
+        // no terrain the scene names: each copy of the scatter's kind that
+        // reaches the box, as an instance is.
+        for s in &scene.world.scatters {
+            let Some(inst) = s.instances else { continue };
+            let Some(set) = scene.world.instance_sets.get(inst.set) else {
+                continue;
+            };
+            let model = inst.transform
+                * Mat4::from_translation(Vec3::from_array(set.origin.map(|o| o as f32)));
+            let before = items.len();
+            for i in set.instances.iter().filter(|i| i.kind == inst.kind) {
+                let t = model * i.transform();
+                items.extend(draw(self, &mut room, 5, s.mesh, s.material, &t));
+            }
+            if items.len() > before {
+                let mut h = StableHasher::new();
+                h.write_u32(6);
+                h.write_str(&format!("{:?}", s.scatter));
+                items.push(h.finish());
+            }
         }
         for l in &scene.lighting.lights {
             if !touches(lo, hi, l.position, l.range.max(0.0)) {
