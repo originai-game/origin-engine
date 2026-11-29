@@ -1,36 +1,51 @@
-//! Roofs on a face: flat, a gable on a rectangle, and a hip on any convex
-//! face by its straight skeleton (Aichholzer, Aurenhammer, Alberts and
-//! Gärtner, *A Novel Type of Skeleton for Polygons*, 1995), traced by the
-//! wavefront's edge events (Felkel and Obdržálek, *Straight Skeleton
-//! Implementation*, 1998): the only events a convex polygon has. Each edge
-//! moves inwards at unit speed along its normal; when an edge shrinks to a
-//! point its neighbours meet there, and the roof's height at a point is
-//! the time the wavefront reached it times the slope.
+//! Roofs on a face, every kind but flat and shed over the weighted
+//! straight skeleton of the face's eaves ([`crate::generators::skeleton`]),
+//! so a roof covers any simple footprint, convex or not: each edge's slope
+//! rises from it at the roof's pitch until it meets its neighbours. A
+//! gable end is an edge that does not move (a vertical face); a mansard
+//! or gambrel stops the skeleton at its break and roofs what is left at a
+//! second pitch.
+//!
+//! Gable ends are the edges whose two corners both turn convex and that
+//! are shorter than both their neighbours: an oblong's short sides, the
+//! end of each wing of an L, a T or a U. A footprint with no such edge
+//! (a square) takes slopes on every side.
 
 use glam::{DVec2, DVec3};
 use og_core::math::double;
 
 use super::RoofKind;
 use super::face::{self, EPS, Face, Uv};
+use crate::generators::skeleton::{self, Skeleton};
 
 /// The tag of a roof's children's ids.
 const TAG: u64 = 4;
 
 /// What a roof's face is.
-pub(super) enum Role {
+pub(crate) enum Role {
     Slope,
     Gable,
     Eave,
 }
 
-/// The roof on `f` (a face facing up or out), `angle` degrees steep with
-/// eaves `overhang` beyond its edges; `base` is the lot's height, from
-/// which a gable's texture reads its height.
-pub(super) fn roof(
+/// A roof's numbers: its pitch, a mansard's or gambrel's upper pitch and
+/// the height of its break, and how far its eaves stand out.
+pub(crate) struct Pitch {
+    /// Degrees from level.
+    pub angle: f64,
+    /// Degrees from level above the break (0: flat).
+    pub upper: f64,
+    /// Metres from the eaves' line up to the break.
+    pub rise: f64,
+    pub overhang: f64,
+}
+
+/// The roof on `f` (a face facing up or out); `base` is the lot's height,
+/// from which a gable's texture reads its height.
+pub(crate) fn roof(
     f: &Face,
     kind: RoofKind,
-    angle: f64,
-    overhang: f64,
+    p: &Pitch,
     base: f64,
 ) -> Result<Vec<(Role, Face)>, String> {
     if kind == RoofKind::Flat {
@@ -39,51 +54,98 @@ pub(super) fn roof(
             f.with_poly(f.poly.clone(), f.child(TAG, 0)),
         )]);
     }
-    if !(angle > 0.0 && angle < 90.0) {
+    if !(p.angle > 0.0 && p.angle < 90.0) {
         return Err(format!(
-            "a roof's angle is above 0 and under 90 degrees, not {angle}"
+            "a roof's angle is above 0 and under 90 degrees, not {}",
+            p.angle
         ));
     }
-    if !(overhang >= 0.0 && overhang.is_finite()) {
-        return Err(format!("a roof's overhang is 0 or more, not {overhang}"));
+    if !(p.overhang >= 0.0 && p.overhang.is_finite()) {
+        return Err(format!(
+            "a roof's overhang is 0 or more, not {}",
+            p.overhang
+        ));
     }
-    let pitch = double::tan(double::to_radians(angle));
-    let mut out = Vec::new();
-    if kind == RoofKind::Gable && oblong(&f.poly) {
-        gable(f, pitch, overhang, base, &mut out)?;
-    } else {
-        if !face::convex(&f.poly) {
-            return Err(
-                "a hip roof needs a convex face: split the face into convex parts first".into(),
-            );
+    let two = matches!(kind, RoofKind::Mansard | RoofKind::Gambrel);
+    if two {
+        if !(p.upper >= 0.0 && p.upper < 90.0) {
+            return Err(format!(
+                "a roof's upper angle is 0 or more and under 90 degrees, not {}",
+                p.upper
+            ));
         }
-        hip(f, pitch, overhang, &mut out)?;
+        if !(p.rise > 0.0 && p.rise.is_finite()) {
+            return Err(format!(
+                "a roof's rise to its break is above 0, not {}",
+                p.rise
+            ));
+        }
     }
-    if overhang > 0.0 {
-        let slopes: Vec<Face> = out
-            .iter()
-            .filter(|(r, _)| matches!(r, Role::Slope))
-            .map(|(_, s)| s.clone())
-            .collect();
-        for s in slopes {
-            let id = f.child(TAG, out.len() as u64);
-            out.push((Role::Eave, s.flipped(id)));
+    let pitch = double::tan(double::to_radians(p.angle));
+    let ov = p.overhang;
+    let o = &f.poly;
+    let r = if ov > 0.0 {
+        face::offset(o, -ov).ok_or("the overhang turns the roof inside out")?
+    } else {
+        o.clone()
+    };
+    let mut out = Vec::new();
+    if kind == RoofKind::Shed {
+        shed(f, &r, pitch, base, &mut out);
+        eaves(f, ov, 0, &mut out);
+    } else {
+        let ends = if matches!(kind, RoofKind::Gable | RoofKind::Gambrel) {
+            gable_ends(o)
+        } else {
+            vec![false; o.len()]
+        };
+        let speed: Vec<f64> = ends.iter().map(|&g| if g { 0.0 } else { 1.0 }).collect();
+        // Time on the eaves' skeleton: the wall's line at `ov`, so height
+        // is (t - ov) · pitch and the break stands at rise above the wall.
+        let stop = two.then_some(ov + p.rise / pitch);
+        let sk = skeleton::skeleton(&r, &speed, stop)?;
+        let lift = move |t: f64| (t - ov) * pitch;
+        faces(f, &sk, &r, &ends, ov, &lift, base, &mut out);
+        eaves(f, ov, 0, &mut out);
+        if two {
+            let upper = double::tan(double::to_radians(p.upper));
+            for rem in &sk.remnants {
+                upper_roof(f, rem, &r, &ends, ov, p.rise, upper, base, &mut out)?;
+            }
         }
     }
     Ok(out)
 }
 
-/// A rectangle whose sides differ (a square takes a hip roof).
-fn oblong(poly: &[DVec2]) -> bool {
-    poly.len() == 4
-        && (0..4).all(|i| {
-            face::edge(poly, i)
-                .0
-                .dot(face::edge(poly, (i + 1) % 4).0)
-                .abs()
-                < 1e-9
+/// The undersides of the slopes made from `from` on, where they overhang.
+fn eaves(f: &Face, ov: f64, from: usize, out: &mut Vec<(Role, Face)>) {
+    if ov <= 0.0 {
+        return;
+    }
+    let slopes: Vec<Face> = out[from..]
+        .iter()
+        .filter(|(r, _)| matches!(r, Role::Slope))
+        .map(|(_, s)| s.clone())
+        .collect();
+    for s in slopes {
+        let id = f.child(TAG, out.len() as u64);
+        out.push((Role::Eave, s.flipped(id)));
+    }
+}
+
+/// The edges that take gables.
+fn gable_ends(poly: &[DVec2]) -> Vec<bool> {
+    let n = poly.len();
+    let len = |i: usize| poly[i % n].distance(poly[(i + 1) % n]);
+    let convex = |i: usize| {
+        let (a, b, c) = (poly[(i + n - 1) % n], poly[i % n], poly[(i + 1) % n]);
+        (b - a).perp_dot(c - b) > EPS
+    };
+    (0..n)
+        .map(|i| {
+            convex(i) && convex(i + 1) && len(i) < len(i + n - 1) - EPS && len(i) < len(i + 1) - EPS
         })
-        && (poly[0].distance(poly[1]) - poly[1].distance(poly[2])).abs() > EPS
+        .collect()
 }
 
 /// A planar face through `points` (counter-clockwise seen from where it
@@ -132,155 +194,175 @@ fn perimeter(poly: &[DVec2]) -> Vec<f64> {
         .collect()
 }
 
-/// Two slopes along the longer sides, meeting at a level ridge, and a
-/// gable over each shorter side at the face's own edge.
+/// A wall's mapping for a vertical face whose own x runs along edge `e`
+/// from `a` (the edge's start on the wall, at perimeter distance `u`):
+/// the perimeter along, height above the lot up.
+fn wall_uv(f: &Face, origin: DVec3, a: DVec2, e: DVec2, u: f64, base: f64) -> Uv {
+    if f.n.y > 1.0 - 1e-9 {
+        Uv::wall(u + (origin - f.world(a)).dot(f.along(e)), origin.y - base)
+    } else {
+        f.uv.turned(a, e, -e.perp())
+    }
+}
+
+/// A gable end's face in the wall's plane: the skeleton's vertical face
+/// over the eaves' edge, moved in by the overhang and cut off below the
+/// wall's top.
+#[allow(clippy::too_many_arguments)]
 fn gable(
     f: &Face,
-    pitch: f64,
+    pts: &[(DVec2, f64)],
+    o: &[DVec2],
+    edge: usize,
     ov: f64,
+    lift: &dyn Fn(f64) -> f64,
+    base: f64,
+    detail: u32,
+    id: u64,
+) -> Option<Face> {
+    let a = o[edge];
+    let (e, inward) = face::edge(o, edge);
+    // In the wall's plane: along the edge from its start, and height.
+    let flat: Vec<DVec2> = pts
+        .iter()
+        .map(|&(q, t)| DVec2::new((q + inward * ov - a).dot(e), lift(t)))
+        .collect();
+    let cut = face::simplify(&face::clip(&flat, -DVec2::Y, 0.0));
+    if cut.len() < 3 {
+        return None;
+    }
+    let world: Vec<DVec3> = cut
+        .iter()
+        .map(|s| f.world(a + e * s.x) + f.n * s.y)
+        .collect();
+    let u = perimeter(o)[edge];
+    let uv = wall_uv(f, world[0], a, e, u, base);
+    planar(&world, f.along(e), uv, id, detail)
+}
+
+/// The skeleton's faces as slopes and gables.
+#[allow(clippy::too_many_arguments)]
+fn faces(
+    f: &Face,
+    sk: &Skeleton,
+    r: &[DVec2],
+    ends: &[bool],
+    ov: f64,
+    lift: &dyn Fn(f64) -> f64,
+    base: f64,
+    out: &mut Vec<(Role, Face)>,
+) {
+    let u = perimeter(r);
+    for sf in &sk.faces {
+        let id = f.child(TAG, out.len() as u64);
+        if ends[sf.edge] {
+            if let Some(g) = gable(
+                f, &sf.points, &f.poly, sf.edge, ov, lift, base, f.detail, id,
+            ) {
+                out.push((Role::Gable, g));
+            }
+            continue;
+        }
+        let pts: Vec<DVec3> = sf
+            .points
+            .iter()
+            .map(|&(q, t)| f.world(q) + f.n * lift(t))
+            .collect();
+        let (e, _) = face::edge(r, sf.edge);
+        if let Some(slope) = planar(&pts, f.along(e), Uv::wall(u[sf.edge], 0.0), id, f.detail) {
+            out.push((Role::Slope, slope));
+        }
+    }
+}
+
+/// A mansard's or gambrel's roof above its break: the wavefront left at
+/// the break, roofed at the upper pitch (flat at 0), its gable ends kept.
+#[allow(clippy::too_many_arguments)]
+fn upper_roof(
+    f: &Face,
+    rem: &skeleton::Remnant,
+    r: &[DVec2],
+    ends: &[bool],
+    ov: f64,
+    rise: f64,
+    upper: f64,
     base: f64,
     out: &mut Vec<(Role, Face)>,
 ) -> Result<(), String> {
-    let o = &f.poly;
-    let s = usize::from(o[0].distance(o[1]) > o[1].distance(o[2]));
-    let r = if ov > 0.0 {
-        face::offset(o, -ov).ok_or("the overhang turns the roof inside out")?
-    } else {
-        o.clone()
-    };
-    let lift = |q: DVec2, h: f64| f.world(q) + f.n * h;
-    let ridge = o[s].distance(o[s + 1]) / 2.0 * pitch;
-    let eave = -ov * pitch;
-    let at = |i: usize| r[i % 4];
-    let near = lift((at(s) + at(s + 1)) / 2.0, ridge);
-    let far = lift((at(s + 2) + at(s + 3)) / 2.0, ridge);
-    let u = perimeter(&r);
-    for (edge, top) in [(s + 1, [far, near]), (s + 3, [near, far])] {
-        let (a, b) = (at(edge), at(edge + 1));
-        let pts = [lift(a, eave), lift(b, eave), top[0], top[1]];
-        let x = f.along((b - a).normalize());
+    let poly = &rem.points;
+    if face::area2(poly) <= EPS {
+        return Ok(());
+    }
+    if upper == 0.0 {
         let id = f.child(TAG, out.len() as u64);
-        if let Some(slope) = planar(&pts, x, Uv::wall(u[edge % 4], 0.0), id, f.detail) {
+        let top = Face::new(
+            f.world(DVec2::ZERO) + f.n * rise,
+            f.x,
+            f.y,
+            poly.clone(),
+            f.uv,
+            id,
+            f.detail,
+        );
+        out.push((Role::Slope, top));
+        return Ok(());
+    }
+    let speed: Vec<f64> = rem
+        .edges
+        .iter()
+        .map(|&e| if ends[e] { 0.0 } else { 1.0 })
+        .collect();
+    let sk = skeleton::skeleton(poly, &speed, None)?;
+    let lift = move |t: f64| rise + t * upper;
+    let u = perimeter(r);
+    for sf in &sk.faces {
+        let edge = rem.edges[sf.edge];
+        let id = f.child(TAG, out.len() as u64);
+        if ends[edge] {
+            if let Some(g) = gable(f, &sf.points, &f.poly, edge, ov, &lift, base, f.detail, id) {
+                out.push((Role::Gable, g));
+            }
+            continue;
+        }
+        let pts: Vec<DVec3> = sf
+            .points
+            .iter()
+            .map(|&(q, t)| f.world(q) + f.n * lift(t))
+            .collect();
+        let (e, _) = face::edge(r, edge);
+        if let Some(slope) = planar(&pts, f.along(e), Uv::wall(u[edge], 0.0), id, f.detail) {
             out.push((Role::Slope, slope));
         }
     }
-    let u = perimeter(o);
-    for edge in [s, s + 2] {
-        let (a, b) = (o[edge], o[(edge + 1) % 4]);
-        let (e, inward) = face::edge(o, edge);
-        let uv = if f.n.y > 1.0 - 1e-9 {
-            Uv::wall(u[edge], f.world(a).y - base)
-        } else {
-            f.uv.turned(a, e, -inward)
-        };
-        let pts = [lift(a, 0.0), lift(b, 0.0), lift((a + b) / 2.0, ridge)];
+    Ok(())
+}
+
+/// One slope rising from the front edge (the face's first) to the back,
+/// and a wall under it on every other edge.
+fn shed(f: &Face, r: &[DVec2], pitch: f64, base: f64, out: &mut Vec<(Role, Face)>) {
+    let o = &f.poly;
+    let (e0, in0) = face::edge(o, 0);
+    let h = |q: DVec2| (q - o[0]).dot(in0) * pitch;
+    let pts: Vec<DVec3> = r.iter().map(|&q| f.world(q) + f.n * h(q)).collect();
+    let id = f.child(TAG, 0);
+    let u = perimeter(r);
+    if let Some(slope) = planar(&pts, f.along(e0), Uv::wall(u[0], 0.0), id, f.detail) {
+        out.push((Role::Slope, slope));
+    }
+    let uo = perimeter(o);
+    for i in 1..o.len() {
+        let (a, b) = (o[i], o[(i + 1) % o.len()]);
+        let (e, _) = face::edge(o, i);
+        let mut wall = vec![f.world(a), f.world(b)];
+        for q in [b, a] {
+            if h(q) > EPS {
+                wall.push(f.world(q) + f.n * h(q));
+            }
+        }
+        let uv = wall_uv(f, wall[0], a, e, uo[i], base);
         let id = f.child(TAG, out.len() as u64);
-        if let Some(g) = planar(&pts, f.along(e), uv, id, f.detail) {
+        if let Some(g) = planar(&wall, f.along(e), uv, id, f.detail) {
             out.push((Role::Gable, g));
         }
     }
-    Ok(())
-}
-
-/// An edge's line, `n · p = c + t` at time `t`: its inward normal and
-/// offset.
-type Line = (DVec2, f64);
-
-/// When three moving lines pass through one point.
-fn concurrent(l: &[Line], a: usize, b: usize, c: usize) -> Option<f64> {
-    let det = |k: [f64; 3]| {
-        let (na, nb, nc) = (l[a].0, l[b].0, l[c].0);
-        na.x * (nb.y * k[2] - k[1] * nc.y) - na.y * (nb.x * k[2] - k[1] * nc.x)
-            + k[0] * (nb.x * nc.y - nb.y * nc.x)
-    };
-    let d0 = det([-l[a].1, -l[b].1, -l[c].1]);
-    let d1 = det([-1.0, -1.0, -1.0]);
-    (d1.abs() > 1e-12).then_some(-d0 / d1)
-}
-
-/// Where the three lines meet at time `t`, from the two of them furthest
-/// from parallel.
-fn meet(l: &[Line], ids: [usize; 3], t: f64) -> DVec2 {
-    let pairs = [(ids[0], ids[1]), (ids[1], ids[2]), (ids[0], ids[2])];
-    let (a, b) = pairs
-        .into_iter()
-        .fold((pairs[0], 0.0), |best, (a, b)| {
-            let d = l[a].0.perp_dot(l[b].0).abs();
-            if d > best.1 { ((a, b), d) } else { best }
-        })
-        .0;
-    let (na, nb) = (l[a].0, l[b].0);
-    let (ca, cb) = (l[a].1 + t, l[b].1 + t);
-    let d = na.perp_dot(nb);
-    DVec2::new((ca * nb.y - cb * na.y) / d, (na.x * cb - nb.x * ca) / d)
-}
-
-/// A slope rising from every edge of a convex face, over its straight
-/// skeleton.
-fn hip(f: &Face, pitch: f64, ov: f64, out: &mut Vec<(Role, Face)>) -> Result<(), String> {
-    let p = if ov > 0.0 {
-        face::offset(&f.poly, -ov).ok_or("the overhang turns the roof inside out")?
-    } else {
-        f.poly.clone()
-    };
-    let m = p.len();
-    let lines: Vec<Line> = (0..m)
-        .map(|i| {
-            let n = face::edge(&p, i).1;
-            (n, n.dot(p[i]))
-        })
-        .collect();
-    // The skeleton's nodes each edge's face reaches, from its end corner
-    // and from its start corner, as the wavefront reached them.
-    let mut starts: Vec<Vec<(DVec2, f64)>> = vec![Vec::new(); m];
-    let mut ends: Vec<Vec<(DVec2, f64)>> = vec![Vec::new(); m];
-    let mut active: Vec<usize> = (0..m).collect();
-    let mut time = 0.0;
-    while active.len() > 2 {
-        let k = active.len();
-        if k == 3 {
-            let ids = [active[0], active[1], active[2]];
-            let t = concurrent(&lines, ids[0], ids[1], ids[2])
-                .ok_or("the roof's last edges never meet")?;
-            let x = meet(&lines, ids, t);
-            for e in ids {
-                starts[e].push((x, t));
-                ends[e].push((x, t));
-            }
-            break;
-        }
-        let mut next: Option<(f64, usize)> = None;
-        for i in 0..k {
-            let (a, e, b) = (active[(i + k - 1) % k], active[i], active[(i + 1) % k]);
-            if let Some(t) = concurrent(&lines, a, e, b)
-                && t >= time - 1e-9
-                && next.is_none_or(|(best, _)| t < best - 1e-12)
-            {
-                next = Some((t, i));
-            }
-        }
-        let (t, i) = next.ok_or("the roof's wavefront found no edge to close")?;
-        let (a, e, b) = (active[(i + k - 1) % k], active[i], active[(i + 1) % k]);
-        let x = meet(&lines, [a, e, b], t);
-        starts[e].push((x, t));
-        ends[e].push((x, t));
-        ends[a].push((x, t));
-        starts[b].push((x, t));
-        active.remove(i);
-        time = t;
-    }
-    let lift = |q: DVec2, t: f64| f.world(q) + f.n * ((t - ov) * pitch);
-    let u = perimeter(&p);
-    for i in 0..m {
-        let (a, b) = (p[i], p[(i + 1) % m]);
-        let mut pts = vec![lift(a, 0.0), lift(b, 0.0)];
-        pts.extend(ends[i].iter().map(|&(q, t)| lift(q, t)));
-        pts.extend(starts[i].iter().rev().map(|&(q, t)| lift(q, t)));
-        let x = f.along((b - a).normalize());
-        let id = f.child(TAG, out.len() as u64);
-        if let Some(slope) = planar(&pts, x, Uv::wall(u[i], 0.0), id, f.detail) {
-            out.push((Role::Slope, slope));
-        }
-    }
-    Ok(())
 }

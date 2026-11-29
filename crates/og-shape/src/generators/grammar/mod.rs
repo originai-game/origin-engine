@@ -33,9 +33,9 @@
 //! through `og_core::math::double`.
 
 mod eval;
-mod face;
-mod roof;
-mod split;
+pub(crate) mod face;
+pub(crate) mod roof;
+pub(crate) mod split;
 mod validate;
 
 pub use eval::build;
@@ -96,12 +96,21 @@ pub struct SplitPart {
 pub enum RoofKind {
     /// The face itself.
     Flat,
-    /// Two slopes along the face's longer side and a gable at each end; a
-    /// face that is not a rectangle takes a hip roof.
+    /// Slopes from the long sides and a gable on each end: an edge whose
+    /// two corners turn convex and that is shorter than both neighbours
+    /// (an oblong's short sides, each wing's end of an L, T or U); a face
+    /// with none takes slopes all round.
     Gable,
-    /// A slope rising from every edge (the straight skeleton of a convex
-    /// face).
+    /// A slope rising from every edge (the face's straight skeleton).
     Hip,
+    /// A gable roof whose slopes break at `rise` to the `upper` pitch.
+    Gambrel,
+    /// A hip roof whose slopes break at `rise` to the `upper` pitch (0: a
+    /// flat top).
+    Mansard,
+    /// One slope rising from the face's first edge, a wall under it on
+    /// the others.
+    Shed,
 }
 
 /// What `extrude` names: the rule each face of the prism takes. A face
@@ -131,6 +140,9 @@ pub enum Cond {
     Taller(Num),
     /// The parameter is at least this.
     Param(String, Num),
+    /// The face is part `at` of the last split that made it along `axis`
+    /// (from 0; a negative `at` counts from the end, -1 the last).
+    Index(Axis, i64),
 }
 
 /// One operation of a rule.
@@ -160,6 +172,10 @@ pub enum Op {
         kind: RoofKind,
         /// Degrees from level.
         angle: Num,
+        /// A gambrel's or mansard's degrees from level above its break.
+        upper: Num,
+        /// A gambrel's or mansard's metres from the eaves up to its break.
+        rise: Num,
         /// How far the eaves stand out past the face's edges.
         overhang: Num,
         slope: String,

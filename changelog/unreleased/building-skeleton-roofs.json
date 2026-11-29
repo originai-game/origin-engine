@@ -1,0 +1,19 @@
+{
+  "breaking": [
+    {
+      "member": "file.grammar roof",
+      "change": "Roofs are built over the face's weighted straight skeleton, so hip and gable roofs cover any simple footprint (an L, T or U included) instead of refusing a concave face or turning a non-rectangle's gable into a hip. A gable end is now every edge whose two corners turn convex and that is shorter than both neighbours, so each wing of an L, T or U ends in a gable; an oblong still gables its short sides. Cooked district buildings with gable roofs on non-rectangular lots change shape.",
+      "fix": "Nothing to rewrite for rectangles. Where a hip was wanted on a non-rectangular lot, write `roof: { kind: \"hip\", angle }`. Re-cook."
+    }
+  ],
+  "added": [
+    {
+      "member": "file.grammar roof kinds",
+      "summary": "`gambrel` and `mansard` roofs (`angle` up to a break `rise` metres above the eaves, then `upper` degrees; a mansard with `upper: 0` has a flat top) and `shed` (one slope rising from the face's first edge, with a wall under it on every other edge)."
+    },
+    {
+      "member": "file.grammar case index condition",
+      "summary": "`{ kind: \"index\", axis, at }` holds for part `at` of the last split along `axis` that made the face, from 0, a negative `at` counting from the end: a ground floor (`axis: \"y\", at: 0`), a top floor (`at: -1`) or a corner bay (`axis: \"x\", at: 0`)."
+    }
+  ]
+}

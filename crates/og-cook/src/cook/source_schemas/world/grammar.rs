@@ -121,6 +121,10 @@ pub struct SplitPart {
     pub rule: String,
 }
 
+/// A roof over the face's straight skeleton, so any simple footprint takes
+/// one. A gable end is an edge whose two corners turn convex and that is
+/// shorter than both neighbours; a gambrel or mansard breaks `rise` metres
+/// above the eaves to its `upper` pitch.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
@@ -131,6 +135,28 @@ pub enum Roof {
         angle: Number,
     },
     Hip {
+        #[schemars(extend("x-og-unit" = "deg"))]
+        angle: Number,
+    },
+    Gambrel {
+        #[schemars(extend("x-og-unit" = "deg"))]
+        angle: Number,
+        #[schemars(extend("x-og-unit" = "deg"))]
+        upper: Number,
+        #[schemars(extend("x-og-unit" = "m"))]
+        rise: Number,
+    },
+    Mansard {
+        #[schemars(extend("x-og-unit" = "deg"))]
+        angle: Number,
+        /// 0: a flat top.
+        #[schemars(extend("x-og-unit" = "deg"))]
+        upper: Number,
+        #[schemars(extend("x-og-unit" = "m"))]
+        rise: Number,
+    },
+    /// One slope rising from the face's first edge (a lot's street edge).
+    Shed {
         #[schemars(extend("x-og-unit" = "deg"))]
         angle: Number,
     },
@@ -168,6 +194,12 @@ pub enum Condition {
     Param {
         name: String,
         value: Number,
+    },
+    /// The face is part `at` of the last split along `axis` that made it,
+    /// from 0; a negative `at` counts from the end (-1: the last floor).
+    Index {
+        axis: Axis,
+        at: i64,
     },
 }
 

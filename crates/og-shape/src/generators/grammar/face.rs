@@ -6,12 +6,12 @@ use glam::{DVec2, DVec3};
 use og_core::hash::splitmix64;
 
 /// Lengths and areas under this are nothing.
-pub(super) const EPS: f64 = 1e-9;
+pub(crate) const EPS: f64 = 1e-9;
 
 /// Texture coordinates over a face's own coordinates: `base + du * x +
 /// dv * y`, in metres.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Uv {
+pub(crate) struct Uv {
     pub base: DVec2,
     pub du: DVec2,
     pub dv: DVec2,
@@ -64,7 +64,7 @@ impl Uv {
 /// A planar shape: `poly` counter-clockwise in its frame (`x` and `y`,
 /// unit and at right angles), facing `n = x × y`.
 #[derive(Clone, Debug)]
-pub(super) struct Face {
+pub(crate) struct Face {
     pub origin: DVec3,
     pub x: DVec3,
     pub y: DVec3,
@@ -75,6 +75,8 @@ pub(super) struct Face {
     /// reached it.
     pub id: u64,
     pub detail: u32,
+    /// Its part and the parts' count in the last split along x, then y.
+    pub index: [(u32, u32); 2],
 }
 
 impl Face {
@@ -96,6 +98,7 @@ impl Face {
             uv,
             id,
             detail,
+            index: [(0, 1); 2],
         }
     }
 
@@ -147,7 +150,7 @@ impl Face {
     }
 }
 
-pub(super) fn bounds(poly: &[DVec2]) -> (DVec2, DVec2) {
+pub(crate) fn bounds(poly: &[DVec2]) -> (DVec2, DVec2) {
     poly.iter().fold(
         (DVec2::splat(f64::INFINITY), DVec2::splat(f64::NEG_INFINITY)),
         |(lo, hi), p| (lo.min(*p), hi.max(*p)),
@@ -155,14 +158,14 @@ pub(super) fn bounds(poly: &[DVec2]) -> (DVec2, DVec2) {
 }
 
 /// Twice the signed area: positive when counter-clockwise.
-pub(super) fn area2(poly: &[DVec2]) -> f64 {
+pub(crate) fn area2(poly: &[DVec2]) -> f64 {
     let n = poly.len();
     (0..n).map(|i| poly[i].perp_dot(poly[(i + 1) % n])).sum()
 }
 
 /// Without repeated points (the last against the first too) or points on
 /// a straight run between their neighbours.
-pub(super) fn simplify(poly: &[DVec2]) -> Vec<DVec2> {
+pub(crate) fn simplify(poly: &[DVec2]) -> Vec<DVec2> {
     let mut out: Vec<DVec2> = Vec::with_capacity(poly.len());
     for &p in poly {
         if out.last().is_none_or(|q| q.distance(p) > EPS) {
@@ -194,7 +197,7 @@ pub(super) fn simplify(poly: &[DVec2]) -> Vec<DVec2> {
 /// The part of `poly` where `p · g <= c` (Sutherland and Hodgman). A cut
 /// along an axis lands exactly on `c`, so the strips of a split share
 /// their edges bit for bit.
-pub(super) fn clip(poly: &[DVec2], g: DVec2, c: f64) -> Vec<DVec2> {
+pub(crate) fn clip(poly: &[DVec2], g: DVec2, c: f64) -> Vec<DVec2> {
     let n = poly.len();
     let mut out = Vec::with_capacity(n + 2);
     for i in 0..n {
@@ -217,19 +220,8 @@ pub(super) fn clip(poly: &[DVec2], g: DVec2, c: f64) -> Vec<DVec2> {
     out
 }
 
-/// Whether a counter-clockwise polygon turns left (or runs straight) at
-/// every corner.
-pub(super) fn convex(poly: &[DVec2]) -> bool {
-    let n = poly.len();
-    (0..n).all(|i| {
-        let (a, b, c) = (poly[i], poly[(i + 1) % n], poly[(i + 2) % n]);
-        let (u, v) = (b - a, c - b);
-        u.perp_dot(v) >= -EPS * u.length() * v.length()
-    })
-}
-
 /// Edge `i`'s direction and its normal into the polygon.
-pub(super) fn edge(poly: &[DVec2], i: usize) -> (DVec2, DVec2) {
+pub(crate) fn edge(poly: &[DVec2], i: usize) -> (DVec2, DVec2) {
     let e = (poly[(i + 1) % poly.len()] - poly[i]).normalize();
     (e, e.perp())
 }
@@ -237,7 +229,7 @@ pub(super) fn edge(poly: &[DVec2], i: usize) -> (DVec2, DVec2) {
 /// Every edge of a counter-clockwise polygon moved `w` into it (out of it
 /// for a negative `w`), its corners where the moved edges meet; `None`
 /// when an edge turns round or the polygon vanishes.
-pub(super) fn offset(poly: &[DVec2], w: f64) -> Option<Vec<DVec2>> {
+pub(crate) fn offset(poly: &[DVec2], w: f64) -> Option<Vec<DVec2>> {
     let n = poly.len();
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
@@ -260,6 +252,6 @@ pub(super) fn offset(poly: &[DVec2], w: f64) -> Option<Vec<DVec2>> {
 }
 
 /// A draw in [0, 1) from a hash.
-pub(super) fn unit(h: u64) -> f64 {
+pub(crate) fn unit(h: u64) -> f64 {
     (h >> 11) as f64 / (1u64 << 53) as f64
 }

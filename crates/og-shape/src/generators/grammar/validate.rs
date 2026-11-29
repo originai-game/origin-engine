@@ -104,13 +104,15 @@ fn names(op: &Op) -> (Vec<&str>, Vec<&Num>, Vec<&str>) {
         }
         Op::Roof {
             angle,
+            upper,
+            rise,
             overhang,
             slope,
             gable,
             eave,
             ..
         } => {
-            nums.extend([angle, overhang]);
+            nums.extend([angle, upper, rise, overhang]);
             rules.push(slope);
             rules.extend(gable.as_deref());
             rules.extend(eave.as_deref());
@@ -124,6 +126,7 @@ fn names(op: &Op) -> (Vec<&str>, Vec<&Num>, Vec<&str>) {
                         params.push(p.as_str());
                         nums.push(n);
                     }
+                    Cond::Index(..) => {}
                 }
                 rules.push(r);
             }

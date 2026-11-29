@@ -53,14 +53,18 @@ readonly "rule": (string);
 readonly "Condition": (((({
 readonly "kind": ("wider") & (string);
 readonly "value": (InputDefinitions["Number"]);
-})) & { readonly "name"?: never; }) | ((({
+})) & { readonly "at"?: never; readonly "axis"?: never; readonly "name"?: never; }) | ((({
 readonly "kind": ("taller") & (string);
 readonly "value": (InputDefinitions["Number"]);
-})) & { readonly "name"?: never; }) | (({
+})) & { readonly "at"?: never; readonly "axis"?: never; readonly "name"?: never; }) | ((({
 readonly "kind": ("param") & (string);
 readonly "name": (string);
 readonly "value": (InputDefinitions["Number"]);
-})));
+})) & { readonly "at"?: never; readonly "axis"?: never; }) | ((({
+readonly "at": (number);
+readonly "axis": (InputDefinitions["Axis"]);
+readonly "kind": ("index") & (string);
+})) & { readonly "name"?: never; readonly "value"?: never; }));
 /** A content identity, never a runtime handle or an instruction to evaluate
 another entry. The project graph validates names, existence, subresources,
 module access and target kinds. A field declares its allowed kinds with
@@ -123,15 +127,33 @@ readonly "otherwise"?: ((string) | (null));
 })) & { readonly "axis"?: never; readonly "border"?: never; readonly "depth"?: never; readonly "eave"?: never; readonly "faces"?: never; readonly "gable"?: never; readonly "inner"?: never; readonly "jamb"?: never; readonly "label"?: never; readonly "level"?: never; readonly "model"?: never; readonly "options"?: never; readonly "overhang"?: never; readonly "parts"?: never; readonly "roof"?: never; readonly "slope"?: never; readonly "width"?: never; }) | ((({
 readonly "op": ("drop") & (string);
 })) & { readonly "arms"?: never; readonly "axis"?: never; readonly "border"?: never; readonly "depth"?: never; readonly "eave"?: never; readonly "faces"?: never; readonly "gable"?: never; readonly "inner"?: never; readonly "jamb"?: never; readonly "label"?: never; readonly "level"?: never; readonly "model"?: never; readonly "options"?: never; readonly "otherwise"?: never; readonly "overhang"?: never; readonly "parts"?: never; readonly "roof"?: never; readonly "slope"?: never; readonly "width"?: never; }));
+/** A roof over the face's straight skeleton, so any simple footprint takes
+one. A gable end is an edge whose two corners turn convex and that is
+shorter than both neighbours; a gambrel or mansard breaks `rise` metres
+above the eaves to its `upper` pitch. */
 readonly "Roof": (((({
 readonly "kind": ("flat") & (string);
-})) & { readonly "angle"?: never; }) | (({
+})) & { readonly "angle"?: never; readonly "rise"?: never; readonly "upper"?: never; }) | ((({
 readonly "angle": (InputDefinitions["Number"]);
 readonly "kind": ("gable") & (string);
-})) | (({
+})) & { readonly "rise"?: never; readonly "upper"?: never; }) | ((({
 readonly "angle": (InputDefinitions["Number"]);
 readonly "kind": ("hip") & (string);
-})));
+})) & { readonly "rise"?: never; readonly "upper"?: never; }) | (({
+readonly "angle": (InputDefinitions["Number"]);
+readonly "kind": ("gambrel") & (string);
+readonly "rise": (InputDefinitions["Number"]);
+readonly "upper": (InputDefinitions["Number"]);
+})) | (({
+readonly "angle": (InputDefinitions["Number"]);
+readonly "kind": ("mansard") & (string);
+readonly "rise": (InputDefinitions["Number"]);
+/** 0: a flat top. */
+readonly "upper": (InputDefinitions["Number"]);
+})) | ((({
+readonly "angle": (InputDefinitions["Number"]);
+readonly "kind": ("shed") & (string);
+})) & { readonly "rise"?: never; readonly "upper"?: never; }));
 readonly "Size": ("abs" | "fill" | "repeat") & (string);
 readonly "SplitPart": ({
 readonly "length": (InputDefinitions["Number"]);

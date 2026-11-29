@@ -90,14 +90,30 @@ fn operation(op: input::Operation) -> native::Op {
             eave,
             overhang,
         } => {
-            let (kind, angle) = match roof {
-                Roof::Flat => (native::RoofKind::Flat, native::Num::Lit(0.0)),
-                Roof::Gable { angle } => (native::RoofKind::Gable, number(angle)),
-                Roof::Hip { angle } => (native::RoofKind::Hip, number(angle)),
+            let zero = || native::Num::Lit(0.0);
+            let (kind, angle, upper, rise) = match roof {
+                Roof::Flat => (native::RoofKind::Flat, zero(), zero(), zero()),
+                Roof::Gable { angle } => (native::RoofKind::Gable, number(angle), zero(), zero()),
+                Roof::Hip { angle } => (native::RoofKind::Hip, number(angle), zero(), zero()),
+                Roof::Shed { angle } => (native::RoofKind::Shed, number(angle), zero(), zero()),
+                Roof::Gambrel { angle, upper, rise } => (
+                    native::RoofKind::Gambrel,
+                    number(angle),
+                    number(upper),
+                    number(rise),
+                ),
+                Roof::Mansard { angle, upper, rise } => (
+                    native::RoofKind::Mansard,
+                    number(angle),
+                    number(upper),
+                    number(rise),
+                ),
             };
             Op::Roof {
                 kind,
                 angle,
+                upper,
+                rise,
                 slope,
                 gable,
                 eave,
@@ -113,6 +129,13 @@ fn operation(op: input::Operation) -> native::Op {
                         Condition::Wider { value } => Cond::Wider(number(value)),
                         Condition::Taller { value } => Cond::Taller(number(value)),
                         Condition::Param { name, value } => Cond::Param(name, number(value)),
+                        Condition::Index { axis, at } => Cond::Index(
+                            match axis {
+                                input::Axis::X => native::Axis::X,
+                                input::Axis::Y => native::Axis::Y,
+                            },
+                            at,
+                        ),
                     };
                     (condition, a.rule)
                 })

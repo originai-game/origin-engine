@@ -274,13 +274,20 @@ impl Run {
                 Op::Roof {
                     kind,
                     angle,
+                    upper,
+                    rise,
                     overhang,
                     slope,
                     gable,
                     eave,
                 } => {
-                    let (angle, overhang) = (self.num(angle)?, self.num(overhang)?);
-                    for (role, piece) in roof::roof(&f, *kind, angle, overhang, self.base)? {
+                    let pitch = roof::Pitch {
+                        angle: self.num(angle)?,
+                        upper: self.num(upper)?,
+                        rise: self.num(rise)?,
+                        overhang: self.num(overhang)?,
+                    };
+                    for (role, piece) in roof::roof(&f, *kind, &pitch, self.base)? {
                         let r = match role {
                             Role::Slope => slope,
                             Role::Gable => gable.as_ref().unwrap_or(slope),
@@ -311,6 +318,11 @@ impl Run {
                             Cond::Taller(n) => hi.y - lo.y >= self.num(n)?,
                             Cond::Param(p, n) => {
                                 self.num(&Num::Param(p.clone()))? >= self.num(n)?
+                            }
+                            Cond::Index(axis, at) => {
+                                let (i, count) = f.index[*axis as usize];
+                                let want = if *at < 0 { i64::from(count) + at } else { *at };
+                                i64::from(i) == want
                             }
                         };
                         if holds {
@@ -428,14 +440,15 @@ impl Run {
             .iter()
             .map(|p| Ok((p.size, self.positive(&p.length, "a split part's length")?)))
             .collect::<Result<Vec<(Size, f64)>, String>>()?;
-        for (k, (i, start, end)) in split::pieces(&lengths, to - from)?.into_iter().enumerate() {
+        let pieces = split::pieces(&lengths, to - from)?;
+        let count = pieces.len() as u32;
+        for (k, (i, start, end)) in pieces.into_iter().enumerate() {
             let (start, end) = (from + start, if end == to - from { to } else { from + end });
             let strip = face::simplify(&face::clip(&face::clip(&f.poly, g, end), -g, -start));
             if strip.len() >= 3 && face::area2(&strip) > EPS {
-                children.push((
-                    f.with_poly(strip, f.child(SPLIT, k as u64)),
-                    parts[i].rule.clone(),
-                ));
+                let mut part = f.with_poly(strip, f.child(SPLIT, k as u64));
+                part.index[axis as usize] = (k as u32, count);
+                children.push((part, parts[i].rule.clone()));
             }
         }
         Ok(())
