@@ -26,7 +26,6 @@ pub const NATIVE_SCENES: &[&str] = &[
     "probe-two-rooms",
     "probe-outdoor",
     "baked-batches",
-    "terrain-generated",
     "plant-grown",
     "plant-kinds",
     "plant-scatter",
@@ -130,13 +129,6 @@ pub fn build(name: &str) -> Result<GfxScene, String> {
         #[cfg(not(target_arch = "wasm32"))]
         "meshlet-sway" => |g, _| {
             g.scene = crate::meshlet_scenes::sway_scene(1.0, true)?;
-            Ok(())
-        },
-        // Round 3: a terrain the cook generated (noise, erosion, a sea,
-        // rivers, biomes), its water at the cooked sea level.
-        #[cfg(not(target_arch = "wasm32"))]
-        "terrain-generated" => |g, _| {
-            g.scene = crate::terrain_scenes::generated_scene()?;
             Ok(())
         },
         // Plants the cook grows from a `plant` block, and a wood of them
