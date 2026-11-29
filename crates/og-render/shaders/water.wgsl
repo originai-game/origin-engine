@@ -881,14 +881,13 @@ if (flowing) {
     let current = (ft.rg * 2.0 - 1.0) * length(water.normals.yz);
     let ph0 = fract(water.spray.w / 8.0);
     let ph1 = fract(water.spray.w / 8.0 + 0.5);
-    // The patches drawn out along the current as the churn thins (down to a fifth across their length at its
-    // end): the tail's flecks are streaks drifting downstream, not blots.
+    // The patches drawn out along the current as the churn thins (to five times their length at its end): the
+    // tail's flecks are streaks drifting downstream, not blots.
     let along = normalize(current + vec2<f32>(1e-5, 0.0));
-    let squeeze = mix(0.2, 1.0, ft.b);
-    let q = vec2<f32>(dot(in.local, along) * squeeze, dot(in.local, vec2<f32>(-along.y, along.x)));
-    let drift = vec2<f32>(length(current) * squeeze, 0.0);
-    let pa = churn_noise(q * 1.7 - drift * (ph0 * 8.0));
-    let pb = churn_noise(q * 1.7 - drift * (ph1 * 8.0) + vec2<f32>(5.3, 11.7));
+    let len = (1.0 / mix(0.2, 1.0, ft.b) - 1.0) * 1.1;
+    let q = in.local * 1.7;
+    let pa = churn_streaked(q - current * (ph0 * 8.0), along, len);
+    let pb = churn_streaked(q - current * (ph1 * 8.0) + vec2<f32>(5.3, 11.7), along, len);
     // The noise's middle half spread over 0 to 1 (its sum of octaves gathers about one half), so every cover from
     // a closed sheet to a few flecks shows over the churn's length; and the flecks fade as well as thin (thinned
     // alone, the last of them stopped at full white along a line across the river).

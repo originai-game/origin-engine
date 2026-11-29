@@ -300,6 +300,21 @@ fn churn_noise(q: vec2<f32>) -> f32 {
   return foam_noise(q * 0.9) * 0.7 + foam_noise(q * 3.3) * 0.3;
 }
 
+// The churn at q drawn out `len` (q's units) along the current's direction `along`: the noise averaged along it, the
+// line integral convolution of Cabral and Leedom (1993) over its streamline, which is the straight line through q
+// at this length; its spread about the mean restored (averaging narrows it by about sqrt(1 + l²/(3 + l)), l the
+// length in the coarse octave's cells, measured over 200k points). Streaked in a frame turned to the current, the
+// frame turned about the water's origin, and where the river bends that slid the noise by whole cells from one
+// row of the flow map to the next: the churn drew as bands across the current.
+fn churn_streaked(q: vec2<f32>, along: vec2<f32>, len: f32) -> f32 {
+  var sum = 0.0;
+  for (var k = 0; k < 6; k++) {
+    sum += churn_noise(q + along * (len * ((f32(k) + 0.5) / 6.0 - 0.5)));
+  }
+  let l = len * 0.9;
+  return 0.5 + (sum / 6.0 - 0.5) * sqrt(1.0 + l * l / (3.0 + l));
+}
+
 // The water's value noise for breaking up the foam (its own lattice layer).
 fn foam_noise(p: vec2<f32>) -> f32 {
   return value_noise2(p, 3);
