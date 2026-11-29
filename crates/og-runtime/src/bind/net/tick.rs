@@ -108,7 +108,7 @@ fn gate_active(engine: u32, world: &mut World) -> bool {
                         "tick": tick, "warning": true,
                         "text": format!("rollback: the rewind to tick {to} failed: {e}; this peer leaves the room"),
                     }));
-                    with(engine, |n| n.outbox.push(protocol::leave()));
+                    with(engine, |n| n.outbox.push(RoomHostOp::Leave));
                     return true;
                 }
                 if let Some(link) = og_audio::link(engine) {
@@ -126,7 +126,7 @@ fn gate_active(engine: u32, world: &mut World) -> bool {
                         "tick": tick, "warning": true,
                         "text": format!("lockstep: the peer's snapshot was refused: {e}; this peer leaves lockstep"),
                     }));
-                    with(engine, |n| n.outbox.push(protocol::leave()));
+                    with(engine, |n| n.outbox.push(RoomHostOp::Leave));
                     return true;
                 }
             }

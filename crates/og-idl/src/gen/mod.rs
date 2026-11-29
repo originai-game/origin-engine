@@ -151,7 +151,7 @@ pub fn default_json(ix: &Index<'_>, ty: &TypeRef, explicit: Option<&[Literal]>) 
         "bool" => Json::Bool(false),
         "i32" | "u32" | "f32" | "f64" => Json::num(0),
         "String" => Json::str(""),
-        "Option" | "Json" => Json::Null,
+        "Option" => Json::Null,
         "List" => Json::Arr(Vec::new()),
         "Map" | "Partial" => Json::obj(),
         "Array" => {
@@ -164,6 +164,7 @@ pub fn default_json(ix: &Index<'_>, ty: &TypeRef, explicit: Option<&[Literal]>) 
         _ => match ix.decl(name)? {
             TypeDecl::Enum(e) => Json::str(e.variants.first()?.name.clone()),
             TypeDecl::Handle(_) => Json::num(0),
+            TypeDecl::Union(u) if u.repr == UnionRepr::Primitive => Json::Null,
             TypeDecl::Struct(s) if s.desc => Json::obj(),
             TypeDecl::Struct(s) => {
                 let mut obj = Json::obj();
@@ -207,9 +208,7 @@ fn literal_json(ix: &Index<'_>, ty: &TypeRef, values: &[Literal]) -> Json {
             Literal::Word(w) => return Json::str(w.clone()),
             Literal::String(s) => return Json::str(s.clone()),
             Literal::Number { text, .. }
-                if ix.flat(ty).is_some_and(|f| f.len() == 1)
-                    || ty.name() == "Option"
-                    || ty.name() == "Json" =>
+                if ix.flat(ty).is_some_and(|f| f.len() == 1) || ty.name() == "Option" =>
             {
                 return Json::Num(text.clone());
             }

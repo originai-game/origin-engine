@@ -3,7 +3,7 @@
 
 use crate::engine::{Engine, engine, running};
 use crate::host::codec::{Layout, RecordKind};
-use crate::host::wire::{MissingRow, TableInfo, TableRowName};
+use crate::host::wire::{self, MissingRow, TableInfo, TableRowName, ToJson, WireValue};
 use og_core::table::{Table, row_handle};
 use serde_json::{Map, Value};
 use std::cell::RefCell;
@@ -155,8 +155,8 @@ pub fn og_table_replace(
         id: String,
         values: Map<String, Value>,
     }
-    let val = crate::host::wire::decode_value(Some(data))?;
-    let input: Input = serde_json::from_value(val).map_err(|e| e.to_string())?;
+    let val = wire::decode::<WireValue>(Some(data), "data")?;
+    let input: Input = serde_json::from_value(val.to_json()).map_err(|e| e.to_string())?;
     let eng = engine(world)?;
     let layout = component(&eng, &schema)?;
     let locale = input.locale.unwrap_or_else(|| "en".into());
@@ -239,7 +239,7 @@ pub fn og_table_rows(world: u32, table: String) -> Result<Vec<f64>, String> {
     Ok(t.rows.iter().map(|(_, h, _)| *h as f64).collect())
 }
 
-pub fn og_table_get(world: u32, row: f64, schema: String) -> Result<Value, String> {
+pub fn og_table_get(world: u32, row: f64, schema: String) -> Result<WireValue, String> {
     let eng = engine(world)?;
     let (path, i) = find(&eng, row)?;
     let name = component(&eng, &schema)?.schema;
@@ -251,7 +251,7 @@ pub fn og_table_get(world: u32, row: f64, schema: String) -> Result<Value, Strin
             t.schema
         ));
     }
-    Ok(t.rows[i].2.as_ref().clone())
+    Ok(t.rows[i].2.as_ref().clone().into())
 }
 
 pub fn og_table_name(world: u32, row: f64) -> Result<TableRowName, String> {

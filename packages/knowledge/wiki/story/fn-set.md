@@ -9,14 +9,14 @@ Module [`story`](../story.md) · [index](../index.md)
 Set a story variable; quests whose conditions now hold advance.
 
 ```ts
-og.story.set(world: World, name: string, value: unknown): Result<void>
+og.story.set(world: World, name: string, value: WireValue): Result<void>
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `world` | `World` | no | The world. |
 | `name` | `string` | no | The variable. |
-| `value` | `unknown` | no | A number, a boolean or a string. |
+| `value` | `WireValue` | no | A number, a boolean or a string. |
 
 **Returns** `Result<void>`: Refused for another kind of value or a world without a loaded story.
 
@@ -31,7 +31,7 @@ pub fn set(
     /// The variable.
     name: String,
     /// A number, a boolean or a string.
-    value: Json,
+    value: WireValue,
 ) -> Result<Void> {
 }
 ```

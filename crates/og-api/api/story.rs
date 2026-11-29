@@ -126,9 +126,9 @@ pub struct StartDesc {
     /// The node to start at (empty: the first non-bark Yarn node).
     pub node: String,
     /// Speaker ids to the entities playing them, `{ smith: entity }`: SpeakerView.entity (for a speech bubble or a camera).
-    pub cast: Json,
+    pub cast: WireValue,
     /// Starting values for #og-local variables, `{ mood: 2 }`.
-    pub vars: Json,
+    pub vars: WireValue,
     /// A node header, such as `og-flow`: entering a node that has it holds the conversation there (DialogueView.held) until og.story.advance runs the node. Empty: never. og.flow starts its conversation with `og-flow`.
     pub hold: String,
 }
@@ -174,7 +174,7 @@ pub struct ChoiceView {
     /// Its i18n key.
     pub key: String,
     /// The arguments its text was resolved with.
-    pub args: Json,
+    pub args: WireValue,
     /// Whether it can be chosen now (its `if` holds and a passive check passes).
     pub enabled: bool,
     /// Why it is disabled, resolved in the active locale (empty without a `reason`).
@@ -182,7 +182,7 @@ pub struct ChoiceView {
     /// The reason's i18n key.
     pub reasonKey: String,
     /// The arguments the reason was resolved with.
-    pub reasonArgs: Json,
+    pub reasonArgs: WireValue,
     /// Chosen before in this conversation (drawn muted).
     pub visited: bool,
     /// The game's word for its icon: leave, trade, attack, lie...
@@ -190,7 +190,7 @@ pub struct ChoiceView {
     /// Its check, if it has one.
     pub check: Option<CheckView>,
     /// Its hashtags by name: `#hotspot:knife` is `{ hotspot: "knife" }`, `#default` is `{ default: "" }` (the line's own `#line` included).
-    pub tags: Json,
+    pub tags: WireValue,
 }
 
 /// A node's choice timer.
@@ -228,7 +228,7 @@ pub struct DialogueView {
     /// The line's i18n key.
     pub key: String,
     /// The arguments it was resolved with (evaluated when it was shown).
-    pub args: Json,
+    pub args: WireValue,
     /// The line, resolved in the active locale.
     pub text: String,
     /// Localized Yarn attributes in Unicode scalar offsets. The character span covers the full Speaker: prefix, including its whitespace.
@@ -274,7 +274,7 @@ pub struct GraphChoice {
     /// Its i18n key.
     pub key: String,
     /// Its hashtags, as ChoiceView.tags.
-    pub tags: Json,
+    pub tags: WireValue,
     /// The nodes it may lead to: every node its body may jump to, through a check's #fail too.
     pub to: List<String>,
 }
@@ -284,7 +284,7 @@ pub struct GraphNode {
     /// Its title.
     pub title: String,
     /// Its normalized metadata, `{ title: "kitchen", "og-flow": "base/segments/kitchen" }`.
-    pub headers: Json,
+    pub headers: WireValue,
     /// Its choices, in order (hidden ones too).
     pub choices: List<GraphChoice>,
     /// The nodes its own steps may jump to, every branch of its conditions counted (a choice's leads are its own).
@@ -302,7 +302,7 @@ pub struct StoryLine {
     /// Its i18n key.
     pub key: String,
     /// Its arguments.
-    pub args: Json,
+    pub args: WireValue,
     /// The line, resolved in the active locale.
     pub text: String,
     /// Localized Yarn attributes in Unicode scalar offsets.
@@ -355,7 +355,7 @@ pub struct BarkView {
     /// The line's i18n key.
     pub key: String,
     /// The arguments it was resolved with (evaluated when it was said, world reads included).
-    pub args: Json,
+    pub args: WireValue,
     /// The line, resolved in the active locale.
     pub text: String,
     /// Localized Yarn attributes in Unicode scalar offsets.
@@ -587,7 +587,7 @@ pub fn get(
     world: World,
     /// The variable.
     name: String,
-) -> Json {
+) -> WireValue {
 }
 
 /// Set a story variable; quests whose conditions now hold advance.
@@ -598,7 +598,7 @@ pub fn set(
     /// The variable.
     name: String,
     /// A number, a boolean or a string.
-    value: Json,
+    value: WireValue,
 ) -> Result<Void> {
 }
 

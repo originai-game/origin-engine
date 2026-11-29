@@ -274,10 +274,29 @@ impl<'a> Gen<'a, '_> {
                     self.line(&format!("export type {} =", u.name));
                     for (i, c) in u.cases.iter().enumerate() {
                         let end = if i + 1 == u.cases.len() { ";" } else { "" };
-                        let tag = format!("{{ readonly {}: \"{}\" }}", u.tag, c.name);
-                        let body = match &c.payload {
-                            Some(p) => format!("({tag} & {p})"),
-                            None => tag,
+                        let body = match &u.repr {
+                            UnionRepr::Primitive => c.payload.as_ref().map_or_else(
+                                || "null".into(),
+                                |p| {
+                                    // Recursive aliases need an object literal here, not
+                                    // recursion through the Record/Readonly mapped aliases.
+                                    if p.name() == "Map" {
+                                        format!(
+                                            "{{ readonly [key: string]: {} }}",
+                                            self.ty(&p.args()[0], &[])
+                                        )
+                                    } else {
+                                        self.ty(p, &[])
+                                    }
+                                },
+                            ),
+                            UnionRepr::Tagged(tag) => {
+                                let tag = format!("{{ readonly {tag}: \"{}\" }}", c.name);
+                                match &c.payload {
+                                    Some(p) => format!("({tag} & {p})"),
+                                    None => tag,
+                                }
+                            }
                         };
                         self.line(&format!("  /** {} */", escape(&c.doc.join(" "))));
                         self.line(&format!("  | {body}{end}"));
@@ -522,16 +541,23 @@ impl<'a> Gen<'a, '_> {
         let generics = if f.generics.is_empty() {
             String::new()
         } else {
-            let gs: Vec<String> = f
-                .generics
-                .iter()
-                .map(|g| format!("{} extends {}", g.name, self.ty(&g.bound, &[])))
-                .collect();
+            let gs: Vec<String> = f.generics.iter().map(|g| self.generic(g, f.host)).collect();
             format!("<{}>", gs.join(", "))
         };
         let params = self.params(&f.params, &f.generics, true);
         let ret = self.ty(&f.returns, &f.generics);
         self.line(&format!("{prefix}{}{generics}({params}): {ret};", f.name));
+    }
+
+    fn generic(&self, generic: &Generic, host: bool) -> String {
+        // TS-owned values are checked when checkpointed, not restricted to a
+        // recursive index-signature type during inference. Such a constraint
+        // narrows primitive defaults to literals and rejects ordinary interfaces.
+        if !host && generic.bound.name() == "WireValue" {
+            generic.name.clone()
+        } else {
+            format!("{} extends {}", generic.name, self.ty(&generic.bound, &[]))
+        }
     }
 
     fn params(&self, params: &[Param], generics: &[Generic], allow_optional: bool) -> String {
@@ -686,7 +712,6 @@ impl<'a> Gen<'a, '_> {
             "bool" => "boolean".into(),
             "i32" | "u32" | "f32" | "f64" => "number".into(),
             "String" => "string".into(),
-            "Json" => "unknown".into(),
             "Bytes" => "Uint8Array".into(),
             "This" => "this".into(),
             "List" => format!("readonly {}[]", paren(&arg(0))),
@@ -960,7 +985,7 @@ pub(crate) fn signature(ix: &Index<'_>, f: &Function) -> String {
         let gs: Vec<String> = f
             .generics
             .iter()
-            .map(|generic| format!("{} extends {}", generic.name, g.ty(&generic.bound, &[])))
+            .map(|generic| g.generic(generic, f.host))
             .collect();
         format!("<{}>", gs.join(", "))
     };

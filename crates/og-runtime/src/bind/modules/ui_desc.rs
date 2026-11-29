@@ -53,7 +53,7 @@ pub fn og_ui_theme(world: u32) -> crate::host::wire::UiTheme {
             let v = viewport_of(world);
             super::settings(&eng, &v, super::unit_of(&eng, &v))
         }
-        Err(_) => super::UiSettings::of(&Value::Null, String::new(), (false, false)),
+        Err(_) => super::UiSettings::of(&wire::UiDesc::default(), String::new(), (false, false)),
     };
     theme_wire(world, &settings)
 }
@@ -181,7 +181,7 @@ pub fn og_ui_seconds() -> f64 {
 pub fn og_ui_frame_theme() -> Vec<u8> {
     let id = ui_engine();
     let settings = id.and_then(|id| engine(id).ok()).map_or_else(
-        || super::UiSettings::of(&Value::Null, String::new(), (false, false)),
+        || super::UiSettings::of(&wire::UiDesc::default(), String::new(), (false, false)),
         |eng| {
             let v = viewport_of(eng.id);
             super::settings(&eng, &v, super::unit_of(&eng, &v))

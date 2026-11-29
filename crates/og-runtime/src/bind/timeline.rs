@@ -38,7 +38,7 @@ pub use playback::{
 
 use crate::engine::{Engine, engine};
 use crate::host::codec::{Layout, RecordKind};
-use crate::host::wire::{FromJson, record};
+use crate::host::wire::record;
 use glam::{Mat3, Quat, Vec3};
 use og_core::IdMap;
 use og_core::{Error, ErrorKind, Reflect, Str64};
@@ -239,12 +239,8 @@ fn note(engine: u32, text: String) {
 
 // ── og.path ────────────────────────────────────────────────────────────────
 
-fn curve_desc(v: &Value) -> Result<PathDesc, String> {
-    let c: crate::host::wire::CurveDesc = crate::host::wire::value(v, "desc")?;
-    if v["points"].is_null() {
-        return Err("desc.points is the list of points ({x, y, z})".into());
-    }
-    let d = PathDesc {
+fn curve_desc(c: crate::host::wire::CurveDesc) -> PathDesc {
+    PathDesc {
         points: c.points,
         closed: c.closed,
         tension: c.tension,
@@ -253,15 +249,14 @@ fn curve_desc(v: &Value) -> Result<PathDesc, String> {
             crate::host::wire::PathKind::Bezier => PathKind::Bezier,
             crate::host::wire::PathKind::Linear => PathKind::Linear,
         },
-    };
-    Ok(d)
+    }
 }
 
 pub fn og_path_create(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         engine(world)?;
-        let v = crate::host::wire::decode_value(desc)?;
-        let p = Path::new(curve_desc(&v)?)?;
+        let c = crate::host::wire::decode(desc, "desc")?;
+        let p = Path::new(curve_desc(c))?;
         Ok(lock(&registry(world)).add_path(p))
     })()
 }

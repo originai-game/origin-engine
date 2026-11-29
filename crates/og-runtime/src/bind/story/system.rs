@@ -217,7 +217,7 @@ pub(super) fn shot(
     };
     let bytes = ctx.resource_bytes(bid)?;
     let mut brain = bl.decode(&bytes);
-    let cur = record::CameraBrain::from_json(&brain).map_err(bad)?.solo;
+    let cur = bl.read::<record::CameraBrain>(&bytes).map_err(bad)?.solo;
     let (camera, write) = match (held, want) {
         (None, None) => return Ok(()),
         (None, Some(e)) => (Some((cur, e)), Some(e)),

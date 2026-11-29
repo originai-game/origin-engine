@@ -27,9 +27,7 @@
 
 use crate::engine::{Engine, Mount, engine, queued_structural, running};
 use crate::host::codec::{Layout, RecordKind};
-use crate::host::wire::{
-    self, Carve2dDesc, Explosion2dDesc, Fill2dDesc, Fracture2dDesc, FromJson, record,
-};
+use crate::host::wire::{self, Carve2dDesc, Explosion2dDesc, Fill2dDesc, Fracture2dDesc, record};
 use crate::present::extract::{Hierarchy, RenderState};
 use glam::{Quat, Vec2, Vec3};
 use og_core::block_form::{self as bf, BlockForm, Field, Record};
@@ -95,7 +93,7 @@ fn invalid(m: impl Into<String>) -> Error {
 // ── reading records ─────────────────────────────────────────────────────────
 
 /// A row read through its IDL type, with the tick's error type.
-fn row<T: FromJson>(l: &Layout, bytes: &[u8]) -> og_core::Result<T> {
+fn row<T: wire::FromWire + Default>(l: &Layout, bytes: &[u8]) -> og_core::Result<T> {
     l.read(bytes).map_err(invalid)
 }
 

@@ -1,0 +1,11 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "og_web_audio_decode_jobs and og_node_render_frame",
+      "change": "Web audio decode jobs return OGWire List<WebAudioDecodeJob> with key, frame and QOA bytes instead of a flat JavaScript array. Native frame readback returns OGWire Result<NativeRenderFrame> with width, height and RGBA8 bytes instead of raw pixels or a header-prefixed buffer; a missing frame returns an error value. The header argument is removed.",
+      "fix": "Rebuild hosts and callers together. Decode audio jobs with decodeWire<WebAudioDecodeJob[]> and native frames with decodeWire<Result<NativeRenderFrame>>, checking the Result before reading its value. Use the returned frame dimensions; construct any external file header at the file-writing call site. The og run failure-capture frame.rgba file keeps its two little-endian u32 dimensions followed by RGBA8 rows.",
+      "find": ["og_web_audio_decode_jobs", "og_node_render_frame"]
+    }
+  ]
+}

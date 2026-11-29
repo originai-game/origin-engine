@@ -2,7 +2,7 @@
 // symbols the web host exposes: a game defines actions at start and reads
 // them in a system, a key and a pad drive one action, a controls screen's
 // capture rebinds it and reports the conflict, the bindings survive as
-// text, a glyph follows the device, and a rumble reaches the frame answer.
+// typed data, a glyph follows the device, and a rumble reaches the frame answer.
 //
 // Ways it could fail, and the check that catches each:
 // - the action map not sampled before the game's systems → `seen` lags a tick
@@ -82,11 +82,13 @@ test("actions over keys and a pad, rebound by a capture, saved, and glyphed", ()
   expect(listed.find((a) => a.name === "crouch")!.bindings[0]!.control).toBe("Space");
   expect(listed.find((a) => a.name === "jump")!.rebound).toBe(true);
 
-  // The player's bindings as text, back after a reset.
-  const text = og.input.saveBindings(world);
+  // The player's typed bindings, back after a reset.
+  const saved = og.input.saveBindings(world);
+  expect(saved.ok).toBe(true);
+  if (!saved.ok) throw new Error(saved.reason);
   expect(og.input.resetBindings(world).ok).toBe(true);
   expect(og.input.actions(world).find((a) => a.name === "jump")!.bindings[0]!.control).toBe("Space");
-  const loaded = og.input.loadBindings(world, text);
+  const loaded = og.input.loadBindings(world, saved.value);
   expect(loaded.ok && loaded.value).toEqual([]);
   expect(og.input.actions(world).find((a) => a.name === "jump")!.bindings[0]!.control).toBe("KeyC");
 
@@ -99,4 +101,3 @@ test("actions over keys and a pad, rebound by a capture, saved, and glyphed", ()
   expect(og.input.controlGlyph("pad.leftXY", "switch")).toMatchObject({ icon: "switch.stickL", text: "L Stick" });
   engine.destroy();
 });
-

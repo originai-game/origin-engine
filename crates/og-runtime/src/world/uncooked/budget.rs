@@ -2,13 +2,6 @@
 
 use super::*;
 
-/// What `LoadBudget` leaves unset.
-pub(super) const BYTES: f64 = 32.0 * 1024.0 * 1024.0;
-
-pub(super) const TEXTURE_SIZE: u32 = 4096;
-
-pub(super) const FRAME_MS: f64 = 2.0;
-
 /// The largest texture every WebGPU device takes (`maxTextureDimension2D`'s
 /// guaranteed minimum): `textureSize` is capped here.
 pub(super) const DEVICE_TEXTURE_SIZE: u32 = 8192;
@@ -23,25 +16,20 @@ pub(super) const ENV_SIZES: std::ops::RangeInclusive<u32> =
     og_render::ENVIRONMENT_MAP_MIN_SIZE..=og_render::ENVIRONMENT_MAP_MAX_SIZE;
 
 impl Budget {
-    /// A desc's `budget` (each field its default when omitted).
-    pub fn from_desc(desc: &Value) -> Result<Budget, String> {
-        let b = &desc["budget"];
-        let num = |k: &str, default: f64| -> Result<f64, String> {
-            match &b[k] {
-                Value::Null => Ok(default),
-                Value::Number(n) => n
-                    .as_f64()
-                    .filter(|v| v.is_finite() && *v >= 0.0)
-                    .ok_or_else(|| format!("LoadBudget.{k} is a number of at least 0, got {n}")),
-                other => Err(format!("LoadBudget.{k} is a number, got {other}")),
+    /// The checked IDL budget, capped to the guaranteed device limit.
+    pub fn from_desc(b: &wire::LoadBudget) -> Result<Budget, String> {
+        for (key, value) in [("bytes", b.bytes), ("frameMs", f64::from(b.frame_ms))] {
+            if !value.is_finite() || value < 0.0 {
+                return Err(format!(
+                    "LoadBudget.{key} is a number of at least 0, got {value}"
+                ));
             }
-        };
+        }
         Ok(Budget {
-            bytes: num("bytes", BYTES)?,
-            triangles: num("triangles", 500_000.0)?.min(u32::MAX as f64) as u32,
-            texture_size: (num("textureSize", TEXTURE_SIZE as f64)?.min(u32::MAX as f64) as u32)
-                .min(DEVICE_TEXTURE_SIZE),
-            frame_ms: num("frameMs", FRAME_MS)?,
+            bytes: b.bytes,
+            triangles: b.triangles,
+            texture_size: b.texture_size.min(DEVICE_TEXTURE_SIZE),
+            frame_ms: f64::from(b.frame_ms),
         })
     }
 }

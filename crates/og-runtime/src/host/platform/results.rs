@@ -27,9 +27,9 @@ pub(super) fn result_of(id: u32, r: &Record) -> Option<PlatformResult> {
         method: r.method.clone(),
         ok,
         data: if ok {
-            answer.get("data").cloned().unwrap_or(Value::Null)
+            answer.get("data").cloned().unwrap_or(Value::Null).into()
         } else {
-            Value::Null
+            crate::host::wire::WireValue::Null
         },
         error,
         tick: *tick as u32,
@@ -86,13 +86,13 @@ pub fn og_platform_result(world: u32, request: u32) -> Option<PlatformResult> {
 }
 
 /// `og.platform.journal`: `[{ tick, kind, request, value }]`, oldest first.
-pub fn og_platform_journal(world: u32) -> Value {
+pub fn og_platform_journal(world: u32) -> Vec<PlatformHanded> {
     #[cfg(not(feature = "publish"))]
-    return with(world, |p| Value::Array(p.journal.clone()));
+    return with(world, |p| p.journal.clone());
     #[cfg(feature = "publish")]
     {
         let _ = world;
-        Value::Array(Vec::new())
+        Vec::new()
     }
 }
 
@@ -117,7 +117,7 @@ pub fn og_platform_notice(world: u32, notice: u32) -> Option<PlatformNoticeData>
         p.notices.get(&notice).map(|n| PlatformNoticeData {
             notice,
             kind: n.kind.clone(),
-            data: n.data.clone(),
+            data: n.data.clone().into(),
             tick: n.tick as u32,
             time: n.time,
         })

@@ -159,13 +159,6 @@ pub use world::stream::{
 };
 pub use world::uncooked::Decoded;
 
-use serde_json::{Value, json};
-
-/// `{ ok: false, reason }` as wire text.
-pub(crate) fn refuse(reason: impl Into<String>) -> String {
-    json!({ "ok": false, "reason": reason.into() }).to_string()
-}
-
 /// Installs the host's hooks (its dispatcher, view hand-out and clock).
 pub fn set_hooks(hooks: std::rc::Rc<dyn Hooks>) {
     engine::HOOKS.with(|h| *h.borrow_mut() = Some(hooks));
@@ -325,15 +318,24 @@ pub fn og_engine_write_resource(world: u32, resource: String, value: &[u8]) -> R
     write_resource(world, &resource, value)
 }
 
-pub fn og_engine_resource_layout(world: u32, resource: String) -> Result<Value, String> {
+pub fn og_engine_resource_layout(
+    world: u32,
+    resource: String,
+) -> Result<og_api::wire::ResourceLayout, String> {
     engine::resource_layout(world, &resource)
 }
 
-pub fn og_engine_component_layout(world: u32, component: String) -> Result<Value, String> {
+pub fn og_engine_component_layout(
+    world: u32,
+    component: String,
+) -> Result<og_api::wire::ComponentLayout, String> {
     engine::component_layout(world, &component)
 }
 
-pub fn og_engine_read_resource(world: u32, resource: String) -> Vec<u8> {
+pub fn og_engine_read_resource(
+    world: u32,
+    resource: String,
+) -> Result<og_api::wire::ResourceCopy, String> {
     engine::read_resource(world, &resource)
 }
 

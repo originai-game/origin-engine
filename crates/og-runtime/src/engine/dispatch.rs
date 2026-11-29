@@ -1,6 +1,6 @@
 use super::*;
 
-use og_api::host::{DISPATCH_CONDITION, DISPATCH_HOOK, DISPATCH_SYSTEM, FRAME_QUERY_WORD};
+use og_api::host::{DISPATCH_CONDITION, DISPATCH_HOOK, DISPATCH_SYSTEM};
 
 // ── engines ─────────────────────────────────────────────────────────────────
 
@@ -157,7 +157,9 @@ pub(crate) struct State {
     pub save_version: u32,
     /// The last UiDesc given to og.ui.configure, which a later partial
     /// configure merges over.
-    pub ui_desc: Value,
+    pub ui_desc: crate::host::wire::UiDesc,
+    /// A non-null scheme was configured; otherwise the style pack chooses it.
+    pub ui_scheme_explicit: bool,
     /// The text roles' CSS family lists (sans, display, mono, rounded),
     /// as `present::faces::configure` left them: the theme fonts the UI's
     /// class resolver reads.
@@ -417,19 +419,22 @@ pub(super) fn run_system(
         };
         (t.frame_queries.push((engine_id, rec)), matched)
     });
-    // What the dispatcher reads first: the time scale, then the archetypes.
+    // Time is the callback's typed payload; shared memory holds only query metadata.
     let scale = ctx.time_scale();
-    crate::host::shared::with(|b| {
-        super::feel::put_time(
-            b,
-            &eng.time_read,
-            scale.scale,
-            scale.hit_stop,
-            scale.seconds(&time),
-            scale.elapsed,
-        );
-    });
-    api::describe_query(query, 0, FRAME_QUERY_WORD);
+    let [scale, hit_stop_ticks, scaled_dt, scaled_elapsed] = super::feel::time_numbers(
+        &eng.time_read,
+        scale.scale,
+        scale.hit_stop,
+        scale.seconds(&time),
+        scale.elapsed,
+    );
+    let time_scale = og_api::wire::SystemTimeScale {
+        scale,
+        hit_stop_ticks,
+        scaled_dt,
+        scaled_elapsed,
+    };
+    api::describe_query(query, 0);
     let frame = Frame {
         engine: engine_id,
         system: index,
@@ -456,7 +461,7 @@ pub(super) fn run_system(
             tick: tick as f64,
             dt: time.seconds(1),
             elapsed: time.elapsed(),
-            payload: og_api::wire::encode_value(&Value::Null),
+            payload: og_api::wire::encode_value(&time_scale),
         }),
         None => Err("no dispatcher is installed (og_host_set_dispatcher)".into()),
     };
@@ -512,7 +517,7 @@ fn run_frame(
             tick: time.tick as f64,
             dt: time.seconds(1),
             elapsed: time.elapsed(),
-            payload: og_api::wire::encode_value(&payload),
+            payload: og_api::wire::encode_value(&og_api::wire::WireValue::from(payload)),
         }),
         None => Err("no dispatcher is installed (og_host_set_dispatcher)".into()),
     };
@@ -557,7 +562,7 @@ pub(crate) fn call(eng: &Engine, kind: u32, id: u32, payload: Value) -> Result<V
         tick: time.tick as f64,
         dt: time.seconds(1),
         elapsed: time.elapsed(),
-        payload: og_api::wire::encode_value(&payload),
+        payload: og_api::wire::encode_value(&og_api::wire::WireValue::from(payload)),
     });
     invalidate(false);
     clear_world_queries();

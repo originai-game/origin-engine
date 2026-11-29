@@ -9,14 +9,14 @@ Module [`table`](../table.md) · [index](../index.md)
 Atomically replace a table with structured runtime rows. Values use the component's runtime shapes and numeric asset/row handles, not author ref tokens. Omitted fields take their component defaults. Refusal preserves the previous table. Author files go through file.table and cook instead.
 
 ```ts
-og.table.replace<C extends AnyComponent>(world: World, path: string, data: unknown, schema: C): Result<TableInfo>
+og.table.replace<C extends AnyComponent>(world: World, path: string, data: WireValue, schema: C): Result<TableInfo>
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `world` | `World` | no | The world. |
 | `path` | `string` | no | The canonical identity to install, such as base/items. |
-| `data` | `unknown` | no | {locale?: string, strings?: {[key: string]: string}, rows: [{id: string, values: {...}}]}; row IDs must be unique and nonempty; strings supplies localized base messages. |
+| `data` | `WireValue` | no | {locale?: string, strings?: {[key: string]: string}, rows: [{id: string, values: {...}}]}; row IDs must be unique and nonempty; strings supplies localized base messages. |
 | `schema` | `C` | no | The game component each row is read as. |
 
 **Returns** `Result<TableInfo>`: Refused as og.table.load is.
@@ -32,7 +32,7 @@ pub fn replace<C: AnyComponent>(
     /// The canonical identity to install, such as base/items.
     path: String,
     /// {locale?: string, strings?: {[key: string]: string}, rows: [{id: string, values: {...}}]}; row IDs must be unique and nonempty; strings supplies localized base messages.
-    data: Json,
+    data: WireValue,
     /// The game component each row is read as.
     schema: C,
 ) -> Result<TableInfo> {

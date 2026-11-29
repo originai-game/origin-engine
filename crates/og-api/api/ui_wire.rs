@@ -234,7 +234,7 @@ pub struct UiStoreValue {
     /// Stable store ID.
     pub id: String,
     /// Serializable source data.
-    pub value: Json,
+    pub value: WireValue,
 }
 
 /// Presentation source values, encoded and restored by the TS signals graph.

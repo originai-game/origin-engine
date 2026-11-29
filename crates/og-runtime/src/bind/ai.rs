@@ -4,7 +4,7 @@
 //! the world's.
 
 use crate::engine::engine;
-use crate::host::wire::{AiDescription, BehaviourInfo, ToJson};
+use crate::host::wire::{self, AiDescription, BehaviourInfo, ToJson, WireValue};
 use og_ai::{AiSystem, Behaviour, Root, Value as AiValue};
 use og_core::glam::Vec3;
 use og_ecs::{Entity, World};
@@ -100,9 +100,9 @@ pub fn og_ai_create(
     definition: &[u8],
 ) -> Result<crate::host::wire::BehaviourInfo, String> {
     engine(world)?;
-    let val = crate::host::wire::decode_value(Some(definition))?;
+    let val = wire::decode::<WireValue>(Some(definition), "definition")?;
     let input: og_ai::definition::Behaviour =
-        serde_json::from_value(val).map_err(|e| e.to_string())?;
+        serde_json::from_value(val.to_json()).map_err(|e| e.to_string())?;
     let behaviour =
         Behaviour::from_definition(input, &mut |id| Ok((id.clone(), cooked(world, &id)?)))?;
     insert(world, behaviour, None)
@@ -118,35 +118,48 @@ pub fn og_ai_finish(world: u32, entity: f64, success: bool, action: Option<Strin
     })
 }
 
-fn to_json(v: AiValue) -> Value {
+fn to_wire(v: AiValue) -> WireValue {
     match v {
-        AiValue::Num(n) => json!(n),
-        AiValue::Bool(b) => json!(b),
-        AiValue::Vec(v) => json!({ "x": v.x, "y": v.y, "z": v.z }),
-        AiValue::Entity(e) => json!({ "entity": e }),
+        AiValue::Num(n) => WireValue::Number(n),
+        AiValue::Bool(b) => WireValue::Bool(b),
+        AiValue::Vec(v) => WireValue::Object(
+            [
+                ("x".into(), WireValue::Number(v.x as f64)),
+                ("y".into(), WireValue::Number(v.y as f64)),
+                ("z".into(), WireValue::Number(v.z as f64)),
+            ]
+            .into(),
+        ),
+        AiValue::Entity(e) => {
+            WireValue::Object([("entity".into(), WireValue::Number(e as f64))].into())
+        }
     }
 }
 
-fn from_json(v: &Value) -> Option<AiValue> {
+fn from_wire(v: &WireValue) -> Option<AiValue> {
+    let number = |v: &WireValue| match v {
+        WireValue::Number(n) => Some(*n),
+        _ => None,
+    };
     match v {
-        Value::Number(n) => Some(AiValue::Num(n.as_f64()?)),
-        Value::Bool(b) => Some(AiValue::Bool(*b)),
-        Value::Object(o) if o.contains_key("entity") => {
-            Some(AiValue::Entity(o["entity"].as_f64()? as u64))
+        WireValue::Number(n) => Some(AiValue::Num(*n)),
+        WireValue::Bool(b) => Some(AiValue::Bool(*b)),
+        WireValue::Object(o) if o.contains_key("entity") => {
+            Some(AiValue::Entity(number(&o["entity"])? as u64))
         }
-        Value::Object(o) => Some(AiValue::Vec(Vec3::new(
-            o.get("x")?.as_f64()? as f32,
-            o.get("y").and_then(Value::as_f64).unwrap_or(0.0) as f32,
-            o.get("z").and_then(Value::as_f64).unwrap_or(0.0) as f32,
+        WireValue::Object(o) => Some(AiValue::Vec(Vec3::new(
+            number(o.get("x")?)? as f32,
+            o.get("y").and_then(number).unwrap_or(0.0) as f32,
+            o.get("z").and_then(number).unwrap_or(0.0) as f32,
         ))),
         _ => None,
     }
 }
 
-pub fn og_ai_get(world: u32, entity: f64, key: String) -> Option<Value> {
+pub fn og_ai_get(world: u32, entity: f64, key: String) -> Option<WireValue> {
     system(world)
         .and_then(|s| s.get(Entity::from_bits(handle(entity)), &key))
-        .map(to_json)
+        .map(to_wire)
 }
 
 pub fn og_ai_set(world: u32, entity: f64, key: String, value: &[u8]) -> Result<(), String> {
@@ -156,7 +169,7 @@ pub fn og_ai_set(world: u32, entity: f64, key: String, value: &[u8]) -> Result<(
                 "'{key}' is written by og.ai every think; set a key of your own"
             ));
         }
-        let v = from_json(&crate::host::wire::decode_value(Some(value))?)
+        let v = from_wire(&wire::decode::<WireValue>(Some(value), "value")?)
             .ok_or("the value is a number, a boolean, a point {x, y, z} or an entity {entity}")?;
         let s = system(world).ok_or("this world has no og.ai")?;
         if s.set(Entity::from_bits(handle(entity)), &key, v) {
@@ -220,9 +233,11 @@ fn describe_value(
         .get(mem.status as usize)
         .copied()
         .unwrap_or("idle");
-    // Extended rather than collected: `collect` sorts first (og_core::sort::map).
-    let mut blackboard = serde_json::Map::new();
-    blackboard.extend(mem.keys.iter().map(|(k, v)| (k.clone(), to_json(*v))));
+    let blackboard = mem
+        .keys
+        .iter()
+        .map(|(k, v)| (k.clone(), to_wire(*v)))
+        .collect();
     let (sees, target) = perception.unwrap_or((false, 0));
     Some(AiDescription {
         behaviour: b.name.clone(),
@@ -231,7 +246,7 @@ fn describe_value(
         node: b.node_name(mem.leaf as usize).into(),
         path: d.path(&b),
         status: status.into(),
-        blackboard: Value::Object(blackboard),
+        blackboard: WireValue::Object(blackboard),
         sees,
         target,
     })

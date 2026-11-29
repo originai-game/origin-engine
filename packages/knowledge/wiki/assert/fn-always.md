@@ -11,14 +11,14 @@ The condition holds on every call: a false one is a violation, reported with its
 Also known as: invariant, assertion, must always hold, Antithesis always
 
 ```ts
-og.assert.always(condition: boolean, name: string, details?: unknown | null): void
+og.assert.always(condition: boolean, name: string, details?: WireValue | null): void
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `condition` | `boolean` | no | What must hold. |
 | `name` | `string` | no | What it means, in a few words: `hp never negative`. |
-| `details` | `unknown \| null` | yes | Values worth seeing when it fails, as `{ hp, damage }`. |
+| `details` | `WireValue \| null` | yes | Values worth seeing when it fails, as `{ hp, damage }`. |
 
 **Returns** `void`.
 
@@ -35,7 +35,7 @@ pub fn always(
     name: String,
     /// Values worth seeing when it fails, as `{ hp, damage }`.
     #[og::optional]
-    details: Option<Json>,
+    details: Option<WireValue>,
 ) {
 }
 ```

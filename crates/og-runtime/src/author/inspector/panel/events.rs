@@ -8,6 +8,7 @@
 use super::super::gizmo::{Mode, Space};
 use super::values::{Field, Shown, TABS};
 use super::*;
+use og_api::wire::ToJson;
 use serde_json::Value;
 
 /// One event of the TSX panel (`og_engine_inspector_event`).
@@ -17,12 +18,12 @@ pub(in super::super) type Event = og_api::wire::InspectorPanelEvent;
 pub(super) fn apply(ins: &mut Inspector, shown: &Shown, paused: bool, e: &Event) {
     match e.kind.as_str() {
         "click" => click(ins, shown, paused, &e.name, &e.row),
-        "changed" => changed(ins, shown, &e.name, &e.row, &e.value),
+        "changed" => changed(ins, shown, &e.name, &e.row, &e.value.to_json()),
         "commit" => commit(ins, shown, &e.row),
         "cancel" => ins.draft = None,
         "focus" => ins.editing = true,
         "blur" => ins.editing = false,
-        "panel" => ins.panel_node = e.value.as_u64().map(|n| n as u32),
+        "panel" => ins.panel_node = e.value.to_json().as_u64().map(|n| n as u32),
         _ => {}
     }
 }

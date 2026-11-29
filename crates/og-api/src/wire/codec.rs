@@ -10,7 +10,6 @@
 
 use super::{OneOf, PATH, at, unknown_variant};
 use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
-use serde_json::{Map, Number, Value};
 use std::collections::BTreeMap;
 
 pub const TAG_NULL: u8 = 0x00;
@@ -71,17 +70,30 @@ fn article(what: &str) -> &'static str {
 #[derive(Default)]
 pub struct WireWriter {
     buf: Vec<u8>,
+    depth: u32,
 }
 
 impl WireWriter {
     pub fn new() -> Self {
-        Self { buf: Vec::new() }
+        Self {
+            buf: Vec::new(),
+            depth: 0,
+        }
     }
 
     pub fn with_capacity(cap: usize) -> Self {
         Self {
             buf: Vec::with_capacity(cap),
+            depth: 0,
         }
+    }
+
+    /// Bounds generated recursive value writers before they exhaust the stack.
+    pub fn nested(&mut self, write: impl FnOnce(&mut Self)) {
+        assert!(self.depth < 128, "wire nesting exceeds limit");
+        self.depth += 1;
+        write(self);
+        self.depth -= 1;
     }
 
     pub fn into_bytes(self) -> Vec<u8> {
@@ -302,12 +314,40 @@ pub fn write_typed_f64(w: &mut WireWriter, data: &[f64]) {
 pub struct WireReader<'a> {
     buf: &'a [u8],
     pos: usize,
+    depth: u32,
 }
 
 impl<'a> WireReader<'a> {
     #[inline]
     pub fn new(buf: &'a [u8]) -> Self {
-        Self { buf, pos: 0 }
+        Self {
+            buf,
+            pos: 0,
+            depth: 0,
+        }
+    }
+
+    /// A generated recursive reader shares one nesting budget with its children.
+    pub fn nested<T>(
+        &mut self,
+        read: impl FnOnce(&mut Self) -> Result<T, String>,
+    ) -> Result<T, String> {
+        if self.depth >= 128 {
+            return Err("wire nesting exceeds limit".into());
+        }
+        self.depth += 1;
+        let result = read(self);
+        self.depth -= 1;
+        result
+    }
+
+    /// A packet contains exactly one value.
+    pub fn finish(&self) -> Result<(), String> {
+        if self.remaining() == 0 {
+            Ok(())
+        } else {
+            Err("trailing bytes in wire payload".into())
+        }
     }
 
     #[inline]
@@ -429,7 +469,11 @@ impl<'a> WireReader<'a> {
             return Err(format!("expected an object, got {}", self.describe_peek()));
         }
         self.pos += 1;
-        Ok(self.read_u32_raw()? as usize)
+        let count = self.read_u32_raw()? as usize;
+        if count > self.remaining() / 5 {
+            return Err("wire object count exceeds remaining payload".into());
+        }
+        Ok(count)
     }
 
     pub fn read_array_len(&mut self) -> Result<usize, String> {
@@ -437,7 +481,11 @@ impl<'a> WireReader<'a> {
             return Err(format!("expected a list, got {}", self.describe_peek()));
         }
         self.pos += 1;
-        Ok(self.read_u32_raw()? as usize)
+        let count = self.read_u32_raw()? as usize;
+        if count > self.remaining() {
+            return Err("wire list count exceeds remaining payload".into());
+        }
+        Ok(count)
     }
 
     pub fn read_typed_array(&mut self) -> Result<(u8, usize, &'a [u8]), String> {
@@ -458,7 +506,9 @@ impl<'a> WireReader<'a> {
                 "wire TypedArray pad {pad} is not below its stride {stride}"
             ));
         }
-        self.take(pad)?;
+        if self.take(pad)?.iter().any(|&b| b != 0) {
+            return Err("wire TypedArray padding is not zero".into());
+        }
         let byte_len = count
             .checked_mul(stride)
             .ok_or_else(|| "wire TypedArray length overflow".to_string())?;
@@ -669,22 +719,15 @@ pub fn decode<T: FromWire + Default>(bytes: Option<&[u8]>, name: &str) -> Result
     }
     let mut r = WireReader::new(bytes);
     if r.peek_tag() == Ok(TAG_NULL) {
+        r.read_tag()?;
+        r.finish()?;
         return Ok(T::default());
     }
-    T::from_wire(&mut r).map_err(|e| at(name, e).replacen(PATH, ": ", 1))
-}
-
-/// Decodes an `OGWire` binary argument directly into a dynamic `serde_json::Value`
-/// (for open/reflection APIs). Absent or empty input decodes as `Value::Null`.
-pub fn decode_value(bytes: Option<&[u8]>) -> Result<Value, String> {
-    let Some(bytes) = bytes else {
-        return Ok(Value::Null);
-    };
-    if bytes.is_empty() {
-        return Ok(Value::Null);
-    }
-    let mut r = WireReader::new(bytes);
-    Value::from_wire(&mut r)
+    let result = T::from_wire(&mut r).and_then(|v| {
+        r.finish()?;
+        Ok(v)
+    });
+    result.map_err(|e| at(name, e).replacen(PATH, ": ", 1))
 }
 
 /// Encodes `value` into an `OGWire` byte vector.
@@ -1015,144 +1058,6 @@ impl FromWire for String {
     }
 }
 
-fn f64_to_json_value(n: f64) -> Value {
-    if n.is_finite() && n.fract() == 0.0 && !n.is_sign_negative() && n <= 9007199254740991.0 {
-        return Value::from(n as u64);
-    }
-    if n.is_finite() && n.fract() == 0.0 && (-9007199254740991.0..=9007199254740991.0).contains(&n)
-    {
-        return Value::from(n as i64);
-    }
-    Number::from_f64(n).map_or(Value::Null, Value::Number)
-}
-
-impl FromWire for Value {
-    fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
-        value_from_wire(r, 0)
-    }
-}
-
-fn value_from_wire(r: &mut WireReader<'_>, depth: u32) -> Result<Value, String> {
-    if depth > 128 {
-        return Err("wire nesting exceeds limit".to_string());
-    }
-    match r.read_tag()? {
-        TAG_NULL => Ok(Value::Null),
-        TAG_FALSE => Ok(Value::Bool(false)),
-        TAG_TRUE => Ok(Value::Bool(true)),
-        TAG_I32 => Ok(Value::from(r.read_i32_raw()?)),
-        TAG_U32 => Ok(Value::from(r.read_u32_raw()?)),
-        TAG_F32 => {
-            Ok(Number::from_f64(f64::from(r.read_f32_raw()?)).map_or(Value::Null, Value::Number))
-        }
-        TAG_F64 => Ok(f64_to_json_value(r.read_f64_raw()?)),
-        TAG_STR => Ok(Value::String(r.read_key()?.to_string())),
-        TAG_ARRAY => {
-            let count = r.read_u32_raw()? as usize;
-            let mut items = Vec::with_capacity(count.min(r.remaining()));
-            for _ in 0..count {
-                items.push(value_from_wire(r, depth + 1)?);
-            }
-            Ok(Value::Array(items))
-        }
-        TAG_MAP => {
-            let count = r.read_u32_raw()? as usize;
-            let mut m = Map::with_capacity(count.min(r.remaining() / 5));
-            for _ in 0..count {
-                let k = r.read_key()?.to_string();
-                let v = value_from_wire(r, depth + 1)?;
-                m.insert(k, v);
-            }
-            Ok(Value::Object(m))
-        }
-        TAG_TYPED_ARRAY => {
-            r.pos -= 1;
-            let (subtag, count, raw) = r.read_typed_array()?;
-            let mut out = Vec::with_capacity(count);
-            match subtag {
-                TA_U8 => {
-                    for &b in raw {
-                        out.push(Value::from(b));
-                    }
-                }
-                TA_I32 => {
-                    for &chunk in raw.as_chunks::<4>().0 {
-                        out.push(Value::from(i32::from_le_bytes(chunk)));
-                    }
-                }
-                TA_U32 => {
-                    for &chunk in raw.as_chunks::<4>().0 {
-                        out.push(Value::from(u32::from_le_bytes(chunk)));
-                    }
-                }
-                TA_F32 => {
-                    for &chunk in raw.as_chunks::<4>().0 {
-                        let f = f32::from_le_bytes(chunk);
-                        out.push(Number::from_f64(f64::from(f)).map_or(Value::Null, Value::Number));
-                    }
-                }
-                TA_F64 => {
-                    for &chunk in raw.as_chunks::<8>().0 {
-                        out.push(f64_to_json_value(f64::from_le_bytes(chunk)));
-                    }
-                }
-                _ => return Err(format!("unknown wire TypedArray tag {subtag}")),
-            }
-            Ok(Value::Array(out))
-        }
-        TAG_VEC2 => {
-            let x = r.read_f32_raw()?;
-            let y = r.read_f32_raw()?;
-            let mut m = Map::with_capacity(2);
-            m.insert("x".into(), Value::from(x));
-            m.insert("y".into(), Value::from(y));
-            Ok(Value::Object(m))
-        }
-        TAG_VEC3 => {
-            let x = r.read_f32_raw()?;
-            let y = r.read_f32_raw()?;
-            let z = r.read_f32_raw()?;
-            let mut m = Map::with_capacity(3);
-            m.insert("x".into(), Value::from(x));
-            m.insert("y".into(), Value::from(y));
-            m.insert("z".into(), Value::from(z));
-            Ok(Value::Object(m))
-        }
-        TAG_VEC4 => {
-            let x = r.read_f32_raw()?;
-            let y = r.read_f32_raw()?;
-            let z = r.read_f32_raw()?;
-            let w = r.read_f32_raw()?;
-            let mut m = Map::with_capacity(4);
-            m.insert("x".into(), Value::from(x));
-            m.insert("y".into(), Value::from(y));
-            m.insert("z".into(), Value::from(z));
-            m.insert("w".into(), Value::from(w));
-            Ok(Value::Object(m))
-        }
-        TAG_OK_VOID => {
-            let mut m = Map::with_capacity(1);
-            m.insert("ok".into(), Value::Bool(true));
-            Ok(Value::Object(m))
-        }
-        TAG_OK_VALUE => {
-            let v = value_from_wire(r, depth + 1)?;
-            let mut m = Map::with_capacity(2);
-            m.insert("ok".into(), Value::Bool(true));
-            m.insert("value".into(), v);
-            Ok(Value::Object(m))
-        }
-        TAG_ERR => {
-            let reason = r.read_key()?.to_string();
-            let mut m = Map::with_capacity(2);
-            m.insert("ok".into(), Value::Bool(false));
-            m.insert("reason".into(), Value::String(reason));
-            Ok(Value::Object(m))
-        }
-        other => Err(format!("unknown wire tag 0x{other:02x}")),
-    }
-}
-
 impl<T: FromWire> FromWire for Option<T> {
     fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
         if r.peek_tag() == Ok(TAG_NULL) {
@@ -1433,38 +1338,6 @@ impl ToWire for () {
     const VOID: bool = true;
     fn to_wire(&self, w: &mut WireWriter) {
         w.write_null();
-    }
-}
-
-impl ToWire for Value {
-    fn to_wire(&self, w: &mut WireWriter) {
-        match self {
-            Value::Null => w.write_null(),
-            Value::Bool(b) => w.write_bool(*b),
-            Value::Number(n) => {
-                if let Some(i) = n.as_i64().and_then(|v| i32::try_from(v).ok()) {
-                    w.write_i32(i);
-                } else if let Some(u) = n.as_u64().and_then(|v| u32::try_from(v).ok()) {
-                    w.write_u32(u);
-                } else {
-                    w.write_f64(n.as_f64().unwrap_or(f64::NAN));
-                }
-            }
-            Value::String(s) => w.write_str(s),
-            Value::Array(items) => {
-                w.begin_array(items.len());
-                for item in items {
-                    item.to_wire(w);
-                }
-            }
-            Value::Object(map) => {
-                w.begin_map(map.len());
-                for (k, v) in map {
-                    w.write_key(k);
-                    v.to_wire(w);
-                }
-            }
-        }
     }
 }
 

@@ -6,7 +6,7 @@ The game entry: what the bundle's default export declares.
 
 - **TypeScript**: functions are members of the root object `og` (`og.<fn>`); components, resources and events are tokens on `og`.
 - **Publish builds**: kept (members may override).
-- **Core** (what most games use): `GameDesc`, `og.game`; 28 more are advanced (`og api show game --all`).
+- **Core** (what most games use): `GameDesc`, `og.game`; 38 more are advanced (`og api show game --all`).
 - **Index**: [every module](index.md).
 
 ```rust
@@ -25,6 +25,10 @@ The game entry: what the bundle's default export declares.
 | [`EngineCreateOptions`](game/type-EngineCreateOptions.md) | struct |  | Host startup options, transported as OGWire on every host. |
 | [`EngineAdvanceAnswer`](game/type-EngineAdvanceAnswer.md) | struct |  | A fixed-step answer, including startup readiness. |
 | [`EngineFrameAnswer`](game/type-EngineFrameAnswer.md) | struct |  | A frame's lifecycle answer. |
+| [`EngineTextTarget`](game/type-EngineTextTarget.md) | struct |  | The focused text control's host overlay, in surface CSS pixels. |
+| [`EngineCursorImage`](game/type-EngineCursorImage.md) | struct |  | A loaded CSS cursor image and its hotspot. |
+| [`EngineA11yUpdate`](game/type-EngineA11yUpdate.md) | struct |  | Changes for the host's accessibility mirror. |
+| [`EngineA11yNode`](game/type-EngineA11yNode.md) | struct |  | One changed accessibility node, including its ordered children. |
 | [`EngineCommandOutput`](game/type-EngineCommandOutput.md) | struct |  | A command-channel file. |
 | [`EngineLogLine`](game/type-EngineLogLine.md) | struct |  | A drained engine log line. |
 | [`InspectorPanelEvent`](game/type-InspectorPanelEvent.md) | struct |  | An inspector control event. |
@@ -51,3 +55,9 @@ The game entry: what the bundle's default export declares.
 | [`ExploreIntent`](game/type-ExploreIntent.md) | desc struct |  | An intent `og explore` sends (ExploreDesc.intents). |
 | [`Game`](game/type-Game.md) | interface |  | A declared game, the bundle's default export. |
 | [`og.game`](game/fn-game.md) | function | `(desc?: GameDesc): Game` | Declare the game. The bundle's default export is its result. |
+| [`PackedLayoutField`](game/type-PackedLayoutField.md) | struct |  | One field of a reflected record's packed layout, in byte offsets. |
+| [`ResourceLayout`](game/type-ResourceLayout.md) | struct |  | Packed resource metadata returned to a host's typed resource reader. |
+| [`ResourceCopy`](game/type-ResourceCopy.md) | struct |  | A packed native resource memory copy and the layout it was read under. |
+| [`ComponentLayout`](game/type-ComponentLayout.md) | struct |  | Packed component metadata returned to a host's typed column reader. |
+| [`WebAudioDecodeJob`](game/type-WebAudioDecodeJob.md) | struct |  | One sound frame queued for the web host's decoder Worker. |
+| [`WebVideoStreamIndex`](game/type-WebVideoStreamIndex.md) | struct |  | A streamed video's index handed to the web host's decoder once. |

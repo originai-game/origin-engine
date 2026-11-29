@@ -11,7 +11,7 @@ One saved value of a type: a component of an entity, or (entity null) the type's
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `entity` | `Entity \| null` | `null` | — | — | — | The saved entity, or null for the resource. |
-| `value` | `unknown` | `null` | — | — | — | The value's fields by name, as saved. |
+| `value` | `WireValue` | `null` | — | — | — | The value's fields by name, as saved. |
 
 ```rust
 /// One saved value of a type: a component of an entity, or (entity null) the type's resource.
@@ -19,7 +19,7 @@ pub struct SaveRecord {
     /// The saved entity, or null for the resource.
     pub entity: Option<Entity>,
     /// The value's fields by name, as saved.
-    pub value: Json,
+    pub value: WireValue,
 }
 ```
 

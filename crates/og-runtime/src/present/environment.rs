@@ -14,7 +14,7 @@
 //! warning, while og.Environment still lights the frame with it).
 
 use crate::engine::Engine;
-use crate::host::wire::{FromJson, record};
+use crate::host::wire::record;
 use crate::present::extract::RenderState;
 use og_ecs::World;
 use std::collections::BTreeMap;
@@ -112,10 +112,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState) {
     rs.scene.lighting.hemisphere = ([0.0; 3], [0.0; 3], 0.0);
     rs.scene.lighting.environment.background_blurriness = 0.0;
     rs.scene.lighting.environment.ground = None;
-    let Some(v) = crate::present::extract::resource(world, rs.draw.environment.as_ref()) else {
-        return;
-    };
-    let Ok(v) = record::Environment::from_json(&v) else {
+    let Some(v) = crate::present::extract::read_resource::<record::Environment>(
+        world,
+        rs.draw.environment.as_ref(),
+    ) else {
         return;
     };
     rs.scene.lighting.environment.background_blurriness = v.background_blurriness.clamp(0.0, 1.0);

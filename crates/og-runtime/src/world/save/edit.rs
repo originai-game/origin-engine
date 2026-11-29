@@ -111,15 +111,17 @@ pub fn og_save_edit_records(
             .edit
             .components(&ty)
             .iter()
-            .map(|(e, b)| SaveRecord {
-                entity: Some(e.to_bits()),
-                value: layout.decode(b),
+            .map(|(e, b)| {
+                Ok(SaveRecord {
+                    entity: Some(e.to_bits()),
+                    value: layout.read(b)?,
+                })
             })
-            .collect();
+            .collect::<Result<_, String>>()?;
         if let Some(b) = o.edit.resource(&ty) {
             out.push(SaveRecord {
                 entity: None,
-                value: layout.decode(b),
+                value: layout.read(b)?,
             });
         }
         Ok(out)
@@ -171,7 +173,7 @@ pub fn og_save_edit_set_records(edit: u32, ty: String, desc: Option<&[u8]>) -> R
         };
         for r in &d.records {
             let bytes = layout
-                .encode(None, Some(&r.value))
+                .encode(None, Some(&r.value.to_json()))
                 .map_err(|e| format!("a record for {into}: {e}"))?;
             match r.entity {
                 Some(e) => values
@@ -246,7 +248,8 @@ pub fn og_save_edit_spawn(edit: u32, desc: Option<&[u8]>) -> Result<u64, String>
     with_open(edit, |o| {
         let d: crate::host::wire::SaveSpawnDesc = crate::host::wire::decode(desc, "desc")?;
         let mut components = Vec::new();
-        for (ty, value) in d.components.as_object().into_iter().flatten() {
+        let components_json = d.components.to_json();
+        for (ty, value) in components_json.as_object().into_iter().flatten() {
             let (layout, schema) = current(o.engine, ty)?;
             let bytes = layout
                 .encode(None, Some(value))

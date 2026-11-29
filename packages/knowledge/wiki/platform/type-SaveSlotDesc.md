@@ -14,7 +14,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 |---|---|---|---|---|---|---|
 | `slot` | `string` | `""` | — | — | — | The slot's name: 1 to 60 of letters, digits, `.`, `_` and `-` (`slot1`). Its keys are the name itself (the manifest) and `<slot>.a0`, `<slot>.a1`, ... or `<slot>.b0`, ... (the parts). |
 | `text` | `string` | `""` | — | — | — | The text: at most 512 KiB of UTF-8 (eight parts of 64 KiB). |
-| `meta` | `unknown` | `null` | — | — | — | What a title screen shows of the slot (`{ place, hour }`), kept in the manifest so loadSlot with metaOnly reads it without the parts: any JSON, at most 4 KiB encoded. |
+| `meta` | `WireValue` | `null` | — | — | — | What a title screen shows of the slot (`{ place, hour }`), kept in the manifest so loadSlot with metaOnly reads it without the parts: any JSON, at most 4 KiB encoded. |
 
 ```rust
 /// A save slot: a long text (a world.snapshot()) kept across as many store keys as it needs.
@@ -25,7 +25,7 @@ pub struct SaveSlotDesc {
     /// The text: at most 512 KiB of UTF-8 (eight parts of 64 KiB).
     pub text: String,
     /// What a title screen shows of the slot (`{ place, hour }`), kept in the manifest so loadSlot with metaOnly reads it without the parts: any JSON, at most 4 KiB encoded.
-    pub meta: Json,
+    pub meta: WireValue,
 }
 ```
 

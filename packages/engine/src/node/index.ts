@@ -46,28 +46,28 @@ export interface NativeExtras {
   og_node_probe_serve(engine: number): number;
   og_node_probe_close(engine: number): boolean;
   /** Connect an engine's rooms to `og relay` (`ws://host:port/<room>` joins that room). A Result. */
-  og_node_room_connect(engine: number, url: string): string;
+  og_node_room_connect(engine: number, url: string): Uint8Array;
   /** Carry room ops to the relay and its events to the engine; the events delivered. */
   og_node_room_pump(engine: number): number;
   og_node_room_close(engine: number): boolean;
-  /** Give an engine a static session provider (`og run --shared`): a `ws://`/`wss://` world server, or `https://` for WebTransport with its certificate's SHA-256 in hex (empty: the system's roots), and the token sent as it is. False for another URL or a hash that is not one. */
-  og_node_shared_attach(engine: number, url: string, token: string, certHash: string): boolean;
+  /** Give an engine a static session provider (`og run --shared`), including WebTransport certificate hashes. Returns an OGWire Result with a reason for invalid endpoints or hashes. */
+  og_node_shared_attach(engine: number, url: string, token: string, certHash: string): Uint8Array;
   /** Carry the engine's shared-world ops to its connection and what it says back; the events delivered. */
   og_node_shared_pump(engine: number): number;
   /** Start a relay in this process on 127.0.0.1 (0 a free port) for as long as it lives. A Result with the port. */
-  og_node_relay_start(port: number): string;
-  /** Last drawn RGBA8 rows (empty without a frame). `header` prefixes width and height as little-endian u32s. Development only. */
-  og_node_render_frame(engine: number, header?: boolean): Uint8Array;
+  og_node_relay_start(port: number): Uint8Array;
+  /** Last drawn frame and actual size as OGWire Result<NativeRenderFrame>; refused without a frame. Development only. */
+  og_node_render_frame(engine: number): Uint8Array;
   /** Waits for every pipeline compile the process started (the full lit variants included), so the display frames after it repeat byte for byte. Development only. */
   og_node_settle_pipelines(): void;
-  /** `og replay`: the world's portable hash within a `{ type: [field, ...] }` table, `{ hash }` (016x); with an empty table within the world's own, `{ hash, table }`; `{ error }` when refused. Not in publish builds. */
-  og_node_replay_hash(engine: number, tableJson: string): string;
-  /** `og replay compare`: og-net's diff of a recorded save (`og-save:2:...`, local) against the world now (remote), JSON, or `{ error }`. Not in publish builds. */
-  og_node_replay_diff(engine: number, saveText: string): string;
-  /** `og run --restart-at`: og-net's structural restart diff of a fresh start's save against the world now, within a `{ type: [field, ...] }` ignore table (`[]` the whole type), JSON (`{ differs, hash, startHash, components, names, entities, resources, events, blocks, unchecked }`) or `{ error }`. Not in publish builds. */
-  og_node_restart_diff(engine: number, saveText: string, ignoreJson: string, keepJson: string): string;
-  /** `og ui check`: the UI's last laid-out frame (elements, overlaps, drawn text, fills, the accessibility tree, counts, viewport and theme facts; src/node/ui-check.ts's UiFrameSnapshot), or `{ error }`. Not in publish builds. */
-  og_node_ui_frame(engine: number): string;
+  /** `og replay`: OGWire optional type/field table (null discovers the world's own), answering Result<NativeReplayHash>. Not in publish builds. */
+  og_node_replay_hash(engine: number, table: Uint8Array): Uint8Array;
+  /** `og replay compare`: recorded save against the world now, as OGWire Result<NativeReplayDiff>. Not in publish builds. */
+  og_node_replay_diff(engine: number, saveText: string): Uint8Array;
+  /** `og run --restart-at`: OGWire ignore table and kept-field list, answering Result<NativeRestartDiff>. Not in publish builds. */
+  og_node_restart_diff(engine: number, saveText: string, ignore: Uint8Array, keep: Uint8Array): Uint8Array;
+  /** `og ui check`: last laid-out frame and accessibility tree, as OGWire Result<NativeUiFrame>. Not in publish builds. */
+  og_node_ui_frame(engine: number): Uint8Array;
   /** `og dev`: in-place asset/UI refresh as an OGWire Result<HostDevRefresh>. Not in publish builds. */
   og_node_dev_refresh?(engine: number): Uint8Array;
 }
@@ -114,7 +114,7 @@ export function loadNativeHost(path: string = addonPath()): HostBinding {
   if (!existsSync(path)) {
     throw new Error(`no native addon at ${path}: build it with \`bun run build\` in packages/engine (scripts/build.sh), or point OG_NATIVE_ADDON at one`);
   }
-  const addon = createRequire(import.meta.url)(path) as HostAbi<Uint32Array, unknown> & NativeExtras;
+  const addon = createRequire(import.meta.url)(path) as HostAbi<unknown> & NativeExtras;
   const mismatch = formatsMismatch(path, process.env.OG_COOK_FORMATS, addon.og_node_formats?.());
   if (mismatch) throw new Error(mismatch);
   extras = addon;

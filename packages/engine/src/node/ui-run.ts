@@ -34,6 +34,7 @@ import type { RunControl, RunOutput } from "./run.ts";
 import { og } from "../index.ts";
 import { cellName, checkFrame, formatText, measureFrame, measureScale, mergeFindings, RULES, screensFromHelp, screensFromPlaytest, type UiCell, type UiFinding, type UiFrameSnapshot, type UiMeasure } from "./ui-check.ts";
 import { sheet, type SheetCell } from "./ui-sheet.ts";
+import { readNativeUiFrame } from "./ui-frame.ts";
 
 /**
  * The surfaces of the matrix: CSS size, device pixels per CSS pixel, safe area, pointer. Phone and tablet as the
@@ -147,7 +148,7 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
     native().og_node_input_root(resolve(root!), control.inputRoot);
     cleanup.push(() => native().og_node_input_root(null, null));
   }
-  const extras = native() as unknown as { og_node_ui_frame(id: number): string };
+  const extras = native();
   if (typeof extras.og_node_ui_frame !== "function") fail("this native addon has no og_node_ui_frame: rebuild it (packages/engine/scripts/build.sh)");
   // Each cell runs a fresh copy of the bundle: bun keys file:// modules by path and ignores a query, so one import
   // shared by every cell carried the game's module state over (a kit's dialogue handle from the last cell's engine
@@ -214,19 +215,20 @@ async function main(argv: string[], process: RunOutput, control: UiRunControl, c
         for (const o of engine.takeOutputs()) if (o.kind === "png") images.set(basename(o.file).replace(/\.png$/, ""), decodePng(Uint8Array.from(atob(o.data), (c) => c.charCodeAt(0))));
         if (a.quit || (a.pending ?? ((a.tick ?? 0) > report!.untilTick ? 0 : 1)) === 0) break;
       }
-      const f = JSON.parse(extras.og_node_ui_frame(engine.id)) as UiFrameSnapshot & { error?: string };
+      const f = readNativeUiFrame(extras.og_node_ui_frame(engine.id));
+      if (!f.ok) warnings.push(`the UI frame: ${f.reason}`);
       const overflow = /^'[^']+' is laid out \d+ px past the \d+x\d+ screen/;
       for (const l of engine.takeLog()) {
         if (!l.warning) continue;
         // Layout warnings in the log are deduplicated history, not the
         // measured frame. Keep other diagnostics even when layout settled.
-        if (!f.error && l.text.startsWith("og.ui: ") && overflow.test(l.text.slice(7))) continue;
+        if (f.ok && l.text.startsWith("og.ui: ") && overflow.test(l.text.slice(7))) continue;
         warnings.push(`tick ${l.tick}: ${l.text}`);
       }
-      if (!f.error) for (const warning of f.warnings) {
+      if (f.ok) for (const warning of f.value.warnings) {
         if (overflow.test(warning)) warnings.push(`og.ui: ${warning}`);
       }
-      return { frame: f.error ? null : f, images, warnings, tier };
+      return { frame: f.ok ? f.value : null, images, warnings, tier };
     } finally {
       engine?.destroy();
     }

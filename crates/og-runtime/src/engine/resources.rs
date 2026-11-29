@@ -2,7 +2,8 @@ use super::*;
 
 /// `og_engine_write_resource`.
 pub fn write_resource(world: u32, resource: &str, value: &[u8]) -> Result<(), String> {
-    let v = crate::host::wire::decode_value(Some(value))?;
+    use crate::host::wire::{self, ToJson, WireValue};
+    let v = wire::decode::<WireValue>(Some(value), "value")?.to_json();
     write_resource_value(world, resource, &v)
 }
 
@@ -126,26 +127,29 @@ fn kind_name(f: &super::codec::FieldLayout) -> &'static str {
 
 /// A record's packed layout as the runtime's typed readers take it:
 /// `{ name, kind, offset, size, readonly }` per field, in packed order.
-fn layout_fields(layout: &Layout) -> (Vec<Value>, usize) {
+fn layout_fields(layout: &Layout) -> (Vec<og_api::wire::PackedLayoutField>, u32) {
     let mut offset = 0;
     let fields = layout
         .fields
         .iter()
         .map(|f| {
-            let size = f.ty.size();
-            let mut v = json!({
-                "name": f.name, "kind": kind_name(f), "offset": offset, "size": size,
-                "readonly": f.readonly,
-            });
+            let size = f.ty.size() as u32;
+            let mut v = og_api::wire::PackedLayoutField {
+                name: f.name.clone(),
+                kind: kind_name(f).into(),
+                offset,
+                size,
+                readonly: f.readonly,
+                element: None,
+                capacity: None,
+                variants: (!f.variants.is_empty()).then(|| f.variants.clone()),
+            };
             // A list: its element's kind and its capacity in elements;
             // the count lane comes first, each lane the element's size.
             if let Some((_, capacity)) = f.ty.list_of() {
-                v["kind"] = json!("list");
-                v["element"] = json!(kind_name(f));
-                v["capacity"] = json!(capacity);
-            }
-            if !f.variants.is_empty() {
-                v["variants"] = json!(f.variants);
+                v.kind = "list".into();
+                v.element = Some(kind_name(f).into());
+                v.capacity = Some(capacity as u32);
             }
             offset += size;
             v
@@ -155,7 +159,7 @@ fn layout_fields(layout: &Layout) -> (Vec<Value>, usize) {
 }
 
 /// `og_engine_resource_layout`.
-pub fn resource_layout(world: u32, resource: &str) -> Result<Value, String> {
+pub fn resource_layout(world: u32, resource: &str) -> Result<og_api::wire::ResourceLayout, String> {
     (|| {
         if computed_resource(resource) {
             return Err(format!("'{resource}' is read through its JSON value"));
@@ -168,15 +172,22 @@ pub fn resource_layout(world: u32, resource: &str) -> Result<Value, String> {
             .filter(|l| l.kind == RecordKind::Resource)
             .ok_or_else(|| format!("'{resource}' is not a registered resource"))?;
         let (fields, size) = layout_fields(layout);
-        Ok(json!({ "epoch": layout_epoch(), "size": size, "fields": fields }))
+        Ok(og_api::wire::ResourceLayout {
+            epoch: layout_epoch(),
+            size,
+            fields,
+        })
     })()
 }
 
 /// `og_engine_component_layout`: a component's packed layout and its
 /// number in this world, its fields in the order `world.get` answers them
 /// (by name). Asking registers nothing.
-pub fn component_layout(world: u32, component: &str) -> Result<Value, String> {
-    (|| -> Result<Value, String> {
+pub fn component_layout(
+    world: u32,
+    component: &str,
+) -> Result<og_api::wire::ComponentLayout, String> {
+    (|| {
         let eng = engine(world)?;
         let st = eng.state.borrow();
         let layout = st
@@ -190,8 +201,13 @@ pub fn component_layout(world: u32, component: &str) -> Result<Value, String> {
             .position(|n| n == component)
             .ok_or_else(|| format!("'{component}' is not registered with this world"))?;
         let (mut fields, size) = layout_fields(layout);
-        fields.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
-        Ok(json!({ "epoch": layout_epoch(), "id": id, "size": size, "fields": fields }))
+        fields.sort_by(|a, b| a.name.cmp(&b.name));
+        Ok(og_api::wire::ComponentLayout {
+            epoch: layout_epoch(),
+            id: id as u32,
+            size,
+            fields,
+        })
     })()
 }
 
@@ -221,37 +237,35 @@ fn unregistered_default(eng: &Engine, name: &str) -> Option<Vec<u8>> {
     st.layouts.get(name)?.encode(None, None).ok()
 }
 
-/// `og_engine_read_resource`: the packed bytes and the layout epoch, or
-/// nothing when refused.
-pub fn read_resource(world: u32, resource: &str) -> Vec<u8> {
+/// `og_engine_read_resource`: a packed memory copy and its layout epoch.
+pub fn read_resource(world: u32, resource: &str) -> Result<og_api::wire::ResourceCopy, String> {
     let read = || -> Result<Vec<u8>, String> {
         if computed_resource(resource) {
-            return Err(String::new());
+            return Err(format!("'{resource}' is a computed resource"));
         }
         let eng = engine(world)?;
-        if let Some(mut bytes) = unregistered_default(&eng, resource) {
-            bytes.extend_from_slice(&layout_epoch().to_le_bytes());
+        if let Some(bytes) = unregistered_default(&eng, resource) {
             return Ok(bytes);
         }
         let id = resource_id(&eng, resource)?;
-        let mut bytes = match running(world) {
+        match running(world) {
             // SAFETY: the frame is published while its system runs. The
             // context refuses a resource its system did not declare.
-            Some(f) => unsafe { f.ctx() }.resource_bytes(id).map_err(err)?,
-            None => eng.world()?.resource_bytes(id).map_err(err)?,
-        };
-        bytes.extend_from_slice(&layout_epoch().to_le_bytes());
-        Ok(bytes)
+            Some(f) => unsafe { f.ctx() }.resource_bytes(id).map_err(err),
+            None => eng.world()?.resource_bytes(id).map_err(err),
+        }
     };
-    read().unwrap_or_default()
+    Ok(og_api::wire::ResourceCopy {
+        epoch: layout_epoch(),
+        bytes: read()?,
+    })
 }
 
 /// `og_engine_write_resource_bytes`.
 pub fn write_resource_bytes(world: u32, resource: &str, bytes: &[u8]) -> Result<(), String> {
-    let Some((record, epoch)) = bytes.split_last_chunk::<4>() else {
-        return Err("the bytes carry no layout epoch".into());
-    };
-    if u32::from_le_bytes(*epoch) != layout_epoch() {
+    let copy: og_api::wire::ResourceCopy = og_api::wire::decode(Some(bytes), "copy")?;
+    let record = copy.bytes.as_slice();
+    if copy.epoch != layout_epoch() {
         return Err(format!(
             "'{resource}' was read with a layout that no longer holds (a reload or a new engine): take world.resource({resource}) again"
         ));

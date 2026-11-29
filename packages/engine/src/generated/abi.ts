@@ -1,13 +1,13 @@
 // Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate.
 // The host ABI: every binding symbol with its wire signature. Both hosts
-// export exactly these functions; `A` is how a host hands out typed arrays
-// and `V` how it hands out a component's column views (the shared buffer
+// export exactly these functions; `V` is how a host hands out a
+// component's column views (the shared buffer
 // is `unknown`: each loader knows its host's form).
 
 /// The engine's call back into the runtime (`og_host_set_dispatcher`).
 export type Dispatcher = (kind: number, engine: number, id: number, query: number, tick: number, dt: number, elapsed: number, payload: Uint8Array) => Uint8Array;
 
-/** A system call (`Dispatch.kind`): the shared buffer opens with the time scale's four doubles, then the system's archetypes from word `FRAME_QUERY_WORD`. */
+/** A system call (`Dispatch.kind`): payload is OGWire SystemTimeScale; shared memory opens with an OGWire MemoryQueryPage. */
 export const DISPATCH_SYSTEM = 0;
 /** A command handler's call (`Dispatch.kind`): payload is an OGWire list of argument strings. */
 export const DISPATCH_COMMAND = 1;
@@ -23,13 +23,11 @@ export const DISPATCH_PLATFORM = 5;
 export const DISPATCH_UI = 6;
 /** The shared buffer's size in bytes: what a host installs, and what both sides view. */
 export const SHARED_BYTES = 65536;
-/** Where a system call's archetypes start in the shared buffer, in words: after the time scale's four doubles. */
-export const FRAME_QUERY_WORD = 8;
 
-export interface HostAbi<A, V> {
+export interface HostAbi<V> {
   /** Install the game dispatcher. Payload and reply are OGWire: commands take a list of strings, hooks an entity number, UI registration a mount name, other calls null. The reply is DispatchReply; its value is facts, a condition boolean, or null. System time scales and query archetypes are in og_host_shared. */
   og_host_set_dispatcher(dispatcher: Dispatcher): void;
-  /** The shared buffer: 65536 bytes the engine and the runtime both see, where what crosses on every system call is written as numbers instead of text. Valid until the next engine call. A system's call: four f64 (the time scale, the hit stop's ticks left, the scaled dt and the scaled elapsed time) at bytes 0 to 31, then its query's archetypes from word 8 as og_engine_query_archetypes writes them. */
+  /** The shared buffer: 65536 bytes the engine and the runtime both see, valid until the next engine call. Query metadata is an OGWire MemoryQueryPage at byte zero. Packed records use reflection-derived layouts; a partial write follows its record with OGWire List<MemoryRange> at the next word boundary. */
   og_host_shared(): unknown;
   /** Assemble a world from a declared game and the declarations made so far. Takes OGWire EngineCreateOptions; answers an OGWire Result of the engine id, also the world handle. */
   og_engine_create(game: number, options: Uint8Array): Uint8Array;
@@ -53,9 +51,9 @@ export interface HostAbi<A, V> {
   og_engine_write_resource(world: number, resource: string, value: Uint8Array): Uint8Array;
   /** A resource's packed layout, how the runtime reads and writes its fields as bytes: a Result of `{ epoch, size, fields: [{ name, kind, offset, size, readonly, capacity, variants, element }] }` (`kind`: f32, f64, u32, i32, bool, Vector2, Vector3, Quaternion, Color, Matrix4, handle, str, enum, or list: `element` one of f32, f64, u32, i32, handle and `capacity` its elements, a count lane first, each lane the element's size). Refused for og.Time and og.Rng, whose handles are computed, and for what is not a registered resource. */
   og_engine_resource_layout(world: number, resource: string): Uint8Array;
-  /** A resource's packed bytes, then the layout epoch as a little-endian u32 (it moves when any layout is declared again: a new engine, a reload). Empty when refused (undeclared in the running system, not a resource): the runtime then asks og_world_resource for the reason. */
+  /** OGWire Result<ResourceCopy>: a resource's packed memory and its live layout epoch. Refused for an undeclared system read or an unregistered resource. */
   og_engine_read_resource(world: number, resource: string): Uint8Array;
-  /** Overwrite a resource with packed bytes followed by the layout epoch they were made with (as og_engine_read_resource answers): how the runtime flushes a handle's field writes, once before the next engine call and at the end of every system. Read-only fields keep their value. A Result; refused for a stale epoch, a wrong size, an invalid value or a resource the running system did not declare among its writes. */
+  /** Overwrite a resource from an OGWire ResourceCopy: flush a handle's field writes once before the next engine call and at the end of every system. Read-only fields keep their value. Answers OGWire Result<void>; refused for a stale epoch, wrong size, invalid value or undeclared system write. */
   og_engine_write_resource_bytes(world: number, resource: string, bytes: Uint8Array): Uint8Array;
   /** A component's number in this world (its schema id index): what og_engine_query_archetypes lists as an archetype's types and og_engine_view_column takes. 4294967295 for a name this world has not registered as a component. It holds until the layout epoch moves. */
   og_engine_component_id(world: number, component: string): number;
@@ -63,9 +61,9 @@ export interface HostAbi<A, V> {
   og_engine_component_layout(world: number, component: string): Uint8Array;
   /** world.get without text: write the packed bytes of a component (og_engine_component_id's number) of an entity to the start of the shared buffer, and answer the layout epoch they were read under. 0 when refused (no such entity or component, undeclared in the running system, a column a view holds): the runtime then asks og_world_get for the reason. */
   og_engine_read_component(world: number, entity: number, component: number): number;
-  /** world.set without text: overwrite fields of a component the entity has from the shared buffer. The packed record is at the buffer's start; from the next word boundary after it come a count and that many (offset, size) word pairs, the byte ranges to take (the fields the value named); the rest keeps its value. `epoch` is the layout epoch the bytes were made with. The answer is the layout epoch now, and the write happened only when the two are equal. 0 when refused (as og_engine_read_component, or an invalid value): the runtime then calls og_world_set, which says why. */
+  /** Overwrite named fields of a component from shared native memory. The packed record is at the buffer's start; an OGWire List<MemoryRange> follows at the next word boundary. Other fields keep their value. `epoch` must equal the current layout epoch. Answers that epoch when applied or stale, 0 when refused; og_world_set reports the reason. */
   og_engine_write_component(world: number, entity: number, component: number, epoch: number): number;
-  /** Write a query's archetypes, from its `from`th, to the shared buffer as u32 words from word 0, and answer how many were written: the query's archetype count, how many follow, their tick and the layout epoch; then per archetype its view handle, its entity count, its type count and its types (og_engine_component_id's numbers). What did not fit is asked for with a later `from`. `from` 0 makes a world query's views (Query.archetypes outside systems). */
+  /** Write an OGWire MemoryQueryPage at the start of shared memory and answer the number of archetypes written. Ask for a later `from` when more remain. `from` 0 makes a world query's views; later pages describe those same views. */
   og_engine_query_archetypes(query: number, from: number): number;
   /** ArchetypeView.column: the columns of a component (og_engine_component_id's number) in a view, one per field in field order. A running system's view borrows them when first asked and holds them until the system returns. Empty when refused (a stale view, a component the system did not declare or the archetype lacks, a column borrowed otherwise). */
   og_engine_view_column(view: number, component: number): V;
@@ -85,16 +83,16 @@ export interface HostAbi<A, V> {
   og_platform_set_host(engine: number, info: Uint8Array): void;
   /** Unasked host input as an OGWire PlatformHostNotice, applied at the start of the next tick (og.PlatformNotice) and logged with the answers. False for a malformed notice or an unknown kind. */
   og_platform_notify(engine: number, notice: Uint8Array): boolean;
-  /** The room ops (IDL `platform` rooms, og.net's lockstep) made since the last call, oldest first, as JSON `[op]`: `{ op: "create", name, capacity }`, `{ op: "join", room, name }`, `{ op: "leave" }`, `{ op: "send", to?, channel?, data? | bytes? }` (bytes base64; a channel starting `og.` is the engine's own). The host carries each in order (docs/design.md §2.8). */
-  og_room_take(engine: number): string;
-  /** One room event from the host, JSON: `{ type: "joined", room, peer, peers: [{ peer, name }] }`, `{ type: "peer_joined", peer, name }`, `{ type: "peer_left", peer }`, `{ type: "message", from, channel?, data? | bytes? }`, `{ type: "left", reason }` or `{ type: "error", op, code, message }`. Lockstep's messages act between ticks at once; the game's events are sent at the start of the next tick. False for a malformed event. */
-  og_room_deliver(engine: number, event: string): boolean;
-  /** Say what carries this engine's rooms: JSON `{ host, join? }` (`relay`, `player` or `none`), as og.platform.roomInfo reports; with `none` roomCreate and roomJoin are refused. `join` is the room a Play link named (`?room=<id>`): the engine joins it once, itself, and og.RoomJoined answers. */
-  og_room_set_host(engine: number, info: string): void;
-  /** The shared-world ops (IDL `shared`) made since the last call, oldest first, as JSON `[op]`: `{ op: "connect", world, reconnect }` (ask the session provider for a connection and open it; `reconnect` after a lost one), `{ op: "send", bytes }` (one binary message, base64, on the open connection) or `{ op: "close" }`. The host carries each in order (docs/design.md §2.12). */
-  og_shared_take(engine: number): string;
-  /** One shared-world event from the host, JSON: `{ type: "host", host }` (what carries sessions here: the provider's name, or `none`), `{ type: "open", transport, token }` (connected; the token is the provider's, sent in hello as it is), `{ type: "message", bytes }` (base64), `{ type: "closed", reason }` or `{ type: "refused", code, message }` (the provider refused). Applied at the start of the next tick and journaled (og.platform.journal) without the token. False for a malformed event. */
-  og_shared_deliver(engine: number, event: string): boolean;
+  /** Ordered room operations as an OGWire list of RoomHostOp. Binary payloads are Uint8Array, never base64. Channels starting `og.` belong to the engine. */
+  og_room_take(engine: number): Uint8Array;
+  /** Deliver one OGWire RoomHostEvent. Lockstep acts between ticks immediately; game events wait for the next tick. Returns an OGWire Result, including malformed input errors. */
+  og_room_deliver(engine: number, event: Uint8Array): Uint8Array;
+  /** Set OGWire RoomHostInfo: provider name and optional Play-link room (empty for none). The engine joins the link once. Returns an OGWire Result. */
+  og_room_set_host(engine: number, info: Uint8Array): Uint8Array;
+  /** Ordered shared-world operations as an OGWire list of SharedHostOp: connect through the session provider, send raw protocol bytes, or close. */
+  og_shared_take(engine: number): Uint8Array;
+  /** Deliver one OGWire SharedHostEvent, with raw binary payloads. Applied next tick and journaled without credentials. Returns an OGWire Result, including malformed input errors. */
+  og_shared_deliver(engine: number, event: Uint8Array): Uint8Array;
   /** Name the content base og.load.data reads catalogs from, for an engine created with `contentLater`: a page that learns it from its Player's hello. Empty for none: waiting data loads then fail `unavailable`. Until it is named they stay pending (30 s at most on the web). */
   og_engine_set_content(engine: number, base: string): void;
   /** Turn an engine's trace on or off (`og run --trace`, the shell's `trace()`). Engine 0xffffffff is the loads made before an engine exists: its boot scene's. */
@@ -103,7 +101,7 @@ export interface HostAbi<A, V> {
   og_engine_trace_take(engine: number, last: boolean): Uint8Array;
   /** Turn an engine's performance record on (a fresh one) or off (`og run --perf`, the shell's `perf()`). */
   og_engine_perf(engine: number, on: boolean): void;
-  /** OGWire EnginePerfReport for the record so far. budgets is an OGWire map of line names to milliseconds. Malformed budgets return an error value. Frame interval is the presenting host's interval; frame work is engine work. */
+  /** OGWire Result<EnginePerfReport> for the record so far. budgets is an OGWire map of line names to milliseconds. Malformed budgets return an error value. Frame interval is the presenting host's interval; frame work is engine work. */
   og_engine_perf_report(engine: number, budgets: Uint8Array): Uint8Array;
   /** Drain OGWire Option<EnginePerfFrames>, null while recording is off. Histograms have eleven upper edges and twelve counts. A hitch exceeds twice the preceding 64-frame median; a long hitch also reaches 250 ms. */
   og_engine_perf_frames(engine: number): Uint8Array;
@@ -206,9 +204,9 @@ export interface HostAbi<A, V> {
   /** `ArchetypeView.tick` */
   og_archetype_view_get_tick(archetype_view: number): number;
   /** `ArchetypeView.entities` */
-  og_archetype_view_get_entities(archetype_view: number): A;
+  og_archetype_view_get_entities(archetype_view: number): Uint8Array;
   /** `ArchetypeView.rows` */
-  og_archetype_view_get_rows(archetype_view: number): A;
+  og_archetype_view_get_rows(archetype_view: number): Uint8Array;
   /** `ArchetypeView.entity` */
   og_archetype_view_entity(archetype_view: number, index: number): number;
   /** `Hook.name` */
@@ -388,9 +386,9 @@ export interface HostAbi<A, V> {
   /** `og.input.setToggle` */
   og_input_set_toggle(world: number, action: string, on: boolean): Uint8Array;
   /** `og.input.saveBindings` */
-  og_input_save_bindings(world: number): string;
+  og_input_save_bindings(world: number): Uint8Array;
   /** `og.input.loadBindings` */
-  og_input_load_bindings(world: number, text: string): Uint8Array;
+  og_input_load_bindings(world: number, bindings: Uint8Array): Uint8Array;
   /** `og.input.startCapture` */
   og_input_start_capture(world: number, desc: Uint8Array | undefined): Uint8Array;
   /** `og.input.capture` */
@@ -2169,7 +2167,7 @@ function notEntity(call: string, param: string, value: unknown): never {
 }
 
 /** `abi` with every binding that takes an `Entity` checking it is a number first (`notEntity`). */
-export function checkEntities<A, V>(abi: HostAbi<A, V>): HostAbi<A, V> {
+export function checkEntities<V>(abi: HostAbi<V>): HostAbi<V> {
   return {
     ...abi,
     og_world_despawn(world: number, entity: number) {

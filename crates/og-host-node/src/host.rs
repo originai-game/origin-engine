@@ -1,17 +1,16 @@
 //! The native host's side of the `og_api::host` traits: its wire types and
 //! what it does differently (`HostWire`); every binding is the shared one of
 //! `og_runtime::host_impl`, so a member the IDL gains and the shared
-//! bindings lack is a build error here. Views, entities and the dispatcher
+//! bindings lack is a build error here. Views and the dispatcher
 //! are where the native host differs.
 
-use crate::{NodeArray, NodeBytes, NodeFunction, NodeHooks, NodeHost, NodeShared, NodeViews};
+use crate::{NodeBytes, NodeFunction, NodeHooks, NodeHost, NodeShared, NodeViews};
 use og_api::host::Wire;
 use og_runtime as rt;
 use og_runtime::host_impl::HostWire;
 use std::rc::Rc;
 
 impl Wire for NodeHost {
-    type Array = NodeArray;
     type Views = NodeViews;
     type Function = NodeFunction;
     /// A `Uint8Array` copied either way.
@@ -23,9 +22,6 @@ impl Wire for NodeHost {
 impl HostWire for NodeHost {
     fn install(dispatcher: Self::Function) {
         rt::set_hooks(Rc::new(NodeHooks { dispatcher }));
-    }
-    fn array(values: Vec<u32>) -> Self::Array {
-        NodeArray::new(values)
     }
     fn views(columns: Result<Vec<rt::ColumnPtr>, String>) -> Self::Views {
         // One ArrayBuffer per field over the column (or a copy of it, see

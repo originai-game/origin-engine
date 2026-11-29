@@ -239,7 +239,7 @@ export interface PrimitiveDef<O extends object, S extends object, A, Slots exten
     options?: {
         [K in keyof NoInfer<O>]?: "string" | "number" | "boolean" | "list" | "value" | "callback";
     } | undefined;
-    /** The state at first, from the options. JSON values only: it may be checkpointed. */
+    /** The state at first, from the options. Checkpoint serialization validates its data at runtime. */
     state: (options: O) => S;
     /**
      * The controlled options: keys whose option, when given, is the state

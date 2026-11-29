@@ -866,7 +866,7 @@ pub struct ImageInfo {
 
 /// When a host-timed load finished: an uncooked load put in place or a runtime bundle opened. The journal a replay applies again (og.load.completions).
 pub struct LoadCompletion {
-    /// `uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack) or `data` (og.load.data). A journal without kinds holds uncooked loads.
+    /// `uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack) or `data` (og.load.data).
     pub kind: String,
     /// The load's number within its kind: 0 for the world's first, then one more for each.
     pub request: u32,
@@ -954,7 +954,7 @@ pub fn dataJson(
     world: World,
     /// A handle og.load.data answered.
     asset: Asset,
-) -> Result<Json> {
+) -> Result<WireValue> {
 }
 
 /// The bytes of a ready og.load.data file read as `bytes`.

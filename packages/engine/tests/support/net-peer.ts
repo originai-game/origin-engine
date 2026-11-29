@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { GameToken } from "../../src/runtime.ts";
 import { decodeWire } from "../../src/runtime/wire.ts";
+import { roomEventFromJson, roomOpToJson } from "../../src/room-transport.ts";
 
 const argv = process.argv.slice(2);
 const opt = (name: string) => (argv.includes(name) ? (argv[argv.indexOf(name) + 1] ?? "") : "");
@@ -62,12 +63,15 @@ await new Promise<void>((r, f) => {
 const events: string[] = [];
 socket.addEventListener("message", (m) => events.push(String(m.data)));
 const pump = () => {
-  for (const op of JSON.parse(abi.og_room_take(engine.id)) as unknown[]) socket.send(JSON.stringify(op));
-  for (const e of events.splice(0)) abi.og_room_deliver(engine.id, e);
+  for (const op of engine.takeRoom()) socket.send(JSON.stringify(roomOpToJson(op)));
+  for (const e of events.splice(0)) {
+    const event = roomEventFromJson(JSON.parse(e));
+    if (event) must(engine.deliverRoom(event), "room event");
+  }
   // What the events made lockstep send goes now, not a loop later.
-  for (const op of JSON.parse(abi.og_room_take(engine.id)) as unknown[]) socket.send(JSON.stringify(op));
+  for (const op of engine.takeRoom()) socket.send(JSON.stringify(roomOpToJson(op)));
 };
-abi.og_room_set_host(engine.id, JSON.stringify({ host: "player", join: opt("--room") }));
+must(engine.setRoomHost("player", opt("--room")), "room host");
 
 type Status = { running: boolean; peer: number; startTick: number | null; desync: number | null; acknowledged: number | null; rollbacks: number };
 const status = () => decodeWire<Status>(abi.og_net_status(engine.id));

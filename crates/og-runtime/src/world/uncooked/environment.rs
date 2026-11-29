@@ -127,16 +127,10 @@ pub(crate) fn environment_data(
     eng: &Engine,
     name: &str,
     bytes: Vec<u8>,
-    desc: &Value,
+    desc: &wire::EnvironmentDataDesc,
 ) -> Result<usize, String> {
-    let budget = Budget::from_desc(desc)?;
-    let size = match &desc["size"] {
-        Value::Null => 128,
-        v => v
-            .as_u64()
-            .ok_or_else(|| format!("EnvironmentDataDesc.size is a whole number, got {v}"))?
-            as u32,
-    };
+    let budget = Budget::from_desc(&desc.budget)?;
+    let size = desc.size;
     if !size.is_power_of_two() || !ENV_SIZES.contains(&size) {
         return Err(format!(
             "{name}: EnvironmentDataDesc.size is a power of two from {} to {}, not {size}",
@@ -150,15 +144,12 @@ pub(crate) fn environment_data(
             budget.texture_size
         ));
     }
-    let intensity = match &desc["intensity"] {
-        Value::Null => 1.0,
-        v => v
-            .as_f64()
-            .filter(|x| x.is_finite() && *x >= 0.0)
-            .ok_or_else(|| {
-                format!("EnvironmentDataDesc.intensity is a number of at least 0, got {v}")
-            })? as f32,
-    };
+    let intensity = desc.intensity;
+    if !intensity.is_finite() || intensity < 0.0 {
+        return Err(format!(
+            "EnvironmentDataDesc.intensity is a number of at least 0, got {intensity}"
+        ));
+    }
     check_size(name, &bytes, &budget)?;
     let exr = og_bundle::runtime::is_exr(&bytes);
     let (width, height) = if exr {

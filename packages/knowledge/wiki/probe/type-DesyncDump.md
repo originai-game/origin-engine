@@ -12,9 +12,9 @@ The first desync of this peer's lockstep session (og.net), as `dump_desync` writ
 |---|---|---|---|---|---|---|
 | `desync` | `boolean` | `false` | — | — | — | Whether a desync happened; false lists the ticks compared with each peer so far. |
 | `tick` | `number \| null` | `null` | — | — | — | The first divergent tick: og.Time.tick of the two worlds that differ. |
-| `local` | `unknown` | `null` | — | — | — | This peer: `{ peer, player, hash }`. |
-| `remote` | `unknown` | `null` | — | — | — | The other peer: `{ peer, player, hash }`. |
-| `diff` | `unknown` | `null` | — | — | — | What differs: `{ components: [{ entity, component, fields: [{ field, local, remote }] }], entities: { onlyLocal, onlyRemote }, resources, events, blocks, allocator }`, in the local world's entity order; `{ pending }` until the other peer's snapshot arrived. |
+| `local` | `WireValue` | `null` | — | — | — | This peer: `{ peer, player, hash }`. |
+| `remote` | `WireValue` | `null` | — | — | — | The other peer: `{ peer, player, hash }`. |
+| `diff` | `WireValue` | `null` | — | — | — | What differs: `{ components: [{ entity, component, fields: [{ field, local, remote }] }], entities: { onlyLocal, onlyRemote }, resources, events, blocks, allocator }`, in the local world's entity order; `{ pending }` until the other peer's snapshot arrived. |
 
 ```rust
 /// The first desync of this peer's lockstep session (og.net), as `dump_desync` writes it.
@@ -24,11 +24,11 @@ pub struct DesyncDump {
     /// The first divergent tick: og.Time.tick of the two worlds that differ.
     pub tick: Option<u32>,
     /// This peer: `{ peer, player, hash }`.
-    pub local: Json,
+    pub local: WireValue,
     /// The other peer: `{ peer, player, hash }`.
-    pub remote: Json,
+    pub remote: WireValue,
     /// What differs: `{ components: [{ entity, component, fields: [{ field, local, remote }] }], entities: { onlyLocal, onlyRemote }, resources, events, blocks, allocator }`, in the local world's entity order; `{ pending }` until the other peer's snapshot arrived.
-    pub diff: Json,
+    pub diff: WireValue,
 }
 ```
 

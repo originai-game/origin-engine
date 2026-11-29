@@ -9,13 +9,13 @@ Module [`assert`](../assert.md) · [index](../index.md)
 This line never runs: running it is a violation.
 
 ```ts
-og.assert.unreachable(name: string, details?: unknown | null): void
+og.assert.unreachable(name: string, details?: WireValue | null): void
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `name` | `string` | no | What reaching it would mean: `fell through the floor`. |
-| `details` | `unknown \| null` | yes | Values worth seeing when it does. |
+| `details` | `WireValue \| null` | yes | Values worth seeing when it does. |
 
 **Returns** `void`.
 
@@ -29,7 +29,7 @@ pub fn unreachable(
     name: String,
     /// Values worth seeing when it does.
     #[og::optional]
-    details: Option<Json>,
+    details: Option<WireValue>,
 ) {
 }
 ```

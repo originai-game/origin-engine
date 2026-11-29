@@ -15,7 +15,7 @@ A bark being said.
 | `bark` | `string` | `""` | — | — | — | Its id. |
 | `seq` | `number` | `0` | — | — | — | The line's number: a new number is a new bark. |
 | `key` | `string` | `""` | — | — | — | The line's i18n key. |
-| `args` | `unknown` | `null` | — | — | — | The arguments it was resolved with (evaluated when it was said, world reads included). |
+| `args` | `WireValue` | `null` | — | — | — | The arguments it was resolved with (evaluated when it was said, world reads included). |
 | `text` | `string` | `""` | — | — | — | The line, resolved in the active locale. |
 | `spans` | `readonly TextSpan[]` | `[]` | — | — | — | Localized Yarn attributes in Unicode scalar offsets. |
 | `speaker` | `SpeakerView` | `{ id: "", name: "", entity: 0, portrait: "", expression: "", side: "" }` | — | — | — | The bark's speaker (entity: who says it). |
@@ -38,7 +38,7 @@ pub struct BarkView {
     /// The line's i18n key.
     pub key: String,
     /// The arguments it was resolved with (evaluated when it was said, world reads included).
-    pub args: Json,
+    pub args: WireValue,
     /// The line, resolved in the active locale.
     pub text: String,
     /// Localized Yarn attributes in Unicode scalar offsets.

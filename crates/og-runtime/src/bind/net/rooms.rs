@@ -25,7 +25,8 @@ pub fn og_platform_room_create(world: u32, desc: Option<&[u8]>) -> Result<(), St
     with(world, |n| match can_join(n) {
         Ok(()) => {
             n.stage = Stage::Joining;
-            n.outbox.push(protocol::create(&name, capacity));
+            n.outbox
+                .push(RoomHostOp::Create(RoomHostCreate { name, capacity }));
             Ok(())
         }
         Err(e) => Err(e),
@@ -50,8 +51,12 @@ pub fn og_platform_quick_play(world: u32, desc: Option<&[u8]>) -> Result<(), Str
     with(world, |n| match can_join(n) {
         Ok(()) => {
             n.stage = Stage::Joining;
-            n.outbox
-                .push(protocol::quick(&mode, players, timeout, &name));
+            n.outbox.push(RoomHostOp::Quick(RoomHostQuick {
+                mode,
+                players,
+                timeout_ms: timeout,
+                name,
+            }));
             Ok(())
         }
         Err(e) => Err(e),
@@ -67,7 +72,10 @@ pub fn og_platform_room_join(world: u32, room: String) -> Result<(), String> {
     with(world, |n| match can_join(n) {
         Ok(()) => {
             n.stage = Stage::Joining;
-            n.outbox.push(protocol::join(&room, ""));
+            n.outbox.push(RoomHostOp::Join(RoomHostJoin {
+                room,
+                name: String::new(),
+            }));
             Ok(())
         }
         Err(e) => Err(e),
@@ -79,24 +87,25 @@ pub fn og_platform_room_leave(world: u32) -> Result<(), String> {
         if n.stage == Stage::None {
             return Err("in no room".into());
         }
-        n.outbox.push(protocol::leave());
+        n.outbox.push(RoomHostOp::Leave);
         Ok(())
     })
 }
 
 pub fn og_platform_room_send(world: u32, data: &[u8], to: Option<u32>) -> Result<(), String> {
-    let v = crate::host::wire::decode_value(Some(data))?;
-    let payload = match v.get(BYTES_KEY).and_then(Value::as_str) {
-        Some(b) => match og_core::base64::decode(b) {
-            Some(bytes) => Payload::Bytes(bytes),
-            None => return Err("the message's bytes are not base64".into()),
-        },
-        None => Payload::Json(v),
+    let value: wire::WireValue = wire::decode(Some(data), "data")?;
+    let (data, bytes) = match value {
+        wire::WireValue::U8(bytes) => (wire::WireValue::Null, Some(bytes)),
+        value => (value, None),
     };
-    if payload.size() > MAX_MESSAGE {
+    // The external room protocol counts JSON bytes for structured messages.
+    // Only that size check needs JSON; the queued operation retains its typed value.
+    let size = bytes
+        .as_ref()
+        .map_or_else(|| data.to_json().to_string().len(), Vec::len);
+    if size > MAX_MESSAGE {
         return Err(format!(
-            "a message is at most {MAX_MESSAGE} bytes encoded; this one is {}",
-            payload.size()
+            "a message is at most {MAX_MESSAGE} bytes encoded; this one is {size}"
         ));
     }
     with(world, |n| {
@@ -110,7 +119,13 @@ pub fn og_platform_room_send(world: u32, data: &[u8], to: Option<u32>) -> Result
         {
             return Err(format!("no peer {t} in room '{}'", n.room));
         }
-        n.outbox.push(protocol::send(to, None, &payload));
+        n.outbox.push(RoomHostOp::Send(RoomHostSend {
+            to,
+            channel: None,
+            data,
+            bytes,
+            unreliable: false,
+        }));
         Ok(())
     })
 }
@@ -163,13 +178,13 @@ pub fn og_platform_room_message(world: u32, message: u32) -> Option<RoomMessageD
         let m = n.messages.iter().find(|m| m.id == message)?;
         let (data, bytes) = match &m.payload {
             Payload::Json(d) => (d.clone(), None),
-            Payload::Bytes(b) => (Value::Null, Some(json!(og_core::base64::encode(b)))),
+            Payload::Bytes(b) => (Value::Null, Some(b.clone())),
         };
         Some(RoomMessageData {
             message: m.id,
             from: m.from,
             tick: m.tick.unwrap_or(0) as u32,
-            data,
+            data: data.into(),
             bytes,
         })
     })

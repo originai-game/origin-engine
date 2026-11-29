@@ -16,6 +16,8 @@
 // an error code the IDL gains is this module's without a hand edit.
 
 import { CORE_ONLY_METHODS, ERROR_CODES, HOST_EXTENSIONS, RETRYABLE_CODES, SERVICE_METHODS } from "./generated/vocabulary.ts";
+import type { RoomHostOp, RoomHostEvent, WireValue } from "@origingame/engine";
+import type { Result } from "./runtime/result.ts";
 
 /** The methods any host answers from its own storage: the store, the leaderboards, telemetry and the catalog. */
 export { CORE_ONLY_METHODS };
@@ -117,8 +119,8 @@ export interface PlatformProvider {
 
 /** The provider library, as the factory calls it. */
 export interface ShellNative {
-  /** Calls `og_provider_call(method, JSON.stringify(args))`; its answer parsed, `null` for none. */
-  call(method: string, args?: unknown): unknown;
+  /** Calls `og_provider_call` with an OGWire NativeProviderCall and decodes its Result; `null` is an ordinary payload. */
+  call(method: string, args?: WireValue): Result<WireValue>;
 }
 
 /** What the shell hands a bundled provider. */
@@ -244,23 +246,6 @@ export function staticCatalog(base: string, options: { readonly inner?: Platform
 
 // ── rooms ──────────────────────────────────────────────────────────────
 
-/** An op, from the engine to its room provider (crates/og-net/src/protocol.rs). */
-export type RoomOp =
-  | { readonly op: "create"; readonly name?: string; readonly capacity?: number }
-  | { readonly op: "join"; readonly room: string; readonly name?: string }
-  | { readonly op: "quick"; readonly mode?: string; readonly players?: number; readonly timeoutMs?: number; readonly name?: string }
-  | { readonly op: "leave" }
-  | { readonly op: "send"; readonly to?: number; readonly channel?: string; readonly data?: unknown; readonly bytes?: string; readonly unreliable?: boolean };
-
-/** An event, from the room provider to the engine, in order. */
-export type RoomEvent =
-  | { readonly type: "joined"; readonly room: string; readonly peer: number; readonly peers: ReadonlyArray<{ readonly peer: number; readonly name: string }> }
-  | { readonly type: "peer_joined"; readonly peer: number; readonly name: string }
-  | { readonly type: "peer_left"; readonly peer: number }
-  | { readonly type: "message"; readonly from: number; readonly channel?: string; readonly data?: unknown; readonly bytes?: string }
-  | { readonly type: "left"; readonly reason?: string }
-  | { readonly type: "error"; readonly op: string; readonly code: string; readonly message: string };
-
 /** The largest message a game sends, encoded (its JSON, or its bytes): og-net's MAX_MESSAGE. */
 export const ROOM_MAX_MESSAGE = 64 * 1024;
 /** The largest message on an engine channel (`og.`, a world snapshot for a late joiner): og-net's MAX_ENGINE_MESSAGE. */
@@ -276,9 +261,9 @@ export interface RoomProvider {
   /** og.platform.roomInfo's `host`: `player` for the Player's rooms, `relay` for an `og relay`'s. */
   readonly host: string;
   /** Carry `ops` in order; `deliver` takes events, now or later (the latest `deliver` given). */
-  handle(ops: readonly Record<string, unknown>[], deliver: (events: unknown[]) => void): void;
+  handle(ops: readonly RoomHostOp[], deliver: (events: RoomHostEvent[]) => void): void;
   /** Called when the page makes this the rooms' provider: events it hears before any op (a room joined at connect) go to `deliver`. */
-  attach?(deliver: (events: unknown[]) => void): void;
+  attach?(deliver: (events: RoomHostEvent[]) => void): void;
 }
 
 // ── shared-world sessions ──────────────────────────────────────────────

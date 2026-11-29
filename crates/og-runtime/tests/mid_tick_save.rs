@@ -13,6 +13,7 @@
 //! that save inside Save at tick 3 (it applies when B's tick 3 ends) and
 //! runs on. At tick 30 both hold the same world.
 
+use og_runtime::wire::{self, WireValue};
 use og_runtime::{
     Dispatch, Fetch, Hooks, og_engine_create, og_engine_frame, og_engine_probe_dump, og_game_game,
     og_host_begin_bundle, og_physics_apply_impulse, og_reflect_define_component,
@@ -41,13 +42,13 @@ struct Script {
 
 struct Game(Rc<RefCell<Script>>);
 
-fn value(answer: og_runtime::wire::EngineFrameAnswer) -> Value {
+fn value(answer: og_runtime::wire::EngineFrameAnswer) -> og_runtime::wire::EngineFrameAnswer {
     assert!(answer.ok, "{answer:?}");
-    og_runtime::wire::ToJson::to_json(&answer)
+    answer
 }
 
 fn wire(v: Value) -> Vec<u8> {
-    og_runtime::wire::encode_value(&v)
+    og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(v))
 }
 
 impl Hooks for Game {
@@ -58,13 +59,18 @@ impl Hooks for Game {
         let w = call.engine;
         let tick = og_world_get_tick(w);
         let counter = og_world_find(w, "counter".into()).unwrap() as f64;
-        let mut c = og_world_get(w, counter, "RpCount".into()).unwrap();
-        let num = |c: &Value, k: &str| c[k].as_f64().unwrap();
+        let WireValue::Object(mut c) = og_world_get(w, counter, "RpCount".into()).unwrap() else {
+            panic!("expected RpCount fields");
+        };
+        let num = |c: &std::collections::BTreeMap<String, WireValue>, k: &str| match c[k] {
+            WireValue::Number(n) => n,
+            ref value => panic!("expected numeric {k}, got {value:?}"),
+        };
         match call.id {
             COUNT => {
                 let n = num(&c, "n") + 1.0;
-                c["n"] = json!(n);
-                c["x"] = json!(num(&c, "x") * 1.25 + n);
+                c.insert("n".into(), WireValue::Number(n));
+                c.insert("x".into(), WireValue::Number(num(&c, "x") * 1.25 + n));
             }
             SAVE => {
                 let mut s = self.0.borrow_mut();
@@ -85,11 +91,20 @@ impl Hooks for Game {
                 return Ok(Value::Null);
             }
             MIX => {
-                c["y"] = json!(num(&c, "y") + num(&c, "x") * 0.5 - num(&c, "n"));
+                c.insert(
+                    "y".into(),
+                    WireValue::Number(num(&c, "y") + num(&c, "x") * 0.5 - num(&c, "n")),
+                );
             }
             _ => return Ok(Value::Null),
         }
-        og_world_set(w, counter, "RpCount".into(), &wire(c)).unwrap();
+        og_world_set(
+            w,
+            counter,
+            "RpCount".into(),
+            &wire::encode_value(&WireValue::Object(c)),
+        )
+        .unwrap();
         Ok(Value::Null)
     }
     fn read_asset(&self, path: &str) -> Fetch<Vec<u8>> {
@@ -149,7 +164,7 @@ fn engine(game: u32) -> u32 {
 }
 
 /// Steps `e` until its world reaches `tick`; answers its probe dump.
-fn run_to(e: u32, tick: u32) -> Value {
+fn run_to(e: u32, tick: u32) -> wire::WorldDump {
     let mut frames = 0;
     while og_world_get_tick(e) < tick {
         value(og_engine_frame(e, 1000.0 / 60.0));
@@ -157,7 +172,10 @@ fn run_to(e: u32, tick: u32) -> Value {
         assert!(frames < 200, "stuck at tick {}", og_world_get_tick(e));
     }
     assert_eq!(og_world_get_tick(e), tick);
-    og_engine_probe_dump(e, None)
+    let wire::DumpResult::World(world) = og_engine_probe_dump(e, None).unwrap() else {
+        panic!("expected a world dump");
+    };
+    world
 }
 
 #[test]
@@ -181,12 +199,15 @@ fn a_replay_from_a_save_taken_inside_a_system_matches_the_run_that_saved() {
     value(og_engine_frame(b, 1000.0 / 60.0));
     assert_eq!(og_world_get_tick(b), SAVE_AT);
     let replayed = run_to(b, 30);
-    assert_eq!(replayed["hash"], ran["hash"], "the replay diverged");
+    assert_eq!(replayed.hash, ran.hash, "the replay diverged");
     let n = |e: u32| {
         let counter = og_world_find(e, "counter".into()).unwrap() as f64;
-        og_world_get(e, counter, "RpCount".into()).unwrap()["n"].clone()
+        let WireValue::Object(c) = og_world_get(e, counter, "RpCount".into()).unwrap() else {
+            panic!("expected RpCount fields");
+        };
+        c["n"].clone()
     };
-    assert_eq!(n(b), json!(30.0), "Count ran once a tick");
+    assert_eq!(n(b), WireValue::Number(30.0), "Count ran once a tick");
     assert_eq!(n(a), n(b));
 
     // The impulse from Save at tick 12 was applied by that tick's step:
@@ -194,9 +215,16 @@ fn a_replay_from_a_save_taken_inside_a_system_matches_the_run_that_saved() {
     // tick 30; the counter, without a body, was refused.
     for e in [a, b] {
         let boxed = og_world_find(e, "box".into()).unwrap() as f64;
-        let y = og_world_get(e, boxed, "og.Transform".into()).unwrap()["position"]["y"]
-            .as_f64()
-            .unwrap();
+        let WireValue::Object(transform) = og_world_get(e, boxed, "og.Transform".into()).unwrap()
+        else {
+            panic!("expected Transform fields");
+        };
+        let WireValue::Object(position) = &transform["position"] else {
+            panic!("expected position fields");
+        };
+        let WireValue::Number(y) = position["y"] else {
+            panic!("expected numeric position.y");
+        };
         assert!(y > 0.6, "the box is at {y}");
     }
     let pushes = script.borrow().pushes.clone();

@@ -6,27 +6,27 @@ Module [`input`](../input.md) · [index](../index.md)
 
 ### `og.input.saveBindings`
 
-The player's settings as text to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults.
+The player's settings to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults.
 
 ```ts
-og.input.saveBindings(world: World): string
+og.input.saveBindings(world: World): Result<SavedInputBindings>
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `world` | `World` | no | The world. |
 
-**Returns** `string`.
+**Returns** `Result<SavedInputBindings>`.
 
 Binding symbol `og_input_save_bindings` · publish builds: kept
 
 ```rust
-/// The player's settings as text to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults.
+/// The player's settings to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults.
 pub fn saveBindings(
     /// The world.
     world: World,
-) -> String {
+) -> Result<SavedInputBindings> {
 }
 ```
 
-<sub>Module `input` line 568</sub>
+<sub>Module `input` line 593</sub>

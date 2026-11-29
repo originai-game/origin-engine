@@ -11,7 +11,7 @@ The UI layer stack alone (docs/ui.md §6).
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `tick` | `number` | `0` | — | — | — | The tick. |
-| `layers` | `unknown` | `null` | — | — | — | The layer stack; empty without a UI module. |
+| `layers` | `WireValue` | `null` | — | — | — | The layer stack; empty without a UI module. |
 
 ```rust
 /// The UI layer stack alone (docs/ui.md §6).
@@ -19,7 +19,7 @@ pub struct LayersDump {
     /// The tick.
     pub tick: u32,
     /// The layer stack; empty without a UI module.
-    pub layers: Json,
+    pub layers: WireValue,
 }
 ```
 

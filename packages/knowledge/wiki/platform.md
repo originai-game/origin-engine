@@ -53,11 +53,11 @@ Platform services as host capabilities: the cloud store and save slots, leaderbo
 | [`og.platform.leaderboardSubmit`](platform/fn-leaderboardSubmit.md) | function | `(world: World, desc?: LeaderboardSubmitDesc): Result<number>` | Submit a score; the board keeps the player's best. |
 | [`og.platform.leaderboardTop`](platform/fn-leaderboardTop.md) | function | `(world: World, desc?: LeaderboardQueryDesc): number` | The best entries of a board, and the player's own. |
 | [`og.platform.leaderboardAround`](platform/fn-leaderboardAround.md) | function | `(world: World, desc?: LeaderboardQueryDesc): number` | The entries around the player's rank. |
-| [`og.platform.telemetry`](platform/fn-telemetry.md) | function | `(world: World, name: string, attrs?: unknown): Result<void>` | Record a game event for the game's analytics. |
+| [`og.platform.telemetry`](platform/fn-telemetry.md) | function | `(world: World, name: string, attrs?: WireValue): Result<void>` | Record a game event for the game's analytics. |
 | [`og.platform.point`](platform/fn-point.md) | function | `(world: World, desc?: PointDesc): Result<number>` | Ask for Origin Point for something the player did. |
 | [`og.platform.aiMark`](platform/fn-aiMark.md) | function | `(world: World, desc?: AiMarkDesc): Result<number>` | Disclose AI-generated content the game shows. |
 | [`og.platform.loadSettings`](platform/fn-loadSettings.md) | function | `(world: World): number` | Ask for the game's saved settings (volume, controls, language): store.get of the key `og.settings`. |
-| [`og.platform.saveSettings`](platform/fn-saveSettings.md) | function | `(world: World, value: unknown): Result<number>` | Save the game's settings under `og.settings` (the last save wins), with the same local fallback as loadSettings. |
+| [`og.platform.saveSettings`](platform/fn-saveSettings.md) | function | `(world: World, value: WireValue): Result<number>` | Save the game's settings under `og.settings` (the last save wins), with the same local fallback as loadSettings. |
 | [`og.platform.saveSlot`](platform/fn-saveSlot.md) | function | `(world: World, desc?: SaveSlotDesc): Result<number>` | Save a long text under a slot, in as many store keys as it needs, with one request. |
 | [`og.platform.loadSlot`](platform/fn-loadSlot.md) | function | `(world: World, desc?: LoadSlotDesc): Result<number>` | Read a slot saveSlot wrote: its manifest, then its parts, joined and checked against the manifest's length and checksum. |
 | [`AdKind`](platform/type-AdKind.md) | enum |  | Which kind of ad. |
@@ -108,7 +108,7 @@ Platform services as host capabilities: the cloud store and save slots, leaderbo
 | [`og.platform.roomJoin`](platform/fn-roomJoin.md) | function | `(world: World, room: string): Result<void>` | Join a room by its id. |
 | [`og.platform.quickPlay`](platform/fn-quickPlay.md) | function | `(world: World, desc?: QuickPlayDesc): Result<void>` | Quick play: wait to be matched with other players asking for the same mode and number of players, then play in a room of their own. |
 | [`og.platform.roomLeave`](platform/fn-roomLeave.md) | function | `(world: World): Result<void>` | Leave the room: og.RoomPeerLeft with this engine's own peer number answers, and the other peers hear it leave after its last message. |
-| [`og.platform.roomSend`](platform/fn-roomSend.md) | function | `(world: World, data: Uint8Array \| unknown, to?: number): Result<void>` | Send a message to every other peer in the room, or to one: a JSON value, or bytes (a Uint8Array). |
+| [`og.platform.roomSend`](platform/fn-roomSend.md) | function | `(world: World, data: WireValue, to?: number): Result<void>` | Send a message to every other peer in the room, or to one: a JSON value, or bytes (a Uint8Array). |
 | [`og.platform.roomPeers`](platform/fn-roomPeers.md) | function | `(world: World): readonly RoomPeer[]` | The peers in this engine's room, this one included, by number; empty in none. |
 | [`og.platform.roomInfo`](platform/fn-roomInfo.md) | function | `(world: World): RoomInfo` | The room this engine is in, and what carries rooms here. |
 | [`og.platform.roomMessage`](platform/fn-roomMessage.md) | function | `(world: World, message: number): RoomMessageData \| null` | A message og.RoomMessage announced: who sent it and what it carries. |

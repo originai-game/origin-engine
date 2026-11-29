@@ -11,7 +11,7 @@ A dump a subsystem registered (`physics`, `render`, `audio`, ...), as its `dump_
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `name` | `string` | `""` | — | — | — | The dump's name, as DumpDesc.what named it. |
-| `data` | `unknown` | `null` | — | — | — | What the subsystem reported; its shape is the subsystem's. |
+| `data` | `WireValue` | `null` | — | — | — | What the subsystem reported; its shape is the subsystem's. |
 
 ```rust
 /// A dump a subsystem registered (`physics`, `render`, `audio`, ...), as its `dump_<name>` command writes it.
@@ -19,7 +19,7 @@ pub struct SubsystemDump {
     /// The dump's name, as DumpDesc.what named it.
     pub name: String,
     /// What the subsystem reported; its shape is the subsystem's.
-    pub data: Json,
+    pub data: WireValue,
 }
 ```
 

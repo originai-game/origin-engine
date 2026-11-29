@@ -2,7 +2,6 @@
 //! an edited style in place.
 
 use crate::engine::{Engine, engine};
-use crate::host::wire;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -87,8 +86,7 @@ pub(crate) fn refresh(
 /// The style the last og.ui.configure named (its UiDesc, as configure
 /// merged and read it).
 fn configured_style(eng: &Engine) -> Option<u64> {
-    let st = eng.state.borrow();
-    wire::value::<wire::UiDesc>(&st.ui_desc, "desc").ok()?.style
+    eng.state.borrow().ui_desc.style
 }
 
 /// The style hashes as loaded (so the first refresh compares against them).

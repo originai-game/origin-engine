@@ -1,19 +1,71 @@
 use super::*;
-use crate::host::wire;
+use crate::host::wire::{self, FromWire};
 
 /// The UiDesc a configure call makes: the last one's fields with the ones
 /// this call gives (`null` clears a field; one left out keeps its value).
-fn merged_ui_desc(last: &Value, given: Value) -> Result<Value, String> {
-    let mut d = match last {
-        Value::Object(o) => o.clone(),
-        _ => Map::new(),
+fn merged_ui_desc(
+    mut last: wire::UiDesc,
+    explicit: bool,
+    given: Option<&[u8]>,
+) -> Result<(wire::UiDesc, bool), String> {
+    let Some(bytes) = given.filter(|b| !b.is_empty()) else {
+        return Ok((last, explicit));
     };
-    match given {
-        Value::Object(o) => d.extend(o),
-        Value::Null => {}
-        other => return Err(format!("desc: a UiDesc is an object, not {other}")),
+    let fields = match wire::decode::<wire::WireValue>(Some(bytes), "desc")? {
+        wire::WireValue::Null => return Ok((last, explicit)),
+        wire::WireValue::Object(fields) => fields,
+        _ => return Err("desc: expected an object".into()),
+    };
+    // Scheme's presence, unlike its value, decides whether the pack may
+    // choose a light palette. A null clears that explicit choice.
+    let mut explicit = explicit;
+    let mut nulls = Vec::new();
+    for (key, value) in &fields {
+        let key = key.as_str();
+        if key == "scheme" {
+            explicit = !matches!(value, wire::WireValue::Null);
+        }
+        // Configure replaces nested descriptions whole, not recursively.
+        match key {
+            "seeds" => last.seeds = None,
+            "sounds" => last.sounds = None,
+            "icons" => last.icons = None,
+            _ => {}
+        }
+        if matches!(value, wire::WireValue::Null) {
+            nulls.push(key);
+        }
     }
-    Ok(Value::Object(d))
+    let mut r = wire::WireReader::new(bytes);
+    let mut desc = wire::UiDesc::from_wire_over(&mut r, last).map_err(|e| format!("desc: {e}"))?;
+    r.finish()?;
+    // Configure's null is a clear, not a partial field's inherited base
+    // (nor the numeric wire reader's NaN). Missing fields still keep last.
+    let defaults = wire::UiDesc::default();
+    for key in nulls {
+        match key {
+            "scheme" => desc.scheme = defaults.scheme,
+            "font" => desc.font = defaults.font,
+            "displayFont" => desc.display_font = defaults.display_font,
+            "monoFont" => desc.mono_font = defaults.mono_font,
+            "roundedFont" => desc.rounded_font = defaults.rounded_font,
+            "fallbackFonts" => desc.fallback_fonts.clear(),
+            "contrast" => desc.contrast = defaults.contrast,
+            "seeds" => desc.seeds = None,
+            "reducedMotion" => desc.reduced_motion = defaults.reduced_motion,
+            "textScale" => desc.text_scale = defaults.text_scale,
+            "unitScale" => desc.unit_scale = defaults.unit_scale,
+            "colorVision" => desc.color_vision = defaults.color_vision,
+            "colorVisionFilter" => desc.color_vision_filter = defaults.color_vision_filter,
+            "colorVisionStrength" => desc.color_vision_strength = defaults.color_vision_strength,
+            "icons" => desc.icons = None,
+            "images" => desc.images.clear(),
+            "style" => desc.style = defaults.style,
+            "sounds" => desc.sounds = None,
+            _ => {}
+        }
+    }
+    Ok((desc, explicit))
 }
 
 /// The UI settings in effect, as og.ui.theme answers them: the configured
@@ -36,10 +88,9 @@ pub(crate) struct UiSettings {
 }
 
 impl UiSettings {
-    /// `desc` (a UiDesc, null for none) under a page that prefers reduced
+    /// `desc` under a page that prefers reduced
     /// motion or more contrast when `page` says so.
-    pub(crate) fn of(desc: &Value, style: String, page: (bool, bool)) -> UiSettings {
-        let u: wire::UiDesc = wire::value(desc, "desc").unwrap_or_default();
+    pub(crate) fn of(u: &wire::UiDesc, style: String, page: (bool, bool)) -> UiSettings {
         UiSettings {
             dark: u.scheme == wire::Scheme::Dark,
             high_contrast: u.contrast == wire::Contrast::High || page.1,
@@ -70,17 +121,18 @@ impl UiSettings {
 /// viewport `v`, with the UI unit `unit` laid out in.
 pub(crate) fn settings(eng: &Engine, v: &Viewport, unit: f32) -> UiSettings {
     let style = crate::present::ui_next::style_id(eng.id).unwrap_or_default();
-    let desc = eng.state.borrow().ui_desc.clone();
+    let st = eng.state.borrow();
+    let desc = &st.ui_desc;
     // A game that names no scheme takes its style pack's: a pack drawn for
     // a light page keeps its art's inks on the ground it was solved for.
-    let light = desc.get("scheme").is_none_or(Value::is_null)
+    let light = !st.ui_scheme_explicit
         && eng
             .assets
             .borrow()
             .styles
             .iter()
             .any(|s| s.id == style && s.light);
-    let of = UiSettings::of(&desc, style, (v.reduced_motion, v.high_contrast));
+    let of = UiSettings::of(desc, style, (v.reduced_motion, v.high_contrast));
     UiSettings {
         unit,
         dark: of.dark && !light,
@@ -89,118 +141,116 @@ pub(crate) fn settings(eng: &Engine, v: &Viewport, unit: f32) -> UiSettings {
 }
 
 pub fn og_ui_configure(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
-    let answer = (|| -> Result<_, String> {
-        let eng = engine(world)?;
-        let d = merged_ui_desc(
-            &eng.state.borrow().ui_desc,
-            crate::host::wire::decode_value(desc)?,
-        )?;
-        // The merged desc (patch semantics are the merge's), read whole.
-        let u: wire::UiDesc = wire::value(&d, "desc")?;
-        // A game's atlas (`icons`), else the style's; under either, the
-        // set that draws the names it lacks (`fallbackIcons`).
-        let atlas_of = |field: &str,
-                        icons: &Option<wire::IconAtlasDesc>|
-         -> Result<Option<IconAtlas>, String> {
-            let Some(icons) = icons else {
-                return Ok(None);
-            };
-            let texture = match icons.texture.map(|t| t as f64) {
-                Some(t) => {
-                    let rs = eng.render.borrow();
-                    let i = super::assets::index_of(t)
-                        .ok_or_else(|| format!("{field}.texture: {t} is not a texture"))?;
-                    Some(
-                        *rs.textures
-                            .get(i)
-                            .ok_or_else(|| format!("{field}.texture: texture {t} is not alive"))?,
-                    )
+    let eng = engine(world)?;
+    let (u, explicit) = merged_ui_desc(
+        eng.state.borrow().ui_desc.clone(),
+        eng.state.borrow().ui_scheme_explicit,
+        desc,
+    )?;
+    apply_ui_desc(&eng, u, explicit)
+}
+
+fn apply_ui_desc(eng: &Engine, u: wire::UiDesc, explicit: bool) -> Result<(), String> {
+    // A game's atlas (`icons`), else the style's; under either, the
+    // set that draws the names it lacks (`fallbackIcons`).
+    let atlas_of = |field: &str,
+                    icons: &Option<wire::IconAtlasDesc>|
+     -> Result<Option<IconAtlas>, String> {
+        let Some(icons) = icons else {
+            return Ok(None);
+        };
+        let texture = match icons.texture.map(|t| t as f64) {
+            Some(t) => {
+                let rs = eng.render.borrow();
+                let i = super::assets::index_of(t)
+                    .ok_or_else(|| format!("{field}.texture: {t} is not a texture"))?;
+                Some(
+                    *rs.textures
+                        .get(i)
+                        .ok_or_else(|| format!("{field}.texture: texture {t} is not alive"))?,
+                )
+            }
+            None => None,
+        };
+        // An icon set (`file.icons`, loaded as a font):
+        // distance-field glyphs, named by the set.
+        let set = match icons.font.map(|h| h as f64) {
+            Some(h) => {
+                let i = super::assets::index_of(h)
+                    .ok_or_else(|| format!("{field}.font: {h} is not a font"))?;
+                let names = eng
+                    .assets
+                    .borrow()
+                    .fonts
+                    .get(i)
+                    .map(|f| f.icons.clone())
+                    .ok_or_else(|| format!("{field}.font: font {h} is not alive"))?;
+                if names.is_empty() {
+                    return Err(format!(
+                        "{field}.font: font {h} is not an icon set (cook SVGs with an .ogt of `type icons`)"
+                    ));
                 }
-                None => None,
-            };
-            // An icon set (`file.icons`, loaded as a font):
-            // distance-field glyphs, named by the set.
-            let set = match icons.font.map(|h| h as f64) {
-                Some(h) => {
-                    let i = super::assets::index_of(h)
-                        .ok_or_else(|| format!("{field}.font: {h} is not a font"))?;
-                    let names = eng
-                        .assets
+                Some((
+                    eng.assets
                         .borrow()
                         .fonts
                         .get(i)
-                        .map(|f| f.icons.clone())
-                        .ok_or_else(|| format!("{field}.font: font {h} is not alive"))?;
-                    if names.is_empty() {
-                        return Err(format!(
-                            "{field}.font: font {h} is not an icon set (cook SVGs with an .ogt of `type icons`)"
-                        ));
-                    }
-                    Some((
-                        eng.assets
-                            .borrow()
-                            .fonts
-                            .get(i)
-                            .and_then(|f| f.face.clone()),
-                        names,
-                    ))
-                }
-                None => None,
-            };
-            Ok(Some(match set {
-                Some((face, names)) => IconAtlas {
-                    face,
+                        .and_then(|f| f.face.clone()),
                     names,
-                    ..IconAtlas::default()
-                },
-                None => IconAtlas {
-                    texture,
-                    columns: icons.columns.max(1),
-                    rows: icons.rows.max(1),
-                    names: icons.names.clone(),
-                    pictures: icons.pictures,
-                    ..IconAtlas::default()
-                },
-            }))
-        };
-        let mut atlas = atlas_of("icons", &u.icons)?.unwrap_or_default();
-        let mut rs = eng.render.borrow_mut();
-        // The pack's icon sets stay under the game's (`pack_images`).
-        atlas.under = rs.ui_icons.under.take();
-        rs.ui_icons = atlas;
-        drop(rs);
-        eng.render.borrow_mut().color_filter =
-            UiSettings::of(&d, String::new(), (false, false)).color_filter();
-        let mut st = eng.state.borrow_mut();
-        st.ui_desc = d;
-        // i18n::apply draws a role nothing backs in the default face.
-        let fontless = u.font.is_none()
-            && u.display_font.is_none()
-            && u.mono_font.is_none()
-            && u.rounded_font.is_none()
-            && u.fallback_fonts.is_empty()
-            && u.style.is_none();
-        let default_available = eng
-            .assets
-            .borrow()
-            .bundle_for(og_ui_next::pack::DEFAULT_FONT_ASSET)
-            .is_ok_and(|(bundle, _)| bundle.output(og_ui_next::pack::DEFAULT_FONT_ASSET).is_ok());
-        if fontless && !default_available {
-            let text = "og.ui.configure: the UI has no font now, so it draws no text (every label, button and field is blank): give `font` (og.load.font) or a `style` (og.load.style, whose fonts it brings), in this call or an earlier one; a field set to null is cleared, a field left out keeps its value".to_string();
-            if st.ui_warned.insert(text.clone()) {
-                let tick = eng.world().map_or(0, |w| w.time().tick);
-                st.log
-                    .push(json!({ "tick": tick, "warning": true, "text": text }));
+                ))
             }
+            None => None,
+        };
+        Ok(Some(match set {
+            Some((face, names)) => IconAtlas {
+                face,
+                names,
+                ..IconAtlas::default()
+            },
+            None => IconAtlas {
+                texture,
+                columns: icons.columns.max(1),
+                rows: icons.rows.max(1),
+                names: icons.names.clone(),
+                pictures: icons.pictures,
+                ..IconAtlas::default()
+            },
+        }))
+    };
+    let mut atlas = atlas_of("icons", &u.icons)?.unwrap_or_default();
+    let mut rs = eng.render.borrow_mut();
+    // The pack's icon sets stay under the game's (`pack_images`).
+    atlas.under = rs.ui_icons.under.take();
+    rs.ui_icons = atlas;
+    drop(rs);
+    eng.render.borrow_mut().color_filter =
+        UiSettings::of(&u, String::new(), (false, false)).color_filter();
+    let mut st = eng.state.borrow_mut();
+    st.ui_desc = u.clone();
+    st.ui_scheme_explicit = explicit;
+    // i18n::apply draws a role nothing backs in the default face.
+    let fontless = u.font.is_none()
+        && u.display_font.is_none()
+        && u.mono_font.is_none()
+        && u.rounded_font.is_none()
+        && u.fallback_fonts.is_empty()
+        && u.style.is_none();
+    let default_available = eng
+        .assets
+        .borrow()
+        .bundle_for(og_ui_next::pack::DEFAULT_FONT_ASSET)
+        .is_ok_and(|(bundle, _)| bundle.output(og_ui_next::pack::DEFAULT_FONT_ASSET).is_ok());
+    if fontless && !default_available {
+        let text = "og.ui.configure: the UI has no font now, so it draws no text (every label, button and field is blank): give `font` (og.load.font) or a `style` (og.load.style, whose fonts it brings), in this call or an earlier one; a field set to null is cleared, a field left out keeps its value".to_string();
+        if st.ui_warned.insert(text.clone()) {
+            let tick = eng.world().map_or(0, |w| w.time().tick);
+            st.log
+                .push(json!({ "tick": tick, "warning": true, "text": text }));
         }
-        drop(st);
-        crate::bind::i18n::apply(&eng)?;
-        Ok(())
-    })();
-    match answer {
-        Ok(()) => Ok(()),
-        Err(e) => Err(e),
     }
+    drop(st);
+    crate::bind::i18n::apply(eng)?;
+    Ok(())
 }
 
 /// A loaded style directory and the font files it ships.
@@ -235,29 +285,45 @@ pub(crate) fn configure_project(
     eng: &Engine,
     ui: &og_api::wire::ProjectStartupUi,
 ) -> Result<(), String> {
-    let mut desc = serde_json::Map::new();
+    let mut desc = eng.state.borrow().ui_desc.clone();
+    let mut changed = false;
     if let Some(pack) = &ui.pack {
         let i = load_style(eng, pack)?;
-        desc.insert("style".into(), json!(super::assets::handle(i) as f64));
+        desc.style = Some(super::assets::handle(i));
+        changed = true;
     }
-    let seeds: serde_json::Map<String, Value> = ui
-        .seeds
-        .iter()
-        .flatten()
-        .map(|(name, hex)| {
-            let [r, g, b] = og_bundle::look::hex_to_linear(hex)
-                .ok_or_else(|| format!("seeds.{name} '{hex}' is not #rrggbb"))?;
-            Ok((name.clone(), json!({ "r": r, "g": g, "b": b, "a": 1.0 })))
-        })
-        .collect::<Result<_, String>>()?;
-    if !seeds.is_empty() {
-        desc.insert("seeds".into(), Value::Object(seeds));
+    let mut seeds = wire::UiSeeds::default();
+    let mut has_seeds = false;
+    for (name, hex) in ui.seeds.iter().flatten() {
+        let [r, g, b] = og_bundle::look::hex_to_linear(hex)
+            .ok_or_else(|| format!("seeds.{name} '{hex}' is not #rrggbb"))?;
+        let slot = match name.as_str() {
+            "primary" => &mut seeds.primary,
+            "accent" => &mut seeds.accent,
+            "neutral" => &mut seeds.neutral,
+            "danger" => &mut seeds.danger,
+            "warn" => &mut seeds.warn,
+            "success" => &mut seeds.success,
+            "info" => &mut seeds.info,
+            "team" => &mut seeds.team,
+            _ => continue,
+        };
+        *slot = Some(wire::Color {
+            r: r as f32,
+            g: g as f32,
+            b: b as f32,
+        });
+        has_seeds = true;
     }
-    if desc.is_empty() {
+    if has_seeds {
+        desc.seeds = Some(seeds);
+        changed = true;
+    }
+    if !changed {
         return Ok(());
     }
-    let desc = crate::host::wire::encode_value(&Value::Object(desc));
-    og_ui_configure(eng.id, Some(&desc))
+    let explicit = eng.state.borrow().ui_scheme_explicit;
+    apply_ui_desc(eng, desc, explicit)
 }
 
 /// `og.load.style`: the style's load index, its atlas, fonts, icons and

@@ -6,7 +6,9 @@
 // under bun).
 
 import { ARRAYS, bindHost, boundHost, type ColumnArray, type HostBinding } from "../runtime.ts";
-import { encodeWire, encodeWireRefused } from "../runtime/wire.ts";
+import { decodeWire, encodeWire, encodeWireRefused } from "../runtime/wire.ts";
+import type { MemoryColumn } from "../../types/index.d.ts";
+import type { Result } from "../runtime/result.ts";
 import type { HostAbi } from "../generated/abi.ts";
 import bindings from "../../types/bindings.json" with { type: "json" };
 import { fetchModuleHost, instantiateSplit, type ModuleHost } from "./split.ts";
@@ -148,7 +150,7 @@ export async function loadWebHost(glue: WebGlue, wasm?: unknown, threads?: numbe
   }
   glue.og_web_init();
   const memory = exports.memory;
-  const abi = withPublishRefusals(glue) as unknown as HostAbi<Uint32Array, unknown>;
+  const abi = withPublishRefusals(glue) as unknown as HostAbi<unknown>;
   // The shared buffer's place in the module's memory: fixed, while the
   // buffer over the memory is replaced when it grows.
   const sharedOffset = abi.og_host_shared() as number;
@@ -162,18 +164,25 @@ export async function loadWebHost(glue: WebGlue, wasm?: unknown, threads?: numbe
     name: "web",
     shared: () => ({ buffer: memory.buffer, offset: sharedOffset }),
     columns(raw, kinds, count) {
-      const offsets = raw as Uint32Array;
-      if (!offsets || offsets.length === 0) return null;
+      const answer = decodeWire<Result<MemoryColumn[]>>(raw as Uint8Array);
+      if (!answer.ok) return null;
+      const columns = answer.value;
+      if (columns.length !== kinds.length) throw new Error("column metadata does not match the reflected fields");
       if (cachedBuffer !== memory.buffer || cache.size > 4096) {
         cache = new Map();
         cachedBuffer = memory.buffer;
       }
-      return Array.from(offsets, (offset, i) => {
+      return columns.map((column, i) => {
         const kind = kinds[i]!;
+        const ctor = ARRAYS[kind.array];
         const length = count * kind.stride;
-        let a = cache.get(offset);
-        if (!a || a.length !== length || a.constructor !== ARRAYS[kind.array]) {
-          cache.set(offset, (a = new ARRAYS[kind.array](memory.buffer, offset, length) as ColumnArray));
+        if (!Number.isSafeInteger(column.address) || column.address < 0 ||
+            column.length !== length * ctor.BYTES_PER_ELEMENT) {
+          throw new Error("column metadata does not match the reflected byte length");
+        }
+        let a = cache.get(column.address);
+        if (!a || a.length !== length || a.constructor !== ctor) {
+          cache.set(column.address, (a = new ctor(memory.buffer, column.address, length) as ColumnArray));
         }
         return a;
       });
@@ -189,9 +198,9 @@ export async function loadWebHost(glue: WebGlue, wasm?: unknown, threads?: numbe
 export interface WebExtras {
   og_web_put_file(path: string, bytes: Uint8Array, integrity?: string): void;
   og_web_fail_file(path: string, reason: string): void;
-  /** A transcoder job's answer, by the key the engine gave it (og_web_set_transcoder): `""`, or why it was refused. */
-  og_web_put_texture(key: string, width: number, height: number, rgba: Uint8Array, srgb: boolean): string;
-  og_web_put_texture_encoded(key: string, format: string, width: number, height: number, srgb: boolean, levels: Uint8Array): string;
+  /** A transcoder job's answer, by the key the engine gave it (og_web_set_transcoder), as OGWire Result<void>. */
+  og_web_put_texture(key: string, width: number, height: number, rgba: Uint8Array, srgb: boolean): Uint8Array;
+  og_web_put_texture_encoded(key: string, format: string, width: number, height: number, srgb: boolean, levels: Uint8Array): Uint8Array;
   /** The boot's cache fill as OGWire WebPreparedTextures. */
   og_web_prepare_textures(engine: number): Uint8Array;
   og_web_set_fetcher(fetch: (path: string, integrity?: string) => void): void;
@@ -199,19 +208,15 @@ export interface WebExtras {
   og_web_file_progress?(path: string, received: number, total: number): void;
   /** The loading screen (og.loading): `report` for its stages and `done`, `idle` while the renderer has nothing waiting; absent in an older engine module. */
   og_web_set_loading?(report: (engine: number, stage: string, fraction: number, label: string) => void, idle: (engine: number) => boolean): void;
-  /** Streamed video's decoders (video.ts); absent in an older engine module. */
+  /** Streamed video's decoders (video.ts): OGWire VideoCapabilities in, Result<void> out. */
   og_web_install_video?(
-    stream: (key: number, width: number, height: number, codec: string, config: Uint8Array, table: Uint32Array, chunkFrames: number) => boolean,
+    stream: (index: Uint8Array) => boolean,
     frame: (stream: number, player: number, frame: number, looped: boolean) => VideoFrame | null,
     chunk: (stream: number, n: number, data: Uint8Array | null) => void,
     close: (player: number) => void,
     error: (stream: number, player: number) => string | null,
-    decoder: string,
-    hardware: boolean,
-    maxWidth: number,
-    maxHeight: number,
-    codecs: string[],
-  ): void;
+    capabilities: Uint8Array,
+  ): Uint8Array;
   /** The engine's Basis transcoder: the only way a Basis texture reaches it (boot.ts installTranscoder). */
   og_web_set_transcoder(transcode: (key: string, ktx2: Uint8Array, target: string) => void): void;
   og_web_fail_texture(key: string, reason: string): void;
@@ -219,15 +224,15 @@ export interface WebExtras {
   og_web_put_inflated?(key: number, bytes: Uint8Array): void;
   og_web_fail_inflated?(key: number, reason: string): void;
   og_web_set_image_decoder?(decode: (key: number, bytes: Uint8Array) => void): void;
-  /** The engine modules content being prepared needs (the cooked manifest's `modules`): fetched now (split.ts loadEngineModules). */
-  og_web_set_module_prefetcher?(prefetch: (names: string[]) => void): void;
+  /** OGWire List<string> of engine modules content being prepared needs: fetched now (split.ts loadEngineModules). */
+  og_web_set_module_prefetcher?(prefetch: (names: Uint8Array) => void): void;
   /** RGBA8 rows top to bottom. */
   og_web_put_image?(key: number, width: number, height: number, rgba: Uint8Array): void;
   og_web_fail_image?(key: number, reason: string): void;
   /** `highDynamicRange`: the page's `(dynamic-range: high)`, which the Worker cannot ask (undefined: unknown). */
-  og_web_attach_canvas(engine: number, canvas: OffscreenCanvas, lowPower: boolean, highDynamicRange?: boolean, cpuPassTimingOnly?: boolean, renderTier?: "compat"): Promise<string>;
+  og_web_attach_canvas(engine: number, canvas: OffscreenCanvas, lowPower: boolean, highDynamicRange?: boolean, cpuPassTimingOnly?: boolean, renderTier?: "compat"): Promise<Uint8Array>;
   /** The same WebGPU renderer without presentation (a Node/Dawn capture host). */
-  og_web_attach_offscreen(engine: number, width: number, height: number, renderTier?: "compat"): Promise<string>;
+  og_web_attach_offscreen(engine: number, width: number, height: number, renderTier?: "compat"): Promise<Uint8Array>;
   /** What the browser granted the pointer lock: raw movement now, and whether it refused unadjustedMovement (og.input.mouse). */
   og_web_mouse_report?(engine: number, active: boolean, unsupported: boolean): void;
   og_web_set_viewport(engine: number, viewport: Uint8Array): Uint8Array;
@@ -245,7 +250,7 @@ export interface WebExtras {
   /** The work a played tick first reaches, without a tick (og_runtime::warm_tick): the UI's documents built on a copy, the height fields' chunk shapes. */
   og_web_warm_tick?(engine: number): void;
   /** Brackets the probe's `frame` with "scripted" and "display" (og-runtime's FrameKind): a harness's frame draws at the configured quality, never waits and is no sample of automatic quality. */
-  og_web_frame_kind(engine: number, kind: "display" | "scripted" | "recorded"): void;
+  og_web_frame_kind(engine: number, kind: "display" | "scripted" | "recorded"): Uint8Array;
   /** Test hook: destroy the GPU device; the renderer is made again on a new one and the game goes on. */
   og_web_lose_device?(engine: number): boolean;
   /** The frames the renderer drew that the GPU has not finished (og-render's Renderer::frames_in_flight): a harness's `frame` answers once one is left. */

@@ -41,7 +41,7 @@ interface Report {
 // By the engine's world object: a destroyed engine's id may be taken again by a new one.
 const reports = new WeakMap<object, Report>();
 
-function abi(): HostAbi<Uint32Array, unknown> | null {
+function abi(): HostAbi<unknown> | null {
   return boundHost()?.abi ?? null;
 }
 

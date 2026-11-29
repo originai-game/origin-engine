@@ -6,10 +6,10 @@ Module [`ui`](../ui.md) · [index](../index.md)
 
 ### `UiScope` (interface)
 
-Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. Re-register the same IDs on reload to preserve source values.
+Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. Re-register the same IDs on reload to preserve source values. Store generics describe the game's TypeScript values without a static wire-domain constraint; source writes and checkpoints validate serialization at runtime.
 
 ```rust
-/// Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. Re-register the same IDs on reload to preserve source values.
+/// Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. Re-register the same IDs on reload to preserve source values. Store generics describe the game's TypeScript values without a static wire-domain constraint; source writes and checkpoints validate serialization at runtime.
 pub trait UiScope {
   // members follow, each quoted below
 ```
@@ -42,7 +42,7 @@ const id: String;
 Create a named writable store with subscribe, set and update. Re-registration preserves its checkpointed value. Failures are reported by takeErrors; setters also return Result.
 
 ```ts
-UiScope.writable<T extends unknown>(id: string, initial: T): UiWritable<T>
+UiScope.writable<T>(id: string, initial: T): UiWritable<T>
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -57,7 +57,7 @@ Implemented by the TypeScript runtime over the members of this module: no bindin
 ```rust
 /// Create a named writable store with subscribe, set and update. Re-registration preserves its checkpointed value. Failures are reported by takeErrors; setters also return Result.
 #[og::host(false)]
-fn writable<T: Json>(
+fn writable<T: WireValue>(
     /// An explicit, nonempty stable store ID.
     id: String,
     /// The initial serializable value, used only for a new store.
@@ -74,7 +74,7 @@ fn writable<T: Json>(
 Create a named readable store. start runs when its first subscriber arrives and its cleanup runs when the last leaves. No promises, timers or wall-clock work in a tick.
 
 ```ts
-UiScope.readable<T extends unknown>(id: string, initial: T, start?: UiStart<T>): UiReadable<T>
+UiScope.readable<T>(id: string, initial: T, start?: UiStart<T>): UiReadable<T>
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -90,7 +90,7 @@ Implemented by the TypeScript runtime over the members of this module: no bindin
 ```rust
 /// Create a named readable store. start runs when its first subscriber arrives and its cleanup runs when the last leaves. No promises, timers or wall-clock work in a tick.
 #[og::host(false)]
-fn readable<T: Json>(
+fn readable<T: WireValue>(
     /// The stable store ID.
     id: String,
     /// The initial serializable value.
@@ -110,7 +110,7 @@ fn readable<T: Json>(
 Derive a store synchronously from one store or a tuple of stores. Inputs are explicit and settle before subscribers run; undeclared reads and reentrant writes report errors in every build. Failure preserves the last good value, or the optional initial fallback; without either it reports an error and yields undefined.
 
 ```ts
-UiScope.derived<S extends UiStores, T extends unknown>(id: string, stores: S, compute: UiDerive<S, T>, initial?: T): UiReadable<T>
+UiScope.derived<S extends UiStores, T>(id: string, stores: S, compute: UiDerive<S, T>, initial?: T): UiReadable<T>
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -127,7 +127,7 @@ Implemented by the TypeScript runtime over the members of this module: no bindin
 ```rust
 /// Derive a store synchronously from one store or a tuple of stores. Inputs are explicit and settle before subscribers run; undeclared reads and reentrant writes report errors in every build. Failure preserves the last good value, or the optional initial fallback; without either it reports an error and yields undefined.
 #[og::host(false)]
-fn derived<S: UiStores, T: Json>(
+fn derived<S: UiStores, T: WireValue>(
     /// The stable derived store ID, also its callback reload identity.
     id: String,
     /// One named store or a readonly tuple of named stores from this world.
@@ -149,7 +149,7 @@ fn derived<S: UiStores, T: Json>(
 Read a store by subscribing and immediately unsubscribing, as svelte/store get does.
 
 ```ts
-UiScope.get<T extends unknown>(store: UiReadable<T>): T
+UiScope.get<T>(store: UiReadable<T>): T
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -163,7 +163,7 @@ Implemented by the TypeScript runtime over the members of this module: no bindin
 ```rust
 /// Read a store by subscribing and immediately unsubscribing, as svelte/store get does.
 #[og::host(false)]
-fn get<T: Json>(
+fn get<T: WireValue>(
     /// The named store.
     store: UiReadable<T>,
 ) -> T;
@@ -178,7 +178,7 @@ fn get<T: Json>(
 The engine-specific store: ordered rows with stable string keys, plus insert, remove, move and field patch. Duplicate keys and key-changing patches are refused. Re-registration keeps data and order.
 
 ```ts
-UiScope.collection<T extends unknown>(id: string, items: readonly T[], desc?: UiCollectionDesc): UiCollection<T>
+UiScope.collection<T>(id: string, items: readonly T[], desc?: UiCollectionDesc): UiCollection<T>
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -194,7 +194,7 @@ Implemented by the TypeScript runtime over the members of this module: no bindin
 ```rust
 /// The engine-specific store: ordered rows with stable string keys, plus insert, remove, move and field patch. Duplicate keys and key-changing patches are refused. Re-registration keeps data and order.
 #[og::host(false)]
-fn collection<T: Json>(
+fn collection<T: WireValue>(
     /// The stable collection ID.
     id: String,
     /// Initial rows, used only for a new collection.

@@ -641,17 +641,32 @@ fn type_item(out: &mut String, ix: &Index<'_>, item: &Item) {
             );
             paragraphs(out, &u.doc);
             also_known_as(out, &u.aliases);
-            let _ = writeln!(out, "Tagged by `{}`.\n", u.tag);
+            let tag = match &u.repr {
+                UnionRepr::Tagged(tag) => {
+                    let _ = writeln!(out, "Tagged by `{tag}`.\n");
+                    Some(tag)
+                }
+                UnionRepr::Primitive => {
+                    let _ = writeln!(
+                        out,
+                        "Selected by the OGWire primitive tag; no wrapper object.\n"
+                    );
+                    None
+                }
+            };
             out.push_str("| Case | Payload | Doc |\n|---|---|---|\n");
             for c in &u.cases {
                 let _ = writeln!(
                     out,
-                    "| `{}: \"{}\"` | {} | {} |",
-                    u.tag,
-                    c.name,
-                    c.payload.as_deref().map_or_else(
+                    "| `{}` | {} | {} |",
+                    tag.map_or_else(|| c.name.clone(), |tag| format!("{tag}: {:?}", c.name)),
+                    c.payload.as_ref().map_or_else(
                         || "—".to_string(),
-                        |p| format!("[`{p}`]({})", type_link(ix, p))
+                        |p| if crate::index::is_builtin(p.name()) {
+                            format!("`{p}`")
+                        } else {
+                            format!("[`{p}`]({})", type_link(ix, p.name()))
+                        }
                     ),
                     cell(&c.doc.join(" "))
                 );

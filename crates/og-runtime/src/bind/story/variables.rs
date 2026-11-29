@@ -1,6 +1,7 @@
 //! The story's variables and its saliency strategy.
 
 use super::*;
+use crate::host::wire::{self, WireValue};
 
 pub fn og_story_set_saliency(world: u32, strategy: String) -> Result<(), String> {
     use og_story::yarn::saliency::Saliency;
@@ -17,17 +18,25 @@ pub fn og_story_set_saliency(world: u32, strategy: String) -> Result<(), String>
     })()
 }
 
-pub fn og_story_get(world: u32, name: String) -> Option<Value> {
+pub fn og_story_get(world: u32, name: String) -> Option<WireValue> {
     story(world, |lib, s| s.get(lib, &name))
         .ok()
         .flatten()
-        .map(|v| val_json(&v))
+        .map(|v| match v {
+            Val::Num(n) => WireValue::Number(n),
+            Val::Bool(b) => WireValue::Bool(b),
+            Val::Str(s) => WireValue::String(s),
+        })
 }
 
 pub fn og_story_set(world: u32, name: String, value: &[u8]) -> Result<(), String> {
     (|| {
-        let v = crate::host::wire::decode_value(Some(value))?;
-        let v = val_of(&v).ok_or("a story variable is a number, a boolean or a string")?;
+        let v = match wire::decode::<WireValue>(Some(value), "value")? {
+            WireValue::Number(n) => Val::Num(n),
+            WireValue::Bool(b) => Val::Bool(b),
+            WireValue::String(s) => Val::Str(s),
+            _ => return Err("a story variable is a number, a boolean or a string".into()),
+        };
         story(world, |lib, s| s.set(lib, &name, v))
     })()
 }

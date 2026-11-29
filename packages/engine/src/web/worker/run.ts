@@ -5,6 +5,7 @@
 
 import type { Engine } from "../../runtime.ts";
 import { decodeWire } from "../../runtime/wire.ts";
+import type { Result } from "../../runtime/result.ts";
 import type { WebPanicReport } from "../../../types/index.d.ts";
 import type { WorkerAudio, WebAudioGlue } from "../audio.ts";
 import type { WebExtras, WebGlue } from "../host.ts";
@@ -87,11 +88,13 @@ export class Run {
   /** A playing page captures its display history; a harness captures a settled reference, on every request and retry. */
   probeCall<T>(call: () => T): T {
     if (this.playing) return call();
-    this.glue!.og_web_frame_kind(this.engine!.id, "scripted");
+    const scripted = decodeWire<Result<void>>(this.glue!.og_web_frame_kind(this.engine!.id, "scripted"));
+    if (!scripted.ok) throw new Error(scripted.reason);
     try {
       return call();
     } finally {
-      this.glue!.og_web_frame_kind(this.engine!.id, "display");
+      const display = decodeWire<Result<void>>(this.glue!.og_web_frame_kind(this.engine!.id, "display"));
+      if (!display.ok) throw new Error(display.reason);
     }
   }
 

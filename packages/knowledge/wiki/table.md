@@ -26,7 +26,7 @@ A game's data as rows keyed by id: items, abilities, recipes, loot, waves, level
 | [`TableRowName`](table/type-TableRowName.md) | struct |  | Which row a handle names. |
 | [`MissingRow`](table/type-MissingRow.md) | struct |  | A field that holds a TableRow handle no loaded table has (og.table.missing): a row deleted since a save, or a table not loaded yet. |
 | [`og.table.load`](table/fn-load.md) | function | `<C extends AnyComponent>(world: World, path: string, schema: C): Result<TableInfo>` | Read a cooked table as `schema`'s rows: each field of a row is checked against the component's field of that name (its kind, a str's capacity, an enum's variants, a list's length), a field left out t… |
-| [`og.table.replace`](table/fn-replace.md) | function | `<C extends AnyComponent>(world: World, path: string, data: unknown, schema: C): Result<TableInfo>` | Atomically replace a table with structured runtime rows. |
+| [`og.table.replace`](table/fn-replace.md) | function | `<C extends AnyComponent>(world: World, path: string, data: WireValue, schema: C): Result<TableInfo>` | Atomically replace a table with structured runtime rows. |
 | [`og.table.row`](table/fn-row.md) | function | `(world: World, table: string, id: string): Result<TableRow>` | The handle of a row by its table and id. |
 | [`og.table.rows`](table/fn-rows.md) | function | `(world: World, table: string): Result<readonly TableRow[]>` | Every row of a loaded table, in file order. |
 | [`og.table.get`](table/fn-get.md) | function | `<C extends AnyComponent>(world: World, row: TableRow, schema: C): Result<Value<C>>` | A row's values, as the component its table was loaded as. |

@@ -1,7 +1,8 @@
-//! The room's wire shapes, one JSON object each (docs/design.md §2.8).
+//! The external relay protocol, one JSON object per frame (docs/design.md §2.8).
+//! The engine's host ABI instead uses host_transport.rs's typed OGWire
+//! contracts; native and web relay clients convert at their network edge.
 //!
-//! Ops, from the engine to its host (`og_room_take`), and from a client to
-//! the relay as text frames:
+//! Ops, from a client to the relay as text frames:
 //!
 //! ```text
 //! { op: "create", name?, capacity? }      a new room; joined (or error) answers
@@ -16,8 +17,7 @@
 //! { op: "send", to?, channel?, data? | bytes?, unreliable? }   to one peer, or every other peer
 //! ```
 //!
-//! Events, from the host to the engine (`og_room_deliver`), and from the
-//! relay to a client:
+//! Events, from the relay to a client:
 //!
 //! ```text
 //! { type: "joined", room, peer, peers: [{ peer, name }], key? }   this peer is in (peers

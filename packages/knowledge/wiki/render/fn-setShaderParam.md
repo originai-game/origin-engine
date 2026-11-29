@@ -6,7 +6,7 @@ Module [`render`](../render.md) · [index](../index.md)
 
 ### `og.render.setShaderParam`
 
-Set a parameter of a shader material, by the name its shader declares: a number for float, two to four for vec2, vec3, vec4 and color.
+Set a parameter of a shader material, by the name its shader declares: a list with one number for float, two to four for vec2, vec3, vec4 and color.
 
 ```ts
 og.render.setShaderParam(world: World, material: Material, name: string, value: readonly number[]): Result<void>
@@ -24,7 +24,7 @@ og.render.setShaderParam(world: World, material: Material, name: string, value: 
 Binding symbol `og_render_set_shader_param` · publish builds: kept
 
 ```rust
-/// Set a parameter of a shader material, by the name its shader declares: a number for float, two to four for vec2, vec3, vec4 and color.
+/// Set a parameter of a shader material, by the name its shader declares: a list with one number for float, two to four for vec2, vec3, vec4 and color.
 #[og::returns(
     "Refused for a material without a shader or a parameter its shader does not declare."
 )]

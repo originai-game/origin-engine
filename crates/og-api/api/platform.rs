@@ -42,7 +42,7 @@ pub struct StoreSetDesc {
     /// The key: 1 to 64 of letters, digits, `.`, `_` and `-`.
     pub key: String,
     /// Any JSON value, at most 64 KiB encoded.
-    pub value: Json,
+    pub value: WireValue,
     /// Write only if the key is at this revision (a conflict otherwise, whose error carries the revision the key is at now); 0 writes whatever is there (the last write wins).
     pub revision: u32,
     /// Write only if the key has never been written (a conflict otherwise); revision is then ignored.
@@ -105,7 +105,7 @@ pub struct SaveSlotDesc {
     /// The text: at most 512 KiB of UTF-8 (eight parts of 64 KiB).
     pub text: String,
     /// What a title screen shows of the slot (`{ place, hour }`), kept in the manifest so loadSlot with metaOnly reads it without the parts: any JSON, at most 4 KiB encoded.
-    pub meta: Json,
+    pub meta: WireValue,
 }
 
 /// Which slot to read, and how much of it.
@@ -152,7 +152,7 @@ pub struct PlatformHostCall {
     /// The provider method.
     pub method: String,
     /// The method's arguments, including provider-defined values.
-    pub args: Json,
+    pub args: WireValue,
     /// The tick that made the request.
     pub tick: f64,
 }
@@ -178,7 +178,7 @@ pub struct PlatformHostAnswer {
     #[og::optional]
     pub ok: bool,
     /// The provider-defined answer on success.
-    pub data: Json,
+    pub data: WireValue,
     /// The refusal on failure.
     #[og::optional]
     pub error: PlatformHostError,
@@ -196,7 +196,7 @@ pub struct PlatformHostNotice {
     #[og::optional]
     pub kind: PlatformNoticeKind,
     /// The provider-defined notice data.
-    pub data: Json,
+    pub data: WireValue,
     /// The provider's UTC clock in milliseconds, when known.
     #[og::optional]
     pub time: f64,
@@ -214,7 +214,7 @@ pub struct PlatformResult {
     /// Whether it succeeded.
     pub ok: bool,
     /// The answer (see each function); null on failure.
-    pub data: Json,
+    pub data: WireValue,
     /// Why it failed.
     #[og::optional]
     pub error: PlatformError,
@@ -328,7 +328,7 @@ pub fn telemetry(
     name: String,
     /// Its attributes: an object of at most 16 strings (up to 512 characters), numbers, booleans or null, keys a lowercase letter then letters, digits and `_`.
     #[og::optional]
-    attrs: Json,
+    attrs: WireValue,
 ) -> Result<Void> {
 }
 
@@ -371,7 +371,7 @@ pub fn saveSettings(
     /// The world.
     world: World,
     /// The settings: an object, at most 64 KiB encoded.
-    value: Json,
+    value: WireValue,
 ) -> Result<u32> {
 }
 
@@ -444,7 +444,7 @@ pub struct PlatformNoticeData {
     /// `purchase`, `entitlements`, `invite`, `catalog` or `host`.
     pub kind: String,
     /// What it carries (see og.PlatformNoticeKind).
-    pub data: Json,
+    pub data: WireValue,
     /// The tick it was applied at.
     pub tick: u32,
     /// The host's clock when it sent it, UTC milliseconds; 0 when it gave none.
@@ -489,7 +489,7 @@ pub struct AchievementProgressDesc {
     /// How far, 0 to 100: 100 unlocks it. Progress never goes back (a lower value keeps the higher one).
     #[og::min(0)]
     #[og::max(100)]
-    pub percent: f32,
+    pub percent: f64,
 }
 
 /// How many friends.
@@ -510,7 +510,7 @@ pub struct InviteDesc {
     /// What the invite says, at most 120 characters; empty: the host's own words.
     pub message: String,
     /// What the game hands the invited player (a room id, a level): any JSON, at most 1 KiB encoded; their og.platform.invites carries it back.
-    pub payload: Json,
+    pub payload: WireValue,
 }
 
 /// What to share through the device's share sheet.
@@ -762,7 +762,7 @@ pub struct PlatformHanded {
     /// The call an answer answers; 0 for the others.
     pub request: u32,
     /// What was handed, with the time the host gave it: the host's info, the answer or the notice.
-    pub value: Json,
+    pub value: WireValue,
 }
 
 /// Everything the host handed this engine, oldest first, with the tick it was handed at: platform answers are host input, and `og replay record --platform-journal` hands these back at the same ticks, so a web session, whose answers come when the page delivers them, replays natively. A publish build keeps none.
@@ -848,9 +848,9 @@ pub struct RoomMessageData {
     /// The tick it was delivered at.
     pub tick: u32,
     /// What it carries, when it was sent as a JSON value; null when it was sent as bytes.
-    pub data: Json,
+    pub data: WireValue,
     /// What it carries, when it was sent as bytes.
-    pub bytes: Option<Bytes>,
+    pub bytes: Option<Uint8Array>,
 }
 
 /// roomCreate, roomJoin or quickPlay finished, or the host put this engine in a room (`og run --room`, a Play link to a room): sent at the start of the tick after the host answered. It arrives again, ok true with a new peer number, when the host took the room back after a lost connection. With ok false the engine is in no room and `reason` says why.
@@ -949,7 +949,7 @@ pub fn roomSend(
     /// The world.
     world: World,
     /// What to send: a Uint8Array, or any JSON value; at most 64 KiB encoded.
-    data: OneOf<Bytes, Json>,
+    data: WireValue,
     /// The one peer to send it to; omitted is every other peer.
     #[og::optional]
     to: u32,

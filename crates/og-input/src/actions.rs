@@ -1315,10 +1315,10 @@ impl ActionMap {
         Ok(())
     }
 
-    /// The player's settings as text to keep (og.platform's settings, a
+    /// The player's settings as data to keep (og.platform's settings, a
     /// save): every rebound action's bindings, the toggles they set and
     /// the dead zones that differ from the defaults.
-    pub fn save_bindings(&self) -> String {
+    pub fn save_bindings(&self) -> Value {
         let mut bindings = Map::new();
         let mut toggles = Map::new();
         for a in &self.actions {
@@ -1357,16 +1357,14 @@ impl ActionMap {
                 .collect::<Map<_, _>>()
                 .into();
         }
-        out.to_string()
+        out
     }
 
     /// Takes what [`ActionMap::save_bindings`] wrote, in place of the
     /// player's settings now. Answers a warning for each entry it could
     /// not take (and leaves that action at its defaults); bindings of an
     /// action not defined yet are kept until it is.
-    pub fn load_bindings(&mut self, text: &str) -> Result<Vec<String>, String> {
-        let v: Value =
-            serde_json::from_str(text).map_err(|e| format!("the bindings are not JSON: {e}"))?;
+    pub fn load_bindings(&mut self, v: &Value) -> Result<Vec<String>, String> {
         if !v["bindings"].is_object()
             || !v["toggles"].is_object()
             || !v["deadzones"].is_array()

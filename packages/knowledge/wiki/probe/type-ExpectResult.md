@@ -15,8 +15,8 @@ One evaluated expectation.
 | `expect` | `string` | `""` | — | — | — | As written after `expect:`. |
 | `kind` | `string` | `""` | — | — | — | `entity`, `event`, `ui`, `region`, `frame` or `state`. |
 | `status` | `ExpectStatus` | `"pass"` | — | — | — | The outcome. |
-| `expected` | `unknown` | `null` | — | — | — | What was expected. |
-| `observed` | `unknown` | `null` | — | — | — | What was there. |
+| `expected` | `WireValue` | `null` | — | — | — | What was expected. |
+| `observed` | `WireValue` | `null` | — | — | — | What was there. |
 | `reason` | `string` | `""` | — | — | — | Why it failed or was unchecked; empty on a pass. |
 
 ```rust
@@ -34,9 +34,9 @@ pub struct ExpectResult {
     /// The outcome.
     pub status: ExpectStatus,
     /// What was expected.
-    pub expected: Json,
+    pub expected: WireValue,
     /// What was there.
-    pub observed: Json,
+    pub observed: WireValue,
     /// Why it failed or was unchecked; empty on a pass.
     pub reason: String,
 }

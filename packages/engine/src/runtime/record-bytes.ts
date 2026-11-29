@@ -1,15 +1,4 @@
-/** A field of a resource's packed layout, as the engine answers it. */
-interface RecordField {
-  readonly name: string;
-  readonly kind: string;
-  readonly offset: number;
-  readonly size: number;
-  readonly readonly: boolean;
-  readonly variants?: readonly string[];
-  /** A list's element kind (`f32`, `f64`, `u32`, `i32`, `handle`) and capacity in elements. */
-  readonly element?: string;
-  readonly capacity?: number;
-}
+import type { PackedLayoutField } from "../../types/index.d.ts";
 
 // Read from globalThis, not the DOM lib's globals: games import this module
 // (through @origingame/engine) and are typechecked with lib ES2022 alone,
@@ -55,7 +44,7 @@ function writeLane(v: DataView, o: number, element: string, n: number): void {
   }
 }
 
-/** A list element checked as the engine's JSON path checks it; throws what it refuses. */
+/** A list element checked as the engine's packed layout checks it; throws what it refuses. */
 function listElement(value: unknown, element: string, i: number): number {
   const n = number(value, `element ${i}`);
   const whole = (lo: number, hi: number, what: string) => {
@@ -67,7 +56,7 @@ function listElement(value: unknown, element: string, i: number): number {
   return n;
 }
 
-function decodeField(v: DataView, bytes: Uint8Array, f: RecordField): unknown {
+function decodeField(v: DataView, bytes: Uint8Array, f: PackedLayoutField): unknown {
   const o = f.offset;
   switch (f.kind) {
     case "list": {
@@ -122,8 +111,8 @@ function number(value: unknown, what: string): number {
   return value;
 }
 
-/** Writes `value` into a field's bytes, refusing (throwing) what the engine's JSON path refuses. */
-function encodeField(v: DataView, bytes: Uint8Array, f: RecordField, value: unknown): void {
+/** Writes `value` into a field's bytes, refusing (throwing) what the engine's packed layout refuses. */
+function encodeField(v: DataView, bytes: Uint8Array, f: PackedLayoutField, value: unknown): void {
   const o = f.offset;
   switch (f.kind) {
     case "list": {
@@ -216,24 +205,19 @@ function encodeField(v: DataView, bytes: Uint8Array, f: RecordField, value: unkn
 // ── components ────────────────────────────────────────────────────────────
 //
 // world.get and world.set through a component's packed bytes. They answer
-// exactly what the engine's JSON answers (og_world_get, og_world_set): a
-// value JSON would carry differently, or would refuse, is left to it.
-
-/** A float as JSON carries it: null when it is not finite. */
-function finite(x: number): number | null {
-  return x - x === 0 ? x : null;
-}
+// exactly what the engine's reflected OGWire path answers (og_world_get,
+// og_world_set), including signed zero and non-finite values on reads.
 
 /**
- * A component field's value as `og_world_get`'s JSON holds it (a struct's
+ * A component field's value as `og_world_get` holds it (a struct's
  * keys in name order, a list a plain array), or undefined when only the
- * JSON path reads it: a kind without bytes here, text that is not UTF-8.
+ * reflected path reads it: a kind without bytes here, text that is not UTF-8.
  */
-function decodeComponentField(v: DataView, bytes: Uint8Array, f: RecordField): unknown {
+function decodeComponentField(v: DataView, bytes: Uint8Array, f: PackedLayoutField): unknown {
   const o = f.offset;
   switch (f.kind) {
-    case "f32": return finite(v.getFloat32(o, true));
-    case "f64": return finite(v.getFloat64(o, true));
+    case "f32": return v.getFloat32(o, true);
+    case "f64": return v.getFloat64(o, true);
     case "u32": return v.getUint32(o, true);
     case "i32": return v.getInt32(o, true);
     case "bool": return bytes[o] !== 0;
@@ -259,26 +243,24 @@ function decodeComponentField(v: DataView, bytes: Uint8Array, f: RecordField): u
         return undefined;
       }
     }
-    case "Vector2": return { x: finite(v.getFloat32(o, true)), y: finite(v.getFloat32(o + 4, true)) };
-    case "Vector3": return { x: finite(v.getFloat32(o, true)), y: finite(v.getFloat32(o + 4, true)), z: finite(v.getFloat32(o + 8, true)) };
-    case "Quaternion": return { w: finite(v.getFloat32(o + 12, true)), x: finite(v.getFloat32(o, true)), y: finite(v.getFloat32(o + 4, true)), z: finite(v.getFloat32(o + 8, true)) };
-    case "Color": return { b: finite(v.getFloat32(o + 8, true)), g: finite(v.getFloat32(o + 4, true)), r: finite(v.getFloat32(o, true)) };
+    case "Vector2": return { x: v.getFloat32(o, true), y: v.getFloat32(o + 4, true) };
+    case "Vector3": return { x: v.getFloat32(o, true), y: v.getFloat32(o + 4, true), z: v.getFloat32(o + 8, true) };
+    case "Quaternion": return { w: v.getFloat32(o + 12, true), x: v.getFloat32(o, true), y: v.getFloat32(o + 4, true), z: v.getFloat32(o + 8, true) };
+    case "Color": return { b: v.getFloat32(o + 8, true), g: v.getFloat32(o + 4, true), r: v.getFloat32(o, true) };
     case "Matrix4": {
-      const elements: (number | null)[] = [];
-      for (let i = 0; i < 16; i++) elements.push(finite(v.getFloat32(o + i * 4, true)));
+      const elements: number[] = [];
+      for (let i = 0; i < 16; i++) elements.push(v.getFloat32(o + i * 4, true));
       return { elements };
     }
     case "list": {
       const element = f.element ?? "f32";
       const lane = LANE_SIZE[element] ?? 4;
-      const float = element === "f32" || element === "f64";
       // A count that is not a whole number up to the capacity reads as empty.
       const n = readLane(v, o, element);
       const count = Number.isInteger(n) && n >= 0 && n <= (f.capacity ?? 0) ? n : 0;
-      const out: (number | null)[] = [];
+      const out: number[] = [];
       for (let i = 0; i < count; i++) {
-        const x = readLane(v, o + lane * (i + 1), element);
-        out.push(float ? finite(x) : x);
+        out.push(readLane(v, o + lane * (i + 1), element));
       }
       return out;
     }
@@ -286,7 +268,7 @@ function decodeComponentField(v: DataView, bytes: Uint8Array, f: RecordField): u
   }
 }
 
-/** An object JSON.stringify writes key by key: no class behind it and no toJSON. */
+/** A plain record, leaving class instances and custom conversions to the reflected path. */
 function plain(value: unknown): value is Record<string, unknown> {
   if (typeof value !== "object" || value === null) return false;
   const proto = Object.getPrototypeOf(value);
@@ -313,18 +295,18 @@ function laneValue(value: unknown, element: string): value is number {
  * pack it, or answers false and leaves the write to it: a value it refuses
  * (it words the reason) or takes another way (null, a class instance). A
  * refused value may leave bytes behind: the buffer is scratch until the
- * write is sent. `+ 0` is JSON's -0, which it carries as 0.
+ * write is sent. Float lanes retain signed zero just like OGWire.
  */
-function encodeComponentField(v: DataView, bytes: Uint8Array, f: RecordField, value: unknown): boolean {
+function encodeComponentField(v: DataView, bytes: Uint8Array, f: PackedLayoutField, value: unknown): boolean {
   const o = f.offset;
   switch (f.kind) {
     case "f32":
       if (!finiteNumber(value)) return false;
-      v.setFloat32(o, value + 0, true);
+      v.setFloat32(o, value, true);
       return true;
     case "f64":
       if (!finiteNumber(value)) return false;
-      v.setFloat64(o, value + 0, true);
+      v.setFloat64(o, value, true);
       return true;
     case "u32":
       if (!laneValue(value, "u32")) return false;
@@ -359,7 +341,7 @@ function encodeComponentField(v: DataView, bytes: Uint8Array, f: RecordField, va
         bytes[o + i] = c;
       }
       if (i < value.length) {
-        // Not ASCII: a lone surrogate is refused by the engine's JSON, not replaced.
+        // Non-ASCII text is checked before encoding into the packed UTF-8 field.
         const wellFormed = (value as { isWellFormed?: () => boolean }).isWellFormed;
         if (typeof wellFormed !== "function" || !wellFormed.call(value) || value.includes("\0")) return false;
         const encoded = utf8in.encode(value);
@@ -376,7 +358,7 @@ function encodeComponentField(v: DataView, bytes: Uint8Array, f: RecordField, va
       for (let i = 0; i < keys.length; i++) {
         const x = value[keys[i]!];
         if (!finiteNumber(x)) return false;
-        v.setFloat32(o + i * 4, x + 0, true);
+        v.setFloat32(o + i * 4, x, true);
       }
       return true;
     }
@@ -384,7 +366,7 @@ function encodeComponentField(v: DataView, bytes: Uint8Array, f: RecordField, va
       if (!plain(value)) return false;
       const elements = value.elements;
       if (!Array.isArray(elements) || elements.length !== 16 || !elements.every(finiteNumber)) return false;
-      for (let i = 0; i < 16; i++) v.setFloat32(o + i * 4, elements[i] + 0, true);
+      for (let i = 0; i < 16; i++) v.setFloat32(o + i * 4, elements[i], true);
       return true;
     }
     case "list": {
@@ -396,7 +378,7 @@ function encodeComponentField(v: DataView, bytes: Uint8Array, f: RecordField, va
       for (let i = 0; i < value.length; i++) {
         const x: unknown = value[i];
         if (!laneValue(x, element)) return false;
-        writeLane(v, o + lane * (i + 1), element, x + 0);
+        writeLane(v, o + lane * (i + 1), element, x);
       }
       return true;
     }
@@ -404,5 +386,4 @@ function encodeComponentField(v: DataView, bytes: Uint8Array, f: RecordField, va
   }
 }
 
-export type { RecordField };
 export { decodeField, encodeField, decodeComponentField, encodeComponentField, plain };

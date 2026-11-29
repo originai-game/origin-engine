@@ -14,7 +14,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 |---|---|---|---|---|---|---|
 | `id` | `string` | `""` | — | — | — | The probe id of the entity. |
 | `parameter` | `string` | `""` | — | — | — | The parameter, as `Health.hp`. |
-| `values` | `readonly unknown[]` | `[]` | — | — | — | The values to try, in order. |
+| `values` | `readonly WireValue[]` | `[]` | — | — | — | The values to try, in order. |
 | `steps` | `number` | `0` | — | — | — | Fixed steps to advance after each patch. |
 | `width` | `number` | `0` | — | — | — | Capture width; 0 is the render target's. |
 | `height` | `number` | `0` | — | — | — | Capture height; 0 is the render target's. |
@@ -28,7 +28,7 @@ pub struct SweepDesc {
     /// The parameter, as `Health.hp`.
     pub parameter: String,
     /// The values to try, in order.
-    pub values: List<Json>,
+    pub values: List<WireValue>,
     /// Fixed steps to advance after each patch.
     pub steps: u32,
     /// Capture width; 0 is the render target's.

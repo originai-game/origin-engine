@@ -11,12 +11,12 @@ Where one saved value goes when its type splits.
 Game code supplies this function.
 
 ```ts
-type SplitFn = (value: unknown, entity: Entity | null) => unknown
+type SplitFn = (value: WireValue, entity: Entity | null) => WireValue
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
-| `value` | `unknown` | no | The old record. |
+| `value` | `WireValue` | no | The old record. |
 | `entity` | `Entity \| null` | no | Its entity, or null for the resource. |
 
 ```rust
@@ -24,10 +24,10 @@ type SplitFn = (value: unknown, entity: Entity | null) => unknown
 #[og::callback]
 pub fn SplitFn(
     /// The old record.
-    value: Json,
+    value: WireValue,
     /// Its entity, or null for the resource.
     entity: Option<Entity>,
-) -> Json {
+) -> WireValue {
 }
 ```
 

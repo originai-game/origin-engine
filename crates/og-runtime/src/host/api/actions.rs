@@ -22,9 +22,42 @@ fn on_map<T>(world: u32, f: impl FnOnce(&mut ActionMap) -> T) -> Result<T, Strin
     Ok(f(&mut map))
 }
 
-fn desc_json(desc: Option<&[u8]>) -> Result<Value, String> {
-    let v = wire::decode_value(desc)?;
-    Ok(if v.is_null() { json!({}) } else { v })
+fn action_binding(b: wire::InputBinding) -> Result<og_input::Binding, String> {
+    // A part rebinding uses only control, but malformed numeric members
+    // are refused even when that operation would not consume them.
+    for (name, value) in [("scale", b.scale), ("deadzone", b.deadzone)] {
+        if !value.is_finite() {
+            return Err(format!("{name} is a finite number"));
+        }
+    }
+    Ok(og_input::Binding {
+        control: b.control,
+        negative: b.negative,
+        positive: b.positive,
+        up: b.up,
+        down: b.down,
+        left: b.left,
+        right: b.right,
+        scale: b.scale,
+        invert_y: b.invert_y,
+        deadzone: b.deadzone,
+    })
+}
+
+fn rebind_desc(desc: Option<&[u8]>) -> Result<RebindDesc, String> {
+    let d: wire::RebindDesc = wire::decode(desc, "desc")?;
+    Ok(RebindDesc {
+        action: d.action,
+        slot: d.slot,
+        part: d.part,
+        binding: action_binding(d.binding)?,
+        policy: match d.policy {
+            wire::ConflictPolicy::Refuse => ConflictPolicy::Refuse,
+            wire::ConflictPolicy::Swap => ConflictPolicy::Swap,
+            wire::ConflictPolicy::Replace => ConflictPolicy::Replace,
+            wire::ConflictPolicy::Allow => ConflictPolicy::Allow,
+        },
+    })
 }
 
 fn device_of(device: Option<String>) -> Result<Option<Device>, String> {
@@ -111,9 +144,34 @@ fn state_of(world: u32, name: &str) -> Option<og_input::ActionState> {
 }
 
 pub fn og_input_define_action(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
-    desc_json(desc)
-        .and_then(|d| ActionDesc::from_json(&d))
-        .and_then(|d| on_map(world, |m| m.define(d))?)
+    let d: wire::ActionDesc = wire::decode(desc, "desc")?;
+    let d = ActionDesc {
+        name: d.name,
+        kind: match d.kind {
+            wire::ActionKind::Button => og_input::ActionKind::Button,
+            wire::ActionKind::Axis => og_input::ActionKind::Axis,
+            wire::ActionKind::Axis2 => og_input::ActionKind::Axis2,
+        },
+        context: if d.action_map.is_empty() {
+            og_input::actions::DEFAULT_CONTEXT.into()
+        } else {
+            d.action_map
+        },
+        label: d.label,
+        bindings: d
+            .bindings
+            .into_iter()
+            .enumerate()
+            .map(|(i, b)| action_binding(b).map_err(|e| format!("binding {i}: {e}")))
+            .collect::<Result<_, _>>()?,
+        threshold: d.threshold,
+        deadzone: d.deadzone,
+        hold_ms: d.hold_ms,
+        buffer_ticks: d.buffer_ticks,
+        locked: d.locked,
+        toggle: d.toggle,
+    };
+    on_map(world, |m| m.define(d))?
 }
 
 pub fn og_input_actions(world: u32) -> Vec<crate::host::wire::ActionInfo> {
@@ -205,9 +263,7 @@ pub fn og_input_rebind(
     world: u32,
     desc: Option<&[u8]>,
 ) -> Result<crate::host::wire::RebindAnswer, String> {
-    let r = desc_json(desc)
-        .and_then(|d| RebindDesc::from_json(&d))
-        .and_then(|d| on_map(world, |m| m.rebind(&d))?);
+    let r = rebind_desc(desc).and_then(|d| on_map(world, |m| m.rebind(&d))?);
     r.map(rebind_answer)
 }
 
@@ -215,18 +271,16 @@ pub fn og_input_conflicts(
     world: u32,
     desc: Option<&[u8]>,
 ) -> Result<Vec<crate::host::wire::BindingConflict>, String> {
-    let r = desc_json(desc)
-        .and_then(|d| RebindDesc::from_json(&d))
-        .and_then(|d| {
-            on_map(world, |m| {
-                // What the slot would become, then what it would share.
-                let mut probe = m.clone();
-                probe.rebind(&RebindDesc {
-                    policy: ConflictPolicy::Refuse,
-                    ..d
-                })
-            })?
-        });
+    let r = rebind_desc(desc).and_then(|d| {
+        on_map(world, |m| {
+            // What the slot would become, then what it would share.
+            let mut probe = m.clone();
+            probe.rebind(&RebindDesc {
+                policy: ConflictPolicy::Refuse,
+                ..d
+            })
+        })?
+    });
     r.map(|a| binding_conflicts(&a.conflicts))
 }
 
@@ -241,18 +295,34 @@ pub fn og_input_set_toggle(world: u32, action: String, on: bool) -> Result<(), S
     on_map(world, |m| m.set_toggle(&action, Some(on))).and_then(|r| r)
 }
 
-pub fn og_input_save_bindings(world: u32) -> String {
-    on_map(world, |m| m.save_bindings()).unwrap_or_default()
+pub fn og_input_save_bindings(world: u32) -> Result<wire::SavedInputBindings, String> {
+    let value = wire::WireValue::from(on_map(world, |m| m.save_bindings())?);
+    wire::decode(Some(&wire::encode_value(&value)), "bindings")
 }
 
-pub fn og_input_load_bindings(world: u32, text: String) -> Result<Vec<String>, String> {
-    on_map(world, |m| m.load_bindings(&text)).and_then(|r| r)
+pub fn og_input_load_bindings(world: u32, bindings: &[u8]) -> Result<Vec<String>, String> {
+    let bindings: wire::SavedInputBindings = wire::decode(Some(bindings), "bindings")?;
+    on_map(world, |m| m.load_bindings(&bindings.to_json())).and_then(|r| r)
 }
 
 pub fn og_input_start_capture(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
-    desc_json(desc)
-        .and_then(|d| CaptureDesc::from_json(&d))
-        .and_then(|d| on_map(world, |m| m.start_capture(d))?)
+    let d: wire::CaptureDesc = wire::decode(desc, "desc")?;
+    if !d.timeout_ms.is_finite() {
+        return Err("timeoutMs is a finite number".into());
+    }
+    let d = CaptureDesc {
+        action: d.action,
+        slot: d.slot,
+        part: d.part,
+        accept: match d.accept {
+            wire::CaptureAccept::Any => og_input::CaptureAccept::Any,
+            wire::CaptureAccept::KeyboardMouse => og_input::CaptureAccept::KeyboardMouse,
+            wire::CaptureAccept::Gamepad => og_input::CaptureAccept::Gamepad,
+        },
+        cancel: d.cancel,
+        timeout_ms: d.timeout_ms.max(0.0),
+    };
+    on_map(world, |m| m.start_capture(d))?
 }
 
 pub fn og_input_capture(world: u32) -> crate::host::wire::CaptureState {
@@ -415,14 +485,19 @@ pub fn og_input_set_mouse(world: u32, desc: Option<&[u8]>) -> Result<(), String>
     (|| -> Result<(), String> {
         let eng = engine(world)?;
         // A patch: only the fields the desc names change.
-        let v = crate::host::wire::decode_value(desc)?;
-        let d: wire::MouseDesc = wire::value(&v, "desc")?;
-        let given = |k: &str| v.get(k).is_some_and(|x| !x.is_null());
+        let d: wire::MouseDesc = wire::decode(desc, "desc")?;
+        let raw: wire::WireValue = wire::decode(desc, "desc")?;
+        let given = match raw {
+            wire::WireValue::Object(fields) => fields
+                .get("raw")
+                .is_some_and(|v| !matches!(v, wire::WireValue::Null)),
+            _ => false,
+        };
         let mut rs = eng
             .render
             .try_borrow_mut()
             .map_err(|_| "the renderer is busy drawing".to_string())?;
-        if given("raw") {
+        if given {
             rs.display.mouse.raw = d.raw;
         }
         Ok(())

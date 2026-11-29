@@ -11,7 +11,7 @@ A provider's answer carried by og_platform_answer as OGWire.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `ok` | `boolean` | `false` | — | — | optional | Whether it succeeded; an absent discriminator is refused. |
-| `data` | `unknown` | `null` | — | — | — | The provider-defined answer on success. |
+| `data` | `WireValue` | `null` | — | — | — | The provider-defined answer on success. |
 | `error` | `PlatformHostError` | `{ code: "failed", message: "" }` | — | — | optional | The refusal on failure. |
 | `time` | `number` | `0` | — | — | optional | The provider's UTC clock in milliseconds, when known. |
 | `clock` | `string` | `""` | — | — | optional | Whose clock time reads. |
@@ -23,7 +23,7 @@ pub struct PlatformHostAnswer {
     #[og::optional]
     pub ok: bool,
     /// The provider-defined answer on success.
-    pub data: Json,
+    pub data: WireValue,
     /// The refusal on failure.
     #[og::optional]
     pub error: PlatformHostError,

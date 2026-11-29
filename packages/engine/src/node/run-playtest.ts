@@ -24,6 +24,8 @@ import { FrameUnchecked, PLAYTEST_CLOCK, type PlaytestAssertions, type PlaytestC
 import { loadNativeHost, native } from "./index.ts";
 import { decodePng } from "./png.ts";
 import { runInSession } from "./session-client.ts";
+import { decodeWire } from "../runtime/wire.ts";
+import type { Result } from "../runtime/result.ts";
 
 declare const Bun: {
   spawnSync(cmd: string[], o?: { cwd?: string; env?: Record<string, string | undefined>; stdout?: string; stderr?: string }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
@@ -296,13 +298,14 @@ export async function runPlaytest(desc: PlaytestDesc): Promise<PlaytestRun> {
   if (room) {
     const players = Math.floor(room.players);
     loadNativeHost();
-    const relay = JSON.parse(native().og_node_relay_start(0)) as { ok: boolean; value?: number; reason?: string };
+    const relay = decodeWire<Result<number>>(native().og_node_relay_start(0));
     if (!relay.ok) {
       failures.push(`the playtest's relay did not start: ${relay.reason}`);
-      refuse();
+      return refuse();
     }
+    const relayPort = relay.value;
     playRoom = async (roomName, scripts, dirOf, at, what) => {
-      const url = `ws://127.0.0.1:${relay.value}/${roomName}`;
+      const url = `ws://127.0.0.1:${relayPort}/${roomName}`;
       const results = await Promise.all(
         Array.from({ length: players }, async (_, i) => {
           const dir = dirOf(i);

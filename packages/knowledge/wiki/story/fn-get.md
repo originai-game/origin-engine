@@ -9,7 +9,7 @@ Module [`story`](../story.md) · [index](../index.md)
 A story variable (a `global` of any loaded dialogue or quest): its value, else its declared default.
 
 ```ts
-og.story.get(world: World, name: string): unknown
+og.story.get(world: World, name: string): WireValue
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -17,7 +17,7 @@ og.story.get(world: World, name: string): unknown
 | `world` | `World` | no | The world. |
 | `name` | `string` | no | The variable. |
 
-**Returns** `unknown`: A number, a boolean, a string, or null for one nothing declares.
+**Returns** `WireValue`: A number, a boolean, a string, or null for one nothing declares.
 
 Binding symbol `og_story_get` · publish builds: kept
 
@@ -29,7 +29,7 @@ pub fn get(
     world: World,
     /// The variable.
     name: String,
-) -> Json {
+) -> WireValue {
 }
 ```
 

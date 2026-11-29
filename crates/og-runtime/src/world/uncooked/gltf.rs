@@ -18,9 +18,9 @@ pub(crate) fn gltf_data(
     eng: &Engine,
     name: &str,
     bytes: Vec<u8>,
-    desc: &Value,
+    desc: &wire::GltfDataDesc,
 ) -> Result<usize, String> {
-    let budget = Budget::from_desc(desc)?;
+    let budget = Budget::from_desc(&desc.budget)?;
     check_size(name, &bytes, &budget)?;
     let mut file =
         og_bundle::runtime::UncookedGltf::read(name, &bytes).map_err(|e| format!("{name}: {e}"))?;

@@ -47,7 +47,7 @@ pub(crate) struct Next {
     /// configured sounds (UiDesc.sounds) they and the sound table were
     /// loaded for ([`pack_images`]).
     images: BTreeMap<String, u32>,
-    images_for: Option<(Option<String>, Value)>,
+    images_for: Option<(Option<String>, Option<wire::UiSounds>)>,
     /// The pack's glyph art (its `icons`), texture slots by og-input's
     /// glyph name (`xbox.a`, `key.keye`), loaded with its images.
     icons: BTreeMap<String, u32>,
@@ -173,7 +173,11 @@ fn settings_of(engine: u32) -> crate::bind::modules::UiSettings {
             let f = eng.state.borrow().ui_frame.clone();
             crate::bind::modules::settings(&eng, &f.css, f.unit)
         }
-        Err(_) => crate::bind::modules::UiSettings::of(&Value::Null, String::new(), (false, false)),
+        Err(_) => crate::bind::modules::UiSettings::of(
+            &wire::UiDesc::default(),
+            String::new(),
+            (false, false),
+        ),
     }
 }
 

@@ -52,9 +52,6 @@ pub trait HostWire: Wire {
     /// `og_host_set_dispatcher`: install the hooks that call `dispatcher`
     /// (`set_hooks`), and anything else the host sets up with them.
     fn install(dispatcher: Self::Function);
-    /// `ArchetypeView.entities` and `.rows`: the runtime's values as the
-    /// host's typed array.
-    fn array(values: Vec<u32>) -> Self::Array;
     /// `ArchetypeView.column`: the runtime's column pointers (or its
     /// refusal) as the host's views; a refusal answers empty views.
     fn views(columns: Result<Vec<ColumnPtr>, String>) -> Self::Views;
@@ -114,17 +111,6 @@ pub fn answer_bytes<H: HostWire>(r: Result<Vec<u8>, String>) -> H::Bytes {
 /// The OGWire answer of a binding that returns `Result<Uint32Array>`.
 pub fn answer_u32s<H: HostWire>(r: Result<Vec<u32>, String>) -> H::Bytes {
     H::bytes_out(crate::host::wire::encode_result_u32s(r))
-}
-
-/// `{ ok: false, reason }` from a host's own member (its audio output, its
-/// probe socket, its renderer), written as JSON for the JS shell loaders.
-pub fn refuse(reason: &str) -> String {
-    crate::refuse(reason)
-}
-
-/// A string as JSON text, for what a host's own member answers.
-pub fn json_string(s: &str) -> String {
-    serde_json::Value::String(s.to_string()).to_string()
 }
 
 /// The refusal of a host's audio member for an engine without og-audio.

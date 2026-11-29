@@ -1,26 +1,7 @@
-//! Shared typed wire readers (`crates/og-api/src/generated/wire.rs`):
-//! one Rust type per struct, enum and union a binding takes as JSON (or, for
-//! enums, as a string), with its IDL defaults and a reader over
-//! `serde_json::Value`, so a field name, a type or a default the runtime
-//! reads is the IDL's and a mismatch is a build error. `record` holds the
-//! rows of the engine's components, resources and events the same way, as
-//! their layouts decode them (og-runtime's `codec::Layout::read`), readers
-//! only: the runtime writes a row through its layout.
-//!
-//! The readers implement og-api's `wire::FromJson`. Their rules, the
-//! same for every type: an absent field takes its default, and so does a
-//! `null` one, except a float field (`f32`, `f64`, the float members of
-//! vectors, quaternions and colours), where `null` reads as NaN, the form
-//! JSON.stringify gives a JavaScript NaN; a
-//! present field of the wrong JSON type, an integer out of range or not
-//! whole, or an unknown enum variant or union tag is refused, naming the
-//! field's path; fields the IDL does not declare are ignored.
-//!
-//! The math values a column stores map to glam (`Vector3` is `Vec3`,
-//! `Quaternion` `Quat`, `Matrix4` `Mat4`); handles are `u64`, interface
-//! objects and callbacks `u32`; values the IDL leaves open (`Json`,
-//! `Value<T>`, `Partial<T>`, document props, tokens, results) stay
-//! `serde_json::Value`.
+//! Generated typed OGWire readers/writers, with IDL defaults and field paths.
+//! Open values use the IDL's recursive primitive union, not serde JSON.
+//! `ToJson` and the open union's serde adapters serve native storage and
+//! external probes only; binary readers are the sole typed decoding path.
 
 use super::{GENERATED_BY, bindings, snake};
 use crate::index::{Index, TypeDecl};
@@ -95,10 +76,54 @@ struct Gen<'a, 'i> {
     wanted: BTreeSet<String>,
 }
 
+/// Existing primitive OGWire domains. Numbers share a domain; typed arrays do not.
+fn primitive_tags(ty: Option<&TypeRef>) -> (&'static str, Option<&'static str>) {
+    match ty.map(TypeRef::name) {
+        None => ("TAG_NULL", None),
+        Some("bool") => ("TAG_FALSE | TAG_TRUE", None),
+        Some("i32" | "u32" | "f32" | "f64") => ("TAG_I32 | TAG_U32 | TAG_F32 | TAG_F64", None),
+        Some("String") => ("TAG_STR", None),
+        Some("List") => ("TAG_ARRAY", None),
+        Some("Map") => ("TAG_MAP", None),
+        Some("Vector2") => ("TAG_VEC2", None),
+        Some("Vector3") => ("TAG_VEC3", None),
+        Some("Quaternion") => ("TAG_VEC4", None),
+        Some("Uint8Array") => ("TAG_TYPED_ARRAY", Some("TA_U8")),
+        Some("Int32Array") => ("TAG_TYPED_ARRAY", Some("TA_I32")),
+        Some("Uint32Array") => ("TAG_TYPED_ARRAY", Some("TA_U32")),
+        Some("Float32Array") => ("TAG_TYPED_ARRAY", Some("TA_F32")),
+        Some("Float64Array") => ("TAG_TYPED_ARRAY", Some("TA_F64")),
+        _ => unreachable!("validated primitive union payload"),
+    }
+}
+
 impl<'a> Gen<'a, '_> {
     /// Collect `ty` and every struct, enum and union it reaches.
     fn want(&mut self, f: Option<&Function>, ty: &TypeRef) {
         let name = ty.name();
+        if matches!(
+            name,
+            "ComponentType"
+                | "ResourceType"
+                | "EventType"
+                | "AnyComponent"
+                | "AnyResource"
+                | "AnyEvent"
+                | "AnyReflected"
+        ) {
+            self.want(None, &TypeRef::named("ReflectedToken"));
+            return;
+        }
+        if name == "Fields"
+            || f.is_some_and(|f| {
+                f.generics
+                    .iter()
+                    .any(|g| g.name == name && g.bound.name() == "Fields")
+            })
+        {
+            self.want(None, &TypeRef::named("ReflectedField"));
+            return;
+        }
         if f.is_some_and(|f| f.generics.iter().any(|g| g.name == name)) {
             return;
         }
@@ -131,7 +156,7 @@ impl<'a> Gen<'a, '_> {
                 self.wanted.insert(name.to_string());
                 for c in &u.cases {
                     if let Some(p) = &c.payload {
-                        self.want(None, &TypeRef::named(p));
+                        self.want(None, p);
                     }
                 }
             }
@@ -143,12 +168,26 @@ impl<'a> Gen<'a, '_> {
     /// open values).
     fn rust(&self, f: Option<&Function>, ty: &TypeRef) -> String {
         let name = ty.name();
+        if self.ix.capacity(ty).is_some() {
+            return "String".into();
+        }
+        if name == "Fields"
+            || f.is_some_and(|f| {
+                f.generics
+                    .iter()
+                    .any(|g| g.name == name && g.bound.name() == "Fields")
+            })
+        {
+            return "Vec<ReflectedField>".into();
+        }
         if f.is_some_and(|f| f.generics.iter().any(|g| g.name == name)) {
-            return "Value".into();
+            return "WireValue".into();
         }
         let args = ty.args();
         match name {
             "bool" | "i32" | "u32" | "f32" | "f64" | "String" => name.into(),
+            "ComponentType" | "ResourceType" | "EventType" | "AnyComponent" | "AnyResource"
+            | "AnyEvent" | "AnyReflected" => "ReflectedToken".into(),
             "Float32Array" => "Vec<f32>".into(),
             "Float64Array" => "Vec<f64>".into(),
             "Uint32Array" => "Vec<u32>".into(),
@@ -165,9 +204,9 @@ impl<'a> Gen<'a, '_> {
             ),
             "Array" => match &args[1] {
                 TypeRef::Int(n) => format!("[{}; {n}]", self.rust(f, &args[0])),
-                _ => "Value".into(),
+                _ => "WireValue".into(),
             },
-            _ if crate::index::is_builtin(name) => "Value".into(),
+            _ if crate::index::is_builtin(name) => "WireValue".into(),
             _ => {
                 if let Some(g) = glam(name) {
                     return g.into();
@@ -180,7 +219,7 @@ impl<'a> Gen<'a, '_> {
                         name.into()
                     }
                     Some(TypeDecl::Record(_)) => format!("record::{name}"),
-                    _ => "Value".into(),
+                    _ => "WireValue".into(),
                 }
             }
         }
@@ -189,6 +228,12 @@ impl<'a> Gen<'a, '_> {
     /// A Rust expression of type `rust(ty)` for the IDL default `value`.
     fn literal(&self, ty: &TypeRef, value: &Json) -> String {
         let name = ty.name();
+        if self.ix.capacity(ty).is_some() {
+            return match value {
+                Json::Str(s) => format!("String::from({s:?})"),
+                _ => "String::new()".into(),
+            };
+        }
         let args = ty.args();
         let num = |v: &Json| match v {
             Json::Num(n) => n.clone(),
@@ -295,9 +340,10 @@ impl<'a> Gen<'a, '_> {
                 },
                 _ => "Mat4::IDENTITY".into(),
             },
-            _ if name == "Json" || crate::index::is_builtin(name) => match value {
-                Json::Null => "Value::Null".into(),
-                v => format!("serde_json::json!({})", v.compact()),
+            "ComponentType" | "ResourceType" | "EventType" => "ReflectedToken::default()".into(),
+            _ if name == "WireValue" || crate::index::is_builtin(name) => match value {
+                Json::Null => "WireValue::Null".into(),
+                v => format!("WireValue::from(serde_json::json!({}))", v.compact()),
             },
             _ => match self.ix.decl(name) {
                 Some(TypeDecl::Handle(_)) => num(value),
@@ -353,7 +399,7 @@ impl<'a> Gen<'a, '_> {
 
     fn field_ty(&self, f: &Field) -> String {
         let t = self.rust(None, &f.ty);
-        if f.optional && f.ty.name() != "Option" {
+        if f.optional {
             format!("Option<{t}>")
         } else {
             t
@@ -403,32 +449,6 @@ impl<'a> Gen<'a, '_> {
             let _ = writeln!(out, "        }}");
         }
         let _ = writeln!(out, "    }}\n}}\n");
-        let _ = writeln!(out, "impl FromJson for {} {{", name);
-        let _ = writeln!(
-            out,
-            "    fn from_json(v: &Value) -> Result<Self, String> {{"
-        );
-        if fields.is_empty() {
-            let _ = writeln!(out, "        object(v)?;");
-            let _ = writeln!(out, "        Ok(Self {{}})");
-        } else {
-            let _ = writeln!(out, "        Self::from_json_over(v, Self::default())");
-        }
-        let _ = writeln!(out, "    }}");
-        if !fields.is_empty() {
-            let _ = writeln!(
-                out,
-                "    fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {{"
-            );
-            let _ = writeln!(out, "        let o = object(v)?;");
-            let _ = writeln!(out, "        Ok(Self {{");
-            for f in fields {
-                let n = field_name(&f.name);
-                let _ = writeln!(out, "            {n}: field(o, {:?}, d.{n})?,", f.name);
-            }
-            let _ = writeln!(out, "        }})\n    }}");
-        }
-        let _ = writeln!(out, "}}\n");
         let _ = writeln!(out, "impl FromWire for {} {{", name);
         let _ = writeln!(
             out,
@@ -453,11 +473,22 @@ impl<'a> Gen<'a, '_> {
             let _ = writeln!(out, "            match r.read_key()? {{");
             for f in fields {
                 let n = field_name(&f.name);
-                let _ = writeln!(
-                    out,
-                    "                {:?} => out.{n} = wire_field_over(r, {:?}, out.{n})?,",
-                    f.name, f.name
-                );
+                if f.optional && f.ty.name() == "Option" {
+                    // Presence belongs to the outer Option; decode null through
+                    // the declared inner Option rather than the field fallback.
+                    let t = self.rust(None, &f.ty);
+                    let _ = writeln!(
+                        out,
+                        "                {:?} => out.{n} = Some(<{t}>::from_wire_over(r, out.{n}.unwrap_or_default()).map_err(|e| at({:?}, e))?),",
+                        f.name, f.name
+                    );
+                } else {
+                    let _ = writeln!(
+                        out,
+                        "                {:?} => out.{n} = wire_field_over(r, {:?}, out.{n})?,",
+                        f.name, f.name
+                    );
+                }
             }
             let _ = writeln!(out, "                _ => r.skip_value()?,");
             let _ = writeln!(out, "            }}");
@@ -480,7 +511,7 @@ impl<'a> Gen<'a, '_> {
             let _ = writeln!(out, "        let mut n = 0u32;");
             for f in fields {
                 let n = field_name(&f.name);
-                if f.optional && f.ty.name() != "Option" {
+                if f.optional {
                     let stmt = Self::to_wire_stmt(&f.ty, "x");
                     let _ = writeln!(
                         out,
@@ -517,7 +548,7 @@ impl<'a> Gen<'a, '_> {
         let _ = writeln!(out, "        let mut o = Map::new();");
         for f in fields {
             let n = field_name(&f.name);
-            if f.optional && f.ty.name() != "Option" {
+            if f.optional {
                 let _ = writeln!(
                     out,
                     "        if let Some(x) = &self.{n} {{\n            o.insert({:?}.into(), x.to_json());\n        }}",
@@ -639,12 +670,6 @@ impl<'a> Gen<'a, '_> {
             e.name
         );
         let _ = writeln!(out, "}}\n");
-        let _ = writeln!(out, "impl FromJson for {} {{", e.name);
-        let _ = writeln!(
-            out,
-            "    fn from_json(v: &Value) -> Result<Self, String> {{\n        Self::parse(variant(v, {:?}, Self::NAMES)?)\n    }}\n}}\n",
-            e.name
-        );
         let _ = writeln!(out, "impl FromWire for {} {{", e.name);
         let _ = writeln!(
             out,
@@ -663,7 +688,146 @@ impl<'a> Gen<'a, '_> {
         );
     }
 
+    fn primitive_union(&self, out: &mut String, u: &Union) {
+        let name = &u.name;
+        let _ = writeln!(
+            out,
+            "#[derive(Clone, Debug, PartialEq)]\npub enum {name} {{"
+        );
+        for c in &u.cases {
+            let variant = variant_name(&c.name);
+            if let Some(p) = &c.payload {
+                let _ = writeln!(out, "    {variant}({}),", self.rust(None, p));
+            } else {
+                let _ = writeln!(out, "    {variant},");
+            }
+        }
+        let null = u
+            .cases
+            .iter()
+            .find(|c| c.payload.is_none())
+            .expect("validated null case");
+        let _ = writeln!(
+            out,
+            "}}\nimpl Default for {name} {{ fn default() -> Self {{ Self::{} }} }}",
+            variant_name(&null.name)
+        );
+        let _ = writeln!(
+            out,
+            "impl FromWire for {name} {{\n    fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {{\n        r.nested(|r| {{\n            Ok(match r.peek_tag()? {{"
+        );
+        for c in &u.cases {
+            let variant = variant_name(&c.name);
+            let (tags, subtag) = primitive_tags(c.payload.as_ref());
+            let guard = subtag.map_or(String::new(), |s| {
+                format!(" if r.peek_typed_array_subtag() == Some({s})")
+            });
+            let read = match &c.payload {
+                None => format!("{{ r.read_tag()?; Self::{variant} }}"),
+                Some(p) => format!("Self::{variant}(<{}>::from_wire(r)?)", self.rust(None, p)),
+            };
+            let _ = writeln!(out, "                {tags}{guard} => {read},");
+        }
+        let _ = writeln!(
+            out,
+            "                _ => return Err(format!(\"expected {name}, got {{}}\", r.describe_peek())),\n            }})\n        }})\n    }}\n}}"
+        );
+        let _ = writeln!(
+            out,
+            "impl ToWire for {name} {{\n    fn to_wire(&self, w: &mut WireWriter) {{\n        w.nested(|w| match self {{"
+        );
+        for c in &u.cases {
+            let variant = variant_name(&c.name);
+            match &c.payload {
+                None => {
+                    let _ = writeln!(out, "            Self::{variant} => w.write_null(),");
+                }
+                Some(p) => {
+                    let _ = writeln!(
+                        out,
+                        "            Self::{variant}(v) => {},",
+                        Self::to_wire_stmt(p, "v")
+                    );
+                }
+            }
+        }
+        let _ = writeln!(out, "        }});\n    }}\n}}\n");
+        let _ = writeln!(
+            out,
+            "impl ToJson for {name} {{\n    fn to_json(&self) -> Value {{\n        match self {{"
+        );
+        for c in &u.cases {
+            let variant = variant_name(&c.name);
+            if c.payload.is_some() {
+                let _ = writeln!(out, "            Self::{variant}(v) => v.to_json(),");
+            } else {
+                let _ = writeln!(out, "            Self::{variant} => Value::Null,");
+            }
+        }
+        let _ = writeln!(
+            out,
+            "        }}\n    }}\n}}\nimpl serde::Serialize for {name} {{\n    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {{\n        serde::Serialize::serialize(&self.to_json(), serializer)\n    }}\n}}\n"
+        );
+        // This is a one-way native storage adapter, not another typed ABI reader.
+        // JSON has neither nonfinite numbers nor typed arrays; its six domains
+        // map only to their natural primitive alternatives.
+        let json_cases = [
+            (None, "Value::Null", String::new()),
+            (Some("bool"), "Value::Bool(v)", "v".into()),
+            (
+                Some("f64"),
+                "Value::Number(v)",
+                "v.as_f64().expect(\"JSON number fits f64\")".into(),
+            ),
+            (Some("String"), "Value::String(v)", "v".into()),
+            (
+                Some("List"),
+                "Value::Array(v)",
+                "v.into_iter().map(Self::from).collect()".into(),
+            ),
+            (
+                Some("Map"),
+                "Value::Object(v)",
+                "v.into_iter().map(|(k, v)| (k, Self::from(v))).collect()".into(),
+            ),
+        ];
+        if name == "WireValue"
+            && json_cases.iter().all(|(ty, _, _)| {
+                u.cases
+                    .iter()
+                    .any(|c| c.payload.as_ref().map(TypeRef::name) == *ty)
+            })
+        {
+            let _ = writeln!(
+                out,
+                "impl From<Value> for {name} {{\n    fn from(value: Value) -> Self {{\n        match value {{"
+            );
+            for (ty, pattern, value) in json_cases {
+                let case = u
+                    .cases
+                    .iter()
+                    .find(|c| c.payload.as_ref().map(TypeRef::name) == ty)
+                    .unwrap();
+                let variant = variant_name(&case.name);
+                let value = if ty.is_some() {
+                    format!("({value})")
+                } else {
+                    String::new()
+                };
+                let _ = writeln!(out, "            {pattern} => Self::{variant}{value},");
+            }
+            let _ = writeln!(out, "        }}\n    }}\n}}\n");
+        }
+    }
+
     fn union(&self, out: &mut String, module: &str, u: &Union) {
+        if u.repr == UnionRepr::Primitive {
+            self.primitive_union(out, u);
+            return;
+        }
+        let UnionRepr::Tagged(tag) = &u.repr else {
+            unreachable!()
+        };
         let _ = writeln!(
             out,
             "/// `{}`: packages/knowledge/wiki/{module}.md.",
@@ -697,7 +861,7 @@ impl<'a> Gen<'a, '_> {
         let tags: Vec<String> = u.cases.iter().map(|c| format!("{:?}", c.name)).collect();
         let _ = writeln!(out, "impl {} {{", u.name);
         let _ = writeln!(out, "    /// The tag key and the cases' tags, in order.");
-        let _ = writeln!(out, "    pub const TAG: &'static str = {:?};", u.tag);
+        let _ = writeln!(out, "    pub const TAG: &'static str = {:?};", tag);
         let _ = writeln!(
             out,
             "    pub const TAGS: &'static [&'static str] = &[{}];",
@@ -716,43 +880,6 @@ impl<'a> Gen<'a, '_> {
             );
         }
         let _ = writeln!(out, "        }}\n    }}\n}}\n");
-        let _ = writeln!(out, "impl FromJson for {} {{", u.name);
-        let _ = writeln!(
-            out,
-            "    fn from_json(v: &Value) -> Result<Self, String> {{"
-        );
-        let _ = writeln!(out, "        let o = object(v)?;");
-        let _ = writeln!(
-            out,
-            "        let tag = match o.get(Self::TAG) {{\n            Some(t) => text(t).map_err(|e| at(Self::TAG, e))?,\n            None => return Err(at(Self::TAG, format!(\"missing: one of {{}}\", Self::TAGS.join(\", \")))),\n        }};"
-        );
-        let _ = writeln!(out, "        Ok(match tag {{");
-        for c in &u.cases {
-            match &c.payload {
-                Some(p) => {
-                    let _ = writeln!(
-                        out,
-                        "            {:?} => Self::{}({p}::from_json(v)?),",
-                        c.name,
-                        variant_name(&c.name)
-                    );
-                }
-                None => {
-                    let _ = writeln!(
-                        out,
-                        "            {:?} => Self::{},",
-                        c.name,
-                        variant_name(&c.name)
-                    );
-                }
-            }
-        }
-        let _ = writeln!(
-            out,
-            "            t => return Err(at(Self::TAG, unknown_variant({:?}, t, Self::TAGS))),",
-            u.name
-        );
-        let _ = writeln!(out, "        }})\n    }}\n}}\n");
         let _ = writeln!(out, "impl FromWire for {} {{", u.name);
         let _ = writeln!(
             out,
@@ -840,6 +967,15 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
     for name in UI_WIRE_ROOTS {
         g.want(None, &TypeRef::named(name));
     }
+    for module in &ix.api.modules {
+        for item in &module.items {
+            if let Item::Union(u) = item
+                && u.repr == UnionRepr::Primitive
+            {
+                g.want(None, &TypeRef::named(&u.name));
+            }
+        }
+    }
     // Lifecycle-only contracts have no game binding to seed their readers.
     for name in [
         "DispatchReply",
@@ -865,6 +1001,28 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
         "WebPanicReport",
         "HostAudioStats",
         "WebPreparedTextures",
+        "NativeReplayHash",
+        "NativeReplayDiff",
+        "NativeRestartDiff",
+        "NativeJsxOutput",
+        "NativeUiFrame",
+        "NativeWindowAudio",
+        "NativeProviderCall",
+        "NativeRenderFrame",
+        "WebAudioDecodeJob",
+        "WebVideoStreamIndex",
+        "RoomHostInfo",
+        "RoomHostOp",
+        "RoomHostEvent",
+        "SharedHostOp",
+        "SharedHostEvent",
+        "ResourceLayout",
+        "ResourceCopy",
+        "ComponentLayout",
+        "SystemTimeScale",
+        "MemoryQueryPage",
+        "MemoryRange",
+        "MemoryColumn",
     ] {
         g.want(None, &TypeRef::named(name));
     }
@@ -883,7 +1041,7 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
     let _ = writeln!(out, "// {GENERATED_BY}");
     let _ = writeln!(
         out,
-        "//! The typed wire types, generated from the IDL: every struct, enum and\n//! union a binding takes or answers, with the IDL's defaults, binary\n//! `OGWire` readers/writers (`FromWire`/`ToWire`) and JSON readers/writers\n//! (`FromJson`/`ToJson`, for ECS layout reflection and probe JSON). See\n//! og-idl's `gen/wire.rs` for the rules. The IDL's prose is not repeated:\n//! each type names its wiki page.\n"
+        "//! Typed IDL values with defaults and binary OGWire readers/writers.\n//! ToJson is for native storage and external probes, never ABI decoding.\n//! Each type names its wiki page.\n"
     );
     let _ = writeln!(
         out,
@@ -891,9 +1049,13 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
     );
     let _ = writeln!(
         out,
-        "use super::{{FromJson, FromWire, OneOf, ToJson, ToWire, WireReader, WireWriter, at, field, object, text, unknown_variant, variant, wire_field_over, wire_union_tag, wire_unknown_variant, wire_variant, write_typed_f32, write_typed_f64, write_typed_i32, write_typed_u8, write_typed_u32}};"
+        "use super::{{FromWire, OneOf, ToJson, ToWire, WireReader, WireWriter, at, unknown_variant, wire_field_over, wire_union_tag, wire_unknown_variant, wire_variant, write_typed_f32, write_typed_f64, write_typed_i32, write_typed_u8, write_typed_u32}};"
     );
     let _ = writeln!(out, "use glam::{{Mat4, Quat, Vec2, Vec3, Vec4}};");
+    let _ = writeln!(
+        out,
+        "use super::{{TAG_NULL, TAG_FALSE, TAG_TRUE, TAG_I32, TAG_U32, TAG_F32, TAG_F64, TAG_STR, TAG_ARRAY, TAG_MAP, TAG_VEC2, TAG_VEC3, TAG_VEC4, TAG_TYPED_ARRAY, TA_U8, TA_I32, TA_U32, TA_F32, TA_F64}};"
+    );
     let _ = writeln!(out, "use serde_json::{{Map, Value}};");
     let _ = writeln!(out, "use std::collections::BTreeMap;\n");
     // The engine's records, whose rows the runtime reads decoded
@@ -990,4 +1152,96 @@ pub fn wire_ts(_: &Index<'_>) -> String {
         );
     }
     out
+}
+
+/// Actual natural-value dispatch, derived from WireValue's primitive alternatives.
+/// Byte IO stays in runtime/wire.ts; no recursive value codec lives there.
+pub fn primitive_ts(ix: &Index<'_>) -> String {
+    let mut out = format!("// {GENERATED_BY}\nimport * as IO from \"../runtime/wire.ts\";\n");
+    let Some(TypeDecl::Union(u)) = ix.decl("WireValue") else {
+        return out;
+    };
+    assert_eq!(u.repr, UnionRepr::Primitive);
+    out.push_str("export function writeWireValue(w: IO.WireWriter, value: unknown, depth = 0, ancestors = new Set<object>()): void {\n  if (depth >= IO.MAX_WIRE_DEPTH) throw new Error(\"OGWire: nesting exceeds limit\");\n");
+    for c in &u.cases {
+        let statement = match c.payload.as_ref().map(TypeRef::name) {
+            None => "if (value === null || value === undefined) { w.u8(IO.TAG_NULL); return; }".into(),
+            Some("bool") => "if (typeof value === \"boolean\") { w.u8(value ? IO.TAG_TRUE : IO.TAG_FALSE); return; }".into(),
+            Some("i32" | "u32" | "f32" | "f64") => "if (typeof value === \"number\") { if ((value | 0) === value && !Object.is(value, -0)) { w.u8(IO.TAG_I32); w.i32(value); } else { w.u8(IO.TAG_F64); w.f64(value); } return; }".into(),
+            Some("String") => "if (typeof value === \"string\") { w.u8(IO.TAG_STR); w.string(value); return; }".into(),
+            Some(ty @ ("Uint8Array" | "Int32Array" | "Uint32Array" | "Float32Array" | "Float64Array")) => {
+                let (_, subtag) = primitive_tags(c.payload.as_ref());
+                let (stride, method) = typed_ts(ty);
+                let endian = if stride == 1 { "" } else { ", true" };
+                format!("if (value instanceof {ty}) {{ w.typed(value, IO.{}, {stride}, (dv, at, n) => dv.set{method}(at, n{endian})); return; }}", subtag.unwrap())
+            }
+            _ => continue,
+        };
+        let _ = writeln!(out, "  {statement}");
+    }
+    out.push_str("  if (typeof value !== \"object\" || value === null || ArrayBuffer.isView(value) || value instanceof ArrayBuffer) throw new Error(\"OGWire: unsupported value\");\n  if (ancestors.has(value)) throw new Error(\"OGWire: cyclic value\");\n  ancestors.add(value);\n  try {\n");
+    for c in &u.cases {
+        match c.payload.as_ref().map(TypeRef::name) {
+            Some("List") => out.push_str("    if (Array.isArray(value)) {\n      w.u8(IO.TAG_ARRAY); w.u32(value.length);\n      for (const item of value) writeWireValue(w, item, depth + 1, ancestors);\n      return;\n    }\n"),
+            Some("Map") => out.push_str("    if (!Array.isArray(value)) {\n      const object = value as Record<string, unknown>;\n      const entries = Object.keys(object).map(key => [key, object[key]] as const).filter(([, v]) => v !== undefined);\n      w.u8(IO.TAG_MAP); w.u32(entries.length);\n      for (const [key, v] of entries) { w.string(key); writeWireValue(w, v, depth + 1, ancestors); }\n      return;\n    }\n"),
+            _ => {}
+        }
+    }
+    out.push_str("    throw new Error(\"OGWire: unsupported value\");\n  } finally { ancestors.delete(value); }\n}\n");
+    out.push_str("\nexport function readWireValue(r: IO.WireReader, depth = 0): unknown {\n  if (depth >= IO.MAX_WIRE_DEPTH) throw new Error(\"OGWire: nesting exceeds limit\");\n  switch (r.u8()) {\n");
+    let mut typed = String::new();
+    for c in &u.cases {
+        match c.payload.as_ref().map(TypeRef::name) {
+            None => out.push_str("    case IO.TAG_NULL: return null;\n"),
+            Some("bool") => out.push_str("    case IO.TAG_FALSE: return false;\n    case IO.TAG_TRUE: return true;\n"),
+            Some("i32" | "u32" | "f32" | "f64") => out.push_str("    case IO.TAG_I32: return r.i32();\n    case IO.TAG_U32: return r.u32();\n    case IO.TAG_F32: return r.f32();\n    case IO.TAG_F64: return r.f64();\n"),
+            Some("String") => out.push_str("    case IO.TAG_STR: return r.string();\n"),
+            Some("List") => out.push_str("    case IO.TAG_ARRAY: {\n      const n = r.count(1); const out: unknown[] = [];\n      for (let i = 0; i < n; i++) out.push(readWire(r, depth + 1));\n      return out;\n    }\n"),
+            Some("Map") => out.push_str("    case IO.TAG_MAP: {\n      const n = r.count(5); const out: Record<string, unknown> = {};\n      for (let i = 0; i < n; i++) { const key = r.string(); Object.defineProperty(out, key, { value: readWire(r, depth + 1), enumerable: true, writable: true, configurable: true }); }\n      return out;\n    }\n"),
+            Some(ty @ ("Vector2" | "Vector3" | "Quaternion")) => {
+                let (tag, _) = primitive_tags(c.payload.as_ref());
+                let fields: &[&str] = match ty {
+                    "Vector2" => &["x", "y"],
+                    "Vector3" => &["x", "y", "z"],
+                    "Quaternion" => &["x", "y", "z", "w"],
+                    _ => unreachable!(),
+                };
+                let fields = fields
+                    .iter()
+                    .map(|f| format!("{f}: r.f32()"))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                let _ = writeln!(out, "    case IO.{tag}: return {{ {fields} }};");
+            }
+            Some(ty @ ("Uint8Array" | "Int32Array" | "Uint32Array" | "Float32Array" | "Float64Array")) => {
+                let (_, subtag) = primitive_tags(c.payload.as_ref());
+                let (stride, method) = typed_ts(ty);
+                let endian = if stride == 1 { "" } else { ", true" };
+                let _ = writeln!(typed, "        case IO.{}: return r.typed({ty}, {stride}, (dv, at) => dv.get{method}(at{endian}));", subtag.unwrap());
+            }
+            _ => unreachable!("validated primitive payload"),
+        }
+    }
+    if !typed.is_empty() {
+        let _ = writeln!(
+            out,
+            "    case IO.TAG_TYPED_ARRAY:\n      switch (r.u8()) {{\n{typed}        default: throw new Error(\"OGWire: unknown TypedArray subtag\");\n      }}"
+        );
+    }
+    out.push_str("    default: throw new Error(\"OGWire: unknown primitive tag\");\n  }\n}\n");
+    // Protocol envelopes share OGWire with the IDL's primitive data.
+    out.push_str("\nexport function readWire(r: IO.WireReader, depth = 0): unknown {\n  if (depth >= IO.MAX_WIRE_DEPTH) throw new Error(\"OGWire: nesting exceeds limit\");\n  switch (r.peek()) {\n    case IO.TAG_OK_VOID: r.u8(); return { ok: true };\n    case IO.TAG_OK_VALUE: r.u8(); return { ok: true, value: readWire(r, depth + 1) };\n    case IO.TAG_ERR: r.u8(); return { ok: false, reason: r.string() };\n");
+    out.push_str("    default: return readWireValue(r, depth);\n  }\n}\n");
+    out
+}
+
+fn typed_ts(name: &str) -> (usize, &'static str) {
+    match name {
+        "Uint8Array" => (1, "Uint8"),
+        "Int32Array" => (4, "Int32"),
+        "Uint32Array" => (4, "Uint32"),
+        "Float32Array" => (4, "Float32"),
+        "Float64Array" => (8, "Float64"),
+        _ => unreachable!("typed array"),
+    }
 }

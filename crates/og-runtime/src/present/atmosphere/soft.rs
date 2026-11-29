@@ -2,9 +2,9 @@
 //! and og.SoftBody as meshes replaced every frame, from the physics' last
 //! step or simulated by the renderer (SIMULATION_VISUAL).
 
-use crate::host::wire::{FromJson, record};
+use crate::host::wire::record;
 use crate::present::extract::RenderState;
-use crate::present::fx::kept_rows;
+use crate::present::fx::{read_rows, read_rows_over};
 use glam::{Mat4, Vec2, Vec3};
 use og_ecs::{Entity, World};
 use og_render::{MeshData, Projection, Ribbon, RibbonPoint, RibbonUv, Sprite, Vertex};
@@ -51,19 +51,17 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
         Projection::Orthographic { .. }
     );
     // Ropes: a strip through their points in 3D, a sprite per segment in 2D.
-    for (e, v) in kept_rows(world, layouts.rope.as_ref()) {
+    for (e, v) in read_rows_over(world, layouts.rope.as_ref(), || {
         // The hand read's colour default (black), not the IDL's brown.
-        let base = record::Rope {
+        record::Rope {
             color: crate::host::wire::Color {
                 r: 0.0,
                 g: 0.0,
                 b: 0.0,
             },
             ..Default::default()
-        };
-        let Ok(v) = record::Rope::from_json_over(&v, base) else {
-            continue;
-        };
+        }
+    }) {
         if !v.visible {
             continue;
         }
@@ -104,10 +102,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
     // og.Physics.gravity, for the bodies the renderer simulates.
     let gravity = physics.gravity().unwrap_or(Vec3::new(0.0, -9.81, 0.0));
     // Cloth: a double-sided mesh of its points, replaced every frame.
-    for (e, v) in kept_rows(world, layouts.cloth.as_ref()) {
-        let Ok(row) = record::Cloth::from_json(&v) else {
-            continue;
-        };
+    for (e, row) in read_rows::<record::Cloth>(world, layouts.cloth.as_ref()) {
         if !row.visible {
             continue;
         }
@@ -172,10 +167,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState) -> Vec<(u64, u32)> {
         keys.push((e, u32::MAX));
     }
     // Soft volumes: their surface, smooth-shaded, replaced every frame.
-    for (e, v) in kept_rows(world, layouts.soft.as_ref()) {
-        let Ok(row) = record::SoftBody::from_json(&v) else {
-            continue;
-        };
+    for (e, row) in read_rows::<record::SoftBody>(world, layouts.soft.as_ref()) {
         if !row.visible {
             continue;
         }

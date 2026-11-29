@@ -24,7 +24,7 @@
 
 use crate::engine::Engine;
 use crate::host::codec::Layout;
-use crate::host::wire::{FromJson, IkSpace, WorldOriginPlane, record};
+use crate::host::wire::{IkSpace, WorldOriginPlane, record};
 use glam::{DVec3, Vec3};
 use og_core::{FieldSchema, Frame, Worldspace};
 use og_ecs::{Entity, QueryDesc, ShiftField, World};
@@ -250,8 +250,9 @@ pub(crate) fn shift(eng: &Engine, world: &mut World, d: DVec3) -> Result<(), Str
     eng.modules.atmosphere.shift(d);
     let l = layout(eng, RESOURCE).ok_or("og.WorldOrigin has no layout")?;
     let id = world.id_by_name(RESOURCE).map_err(err)?;
-    let mut v = l.decode(&world.resource_bytes(id).map_err(err)?);
-    let row = record::WorldOrigin::from_json(&v)?;
+    let bytes = world.resource_bytes(id).map_err(err)?;
+    let mut v = l.decode(&bytes);
+    let row = l.read::<record::WorldOrigin>(&bytes)?;
     let now = DVec3::new(row.x, row.y, row.z) - d;
     v["x"] = json!(now.x);
     v["y"] = json!(now.y);
@@ -289,14 +290,14 @@ fn hooks(eng: &Engine, world: &mut World, d: DVec3) -> Result<(), String> {
             let skeleton_root = |s: u64| s != 0 && !is_child(world, Entity::from_bits(s));
             let changed = match name {
                 "og.Joint" => {
-                    let j = record::Joint::from_json(&v)?;
+                    let j = l.read::<record::Joint>(&bytes)?;
                     if j.other == 0 {
                         v["otherAnchor"] = moved(j.other_anchor, d);
                     }
                     j.other == 0
                 }
                 "og.IkChain" => {
-                    let c = record::IkChain::from_json(&v)?;
+                    let c = l.read::<record::IkChain>(&bytes)?;
                     let on = c.space == IkSpace::World && skeleton_root(c.skeleton);
                     if on {
                         v["target"] = moved(c.target, d);
@@ -308,7 +309,7 @@ fn hooks(eng: &Engine, world: &mut World, d: DVec3) -> Result<(), String> {
                     on
                 }
                 "og.LookAt" => {
-                    let a = record::LookAt::from_json(&v)?;
+                    let a = l.read::<record::LookAt>(&bytes)?;
                     let on = a.space == IkSpace::World && skeleton_root(a.skeleton);
                     if on {
                         v["target"] = moved(a.target, d);
@@ -316,7 +317,7 @@ fn hooks(eng: &Engine, world: &mut World, d: DVec3) -> Result<(), String> {
                     on
                 }
                 "og.IkTarget2D" => {
-                    let t = record::IkTarget2D::from_json(&v)?;
+                    let t = l.read::<record::IkTarget2D>(&bytes)?;
                     let on = skeleton_root(t.skeleton);
                     if on {
                         let p = t.target.as_dvec2() + d.truncate();
@@ -325,7 +326,7 @@ fn hooks(eng: &Engine, world: &mut World, d: DVec3) -> Result<(), String> {
                     on
                 }
                 "og.Hang" => {
-                    let h = record::Hang::from_json(&v)?;
+                    let h = l.read::<record::Hang>(&bytes)?;
                     let on = skeleton_root(h.skeleton);
                     if on {
                         v["point"] = moved(h.point, d);
@@ -383,10 +384,9 @@ impl crate::present::extract::RenderState {
 /// Where og.WorldOrigin puts the world's zero (zero without one): what the
 /// render origin's grid is laid in.
 pub(crate) fn zero(world: &World, layout: Option<&Layout>) -> DVec3 {
-    let Some(v) = crate::present::extract::resource(world, layout) else {
-        return DVec3::ZERO;
-    };
-    let Ok(o) = record::WorldOrigin::from_json(&v) else {
+    let Some(o) = crate::bind::physics_ext::Reader::World(world)
+        .typed_resource::<record::WorldOrigin>(layout)
+    else {
         return DVec3::ZERO;
     };
     DVec3::new(o.x, o.y, o.z)

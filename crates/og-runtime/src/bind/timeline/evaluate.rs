@@ -901,7 +901,7 @@ fn camera(
     let at = eval::camera_at(c, t);
     let bytes = ctx.resource_bytes(r.camera.0)?;
     let mut cam = r.camera.1.decode(&bytes);
-    let row = record::Camera::from_json(&cam).map_err(invalid)?;
+    let mut row = r.camera.1.read::<record::Camera>(&bytes).map_err(invalid)?;
     if run.camera.is_none() {
         let (p, q) = (row.position, row.quaternion);
         run.camera = Some([p.x, p.y, p.z, q.x, q.y, q.z, q.w, row.fov]);
@@ -960,6 +960,7 @@ fn camera(
     let eye = pos.unwrap_or(row.position);
     let look = target.map(|target| og_core::facing::camera_look(eye, target, og_core::facing::UP));
     if let Some(q) = look {
+        row.quaternion = q;
         cam["quaternion"] = jq(q);
     }
     if let Some(roll) = at.roll {
@@ -972,9 +973,11 @@ fn camera(
             Quat::from_xyzw(c[3], c[4], c[5], c[6])
         });
         let (s, c) = og_core::math::sin_cos(roll * (std::f32::consts::PI / 360.0));
-        cam["quaternion"] = jq((base * Quat::from_xyzw(0.0, 0.0, s, c)).normalize());
+        row.quaternion = (base * Quat::from_xyzw(0.0, 0.0, s, c)).normalize();
+        cam["quaternion"] = jq(row.quaternion);
     }
     if let Some(f) = at.fov {
+        row.fov = f;
         cam["fov"] = json!(f);
     }
     // blendIn and blendOut: part way between the camera it took (which it
@@ -983,14 +986,13 @@ fn camera(
     if w < 1.0
         && let Some(from) = run.camera
     {
-        let own = record::Camera::from_json(&cam).map_err(invalid)?;
         let (p, q) = (
             Vec3::new(from[0], from[1], from[2]),
             Quat::from_xyzw(from[3], from[4], from[5], from[6]),
         );
-        cam["position"] = jv3(p.lerp(own.position, w));
-        cam["quaternion"] = jq(og_core::math::quat_slerp(q, own.quaternion, w).normalize());
-        cam["fov"] = json!(from[7] + (own.fov - from[7]) * w);
+        cam["position"] = jv3(p.lerp(eye, w));
+        cam["quaternion"] = jq(og_core::math::quat_slerp(q, row.quaternion, w).normalize());
+        cam["fov"] = json!(from[7] + (row.fov - from[7]) * w);
     }
     let out = r
         .camera
@@ -1030,18 +1032,18 @@ fn camera(
     else {
         return Ok(());
     };
-    let (base, mut pv) = match ctx.resource_bytes(post.0) {
-        Ok(b) => {
-            let v = post.1.decode(&b);
-            (Some(b), v)
+    let base = ctx.resource_bytes(post.0).ok();
+    let defaults;
+    let bytes = match &base {
+        Some(bytes) => bytes,
+        None => {
+            defaults = post.1.encode(None, None).map_err(invalid)?;
+            &defaults
         }
-        Err(_) => (
-            None,
-            post.1.decode(&post.1.encode(None, None).map_err(invalid)?),
-        ),
     };
+    let mut pv = post.1.decode(bytes);
     if run.focus.is_none() {
-        let p = record::PostEffects::from_json(&pv).map_err(invalid)?;
+        let p = post.1.read::<record::PostEffects>(bytes).map_err(invalid)?;
         run.focus = Some([
             if p.depth_of_field { 1.0 } else { 0.0 },
             p.dof_focus_distance,

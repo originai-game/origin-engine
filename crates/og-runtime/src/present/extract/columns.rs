@@ -2,13 +2,14 @@
 
 use super::*;
 
-/// The value of a resource the world holds, decoded with its layout (kept
-/// while its bytes are unchanged: [`Layout::decode_kept`]).
-pub(crate) fn resource(world: &World, layout: Option<&Layout>) -> Option<std::sync::Arc<Value>> {
+/// A resource read directly into its generated IDL record.
+pub(crate) fn read_resource<T: crate::host::wire::FromWire + Default>(
+    world: &World,
+    layout: Option<&Layout>,
+) -> Option<T> {
     let layout = layout?;
     let id = world.id_by_name(&layout.schema).ok()?;
-    let bytes = world.resource_bytes(id).ok()?;
-    Some(layout.decode_kept(bytes))
+    layout.read(&world.resource_bytes(id).ok()?).ok()
 }
 
 /// Every row of one component, read in place from its archetypes' columns
@@ -132,6 +133,34 @@ pub(crate) fn rows(world: &World, layout: &Layout) -> Vec<(u64, Value)> {
     })
 }
 
+/// Component rows read directly into their generated IDL records.
+pub(crate) fn read_rows<T: crate::host::wire::FromWire + Default>(
+    world: &World,
+    layout: Option<&Layout>,
+) -> Vec<(u64, T)> {
+    read_rows_over(world, layout, T::default)
+}
+
+/// Typed component rows with an explicit base for fields absent from the layout.
+pub(crate) fn read_rows_over<T: crate::host::wire::FromWire>(
+    world: &World,
+    layout: Option<&Layout>,
+    base: impl Fn() -> T,
+) -> Vec<(u64, T)> {
+    let Some(layout) = layout else {
+        return Vec::new();
+    };
+    let rows = column_rows(world, layout);
+    let mut bytes = Vec::with_capacity(layout.size());
+    rows.iter()
+        .filter_map(|(e, row)| {
+            bytes.clear();
+            row.pack(&mut bytes);
+            Some((e, layout.read_over(&bytes, base()).ok()?))
+        })
+        .collect()
+}
+
 /// One `og.Mesh` as extraction reads it.
 pub(crate) struct MeshRow {
     pub entity: u64,
@@ -218,13 +247,12 @@ pub(crate) fn mesh_rows(world: &World, layout: &Layout) -> Vec<MeshRow> {
     if let Some(rows) = columnar() {
         return rows;
     }
-    rows(world, layout)
+    read_rows::<crate::host::wire::record::Mesh>(world, Some(layout))
         .into_iter()
-        .filter_map(|(e, v)| {
-            let v = crate::host::wire::record::Mesh::from_json(&v).ok()?;
+        .map(|(e, v)| {
             let index = |h: u64| (h & 0xffff_ffff) as usize;
             let c = &v.flash_color;
-            Some(MeshRow {
+            MeshRow {
                 entity: e,
                 geometry: index(v.geometry),
                 material: index(v.material),
@@ -235,7 +263,7 @@ pub(crate) fn mesh_rows(world: &World, layout: &Layout) -> Vec<MeshRow> {
                 cast: v.cast_shadow,
                 receive: v.receive_shadow,
                 layers: v.layers,
-            })
+            }
         })
         .collect()
 }

@@ -89,11 +89,13 @@ macro_rules! __og_host_bindings_input {
             fn og_input_set_toggle(&self, world: u32, action: String, on: bool) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_input_set_toggle(world, action, on))
             }
-            fn og_input_save_bindings(&self, world: u32) -> String {
-                $crate::og_input_save_bindings(world)
+            fn og_input_save_bindings(&self, world: u32) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_input_save_bindings(world))
             }
-            fn og_input_load_bindings(&self, world: u32, text: String) -> Self::Bytes {
-                $crate::host_impl::answer::<Self, _>($crate::og_input_load_bindings(world, text))
+            fn og_input_load_bindings(&self, world: u32, bindings: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_input_load_bindings(
+                    world, &bindings,
+                ))
             }
             fn og_input_start_capture(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_input_start_capture(

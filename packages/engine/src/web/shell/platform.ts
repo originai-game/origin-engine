@@ -4,6 +4,7 @@
 
 import { localPlatform, storagePersistence, type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink, type PlatformNotice } from "../../platform-local.ts";
 import type { RoomProvider, SessionProvider } from "../../provider.ts";
+import type { RoomHostEvent, RoomHostOp } from "@origingame/engine";
 
 /**
  * What carries og.platform's rooms on the web (docs/design.md §2.8): the engine's room ops
@@ -76,10 +77,10 @@ export class PlatformBridge {
   }
 
   /** Room events to the engine, in order (og_room_deliver). */
-  readonly #deliverRooms = (events: unknown[]): void => this.#post({ type: "room-events", events });
+  readonly #deliverRooms = (events: RoomHostEvent[]): void => this.#post({ type: "room-events", events });
 
   /** The engine's room ops (a `room` message), to the room host. */
-  rooms(ops: Record<string, unknown>[]): void {
+  rooms(ops: RoomHostOp[]): void {
     const deliver = this.#deliverRooms;
     if (this.#rooms) this.#rooms.handle(ops, deliver);
     // No room host: what asked for a room hears so (the engine refuses first while its host is none).

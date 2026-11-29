@@ -14,7 +14,7 @@ A line of a conversation's backlog.
 | `node` | `string` | `""` | — | — | — | Its node. |
 | `speaker` | `SpeakerView` | `{ id: "", name: "", entity: 0, portrait: "", expression: "", side: "" }` | — | — | — | Who said it. |
 | `key` | `string` | `""` | — | — | — | Its i18n key. |
-| `args` | `unknown` | `null` | — | — | — | Its arguments. |
+| `args` | `WireValue` | `null` | — | — | — | Its arguments. |
 | `text` | `string` | `""` | — | — | — | The line, resolved in the active locale. |
 | `spans` | `readonly TextSpan[]` | `[]` | — | — | — | Localized Yarn attributes in Unicode scalar offsets. |
 | `voice` | `string` | `""` | — | — | — | Its voice clip (empty: none). |
@@ -33,7 +33,7 @@ pub struct StoryLine {
     /// Its i18n key.
     pub key: String,
     /// Its arguments.
-    pub args: Json,
+    pub args: WireValue,
     /// The line, resolved in the active locale.
     pub text: String,
     /// Localized Yarn attributes in Unicode scalar offsets.

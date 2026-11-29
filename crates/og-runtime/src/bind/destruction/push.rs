@@ -67,7 +67,7 @@ pub(super) fn push_blasted_bodies(
                         let e = Entity::from_bits(b);
                         if let Ok(vb) = ctx.get_bytes(e, l.velocity.0) {
                             let mut v = l.velocity.1.decode(&vb);
-                            let now = record::Velocity::from_json(&v).map_err(invalid)?;
+                            let now: record::Velocity = l.velocity.1.read(&vb).map_err(invalid)?;
                             v["linear"] = jv(now.linear + dv);
                             v["angular"] = jv(now.angular + dw);
                             let vel = l.velocity.1.enc(Some(&vb), Some(&v))?;

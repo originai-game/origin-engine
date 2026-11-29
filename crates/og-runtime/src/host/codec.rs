@@ -1,6 +1,6 @@
 //! Reflected layouts as the hosts see them: which column kind each field has,
-//! and the conversion between a value's JSON (what crosses the boundary) and
-//! its packed bytes (what `og-ecs` stores).
+//! and the conversion between generated OGWire values and the packed bytes
+//! `og-ecs` stores. Native reflection tooling also projects them to JSON.
 //!
 //! A list field (`list(Asset(), 4)`, the IDL's `List.Post.8`) has its
 //! element's kind and a list type (`u64[4]`): its JSON is an array of the

@@ -5,15 +5,6 @@ use crate::host::wire::{FlashDesc, OneOf, SquashDesc, TweenDesc, TweenFromDesc, 
 
 // ── tweens ─────────────────────────────────────────────────────────────────
 
-/// A token or schema name of a component.
-pub(super) fn token_name(v: &Value) -> Option<String> {
-    match v {
-        Value::String(s) => Some(s.clone()),
-        Value::Object(o) => o.get("name").and_then(|n| n.as_str()).map(str::to_string),
-        _ => None,
-    }
-}
-
 /// The schema id index and schema of a component, by name.
 pub(super) fn component_schema(eng: &Engine, name: &str) -> Result<(u32, og_core::Schema), String> {
     let st = eng.state.borrow();
@@ -95,7 +86,7 @@ fn leaf_of(eng: &Engine, d: TweenDesc) -> Result<Leaf, String> {
     let to = lanes(d.to).ok_or_else(|| required("desc.to"))?;
     let name = match &d.component {
         None => "og.Transform".to_string(),
-        Some(c) => token_name(c).ok_or("desc.component is a component token, such as og.Sprite")?,
+        Some(c) => c.name.clone(),
     };
     let (index, schema) = component_schema(eng, &name)?;
     if !has(eng, entity, index)? {
@@ -255,7 +246,7 @@ pub fn og_tween_squash(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         // (ArtMotion.squash; the preset's own without it).
         let style = crate::present::art::squash_impact(crate::present::art::squash_amount(&eng));
         // `impact` is open (a partial vector), read by hand.
-        let impact = v3(&d.impact, style);
+        let impact = v3(&d.impact.to_json(), style);
         let tick = 1.0 / eng.state.borrow().rate.max(1) as f32;
         let squash = og_tween::presets::Squash {
             impact: impact.to_array(),

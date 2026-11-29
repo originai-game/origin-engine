@@ -35,9 +35,8 @@
 //! ([`before_tick`]).
 
 use crate::engine::{Engine, HANDLES, engine, running};
-use crate::host::wire::{SaveRecord, SaveType};
+use crate::host::wire::{SaveRecord, SaveType, ToJson};
 use og_ecs::{SnapshotEdit, TypeValues, World};
-use serde_json::Value;
 
 mod apply;
 mod edit;
@@ -92,10 +91,8 @@ fn selection_ids(
     desc: &crate::host::wire::SnapshotDesc,
     id: impl Fn(&str) -> og_core::Result<og_ecs::SchemaId>,
 ) -> Result<Option<SelectionIds>, String> {
-    let names = |list: &[Value]| -> Vec<String> {
-        list.iter()
-            .filter_map(|v| v.as_str().map(str::to_string))
-            .collect()
+    let names = |list: &[crate::host::wire::ReflectedToken]| -> Vec<String> {
+        list.iter().map(|v| v.name.clone()).collect()
     };
     let (with, resources) = (names(&desc.with), names(&desc.resources));
     if with.is_empty() && resources.is_empty() {

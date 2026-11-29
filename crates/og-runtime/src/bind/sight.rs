@@ -9,7 +9,7 @@
 
 use crate::bind::physics_ext::Reader;
 use crate::engine::{Engine, engine};
-use crate::host::wire::{self, FromJson, SightPlane, record};
+use crate::host::wire::{self, SightPlane, record};
 use glam::{Vec2, Vec3};
 use og_ecs::{Entity, StateBlock, World};
 use og_env::sight::{MAX_TEAM, SightMap, Viewer};
@@ -87,14 +87,16 @@ fn fit(eng: &Engine, r: &Reader<'_>, state: &mut State) -> Result<(), String> {
             st.layouts.get("og.Volume").cloned(),
         )
     };
-    let found = r.rows(maps.as_ref())?.into_iter().find_map(|(e, v)| {
-        let v = record::SightMap::from_json(&v).ok()?;
-        let at = placement(r, e)?;
-        let volume = r.volume(volumes.as_ref(), Entity::from_bits(e))?;
-        // Its size without its place: a map that moves (the world's zero
-        // shifting) keeps its grid, and so what its teams explored.
-        Some((e, v, at.position, volume.half_extent(&at) * 2.0))
-    });
+    let found = r
+        .typed_rows::<record::SightMap>(maps.as_ref())?
+        .into_iter()
+        .find_map(|(e, v)| {
+            let at = placement(r, e)?;
+            let volume = r.volume(volumes.as_ref(), Entity::from_bits(e))?;
+            // Its size without its place: a map that moves (the world's zero
+            // shifting) keeps its grid, and so what its teams explored.
+            Some((e, v, at.position, volume.half_extent(&at) * 2.0))
+        });
     let Some((e, v, centre, size)) = found else {
         let epoch = state.epoch + 1;
         *state = State {
@@ -146,8 +148,11 @@ pub(crate) fn before_tick(eng: &Engine, world: &World) {
     };
     let flat = state.flat;
     state.map.begin();
-    for (e, v) in r.rows(blockers.as_ref()).unwrap_or_default() {
-        let on = record::SightBlocker::from_json(&v).is_ok_and(|b| b.enabled);
+    for (e, v) in r
+        .typed_rows::<record::SightBlocker>(blockers.as_ref())
+        .unwrap_or_default()
+    {
+        let on = v.enabled;
         let (Some(at), true) = (placement(&r, e), on) else {
             continue;
         };
@@ -169,8 +174,11 @@ pub(crate) fn before_tick(eng: &Engine, world: &World) {
                 volume.outside(&at, lift(p)) <= 0.0
             });
     }
-    for (e, v) in r.rows(sights.as_ref()).unwrap_or_default() {
-        let (Ok(v), Some(at)) = (record::Sight::from_json(&v), placement(&r, e)) else {
+    for (e, v) in r
+        .typed_rows::<record::Sight>(sights.as_ref())
+        .unwrap_or_default()
+    {
+        let Some(at) = placement(&r, e) else {
             continue;
         };
         state.map.see(Viewer {

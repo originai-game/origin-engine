@@ -11,7 +11,7 @@ A node in a dialogue's graph.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `title` | `string` | `""` | — | — | — | Its title. |
-| `headers` | `unknown` | `null` | — | — | — | Its normalized metadata, `{ title: "kitchen", "og-flow": "base/segments/kitchen" }`. |
+| `headers` | `WireValue` | `null` | — | — | — | Its normalized metadata, `{ title: "kitchen", "og-flow": "base/segments/kitchen" }`. |
 | `choices` | `readonly GraphChoice[]` | `[]` | — | — | — | Its choices, in order (hidden ones too). |
 | `to` | `readonly string[]` | `[]` | — | — | — | The nodes its own steps may jump to, every branch of its conditions counted (a choice's leads are its own). |
 
@@ -21,7 +21,7 @@ pub struct GraphNode {
     /// Its title.
     pub title: String,
     /// Its normalized metadata, `{ title: "kitchen", "og-flow": "base/segments/kitchen" }`.
-    pub headers: Json,
+    pub headers: WireValue,
     /// Its choices, in order (hidden ones too).
     pub choices: List<GraphChoice>,
     /// The nodes its own steps may jump to, every branch of its conditions counted (a choice's leads are its own).

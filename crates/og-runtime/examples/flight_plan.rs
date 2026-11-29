@@ -1405,7 +1405,7 @@ fn hash_replay() -> serde_json::Value {
         og_runtime::wire::ToJson::to_json(&answer)
     }
     fn wire(v: serde_json::Value) -> Vec<u8> {
-        og_runtime::wire::encode_value(&v)
+        og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(v))
     }
     fn start() -> u32 {
         og_host_begin_bundle();
@@ -1442,7 +1442,7 @@ fn hash_replay() -> serde_json::Value {
         w
     }
     fn hash(w: u32) -> serde_json::Value {
-        og_engine_probe_dump(w, None)["hash"].clone()
+        og_runtime::wire::ToJson::to_json(&og_engine_probe_dump(w, None))["hash"].clone()
     }
     // A snapshot's bytes, with any og.WorldRestored event removed: save and
     // load deliver that notification on the first tick after a restore

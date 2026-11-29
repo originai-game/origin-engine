@@ -16,7 +16,7 @@ What an agent is doing.
 | `node` | `string` | `""` | — | — | — | The node it ran last, such as `chase`. |
 | `path` | `string` | `""` | — | — | — | The path to it from the root, such as `ReactiveFallback > ReactiveSequence chase > chase`. |
 | `status` | `string` | `""` | — | — | — | running, success or failure. |
-| `blackboard` | `unknown` | `null` | — | — | — | Its blackboard, keys to numbers, booleans, points and entity handles. |
+| `blackboard` | `WireValue` | `null` | — | — | — | Its blackboard, keys to numbers, booleans, points and entity handles. |
 | `sees` | `boolean` | `false` | — | — | — | It sees its target. |
 | `target` | `Entity` | `0` | — | — | — | Its target (0: none). |
 
@@ -36,7 +36,7 @@ pub struct AiDescription {
     /// running, success or failure.
     pub status: String,
     /// Its blackboard, keys to numbers, booleans, points and entity handles.
-    pub blackboard: Json,
+    pub blackboard: WireValue,
     /// It sees its target.
     pub sees: bool,
     /// Its target (0: none).

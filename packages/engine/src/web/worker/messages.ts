@@ -1,7 +1,7 @@
 // What the shell sends the engine Worker (worker.ts), and the Worker's global
 // scope as it uses it.
 
-import type { ProjectStartup } from "../../../types/index.d.ts";
+import type { ProjectStartup, RoomHostEvent } from "../../../types/index.d.ts";
 import type { PlatformAnswer, PlatformNotice } from "../../platform-local.ts";
 import type { AudioLatencyMessage, AudioMessage } from "../audio.ts";
 import type { InjectedInput } from "../input.ts";
@@ -110,7 +110,7 @@ export type Message =
   | { type: "platform-answer"; request: number; answer: PlatformAnswer }
   | { type: "platform-notice"; notice: PlatformNotice }
   | { type: "platform-host"; host: string; capabilities: string[]; time?: number }
-  | { type: "room-events"; events: unknown[] }
+  | { type: "room-events"; events: RoomHostEvent[] }
   /** og.load.data's content base, named once the page's platform settled (Shell.setContent); empty: none. */
   | { type: "content"; base: string }
   | { type: "room-host"; host: string; join?: string }

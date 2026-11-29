@@ -28,8 +28,9 @@
 
 use crate::engine::{Engine, engine, running};
 use crate::host::wire::{
-    self, LockstepSeat, LockstepStatus, NetMode, RoomInfo, RoomMessageData, RoomPeer, ToJson,
-    record,
+    self, LockstepSeat, LockstepStatus, NetMode, RoomHostCreate, RoomHostEvent, RoomHostInfo,
+    RoomHostJoin, RoomHostOp, RoomHostQuick, RoomHostSend, RoomInfo, RoomMessageData, RoomPeer,
+    ToJson, record,
 };
 use og_core::IdMap;
 use og_ecs::{QueryDesc, SystemDesc, World};
@@ -67,8 +68,6 @@ const PEER_STALLED: &str = "og.PeerStalled";
 pub(crate) const SEAT_EVENTS: [&str; 3] = [SEAT_DROPPED, SEAT_REJOINED, PEER_STALLED];
 /// The messages kept for og.platform.roomMessage.
 const KEEP_MESSAGES: usize = 256;
-/// The wire form of roomSend's bytes: `{ "$og.bytes": "<base64>" }`.
-pub const BYTES_KEY: &str = "$og.bytes";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 enum Stage {
@@ -130,7 +129,7 @@ pub(crate) struct Net {
     room: String,
     peer: u32,
     peers: IdMap<u32, String>,
-    outbox: Vec<Value>,
+    outbox: Vec<RoomHostOp>,
     /// The game's events waiting for the next tick: (event, JSON value).
     pending: Vec<(&'static str, Value)>,
     messages: VecDeque<Message>,
@@ -198,11 +197,13 @@ fn with<T>(engine: u32, f: impl FnOnce(&mut Net) -> T) -> T {
 /// Lockstep's messages become `send` ops; its notes go to the engine's log.
 fn flush(engine: u32, n: &mut Net, tick: u64) {
     for (to, data, unreliable) in n.ls.take_out() {
-        let mut op = protocol::send(to, Some(LOCKSTEP_CHANNEL), &Payload::Json(data));
-        if unreliable {
-            op["unreliable"] = json!(true);
-        }
-        n.outbox.push(op);
+        n.outbox.push(RoomHostOp::Send(RoomHostSend {
+            to,
+            channel: Some(LOCKSTEP_CHANNEL.into()),
+            data: data.into(),
+            bytes: None,
+            unreliable,
+        }));
     }
     let notes = n.ls.take_notes();
     if notes.is_empty() {

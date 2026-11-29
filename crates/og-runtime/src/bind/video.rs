@@ -30,9 +30,7 @@
 
 use crate::engine::{Engine, engine};
 use crate::host::codec::Layout;
-use crate::host::wire::{
-    FromJson, VideoBuffering, VideoCapabilities, VideoInfo, VideoQuality, record,
-};
+use crate::host::wire::{VideoBuffering, VideoCapabilities, VideoInfo, VideoQuality, record};
 use crate::present::extract::RenderState;
 use crate::world::assets;
 use og_core::IdMap;
@@ -738,7 +736,7 @@ fn run(
         .map(|e| {
             let bytes = ctx.get_bytes(e, player.0)?;
             let v = player.1.decode(&bytes);
-            let row = record::VideoPlayer::from_json(&v).map_err(bad)?;
+            let row = player.1.read::<record::VideoPlayer>(&bytes).map_err(bad)?;
             Ok((e, bytes, v, row))
         })
         .collect::<og_core::Result<_>>()?;

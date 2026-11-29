@@ -17,11 +17,11 @@ One event of the assertions' stream (probe.assertionEvents): a first firing or a
 | `name` | `string` | `""` | — | — | — | Its name. |
 | `location` | `string` | `""` | — | — | — | Its place. |
 | `key` | `string` | `""` | — | — | optional | An each's bucket. |
-| `details` | `unknown` | `null` | — | — | — | What the call passed as details. |
+| `details` | `WireValue` | `null` | — | — | — | What the call passed as details. |
 | `entity` | `string \| null` | `null` | — | — | optional | A violation's entity (a default invariant). |
 | `component` | `string \| null` | `null` | — | — | optional | A violation's record. |
 | `field` | `string \| null` | `null` | — | — | optional | A violation's field. |
-| `value` | `unknown` | `null` | — | — | optional | A violation's value. |
+| `value` | `WireValue` | `null` | — | — | optional | A violation's value. |
 | `message` | `string` | `""` | — | — | optional | A violation in words. |
 
 ```rust
@@ -43,7 +43,7 @@ pub struct AssertEvent {
     #[og::optional]
     pub key: String,
     /// What the call passed as details.
-    pub details: Json,
+    pub details: WireValue,
     /// A violation's entity (a default invariant).
     #[og::optional]
     pub entity: Option<String>,
@@ -55,7 +55,7 @@ pub struct AssertEvent {
     pub field: Option<String>,
     /// A violation's value.
     #[og::optional]
-    pub value: Json,
+    pub value: WireValue,
     /// A violation in words.
     #[og::optional]
     pub message: String,

@@ -24,7 +24,7 @@ pub struct AchievementProgressDesc {
     /// How far, 0 to 100: 100 unlocks it. Progress never goes back (a lower value keeps the higher one).
     #[og::min(0)]
     #[og::max(100)]
-    pub percent: f32,
+    pub percent: f64,
 }
 ```
 

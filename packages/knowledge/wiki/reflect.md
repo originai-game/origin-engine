@@ -10,7 +10,7 @@ A field holds one value, or a list of at most a fixed number of one number type 
 
 - **TypeScript**: functions are named exports of the package: `import { … } from "@origingame/engine"`; components, resources and events are tokens on `og`.
 - **Publish builds**: kept (members may override).
-- **Core** (what most games use): `FieldOptions`, `f32()`, `u32()`, `Vector2()`, `Vector3()`, `Quaternion()`, `Color()`, `defineComponent`, `defineResource`; 7 more are advanced (`og api show reflect --all`).
+- **Core** (what most games use): `FieldOptions`, `f32()`, `u32()`, `Vector2()`, `Vector3()`, `Quaternion()`, `Color()`, `defineComponent`, `defineResource`; 10 more are advanced (`og api show reflect --all`).
 - **Index**: [every module](index.md).
 
 ```rust
@@ -27,6 +27,9 @@ A field holds one value, or a list of at most a fixed number of one number type 
 
 | Name | Kind | Signature | Summary |
 |---|---|---|---|
+| [`ReflectedKind`](reflect/type-ReflectedKind.md) | enum |  | The kind of a reflected type token. |
+| [`ReflectedToken`](reflect/type-ReflectedToken.md) | struct |  | Reflected token metadata transported between the runtime and a host. |
+| [`ReflectedField`](reflect/type-ReflectedField.md) | struct |  | One declared column transported to the runtime. |
 | [`FieldOptions`](reflect/type-FieldOptions.md) | desc struct |  | Metadata of one field. |
 | [`f32()`](#column-f32) | column kind |  | A 32-bit float, the default numeric field. |
 | [`f64()`](#column-f64) | column kind |  | A 64-bit float, for accumulated values that must not drift, such as elapsed time. |
@@ -69,7 +72,7 @@ Each is a factory, `f32(value?, options?)`, that makes one field of a component 
 pub struct f32;
 ```
 
-<sub>Module `reflect` line 29</sub>
+<sub>Module `reflect` line 63</sub>
 
 ```rust
 /// A 64-bit float, for accumulated values that must not drift, such as elapsed time.
@@ -77,7 +80,7 @@ pub struct f32;
 pub struct f64;
 ```
 
-<sub>Module `reflect` line 33</sub>
+<sub>Module `reflect` line 67</sub>
 
 ```rust
 /// A 32-bit unsigned integer: counters, flags, indices.
@@ -85,7 +88,7 @@ pub struct f64;
 pub struct u32;
 ```
 
-<sub>Module `reflect` line 37</sub>
+<sub>Module `reflect` line 71</sub>
 
 ```rust
 /// A 32-bit signed integer.
@@ -93,7 +96,7 @@ pub struct u32;
 pub struct i32;
 ```
 
-<sub>Module `reflect` line 41</sub>
+<sub>Module `reflect` line 75</sub>
 
 ```rust
 /// A boolean, stored as one byte: 0 or 1.
@@ -101,7 +104,7 @@ pub struct i32;
 pub struct bool;
 ```
 
-<sub>Module `reflect` line 45</sub>
+<sub>Module `reflect` line 79</sub>
 
 ```rust
 /// A Vector2 field: x, y interleaved.
@@ -109,7 +112,7 @@ pub struct bool;
 pub struct Vector2;
 ```
 
-<sub>Module `reflect` line 49</sub>
+<sub>Module `reflect` line 83</sub>
 
 ```rust
 /// A Vector3 field: x, y, z interleaved.
@@ -117,7 +120,7 @@ pub struct Vector2;
 pub struct Vector3;
 ```
 
-<sub>Module `reflect` line 53</sub>
+<sub>Module `reflect` line 87</sub>
 
 ```rust
 /// A Quaternion field: x, y, z, w interleaved.
@@ -125,7 +128,7 @@ pub struct Vector3;
 pub struct Quaternion;
 ```
 
-<sub>Module `reflect` line 57</sub>
+<sub>Module `reflect` line 91</sub>
 
 ```rust
 /// A Matrix4 field: sixteen column-major elements per entity.
@@ -133,7 +136,7 @@ pub struct Quaternion;
 pub struct Matrix4;
 ```
 
-<sub>Module `reflect` line 61</sub>
+<sub>Module `reflect` line 95</sub>
 
 ```rust
 /// A Color field: r, g, b interleaved.
@@ -141,7 +144,7 @@ pub struct Matrix4;
 pub struct Color;
 ```
 
-<sub>Module `reflect` line 65</sub>
+<sub>Module `reflect` line 99</sub>
 
 ```rust
 /// Text of at most `capacity` bytes of UTF-8, stored inline and zero-padded, so it is world state like a number: a player's name, a label. `str(48)` holds any 12 characters (four bytes covers every script). The capacity is 1 to 4,096 bytes: a larger one is refused when the game starts (`a string field holds 1 to 4096 bytes`), so longer text goes in chunks, an entity each.
@@ -150,7 +153,7 @@ pub struct Color;
 pub struct str;
 ```
 
-<sub>Module `reflect` line 69</sub>
+<sub>Module `reflect` line 103</sub>
 
 ```rust
 /// At most `capacity` (1 to 1,024) values of one number or handle column (`f32`, `u32`, `Asset`, `Entity`, ...) stored inline as world state: a count, then the elements, zeros past it, so `[]` and `[0]` differ. It starts empty; never tunable.
@@ -159,4 +162,4 @@ pub struct str;
 pub struct list;
 ```
 
-<sub>Module `reflect` line 74</sub>
+<sub>Module `reflect` line 108</sub>

@@ -33,7 +33,6 @@ pub(crate) use hierarchy::{Blend, blend};
 pub(crate) use kept::KeptModels;
 
 use crate::host::codec::{Cells, Col, ColRow, Layout, Rec, Slot as FieldSlot};
-use crate::host::wire::FromJson;
 use glam::{Mat4, Quat, Vec3};
 use og_core::IdMap;
 use og_ecs::{Entity, QueryDesc, World};

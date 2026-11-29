@@ -7,7 +7,7 @@
 
 use super::{ModuleState, bad, lock};
 use crate::host::wire::{
-    FlowGestureDesc, FlowJumpDesc, FlowMusicDesc, FlowTranscriptLine, OneOf, TextSpan,
+    FlowGestureDesc, FlowJumpDesc, FlowMusicDesc, FlowTranscriptLine, OneOf, TextSpan, ToJson,
 };
 use og_core::bytes::ByteReader;
 use og_ecs::StateBlock;
@@ -232,7 +232,7 @@ pub(super) fn save(s: &Saved, out: &mut Vec<u8>) {
             Op::Jump(j) => {
                 out.push(10);
                 push_str(out, &j.node);
-                push_str(out, &j.vars.to_string());
+                push_str(out, &j.vars.to_json().to_string());
             }
         }
     }
@@ -320,7 +320,10 @@ pub(super) fn load_state(bytes: &[u8]) -> og_core::Result<Saved> {
                 let node = b.string()?;
                 let raw = b.string()?;
                 let vars: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
-                Op::Jump(FlowJumpDesc { node, vars })
+                Op::Jump(FlowJumpDesc {
+                    node,
+                    vars: vars.into(),
+                })
             }
             _ => return Err(bad("unknown og.flow op")),
         };

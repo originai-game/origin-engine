@@ -52,7 +52,7 @@ pub(super) fn camera_system(
     let mut cam = layout.decode(&bytes);
     // The camera as the tick found it: what follows writes only trauma,
     // punch, kick and the zone fields before reading the rest.
-    let row = record::Camera::from_json(&cam).map_err(invalid)?;
+    let row: record::Camera = layout.read(&bytes).map_err(invalid)?;
     let mut trauma = row.trauma;
     let mut punch = row.punch;
     let mut kick = row.kick;
@@ -131,7 +131,9 @@ pub(super) fn camera_system(
         }
     }
     vcam::brain(ctx, engine_id, r, physics, &mut cam, dt)?;
-    let lens = record::Camera::from_json(&cam).map_err(invalid)?;
+    let lens: record::Camera = layout
+        .read(&layout.encode(Some(&bytes), Some(&cam)).map_err(invalid)?)
+        .map_err(invalid)?;
     let viewport = crate::bind::modules::viewport_of(engine_id);
     cam["lensStatus"] = json!(crate::present::lens::status(
         &lens,

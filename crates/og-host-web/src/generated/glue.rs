@@ -109,7 +109,7 @@ pub fn og_engine_query_archetypes(query: u32, from: u32) -> u32 {
 }
 
 #[wasm_bindgen]
-pub fn og_engine_view_column(view: u32, component: u32) -> Vec<u32> {
+pub fn og_engine_view_column(view: u32, component: u32) -> Vec<u8> {
     <Host as Lifecycle>::og_engine_view_column(&Host, view, component)
 }
 
@@ -154,27 +154,27 @@ pub fn og_platform_notify(engine: u32, notice: Vec<u8>) -> bool {
 }
 
 #[wasm_bindgen]
-pub fn og_room_take(engine: u32) -> String {
+pub fn og_room_take(engine: u32) -> Vec<u8> {
     <Host as Lifecycle>::og_room_take(&Host, engine)
 }
 
 #[wasm_bindgen]
-pub fn og_room_deliver(engine: u32, event: String) -> bool {
+pub fn og_room_deliver(engine: u32, event: Vec<u8>) -> Vec<u8> {
     <Host as Lifecycle>::og_room_deliver(&Host, engine, event)
 }
 
 #[wasm_bindgen]
-pub fn og_room_set_host(engine: u32, info: String) {
+pub fn og_room_set_host(engine: u32, info: Vec<u8>) -> Vec<u8> {
     <Host as Lifecycle>::og_room_set_host(&Host, engine, info)
 }
 
 #[wasm_bindgen]
-pub fn og_shared_take(engine: u32) -> String {
+pub fn og_shared_take(engine: u32) -> Vec<u8> {
     <Host as Lifecycle>::og_shared_take(&Host, engine)
 }
 
 #[wasm_bindgen]
-pub fn og_shared_deliver(engine: u32, event: String) -> bool {
+pub fn og_shared_deliver(engine: u32, event: Vec<u8>) -> Vec<u8> {
     <Host as Lifecycle>::og_shared_deliver(&Host, engine, event)
 }
 
@@ -454,12 +454,12 @@ pub fn og_archetype_view_get_tick(archetype_view: u32) -> u32 {
 }
 
 #[wasm_bindgen]
-pub fn og_archetype_view_get_entities(archetype_view: u32) -> Vec<u32> {
+pub fn og_archetype_view_get_entities(archetype_view: u32) -> Vec<u8> {
     <Host as WorldApi>::og_archetype_view_get_entities(&Host, archetype_view)
 }
 
 #[wasm_bindgen]
-pub fn og_archetype_view_get_rows(archetype_view: u32) -> Vec<u32> {
+pub fn og_archetype_view_get_rows(archetype_view: u32) -> Vec<u8> {
     <Host as WorldApi>::og_archetype_view_get_rows(&Host, archetype_view)
 }
 
@@ -909,13 +909,13 @@ pub fn og_input_set_toggle(world: u32, action: String, on: bool) -> Vec<u8> {
 }
 
 #[wasm_bindgen]
-pub fn og_input_save_bindings(world: u32) -> String {
+pub fn og_input_save_bindings(world: u32) -> Vec<u8> {
     <Host as InputApi>::og_input_save_bindings(&Host, world)
 }
 
 #[wasm_bindgen]
-pub fn og_input_load_bindings(world: u32, text: String) -> Vec<u8> {
-    <Host as InputApi>::og_input_load_bindings(&Host, world, text)
+pub fn og_input_load_bindings(world: u32, bindings: Vec<u8>) -> Vec<u8> {
+    <Host as InputApi>::og_input_load_bindings(&Host, world, bindings)
 }
 
 #[wasm_bindgen]

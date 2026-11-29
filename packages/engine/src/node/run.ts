@@ -91,11 +91,13 @@ import { readProject } from "./project.ts";
 import { openAudio, type AudioSink } from "./audio.ts";
 import { readCommandsFile } from "./commands-file.ts";
 import { decodePng } from "./png.ts";
+import { readNativeUiFrame } from "./ui-frame.ts";
 import { nativePlatform, readFake } from "./platform.ts";
 import { Trace, unixMs, type TraceDocument } from "../trace.ts";
 import { iteratedSystems } from "../runtime/declare.ts";
 import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import { beginBundle, boundHost, createEngine, fixedClock, type Engine, type GameToken, type Result } from "../runtime.ts";
+import type { EnginePerfReport, NativeRenderFrame, NativeRestartDiff } from "../../types/index.d.ts";
 
 const hostProcess = process;
 let version = 0;
@@ -331,11 +333,18 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     if (!created.ok) fail(`${entry}: ${created.reason}`);
     const engine: Engine = created.value;
     cleanup.push(() => engine.destroy());
-    // The tick's capture as the failure capture's frame.rgba: width and height (u32 LE), then RGBA8 rows.
+    // The failure capture's external frame.rgba: width and height (u32 LE), then RGBA8 rows.
     const captureRgba = (): Uint8Array => {
-      const c = (engine.probe as unknown as { capture(w: number, h: number, fit: number): { png: string } | null }).capture(0, 0, 0);
-      if (!c) return new Uint8Array();
-      const img = decodePng(Uint8Array.from(atob(c.png), (ch) => ch.charCodeAt(0)));
+      let img: NativeRenderFrame;
+      if (captureOnly) {
+        const c = (engine.probe as unknown as { capture(w: number, h: number, fit: number): { png: string } | null }).capture(0, 0, 0);
+        if (!c) return new Uint8Array();
+        img = decodePng(Uint8Array.from(atob(c.png), (ch) => ch.charCodeAt(0)));
+      } else {
+        const frame = decodeWire<Result<NativeRenderFrame>>(extras.og_node_render_frame(engine.id));
+        if (!frame.ok) throw new Error(frame.reason);
+        img = frame.value;
+      }
       const out = new Uint8Array(8 + img.rgba.length);
       new DataView(out.buffer).setUint32(0, img.width, true);
       new DataView(out.buffer).setUint32(4, img.height, true);
@@ -351,7 +360,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       // (capture-only draws none: the tick's capture, the frame a run
       // drawing every frame captures). The harness encodes it only if its
       // later assertions fail.
-      writeFileSync(join(failureCapture, "frame.rgba"), captureOnly ? captureRgba() : extras.og_node_render_frame(engine.id, true));
+      writeFileSync(join(failureCapture, "frame.rgba"), captureRgba());
     };
     // Without --realtime every frame is the script's (elapsed is one tick): its time is the machine's load, not a
     // display's, so automatic quality must not read it, or the same script draws at another render scale per run.
@@ -430,7 +439,10 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
         outputs.push(path);
         // `dump_ui:<name>.uicheck.json`: og ui check's reading of the same frame
         // beside it, `<name>.uiframe.json` (checkUi in a playtest reads it).
-        if (o.action === "dump_ui" && path.endsWith(".uicheck.json")) writeFileSync(path.replace(/\.uicheck\.json$/, ".uiframe.json"), extras.og_node_ui_frame(engine.id));
+        if (o.action === "dump_ui" && path.endsWith(".uicheck.json")) {
+          const frame = readNativeUiFrame(extras.og_node_ui_frame(engine.id));
+          writeFileSync(path.replace(/\.uicheck\.json$/, ".uiframe.json"), JSON.stringify(frame.ok ? frame.value : { error: frame.reason }));
+        }
         if (!asJson) process.stdout.write(`tick ${o.tick} ${o.action}: wrote ${path}\n`);
       }
       for (const l of engine.takeLog()) {
@@ -470,7 +482,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
 
     // Before --setup, so a setup step may ask the relay for a room itself (og.platform.quickPlay).
     if (room !== undefined) {
-      const linked = JSON.parse(extras.og_node_room_connect(engine.id, room)) as { ok: boolean; reason?: string };
+      const linked = decodeWire<Result<void>>(extras.og_node_room_connect(engine.id, room));
       if (!linked.ok) fail(`--room ${room}: ${linked.reason}`);
       cleanup.push(() => {
         extras.og_node_room_close(engine.id);
@@ -487,9 +499,8 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     // Before --setup, so a setup step may join (og.shared.join).
     if (shared !== undefined) {
       const token = sharedTokenFile === undefined ? "" : readFileSync(sharedTokenFile, "utf8").trim();
-      if (!extras.og_node_shared_attach(engine.id, shared, token, sharedCertHash)) {
-        fail(`--shared ${shared}: write ws://127.0.0.1:<port>/ or https://127.0.0.1:<port>/ (og world-server prints its addresses) or wss://<host>/, and --shared-cert-hash only with https:// as 64 hex digits`);
-      }
+      const attached = decodeWire<Result<void>>(extras.og_node_shared_attach(engine.id, shared, token, sharedCertHash));
+      if (!attached.ok) fail(`--shared ${shared}: ${attached.reason}`);
     }
 
     for (const step of setup) {
@@ -601,7 +612,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
     // The clock: og.Time and og.TimeScale's elapsed (its scaled elapsed time); scale and hitStop are the game's.
     // The mixer's own counters, as the allocator: og.audio's command log and voice ids, the audio events'
     // random stream and play counts. og.audio writes them and keeps them across a restart; no game can turn them back.
-    const restartIgnore = JSON.stringify({
+    const restartIgnore = {
       "og.Time": [],
       "og.TimeScale": ["elapsed"],
       "og.AudioStream": ["hash", "commands", "nextVoice"],
@@ -611,27 +622,22 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       "og.AudioEventVoice": ["play"],
       "og.SoundStarted": ["voice"],
       "og.SoundEnded": ["voice"],
-    });
+    };
     /** The world now against the start's, structurally (og-net's restart_diff): entities paired in spawn order, handles through the pairing. */
     const checkRestart = (tick: number): Restart => {
       type Fields = Array<{ field: string; start: unknown; now: unknown }>;
-      type Diff = {
-        error?: string;
-        differs?: boolean;
-        hash?: string;
-        startHash?: string;
-        components?: Array<{ entity: string; component: string; fields?: Fields; only?: string }>;
-        names?: Array<{ entity: string; start: string | null; now: string | null }>;
-        entities?: { missing: string[]; extra: string[] };
-        resources?: Array<{ resource: string; fields?: Fields; only?: string }>;
-        events?: Array<{ event: string; start: number; now: number; index?: number; fields?: Fields }>;
-        blocks?: Array<{ block: string }>;
-        records?: Array<{ block: string; entity?: string; record?: string; global?: string; fields?: Fields; only?: string; start?: unknown; now?: unknown }>;
-        unchecked?: string[];
-        kept?: Kept[];
+      type Diff = Omit<NativeRestartDiff, "components" | "names" | "resources" | "events" | "blocks" | "records" | "kept"> & {
+        components: Array<{ entity: string; component: string; fields?: Fields; only?: string }>;
+        names: Array<{ entity: string; start: string | null; now: string | null }>;
+        resources: Array<{ resource: string; fields?: Fields; only?: string }>;
+        events: Array<{ event: string; start: number; now: number; index?: number; fields?: Fields }>;
+        blocks: Array<{ block: string }>;
+        records: Array<{ block: string; entity?: string; record?: string; global?: string; fields?: Fields; only?: string; start?: unknown; now?: unknown }>;
+        kept: Kept[];
       };
-      const d = JSON.parse(extras.og_node_restart_diff(engine.id, startWorld!, restartIgnore, JSON.stringify(restartKeep))) as Diff;
-      if (d.error) return { tick, ok: false, hash: "", startHash: "", first: `the diff failed: ${d.error}`, unchecked: [], kept: [], diff: d };
+      const answer = decodeWire<Result<Diff>>(extras.og_node_restart_diff(engine.id, startWorld!, encodeWire(restartIgnore), encodeWire(restartKeep)));
+      if (!answer.ok) return { tick, ok: false, hash: "", startHash: "", first: `the diff failed: ${answer.reason}`, unchecked: [], kept: [], diff: answer };
+      const d = answer.value;
       const field = (f?: Fields) => (f?.[0] ? `.${f[0].field} is ${JSON.stringify(f[0].now)}, a fresh start's ${JSON.stringify(f[0].start)}` : "");
       const c = d.components?.[0];
       const r = d.resources?.[0];
@@ -672,7 +678,7 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
                       : d.blocks?.[0]
                         ? `module state ${d.blocks[0].block} differs`
                         : null;
-      return { tick, ok: first === null && d.differs === false, hash: d.hash!, startHash: d.startHash!, first, unchecked: d.unchecked ?? [], kept: d.kept ?? [], diff: d };
+      return { tick, ok: first === null && d.differs === false, hash: d.hash, startHash: d.startHash, first, unchecked: [...d.unchecked], kept: d.kept, diff: d };
     };
     // Each frame's own time and the time between consecutive frames are the engine's performance record's
     // (`frame work`, `frame interval`: author/perf.rs), turned on after the first five frames unless --perf
@@ -925,11 +931,14 @@ export async function run(argv: string[], output: RunOutput = hostProcess, contr
       outputs.push(tracePath);
     }
     // The record's frame lines, for --json's frame figures.
-    type PerfLine = { line: string; median: number; p95: number; max: number; frames?: number };
-    const recorded = asJson ? (decodeWire<{ json: { lines?: PerfLine[] } | null }>(boundHost()!.abi.og_engine_perf_report(engine.id, encodeWire({}))).json?.lines ?? []) : [];
+    const measured = asJson ? decodeWire<Result<EnginePerfReport>>(boundHost()!.abi.og_engine_perf_report(engine.id, encodeWire({}))) : null;
+    if (measured && !measured.ok) throw new Error(measured.reason);
+    const recorded = measured?.ok ? measured.value.json?.lines ?? [] : [];
     if (asJson && !perfDir) boundHost()!.abi.og_engine_perf(engine.id, false);
     if (perfDir) {
-      const report = decodeWire<{ json: unknown; text: string }>(boundHost()!.abi.og_engine_perf_report(engine.id, encodeWire(JSON.parse(budgets))));
+      const answered = decodeWire<Result<EnginePerfReport>>(boundHost()!.abi.og_engine_perf_report(engine.id, encodeWire(JSON.parse(budgets))));
+      if (!answered.ok) throw new Error(answered.reason);
+      const report = answered.value;
       mkdirSync(perfDir, { recursive: true });
       writeFileSync(join(perfDir, "perf.json"), JSON.stringify(report.json, null, 1));
       writeFileSync(join(perfDir, "perf.txt"), report.text);

@@ -9,9 +9,9 @@
 //! ([`extract`] for vegetation, [`frame_air`] for the renderer's particles).
 //! Each of those adds its record's own `wind` to it.
 
+use crate::bind::physics_ext::Reader;
 use crate::host::codec::Layout;
-use crate::host::wire::{FromJson, WindMotorKind, record};
-use crate::present::fx::{kept_rows, resource};
+use crate::host::wire::{WindMotorKind, record};
 use glam::Vec3;
 use og_ecs::World;
 use og_env::air::{Air, Motor};
@@ -48,8 +48,8 @@ pub(crate) struct WorldWind {
 impl WorldWind {
     /// og.Wind as the world holds it.
     pub(crate) fn read(world: &World, layout: Option<&Layout>) -> WorldWind {
-        resource(world, layout)
-            .and_then(|w| record::Wind::from_json(&w).ok())
+        Reader::World(world)
+            .typed_resource::<record::Wind>(layout)
             .map_or_else(WorldWind::default, |w| WorldWind {
                 velocity: Vec3::new(w.direction.x, 0.0, w.direction.z).normalize_or_zero()
                     * w.speed.max(0.0),
@@ -113,17 +113,15 @@ pub(crate) fn sync_env(
         )
     };
     let wind_vel = r
-        .resource(wind.as_ref())
-        .and_then(|w| record::Wind::from_json(&w).ok())
+        .typed_resource::<record::Wind>(wind.as_ref())
         .map_or(Vec3::ZERO, |w| {
             Vec3::new(w.direction.x, 0.0, w.direction.z).normalize_or_zero() * w.speed.max(0.0)
         });
     let motors = r
-        .rows(motors.as_ref())
+        .typed_rows::<record::WindMotor>(motors.as_ref())
         .unwrap_or_default()
         .into_iter()
         .filter_map(|(e, v)| {
-            let v = record::WindMotor::from_json(&v).ok()?;
             let (position, turn, _) = r.pose(og_ecs::Entity::from_bits(e))?;
             Some(motor(&v, position, og_core::facing::camera_forward(turn)))
         })
@@ -154,17 +152,18 @@ pub(crate) fn frame_air(
     h: &mut crate::present::extract::Hierarchy,
 ) -> (WorldWind, Air) {
     let world_wind = WorldWind::read(world, wind);
-    let motors = kept_rows(world, motors)
+    let motors = Reader::World(world)
+        .typed_rows::<record::WindMotor>(motors)
+        .unwrap_or_default()
         .into_iter()
-        .filter_map(|(e, v)| {
-            let v = record::WindMotor::from_json(&v).ok()?;
+        .map(|(e, v)| {
             let m = h.world_of(e);
-            Some(motor(
+            motor(
                 &v,
                 m.transform_point3(Vec3::ZERO),
                 m.transform_vector3(og_core::facing::CAMERA_FORWARD)
                     .normalize_or_zero(),
-            ))
+            )
         })
         .collect();
     let air = Air {

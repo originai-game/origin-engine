@@ -104,10 +104,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     let mut settle = std::mem::take(&mut rs.terrain.settle) || rs.terrain.resident;
     let budget = rs.terrain.budget;
     let mut streamed = Vec::new();
-    for (e, v) in kept_rows(world, layout.as_ref()) {
-        let Ok(v) = record::Terrain::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in crate::bind::physics_ext::Reader::World(world)
+        .typed_rows::<record::Terrain>(layout.as_ref())
+        .unwrap_or_default()
+    {
         let Some(i) = crate::world::assets::index_of(v.data as f64) else {
             continue;
         };
@@ -164,10 +164,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     rs.scene.world.instance_sets = rs.terrain.instance_sets.clone();
     rs.terrain.scatter_issues.clear();
     let layout = rs.draw.scatter.clone();
-    for (e, v) in kept_rows(world, layout.as_ref()) {
-        let Ok(v) = record::TerrainScatter::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in crate::bind::physics_ext::Reader::World(world)
+        .typed_rows::<record::TerrainScatter>(layout.as_ref())
+        .unwrap_or_default()
+    {
         // A set's copies, where it put them in the entity's frame; else
         // placed over the drawn terrain of the same data.
         let instances = crate::world::assets::index_of(v.instances as f64)
@@ -359,10 +359,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     rs.scene.world.terrain_stamps.clear();
     rs.ids.stamps.clear();
     let layout = rs.draw.stamp.clone();
-    for (e, v) in kept_rows(world, layout.as_ref()) {
-        let Ok(v) = record::TerrainStamp::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in crate::bind::physics_ext::Reader::World(world)
+        .typed_rows::<record::TerrainStamp>(layout.as_ref())
+        .unwrap_or_default()
+    {
         if !v.visible {
             continue;
         }
@@ -406,10 +406,11 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     let layout = rs.draw.grass.clone();
     // og.GrassType: the kinds of blade fields list in `types`, by entity.
     let kinds: og_core::IdMap<u64, og_render::GrassType> =
-        kept_rows(world, rs.draw.grass_type.as_ref())
+        crate::bind::physics_ext::Reader::World(world)
+            .typed_rows::<record::GrassType>(rs.draw.grass_type.as_ref())
+            .unwrap_or_default()
             .into_iter()
-            .filter_map(|(e, v)| {
-                let v = record::GrassType::from_json(&v).ok()?;
+            .map(|(e, v)| {
                 let kind = og_render::GrassType {
                     height: v.height,
                     width: v.width,
@@ -418,15 +419,15 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                     tip_color: rgb(&v.tip_color),
                     share: v.share,
                 };
-                Some((e, kind))
+                (e, kind)
             })
             .collect();
     let texture =
         |h: u64| crate::world::assets::index_of(h as f64).and_then(|i| rs.textures.get(i).copied());
-    for (e, v) in kept_rows(world, layout.as_ref()) {
-        let Ok(v) = record::Grass::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in crate::bind::physics_ext::Reader::World(world)
+        .typed_rows::<record::Grass>(layout.as_ref())
+        .unwrap_or_default()
+    {
         let Some(i) = crate::world::assets::index_of(v.data as f64) else {
             continue;
         };
@@ -492,10 +493,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     // renderer's trample map), placed by their entities' drawn transforms.
     rs.scene.atmosphere.grass_pushers.clear();
     let layout = rs.draw.grass_pusher.clone();
-    for (e, v) in kept_rows(world, layout.as_ref()) {
-        let Ok(v) = record::GrassPusher::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in crate::bind::physics_ext::Reader::World(world)
+        .typed_rows::<record::GrassPusher>(layout.as_ref())
+        .unwrap_or_default()
+    {
         let m = h.world_of(e);
         rs.scene
             .atmosphere
@@ -511,10 +512,10 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     // their entities' drawn transforms.
     rs.scene.world.scatter_clearings.clear();
     let layout = rs.draw.scatter_clearing.clone();
-    for (e, v) in kept_rows(world, layout.as_ref()) {
-        let Ok(v) = record::ScatterClearing::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in crate::bind::physics_ext::Reader::World(world)
+        .typed_rows::<record::ScatterClearing>(layout.as_ref())
+        .unwrap_or_default()
+    {
         rs.scene
             .world
             .scatter_clearings

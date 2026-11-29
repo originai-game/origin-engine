@@ -215,7 +215,7 @@ thread_local! {
     static ENGINE: Cell<u32> = const { Cell::new(0) };
     /// The size the window asked for since the last frame, taken by it.
     static RESIZE: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
-    /// The last answer of `og_c_window_open`.
+    /// The last locale answer.
     static ANSWER: RefCell<CString> = RefCell::new(CString::default());
     /// The UI has a text field focused (the frame answer's `text`): the
     /// paste shortcut reads the clipboard into it.
@@ -736,8 +736,8 @@ fn open(engine: u32, width: u32, height: u32, title: String, keep: bool) -> Resu
 }
 
 /// Opens the window for `engine` at `width`×`height` CSS pixels, its
-/// renderer on the window's surface. Answers wire JSON (`{ok, value:
-/// tier}` or `{ok: false, reason}`), valid until the next call; with
+/// renderer on the window's surface. Answers OG_BYTES containing OGWire
+/// Result<String> (the renderer tier), valid until the next C answer; with
 /// `keep` the presented frames are also kept offscreen for
 /// `og_c_window_capture`.
 ///
@@ -750,7 +750,7 @@ pub unsafe extern "C" fn og_c_window_open(
     height: u32,
     title: *const c_char,
     keep: bool,
-) -> *const c_char {
+) -> crate::OgValue {
     let title = if title.is_null() {
         "Origin".to_string()
     } else {
@@ -759,14 +759,9 @@ pub unsafe extern "C" fn og_c_window_open(
             .to_string_lossy()
             .into_owned()
     };
-    let answer = match open(engine, width, height, title, keep) {
-        Ok(tier) => json!({ "ok": true, "value": tier }),
-        Err(reason) => json!({ "ok": false, "reason": reason }),
-    };
-    ANSWER.with(|a| {
-        *a.borrow_mut() = CString::new(answer.to_string()).unwrap_or_default();
-        a.borrow().as_ptr()
-    })
+    crate::platform::wire_answer(og_runtime::wire::encode_result(open(
+        engine, width, height, title, keep,
+    )))
 }
 
 /// Handles what happened to the window since the last call: input goes to
@@ -825,35 +820,30 @@ pub extern "C" fn og_c_window_pump() -> bool {
         }
     }
     for event in input {
-        let bytes = og_runtime::wire::encode_value(&event);
+        let bytes = og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(event));
         og_runtime::og_runtime_probe_input(engine, &bytes);
     }
     !closed
 }
 
-/// What the audio device played, as JSON (`{device, sampleRate, frames,
-/// voicesPeak, late, dropped}`), or `null` without one; valid until the
-/// next call.
+/// What the audio device played: OG_BYTES containing OGWire
+/// Option<NativeWindowAudio> (null without a device), valid until the next C answer.
 #[unsafe(no_mangle)]
-pub extern "C" fn og_c_window_audio() -> *const c_char {
+pub extern "C" fn og_c_window_audio() -> crate::OgValue {
     let answer = SHELL.with(|s| {
         s.borrow().as_ref().and_then(|s| s.audio.as_ref()).map(|a| {
             let m = a.stats();
-            json!({
-                "device": a.name(),
-                "sampleRate": a.sample_rate(),
-                "frames": m.frames,
-                "voicesPeak": m.voices_peak,
-                "late": m.late,
-                "dropped": a.link().dropped(),
-            })
+            og_runtime::wire::NativeWindowAudio {
+                device: a.name().to_owned(),
+                sample_rate: a.sample_rate(),
+                frames: m.frames as f64,
+                voices_peak: m.voices_peak as f64,
+                late: m.late as f64,
+                dropped: a.link().dropped() as f64,
+            }
         })
     });
-    ANSWER.with(|a| {
-        *a.borrow_mut() =
-            CString::new(answer.unwrap_or(Value::Null).to_string()).unwrap_or_default();
-        a.borrow().as_ptr()
-    })
+    crate::platform::wire_answer(og_runtime::wire::encode_value(&answer))
 }
 
 /// Writes the last presented frame to `path` as a PNG (the window was

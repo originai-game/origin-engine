@@ -68,7 +68,7 @@ pub fn replace<C: AnyComponent>(
     /// The canonical identity to install, such as base/items.
     path: String,
     /// {locale?: string, strings?: {[key: string]: string}, rows: [{id: string, values: {...}}]}; row IDs must be unique and nonempty; strings supplies localized base messages.
-    data: Json,
+    data: WireValue,
     /// The game component each row is read as.
     schema: C,
 ) -> Result<TableInfo> {

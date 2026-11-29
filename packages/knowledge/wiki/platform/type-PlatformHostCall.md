@@ -12,7 +12,7 @@ One queued host call carried by og_platform_take as OGWire.
 |---|---|---|---|---|---|---|
 | `request` | `number` | `0` | — | — | — | Its request number. |
 | `method` | `string` | `""` | — | — | — | The provider method. |
-| `args` | `unknown` | `null` | — | — | — | The method's arguments, including provider-defined values. |
+| `args` | `WireValue` | `null` | — | — | — | The method's arguments, including provider-defined values. |
 | `tick` | `number` | `0` | — | — | — | The tick that made the request. |
 
 ```rust
@@ -23,7 +23,7 @@ pub struct PlatformHostCall {
     /// The provider method.
     pub method: String,
     /// The method's arguments, including provider-defined values.
-    pub args: Json,
+    pub args: WireValue,
     /// The tick that made the request.
     pub tick: f64,
 }

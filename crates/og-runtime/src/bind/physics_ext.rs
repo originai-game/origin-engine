@@ -11,15 +11,13 @@
 
 use crate::engine::{Engine, engine, running};
 use crate::host::wire::{
-    self, BonePose, FromJson, PhysicsPhase, PhysicsStats, RagdollBoneDesc, RagdollRigDesc,
-    SoftBodyPoints, ToJson, WheelPose, record,
+    self, BonePose, PhysicsPhase, PhysicsStats, RagdollBoneDesc, RagdollRigDesc, SoftBodyPoints,
+    ToJson, WheelPose, record,
 };
 use crate::present::extract::RenderState;
-use crate::present::fx::rows;
 use glam::{Mat4, Quat, Vec3};
 use og_ecs::{Entity, World};
 use og_physics::{PhysicsSystem, RagdollBone, RagdollRig};
-use serde_json::Value;
 
 fn physics(eng: &Engine) -> Result<PhysicsSystem, String> {
     eng.state
@@ -449,32 +447,18 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Every row of a component, decoded, in entity order (as
-    /// [`crate::present::fx::rows`]); in a system, an error when it is undeclared.
-    pub(crate) fn rows(
+    /// Every row of a component in entity order; undeclared system reads fail.
+    pub(crate) fn typed_rows<T: wire::FromWire + Default>(
         &self,
         layout: Option<&crate::host::codec::Layout>,
-    ) -> Result<Vec<(u64, Value)>, String> {
-        let c = match self {
-            Reader::World(w) => return Ok(rows(w, layout)),
-            Reader::System(c) => c,
-        };
+    ) -> Result<Vec<(u64, T)>, String> {
         let Some(layout) = layout else {
             return Ok(Vec::new());
         };
-        let Ok(id) = c.id_by_name(&layout.schema) else {
-            return Ok(Vec::new());
-        };
-        let q = og_ecs::QueryDesc {
-            read: vec![layout.schema.clone()],
-            ..og_ecs::QueryDesc::default()
-        };
-        let all = c.query_with(&q).map_err(|e| e.to_string())?;
-        let mut entities: Vec<Entity> = all.flat_map(|a| a.entities().to_vec()).collect();
-        og_core::sort::sort_by_key(&mut entities, |e| e.index());
-        Ok(entities
+        Ok(self
+            .raw_rows(Some(layout))?
             .into_iter()
-            .filter_map(|e| Some((e.to_bits(), layout.decode(&c.get_bytes(e, id).ok()?))))
+            .filter_map(|(e, bytes)| Some((e, layout.read(&bytes).ok()?)))
             .collect())
     }
 
@@ -512,19 +496,26 @@ impl<'a> Reader<'a> {
         ))
     }
 
-    /// A resource row decoded as JSON, if registered and present.
-    pub(crate) fn resource(&self, layout: Option<&crate::host::codec::Layout>) -> Option<Value> {
+    /// A packed resource read directly into its generated record.
+    pub(crate) fn typed_resource<T: wire::FromWire + Default>(
+        &self,
+        layout: Option<&crate::host::codec::Layout>,
+    ) -> Option<T> {
         let l = layout?;
-        match self {
-            Reader::World(w) => crate::present::fx::resource(w, Some(l)).map(|v| (*v).clone()),
+        let bytes = match self {
+            Reader::World(w) => {
+                let id = w.id_by_name(&l.schema).ok()?;
+                w.resource_bytes(id).ok()?
+            }
             Reader::System(c) => {
                 let id = c.id_by_name(&l.schema).ok()?;
                 if !c.has_resource_id(id).unwrap_or(false) {
                     return None;
                 }
-                Some(l.decode(&c.resource_bytes(id).ok()?))
+                c.resource_bytes(id).ok()?
             }
-        }
+        };
+        l.read(&bytes).ok()
     }
 
     fn time(&self) -> og_core::Time {
@@ -1334,10 +1325,10 @@ pub(crate) fn draw_ragdolls(
     };
     let snap_sq = interp.snap_sq();
     let layout = draw.atmo.ragdoll.as_ref();
-    for (e, v) in rows(world, layout) {
-        let Ok(v) = record::Ragdoll::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in Reader::World(world)
+        .typed_rows::<record::Ragdoll>(layout)
+        .unwrap_or_default()
+    {
         let blend = v.blend.clamp(0.0, 1.0);
         let (Some(kept), Some(&palette)) = (atmo.rigs.get(&e), atmo.palettes.get(&e)) else {
             continue;

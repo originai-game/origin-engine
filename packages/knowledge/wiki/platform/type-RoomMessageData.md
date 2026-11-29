@@ -13,7 +13,7 @@ A message another peer sent: what og.RoomMessage announced.
 | `message` | `number` | `0` | — | — | — | Its number (og.RoomMessage.message): 1 for the first message this engine received, counting up. |
 | `from` | `number` | `0` | — | — | — | The sender's peer number. |
 | `tick` | `number` | `0` | — | — | — | The tick it was delivered at. |
-| `data` | `unknown` | `null` | — | — | — | What it carries, when it was sent as a JSON value; null when it was sent as bytes. |
+| `data` | `WireValue` | `null` | — | — | — | What it carries, when it was sent as a JSON value; null when it was sent as bytes. |
 | `bytes` | `Uint8Array \| null` | `null` | — | — | — | What it carries, when it was sent as bytes. |
 
 ```rust
@@ -26,9 +26,9 @@ pub struct RoomMessageData {
     /// The tick it was delivered at.
     pub tick: u32,
     /// What it carries, when it was sent as a JSON value; null when it was sent as bytes.
-    pub data: Json,
+    pub data: WireValue,
     /// What it carries, when it was sent as bytes.
-    pub bytes: Option<Bytes>,
+    pub bytes: Option<Uint8Array>,
 }
 ```
 

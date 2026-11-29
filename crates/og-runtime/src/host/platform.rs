@@ -13,7 +13,9 @@
 //! host input, which a replay with the same answers repeats.
 
 use crate::engine::{engine, running};
-use crate::host::wire::{PlatformError, PlatformInfo, PlatformNoticeData, PlatformResult, ToJson};
+use crate::host::wire::{
+    PlatformError, PlatformHanded, PlatformInfo, PlatformNoticeData, PlatformResult, ToJson,
+};
 use og_core::IdMap;
 use og_core::Reflect;
 use og_ecs::{SystemDesc, World};
@@ -168,7 +170,7 @@ pub(crate) struct Platform {
     /// og.platform.journal: what the host handed, with the tick it was
     /// handed at (none in a publish build).
     #[cfg(not(feature = "publish"))]
-    journal: Vec<Value>,
+    journal: Vec<PlatformHanded>,
 }
 
 impl Platform {
@@ -176,8 +178,12 @@ impl Platform {
     /// notice (og.platform.journal).
     fn handed(&mut self, tick: u64, kind: &str, request: u32, value: &Value) {
         #[cfg(not(feature = "publish"))]
-        self.journal
-            .push(json!({ "tick": tick, "kind": kind, "request": request, "value": value }));
+        self.journal.push(PlatformHanded {
+            tick: tick as f64,
+            kind: kind.into(),
+            request,
+            value: value.clone().into(),
+        });
         #[cfg(feature = "publish")]
         let _ = (tick, kind, request, value);
     }

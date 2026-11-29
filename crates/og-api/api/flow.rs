@@ -283,7 +283,7 @@ pub struct FlowCheckpoint {
     /// The flow node to resume at.
     pub node: String,
     /// Snapshot of story variables at this node.
-    pub vars: Json,
+    pub vars: WireValue,
 }
 
 /// Jump a running flow to another node, optionally restoring story variables from a FlowCheckpoint (og.flow.jump).
@@ -292,7 +292,7 @@ pub struct FlowJumpDesc {
     /// The flow node title to jump to.
     pub node: String,
     /// Optional story variables to apply before entering `node` (null/omitted keeps current variables).
-    pub vars: Json,
+    pub vars: WireValue,
 }
 
 /// A flow node on og.flow.chart's layout.

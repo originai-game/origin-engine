@@ -184,31 +184,31 @@ pub fn og_platform_notify(env: Env, engine: u32, notice: crate::NodeBytes) -> bo
 }
 
 #[napi(js_name = "og_room_take")]
-pub fn og_room_take(env: Env, engine: u32) -> String {
+pub fn og_room_take(env: Env, engine: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_room_take(&Host, engine)
 }
 
 #[napi(js_name = "og_room_deliver")]
-pub fn og_room_deliver(env: Env, engine: u32, event: String) -> bool {
+pub fn og_room_deliver(env: Env, engine: u32, event: crate::NodeBytes) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_room_deliver(&Host, engine, event)
 }
 
 #[napi(js_name = "og_room_set_host")]
-pub fn og_room_set_host(env: Env, engine: u32, info: String) {
+pub fn og_room_set_host(env: Env, engine: u32, info: crate::NodeBytes) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_room_set_host(&Host, engine, info)
 }
 
 #[napi(js_name = "og_shared_take")]
-pub fn og_shared_take(env: Env, engine: u32) -> String {
+pub fn og_shared_take(env: Env, engine: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_shared_take(&Host, engine)
 }
 
 #[napi(js_name = "og_shared_deliver")]
-pub fn og_shared_deliver(env: Env, engine: u32, event: String) -> bool {
+pub fn og_shared_deliver(env: Env, engine: u32, event: crate::NodeBytes) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as Lifecycle>::og_shared_deliver(&Host, engine, event)
 }
@@ -544,13 +544,13 @@ pub fn og_archetype_view_get_tick(env: Env, archetype_view: u32) -> u32 {
 }
 
 #[napi(js_name = "og_archetype_view_get_entities")]
-pub fn og_archetype_view_get_entities(env: Env, archetype_view: u32) -> crate::NodeArray {
+pub fn og_archetype_view_get_entities(env: Env, archetype_view: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as WorldApi>::og_archetype_view_get_entities(&Host, archetype_view)
 }
 
 #[napi(js_name = "og_archetype_view_get_rows")]
-pub fn og_archetype_view_get_rows(env: Env, archetype_view: u32) -> crate::NodeArray {
+pub fn og_archetype_view_get_rows(env: Env, archetype_view: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as WorldApi>::og_archetype_view_get_rows(&Host, archetype_view)
 }
@@ -1090,15 +1090,15 @@ pub fn og_input_set_toggle(env: Env, world: u32, action: String, on: bool) -> cr
 }
 
 #[napi(js_name = "og_input_save_bindings")]
-pub fn og_input_save_bindings(env: Env, world: u32) -> String {
+pub fn og_input_save_bindings(env: Env, world: u32) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
     <Host as InputApi>::og_input_save_bindings(&Host, world)
 }
 
 #[napi(js_name = "og_input_load_bindings")]
-pub fn og_input_load_bindings(env: Env, world: u32, text: String) -> crate::NodeBytes {
+pub fn og_input_load_bindings(env: Env, world: u32, bindings: crate::NodeBytes) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
-    <Host as InputApi>::og_input_load_bindings(&Host, world, text)
+    <Host as InputApi>::og_input_load_bindings(&Host, world, bindings)
 }
 
 #[napi(js_name = "og_input_start_capture")]

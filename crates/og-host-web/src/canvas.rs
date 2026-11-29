@@ -488,8 +488,8 @@ impl RenderBackend for CanvasBackend {
 /// `(dynamic-range: high)`) is false. `cpu_pass_timing_only` disables
 /// GPU pass profiling without changing the device's features. `render_tier`
 /// `"compat"` (a harness's) makes it for `Tier::Compat` whatever the adapter
-/// is. Resolves to the
-/// tier (`webgpu`), or rejects with the reason: no WebGPU adapter in
+/// is. Resolves to OGWire Result<String> containing the
+/// tier (`webgpu`), or a refusal: no WebGPU adapter in
 /// this browser, or the canvas or device refused.
 #[wasm_bindgen]
 pub async fn og_web_attach_canvas(
@@ -499,7 +499,7 @@ pub async fn og_web_attach_canvas(
     high_dynamic_range: Option<bool>,
     cpu_pass_timing_only: Option<bool>,
     render_tier: Option<String>,
-) -> Result<String, JsValue> {
+) -> Vec<u8> {
     let desc = RenderDesc {
         width: canvas.width().max(1),
         height: canvas.height().max(1),
@@ -508,7 +508,7 @@ pub async fn og_web_attach_canvas(
         display_high_dynamic_range: high_dynamic_range,
         ..RenderDesc::default()
     };
-    attach(
+    let result = attach(
         engine,
         Some(canvas),
         desc,
@@ -516,6 +516,8 @@ pub async fn og_web_attach_canvas(
         render_tier,
     )
     .await
+    .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")));
+    og_api::wire::encode_result(result)
 }
 
 /// The same renderer without a presentation surface (Node with Dawn).
@@ -527,7 +529,7 @@ pub async fn og_web_attach_offscreen(
     width: u32,
     height: u32,
     render_tier: Option<String>,
-) -> Result<String, JsValue> {
+) -> Vec<u8> {
     let desc = RenderDesc {
         width: width.max(1),
         height: height.max(1),
@@ -535,7 +537,10 @@ pub async fn og_web_attach_offscreen(
         display_high_dynamic_range: Some(false),
         ..RenderDesc::default()
     };
-    attach(engine, None, desc, false, render_tier).await
+    let result = attach(engine, None, desc, false, render_tier)
+        .await
+        .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")));
+    og_api::wire::encode_result(result)
 }
 
 async fn attach(

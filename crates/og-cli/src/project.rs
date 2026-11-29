@@ -202,7 +202,8 @@ pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
     }
     // The generated host type is the startup contract, not a second handwritten
     // wire struct. Its writer also omits unset fields on both hosts.
-    let startup: ProjectStartup = og_api::wire::value(&startup, "project startup")?;
+    let bytes = og_api::wire::encode_value(&og_api::wire::WireValue::from(startup));
+    let startup: ProjectStartup = og_api::wire::decode(Some(&bytes), "project startup")?;
     Ok(json!({
         "name": project.metadata.name,
         "engine": project.metadata.engine,

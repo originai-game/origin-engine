@@ -10,7 +10,7 @@ One frame of a sweep.
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
-| `value` | `unknown` | `null` | — | — | — | The value patched in. |
+| `value` | `WireValue` | `null` | — | — | — | The value patched in. |
 | `tick` | `number` | `0` | — | — | — | The tick captured. |
 | `png` | `string` | `""` | — | — | — | The PNG, base64. |
 
@@ -18,7 +18,7 @@ One frame of a sweep.
 /// One frame of a sweep.
 pub struct SweepFrame {
     /// The value patched in.
-    pub value: Json,
+    pub value: WireValue,
     /// The tick captured.
     pub tick: u32,
     /// The PNG, base64.

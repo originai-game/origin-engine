@@ -18,7 +18,7 @@
 //! frame, as a realtime probe does every `intervalTicks` ticks.
 
 use crate::engine::Engine;
-use crate::host::wire::{FromJson, ReflectionProbeMode, record};
+use crate::host::wire::{ReflectionProbeMode, record};
 use crate::present::extract::{Hierarchy, RenderState};
 use og_core::IdMap;
 use og_core::hash::StableHasher;
@@ -82,10 +82,9 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     };
     let volume = rs.draw.volume.clone();
     let mut probes: Vec<ReflectionProbe> = Vec::new();
-    for (e, v) in crate::present::extract::rows(world, &layout) {
-        let Ok(v) = record::ReflectionProbe::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in
+        crate::present::extract::read_rows::<record::ReflectionProbe>(world, Some(&layout))
+    {
         if !v.visible {
             continue;
         }
@@ -132,21 +131,19 @@ pub(crate) fn extract_light_volumes(world: &World, rs: &mut RenderState, h: &mut
     ) else {
         return;
     };
-    let live = crate::present::extract::rows(world, &realtime);
+    let live =
+        crate::present::extract::read_rows::<record::RealtimeLightVolume>(world, Some(&realtime));
     if live.is_empty() {
         return;
     }
     let shape_layout = rs.draw.volume.clone();
-    let boxes: BTreeMap<u64, record::LightVolume> = crate::present::extract::rows(world, &volume)
-        .into_iter()
-        .filter_map(|(e, v)| Some((e, record::LightVolume::from_json(&v).ok()?)))
-        .collect();
+    let boxes: BTreeMap<u64, record::LightVolume> =
+        crate::present::extract::read_rows(world, Some(&volume))
+            .into_iter()
+            .collect();
     let mut volumes = Vec::new();
     for (e, v) in live {
         let Some(b) = boxes.get(&e) else {
-            continue;
-        };
-        let Ok(v) = record::RealtimeLightVolume::from_json(&v) else {
             continue;
         };
         let (at, Some(shape)) = region(world, shape_layout.as_ref(), h, e) else {

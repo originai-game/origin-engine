@@ -34,11 +34,13 @@ pub fn render_options(id: u32) -> Value {
 /// create their renderer from it, so the options mean the same on each.
 pub fn render_desc(id: u32, base: og_render::RenderDesc) -> og_render::RenderDesc {
     use crate::host::wire::{
-        Antialias, DisplayOutput, PointShadows, RenderOptions, TaaHistory, Transparency,
+        self, Antialias, DisplayOutput, PointShadows, RenderOptions, TaaHistory, Transparency,
+        WireValue,
     };
     let given = render_options(id);
     // Options og.game refused (it refuses the engine) read as none given.
-    let options: RenderOptions = crate::host::wire::value(&given, "render").unwrap_or_default();
+    let bytes = wire::encode_value(&WireValue::from(given.clone()));
+    let options: RenderOptions = wire::decode(Some(&bytes), "render").unwrap_or_default();
     // A NaN reads as left out.
     let number = |v: f32, or: f32| if v.is_nan() { or } else { v };
     let mut desc = base;

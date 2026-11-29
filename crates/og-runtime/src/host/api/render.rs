@@ -4,30 +4,38 @@ use super::*;
 
 // ── render ──────────────────────────────────────────────────────────────────
 
+fn material_field<'a>(desc: &'a wire::WireValue, key: &str) -> Option<&'a wire::WireValue> {
+    match desc {
+        wire::WireValue::Object(fields) => fields.get(key),
+        _ => None,
+    }
+}
+
 /// A StandardMaterialDesc applied over `base` (fields the desc omits keep
 /// their values): og-render's StandardMaterial carries every field under
 /// the same name; texture fields are Texture handles and texture-array
 /// fields TextureArray handles (null clears them).
 pub(crate) fn material(
     base: og_render::StandardMaterial,
-    desc: &Value,
+    t: &wire::StandardMaterialDesc,
+    desc: &wire::WireValue,
     textures: &[og_render::TextureHandle],
     arrays: &[super::assets::LoadedArray],
 ) -> Result<og_render::StandardMaterial, String> {
     let mut m = base;
-    let t: wire::StandardMaterialDesc = wire::value(desc, "desc")?;
     // Patch: only the fields the desc names (not null) change.
-    let given = |k: &str| desc.get(k).is_some_and(|v| !v.is_null());
+    let given =
+        |k: &str| material_field(desc, k).is_some_and(|v| !matches!(v, wire::WireValue::Null));
     let num = |k: &str, v: f32| given(k).then_some(v);
     let flag = |k: &str, v: bool| given(k).then_some(u32::from(v));
     let rgb = |k: &str, c: &wire::Color| given(k).then(|| glam::Vec3::new(c.r, c.g, c.b));
     let vec2 = |k: &str, v: glam::Vec2| given(k).then_some(v);
     // A texture field the desc names: null clears it (slot 0).
     let tex = |k: &str, h: Option<u64>| -> Result<Option<u32>, String> {
-        match (desc.get(k), h) {
-            (None, _) => Ok(None),
-            (Some(_), None) => Ok(Some(0)),
-            (Some(_), Some(t)) => index_of(t as f64)
+        match (material_field(desc, k).is_some(), h) {
+            (false, _) => Ok(None),
+            (true, None) => Ok(Some(0)),
+            (true, Some(t)) => index_of(t as f64)
                 .and_then(|i| textures.get(i))
                 .map(|h| Some(h.slot()))
                 .ok_or_else(|| format!("{k}: texture {t} is not alive")),
@@ -74,7 +82,11 @@ pub(crate) fn material(
     set!(wireframeAngle, num("wireframeAngle", t.wireframe_angle));
     set!(wireframeColor, rgb("wireframeColor", &t.wireframe_color));
     // Patch within foliage too: only the members it names.
-    let foliage = |k: &str| desc["foliage"].get(k).is_some_and(|v| !v.is_null());
+    let foliage = |k: &str| {
+        material_field(desc, "foliage")
+            .and_then(|v| material_field(v, k))
+            .is_some_and(|v| !matches!(v, wire::WireValue::Null))
+    };
     if foliage("translucency") {
         m.foliage.x = t.foliage.translucency;
     }
@@ -221,10 +233,10 @@ pub(crate) fn material(
     set!(aoMapRotation, num("aoMapRotation", t.ao_map_rotation));
     // A texture-array field the desc names: null clears it (slot 0).
     let array = |k: &str, h: Option<u64>| -> Result<Option<u32>, String> {
-        match (desc.get(k), h) {
-            (None, _) => Ok(None),
-            (Some(_), None) => Ok(Some(0)),
-            (Some(_), Some(a)) => {
+        match (material_field(desc, k).is_some(), h) {
+            (false, _) => Ok(None),
+            (true, None) => Ok(Some(0)),
+            (true, Some(a)) => {
                 let loaded = index_of(a as f64)
                     .and_then(|i| arrays.get(i))
                     .ok_or_else(|| format!("{k}: texture array {a} is not loaded in this world"))?;
@@ -256,12 +268,14 @@ fn warn_color_normal_maps(
     eng: &Engine,
     rs: &mut crate::present::extract::RenderState,
     call: &str,
-    desc: &Value,
+    desc: &wire::StandardMaterialDesc,
 ) {
-    for field in ["normalMap", "clearcoatNormalMap"] {
-        let Some(handle) = desc
-            .get(field)
-            .and_then(Value::as_f64)
+    for (field, texture) in [
+        ("normalMap", desc.normal_map),
+        ("clearcoatNormalMap", desc.clearcoat_normal_map),
+    ] {
+        let Some(handle) = texture
+            .map(|t| t as f64)
             .and_then(index_of)
             .and_then(|i| rs.textures.get(i).copied())
         else {
@@ -301,16 +315,18 @@ pub(crate) fn material_handle(index: usize) -> u64 {
 pub fn og_render_standard_material(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
-        let desc = crate::host::wire::decode_value(desc)?;
+        let d: wire::StandardMaterialDesc = wire::decode(desc, "desc")?;
+        let raw: wire::WireValue = wire::decode(desc, "desc")?;
         // three.js MeshStandardMaterial defaults: white, metalness 0, roughness 1.
         let mut rs = eng.render.borrow_mut();
         let m = material(
             og_render::StandardMaterial::default(),
-            &desc,
+            &d,
+            &raw,
             &rs.textures,
             &rs.texture_arrays,
         )?;
-        warn_color_normal_maps(&eng, &mut rs, "og.render.standardMaterial", &desc);
+        warn_color_normal_maps(&eng, &mut rs, "og.render.standardMaterial", &d);
         let handle = rs.scene.add_standard_material(m);
         rs.materials.push(handle);
         Ok(material_handle(rs.materials.len() - 1))
@@ -324,7 +340,8 @@ pub fn og_render_update_material(
 ) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
-        let desc = crate::host::wire::decode_value(desc)?;
+        let d: wire::StandardMaterialDesc = wire::decode(desc, "desc")?;
+        let raw: wire::WireValue = wire::decode(desc, "desc")?;
         let mut rs = eng.render.borrow_mut();
         let h = index_of(handle)
             .and_then(|i| rs.materials.get(i).copied())
@@ -333,8 +350,8 @@ pub fn og_render_update_material(
             .scene
             .standard_material(h)
             .ok_or("material is not alive")?;
-        let m = material(current, &desc, &rs.textures, &rs.texture_arrays)?;
-        warn_color_normal_maps(&eng, &mut rs, "og.render.updateMaterial", &desc);
+        let m = material(current, &d, &raw, &rs.textures, &rs.texture_arrays)?;
+        warn_color_normal_maps(&eng, &mut rs, "og.render.updateMaterial", &d);
         rs.scene.set_standard_material(h, m);
         Ok(())
     })()

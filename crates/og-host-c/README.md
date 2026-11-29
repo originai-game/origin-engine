@@ -6,6 +6,11 @@ native shell that embeds its own JavaScript engine. `src/generated/glue.rs`
 is `og api gen`'s; every binding is `og_runtime::host_impl`'s, as on the web
 and napi hosts.
 
+Column metadata is OGWire `Result<List<MemoryColumn>>` from the IDL;
+the bytes remain zero-copy ECS memory. Hermes decodes it in TypeScript and
+calls `__og_column(address, length)` to borrow an ArrayBuffer, which the
+shell registers for detachment before the engine moves the column.
+
 `hermes/shell.cpp` is the desktop shell: Hermes over JSI. With the
 `window` feature (default) the host opens one window (`src/window.rs`,
 winit): the engine's renderer presents to its surface, and its keys,
@@ -22,8 +27,8 @@ in the player's data directory (Application Support, %APPDATA%, the XDG
 data home; `OG_DATA_DIR` overrides it), unless the package bundles a
 store's provider: `package.ts --provider <module.ts>` (its default export a
 `ShellProviderFactory`, `@origingame/engine/provider`) and `--provider-lib
-<lib>`, a library beside the shell exporting `const char
-*og_provider_call(const char *method, const char *json)` (`src/platform.rs`).
+<lib>`, a library beside the shell exporting the OGWire byte entry
+`og_provider_call` declared by the contract in `include/og_host.h`.
 The store's SDK and credentials live there, never in the engine.
 
 ## A desktop package

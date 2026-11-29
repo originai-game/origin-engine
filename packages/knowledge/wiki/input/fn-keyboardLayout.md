@@ -21,4 +21,4 @@ Binding symbol `og_input_keyboard_layout` · publish builds: kept
 pub fn keyboardLayout() -> List<KeyLabel> {}
 ```
 
-<sub>Module `input` line 713</sub>
+<sub>Module `input` line 738</sub>

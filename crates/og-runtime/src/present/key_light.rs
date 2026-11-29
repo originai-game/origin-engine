@@ -11,7 +11,7 @@
 //! lights with the same `og_render::key_light`.
 
 use crate::host::codec::Layout;
-use crate::host::wire::{FromJson, record};
+use crate::host::wire::record;
 use glam::{Mat4, Vec3};
 use og_ecs::{Entity, World};
 use og_render::DirectionalLight;
@@ -90,10 +90,7 @@ fn directional_lights(
     left_out: &dyn Fn(u64) -> bool,
 ) -> Vec<(u64, DirectionalLight)> {
     let mut found = Vec::new();
-    for (e, v) in crate::present::fx::rows(world, layout) {
-        let Ok(v) = record::DirectionalLight::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in crate::present::extract::read_rows::<record::DirectionalLight>(world, layout) {
         if left_out(e) {
             continue;
         }

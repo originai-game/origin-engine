@@ -19,9 +19,8 @@ export const rt = {
    * value (recordHandle).
    */
   engineCalls: 0,
-  /** The shared buffer as words, doubles, bytes and a view (words()); empty until first asked for and after a host change. */
+  /** The shared buffer as words, bytes and a view (words()); empty until first asked for and after a host change. */
   sharedWords: new Uint32Array(0) as Uint32Array,
-  sharedFloats: new Float64Array(0) as Float64Array,
   sharedBytes: new Uint8Array(0) as Uint8Array,
   sharedView: new DataView(new ArrayBuffer(0)) as DataView,
   /**

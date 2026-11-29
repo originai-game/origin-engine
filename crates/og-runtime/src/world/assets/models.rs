@@ -1,6 +1,7 @@
 //! Cooked models: their lights, meshes and LODs.
 
 use super::*;
+use crate::host::wire;
 
 /// A glTF's `KHR_lights_punctual` light as the entity each instance of the
 /// model spawns under it: the light component and its fields, at the
@@ -9,7 +10,7 @@ use super::*;
 pub(crate) struct ModelLight {
     pub component: &'static str,
     pub fields: Value,
-    pub transform: Value,
+    pub transform: wire::SpawnDesc,
 }
 
 /// Where a light of glTF's infinite range (no `range`) reaches zero: the
@@ -69,11 +70,12 @@ fn model_lights(model: &og_bundle::runtime::CookedModel) -> Vec<ModelLight> {
             ModelLight {
                 component,
                 fields,
-                transform: json!({
-                    "position": { "x": t.x, "y": t.y, "z": t.z },
-                    "quaternion": { "x": r.x, "y": r.y, "z": r.z, "w": r.w },
-                    "scale": { "x": s.x, "y": s.y, "z": s.z },
-                }),
+                transform: wire::SpawnDesc {
+                    position: t,
+                    quaternion: r,
+                    scale: s,
+                    ..Default::default()
+                },
             }
         })
         .collect()
@@ -90,7 +92,7 @@ pub(crate) fn spawn_lights(eng: &Engine, index: usize, root: Entity) -> Result<(
     };
     for l in lights {
         let mut desc = l.transform.clone();
-        desc["parent"] = json!(root.to_bits() as f64);
+        desc.parent = Some(root.to_bits());
         let e = crate::host::api::spawn_entity(eng, "a glTF's light", &desc)?;
         let world = eng.world()?;
         let (layout, id) = crate::host::api::component(eng, l.component)?;

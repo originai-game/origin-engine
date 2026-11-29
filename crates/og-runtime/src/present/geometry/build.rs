@@ -492,7 +492,8 @@ pub fn og_render_extrude_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64
 }
 
 pub fn og_render_lathe_geometry(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
-    let given = crate::host::wire::decode_value(desc).is_ok_and(|v| !v["points"].is_null());
+    let given = matches!(wire::decode::<wire::WireValue>(desc, "desc")?,
+        wire::WireValue::Object(fields) if fields.get("points").is_some_and(|v| !matches!(v, wire::WireValue::Null)));
     generated(world, desc, |d: &wire::LatheGeometryDesc| {
         let mut l = og_shape::generators::Lathe::default();
         // Unset or null, three.js's default profile (the IDL's doc); an

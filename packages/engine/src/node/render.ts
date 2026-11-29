@@ -36,7 +36,9 @@ import { attachRenderer, loadNativeHost, native } from "./index.ts";
 import { readProject } from "./project.ts";
 import { openAudio } from "./audio.ts";
 import { nativePlatform } from "./platform.ts";
-import { createEngine, fixedClock, type Engine, type GameToken } from "../runtime.ts";
+import { createEngine, fixedClock, type Engine, type GameToken, type Result } from "../runtime.ts";
+import { decodeWire } from "../runtime/wire.ts";
+import type { NativeRenderFrame } from "../../types/index.d.ts";
 
 declare const Bun: { sleepSync(ms: number): void };
 
@@ -260,12 +262,14 @@ if (leader) {
     const t = tickOf(i);
     drawAt(t);
     if (quit) break;
-    const rgba = extras.og_node_render_frame(engine.id);
-    if (rgba.length !== size.width * size.height * 4) fail(`frame ${i} read back ${rgba.length} bytes, not ${size.width}x${size.height} RGBA`);
+    const frame = decodeWire<Result<NativeRenderFrame>>(extras.og_node_render_frame(engine.id));
+    if (!frame.ok) fail(`frame ${i}: ${frame.reason}`);
+    const { width, height, rgba } = frame.value;
+    if (rgba.length !== width * height * 4) fail(`frame ${i} read back ${rgba.length} bytes, not ${width}x${height} RGBA`);
     const sha256 = createHash("sha256").update(rgba).digest("hex");
     // The run's events since the frame before (og render --keyframes).
     const events = engine.probe.timeline().events;
-    record({ kind: "frame", index: i, tick: t, time: t / rate, width: size.width, height: size.height, sha256, events }, rgba);
+    record({ kind: "frame", index: i, tick: t, time: t / rate, width, height, sha256, events }, rgba);
     sent++;
   }
   // The audio runs to the range's end, the last frame's span included.

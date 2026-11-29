@@ -1,6 +1,7 @@
 //! Conversations: started, viewed, advanced, chosen and stopped.
 
 use super::*;
+use crate::host::wire::ToJson;
 
 pub fn og_story_start(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
     (|| {
@@ -10,8 +11,9 @@ pub fn og_story_start(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
         }
         let dialogue = d.dialogue;
         let node = Some(d.node.as_str()).filter(|s| !s.is_empty());
+        let cast_values = d.cast.to_json();
         let mut cast = BTreeMap::new();
-        if let Some(o) = d.cast.as_object() {
+        if let Some(o) = cast_values.as_object() {
             for (k, v) in o {
                 let e = v
                     .as_f64()
@@ -20,8 +22,9 @@ pub fn og_story_start(world: u32, desc: Option<&[u8]>) -> Result<u32, String> {
                 cast.insert(k.clone(), e as u64);
             }
         }
+        let var_values = d.vars.to_json();
         let mut vars = BTreeMap::new();
-        if let Some(o) = d.vars.as_object() {
+        if let Some(o) = var_values.as_object() {
             for (k, v) in o {
                 let v = val_of(v).ok_or_else(|| {
                     format!("StartDesc.vars.{k} is a number, a boolean or a string")
@@ -91,7 +94,7 @@ pub(super) fn story_line(
         key: l.key.clone(),
         text,
         spans,
-        args,
+        args: args.into(),
         voice: l.voice.clone(),
         seen: l.seen,
         chosen,
@@ -146,7 +149,7 @@ pub fn og_story_view(world: u32, conversation: u32) -> Option<crate::host::wire:
                     text,
                     spans,
                     key: ch.text.key.clone(),
-                    args,
+                    args: args.into(),
                     enabled,
                     reason: if enabled {
                         String::new()
@@ -154,11 +157,11 @@ pub fn og_story_view(world: u32, conversation: u32) -> Option<crate::host::wire:
                         tr(world, &reason_key, &reason_args)
                     },
                     reason_key,
-                    reason_args,
+                    reason_args: reason_args.into(),
                     visited: c.visited.contains(&format!("{}/{}", node.id, ch.id)),
                     kind: ch.kind.clone(),
                     check,
-                    tags: json!(ch.tags),
+                    tags: json!(ch.tags).into(),
                 });
             }
             if let (Some((left, total)), Some((_, t))) = (c.timer, &node.timer) {
@@ -199,7 +202,7 @@ pub fn og_story_view(world: u32, conversation: u32) -> Option<crate::host::wire:
             seq: l.seq,
             seen: l.seen,
             key: l.key.clone(),
-            args,
+            args: args.into(),
             text,
             spans,
             voice: l.voice.clone(),
@@ -240,7 +243,7 @@ pub fn og_story_graph(
             .into_iter()
             .map(|n| GraphNode {
                 title: n.title,
-                headers: json!(n.headers),
+                headers: json!(n.headers).into(),
                 choices: n
                     .choices
                     .into_iter()
@@ -248,7 +251,7 @@ pub fn og_story_graph(
                         index: c.index,
                         id: c.id,
                         key: c.key,
-                        tags: json!(c.tags),
+                        tags: json!(c.tags).into(),
                         to: c.to,
                     })
                     .collect(),

@@ -3,8 +3,7 @@
 use super::*;
 
 pub fn og_system_define_system(name: String, desc: &[u8], run: u32) -> u32 {
-    let desc = crate::host::wire::decode_value(Some(desc)).unwrap_or(Value::Null);
-    declare_system(name, &desc, run)
+    declare_system(name, desc, run)
 }
 
 /// `f` of a declared system; none for a handle no system has.
@@ -36,8 +35,7 @@ pub fn og_system_get_writes(system: u32) -> Option<Vec<String>> {
 }
 
 pub fn og_game_game(desc: Option<&[u8]>) -> u32 {
-    let desc = crate::host::wire::decode_value(desc).unwrap_or(Value::Null);
-    declare_game(&desc)
+    declare_game(desc)
 }
 
 pub fn og_game_get_tick(game: u32) -> u32 {

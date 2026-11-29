@@ -5,7 +5,7 @@
 use crate::engine::{Engine, engine};
 use crate::host::wire::LocaleInfo;
 use og_i18n::{Arg, BundleFontPacks, BundleStrings, Catalog, StringTable};
-use serde_json::{Value, json};
+use serde_json::json;
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -233,11 +233,7 @@ pub(crate) fn apply(eng: &Engine) -> Result<(), String> {
         (paths, s.catalog.direction())
     });
     // The default face draws a role the game gave no font.
-    let unset = |field: &str| {
-        let state = eng.state.borrow();
-        state.ui_desc.get(field).is_none_or(Value::is_null)
-    };
-    if unset("font")
+    if eng.state.borrow().ui_desc.font.is_none()
         && eng
             .assets
             .borrow()
@@ -430,9 +426,8 @@ pub(crate) fn resolve_missing(eng: &Engine, mut missing: Vec<char>) -> Vec<char>
         .state
         .borrow()
         .ui_desc
-        .get("style")
-        .and_then(Value::as_f64)
-        .and_then(crate::world::assets::index_of);
+        .style
+        .and_then(|h| crate::world::assets::index_of(h as f64));
     let mut style_added = false;
     if let Some(i) = style {
         let mut assets = eng.assets.borrow_mut();
@@ -593,21 +588,21 @@ fn note(world: u32, text: String) {
 }
 
 pub fn og_i18n_t(world: u32, key: String, args: Option<&[u8]>) -> String {
-    let args: BTreeMap<String, Arg> = crate::host::wire::decode_value(args)
-        .ok()
-        .and_then(|v| v.as_object().cloned())
-        .map(|o| {
-            og_core::sort::map(o.into_iter().map(|(k, v)| {
-                let a = match &v {
-                    Value::Number(n) => Arg::Num(n.as_f64().unwrap_or(0.0)),
-                    Value::String(s) => Arg::Str(s.clone()),
-                    Value::Bool(b) => Arg::Str(b.to_string()),
-                    other => Arg::Str(other.to_string()),
-                };
-                (k, a)
-            }))
-        })
-        .unwrap_or_default();
+    use crate::host::wire::{self, ToJson};
+    let args: BTreeMap<String, Arg> =
+        wire::decode::<BTreeMap<String, wire::WireValue>>(args, "args")
+            .map(|o| {
+                og_core::sort::map(o.into_iter().map(|(k, v)| {
+                    let a = match v {
+                        wire::WireValue::Number(n) => Arg::Num(n),
+                        wire::WireValue::String(s) => Arg::Str(s),
+                        wire::WireValue::Bool(b) => Arg::Str(b.to_string()),
+                        other => Arg::Str(other.to_json().to_string()),
+                    };
+                    (k, a)
+                }))
+            })
+            .unwrap_or_default();
     match with(world, |s| s.catalog.t(&key, &args)) {
         Some(text) => shown(world, text),
         None => {

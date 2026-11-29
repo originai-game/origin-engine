@@ -6,6 +6,7 @@ use crate::{
     DECODED_IMAGES, FETCHER, FILES, IMAGE_DECODER, INFLATED, INFLATER, NORMAL_XYRA, ORPHANED,
     REQUESTED, TEXTURES, TRANSCODER, TRANSCODING, UNTRANSCODED, VIDEO,
 };
+use og_api::wire::{self, VideoCapabilities};
 use og_runtime::Fetch;
 use wasm_bindgen::prelude::*;
 
@@ -216,8 +217,8 @@ pub fn og_web_fail_file(path: String, reason: String) {
 }
 
 /// A texture the Worker transcoded to RGBA8 (level 0, rows top to bottom),
-/// for `key` as the transcoder was given it. Answers `""`, or why it was
-/// refused. One nobody waits for any more (its pack was let go of) is
+/// for `key` as the transcoder was given it. Answers OGWire Result<void>.
+/// One nobody waits for any more (its pack was let go of) is
 /// dropped.
 #[wasm_bindgen]
 pub fn og_web_put_texture(
@@ -226,12 +227,12 @@ pub fn og_web_put_texture(
     height: u32,
     mut rgba: Vec<u8>,
     srgb: bool,
-) -> String {
+) -> Vec<u8> {
     let Some(key) = job_key(&key) else {
-        return format!("{key}: not a transcoder job's key");
+        return wire::encode_result::<()>(Err(format!("{key}: not a transcoder job's key")));
     };
     if !TRANSCODING.with(|t| t.borrow_mut().remove(&key)) {
-        return String::new();
+        return wire::encode_result(Ok(()));
     }
     if NORMAL_XYRA.with(|t| t.borrow().contains(&key)) {
         og_bundle::runtime::decode_normal_xyra(&mut rgba);
@@ -251,13 +252,13 @@ pub fn og_web_put_texture(
         t.borrow_mut()
             .insert(key, og_render::TextureSource::Rgba(data))
     });
-    String::new()
+    wire::encode_result(Ok(()))
 }
 
 /// A texture the Worker transcoded to the block format `format` (the
 /// target the transcoder was given with `key`): every mip level, level 0
 /// first, back to back in `levels`. Two-channel formats are linear
-/// whatever `srgb` says. Answers `""`, or the reason the levels were
+/// whatever `srgb` says. Answers OGWire Result<void>, with why the levels were
 /// refused (the texture then fails). One nobody waits for any more is
 /// dropped.
 #[wasm_bindgen]
@@ -268,18 +269,18 @@ pub fn og_web_put_texture_encoded(
     height: u32,
     srgb: bool,
     levels: Vec<u8>,
-) -> String {
+) -> Vec<u8> {
     let Some(key) = job_key(&key) else {
-        return format!("{key}: not a transcoder job's key");
+        return wire::encode_result::<()>(Err(format!("{key}: not a transcoder job's key")));
     };
     if !TRANSCODING.with(|t| t.borrow_mut().remove(&key)) {
-        return String::new();
+        return wire::encode_result(Ok(()));
     }
     let id = key.0.clone();
     let Some(format) = og_render::TextureFormat::from_name(&format) else {
         let reason = format!("{id}: {format} is not a texture format");
         UNTRANSCODED.with(|u| u.borrow_mut().insert(key, reason.clone()));
-        return reason;
+        return wire::encode_result::<()>(Err(reason));
     };
     let mut split = Vec::new();
     let mut at = 0;
@@ -315,13 +316,13 @@ pub fn og_web_put_texture_encoded(
     if let Err(e) = upload.desc.validate(&upload.levels) {
         let reason = format!("{id}: {e}");
         UNTRANSCODED.with(|u| u.borrow_mut().insert(key, reason.clone()));
-        return reason;
+        return wire::encode_result::<()>(Err(reason));
     }
     TEXTURES.with(|t| {
         t.borrow_mut()
             .insert(key, og_render::TextureSource::Encoded(upload))
     });
-    String::new()
+    wire::encode_result(Ok(()))
 }
 
 /// The Worker's `inflate(key, zlibBytes)`, called to inflate a terrain
@@ -358,36 +359,43 @@ pub(crate) struct VideoHost {
 }
 
 /// The Worker's streamed-video decoders (packages/engine/src/web/video.ts):
-/// `stream(key, width, height, codec, config, table, chunkFrames)` takes a
-/// stream's index once (`codec` and `config` empty for AV1, else an H.264
+/// `stream(OGWire WebVideoStreamIndex)` takes a stream's index once
+/// (`codec` and `config` empty for AV1, else an H.264
 /// or HEVC rendition's codec string and record; `table` each frame's
 /// offset in its chunk, size and key), `chunk(stream, n, data)` a chunk's
 /// units as they land (`data` null: let go), `frame(stream, player, frame,
 /// looped)` answers the VideoFrame a player shows now or null, `close(player)`
 /// frees an idle decoder, `error(stream, player)` reports a fatal decoder error;
-/// `decoder` is what og.video.capabilities reports (`webcodecs`, `rav1d-wasm` or
-/// `none`), and `codecs` the other codecs WebCodecs decodes (`hevc`,
-/// `h264`), preferred first.
+/// `capabilities` is OGWire VideoCapabilities, including codecs in preference
+/// order. Returns OGWire Result<Void>; malformed metadata refuses installation.
 #[wasm_bindgen]
-#[allow(clippy::too_many_arguments)]
 pub fn og_web_install_video(
     stream: js_sys::Function,
     frame: js_sys::Function,
     chunk: js_sys::Function,
     close: js_sys::Function,
     error: js_sys::Function,
-    decoder: String,
-    hardware: bool,
-    max_width: u32,
-    max_height: u32,
-    codecs: Vec<String>,
-) {
+    capabilities: &[u8],
+) -> Vec<u8> {
+    let capabilities: VideoCapabilities = match wire::decode(Some(capabilities), "capabilities") {
+        Ok(value) => value,
+        Err(reason) => return wire::encode_result(Err::<(), _>(reason)),
+    };
     let decoder = og_runtime::VideoDecoder {
-        name: decoder,
-        hardware,
-        max_width,
-        max_height,
-        codecs,
+        name: if capabilities.streamed {
+            capabilities.decoder
+        } else {
+            "none".to_string()
+        },
+        hardware: capabilities.hardware,
+        max_width: capabilities.max_width,
+        max_height: capabilities.max_height,
+        // The runtime adds AV1 itself according to the decoder's cost.
+        codecs: capabilities
+            .codecs
+            .into_iter()
+            .filter(|c| c != "av1")
+            .collect(),
     };
     VIDEO.with(|v| {
         *v.borrow_mut() = Some(VideoHost {
@@ -399,9 +407,10 @@ pub fn og_web_install_video(
             decoder,
         });
     });
+    wire::encode_result(Ok(()))
 }
 
-/// The Worker's `prefetch(names)`, called with the engine wasm modules
+/// The Worker's `prefetch(OGWire List<String>)`, called with the engine wasm modules
 /// content being prepared needs (the cooked manifest's `modules`): it
 /// fetches and puts in place those not loaded yet (docs/web-export.md §Modules).
 #[wasm_bindgen]

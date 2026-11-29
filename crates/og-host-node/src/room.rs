@@ -6,9 +6,15 @@
 // napi exports, called from JS only (as render.rs): unused in the lib test build.
 #![cfg_attr(test, allow(dead_code))]
 
+use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
+use og_api::wire::{
+    self, RoomHostError, RoomHostEvent, RoomHostInfo, RoomHostJoined, RoomHostLeft,
+    RoomHostMessage, RoomHostOp, RoomHostPeer, RoomHostPeerJoined, RoomHostPeerLeft, ToJson,
+};
 use og_net::client::RelayClient;
-use og_runtime::host_impl::refuse;
+use og_net::protocol::{self, Event, Payload};
+use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -19,14 +25,81 @@ thread_local! {
 /// Connect an engine's rooms to a relay (`ws://host:port/<room>` joins that
 /// room at once; `wss://` reaches one behind TLS). A Result.
 #[napi(js_name = "og_node_room_connect")]
-pub fn og_node_room_connect(engine: u32, url: String) -> String {
-    match RelayClient::connect(&url) {
-        Ok(client) => {
-            og_runtime::og_room_set_host(engine, r#"{"host":"relay"}"#.into());
-            LINKS.with(|l| l.borrow_mut().insert(engine, client));
-            r#"{"ok":true,"value":null}"#.to_string()
+pub fn og_node_room_connect(engine: u32, url: String) -> Buffer {
+    let result = RelayClient::connect(&url).and_then(|client| {
+        og_runtime::og_room_set_host(
+            engine,
+            &wire::encode_value(&RoomHostInfo {
+                host: "relay".into(),
+                join: String::new(),
+            }),
+        )?;
+        LINKS.with(|l| l.borrow_mut().insert(engine, client));
+        Ok(())
+    });
+    wire::encode_result(result).into()
+}
+
+/// External relay JSON is constructed only at the network client's edge.
+fn relay_op(op: RoomHostOp) -> Value {
+    match op {
+        RoomHostOp::Create(o) => protocol::create(&o.name, o.capacity),
+        RoomHostOp::Join(o) => protocol::join(&o.room, &o.name),
+        RoomHostOp::Quick(o) => protocol::quick(&o.mode, o.players, o.timeout_ms, &o.name),
+        RoomHostOp::Leave => protocol::leave(),
+        RoomHostOp::Send(o) => {
+            let payload = o
+                .bytes
+                .map_or_else(|| Payload::Json(o.data.to_json()), Payload::Bytes);
+            let mut op = protocol::send(o.to, o.channel.as_deref(), &payload);
+            if o.unreliable {
+                op["unreliable"] = json!(true);
+            }
+            op
         }
-        Err(e) => refuse(&e),
+    }
+}
+
+fn relay_event(event: Value) -> Result<RoomHostEvent, String> {
+    Ok(match Event::parse(&event)? {
+        Event::Joined { room, peer, peers } => RoomHostEvent::Joined(RoomHostJoined {
+            room,
+            peer,
+            peers: peers
+                .into_iter()
+                .map(|(peer, name)| RoomHostPeer { peer, name })
+                .collect(),
+        }),
+        Event::PeerJoined { peer, name, was } => {
+            RoomHostEvent::PeerJoined(RoomHostPeerJoined { peer, name, was })
+        }
+        Event::PeerLeft { peer } => RoomHostEvent::PeerLeft(RoomHostPeerLeft { peer }),
+        Event::Message {
+            from,
+            channel,
+            payload,
+        } => {
+            let (data, bytes) = match payload {
+                Payload::Json(data) => (data, None),
+                Payload::Bytes(bytes) => (Value::Null, Some(bytes)),
+            };
+            RoomHostEvent::Message(RoomHostMessage {
+                from,
+                channel,
+                data: data.into(),
+                bytes,
+            })
+        }
+        Event::Left { reason } => RoomHostEvent::Left(RoomHostLeft { reason }),
+        Event::Error { op, code, message } => {
+            RoomHostEvent::Error(RoomHostError { op, code, message })
+        }
+    })
+}
+
+fn carry(engine: u32, client: &RelayClient) {
+    for op in og_runtime::og_room_take(engine) {
+        client.send(&relay_op(op));
     }
 }
 
@@ -39,22 +112,17 @@ pub fn og_node_room_pump(engine: u32) -> u32 {
         let Some(client) = links.get(&engine) else {
             return 0;
         };
-        let ops: Vec<serde_json::Value> =
-            serde_json::from_str(&og_runtime::og_room_take(engine)).unwrap_or_default();
-        for op in &ops {
-            client.send(op);
-        }
+        carry(engine, client);
         let mut n = 0;
         for event in client.poll() {
-            og_runtime::og_room_deliver(engine, event.to_string());
-            n += 1;
+            if let Ok(event) = relay_event(event)
+                && og_runtime::og_room_deliver(engine, &wire::encode_value(&event)).is_ok()
+            {
+                n += 1;
+            }
         }
         // What the events made lockstep send goes now, not a frame later.
-        let ops: Vec<serde_json::Value> =
-            serde_json::from_str(&og_runtime::og_room_take(engine)).unwrap_or_default();
-        for op in &ops {
-            client.send(op);
-        }
+        carry(engine, client);
         n
     })
 }
@@ -79,17 +147,19 @@ thread_local! {
 /// port), for as long as the process lives: a playtest's room (PlaytestDesc.room)
 /// runs its peers through one. A Result with the port.
 #[napi(js_name = "og_node_relay_start")]
-pub fn og_node_relay_start(port: u32) -> String {
+pub fn og_node_relay_start(port: u32) -> Buffer {
     let Ok(port) = u16::try_from(port) else {
-        return r#"{"ok":false,"reason":"the port is 0 (a free port) to 65535"}"#.into();
+        return wire::encode_result::<u32>(Err("the port is 0 (a free port) to 65535".into()))
+            .into();
     };
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
-    match og_net::relay::Relay::bind(addr) {
+    let result = match og_net::relay::Relay::bind(addr) {
         Ok(relay) => {
             let port = relay.port();
             RELAYS.with(|r| r.borrow_mut().push(relay));
-            format!(r#"{{"ok":true,"value":{port}}}"#)
+            Ok(u32::from(port))
         }
-        Err(e) => refuse(&format!("cannot listen on {addr}: {e}")),
-    }
+        Err(e) => Err(format!("cannot listen on {addr}: {e}")),
+    };
+    wire::encode_result(result).into()
 }

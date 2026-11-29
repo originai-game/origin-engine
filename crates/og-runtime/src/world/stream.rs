@@ -67,7 +67,7 @@ pub(crate) use residency::{
 use residency::{downgrade, release, retry_retained, upgrade};
 
 use crate::engine::{Engine, engine, hooks};
-use crate::host::wire::{FromJson, StreamBudget, StreamState, StreamStatus, ToJson, record};
+use crate::host::wire::{StreamBudget, StreamState, StreamStatus, ToJson, record};
 use og_bundle::runtime::{CookedSound, ManifestStream, StreamTrigger};
 use og_core::IdMap;
 use og_core::{Reflect, Str64};
@@ -484,9 +484,8 @@ fn tick_of(eng: &Engine) -> u64 {
 }
 
 fn camera(eng: &Engine) -> Option<glam::Vec3> {
-    let v = crate::host::api::resource_value(eng, "og.Camera").ok()?;
-    // A NaN member (null in the row) is no camera position, as before.
-    Some(record::Camera::from_json(&v).ok()?.position).filter(|p| !p.is_nan())
+    let camera: record::Camera = crate::host::api::resource_read_typed(eng, "og.Camera").ok()?;
+    Some(camera.position).filter(|p| !p.is_nan())
 }
 
 fn set_state(

@@ -20,12 +20,10 @@
 //! og run, og render and og test do) has no alpha and draws the tick, so
 //! reference frames are the ticks'.
 
-use crate::host::wire::FromJson;
-use crate::present::extract::{Blend, Hierarchy, RenderState, rows};
+use crate::present::extract::{Blend, Hierarchy, RenderState, read_resource, read_rows};
 use glam::{Mat4, Quat, Vec3};
 use og_core::IdMap;
 use og_ecs::World;
-use serde_json::Value;
 
 /// RenderSettings.snapDistance's default.
 const SNAP_DISTANCE: f32 = 10.0;
@@ -203,8 +201,7 @@ pub(crate) fn camera_pose(c: &crate::host::wire::record::Camera) -> (Vec3, Quat)
 /// ticks dropped.
 pub(crate) fn before_tick(rs: &mut RenderState, world: &World) {
     let tick = world.time().tick;
-    let camera = crate::present::extract::resource(world, rs.camera.as_ref())
-        .and_then(|c| crate::host::wire::record::Camera::from_json(&c).ok());
+    let camera = read_resource::<crate::host::wire::record::Camera>(world, rs.camera.as_ref());
     let size = rs.backend.as_ref().map_or((1, 1), |b| b.size());
     let zero = crate::world::origin::zero(world, rs.draw.origin.as_ref());
     let s = &mut rs.interp;
@@ -339,8 +336,8 @@ pub(crate) fn begin(
     }
     let mut held = snapped.clone();
     if let Some(layout) = &rs.draw.interpolation {
-        for (e, v) in rows(world, layout) {
-            if crate::host::wire::record::Interpolation::from_json(&v).is_ok_and(|i| i.off) {
+        for (e, v) in read_rows::<crate::host::wire::record::Interpolation>(world, Some(layout)) {
+            if v.off {
                 held.insert(e, ());
             }
         }
@@ -402,29 +399,32 @@ pub(crate) fn frame_alpha(before: f64, after: f64, tick_ms: f64, held: bool) -> 
 }
 
 /// The camera a frame between ticks draws with on a `w`×`h` surface:
-/// og.Camera (`camera`, its JSON) blended with the tick before; `None`
+/// og.Camera blended with the tick before; `None`
 /// without one.
 fn drawn_view(
     s: &InterpState,
-    camera: Option<&Value>,
+    camera: Option<&crate::host::wire::record::Camera>,
     w: f32,
     h: f32,
 ) -> Option<og_ui_next::view::WorldView> {
     let c = camera?;
-    let row = crate::host::wire::record::Camera::from_json(c).ok()?;
-    let (p, q) = camera_pose(&row);
+    let (p, q) = camera_pose(c);
     let (p, q, _) = self::camera(s, p, q);
     let mut c = c.clone();
-    c["position"] = serde_json::json!({ "x": p.x, "y": p.y, "z": p.z });
-    c["quaternion"] = serde_json::json!({ "x": q.x, "y": q.y, "z": q.z, "w": q.w });
-    Some(crate::host::api::camera_view(&c, w, h))
+    c.position = p;
+    c.quaternion = q;
+    Some(crate::host::api::camera_of(&c, w, h))
 }
 
 /// The TSX tree's anchored nodes on a frame between ticks
 /// (`Next::follow_anchors`): where the drawn camera sees their entities'
 /// drawn places, so a nameplate stays on the entity it names. Nothing on a
 /// frame at the tick, which the tick's end placed.
-pub(crate) fn ui_anchors(rs: &mut RenderState, h: &mut Hierarchy, camera: Option<&Value>) {
+pub(crate) fn ui_anchors(
+    rs: &mut RenderState,
+    h: &mut Hierarchy,
+    camera: Option<&crate::host::wire::record::Camera>,
+) {
     if rs.interp.active.is_none() {
         return;
     }

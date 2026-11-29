@@ -1,11 +1,12 @@
 import type { Token } from "./declare.ts";
 import { abi } from "./host.ts";
-import { type RecordField, decodeField, encodeField } from "./record-bytes.ts";
+import { decodeField, encodeField } from "./record-bytes.ts";
 import { type Result } from "./result.ts";
 import { rt } from "./state.ts";
 import { checkAccess } from "./views.ts";
 import { decodeWire, encodeWire } from "./wire.ts";
 import { type Custom, RngStream, type World, resourceMethods } from "../generated/calls.ts";
+import type { PackedLayoutField, ResourceCopy, ResourceLayout } from "../../types/index.d.ts";
 
 // ── resources as live values ──────────────────────────────────────────────
 //
@@ -21,18 +22,12 @@ import { type Custom, RngStream, type World, resourceMethods } from "../generate
 // value, and the engine sees every write before it can read the resource:
 // the world (and its hash) is what writing field by field gave.
 
-interface RecordLayout {
-  readonly epoch: number;
-  readonly size: number;
-  readonly fields: readonly RecordField[];
-}
-
 /** One world's copy of one resource's bytes. */
 interface RecordCopy {
   readonly world: number;
   readonly name: string;
-  layout: RecordLayout;
-  /** The packed record then the layout epoch (u32), as the engine answered and is written back. */
+  layout: ResourceLayout;
+  /** A copy of the packed native memory, without transport metadata. */
   bytes: Uint8Array;
   view: DataView;
   /** `engineCalls` when the bytes were the engine's; -1: never. */
@@ -52,7 +47,7 @@ export function forgetRecords(world: number): void {
 
 function writeRecord(r: RecordCopy): void {
   r.dirty = false;
-  const answer = decodeWire<Result<void>>(rt.host!.abi.og_engine_write_resource_bytes(r.world, r.name, r.bytes));
+  const answer = decodeWire<Result<void>>(rt.host!.abi.og_engine_write_resource_bytes(r.world, r.name, encodeWire({ epoch: r.layout.epoch, bytes: r.bytes } satisfies ResourceCopy)));
   rt.engineCalls++;
   if (!answer.ok) {
     r.at = -1;
@@ -74,8 +69,8 @@ export function flushRecords(): void {
   if (first !== null) throw first;
 }
 
-function recordLayout(world: number, name: string): RecordLayout | null {
-  const answer = decodeWire<Result<RecordLayout>>(rt.host!.abi.og_engine_resource_layout(world, name));
+function recordLayout(world: number, name: string): ResourceLayout | null {
+  const answer = decodeWire<Result<ResourceLayout>>(rt.host!.abi.og_engine_resource_layout(world, name));
   return answer.ok ? answer.value : null;
 }
 
@@ -91,7 +86,7 @@ export function recordOf(world: number, name: string): RecordCopy | null {
     if (name === "og.Time" || name === "og.Rng") byName.set(name, null);
     return null;
   }
-  const bytes = new Uint8Array(layout.size + 4);
+  const bytes = new Uint8Array(layout.size);
   const r: RecordCopy = { world, name, layout, bytes, view: new DataView(bytes.buffer), at: -1, dirty: false, handle: null };
   byName.set(name, r);
   return r;
@@ -100,13 +95,13 @@ export function recordOf(world: number, name: string): RecordCopy | null {
 /** Brings the copy up to the engine's value when an engine call happened since; false when the engine refused. */
 export function refresh(r: RecordCopy): boolean {
   if (r.dirty || r.at === rt.engineCalls) return true;
-  const fetched = rt.host!.abi.og_engine_read_resource(r.world, r.name);
-  if (fetched.length === 0) return false;
-  const epoch = new DataView(fetched.buffer, fetched.byteOffset, fetched.byteLength).getUint32(fetched.length - 4, true);
-  if (epoch !== r.layout.epoch || fetched.length !== r.layout.size + 4) {
+  const answer = decodeWire<Result<ResourceCopy>>(rt.host!.abi.og_engine_read_resource(r.world, r.name));
+  if (!answer.ok) return false;
+  const { epoch, bytes: fetched } = answer.value;
+  if (epoch !== r.layout.epoch || fetched.length !== r.layout.size) {
     // A reload or a new engine declared the layouts again.
     const layout = recordLayout(r.world, r.name);
-    if (!layout || fetched.length !== layout.size + 4) return false;
+    if (!layout || fetched.length !== layout.size) return false;
     r.layout = layout;
     // The next world.resource hands out a handle with the new fields.
     r.handle = null;
@@ -133,7 +128,7 @@ export function recordHandle(world: World, r: RecordCopy): object {
   for (let i = 0; i < fields.length; i++) {
     const key = fields[i]!.name;
     // The field by name in the copy's current layout (a reload may move it).
-    const field = (): RecordField => {
+    const field = (): PackedLayoutField => {
       const f = r.layout.fields[i];
       return f && f.name === key ? f : (r.layout.fields.find((x) => x.name === key) ?? fields[i]!);
     };

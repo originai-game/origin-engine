@@ -45,7 +45,7 @@ mod hooks;
 mod host;
 
 pub(crate) use hooks::{WebHooks, clock_ms, epoch_ms};
-use og_api::wire::{self, FromJson};
+use og_api::wire;
 use og_core::IdMap;
 
 /// The engine's heap, counted for the probe's `memory` (og-core's `alloc`).
@@ -105,7 +105,7 @@ thread_local! {
     static TRANSCODING: RefCell<std::collections::BTreeSet<assets::TextureKey>> = const { RefCell::new(std::collections::BTreeSet::new()) };
     static UNTRANSCODED: RefCell<BTreeMap<assets::TextureKey, String>> = const { RefCell::new(BTreeMap::new()) };
     /// The Worker's streamed-video decoders (`og_web_install_video`): its
-    /// `stream(key, width, height, codec, config, table, chunkFrames)`,
+    /// `stream(index)` with the IDL's OGWire `WebVideoStreamIndex`,
     /// `frame(stream, player, frame, looped)` and `chunk(stream, n, data)`,
     /// and the decoder it chose.
     static VIDEO: RefCell<Option<crate::assets::VideoHost>> = const { RefCell::new(None) };
@@ -169,8 +169,10 @@ pub(crate) fn forget_engine(engine: u32) {
 /// which a publish page answers without the probe's dev members.
 #[wasm_bindgen]
 pub fn og_web_memory(engine: u32) -> Vec<u8> {
-    wire::encode_result(Option::<wire::ProbeMemory>::from_json(
-        &og_runtime::memory_report(engine),
+    let bytes = wire::encode_value(&wire::WireValue::from(og_runtime::memory_report(engine)));
+    wire::encode_result(wire::decode::<Option<wire::ProbeMemory>>(
+        Some(&bytes),
+        "memory",
     ))
 }
 
@@ -294,10 +296,10 @@ pub fn og_web_gpu(engine: u32) -> Vec<u8> {
 /// scripted frame draws at the configured quality, never waits and is no
 /// sample of automatic quality.
 #[wasm_bindgen]
-pub fn og_web_frame_kind(engine: u32, kind: &str) -> Result<(), JsValue> {
-    let kind = og_runtime::FrameKind::parse(kind).map_err(|e| JsValue::from_str(&e))?;
-    og_runtime::set_frame_kind(engine, kind);
-    Ok(())
+pub fn og_web_frame_kind(engine: u32, kind: &str) -> Vec<u8> {
+    wire::encode_result(og_runtime::FrameKind::parse(kind).map(|kind| {
+        og_runtime::set_frame_kind(engine, kind);
+    }))
 }
 
 /// What the browser granted the pointer lock: raw movement now (`active`),

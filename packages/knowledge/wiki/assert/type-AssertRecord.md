@@ -15,7 +15,7 @@ One assertion call the runtime reports to the engine (og.assert.record): its fir
 | `location` | `string` | `""` | — | — | — | Where it is called (`src/player.ts:42`); empty when the build did not record one. |
 | `condition` | `boolean \| null` | `null` | — | — | — | The condition (true for reachable and unreachable, which have none). Required: a record without one is refused (the call answers the epoch and counts nothing). |
 | `key` | `string` | `""` | — | — | — | The bucket of an each, as text; empty otherwise. |
-| `details` | `unknown` | `null` | — | — | — | What the call passed as details (null for none). |
+| `details` | `WireValue` | `null` | — | — | — | What the call passed as details (null for none). |
 | `tick` | `number` | `0` | — | — | — | The tick of the call. |
 | `declared` | `boolean` | `false` | — | — | — | A site the build found, sent before it runs: listed, not counted as a call. |
 
@@ -33,7 +33,7 @@ pub struct AssertRecord {
     /// The bucket of an each, as text; empty otherwise.
     pub key: String,
     /// What the call passed as details (null for none).
-    pub details: Json,
+    pub details: WireValue,
     /// The tick of the call.
     pub tick: u32,
     /// A site the build found, sent before it runs: listed, not counted as a call.

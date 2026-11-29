@@ -31,7 +31,8 @@ use crate::engine::{Engine, engine};
 use crate::host::codec::Layout;
 use crate::host::wire::{
     ChoiceView, FlowChart, FlowCheckpoint, FlowGestureDesc, FlowHotspot, FlowInfo, FlowJumpDesc,
-    FlowMusicDesc, FlowStartDesc, FlowTranscriptLine, FlowView, QteView, WindowView, record,
+    FlowMusicDesc, FlowStartDesc, FlowTranscriptLine, FlowView, QteView, ToJson, WindowView,
+    WireValue, record,
 };
 use og_ecs::{Entity, QueryDesc, SchemaId, SystemContext, SystemDesc, World};
 use og_timeline::segment::{MusicHeader, QTE_CHOICES, Qte, QteKind};
@@ -505,7 +506,10 @@ pub(crate) fn start_project_flow(
 /// Starts the flow project.ts's `flow` declares (dialogue `name`, loaded
 /// and prepared): og.flow.current's from now on.
 fn start_declared(world: u32, name: &str) -> Result<(), String> {
-    let desc = crate::host::wire::encode_value(&json!({ "dialogue": name }));
+    let desc = crate::host::wire::encode_value(&FlowStartDesc {
+        dialogue: name.into(),
+        ..Default::default()
+    });
     let flow = og_flow_start(world, Some(&desc))?;
     let st = state(world)?;
     lock(&st).saved.declared = Some(flow);
@@ -535,11 +539,12 @@ pub fn og_flow_start(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     } else {
         d.decks.min(MAX_DECKS)
     };
-    let story_desc = crate::host::wire::encode_value(&json!({
-        "dialogue": d.dialogue,
-        "node": d.node,
-        "hold": HEADER
-    }));
+    let story_desc = crate::host::wire::encode_value(&crate::host::wire::StartDesc {
+        dialogue: d.dialogue.clone(),
+        node: d.node.clone(),
+        hold: HEADER.into(),
+        ..Default::default()
+    });
     let conversation = og_story_start(world, Some(&story_desc))?;
     let spawn = |w: &mut World| w.spawn(()).map_err(|e| e.reason().to_string());
     let flow = spawn(w)?;
@@ -889,7 +894,7 @@ pub(crate) fn extract_plates(
 
 /// Whether a choice is an `#outcome`, which the game takes, never the player.
 fn outcome(c: &ChoiceView) -> bool {
-    c.tags.get("outcome").is_some()
+    matches!(&c.tags, WireValue::Object(tags) if tags.contains_key("outcome"))
 }
 
 /// The choices the player sees: a node's without its `#outcome`s.
@@ -902,7 +907,7 @@ fn seen(choices: Vec<ChoiceView>) -> Vec<ChoiceView> {
 fn default_choice(choices: &[ChoiceView]) -> Option<u32> {
     let shown = || choices.iter().filter(|c| c.enabled && !outcome(c));
     shown()
-        .find(|c| c.tags.get("default").is_some())
+        .find(|c| matches!(&c.tags, WireValue::Object(tags) if tags.contains_key("default")))
         .or_else(|| shown().next())
         .map(|c| c.index)
 }
@@ -1036,12 +1041,15 @@ fn queue(world: u32, flow: f64, op: Op) -> Result<(), String> {
                 return Err(format!("choice {i} is disabled: {}", c.reason));
             }
             if outcome(c) {
+                let label = match &c.tags {
+                    WireValue::Object(tags) => match tags.get("outcome") {
+                        Some(WireValue::String(s)) => s.as_str(),
+                        _ => "",
+                    },
+                    _ => "",
+                };
                 return Err(format!(
-                    "choice {i} is an #outcome: the game takes it with og.flow.advance(world, flow, \"{}\")",
-                    c.tags
-                        .get("outcome")
-                        .and_then(Value::as_str)
-                        .unwrap_or_default()
+                    "choice {i} is an #outcome: the game takes it with og.flow.advance(world, flow, \"{label}\")"
                 ));
             }
         }
@@ -1243,7 +1251,7 @@ pub fn og_flow_checkpoint(world: u32, flow: f64) -> Result<FlowCheckpoint, Strin
     Ok(FlowCheckpoint {
         dialogue,
         node: s.node,
-        vars,
+        vars: vars.into(),
     })
 }
 
@@ -2070,7 +2078,7 @@ fn tick(
 
     // Handle explicit branch jump (`og.flow.jump`) before regular playback.
     if let Some(j) = jump_to {
-        if let Err(e) = crate::bind::story::set_vars(eng.id, &j.vars) {
+        if let Err(e) = crate::bind::story::set_vars(eng.id, &j.vars.to_json()) {
             warn(eng, st, format!("flow {key}: jump vars: {e}"));
         }
         match crate::bind::story::jump_conv(eng.id, conv, &j.node) {
@@ -2831,10 +2839,11 @@ fn offers(
     }
     for c in choices.iter().filter(|c| c.enabled) {
         if flow.window == 1
-            && let Some(id) = c.tags.get("hotspot").and_then(Value::as_str)
+            && let WireValue::Object(tags) = &c.tags
+            && let Some(WireValue::String(id)) = tags.get("hotspot")
             && let Some(h) = here
                 .iter()
-                .find(|h| h.kind == HotspotKind::Choice && h.id == id)
+                .find(|h| h.kind == HotspotKind::Choice && h.id == id.as_str())
         {
             let [x, y, width, height] = h.rect;
             hotspots.push(FlowHotspot {
@@ -3157,7 +3166,7 @@ fn command(engine_id: u32, args: &[String]) -> Result<(), String> {
                 .filter(|s| !s.is_empty())
                 .cloned()
                 .ok_or("write flow:jump:<node>")?,
-            vars: Value::Null,
+            vars: WireValue::Null,
         }),
         _ => return Err(USAGE.into()),
     };

@@ -1,0 +1,10 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "Shared ECS view metadata and resource copies",
+      "change": "Zero-copy column and packed record memory stays native. Its metadata now uses generated OGWire MemoryQueryPage, MemoryColumn and MemoryRange records instead of handwritten headers and range pairs. Resource reads return Result<ResourceCopy> and writes take ResourceCopy, with epoch and bytes as separate fields. System time-scale facts are the SystemTimeScale callback payload; the shared four-double header and FRAME_QUERY_WORD are removed. Copied ArchetypeView entities and rows cross as OGWire Uint32Array; the separate host Array adapter is removed.",
+      "fix": "Rebuild hosts and the TypeScript runtime together. Decode the declared OGWire metadata before constructing memory views. Encode partial component writes as List<MemoryRange> after the aligned native record. Encode resource writes as ResourceCopy and check resource-read Results. Read system time from the generated callback payload. Decode entities and rows with OGWire; HostAbi now takes only its column-view type parameter."
+    }
+  ]
+}

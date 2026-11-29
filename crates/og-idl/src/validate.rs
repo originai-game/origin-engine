@@ -334,7 +334,7 @@ impl<'a> Validator<'a, '_> {
             }
             match g.bound.name() {
                 "Fields" | "AnyComponent" | "AnyResource" | "AnyEvent" | "AnyReflected"
-                | "Json" | "UiStores" => {}
+                | "WireValue" | "UiStores" => {}
                 // A field name of an earlier component generic: `generic K HandleField.C`.
                 "HandleField" => self.ty(&g.bound, &f.generics, g.line),
                 other => self.error(
@@ -470,13 +470,20 @@ impl<'a> Validator<'a, '_> {
     fn union(&mut self, u: &Union) {
         self.name(pascal, &u.name, u.line, "union", "PascalCase");
         self.doc(&u.doc, u.line, || format!("union `{}`", u.name));
-        if !u.tag.is_empty() {
-            self.name(camel, &u.tag, u.line, "tag", "lowerCamelCase");
+        if let UnionRepr::Tagged(tag) = &u.repr
+            && !tag.is_empty()
+        {
+            self.name(camel, tag, u.line, "tag", "lowerCamelCase");
         }
         let mut seen = BTreeSet::new();
+        let mut domains = BTreeSet::new();
         for c in &u.cases {
             self.name(
-                variant_name,
+                if u.repr == UnionRepr::Primitive {
+                    pascal
+                } else {
+                    variant_name
+                },
                 &c.name,
                 c.line,
                 "case",
@@ -489,25 +496,73 @@ impl<'a> Validator<'a, '_> {
                 );
             }
             self.doc(&c.doc, c.line, || format!("case `{}.{}`", u.name, c.name));
+            if u.repr == UnionRepr::Primitive {
+                let domain = match c.payload.as_ref().map(|p| p.name()) {
+                    None => "null",
+                    Some("bool") => "bool",
+                    Some("i32" | "u32" | "f32" | "f64") => "number",
+                    Some("String") => "string",
+                    Some("List") => "array",
+                    Some("Map") => "object",
+                    Some("Vector2") => "vec2",
+                    Some("Vector3") => "vec3",
+                    Some("Quaternion") => "vec4",
+                    Some("Uint8Array") => "u8",
+                    Some("Int32Array") => "i32",
+                    Some("Uint32Array") => "u32",
+                    Some("Float32Array") => "f32",
+                    Some("Float64Array") => "f64",
+                    Some(_) => {
+                        self.error(
+                            c.line,
+                            "primitive union payload must be a scalar, Vector2, Vector3, Quaternion, List, Map or typed array",
+                        );
+                        continue;
+                    }
+                };
+                if !domains.insert(domain) {
+                    self.error(
+                        c.line,
+                        format!("ambiguous primitive union tag domain `{domain}`"),
+                    );
+                }
+                if let Some(p) = &c.payload {
+                    self.ty(p, &[], c.line);
+                }
+                continue;
+            }
             if let Some(p) = &c.payload {
-                match self.ix.structure(p) {
-                    None if self.ix.decl(p).is_none() => {
+                let UnionRepr::Tagged(tag) = &u.repr else {
+                    unreachable!()
+                };
+                if !p.args().is_empty() {
+                    self.error(c.line, "tagged union payload must be a single struct name");
+                    continue;
+                }
+                match self.ix.structure(p.name()) {
+                    None if self.ix.decl(p.name()).is_none() => {
                         self.error(c.line, format!("unknown type `{p}`"))
                     }
                     None => self.error(
                         c.line,
                         format!("case `{}` carries `{p}`, which is not a struct", c.name),
                     ),
-                    Some(s) if s.fields.iter().any(|f| f.name == u.tag) => self.error(
+                    Some(s) if s.fields.iter().any(|f| &f.name == tag) => self.error(
                         c.line,
                         format!(
                             "case `{}` carries `{p}`, which has a field named after the tag `{}`",
-                            c.name, u.tag
+                            c.name, tag
                         ),
                     ),
                     Some(_) => {}
                 }
             }
+        }
+        if u.repr == UnionRepr::Primitive && !domains.contains("null") {
+            self.error(
+                u.line,
+                "primitive union requires a null (unit) case for its default",
+            );
         }
     }
 
@@ -1061,7 +1116,7 @@ impl<'a> Validator<'a, '_> {
             && w == "null"
         {
             return match name {
-                "Option" | "Json" => Ok(()),
+                "Option" | "WireValue" => Ok(()),
                 _ if matches!(self.ix.decl(name), Some(TypeDecl::Handle(_))) => Ok(()),
                 _ => Err(format!("`null` is not a `{ty}`")),
             };
@@ -1081,11 +1136,11 @@ impl<'a> Validator<'a, '_> {
         }
         match name {
             "Option" => return self.value(&ty.args()[0], values),
-            "Json" => {
+            "WireValue" => {
                 return if values.len() == 1 {
                     Ok(())
                 } else {
-                    Err("a Json default is one value".into())
+                    Err("a WireValue default is one value".into())
                 };
             }
             "String" => {

@@ -51,7 +51,7 @@ macro_rules! __og_host_bindings_engine {
                 ))
             }
             fn og_engine_read_resource(&self, world: u32, resource: String) -> Self::Bytes {
-                <Self as $crate::host_impl::HostWire>::bytes_out($crate::og_engine_read_resource(
+                $crate::host_impl::answer::<Self, _>($crate::og_engine_read_resource(
                     world, resource,
                 ))
             }
@@ -144,23 +144,23 @@ macro_rules! __og_host_bindings_engine {
             fn og_platform_set_host(&self, engine: u32, info: Self::Bytes) {
                 $crate::og_platform_set_host(engine, &info)
             }
-            fn og_room_take(&self, engine: u32) -> String {
-                $crate::og_room_take(engine)
+            fn og_room_take(&self, engine: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_room_take(engine))
             }
-            fn og_room_deliver(&self, engine: u32, event: String) -> bool {
-                $crate::og_room_deliver(engine, event)
+            fn og_room_deliver(&self, engine: u32, event: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_room_deliver(engine, &event))
             }
             fn og_engine_set_content(&self, engine: u32, base: String) {
                 $crate::og_engine_set_content(engine, base)
             }
-            fn og_room_set_host(&self, engine: u32, info: String) {
-                $crate::og_room_set_host(engine, info)
+            fn og_room_set_host(&self, engine: u32, info: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_room_set_host(engine, &info))
             }
-            fn og_shared_take(&self, engine: u32) -> String {
-                $crate::og_shared_take(engine)
+            fn og_shared_take(&self, engine: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_shared_take(engine))
             }
-            fn og_shared_deliver(&self, engine: u32, event: String) -> bool {
-                $crate::og_shared_deliver(engine, event)
+            fn og_shared_deliver(&self, engine: u32, event: Self::Bytes) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_shared_deliver(engine, &event))
             }
             fn og_engine_take_log(&self, engine: u32) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_engine_take_log(engine))
@@ -175,12 +175,10 @@ macro_rules! __og_host_bindings_engine {
                 $crate::perf_set(engine, on)
             }
             fn og_engine_perf_report(&self, engine: u32, budgets: Self::Bytes) -> Self::Bytes {
-                match $crate::wire::decode(Some(&budgets), "budgets") {
-                    Ok(budgets) => {
-                        $crate::host_impl::value::<Self, _>($crate::perf_report(engine, &budgets))
-                    }
-                    Err(reason) => $crate::host_impl::answer::<Self, ()>(Err(reason)),
-                }
+                $crate::host_impl::answer::<Self, _>(
+                    $crate::wire::decode(Some(&budgets), "budgets")
+                        .map(|budgets| $crate::perf_report(engine, &budgets)),
+                )
             }
             fn og_engine_perf_frames(&self, engine: u32) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::perf_frames(engine))

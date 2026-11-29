@@ -6,7 +6,7 @@
 //! ([`frame_forces`]).
 
 use crate::host::codec::Layout;
-use crate::host::wire::{ForceFieldKind, FromJson, record};
+use crate::host::wire::{ForceFieldKind, record};
 use glam::{Quat, Vec3};
 use og_ecs::World;
 use og_env::force::{Field, FieldKind, Forces};
@@ -40,11 +40,10 @@ fn kind_of(kind: ForceFieldKind) -> FieldKind {
 /// One og.ForceField row at its entity's world pose with the og.Volume
 /// beside it; `None` while it is disabled.
 fn field(
-    v: &serde_json::Value,
+    v: &record::ForceField,
     (position, quaternion, scale): (Vec3, Quat, Vec3),
     volume: Option<og_env::volume::Volume>,
 ) -> Option<Field> {
-    let v = record::ForceField::from_json(v).ok()?;
     if !v.enabled {
         return None;
     }
@@ -78,7 +77,7 @@ pub(crate) fn sync_env(
         )
     };
     let fields = r
-        .rows(fields.as_ref())
+        .typed_rows::<record::ForceField>(fields.as_ref())
         .unwrap_or_default()
         .into_iter()
         .filter_map(|(e, v)| {
@@ -107,7 +106,9 @@ pub(crate) fn frame_forces(
     volumes: Option<&Layout>,
     h: &mut crate::present::extract::Hierarchy,
 ) -> Forces {
-    let fields = crate::present::fx::kept_rows(world, fields)
+    let fields = crate::bind::physics_ext::Reader::World(world)
+        .typed_rows::<record::ForceField>(fields)
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|(e, v)| {
             let (scale, quaternion, position) = h.world_of(e).to_scale_rotation_translation();

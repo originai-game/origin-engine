@@ -59,13 +59,13 @@ impl RenderBackend for Offscreen {
     }
 }
 
-fn value(answer: og_runtime::wire::EngineFrameAnswer) -> Value {
+fn value(answer: og_runtime::wire::EngineFrameAnswer) -> og_runtime::wire::EngineFrameAnswer {
     assert!(answer.ok, "{answer:?}");
-    og_runtime::wire::ToJson::to_json(&answer)
+    answer
 }
 
 fn wire(v: Value) -> Vec<u8> {
-    og_runtime::wire::encode_value(&v)
+    og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(v))
 }
 
 fn frame(engine: u32) {

@@ -583,7 +583,7 @@ fn assertionEvents() -> AssertEvents;
 The game's reflected state as values: each of its resources' fields, and each of its components' fields on up to 256 entities by probe id (`{ tick, resources: { Score: { value } }, components: { Health: { hero: { hp } } } }`). Records names which (engine records too, `og.Transform`); empty is every record the game declared. What a search of the game's states abstracts its cells from (og explore).
 
 ```ts
-EngineProbe.observe(records?: readonly string[] | null, types?: boolean): unknown
+EngineProbe.observe(records?: readonly string[] | null, types?: boolean): WireValue
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -591,7 +591,7 @@ EngineProbe.observe(records?: readonly string[] | null, types?: boolean): unknow
 | `records` | `readonly string[] \| null` | yes | The records to read; null or empty: the game's own. |
 | `types` | `boolean` | yes | Also answer `types`: each of those records' kind (component, resource or event) and fields with their type, min, max and variants, the events among them. Default `false`. |
 
-**Returns** `unknown`.
+**Returns** `WireValue`.
 
 Binding symbol `og_engine_probe_observe` · publish builds: dropped
 
@@ -604,7 +604,7 @@ fn observe(
     /// Also answer `types`: each of those records' kind (component, resource or event) and fields with their type, min, max and variants, the events among them.
     #[og::default(false)]
     types: bool,
-) -> Json;
+) -> WireValue;
 ```
 
 <sub>Module `probe` line 1473</sub>
@@ -744,28 +744,28 @@ fn logs(
 
 #### `EngineProbe.set`
 
-Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using a JSON value. No source files change; use og set for explicit checked TS literal edits.
+Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using an open OGWire value. No source files change; use og set for explicit checked TS literal edits.
 
 ```ts
-EngineProbe.set(target: string, value: unknown): ProbeSetResult
+EngineProbe.set(target: string, value: WireValue): ProbeSetResult
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `target` | `string` | no | Target path (`<entity>.<Component>.<field>` or `<Resource>.<field>`). |
-| `value` | `unknown` | no | New JSON value. |
+| `value` | `WireValue` | no | New reflected value. |
 
 **Returns** `ProbeSetResult`.
 
 Binding symbol `og_engine_probe_set` · publish builds: dropped
 
 ```rust
-/// Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using a JSON value. No source files change; use og set for explicit checked TS literal edits.
+/// Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using an open OGWire value. No source files change; use og set for explicit checked TS literal edits.
 fn set(
     /// Target path (`<entity>.<Component>.<field>` or `<Resource>.<field>`).
     target: String,
-    /// New JSON value.
-    value: Json,
+    /// New reflected value.
+    value: WireValue,
 ) -> ProbeSetResult;
 ```
 

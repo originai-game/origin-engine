@@ -1,5 +1,8 @@
 use super::*;
-use og_api::wire::{EngineAdvanceAnswer, EngineCommandOutput, EngineFrameAnswer, EngineLogLine};
+use og_api::wire::{
+    EngineA11yNode, EngineA11yUpdate, EngineAdvanceAnswer, EngineCommandOutput, EngineCursorImage,
+    EngineFrameAnswer, EngineLogLine, EngineTextTarget,
+};
 
 // ── the tick ────────────────────────────────────────────────────────────────
 
@@ -315,11 +318,11 @@ fn frame_here(
         let id = shape.id();
         (st.cursor_sent.map(|(_, i)| i) != Some(id.1)).then(|| {
             st.cursor_sent = Some(id);
-            shape.image.as_ref().map_or(Value::Null, |i| {
-                json!({
-                    "width": i.width, "height": i.height,
-                    "rgba": og_core::base64::encode(&i.rgba), "hotspot": i.hotspot,
-                })
+            shape.image.as_ref().map(|i| EngineCursorImage {
+                width: i.width,
+                height: i.height,
+                rgba: og_core::base64::encode(&i.rgba),
+                hotspot: i.hotspot,
             })
         })
     };
@@ -354,7 +357,7 @@ fn frame_here(
         paused: Some(held || probe.paused()),
         quit: Some(probe.quit_requested()),
         behind: Some(behind),
-        text: Some(text),
+        text: Some(frame_text_target(&text)),
         step_ms: Some(step_ms),
         render_ms: Some(render_ms),
         copy,
@@ -404,13 +407,74 @@ fn frame_here(
     answer
 }
 
+/// The retained tree's text query is also the native backend's JSON input.
+/// Project its fixed fields here without changing that input or the probe.
+fn frame_text_target(text: &Value) -> Option<EngineTextTarget> {
+    if text.is_null() {
+        return None;
+    }
+    Some(EngineTextTarget {
+        path: text["path"].as_str().unwrap_or_default().into(),
+        rect: std::array::from_fn(|i| text["rect"][i].as_f64().unwrap_or_default()),
+        caret: std::array::from_fn(|i| text["caret"][i].as_f64().unwrap_or_default()),
+        multiline: text["multiline"].as_bool().unwrap_or_default(),
+        selection: text["selection"].as_str().unwrap_or_default().into(),
+        composing: text["composing"].as_bool().unwrap_or_default(),
+        r#type: text["type"].as_str().map(str::to_owned),
+        inputmode: text["inputmode"].as_str().map(str::to_owned),
+        autocomplete: text["autocomplete"].as_str().map(str::to_owned),
+        secret: text["secret"].as_bool(),
+    })
+}
+
 /// The new core's accessibility update for a host that mirrors it, when
 /// what the tree shows changed since the last frame answer.
-fn a11y_changed(eng: &Engine) -> Option<Value> {
+fn a11y_changed(eng: &Engine) -> Option<EngineA11yUpdate> {
     if !eng.state.borrow().a11y_mirror {
         return None;
     }
-    eng.render.try_borrow_mut().ok()?.ui_next.as_mut()?.a11y()
+    let update = eng.render.try_borrow_mut().ok()?.ui_next.as_mut()?.a11y()?;
+    // `a11y::web` owns the probe/web projection. Keep its explicit null
+    // ranges, empty live setting, and ordered states/children in the ABI.
+    Some(EngineA11yUpdate {
+        full: update["full"].as_bool().unwrap_or_default(),
+        focus: update["focus"].as_str().unwrap_or_default().into(),
+        nodes: update["nodes"]
+            .as_array()?
+            .iter()
+            .map(|node| EngineA11yNode {
+                path: node["path"].as_str().unwrap_or_default().into(),
+                role: node["role"].as_str().unwrap_or_default().into(),
+                name: node["name"].as_str().unwrap_or_default().into(),
+                description: node["description"].as_str().unwrap_or_default().into(),
+                value: node["value"].as_str().unwrap_or_default().into(),
+                states: node["states"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect(),
+                value_min: node["valueMin"].as_f64(),
+                value_max: node["valueMax"].as_f64(),
+                value_now: node["valueNow"].as_f64(),
+                level: node["level"].as_u64().map(|n| n as u32),
+                live: node["live"].as_str().unwrap_or_default().into(),
+                atomic: node["atomic"].as_bool().unwrap_or_default(),
+                x: node["x"].as_f64().unwrap_or_default(),
+                y: node["y"].as_f64().unwrap_or_default(),
+                width: node["width"].as_f64().unwrap_or_default(),
+                height: node["height"].as_f64().unwrap_or_default(),
+                children: node["children"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(str::to_owned)
+                    .collect(),
+            })
+            .collect(),
+    })
 }
 
 /// The haptic patterns the UI played since the last frame answer.

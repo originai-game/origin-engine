@@ -37,7 +37,7 @@ pub fn og_platform_take(engine: u32) -> Vec<PlatformHostCall> {
                 Some(PlatformHostCall {
                     request: id,
                     method: r.method.clone(),
-                    args: r.args.clone(),
+                    args: r.args.clone().into(),
                     tick: r.tick as f64,
                 })
             })

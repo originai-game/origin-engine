@@ -37,6 +37,19 @@
   },
   "x-og-modules": [
     {
+      "name": "wire",
+      "doc": "Open OGWire data: natural JavaScript values, with exact floats and typed arrays.",
+      "place": "namespace",
+      "publish": true,
+      "types": [
+        "WireValue"
+      ],
+      "consts": [],
+      "functions": [],
+      "interfaces": [],
+      "callbacks": []
+    },
+    {
       "name": "math",
       "doc": "Plain math values in the three.js vocabulary. They are data: the engine owns the operations, so results are identical on every host.",
       "place": "top",
@@ -1815,6 +1828,9 @@
       "place": "top",
       "publish": true,
       "types": [
+        "ReflectedKind",
+        "ReflectedToken",
+        "ReflectedField",
         "FieldOptions",
         "f32",
         "f64",
@@ -2914,7 +2930,7 @@
           "params": [
             {
               "name": "value",
-              "type": "Json",
+              "type": "WireValue",
               "optional": false,
               "doc": "The old record: its fields by name, as saved."
             },
@@ -2925,7 +2941,7 @@
               "doc": "Its entity, or null for the type's resource."
             }
           ],
-          "returns": "Json"
+          "returns": "WireValue"
         },
         {
           "name": "SplitFn",
@@ -2933,7 +2949,7 @@
           "params": [
             {
               "name": "value",
-              "type": "Json",
+              "type": "WireValue",
               "optional": false,
               "doc": "The old record."
             },
@@ -2944,7 +2960,7 @@
               "doc": "Its entity, or null for the resource."
             }
           ],
-          "returns": "Json"
+          "returns": "WireValue"
         },
         {
           "name": "MigrateFn",
@@ -3148,6 +3164,10 @@
         "EngineCreateOptions",
         "EngineAdvanceAnswer",
         "EngineFrameAnswer",
+        "EngineTextTarget",
+        "EngineCursorImage",
+        "EngineA11yUpdate",
+        "EngineA11yNode",
         "EngineCommandOutput",
         "EngineLogLine",
         "InspectorPanelEvent",
@@ -3168,7 +3188,13 @@
         "ProjectStartup",
         "GameDesc",
         "ExploreDesc",
-        "ExploreIntent"
+        "ExploreIntent",
+        "PackedLayoutField",
+        "ResourceLayout",
+        "ResourceCopy",
+        "ComponentLayout",
+        "WebAudioDecodeJob",
+        "WebVideoStreamIndex"
       ],
       "consts": [],
       "functions": [
@@ -3219,7 +3245,7 @@
               "doc": "The world, read only."
             }
           ],
-          "returns": "Json"
+          "returns": "WireValue"
         },
         {
           "name": "StartFn",
@@ -3248,6 +3274,57 @@
           "returns": "Void"
         }
       ]
+    },
+    {
+      "name": "hosttransport",
+      "doc": "Room and shared-world host transport, carried as OGWire on every engine ABI.",
+      "place": "namespace",
+      "publish": true,
+      "types": [
+        "RoomHostInfo",
+        "RoomHostCreate",
+        "RoomHostJoin",
+        "RoomHostQuick",
+        "RoomHostSend",
+        "RoomHostOp",
+        "RoomHostPeer",
+        "RoomHostJoined",
+        "RoomHostPeerJoined",
+        "RoomHostPeerLeft",
+        "RoomHostMessage",
+        "RoomHostLeft",
+        "RoomHostError",
+        "RoomHostEvent",
+        "SharedHostConnect",
+        "SharedHostMessage",
+        "SharedHostOp",
+        "SharedHostInfo",
+        "SharedHostOpen",
+        "SharedHostClosed",
+        "SharedHostRefused",
+        "SharedHostEvent"
+      ],
+      "consts": [],
+      "functions": [],
+      "interfaces": [],
+      "callbacks": []
+    },
+    {
+      "name": "memoryview",
+      "doc": "OGWire metadata around shared native memory. Column and record bytes remain\nmemory views; their headers and update ranges use these generated records.",
+      "place": "namespace",
+      "publish": true,
+      "types": [
+        "SystemTimeScale",
+        "MemoryArchetype",
+        "MemoryQueryPage",
+        "MemoryRange",
+        "MemoryColumn"
+      ],
+      "consts": [],
+      "functions": [],
+      "interfaces": [],
+      "callbacks": []
     },
     {
       "name": "transform",
@@ -4456,6 +4533,8 @@
         "MouseInfo",
         "DeadzoneDesc",
         "RumbleDesc",
+        "SavedInputSensitivity",
+        "SavedInputBindings",
         "GamepadButton",
         "GamepadAxis",
         "KeyAction",
@@ -4911,7 +4990,7 @@
         },
         {
           "name": "saveBindings",
-          "doc": "The player's settings as text to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults.",
+          "doc": "The player's settings to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults.",
           "params": [
             {
               "name": "world",
@@ -4920,7 +4999,7 @@
               "doc": "The world."
             }
           ],
-          "returns": "String",
+          "returns": "Result<SavedInputBindings>",
           "publish": true
         },
         {
@@ -4934,14 +5013,14 @@
               "doc": "The world."
             },
             {
-              "name": "text",
-              "type": "String",
+              "name": "bindings",
+              "type": "SavedInputBindings",
               "optional": false,
-              "doc": "The saved text."
+              "doc": "The saved settings."
             }
           ],
           "returns": "Result<List<String>>",
-          "returnsDoc": "A warning for each entry it could not take (that action keeps its defaults); refused for text that is not saved bindings.",
+          "returnsDoc": "A warning for each entry it could not take (that action keeps its defaults); refused for values that are not saved bindings.",
           "publish": true
         },
         {
@@ -5905,7 +5984,7 @@
         },
         {
           "name": "setShaderParam",
-          "doc": "Set a parameter of a shader material, by the name its shader declares: a number for float, two to four for vec2, vec3, vec4 and color.",
+          "doc": "Set a parameter of a shader material, by the name its shader declares: a list with one number for float, two to four for vec2, vec3, vec4 and color.",
           "params": [
             {
               "name": "world",
@@ -8299,7 +8378,7 @@
               "doc": "A handle og.load.data answered."
             }
           ],
-          "returns": "Result<Json>",
+          "returns": "Result<WireValue>",
           "returnsDoc": "Refused while it is pending, when it failed (with its reason), when read as `bytes`, or for another kind of asset.",
           "publish": true
         },
@@ -11452,7 +11531,7 @@
             },
             {
               "name": "definition",
-              "type": "Json",
+              "type": "WireValue",
               "optional": false,
               "doc": "{name, keys?, routes?, root}; root is {kind:'tree',node} or {kind:'machine',initial,states}. See file:behaviour for the generated definition schema."
             }
@@ -11484,7 +11563,7 @@
               "doc": "The key."
             }
           ],
-          "returns": "Json",
+          "returns": "WireValue",
           "returnsDoc": "A number, a boolean, a point `{x, y, z}`, an entity handle, or null for an unknown key or an agent that has not thought.",
           "publish": true
         },
@@ -11512,7 +11591,7 @@
             },
             {
               "name": "value",
-              "type": "Json",
+              "type": "WireValue",
               "optional": false,
               "doc": "The value."
             }
@@ -11940,7 +12019,7 @@
               "doc": "The variable."
             }
           ],
-          "returns": "Json",
+          "returns": "WireValue",
           "returnsDoc": "A number, a boolean, a string, or null for one nothing declares.",
           "publish": true
         },
@@ -11962,7 +12041,7 @@
             },
             {
               "name": "value",
-              "type": "Json",
+              "type": "WireValue",
               "optional": false,
               "doc": "A number, a boolean or a string."
             }
@@ -12506,7 +12585,7 @@
             },
             {
               "name": "attrs",
-              "type": "Json",
+              "type": "WireValue",
               "optional": true,
               "doc": "Its attributes: an object of at most 16 strings (up to 512 characters), numbers, booleans or null, keys a lowercase letter then letters, digits and `_`."
             }
@@ -12584,7 +12663,7 @@
             },
             {
               "name": "value",
-              "type": "Json",
+              "type": "WireValue",
               "optional": false,
               "doc": "The settings: an object, at most 64 KiB encoded."
             }
@@ -13141,7 +13220,7 @@
             },
             {
               "name": "data",
-              "type": "OneOf<Bytes,Json>",
+              "type": "WireValue",
               "optional": false,
               "doc": "What to send: a Uint8Array, or any JSON value; at most 64 KiB encoded."
             },
@@ -13298,7 +13377,7 @@
             },
             {
               "name": "args",
-              "type": "Json",
+              "type": "WireValue",
               "optional": true,
               "doc": "The arguments: an object of strings and numbers, `{ count: 3, name: \"Kai\" }`."
             }
@@ -13812,7 +13891,7 @@
         },
         {
           "name": "UiScope",
-          "doc": "Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. Re-register the same IDs on reload to preserve source values.",
+          "doc": "Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. Re-register the same IDs on reload to preserve source values. Store generics describe the game's TypeScript values without a static wire-domain constraint; source writes and checkpoints validate serialization at runtime.",
           "members": [
             {
               "name": "id",
@@ -13826,7 +13905,7 @@
               "generics": [
                 {
                   "name": "T",
-                  "bound": "Json"
+                  "bound": "WireValue"
                 }
               ],
               "params": [
@@ -13853,7 +13932,7 @@
               "generics": [
                 {
                   "name": "T",
-                  "bound": "Json"
+                  "bound": "WireValue"
                 }
               ],
               "params": [
@@ -13890,7 +13969,7 @@
                 },
                 {
                   "name": "T",
-                  "bound": "Json"
+                  "bound": "WireValue"
                 }
               ],
               "params": [
@@ -13929,7 +14008,7 @@
               "generics": [
                 {
                   "name": "T",
-                  "bound": "Json"
+                  "bound": "WireValue"
                 }
               ],
               "params": [
@@ -13950,7 +14029,7 @@
               "generics": [
                 {
                   "name": "T",
-                  "bound": "Json"
+                  "bound": "WireValue"
                 }
               ],
               "params": [
@@ -14381,7 +14460,7 @@
                   "doc": "The probe id."
                 }
               ],
-              "returns": "Option<Map<Json>>",
+              "returns": "Option<Map<WireValue>>",
               "returnsDoc": "Null for an unknown entity.",
               "publish": true
             },
@@ -14418,7 +14497,7 @@
                 },
                 {
                   "name": "value",
-                  "type": "Json",
+                  "type": "WireValue",
                   "optional": false,
                   "doc": "The new value."
                 }
@@ -14743,7 +14822,7 @@
                   "doc": "Also answer `types`: each of those records' kind (component, resource or event) and fields with their type, min, max and variants, the events among them."
                 }
               ],
-              "returns": "Json",
+              "returns": "WireValue",
               "publish": false
             },
             {
@@ -14813,7 +14892,7 @@
             },
             {
               "name": "set",
-              "doc": "Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using a JSON value. No source files change; use og set for explicit checked TS literal edits.",
+              "doc": "Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using an open OGWire value. No source files change; use og set for explicit checked TS literal edits.",
               "params": [
                 {
                   "name": "target",
@@ -14823,9 +14902,9 @@
                 },
                 {
                   "name": "value",
-                  "type": "Json",
+                  "type": "WireValue",
                   "optional": false,
-                  "doc": "New JSON value."
+                  "doc": "New reflected value."
                 }
               ],
               "returns": "ProbeSetResult",
@@ -15670,7 +15749,7 @@
             },
             {
               "name": "details",
-              "type": "Option<Json>",
+              "type": "Option<WireValue>",
               "optional": true,
               "doc": "Values worth seeing when it fails, as `{ hp, damage }`."
             }
@@ -15697,7 +15776,7 @@
             },
             {
               "name": "details",
-              "type": "Option<Json>",
+              "type": "Option<WireValue>",
               "optional": true,
               "doc": "Values worth seeing at the first time it holds."
             }
@@ -15718,7 +15797,7 @@
             },
             {
               "name": "details",
-              "type": "Option<Json>",
+              "type": "Option<WireValue>",
               "optional": true,
               "doc": "Values worth seeing the first time."
             }
@@ -15739,7 +15818,7 @@
             },
             {
               "name": "details",
-              "type": "Option<Json>",
+              "type": "Option<WireValue>",
               "optional": true,
               "doc": "Values worth seeing when it does."
             }
@@ -15754,7 +15833,7 @@
           "params": [
             {
               "name": "key",
-              "type": "Json",
+              "type": "WireValue",
               "optional": false,
               "doc": "The bucket: a string, a number, or a small object of either (`{ level, weapon }`)."
             },
@@ -18357,7 +18436,7 @@
             },
             {
               "name": "data",
-              "type": "Json",
+              "type": "WireValue",
               "optional": false,
               "doc": "{locale?: string, strings?: {[key: string]: string}, rows: [{id: string, values: {...}}]}; row IDs must be unique and nonempty; strings supplies localized base messages."
             },
@@ -18892,9 +18971,111 @@
       "functions": [],
       "interfaces": [],
       "callbacks": []
+    },
+    {
+      "name": "nativehost",
+      "doc": "Native host extras, outside the game bindings. All structured arguments and\nresults cross the JavaScript boundary as OGWire, including error values.",
+      "place": "namespace",
+      "publish": true,
+      "types": [
+        "NativeReplayHash",
+        "NativeReplayEntities",
+        "NativeReplayDiff",
+        "NativeRestartEntities",
+        "NativeRestartDiff",
+        "NativeJsxOutput",
+        "NativeUiViewport",
+        "NativeUiElement",
+        "NativeUiA11yNode",
+        "NativeUiA11y",
+        "NativeUiStats",
+        "NativeUiOverlap",
+        "NativeUiTextSource",
+        "NativeUiText",
+        "NativeUiFill",
+        "NativeUiMotion",
+        "NativeUiFrame",
+        "NativeWindowAudio",
+        "NativeProviderCall",
+        "NativeRenderFrame"
+      ],
+      "consts": [],
+      "functions": [],
+      "interfaces": [],
+      "callbacks": []
     }
   ],
   "$defs": {
+    "WireValue": {
+      "x-og-kind": "union",
+      "x-og-module": "wire",
+      "description": "A recursive open value carried directly by OGWire's primitive tags, never a wrapper object.",
+      "anyOf": [
+        {
+          "type": "null"
+        },
+        {
+          "type": "boolean"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "string"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/WireValue"
+          }
+        },
+        {
+          "$ref": "#/$defs/Vector2"
+        },
+        {
+          "$ref": "#/$defs/Vector3"
+        },
+        {
+          "$ref": "#/$defs/Quaternion"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        }
+      ]
+    },
     "Vector2": {
       "x-og-kind": "struct",
       "x-og-module": "math",
@@ -19127,6 +19308,102 @@
       ],
       "additionalProperties": false
     },
+    "ReflectedKind": {
+      "x-og-kind": "enum",
+      "x-og-module": "reflect",
+      "description": "The kind of a reflected type token.",
+      "type": "string",
+      "enum": [
+        "component",
+        "resource",
+        "event"
+      ],
+      "x-og-variants": {
+        "component": "A per-entity component record.",
+        "resource": "A world-owned singleton record.",
+        "event": "A queued event payload record."
+      }
+    },
+    "ReflectedToken": {
+      "x-og-kind": "struct",
+      "x-og-module": "reflect",
+      "description": "Reflected token metadata transported between the runtime and a host.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/ReflectedKind",
+          "description": "Whether the token names a component, resource or event."
+        },
+        "name": {
+          "type": "string",
+          "description": "Registered type name."
+        }
+      },
+      "required": [
+        "kind",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "ReflectedField": {
+      "x-og-kind": "struct",
+      "x-og-module": "reflect",
+      "description": "One declared column transported to the runtime.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Declared field name."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Scalar, handle, text or list element kind named by its field factory."
+        },
+        "default": {
+          "$ref": "#/$defs/WireValue",
+          "description": "Initial field value, encoded directly as open OGWire data."
+        },
+        "options": {
+          "$ref": "#/$defs/FieldOptions",
+          "description": "Authored bounds, units and inspector metadata."
+        },
+        "capacity": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Text capacity, or null for a field without a text capacity."
+        },
+        "list": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "List capacity in elements, or null for a scalar field."
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "default",
+        "options",
+        "capacity",
+        "list"
+      ],
+      "additionalProperties": false
+    },
     "FieldOptions": {
       "x-og-kind": "desc",
       "x-og-module": "reflect",
@@ -19355,6 +19632,7 @@
           "description": "The saved entity, or null for the resource."
         },
         "value": {
+          "$ref": "#/$defs/WireValue",
           "description": "The value's fields by name, as saved."
         }
       },
@@ -19412,6 +19690,7 @@
           "default": ""
         },
         "components": {
+          "$ref": "#/$defs/WireValue",
           "description": "Its components by type name, each a value of the type as this build declares it (`{ \"og.Transform\": {}, Chest: { gold: 5 } }`).",
           "default": null
         }
@@ -19798,6 +20077,7 @@
           "description": "Whether the callback returned normally."
         },
         "value": {
+          "$ref": "#/$defs/WireValue",
           "description": "Facts, a condition's boolean, or null for a void callback."
         },
         "reason": {
@@ -19955,6 +20235,14 @@
           "description": "Scheduled command steps remaining."
         },
         "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EngineTextTarget"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "description": "Focused text control, or null."
         },
         "copy": {
@@ -19985,7 +20273,8 @@
           "description": "Pad, low, high and duration requests."
         },
         "a11y": {
-          "description": "Reflected accessibility changes, or null."
+          "$ref": "#/$defs/EngineA11yUpdate",
+          "description": "Reflected accessibility changes; absent when unchanged or not requested."
         },
         "buffering": {
           "type": "boolean",
@@ -20000,6 +20289,14 @@
           "description": "CSS cursor keyword."
         },
         "cursorImage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EngineCursorImage"
+            },
+            {
+              "type": "null"
+            }
+          ],
           "description": "Changed cursor image, or null when removed; absent when unchanged."
         },
         "fullscreen": {
@@ -20025,6 +20322,276 @@
       },
       "required": [
         "ok"
+      ],
+      "additionalProperties": false
+    },
+    "EngineTextTarget": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "The focused text control's host overlay, in surface CSS pixels.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Retained UI node path."
+        },
+        "rect": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "Control x, y, width and height."
+        },
+        "caret": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "Caret x, y, width and height."
+        },
+        "multiline": {
+          "type": "boolean",
+          "description": "The control accepts multiple lines."
+        },
+        "selection": {
+          "type": "string",
+          "description": "Selected text; empty when nothing is selected."
+        },
+        "composing": {
+          "type": "boolean",
+          "description": "An input method is composing."
+        },
+        "type": {
+          "type": "string",
+          "description": "HTML input type; absent uses text."
+        },
+        "inputmode": {
+          "type": "string",
+          "description": "Virtual keyboard hint."
+        },
+        "autocomplete": {
+          "type": "string",
+          "description": "Autofill hint."
+        },
+        "secret": {
+          "type": "boolean",
+          "description": "Password control; absent means false."
+        }
+      },
+      "required": [
+        "path",
+        "rect",
+        "caret",
+        "multiline",
+        "selection",
+        "composing"
+      ],
+      "additionalProperties": false
+    },
+    "EngineCursorImage": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A loaded CSS cursor image and its hotspot.",
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Image width in pixels."
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Image height in pixels."
+        },
+        "rgba": {
+          "type": "string",
+          "description": "Row-major, straight-alpha sRGB RGBA8 pixels in base64."
+        },
+        "hotspot": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "minItems": 2,
+          "maxItems": 2,
+          "description": "Pointer x and y in image pixels."
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "rgba",
+        "hotspot"
+      ],
+      "additionalProperties": false
+    },
+    "EngineA11yUpdate": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "Changes for the host's accessibility mirror.",
+      "type": "object",
+      "properties": {
+        "full": {
+          "type": "boolean",
+          "description": "Replace the mirror's entire tree."
+        },
+        "focus": {
+          "type": "string",
+          "description": "Focused node path; empty for none."
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EngineA11yNode"
+          },
+          "description": "Changed nodes, including the canvas root when its children change."
+        }
+      },
+      "required": [
+        "full",
+        "focus",
+        "nodes"
+      ],
+      "additionalProperties": false
+    },
+    "EngineA11yNode": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "One changed accessibility node, including its ordered children.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Retained UI node path; the canvas root is \"0\"."
+        },
+        "role": {
+          "type": "string",
+          "description": "ARIA role."
+        },
+        "name": {
+          "type": "string",
+          "description": "Accessible name."
+        },
+        "description": {
+          "type": "string",
+          "description": "Description or placeholder; empty for none."
+        },
+        "value": {
+          "type": "string",
+          "description": "Textual value."
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Active ARIA states."
+        },
+        "valueMin": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Range minimum; null without a range."
+        },
+        "valueMax": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Range maximum; null without a range."
+        },
+        "valueNow": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Numeric value; null without a range."
+        },
+        "level": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Heading level; null for other roles."
+        },
+        "live": {
+          "type": "string",
+          "description": "Live announcement setting: polite, assertive, or empty for none."
+        },
+        "atomic": {
+          "type": "boolean",
+          "description": "Announce the live region's entire text."
+        },
+        "x": {
+          "type": "number",
+          "description": "Left edge in surface CSS pixels."
+        },
+        "y": {
+          "type": "number",
+          "description": "Top edge in surface CSS pixels."
+        },
+        "width": {
+          "type": "number",
+          "description": "Width in surface CSS pixels."
+        },
+        "height": {
+          "type": "number",
+          "description": "Height in surface CSS pixels."
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Child node paths in tree order."
+        }
+      },
+      "required": [
+        "path",
+        "role",
+        "name",
+        "description",
+        "value",
+        "states",
+        "valueMin",
+        "valueMax",
+        "valueNow",
+        "level",
+        "live",
+        "atomic",
+        "x",
+        "y",
+        "width",
+        "height",
+        "children"
       ],
       "additionalProperties": false
     },
@@ -20109,6 +20676,7 @@
           "description": "Shown row key."
         },
         "value": {
+          "$ref": "#/$defs/WireValue",
           "description": "Reflected control value."
         }
       },
@@ -20131,6 +20699,7 @@
           "description": "Values changed since the last take."
         },
         "values": {
+          "$ref": "#/$defs/WireValue",
           "description": "Panel values, or null when closed."
         }
       },
@@ -20207,6 +20776,7 @@
           "description": "Duration in microseconds."
         },
         "args": {
+          "$ref": "#/$defs/WireValue",
           "description": "Event-specific facts."
         }
       },
@@ -20913,11 +21483,1361 @@
         },
         "values": {
           "type": "array",
-          "items": {},
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
           "description": "The payloads to send, as objects of its fields. Empty: drawn from its reflection (each enum variant, a ranged integer's values, both bools, a ranged float's min, middle and max; other fields at their defaults).",
           "default": []
         }
       },
+      "additionalProperties": false
+    },
+    "PackedLayoutField": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "One field of a reflected record's packed layout, in byte offsets.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Registered field name."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Stored field kind."
+        },
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Byte offset from the start of the packed record."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Field storage size in bytes."
+        },
+        "readonly": {
+          "type": "boolean",
+          "description": "The host must not write this field."
+        },
+        "element": {
+          "type": "string",
+          "description": "A list's element kind; absent for scalar fields."
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "A list's capacity in elements."
+        },
+        "variants": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Enum cases, in stored index order."
+        }
+      },
+      "required": [
+        "name",
+        "kind",
+        "offset",
+        "size",
+        "readonly"
+      ],
+      "additionalProperties": false
+    },
+    "ResourceLayout": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "Packed resource metadata returned to a host's typed resource reader.",
+      "type": "object",
+      "properties": {
+        "epoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Live layout mutation counter used to invalidate cached views."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Packed resource size in bytes."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackedLayoutField"
+          },
+          "description": "Stored fields and their byte positions."
+        }
+      },
+      "required": [
+        "epoch",
+        "size",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "ResourceCopy": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A packed native resource memory copy and the layout it was read under.\nThe envelope is OGWire; bytes are opaque native storage, not another value format.",
+      "type": "object",
+      "properties": {
+        "epoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Live layout mutation counter used to refuse stale writes."
+        },
+        "bytes": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The resource's packed native memory."
+        }
+      },
+      "required": [
+        "epoch",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "ComponentLayout": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "Packed component metadata returned to a host's typed column reader.",
+      "type": "object",
+      "properties": {
+        "epoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Live layout mutation counter used to invalidate cached views."
+        },
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "This world's registered component id."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Packed component size in bytes per entity."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PackedLayoutField"
+          },
+          "description": "Fields sorted by name; each offset remains its packed position."
+        }
+      },
+      "required": [
+        "epoch",
+        "id",
+        "size",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "WebAudioDecodeJob": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "One sound frame queued for the web host's decoder Worker.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Decode job key, returned with the decoded samples."
+        },
+        "frame": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Frame index in the sound."
+        },
+        "qoa": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "A one-frame QOA file."
+        }
+      },
+      "required": [
+        "key",
+        "frame",
+        "qoa"
+      ],
+      "additionalProperties": false
+    },
+    "WebVideoStreamIndex": {
+      "x-og-kind": "struct",
+      "x-og-module": "game",
+      "description": "A streamed video's index handed to the web host's decoder once.",
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "number",
+          "description": "Stream key used by subsequent chunk and frame calls."
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Frame width in texels."
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Frame height in texels."
+        },
+        "codec": {
+          "type": "string",
+          "description": "WebCodecs codec string; empty for AV1."
+        },
+        "config": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Codec configuration record; empty for AV1."
+        },
+        "table": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Each frame's offset in its chunk, byte size and key-frame flag."
+        },
+        "chunkFrames": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Frames per chunk."
+        }
+      },
+      "required": [
+        "key",
+        "width",
+        "height",
+        "codec",
+        "config",
+        "table",
+        "chunkFrames"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostInfo": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "What carries rooms here, and the room named by a Play link.",
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "description": "Provider name, or `none`."
+        },
+        "join": {
+          "type": "string",
+          "description": "Room to join once; empty without a Play link."
+        }
+      },
+      "required": [
+        "host",
+        "join"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostCreate": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "A room's creation request.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Requested room name; empty lets the provider choose."
+        },
+        "capacity": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Maximum peers."
+        }
+      },
+      "required": [
+        "name",
+        "capacity"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostJoin": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "A room's join request.",
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "Room id."
+        },
+        "name": {
+          "type": "string",
+          "description": "Player name; empty for none."
+        }
+      },
+      "required": [
+        "room",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostQuick": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "A matchmaking request.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "description": "Matchmaking pool."
+        },
+        "players": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Number of peers to match."
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Timeout in milliseconds; zero waits indefinitely."
+        },
+        "name": {
+          "type": "string",
+          "description": "Player name."
+        }
+      },
+      "required": [
+        "mode",
+        "players",
+        "timeoutMs",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostSend": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "A message sent through a room provider.",
+      "type": "object",
+      "properties": {
+        "to": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Destination peer; absent broadcasts."
+        },
+        "channel": {
+          "type": "string",
+          "description": "Engine channel; absent for game messages."
+        },
+        "data": {
+          "$ref": "#/$defs/WireValue",
+          "description": "Structured message when bytes is absent."
+        },
+        "bytes": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Binary message; absent for structured data."
+        },
+        "unreliable": {
+          "type": "boolean",
+          "description": "The provider may drop or reorder this message."
+        }
+      },
+      "required": [
+        "data",
+        "unreliable"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostOp": {
+      "x-og-kind": "union",
+      "x-og-module": "hosttransport",
+      "description": "An ordered room operation from the engine to its provider.",
+      "x-og-tag": "op",
+      "oneOf": [
+        {
+          "description": "Create a room.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "create"
+            },
+            "name": {
+              "type": "string",
+              "description": "Requested room name; empty lets the provider choose."
+            },
+            "capacity": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Maximum peers."
+            }
+          },
+          "required": [
+            "op",
+            "name",
+            "capacity"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RoomHostCreate"
+        },
+        {
+          "description": "Join a room.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "join"
+            },
+            "room": {
+              "type": "string",
+              "description": "Room id."
+            },
+            "name": {
+              "type": "string",
+              "description": "Player name; empty for none."
+            }
+          },
+          "required": [
+            "op",
+            "room",
+            "name"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RoomHostJoin"
+        },
+        {
+          "description": "Find peers in a matchmaking pool.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "quick"
+            },
+            "mode": {
+              "type": "string",
+              "description": "Matchmaking pool."
+            },
+            "players": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Number of peers to match."
+            },
+            "timeoutMs": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Timeout in milliseconds; zero waits indefinitely."
+            },
+            "name": {
+              "type": "string",
+              "description": "Player name."
+            }
+          },
+          "required": [
+            "op",
+            "mode",
+            "players",
+            "timeoutMs",
+            "name"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RoomHostQuick"
+        },
+        {
+          "description": "Leave the room.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "leave"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "Send a message.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "send"
+            },
+            "to": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Destination peer; absent broadcasts."
+            },
+            "channel": {
+              "type": "string",
+              "description": "Engine channel; absent for game messages."
+            },
+            "data": {
+              "$ref": "#/$defs/WireValue",
+              "description": "Structured message when bytes is absent."
+            },
+            "bytes": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "description": "Binary message; absent for structured data."
+            },
+            "unreliable": {
+              "type": "boolean",
+              "description": "The provider may drop or reorder this message."
+            }
+          },
+          "required": [
+            "op",
+            "data",
+            "unreliable"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RoomHostSend"
+        }
+      ]
+    },
+    "RoomHostPeer": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "A peer named by a room provider.",
+      "type": "object",
+      "properties": {
+        "peer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Provider-assigned peer number."
+        },
+        "name": {
+          "type": "string",
+          "description": "Player name."
+        }
+      },
+      "required": [
+        "peer",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostJoined": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "A successful room join.",
+      "type": "object",
+      "properties": {
+        "room": {
+          "type": "string",
+          "description": "Room id."
+        },
+        "peer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "This client's peer number."
+        },
+        "peers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/RoomHostPeer"
+          },
+          "description": "Peers already present, including this client."
+        }
+      },
+      "required": [
+        "room",
+        "peer",
+        "peers"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostPeerJoined": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "Another peer joined, possibly returning after a lost connection.",
+      "type": "object",
+      "properties": {
+        "peer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "New peer number."
+        },
+        "name": {
+          "type": "string",
+          "description": "Player name."
+        },
+        "was": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Previous peer number, when the provider verified a returning peer."
+        }
+      },
+      "required": [
+        "peer",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostPeerLeft": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "A peer left the room.",
+      "type": "object",
+      "properties": {
+        "peer": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Departed peer number."
+        }
+      },
+      "required": [
+        "peer"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostMessage": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "A message received from a room provider.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Sender's peer number."
+        },
+        "channel": {
+          "type": "string",
+          "description": "Engine channel; absent for game messages."
+        },
+        "data": {
+          "$ref": "#/$defs/WireValue",
+          "description": "Structured message when bytes is absent."
+        },
+        "bytes": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Binary message; absent for structured data."
+        }
+      },
+      "required": [
+        "from",
+        "data"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostLeft": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "The room connection ended.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "description": "Departure reason."
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostError": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "A room operation was refused.",
+      "type": "object",
+      "properties": {
+        "op": {
+          "type": "string",
+          "description": "Operation being answered."
+        },
+        "code": {
+          "type": "string",
+          "description": "Machine-readable refusal."
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable reason."
+        }
+      },
+      "required": [
+        "op",
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "RoomHostEvent": {
+      "x-og-kind": "union",
+      "x-og-module": "hosttransport",
+      "description": "An ordered room event from its provider to the engine.",
+      "x-og-tag": "type",
+      "oneOf": [
+        {
+          "description": "This client joined.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "joined"
+            },
+            "room": {
+              "type": "string",
+              "description": "Room id."
+            },
+            "peer": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "This client's peer number."
+            },
+            "peers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/RoomHostPeer"
+              },
+              "description": "Peers already present, including this client."
+            }
+          },
+          "required": [
+            "type",
+            "room",
+            "peer",
+            "peers"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RoomHostJoined"
+        },
+        {
+          "description": "Another peer joined.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "peer_joined"
+            },
+            "peer": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "New peer number."
+            },
+            "name": {
+              "type": "string",
+              "description": "Player name."
+            },
+            "was": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Previous peer number, when the provider verified a returning peer."
+            }
+          },
+          "required": [
+            "type",
+            "peer",
+            "name"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RoomHostPeerJoined"
+        },
+        {
+          "description": "A peer departed.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "peer_left"
+            },
+            "peer": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Departed peer number."
+            }
+          },
+          "required": [
+            "type",
+            "peer"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RoomHostPeerLeft"
+        },
+        {
+          "description": "A peer sent a message.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "message"
+            },
+            "from": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Sender's peer number."
+            },
+            "channel": {
+              "type": "string",
+              "description": "Engine channel; absent for game messages."
+            },
+            "data": {
+              "$ref": "#/$defs/WireValue",
+              "description": "Structured message when bytes is absent."
+            },
+            "bytes": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "description": "Binary message; absent for structured data."
+            }
+          },
+          "required": [
+            "type",
+            "from",
+            "data"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RoomHostMessage"
+        },
+        {
+          "description": "This client left.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "left"
+            },
+            "reason": {
+              "type": "string",
+              "description": "Departure reason."
+            }
+          },
+          "required": [
+            "type",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RoomHostLeft"
+        },
+        {
+          "description": "An operation was refused.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "error"
+            },
+            "op": {
+              "type": "string",
+              "description": "Operation being answered."
+            },
+            "code": {
+              "type": "string",
+              "description": "Machine-readable refusal."
+            },
+            "message": {
+              "type": "string",
+              "description": "Human-readable reason."
+            }
+          },
+          "required": [
+            "type",
+            "op",
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RoomHostError"
+        }
+      ]
+    },
+    "SharedHostConnect": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "Ask the shared-world session provider for a connection.",
+      "type": "object",
+      "properties": {
+        "world": {
+          "type": "string",
+          "description": "World id."
+        },
+        "reconnect": {
+          "type": "boolean",
+          "description": "Reconnecting after a lost connection."
+        }
+      },
+      "required": [
+        "world",
+        "reconnect"
+      ],
+      "additionalProperties": false
+    },
+    "SharedHostMessage": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "One binary shared-world protocol message.",
+      "type": "object",
+      "properties": {
+        "bytes": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Raw protocol bytes, never base64 on the ABI."
+        }
+      },
+      "required": [
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "SharedHostOp": {
+      "x-og-kind": "union",
+      "x-og-module": "hosttransport",
+      "description": "An ordered shared-world operation for its host.",
+      "x-og-tag": "op",
+      "oneOf": [
+        {
+          "description": "Open a new connection through the session provider.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "connect"
+            },
+            "world": {
+              "type": "string",
+              "description": "World id."
+            },
+            "reconnect": {
+              "type": "boolean",
+              "description": "Reconnecting after a lost connection."
+            }
+          },
+          "required": [
+            "op",
+            "world",
+            "reconnect"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "SharedHostConnect"
+        },
+        {
+          "description": "Send a protocol message on the open connection.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "send"
+            },
+            "bytes": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "description": "Raw protocol bytes, never base64 on the ABI."
+            }
+          },
+          "required": [
+            "op",
+            "bytes"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "SharedHostMessage"
+        },
+        {
+          "description": "Close the connection without reporting a loss.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "close"
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "SharedHostInfo": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "What carries shared-world sessions here.",
+      "type": "object",
+      "properties": {
+        "host": {
+          "type": "string",
+          "description": "Provider name, or `none`."
+        }
+      },
+      "required": [
+        "host"
+      ],
+      "additionalProperties": false
+    },
+    "SharedHostOpen": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "An opened shared-world connection.",
+      "type": "object",
+      "properties": {
+        "transport": {
+          "type": "string",
+          "description": "Transport name (`ws` or `wt`)."
+        },
+        "token": {
+          "type": "string",
+          "description": "Provider credential, sent unchanged and never journaled."
+        }
+      },
+      "required": [
+        "transport",
+        "token"
+      ],
+      "additionalProperties": false
+    },
+    "SharedHostClosed": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "A shared-world connection was lost.",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "description": "Human-readable reason."
+        }
+      },
+      "required": [
+        "reason"
+      ],
+      "additionalProperties": false
+    },
+    "SharedHostRefused": {
+      "x-og-kind": "struct",
+      "x-og-module": "hosttransport",
+      "description": "A session provider refused a connection.",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Machine-readable refusal."
+        },
+        "message": {
+          "type": "string",
+          "description": "Human-readable reason."
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "additionalProperties": false
+    },
+    "SharedHostEvent": {
+      "x-og-kind": "union",
+      "x-og-module": "hosttransport",
+      "description": "Shared-world host input, applied next tick and journaled without credentials.",
+      "x-og-tag": "type",
+      "oneOf": [
+        {
+          "description": "Name the session provider.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "host"
+            },
+            "host": {
+              "type": "string",
+              "description": "Provider name, or `none`."
+            }
+          },
+          "required": [
+            "type",
+            "host"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "SharedHostInfo"
+        },
+        {
+          "description": "A connection opened.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "open"
+            },
+            "transport": {
+              "type": "string",
+              "description": "Transport name (`ws` or `wt`)."
+            },
+            "token": {
+              "type": "string",
+              "description": "Provider credential, sent unchanged and never journaled."
+            }
+          },
+          "required": [
+            "type",
+            "transport",
+            "token"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "SharedHostOpen"
+        },
+        {
+          "description": "A protocol message arrived.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "message"
+            },
+            "bytes": {
+              "type": "array",
+              "items": {
+                "type": "number"
+              },
+              "description": "Raw protocol bytes, never base64 on the ABI."
+            }
+          },
+          "required": [
+            "type",
+            "bytes"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "SharedHostMessage"
+        },
+        {
+          "description": "A connection was lost.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "closed"
+            },
+            "reason": {
+              "type": "string",
+              "description": "Human-readable reason."
+            }
+          },
+          "required": [
+            "type",
+            "reason"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "SharedHostClosed"
+        },
+        {
+          "description": "The session provider refused a connection.",
+          "type": "object",
+          "properties": {
+            "type": {
+              "const": "refused"
+            },
+            "code": {
+              "type": "string",
+              "description": "Machine-readable refusal."
+            },
+            "message": {
+              "type": "string",
+              "description": "Human-readable reason."
+            }
+          },
+          "required": [
+            "type",
+            "code",
+            "message"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "SharedHostRefused"
+        }
+      ]
+    },
+    "SystemTimeScale": {
+      "x-og-kind": "struct",
+      "x-og-module": "memoryview",
+      "description": "Time-scale facts delivered to a system callback.",
+      "type": "object",
+      "properties": {
+        "scale": {
+          "type": "number",
+          "description": "Authored simulation time multiplier, read as the game's number."
+        },
+        "hitStopTicks": {
+          "type": "number",
+          "description": "Remaining hit-stop ticks."
+        },
+        "scaledDt": {
+          "type": "number",
+          "description": "This tick's scaled seconds."
+        },
+        "scaledElapsed": {
+          "type": "number",
+          "description": "Accumulated scaled seconds."
+        }
+      },
+      "required": [
+        "scale",
+        "hitStopTicks",
+        "scaledDt",
+        "scaledElapsed"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryArchetype": {
+      "x-og-kind": "struct",
+      "x-og-module": "memoryview",
+      "description": "One archetype's shared-memory views.",
+      "type": "object",
+      "properties": {
+        "view": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The engine's view handle."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Live rows."
+        },
+        "types": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "description": "Registered component ids in this archetype."
+        }
+      },
+      "required": [
+        "view",
+        "count",
+        "types"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryQueryPage": {
+      "x-og-kind": "struct",
+      "x-og-module": "memoryview",
+      "description": "A page of query metadata written to the shared buffer as OGWire.",
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Total archetypes; request another page when more remain."
+        },
+        "tick": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Simulation tick these views belong to."
+        },
+        "epoch": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Live layout mutation counter."
+        },
+        "archetypes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MemoryArchetype"
+          },
+          "description": "Views fitting in this page."
+        }
+      },
+      "required": [
+        "total",
+        "tick",
+        "epoch",
+        "archetypes"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryRange": {
+      "x-og-kind": "struct",
+      "x-og-module": "memoryview",
+      "description": "A named component field's native byte range in a partial write.",
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Byte offset within the packed component."
+        },
+        "size": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Bytes to copy from shared memory."
+        }
+      },
+      "required": [
+        "offset",
+        "size"
+      ],
+      "additionalProperties": false
+    },
+    "MemoryColumn": {
+      "x-og-kind": "struct",
+      "x-og-module": "memoryview",
+      "description": "One zero-copy column's metadata; the column bytes are not serialized.",
+      "type": "object",
+      "properties": {
+        "address": {
+          "type": "number",
+          "description": "Native pointer or wasm byte offset, an integer at most 2^53 - 1."
+        },
+        "length": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Column size in bytes."
+        },
+        "writable": {
+          "type": "boolean",
+          "description": "Whether the runtime borrowed this column for writing."
+        }
+      },
+      "required": [
+        "address",
+        "length",
+        "writable"
+      ],
       "additionalProperties": false
     },
     "Transform": {
@@ -30702,6 +32622,87 @@
           "x-og-unit": "ms"
         }
       },
+      "additionalProperties": false
+    },
+    "SavedInputSensitivity": {
+      "x-og-kind": "struct",
+      "x-og-module": "input",
+      "description": "One saved sensitivity, under its action's name.",
+      "type": "object",
+      "properties": {
+        "device": {
+          "$ref": "#/$defs/InputDevice",
+          "description": "Device class."
+        },
+        "scale": {
+          "type": "number",
+          "description": "Analog multiplier.",
+          "default": 1
+        },
+        "invertX": {
+          "type": "boolean",
+          "description": "Inverted x axis."
+        },
+        "invertY": {
+          "type": "boolean",
+          "description": "Inverted y axis."
+        }
+      },
+      "required": [
+        "device",
+        "scale",
+        "invertX",
+        "invertY"
+      ],
+      "additionalProperties": false
+    },
+    "SavedInputBindings": {
+      "x-og-kind": "struct",
+      "x-og-module": "input",
+      "description": "The player's rebound actions and settings, including actions not defined yet.",
+      "type": "object",
+      "properties": {
+        "bindings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/InputBinding"
+            }
+          },
+          "description": "Rebound slots by action name."
+        },
+        "toggles": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "description": "Toggle choices by action name."
+        },
+        "deadzones": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DeadzoneDesc"
+          },
+          "description": "Pads with non-default dead zones."
+        },
+        "sensitivity": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/SavedInputSensitivity"
+            }
+          },
+          "description": "Non-default sensitivity by action name."
+        }
+      },
+      "required": [
+        "bindings",
+        "toggles",
+        "deadzones",
+        "sensitivity"
+      ],
       "additionalProperties": false
     },
     "GamepadButton": {
@@ -43232,7 +45233,7 @@
       "properties": {
         "kind": {
           "type": "string",
-          "description": "`uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack) or `data` (og.load.data). A journal without kinds holds uncooked loads."
+          "description": "`uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack) or `data` (og.load.data)."
         },
         "request": {
           "type": "integer",
@@ -56943,6 +58944,7 @@
           "description": "running, success or failure."
         },
         "blackboard": {
+          "$ref": "#/$defs/WireValue",
           "description": "Its blackboard, keys to numbers, booleans, points and entity handles."
         },
         "sees": {
@@ -57247,10 +59249,12 @@
           "default": ""
         },
         "cast": {
+          "$ref": "#/$defs/WireValue",
           "description": "Speaker ids to the entities playing them, `{ smith: entity }`: SpeakerView.entity (for a speech bubble or a camera).",
           "default": null
         },
         "vars": {
+          "$ref": "#/$defs/WireValue",
           "description": "Starting values for #og-local variables, `{ mood: 2 }`.",
           "default": null
         },
@@ -57366,6 +59370,7 @@
           "description": "Its i18n key."
         },
         "args": {
+          "$ref": "#/$defs/WireValue",
           "description": "The arguments its text was resolved with."
         },
         "enabled": {
@@ -57381,6 +59386,7 @@
           "description": "The reason's i18n key."
         },
         "reasonArgs": {
+          "$ref": "#/$defs/WireValue",
           "description": "The arguments the reason was resolved with."
         },
         "visited": {
@@ -57403,6 +59409,7 @@
           "description": "Its check, if it has one."
         },
         "tags": {
+          "$ref": "#/$defs/WireValue",
           "description": "Its hashtags by name: `#hotspot:knife` is `{ hotspot: \"knife\" }`, `#default` is `{ default: \"\" }` (the line's own `#line` included)."
         }
       },
@@ -57520,6 +59527,7 @@
           "description": "The line's i18n key."
         },
         "args": {
+          "$ref": "#/$defs/WireValue",
           "description": "The arguments it was resolved with (evaluated when it was shown)."
         },
         "text": {
@@ -57669,6 +59677,7 @@
           "description": "Its i18n key."
         },
         "tags": {
+          "$ref": "#/$defs/WireValue",
           "description": "Its hashtags, as ChoiceView.tags."
         },
         "to": {
@@ -57699,6 +59708,7 @@
           "description": "Its title."
         },
         "headers": {
+          "$ref": "#/$defs/WireValue",
           "description": "Its normalized metadata, `{ title: \"kitchen\", \"og-flow\": \"base/segments/kitchen\" }`."
         },
         "choices": {
@@ -57749,6 +59759,7 @@
           "description": "Its i18n key."
         },
         "args": {
+          "$ref": "#/$defs/WireValue",
           "description": "Its arguments."
         },
         "text": {
@@ -57887,6 +59898,7 @@
           "description": "The line's i18n key."
         },
         "args": {
+          "$ref": "#/$defs/WireValue",
           "description": "The arguments it was resolved with (evaluated when it was said, world reads included)."
         },
         "text": {
@@ -58226,6 +60238,7 @@
           "default": ""
         },
         "value": {
+          "$ref": "#/$defs/WireValue",
           "description": "Any JSON value, at most 64 KiB encoded.",
           "default": null
         },
@@ -58362,6 +60375,7 @@
           "default": ""
         },
         "meta": {
+          "$ref": "#/$defs/WireValue",
           "description": "What a title screen shows of the slot (`{ place, hour }`), kept in the manifest so loadSlot with metaOnly reads it without the parts: any JSON, at most 4 KiB encoded.",
           "default": null
         }
@@ -58470,6 +60484,7 @@
           "description": "The provider method."
         },
         "args": {
+          "$ref": "#/$defs/WireValue",
           "description": "The method's arguments, including provider-defined values."
         },
         "tick": {
@@ -58528,6 +60543,7 @@
           "description": "Whether it succeeded; an absent discriminator is refused."
         },
         "data": {
+          "$ref": "#/$defs/WireValue",
           "description": "The provider-defined answer on success."
         },
         "error": {
@@ -58559,6 +60575,7 @@
           "description": "Its kind; an absent kind is refused."
         },
         "data": {
+          "$ref": "#/$defs/WireValue",
           "description": "The provider-defined notice data."
         },
         "time": {
@@ -58596,6 +60613,7 @@
           "description": "Whether it succeeded."
         },
         "data": {
+          "$ref": "#/$defs/WireValue",
           "description": "The answer (see each function); null on failure."
         },
         "error": {
@@ -58754,6 +60772,7 @@
           "description": "`purchase`, `entitlements`, `invite`, `catalog` or `host`."
         },
         "data": {
+          "$ref": "#/$defs/WireValue",
           "description": "What it carries (see og.PlatformNoticeKind)."
         },
         "tick": {
@@ -58892,6 +60911,7 @@
           "default": ""
         },
         "payload": {
+          "$ref": "#/$defs/WireValue",
           "description": "What the game hands the invited player (a room id, a level): any JSON, at most 1 KiB encoded; their og.platform.invites carries it back.",
           "default": null
         }
@@ -58949,6 +60969,7 @@
           "description": "The call an answer answers; 0 for the others."
         },
         "value": {
+          "$ref": "#/$defs/WireValue",
           "description": "What was handed, with the time the host gave it: the host's info, the answer or the notice."
         }
       },
@@ -59120,13 +61141,16 @@
           "description": "The tick it was delivered at."
         },
         "data": {
+          "$ref": "#/$defs/WireValue",
           "description": "What it carries, when it was sent as a JSON value; null when it was sent as bytes."
         },
         "bytes": {
           "anyOf": [
             {
-              "type": "string",
-              "contentEncoding": "base64"
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
             },
             {
               "type": "null"
@@ -61553,6 +63577,7 @@
           "description": "Stable store ID."
         },
         "value": {
+          "$ref": "#/$defs/WireValue",
           "description": "Serializable source data."
         }
       },
@@ -62149,6 +64174,7 @@
           "description": "The named entities."
         },
         "facts": {
+          "$ref": "#/$defs/WireValue",
           "description": "What GameDesc.facts returned, or null."
         }
       },
@@ -62780,7 +64806,9 @@
       "properties": {
         "results": {
           "type": "array",
-          "items": {},
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
           "description": "The answers, in order."
         },
         "refused": {
@@ -63344,6 +65372,7 @@
           "description": "A line a reader skims: `pointer down 320,180`, `tap:Play`, `title > shop`, `violation hp-positive`, `fail state:started==true`."
         },
         "detail": {
+          "$ref": "#/$defs/WireValue",
           "description": "The whole of it: the input event, the step's action and args, the screens before and after, the assertion event, the ExpectResult."
         }
       },
@@ -63647,7 +65676,9 @@
         },
         "values": {
           "type": "array",
-          "items": {},
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
           "description": "The values to try, in order.",
           "default": []
         },
@@ -63682,6 +65713,7 @@
       "type": "object",
       "properties": {
         "value": {
+          "$ref": "#/$defs/WireValue",
           "description": "The value patched in."
         },
         "tick": {
@@ -64071,10 +66103,13 @@
         },
         "components": {
           "type": "object",
-          "additionalProperties": {},
+          "additionalProperties": {
+            "$ref": "#/$defs/WireValue"
+          },
           "description": "Each component's field values, by component name."
         },
         "render": {
+          "$ref": "#/$defs/WireValue",
           "description": "Renderer-owned state for this entity (mesh/sprite bounds, LOD, active clip); absent without a renderer."
         },
         "prefab": {
@@ -64476,6 +66511,7 @@
           "description": "The surface the bounds are on; null without a UI module."
         },
         "style": {
+          "$ref": "#/$defs/WireValue",
           "description": "Active UI style pack and theme summary; null without a UI module."
         },
         "elements": {
@@ -64517,12 +66553,15 @@
           "description": "The first divergent tick: og.Time.tick of the two worlds that differ."
         },
         "local": {
+          "$ref": "#/$defs/WireValue",
           "description": "This peer: `{ peer, player, hash }`."
         },
         "remote": {
+          "$ref": "#/$defs/WireValue",
           "description": "The other peer: `{ peer, player, hash }`."
         },
         "diff": {
+          "$ref": "#/$defs/WireValue",
           "description": "What differs: `{ components: [{ entity, component, fields: [{ field, local, remote }] }], entities: { onlyLocal, onlyRemote }, resources, events, blocks, allocator }`, in the local world's entity order; `{ pending }` until the other peer's snapshot arrived."
         }
       },
@@ -64548,6 +66587,7 @@
           "description": "The tick."
         },
         "layers": {
+          "$ref": "#/$defs/WireValue",
           "description": "The layer stack; empty without a UI module."
         }
       },
@@ -64570,6 +66610,7 @@
           "description": "The tick."
         },
         "motion": {
+          "$ref": "#/$defs/WireValue",
           "description": "The moving elements; empty without a UI module."
         }
       },
@@ -64590,6 +66631,7 @@
           "description": "The dump's name, as DumpDesc.what named it."
         },
         "data": {
+          "$ref": "#/$defs/WireValue",
           "description": "What the subsystem reported; its shape is the subsystem's."
         }
       },
@@ -64686,10 +66728,13 @@
             },
             "components": {
               "type": "object",
-              "additionalProperties": {},
+              "additionalProperties": {
+                "$ref": "#/$defs/WireValue"
+              },
               "description": "Each component's field values, by component name."
             },
             "render": {
+              "$ref": "#/$defs/WireValue",
               "description": "Renderer-owned state for this entity (mesh/sprite bounds, LOD, active clip); absent without a renderer."
             },
             "prefab": {
@@ -64735,6 +66780,7 @@
               "description": "The surface the bounds are on; null without a UI module."
             },
             "style": {
+              "$ref": "#/$defs/WireValue",
               "description": "Active UI style pack and theme summary; null without a UI module."
             },
             "elements": {
@@ -64779,12 +66825,15 @@
               "description": "The first divergent tick: og.Time.tick of the two worlds that differ."
             },
             "local": {
+              "$ref": "#/$defs/WireValue",
               "description": "This peer: `{ peer, player, hash }`."
             },
             "remote": {
+              "$ref": "#/$defs/WireValue",
               "description": "The other peer: `{ peer, player, hash }`."
             },
             "diff": {
+              "$ref": "#/$defs/WireValue",
               "description": "What differs: `{ components: [{ entity, component, fields: [{ field, local, remote }] }], entities: { onlyLocal, onlyRemote }, resources, events, blocks, allocator }`, in the local world's entity order; `{ pending }` until the other peer's snapshot arrived."
             }
           },
@@ -64856,6 +66905,7 @@
               "description": "The tick."
             },
             "layers": {
+              "$ref": "#/$defs/WireValue",
               "description": "The layer stack; empty without a UI module."
             }
           },
@@ -64881,6 +66931,7 @@
               "description": "The tick."
             },
             "motion": {
+              "$ref": "#/$defs/WireValue",
               "description": "The moving elements; empty without a UI module."
             }
           },
@@ -64904,6 +66955,7 @@
               "description": "The dump's name, as DumpDesc.what named it."
             },
             "data": {
+              "$ref": "#/$defs/WireValue",
               "description": "What the subsystem reported; its shape is the subsystem's."
             }
           },
@@ -65458,9 +67510,11 @@
           "description": "The outcome."
         },
         "expected": {
+          "$ref": "#/$defs/WireValue",
           "description": "What was expected."
         },
         "observed": {
+          "$ref": "#/$defs/WireValue",
           "description": "What was there."
         },
         "reason": {
@@ -65605,6 +67659,7 @@
           "description": "True when the target was read."
         },
         "value": {
+          "$ref": "#/$defs/WireValue",
           "description": "The read value, when ok is true."
         },
         "error": {
@@ -67851,6 +69906,7 @@
           "description": "The bucket of an each, as text; empty otherwise."
         },
         "details": {
+          "$ref": "#/$defs/WireValue",
           "description": "What the call passed as details (null for none)."
         },
         "tick": {
@@ -68064,9 +70120,11 @@
           "description": "The field."
         },
         "value": {
+          "$ref": "#/$defs/WireValue",
           "description": "What was there (a NaN or an infinity as text)."
         },
         "expected": {
+          "$ref": "#/$defs/WireValue",
           "description": "What was expected: a range, live, finite, the bounds."
         },
         "message": {
@@ -68074,6 +70132,7 @@
           "description": "What went wrong, in words."
         },
         "details": {
+          "$ref": "#/$defs/WireValue",
           "description": "What the call passed as details."
         },
         "failures": {
@@ -68224,6 +70283,7 @@
           "description": "An each's bucket."
         },
         "details": {
+          "$ref": "#/$defs/WireValue",
           "description": "What the call passed as details."
         },
         "entity": {
@@ -68260,6 +70320,7 @@
           "description": "A violation's field."
         },
         "value": {
+          "$ref": "#/$defs/WireValue",
           "description": "A violation's value."
         },
         "message": {
@@ -73005,6 +75066,7 @@
           "description": "The flow node to resume at."
         },
         "vars": {
+          "$ref": "#/$defs/WireValue",
           "description": "Snapshot of story variables at this node."
         }
       },
@@ -73027,6 +75089,7 @@
           "default": ""
         },
         "vars": {
+          "$ref": "#/$defs/WireValue",
           "description": "Optional story variables to apply before entering `node` (null/omitted keeps current variables).",
           "default": null
         }
@@ -75677,6 +77740,942 @@
         "total",
         "pending",
         "formats"
+      ],
+      "additionalProperties": false
+    },
+    "NativeReplayHash": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "Portable world hash and the table used when the caller requested discovery.",
+      "type": "object",
+      "properties": {
+        "hash": {
+          "type": "string",
+          "description": "Sixteen hexadecimal digits."
+        },
+        "table": {
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Type names mapped to their fields; null when the caller supplied a table."
+        }
+      },
+      "required": [
+        "hash",
+        "table"
+      ],
+      "additionalProperties": false
+    },
+    "NativeReplayEntities": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "Entities present on only one side of a replay comparison.",
+      "type": "object",
+      "properties": {
+        "onlyLocal": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Entity ids present only in the recorded snapshot."
+        },
+        "onlyRemote": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Entity ids present only in the current world."
+        }
+      },
+      "required": [
+        "onlyLocal",
+        "onlyRemote"
+      ],
+      "additionalProperties": false
+    },
+    "NativeReplayDiff": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "Replay comparison. Record changes contain reflected game fields and values;\nmodule changes contain the owning module's report.",
+      "type": "object",
+      "properties": {
+        "differs": {
+          "type": "boolean",
+          "description": "At least one compared part differs."
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Component changes with reflected field values."
+        },
+        "entities": {
+          "$ref": "#/$defs/NativeReplayEntities",
+          "description": "Entities absent from one side of the comparison."
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Resource changes with reflected field values."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Event queue changes."
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Module-owned snapshot block changes."
+        },
+        "allocator": {
+          "type": "boolean",
+          "description": "Entity allocator slots or free lists differ."
+        },
+        "truncated": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Changes omitted after the report's limit."
+        }
+      },
+      "required": [
+        "differs",
+        "components",
+        "entities",
+        "resources",
+        "events",
+        "blocks",
+        "allocator",
+        "truncated"
+      ],
+      "additionalProperties": false
+    },
+    "NativeRestartEntities": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "Entities that could not be paired across a restart.",
+      "type": "object",
+      "properties": {
+        "missing": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Fresh-start entity paths absent after restart."
+        },
+        "extra": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Restarted entity paths absent from a fresh start."
+        }
+      },
+      "required": [
+        "missing",
+        "extra"
+      ],
+      "additionalProperties": false
+    },
+    "NativeRestartDiff": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "Structural restart comparison; record and module details carry reflected values.",
+      "type": "object",
+      "properties": {
+        "differs": {
+          "type": "boolean",
+          "description": "At least one compared part differs."
+        },
+        "hash": {
+          "type": "string",
+          "description": "The restarted world's structural hash, as sixteen hexadecimal digits."
+        },
+        "startHash": {
+          "type": "string",
+          "description": "The fresh-start world's structural hash, as sixteen hexadecimal digits."
+        },
+        "components": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Component changes with reflected field values."
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Name changes for paired entities."
+        },
+        "entities": {
+          "$ref": "#/$defs/NativeRestartEntities",
+          "description": "Entities that could not be paired."
+        },
+        "resources": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Resource changes with reflected field values."
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Event queue changes, including the first differing payload."
+        },
+        "blocks": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Module block changes not reported by entity."
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Module-owned per-entity and global record changes."
+        },
+        "unchecked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Module blocks not compared, each with its reason."
+        },
+        "truncated": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Changes omitted after the report's limit."
+        },
+        "kept": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Authored kept fields and their fresh-start and restarted values."
+        }
+      },
+      "required": [
+        "differs",
+        "hash",
+        "startHash",
+        "components",
+        "names",
+        "entities",
+        "resources",
+        "events",
+        "blocks",
+        "records",
+        "unchecked",
+        "truncated",
+        "kept"
+      ],
+      "additionalProperties": false
+    },
+    "NativeJsxOutput": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "Compiled JavaScript and its external source-map document (JSON text).",
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string",
+          "description": "Compiled JavaScript module text."
+        },
+        "map": {
+          "type": "string",
+          "description": "Source-map JSON document text."
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Compiler diagnostics that did not refuse the module."
+        }
+      },
+      "required": [
+        "code",
+        "map",
+        "warnings"
+      ],
+      "additionalProperties": false
+    },
+    "NativeUiViewport": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "UI-check viewport facts, in CSS pixels.",
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "description": "Viewport width in CSS pixels."
+        },
+        "height": {
+          "type": "number",
+          "description": "Viewport height in CSS pixels."
+        },
+        "dpr": {
+          "type": "number",
+          "description": "Device pixels per CSS pixel."
+        },
+        "safeArea": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Left, top, right, bottom."
+        },
+        "coarsePointer": {
+          "type": "boolean",
+          "description": "The primary pointer is coarse, such as a finger."
+        },
+        "highContrast": {
+          "type": "boolean",
+          "description": "The host prefers increased contrast."
+        },
+        "reducedMotion": {
+          "type": "boolean",
+          "description": "The active theme reduces motion."
+        },
+        "covered": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "x, y, width, height."
+        },
+        "breakpoint": {
+          "type": "string",
+          "description": "The viewport's active named breakpoint."
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "dpr",
+        "safeArea",
+        "coarsePointer",
+        "highContrast",
+        "reducedMotion",
+        "covered",
+        "breakpoint"
+      ],
+      "additionalProperties": false
+    },
+    "NativeUiElement": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "A laid-out UI element. Detail is the UI module's open inspection properties.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Stable element id."
+        },
+        "parent": {
+          "type": "string",
+          "description": "Parent id; empty for a root."
+        },
+        "path": {
+          "type": "string",
+          "description": "Full path through the UI tree."
+        },
+        "kind": {
+          "type": "string",
+          "description": "Element kind, such as button or label."
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "The control refuses interaction."
+        },
+        "clipped": {
+          "type": "boolean",
+          "description": "A container or the surface clips part of the element."
+        },
+        "text": {
+          "type": "string",
+          "description": "Displayed text; empty for none."
+        },
+        "role": {
+          "type": "string",
+          "description": "Accessibility role; empty for a presentational element."
+        },
+        "name": {
+          "type": "string",
+          "description": "Accessible name."
+        },
+        "value": {
+          "type": "string",
+          "description": "Current control value as text."
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Active accessibility states."
+        },
+        "opaque": {
+          "type": "boolean",
+          "description": "The element draws an opaque background over its bounds."
+        },
+        "x": {
+          "type": "number",
+          "description": "Left edge in CSS pixels."
+        },
+        "y": {
+          "type": "number",
+          "description": "Top edge in CSS pixels."
+        },
+        "width": {
+          "type": "number",
+          "description": "Visible width in CSS pixels."
+        },
+        "height": {
+          "type": "number",
+          "description": "Visible height in CSS pixels."
+        },
+        "detail": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/WireValue"
+          },
+          "description": "Module-owned inspection properties, including source and bindings."
+        }
+      },
+      "required": [
+        "id",
+        "parent",
+        "path",
+        "kind",
+        "disabled",
+        "clipped",
+        "text",
+        "role",
+        "name",
+        "value",
+        "states",
+        "opaque",
+        "x",
+        "y",
+        "width",
+        "height",
+        "detail"
+      ],
+      "additionalProperties": false
+    },
+    "NativeUiA11yNode": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "One accessible element and its rectangle.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Full element path."
+        },
+        "role": {
+          "type": "string",
+          "description": "Accessibility role."
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Active accessibility states."
+        },
+        "rect": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Visible x, y, width and height in CSS pixels."
+        }
+      },
+      "required": [
+        "path",
+        "role",
+        "states",
+        "rect"
+      ],
+      "additionalProperties": false
+    },
+    "NativeUiA11y": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "The complete accessibility reading for a UI-check frame.",
+      "type": "object",
+      "properties": {
+        "focused": {
+          "type": "string",
+          "description": "Focused element path; empty without focus."
+        },
+        "focusOrder": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Focusable element paths in navigation order."
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeUiA11yNode"
+          },
+          "description": "Elements with accessibility roles."
+        }
+      },
+      "required": [
+        "focused",
+        "focusOrder",
+        "nodes"
+      ],
+      "additionalProperties": false
+    },
+    "NativeUiStats": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "Layout work reported with the UI frame.",
+      "type": "object",
+      "properties": {
+        "elements": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Elements present in the reading."
+        },
+        "rebuilt": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Elements rebuilt for the frame."
+        },
+        "laidOut": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Elements laid out for the frame."
+        },
+        "keptCommands": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Retained paint commands."
+        }
+      },
+      "required": [
+        "elements",
+        "rebuilt",
+        "laidOut",
+        "keptCommands"
+      ],
+      "additionalProperties": false
+    },
+    "NativeUiOverlap": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "An overlap observed by the renderer.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Path of the observed element."
+        },
+        "other": {
+          "type": "string",
+          "description": "Path of the overlapping element."
+        },
+        "rect": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Intersection x, y, width and height in CSS pixels."
+        },
+        "inFlow": {
+          "type": "boolean",
+          "description": "The overlapping elements participate in normal layout flow."
+        }
+      },
+      "required": [
+        "path",
+        "other",
+        "rect",
+        "inFlow"
+      ],
+      "additionalProperties": false
+    },
+    "NativeUiTextSource": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "The element that emitted a drawn text line.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Emitting element path, or null after it departed."
+        },
+        "clipped": {
+          "type": "boolean",
+          "description": "The emitting element is clipped."
+        }
+      },
+      "required": [
+        "path",
+        "clipped"
+      ],
+      "additionalProperties": false
+    },
+    "NativeUiText": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "A drawn text line, in CSS pixels and linear RGBA.",
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string",
+          "description": "Text as drawn."
+        },
+        "size": {
+          "type": "number",
+          "description": "Font size in CSS pixels."
+        },
+        "bounds": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Line x, y, width and height in CSS pixels."
+        },
+        "clip": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Clip x, y, width and height in CSS pixels."
+        },
+        "color": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Linear red, green, blue and alpha."
+        },
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NativeUiTextSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Emitting element metadata, or null when unavailable."
+        }
+      },
+      "required": [
+        "text",
+        "size",
+        "bounds",
+        "clip",
+        "color",
+        "source"
+      ],
+      "additionalProperties": false
+    },
+    "NativeUiFill": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "A drawn solid or image fill, in CSS pixels and linear RGBA.",
+      "type": "object",
+      "properties": {
+        "rect": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Fill x, y, width and height in CSS pixels."
+        },
+        "color": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Linear red, green, blue and alpha."
+        }
+      },
+      "required": [
+        "rect",
+        "color"
+      ],
+      "additionalProperties": false
+    },
+    "NativeUiMotion": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "An element's visual-state groups, each a [group, state] pair.",
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Full element path."
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "description": "Active visual states, each a group and state pair."
+        }
+      },
+      "required": [
+        "path",
+        "states"
+      ],
+      "additionalProperties": false
+    },
+    "NativeUiFrame": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "The native checker's current reading. Paint observations not yet supplied by\nthe renderer are empty lists, never guessed measurements.",
+      "type": "object",
+      "properties": {
+        "viewport": {
+          "$ref": "#/$defs/NativeUiViewport",
+          "description": "Surface and host accessibility preferences."
+        },
+        "style": {
+          "type": "string",
+          "description": "Configured style name; empty for the default style."
+        },
+        "contrast": {
+          "$ref": "#/$defs/Contrast",
+          "description": "Contrast variant in effect."
+        },
+        "sounds": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "description": "Whether each named style event has a sound."
+        },
+        "primary": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "description": "Primary, hovered and active palette colors in linear RGBA."
+        },
+        "elements": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeUiElement"
+          },
+          "description": "Laid-out UI elements."
+        },
+        "overlaps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeUiOverlap"
+          },
+          "description": "Observed element overlaps."
+        },
+        "stats": {
+          "$ref": "#/$defs/NativeUiStats",
+          "description": "Layout and retained-command counts."
+        },
+        "draws": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Draw calls reported for the frame."
+        },
+        "texts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeUiText"
+          },
+          "description": "Drawn text lines."
+        },
+        "fills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeUiFill"
+          },
+          "description": "Drawn solid and image fills."
+        },
+        "a11y": {
+          "$ref": "#/$defs/NativeUiA11y",
+          "description": "Accessibility focus and node reading."
+        },
+        "motion": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/NativeUiMotion"
+          },
+          "description": "Elements with declared visual states."
+        },
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Diagnostics associated with this reading."
+        }
+      },
+      "required": [
+        "viewport",
+        "style",
+        "contrast",
+        "sounds",
+        "primary",
+        "elements",
+        "overlaps",
+        "stats",
+        "draws",
+        "texts",
+        "fills",
+        "a11y",
+        "motion",
+        "warnings"
+      ],
+      "additionalProperties": false
+    },
+    "NativeWindowAudio": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "What the native window's output device has played; null without a device.",
+      "type": "object",
+      "properties": {
+        "device": {
+          "type": "string",
+          "description": "Output device name."
+        },
+        "sampleRate": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Device sample rate in frames per second."
+        },
+        "frames": {
+          "type": "number",
+          "description": "Audio frames played."
+        },
+        "voicesPeak": {
+          "type": "number",
+          "description": "Maximum simultaneous voices."
+        },
+        "late": {
+          "type": "number",
+          "description": "Commands received too late for their scheduled frame."
+        },
+        "dropped": {
+          "type": "number",
+          "description": "Commands dropped by the device link."
+        }
+      },
+      "required": [
+        "device",
+        "sampleRate",
+        "frames",
+        "voicesPeak",
+        "late",
+        "dropped"
+      ],
+      "additionalProperties": false
+    },
+    "NativeProviderCall": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "A store library's private method and its provider-defined payload. The\nlibrary answers Result<WireValue> in OGWire; null is an ordinary payload value.",
+      "type": "object",
+      "properties": {
+        "method": {
+          "type": "string",
+          "description": "Provider-defined method name."
+        },
+        "args": {
+          "$ref": "#/$defs/WireValue",
+          "description": "Provider-defined arguments; null without arguments."
+        }
+      },
+      "required": [
+        "method",
+        "args"
+      ],
+      "additionalProperties": false
+    },
+    "NativeRenderFrame": {
+      "x-og-kind": "struct",
+      "x-og-module": "nativehost",
+      "description": "The last frame drawn by the native renderer, including its actual size.",
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Frame width in pixels."
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Frame height in pixels."
+        },
+        "rgba": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "RGBA8 rows, top first; width × height × 4 bytes."
+        }
+      },
+      "required": [
+        "width",
+        "height",
+        "rgba"
       ],
       "additionalProperties": false
     }

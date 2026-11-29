@@ -1,11 +1,11 @@
 // Navigation only. Bind gameplay systems to state: "session", value: "playing".
 // UI callbacks record intents; only this system changes the session/world.
-import { og, defineEvent, defineSystem, str, type World, type Result } from "@origingame/engine";
+import { og, defineEvent, defineSystem, str, type World, type Result, type WireValue, type SavedInputBindings } from "@origingame/engine";
 import { shellConfig } from "./shell-config.ts";
 
 export const ShellAction = defineEvent("ShellAction", { action: str(32), value: str(256) });
 export const shellStates = [{ name: "session", values: ["title", "menu", "loading", "playing", "paused", "settings", "controls", "save", "load", "credits", "flowchart", "chapters", "gallery"], initial: "title" }];
-const defaults = () => ({ volume: 1, textScale: 1, reducedMotion: false, language: shellConfig.lang[0]!, bindings: "" });
+const defaults = () => ({ volume: 1, textScale: 1, reducedMotion: false, language: shellConfig.lang[0]!, bindings: null as SavedInputBindings | null });
 const emptyFlow = () => ({ dialogue: "", current: "", lastEnded: false, hasChapters: false, hasEndings: false, selectedNode: "", selectedChapter: "", selectedEnding: "", zoom: 1, panX: 0, panY: 0 });
 const emptyFlowProgress = () => ({
   seen: [] as string[],
@@ -164,7 +164,7 @@ function jumpFlowNode(world: World, s: ReturnType<typeof shellStores>, node: str
   const get = s.scope.get.bind(s.scope);
   const meta = get(s.flow);
   const savedVars = get(s.flowProgress).checkpoints[node];
-  const vars: unknown = savedVars !== undefined ? JSON.parse(savedVars) : null;
+  const vars: WireValue = savedVars !== undefined ? JSON.parse(savedVars) : null;
   // Clear current so syncFlow does not record a synthetic graph link for a jump.
   must(s.flow.set({ ...meta, current: "" }));
   const jumped = og.flow.jump(world, flow, { node, vars });
@@ -173,7 +173,7 @@ function jumpFlowNode(world: World, s: ReturnType<typeof shellStores>, node: str
 }
 
 function applySettings(world: World, value: ReturnType<typeof defaults>) {
-  if (value.bindings !== "") og.input.loadBindings(world, value.bindings);
+  if (value.bindings !== null) must(og.input.loadBindings(world, value.bindings));
   else must(og.input.resetBindings(world));
   must(world.resource(og.Audio)).master = value.volume;
   must(og.ui.configure(world, { textScale: value.textScale, reducedMotion: value.reducedMotion }));
@@ -280,7 +280,7 @@ export const Shell = defineSystem("Shell", {
       const applied = og.input.applyCapture(world, "swap");
       if (!applied.ok) must(s.notice.set("shell.failed"));
       must(s.listening.set(""));
-      applySettings(world, { ...get(s.settings), bindings: og.input.saveBindings(world) });
+      applySettings(world, { ...get(s.settings), bindings: must(og.input.saveBindings(world)) });
     } else if (capture.cancelled) must(s.listening.set(""));
   }
   if (view() === "playing" && og.input.isActionJustPressed(world, "shell.pause")) navigate(world, "paused");
@@ -357,7 +357,7 @@ export const Shell = defineSystem("Shell", {
         else must(s.notice.set("shell.failed"));
       }
     }
-    else if (action === "reset-bindings") applySettings(world, { ...get(s.settings), bindings: "" });
+    else if (action === "reset-bindings") applySettings(world, { ...get(s.settings), bindings: null });
     else if (action === "resume") navigate(world, "playing");
     else if (action === "back") {
       if (view() === "controls" && get(s.listening) !== "") {
@@ -365,7 +365,7 @@ export const Shell = defineSystem("Shell", {
         must(s.listening.set(""));
         continue;
       }
-      if (view() === "settings" || view() === "controls") request("settings", og.platform.saveSettings(world, get(s.settings)));
+      if (view() === "settings" || view() === "controls") request("settings", og.platform.saveSettings(world, get(s.settings) as unknown as WireValue));
       navigate(world, get(s.back));
     }
     else if (action === "settings" || action === "save-menu" || action === "load-menu") {

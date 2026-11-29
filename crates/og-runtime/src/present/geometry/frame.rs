@@ -38,10 +38,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy, vp
     }
     // og.Lines and og.Points.
     if let Some(layout) = rs.draw.lines.clone() {
-        for (e, v) in crate::present::fx::rows(world, Some(&layout)) {
-            let Ok(v) = wire::record::Lines::from_json(&v) else {
-                continue;
-            };
+        for (e, v) in crate::present::fx::read_rows::<wire::record::Lines>(world, Some(&layout)) {
             // Drawn by the cameras its layers admit (the renderer tests them).
             let layers = v.layers;
             if !v.visible {
@@ -73,10 +70,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy, vp
         }
     }
     if let Some(layout) = rs.draw.points.clone() {
-        for (e, v) in crate::present::fx::rows(world, Some(&layout)) {
-            let Ok(v) = wire::record::Points::from_json(&v) else {
-                continue;
-            };
+        for (e, v) in crate::present::fx::read_rows::<wire::record::Points>(world, Some(&layout)) {
             // Drawn by the cameras its layers admit (the renderer tests them).
             let layers = v.layers;
             if !v.visible {

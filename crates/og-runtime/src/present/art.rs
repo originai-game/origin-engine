@@ -30,9 +30,9 @@
 
 use crate::engine::Engine;
 use crate::host::codec::{Layout, RecordKind};
-use crate::host::wire::{ArtLinePlace, ArtProjection, ArtRotation, FromJson, record};
+use crate::host::wire::{ArtLinePlace, ArtProjection, ArtRotation, FromWire, record};
 use crate::present::extract::RenderState;
-use crate::present::fx::resource;
+use crate::present::extract::read_resource;
 use glam::{Quat, Vec3};
 use og_ecs::World;
 use og_render::{TextureFilter, TextureHandle};
@@ -190,10 +190,8 @@ pub(crate) fn frame(world: &World, rs: &mut RenderState) {
 fn read(world: &World, rs: &RenderState) -> ArtFrame {
     let l = &rs.draw.fx;
     // An absent resource reads as the IDL's defaults.
-    fn row<T: FromJson + Default>(world: &World, layout: Option<&Layout>) -> T {
-        resource(world, layout)
-            .and_then(|v| T::from_json(&v).ok())
-            .unwrap_or_default()
+    fn row<T: FromWire + Default>(world: &World, layout: Option<&Layout>) -> T {
+        read_resource(world, layout).unwrap_or_default()
     }
     let pixels: record::ArtPixels = row(world, l.art_pixels.as_ref());
     let line: record::ArtLine = row(world, l.art_line.as_ref());
@@ -334,7 +332,17 @@ pub(crate) fn apply_camera(eng: &Engine, look: &Map<String, Value>) -> Result<()
         let i = art["projection"].as_u64().unwrap_or(0) as usize;
         art["projection"] = json!(ArtProjection::NAMES.get(i).copied().unwrap_or("any"));
     }
-    let art = record::ArtCamera::from_json(&art).map_err(|e| format!("ArtCamera: {e}"))?;
+    let layout = eng
+        .state
+        .borrow()
+        .layouts
+        .get("og.ArtCamera")
+        .cloned()
+        .ok_or_else(|| "ArtCamera: layout is not registered".to_string())?;
+    let art = layout
+        .encode(None, Some(&art))
+        .and_then(|bytes| layout.read::<record::ArtCamera>(&bytes))
+        .map_err(|e| format!("ArtCamera: {e}"))?;
     let mut set = Map::new();
     match art.projection {
         ArtProjection::Perspective => {
@@ -410,11 +418,7 @@ fn camera_fov(eng: &Engine) -> Option<f32> {
 }
 
 /// A resource as its IDL row (`None` when it is absent or refused).
-fn resource_row<T: FromJson>(eng: &Engine, name: &str) -> Option<T> {
-    T::from_json(&resource_json(eng, name)?).ok()
-}
-
-fn resource_json(eng: &Engine, name: &str) -> Option<Value> {
+fn resource_row<T: FromWire + Default>(eng: &Engine, name: &str) -> Option<T> {
     let st = eng.state.borrow();
     let layout = st
         .layouts
@@ -435,5 +439,5 @@ fn resource_json(eng: &Engine, name: &str) -> Option<Value> {
         }
         None => eng.world().ok()?.resource_bytes(id).ok()?,
     };
-    Some(layout.decode(&bytes))
+    layout.read(&bytes).ok()
 }

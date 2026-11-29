@@ -79,7 +79,11 @@ pub fn og_load_default_bundle(world: u32) -> Result<u64, String> {
 pub fn og_load_gltf(world: u32, path: String, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
-        let shadows = assets::ModelShadows::from_desc(&crate::host::wire::decode_value(desc)?)?;
+        let d: wire::GltfDesc = wire::decode(desc, "desc")?;
+        let shadows = assets::ModelShadows {
+            cast: d.cast_shadow,
+            receive: d.receive_shadow,
+        };
         let index = assets::load_gltf(&eng, &path)?;
         // The flags belong to the asset: this load's, for the models
         // instantiated after it.
@@ -440,13 +444,8 @@ pub fn og_load_image_data(
 ) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
-        crate::world::uncooked::image_data(
-            &eng,
-            &name,
-            bytes,
-            &crate::host::wire::decode_value(desc)?,
-        )
-        .map(asset_value)
+        let d: wire::ImageDataDesc = wire::decode(desc, "desc")?;
+        crate::world::uncooked::image_data(&eng, &name, bytes, &d).map(asset_value)
     })()
 }
 
@@ -458,13 +457,8 @@ pub fn og_load_gltf_data(
 ) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
-        crate::world::uncooked::gltf_data(
-            &eng,
-            &name,
-            bytes,
-            &crate::host::wire::decode_value(desc)?,
-        )
-        .map(asset_value)
+        let d: wire::GltfDataDesc = wire::decode(desc, "desc")?;
+        crate::world::uncooked::gltf_data(&eng, &name, bytes, &d).map(asset_value)
     })()
 }
 
@@ -476,13 +470,8 @@ pub fn og_load_environment_data(
 ) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
-        crate::world::uncooked::environment_data(
-            &eng,
-            &name,
-            bytes,
-            &crate::host::wire::decode_value(desc)?,
-        )
-        .map(asset_value)
+        let d: wire::EnvironmentDataDesc = wire::decode(desc, "desc")?;
+        crate::world::uncooked::environment_data(&eng, &name, bytes, &d).map(asset_value)
     })()
 }
 
@@ -497,15 +486,16 @@ pub fn og_load_image_info(world: u32, asset: f64) -> Result<wire::ImageInfo, Str
 pub fn og_load_data(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
-        crate::world::data::load(&eng, &crate::host::wire::decode_value(desc)?).map(asset_value)
+        let d: wire::DataDesc = wire::decode(desc, "desc")?;
+        crate::world::data::load(&eng, &d).map(asset_value)
     })()
 }
 
 pub fn og_load_pack(world: u32, entry: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
-        crate::world::data::load_pack(&eng, &crate::host::wire::decode_value(entry)?)
-            .map(asset_value)
+        let entry: wire::CatalogEntry = wire::decode(entry, "entry")?;
+        crate::world::data::load_pack(&eng, &entry).map(asset_value)
     })()
 }
 
@@ -517,10 +507,10 @@ pub fn og_engine_set_content(engine_id: u32, base: String) {
     }
 }
 
-pub fn og_load_data_json(world: u32, asset: f64) -> Result<serde_json::Value, String> {
+pub fn og_load_data_json(world: u32, asset: f64) -> Result<wire::WireValue, String> {
     engine(world).and_then(|eng| {
         crate::world::data::with(&eng, asset, |path, d| match d {
-            crate::world::data::Loaded::Json(v) => Ok(v.clone()),
+            crate::world::data::Loaded::Json(v) => Ok(wire::WireValue::from(v.clone())),
             crate::world::data::Loaded::Bytes(_) => Err(format!(
                 "{path} was read as bytes: og.load.dataBytes gives them"
             )),
@@ -555,8 +545,26 @@ pub fn og_load_replay_completions(world: u32, completions: &[u8]) -> Result<(), 
     (|| {
         let eng = engine(world)?;
         let tick = eng.world().map(|w| w.time().tick).unwrap_or(0);
-        let list: Value =
-            wire::decode_value(Some(completions)).map_err(|e| format!("completions: {e}"))?;
+        let list: Vec<wire::LoadCompletion> = wire::decode(Some(completions), "completions")?;
+        let raw: wire::WireValue = wire::decode(Some(completions), "completions")?;
+        let wire::WireValue::Array(items) = raw else {
+            return Err("completions is a list of { kind, request, tick, ok, integrity }".into());
+        };
+        // Journal entries are facts, not descriptors: required values must
+        // not silently become a struct reader's defaults.
+        for (i, item) in items.iter().enumerate() {
+            let wire::WireValue::Object(fields) = item else {
+                return Err(format!("completions[{i}] is an object"));
+            };
+            for key in ["request", "tick"] {
+                if !matches!(fields.get(key), Some(wire::WireValue::Number(_))) {
+                    return Err(format!("completions[{i}].{key} is a whole number"));
+                }
+            }
+            if !matches!(fields.get("ok"), Some(wire::WireValue::Bool(_))) {
+                return Err(format!("completions[{i}].ok is a boolean"));
+            }
+        }
         crate::world::uncooked::replay(&eng, tick, &list)
     })()
 }

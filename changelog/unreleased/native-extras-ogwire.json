@@ -1,0 +1,10 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "Native replay, UI frame, JSX compiler and Hermes/provider extras",
+      "change": "Structured native extras use IDL-typed OGWire bytes and Result errors instead of JSON text. Replay hash discovery takes a null table; an explicitly empty table hashes an empty domain. Store provider libraries accept NativeProviderCall bytes and return OG_BYTES containing Result<WireValue>; no library is an error, not a null payload. Native window opening and audio reports also return OGWire bytes.",
+      "fix": "Rebuild native hosts and their callers together. Encode replay tables/ignore/keep lists with OGWire and decode NativeReplayHash, NativeReplayDiff, NativeRestartDiff, NativeUiFrame and NativeJsxOutput Results. Update store libraries to the byte-pointer/length og_provider_call contract in og_host.h and have bundled providers handle native.call Result values. Keep source maps, saved platform documents and external CLI/probe reports as documents."
+    }
+  ]
+}

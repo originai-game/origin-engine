@@ -98,20 +98,25 @@ impl Settings {
     /// out (or null) keep `base`'s values, but `quality: null`, which is the
     /// game's own quality; a value out of its bounds takes its nearest
     /// bound.
-    pub fn parse(d: &Value, base: &Settings) -> Result<Settings, String> {
-        if !d.is_object() && !d.is_null() {
-            return Err(format!("display settings are an object, not {d}"));
-        }
-        let t: wire::DisplaySettings = wire::value(d, "settings")?;
+    pub fn parse(d: Option<&[u8]>, base: &Settings) -> Result<Settings, String> {
+        let t: wire::DisplaySettings = wire::decode(d, "settings")?;
+        let fields = match wire::decode::<wire::WireValue>(d, "settings")? {
+            wire::WireValue::Object(fields) => fields,
+            _ => Default::default(),
+        };
         // Patch: a field left out (or null) keeps `base`'s value.
-        let given = |k: &str| d.get(k).is_some_and(|v| !v.is_null());
+        let given = |k: &str| {
+            fields
+                .get(k)
+                .is_some_and(|value| !matches!(value, wire::WireValue::Null))
+        };
         let frame_cap = if given("frameCap") {
             t.frame_cap as usize
         } else {
             base.frame_cap
         };
         // `quality: null` is the game's own quality.
-        let quality = if d.get("quality").is_some() {
+        let quality = if fields.contains_key("quality") {
             t.quality.map(|q| PRESETS[q as usize].1)
         } else {
             base.quality
@@ -540,12 +545,11 @@ fn gpu(rs: &RenderState) -> Option<crate::host::wire::GpuMemory> {
 pub fn og_render_set_display(world: u32, settings: Option<&[u8]>) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
         let eng = engine(world)?;
-        let d = crate::host::wire::decode_value(settings)?;
         let mut rs = eng
             .render
             .try_borrow_mut()
             .map_err(|_| "the renderer is busy drawing".to_string())?;
-        let s = Settings::parse(&d, &rs.display.settings)?;
+        let s = Settings::parse(settings, &rs.display.settings)?;
         rs.display.settings = s;
         Ok(())
     })();

@@ -38,8 +38,7 @@ impl UiFrame {
 /// The unit engine `eng`'s UI lays out in on viewport `v`: the game's
 /// `unitScale`, else the surface's.
 pub(crate) fn unit_of(eng: &Engine, v: &Viewport) -> f32 {
-    let u: wire::UiDesc = wire::value(&eng.state.borrow().ui_desc, "desc").unwrap_or_default();
-    og_ui_model::surface_unit(u.unit_scale, v)
+    og_ui_model::surface_unit(eng.state.borrow().ui_desc.unit_scale, v)
 }
 
 /// Records engine `engine_id`'s UI frame for this tick.

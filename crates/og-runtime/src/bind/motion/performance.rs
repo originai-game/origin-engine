@@ -349,11 +349,17 @@ pub fn og_motion_look_at(world: u32, entity: f64, desc: Option<&[u8]>) -> Result
         let eng = engine(world)?;
         let e = Entity::from_bits(entity as u64);
         let s = agent_of(&eng, e)?;
-        let raw = crate::host::wire::decode_value(desc)?;
-        let d: wire::LookAtDesc = wire::value(&raw, "desc")?;
+        let raw = wire::decode::<wire::WireValue>(desc, "desc")?;
+        let d: wire::LookAtDesc = wire::decode(desc, "desc")?;
         let blend = bounded(d.blend, "blend", f32::MAX)?;
         // No target ends the look.
-        let look = if raw["target"].is_null() {
+        let has_target = match &raw {
+            wire::WireValue::Object(fields) => fields
+                .get("target")
+                .is_some_and(|v| !matches!(v, wire::WireValue::Null)),
+            _ => false,
+        };
+        let look = if !has_target {
             None
         } else {
             let (_, asset, map) = target(&eng, e, &s)?;

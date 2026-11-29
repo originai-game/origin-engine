@@ -13,7 +13,7 @@ A choice in a dialogue's graph.
 | `index` | `number` | `0` | — | — | — | Its ChoiceView.index. |
 | `id` | `string` | `""` | — | — | — | Its id within the node. |
 | `key` | `string` | `""` | — | — | — | Its i18n key. |
-| `tags` | `unknown` | `null` | — | — | — | Its hashtags, as ChoiceView.tags. |
+| `tags` | `WireValue` | `null` | — | — | — | Its hashtags, as ChoiceView.tags. |
 | `to` | `readonly string[]` | `[]` | — | — | — | The nodes it may lead to: every node its body may jump to, through a check's #fail too. |
 
 ```rust
@@ -26,7 +26,7 @@ pub struct GraphChoice {
     /// Its i18n key.
     pub key: String,
     /// Its hashtags, as ChoiceView.tags.
-    pub tags: Json,
+    pub tags: WireValue,
     /// The nodes it may lead to: every node its body may jump to, through a check's #fail too.
     pub to: List<String>,
 }

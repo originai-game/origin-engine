@@ -21,15 +21,15 @@ A frame's lifecycle answer. Optional outputs are absent when unchanged.
 | `stepMs` | `number` | `0` | — | — | optional | Mean tick work in milliseconds. |
 | `renderMs` | `number` | `0` | — | — | optional | Last render work in milliseconds. |
 | `pending` | `number` | `0` | — | — | optional | Scheduled command steps remaining. |
-| `text` | `unknown` | `null` | — | — | optional | Focused text control, or null. |
+| `text` | `EngineTextTarget \| null` | `null` | — | — | optional | Focused text control, or null. |
 | `copy` | `string` | `""` | — | — | optional | Copied or cut text. |
 | `haptics` | `readonly (readonly (readonly number[])[])[]` | `[]` | — | — | optional | Haptic patterns of start, duration, low and high pulses. |
 | `rumble` | `readonly (readonly number[])[]` | `[]` | — | — | optional | Pad, low, high and duration requests. |
-| `a11y` | `unknown` | `null` | — | — | optional | Reflected accessibility changes, or null. |
+| `a11y` | `EngineA11yUpdate` | `{ full: false, focus: "", nodes: [] }` | — | — | optional | Reflected accessibility changes; absent when unchanged or not requested. |
 | `buffering` | `boolean` | `false` | — | — | optional | A waiting scene or video holds the clock. |
 | `pointerLock` | `boolean` | `false` | — | — | optional | The game asks for pointer lock. |
 | `cursor` | `string` | `""` | — | — | optional | CSS cursor keyword. |
-| `cursorImage` | `unknown` | `null` | — | — | optional | Changed cursor image, or null when removed; absent when unchanged. |
+| `cursorImage` | `EngineCursorImage \| null` | `null` | — | — | optional | Changed cursor image, or null when removed; absent when unchanged. |
 | `fullscreen` | `boolean` | `false` | — | — | optional | Player's fullscreen preference. |
 | `lowPower` | `boolean` | `false` | — | — | optional | Low-power adapter preference for the next load. |
 | `rawMouse` | `boolean` | `false` | — | — | optional | Ask pointer lock for unadjusted movement. |
@@ -73,7 +73,7 @@ pub struct EngineFrameAnswer {
     pub pending: u32,
     /// Focused text control, or null.
     #[og::optional]
-    pub text: Json,
+    pub text: Option<EngineTextTarget>,
     /// Copied or cut text.
     #[og::optional]
     pub copy: String,
@@ -83,9 +83,9 @@ pub struct EngineFrameAnswer {
     /// Pad, low, high and duration requests.
     #[og::optional]
     pub rumble: List<List<f64>>,
-    /// Reflected accessibility changes, or null.
+    /// Reflected accessibility changes; absent when unchanged or not requested.
     #[og::optional]
-    pub a11y: Json,
+    pub a11y: EngineA11yUpdate,
     /// A waiting scene or video holds the clock.
     #[og::optional]
     pub buffering: bool,
@@ -97,7 +97,7 @@ pub struct EngineFrameAnswer {
     pub cursor: String,
     /// Changed cursor image, or null when removed; absent when unchanged.
     #[og::optional]
-    pub cursorImage: Json,
+    pub cursorImage: Option<EngineCursorImage>,
     /// Player's fullscreen preference.
     #[og::optional]
     pub fullscreen: bool,

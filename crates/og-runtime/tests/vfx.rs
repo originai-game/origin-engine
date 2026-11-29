@@ -3,6 +3,7 @@
 //! each element only inside its window, and despawns at its end.
 
 use og_render::RenderScene;
+use og_runtime::wire::WireValue;
 use og_runtime::{
     Dispatch, Fetch, Hooks, RenderBackend, og_engine_create, og_engine_frame, og_game_game,
     og_host_begin_bundle, og_load_vfx, og_system_define_system, og_vfx_info, og_vfx_spawn,
@@ -109,12 +110,17 @@ impl Hooks for Game {
         if call.kind == 0 && call.id == WATCH {
             let evs = og_world_events(call.engine, "og.VfxEvent".into());
             let tick = og_world_get_tick(call.engine);
-            for e in &evs {
-                self.0.borrow_mut().push((
-                    tick,
-                    e["name"].as_str().unwrap_or_default().to_string(),
-                    e["time"].as_f64().unwrap(),
-                ));
+            for e in evs {
+                let WireValue::Object(e) = e else {
+                    panic!("expected VfxEvent fields");
+                };
+                let WireValue::String(name) = &e["name"] else {
+                    panic!("expected event name");
+                };
+                let WireValue::Number(time) = e["time"] else {
+                    panic!("expected event time");
+                };
+                self.0.borrow_mut().push((tick, name.clone(), time));
             }
         }
         Ok(Value::Null)
@@ -172,13 +178,13 @@ impl RenderBackend for Recorder {
     }
 }
 
-fn value(answer: og_runtime::wire::EngineFrameAnswer) -> Value {
+fn value(answer: og_runtime::wire::EngineFrameAnswer) -> og_runtime::wire::EngineFrameAnswer {
     assert!(answer.ok, "{answer:?}");
-    og_runtime::wire::ToJson::to_json(&answer)
+    answer
 }
 
 fn wire(v: Value) -> Vec<u8> {
-    og_runtime::wire::encode_value(&v)
+    og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(v))
 }
 
 fn ticks(engine: u32, n: u32) {
@@ -229,13 +235,11 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
     ticks(engine, 12);
     og_runtime::og_engine_probe_commands(engine, "0:dump_render".into());
     ticks(engine, 1);
-    let outputs = og_runtime::wire::ToJson::to_json(&og_runtime::og_engine_take_outputs(engine));
+    let outputs = og_runtime::og_engine_take_outputs(engine);
     let dump: Value = outputs
-        .as_array()
-        .unwrap()
         .iter()
-        .find(|o| o["kind"] == "json")
-        .map(|o| serde_json::from_str(o["data"].as_str().unwrap()).unwrap())
+        .find(|o| o.kind == "json")
+        .map(|o| serde_json::from_str(&o.data).unwrap())
         .expect("a render dump");
     assert_eq!(
         (

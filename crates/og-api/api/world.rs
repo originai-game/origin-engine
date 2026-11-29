@@ -61,7 +61,7 @@ pub struct SaveRecord {
     /// The saved entity, or null for the resource.
     pub entity: Option<Entity>,
     /// The value's fields by name, as saved.
-    pub value: Json,
+    pub value: WireValue,
 }
 
 /// How SaveEdit.setRecords writes a type.
@@ -86,27 +86,27 @@ pub struct SaveSpawnDesc {
     /// A unique name; empty leaves it unnamed.
     pub name: String,
     /// Its components by type name, each a value of the type as this build declares it (`{ "og.Transform": {}, Chest: { gold: 5 } }`).
-    pub components: Json,
+    pub components: WireValue,
 }
 
 /// A value's new form: called once per saved value of the type, in storage order.
 #[og::callback]
 pub fn RecordFn(
     /// The old record: its fields by name, as saved.
-    value: Json,
+    value: WireValue,
     /// Its entity, or null for the type's resource.
     entity: Option<Entity>,
-) -> Json {
+) -> WireValue {
 }
 
 /// Where one saved value goes when its type splits.
 #[og::callback]
 pub fn SplitFn(
     /// The old record.
-    value: Json,
+    value: WireValue,
     /// Its entity, or null for the resource.
     entity: Option<Entity>,
-) -> Json {
+) -> WireValue {
 }
 
 /// One step of a game's save migration: changes the save from SaveMigration.from to the next version.

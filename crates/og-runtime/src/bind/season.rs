@@ -11,7 +11,7 @@
 
 use crate::engine::engine;
 use crate::host::codec::{Layout, RecordKind};
-use crate::host::wire::{FromJson, SeasonInfo, record};
+use crate::host::wire::{SeasonInfo, record};
 use og_ecs::{SystemContext, SystemDesc, World};
 use og_env::season::{self, Climate};
 use serde_json::json;
@@ -51,7 +51,7 @@ fn run(ctx: &mut SystemContext<'_>, state: &Layout) -> og_core::Result<()> {
     let invalid = |e: String| og_core::Error::new(og_core::ErrorKind::Invalid, e);
     let bytes = ctx.resource_bytes(id)?;
     let mut s = state.decode(&bytes);
-    let row = record::Season::from_json(&s).map_err(invalid)?;
+    let row = state.read::<record::Season>(&bytes).map_err(invalid)?;
     let time = ctx.time();
     // A year that is off keeps no date: enabled again, it starts on the
     // calendar's.
@@ -151,10 +151,10 @@ fn day_hours(d: &record::DayNight, time: &og_core::Time) -> Option<f32> {
 /// for a world that never named og.Season.
 pub(crate) fn of_world(world: &World, layouts: &BTreeMap<String, Layout>) -> Option<SeasonInfo> {
     let time = world.time();
-    let s = crate::present::fx::resource(world, layouts.get(STATE))?;
-    let s = record::Season::from_json(&s).ok()?;
-    let hours = crate::present::fx::resource(world, layouts.get(DAY_NIGHT))
-        .and_then(|d| record::DayNight::from_json(&d).ok())
+    let reader = crate::bind::physics_ext::Reader::World(world);
+    let s = reader.typed_resource::<record::Season>(layouts.get(STATE))?;
+    let hours = reader
+        .typed_resource::<record::DayNight>(layouts.get(DAY_NIGHT))
         .and_then(|d| day_hours(&d, &time));
     Some(Now::of(&s, time.elapsed()).info(hours))
 }

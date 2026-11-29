@@ -18,7 +18,7 @@ A Chrome trace event with extensible arguments.
 | `tid` | `number` | `0` | — | — | — | Thread ID. |
 | `ts` | `number` | `0` | — | — | optional | Timestamp in microseconds. |
 | `dur` | `number` | `0` | — | — | optional | Duration in microseconds. |
-| `args` | `unknown` | `null` | — | — | — | Event-specific facts. |
+| `args` | `WireValue` | `null` | — | — | — | Event-specific facts. |
 
 ```rust
 /// A Chrome trace event with extensible arguments.
@@ -44,8 +44,8 @@ pub struct EngineTraceEvent {
     #[og::optional]
     pub dur: f64,
     /// Event-specific facts.
-    pub args: Json,
+    pub args: WireValue,
 }
 ```
 
-<sub>Module `game` line 179</sub>
+<sub>Module `game` line 267</sub>

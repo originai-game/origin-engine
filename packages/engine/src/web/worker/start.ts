@@ -5,7 +5,8 @@
 // frame behind the gate, the platform's first answers applied.
 
 import { boundHost, createEngine, isPublishBuild, systemClock, type GameToken } from "../../runtime.ts";
-import { encodeWire } from "../../runtime/wire.ts";
+import { decodeWire, encodeWire } from "../../runtime/wire.ts";
+import type { Result } from "../../runtime/result.ts";
 import { SourceMap } from "../../sourcemap.ts";
 import { useSourceMap } from "../../spawn-site.ts";
 import { type Fetched, Received, TRACE_BEFORE_ENGINE, UPLOAD_BUDGET, deviceReport, installFetcher, installImageDecoder, installInflater, installTranscoder, installVideo, onBar, preloadBundle, prepareTextures } from "../boot.ts";
@@ -129,7 +130,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
     // The engine modules a bundle, scene or pre-roll needs, fetched as it is
     // prepared rather than at its first call (docs/web-export.md §Modules).
     glue.og_web_set_module_prefetcher?.((names) => {
-      loadEngineModules(names).catch(() => {});
+      loadEngineModules(decodeWire<string[]>(names)).catch(() => {});
     });
     // Uncooked images (og.load.imageData) are decoded by the browser, never in the wasm.
     installImageDecoder(glue);
@@ -188,7 +189,10 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
         ? glue.og_web_attach_canvas(engine.id, data.canvas, data.lowPower === true, data.highDynamicRange, cpuPassTimingOnly, data.renderTier)
         : glue.og_web_attach_offscreen(engine.id, data.offscreen!.width, data.offscreen!.height, data.renderTier);
       const attached = await attaching.then(
-        (t: string) => ({ tier: t, error: null }),
+        (bytes) => {
+          const answer = decodeWire<Result<string>>(bytes);
+          return answer.ok ? { tier: answer.value, error: null } : { tier: "none", error: answer.reason };
+        },
         (e: unknown) => ({ tier: "none", error: e instanceof Error ? e.message : String(e) }),
       );
       if (attached.error !== null) {

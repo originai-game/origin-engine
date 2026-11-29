@@ -2,10 +2,32 @@
 
 use super::*;
 
+/// An edit after boundary decoding; stamp patches are native save-log data.
+pub(super) enum Edit {
+    Brush(TerrainBrush),
+    Stamp(Value),
+}
+
+impl Edit {
+    pub(super) fn from_log(value: Value) -> Result<Self, String> {
+        if value.get("stamp").is_some() {
+            return Ok(Self::Stamp(value));
+        }
+        let bytes = wire::encode_value(&wire::WireValue::from(value));
+        wire::decode(Some(&bytes), "brush").map(Self::Brush)
+    }
+
+    fn logged(&self) -> Value {
+        match self {
+            Self::Brush(b) => b.to_json(),
+            Self::Stamp(p) => p.clone(),
+        }
+    }
+}
+
 /// Applies a brush to a terrain's data; answers the samples it touched
 /// and the rectangle of the terrain's space it can have changed.
-pub(crate) fn apply(t: &mut LoadedTerrain, brush: &Value) -> Result<(u32, Vec2, Vec2), String> {
-    let b: TerrainBrush = wire::value(brush, "brush")?;
+pub(crate) fn apply(t: &mut LoadedTerrain, b: &TerrainBrush) -> Result<(u32, Vec2, Vec2), String> {
     // raise, lower, flatten, smooth, paint, hole, fill.
     let mode = b.mode as usize;
     let m = placed(b.origin, b.quaternion, b.scale);
@@ -90,14 +112,14 @@ pub(super) fn terrain_id(t: &TerrainState, i: usize) -> String {
 pub(super) fn edit_loaded(
     eng: &Engine,
     i: usize,
-    b: &Value,
+    b: &Edit,
     log: bool,
 ) -> Result<TerrainEdit, String> {
     {
         let (touched, snapshot, collision) = {
             let mut rs = eng.render.borrow_mut();
             let t = &mut rs.terrain.loaded[i];
-            let (n, region) = if b.get("stamp").is_some() {
+            let (n, region) = if let Edit::Stamp(patch) = b {
                 if t.field.is_none() {
                     let cooked = t
                         .cooked
@@ -105,12 +127,15 @@ pub(super) fn edit_loaded(
                         .ok_or("runtime terrain is missing its heightfield")?;
                     t.field = Some(cooked.field().map_err(|e| e.to_string())?);
                 }
-                let res = stamp::apply(t.field.as_mut().expect("decoded above"), b)?;
+                let res = stamp::apply(t.field.as_mut().expect("decoded above"), patch)?;
                 t.edited = true;
                 t.generation = next_generation();
                 res
             } else {
-                let (n, lo, hi) = apply(t, b)?;
+                let Edit::Brush(brush) = b else {
+                    unreachable!()
+                };
+                let (n, lo, hi) = apply(t, brush)?;
                 (n, Some((lo, hi)))
             };
             let snapshot = (t.render, t.field.clone().expect("edited"), region);
@@ -122,7 +147,7 @@ pub(super) fn edit_loaded(
                 .lock()
                 .expect("the edit log")
                 .edits
-                .push((id, b.to_string()));
+                .push((id, b.logged().to_string()));
         }
         let (render, data, region) = snapshot;
         {
@@ -136,8 +161,7 @@ pub(super) fn edit_loaded(
             rs.terrain.streamer.forget(i);
         }
         // A replay registers the final heights once (`replay_if_restored`).
-        let paint =
-            b.get("stamp").is_none() && wire::value::<TerrainBrush>(b, "brush")?.mode as usize == 4;
+        let paint = matches!(b, Edit::Brush(brush) if brush.mode as usize == 4);
         if collision && log && !paint {
             match region {
                 // Physics rebuilds only the chunks of its colliders under it.
@@ -146,7 +170,10 @@ pub(super) fn edit_loaded(
             }
         }
         let (lo, hi) = data.range();
-        let stamp = b["stamp"].as_u64().unwrap_or(0) as u32;
+        let stamp = match b {
+            Edit::Brush(_) => 0,
+            Edit::Stamp(patch) => patch["stamp"].as_u64().unwrap_or(0) as u32,
+        };
         Ok(TerrainEdit {
             samples: touched,
             min_height: lo,
@@ -165,16 +192,16 @@ pub fn og_terrain_edit(
         let eng = engine(world)?;
         replay_if_restored(&eng)?;
         let i = index_of(&eng, data)?;
-        let b = crate::host::wire::decode_value(brush)?;
-        edit_loaded(&eng, i, &b, true)
+        let b = wire::decode(brush, "brush")?;
+        edit_loaded(&eng, i, &Edit::Brush(b), true)
     })()
 }
 
 pub fn og_terrain_stamp(world: u32, desc: Option<&[u8]>) -> Result<TerrainEdit, String> {
     (|| {
         let eng = engine(world)?;
-        let given = crate::host::wire::decode_value(desc)?;
-        let d: TerrainStampDesc = wire::value(&given, "desc")?;
+        let d: TerrainStampDesc = wire::decode(desc, "desc")?;
+        let given = wire::decode::<wire::WireValue>(desc, "desc")?.to_json();
         // The transforms are read from the desc as given: a quaternion
         // without `w` (or a null member) reads as the stamp always read it.
         stamp::stamp(&eng, &d, &given)

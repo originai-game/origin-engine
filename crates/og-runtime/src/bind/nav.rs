@@ -253,11 +253,11 @@ fn grid_from_tilemap(eng: &Engine, world: u32, desc: Option<&[u8]>) -> Result<u6
             &w.get_bytes(e, tid)
                 .map_err(|_| "the entity has no og.Tilemap".to_string())?,
         )?;
-        let p = tr.decode(
+        let p: wire::record::Transform = tr.read(
             &w.get_bytes(e, rid)
                 .map_err(|_| "the entity has no og.Transform".to_string())?,
-        );
-        (t.map, wire::value::<Vec3>(&p["position"], "position")?)
+        )?;
+        (t.map, p.position)
     };
     let asset = {
         let st = eng.state.borrow();

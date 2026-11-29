@@ -6,8 +6,8 @@
 use super::sky::FogTint;
 use super::{AtmoLayouts, AtmoState, rgb};
 use crate::bind::wind::WorldWind;
-use crate::host::wire::{FromJson, record};
-use crate::present::fx::resource;
+use crate::host::wire::record;
+use crate::present::extract::read_resource;
 use glam::{Mat4, Vec3};
 use og_ecs::World;
 use og_render::{Fog, ParticleSystem, Projection};
@@ -33,8 +33,7 @@ pub(super) fn extract(
         Projection::Orthographic { .. }
     );
     // Fog, declared or from the weather.
-    if let Some(v) = resource(world, layouts.fog.as_ref())
-        && let Ok(v) = record::Fog::from_json(&v)
+    if let Some(v) = read_resource::<record::Fog>(world, layouts.fog.as_ref())
         && v.enabled
     {
         let mut fog = Fog {
@@ -75,8 +74,7 @@ pub(super) fn extract(
         }
         scene.atmosphere.fog = Some(fog);
     }
-    let weather =
-        resource(world, layouts.weather.as_ref()).and_then(|w| record::Weather::from_json(&w).ok());
+    let weather = read_resource::<record::Weather>(world, layouts.weather.as_ref());
     if weather.is_none()
         && let Some(c) = scene.atmosphere.clouds
     {
@@ -192,8 +190,7 @@ fn lightning_and_surfaces(
     falling: Option<&og_render::WeatherLook>,
 ) {
     scene.atmosphere.surface_weather = None;
-    let Some(st) = resource(world, layouts.weather_state.as_ref())
-        .and_then(|st| record::WeatherState::from_json(&st).ok())
+    let Some(st) = read_resource::<record::WeatherState>(world, layouts.weather_state.as_ref())
     else {
         return;
     };

@@ -21,6 +21,7 @@
 // - Ops are taken after every frame and after each delivery, so the hello
 //   leaves on the open that made it.
 
+import type { SharedHostEvent } from "@origingame/engine";
 import { boundHost, type Engine } from "../../runtime.ts";
 import { retryable } from "../../provider.ts";
 import type { WorkerScope } from "./messages.ts";
@@ -108,8 +109,8 @@ let link: Link | null = null;
 /** The `connect` the page's answer is for: an older one's answer is dropped. */
 let asked = 0;
 
-function deliver(engine: Engine, event: Record<string, unknown>): void {
-  boundHost()?.abi.og_shared_deliver(engine.id, JSON.stringify(event));
+function deliver(engine: Engine, event: SharedHostEvent): void {
+  engine.deliverShared(event);
   pumpShared(engine);
 }
 
@@ -119,31 +120,18 @@ function drop(): void {
   l?.close();
 }
 
-function toBase64(bytes: Uint8Array): string {
-  let s = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
-function fromBase64(text: string): Uint8Array {
-  const s = atob(text);
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i);
-  return out;
-}
-
 /** The engine's session ops: a connect to the page, sends and closes to the socket. */
 export function pumpShared(engine: Engine): void {
   const host = boundHost();
   if (!host) return;
-  const ops = JSON.parse(host.abi.og_shared_take(engine.id)) as { op: string; world?: string; reconnect?: boolean; bytes?: string }[];
+  const ops = engine.takeShared();
   for (const op of ops) {
     if (op.op === "connect") {
       drop();
       asked++;
       self.postMessage({ type: "shared", request: asked, world: op.world ?? "main", reconnect: op.reconnect === true });
     } else if (op.op === "send" && op.bytes !== undefined) {
-      if (link?.open) link.send(fromBase64(op.bytes));
+      if (link?.open) link.send(op.bytes);
     } else if (op.op === "close") {
       asked++;
       drop();
@@ -204,7 +192,7 @@ function openTransport(engine: Engine, grant: Granted, Ctor: TransportCtor): voi
   const message = (bytes: Uint8Array) => {
     if (link !== l) return;
     l.heard = performance.now();
-    deliver(engine, { type: "message", bytes: toBase64(bytes) });
+    deliver(engine, { type: "message", bytes });
   };
   void t.closed.then(
     (c) => lost(c.reason || "the WebTransport session closed"),
@@ -302,7 +290,7 @@ function openSocket(engine: Engine, grant: Granted): void {
   ws.onmessage = (e) => {
     if (!(e.data instanceof ArrayBuffer)) return;
     l.heard = performance.now();
-    deliver(engine, { type: "message", bytes: toBase64(new Uint8Array(e.data)) });
+    deliver(engine, { type: "message", bytes: new Uint8Array(e.data) });
   };
   ws.onclose = (e) => {
     if (link !== l) return;

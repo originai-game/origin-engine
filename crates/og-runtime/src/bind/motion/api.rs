@@ -41,24 +41,30 @@ pub(super) fn finite(p: Vec3, what: &str) -> Result<Vec3, String> {
 
 /// `key` of the desc `raw` when it is given (not absent or null): the
 /// typed `value` read from it.
-pub(super) fn given(raw: &Value, key: &str, value: f32) -> Option<f32> {
-    (!raw[key].is_null()).then_some(value)
+pub(super) fn given(raw: &wire::WireValue, key: &str, value: f32) -> Option<f32> {
+    let present = match raw {
+        wire::WireValue::Object(fields) => fields
+            .get(key)
+            .is_some_and(|v| !matches!(v, wire::WireValue::Null)),
+        _ => false,
+    };
+    present.then_some(value)
 }
 
-/// Queues a goal made from the desc, read as `T` (and its raw JSON, for
+/// Queues a goal made from the desc, read as `T` (and its open wire value, for
 /// fields whose absence means something), and the agent's settings.
-pub(super) fn queue<T: wire::FromJson + Default>(
+pub(super) fn queue<T: wire::FromWire + Default>(
     world: u32,
     entity: f64,
     desc: Option<&[u8]>,
-    make: impl FnOnce(T, &Value, &Settings) -> Result<Goal, String>,
+    make: impl FnOnce(T, &wire::WireValue, &Settings) -> Result<Goal, String>,
 ) -> Result<(), String> {
     (|| {
         let eng = engine(world)?;
         let e = Entity::from_bits(entity as u64);
         let s = agent_of(&eng, e)?;
-        let raw = wire::decode_value(desc)?;
-        let goal = make(wire::value(&raw, "desc")?, &raw, &s)?;
+        let raw = wire::decode::<wire::WireValue>(desc, "desc")?;
+        let goal = make(wire::decode(desc, "desc")?, &raw, &s)?;
         if !goal.heading.is_finite() || !goal.duration.is_finite() || goal.duration < 0.0 {
             return Err(
                 "the goal's heading or duration is not a finite, non-negative number".into(),

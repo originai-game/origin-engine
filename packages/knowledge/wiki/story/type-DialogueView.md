@@ -15,7 +15,7 @@ What a conversation shows now: the line in full (the dialogue box paces its own 
 | `seq` | `number` | `0` | — | — | — | Counts lines shown across the story: a new number is a new line, even when a node repeats. |
 | `seen` | `boolean` | `false` | — | — | — | The line had been read before it was shown (skip-read, a dimmed backlog); og.story.reset keeps what was read. |
 | `key` | `string` | `""` | — | — | — | The line's i18n key. |
-| `args` | `unknown` | `null` | — | — | — | The arguments it was resolved with (evaluated when it was shown). |
+| `args` | `WireValue` | `null` | — | — | — | The arguments it was resolved with (evaluated when it was shown). |
 | `text` | `string` | `""` | — | — | — | The line, resolved in the active locale. |
 | `spans` | `readonly TextSpan[]` | `[]` | — | — | — | Localized Yarn attributes in Unicode scalar offsets. The character span covers the full Speaker: prefix, including its whitespace. |
 | `voice` | `string` | `""` | — | — | — | Its voice clip's asset path (empty: none). og.story plays it on its own entity (an og.AudioSource on the sfx bus) from the tick after the line is shown, and stops it when the line moves on. |
@@ -43,7 +43,7 @@ pub struct DialogueView {
     /// The line's i18n key.
     pub key: String,
     /// The arguments it was resolved with (evaluated when it was shown).
-    pub args: Json,
+    pub args: WireValue,
     /// The line, resolved in the active locale.
     pub text: String,
     /// Localized Yarn attributes in Unicode scalar offsets. The character span covers the full Speaker: prefix, including its whitespace.

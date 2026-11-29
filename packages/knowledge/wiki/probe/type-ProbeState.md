@@ -15,7 +15,7 @@ The probe's state(): a fixed head, then the game's own facts.
 | `seed` | `number` | `0` | — | — | — | The seed the world was assembled from. |
 | `timings` | `ProbeTimings` | `{ step: 0, render: 0, frameMs: 0, systems: [], passes: [], gpuPasses: [], triangles: 0 }` | — | — | — | The last tick's timings. |
 | `entities` | `readonly ProbeEntityRef[]` | `[]` | — | — | — | The named entities. |
-| `facts` | `unknown` | `null` | — | — | — | What GameDesc.facts returned, or null. |
+| `facts` | `WireValue` | `null` | — | — | — | What GameDesc.facts returned, or null. |
 
 ```rust
 /// The probe's state(): a fixed head, then the game's own facts.
@@ -31,7 +31,7 @@ pub struct ProbeState {
     /// The named entities.
     pub entities: List<ProbeEntityRef>,
     /// What GameDesc.facts returned, or null.
-    pub facts: Json,
+    pub facts: WireValue,
 }
 ```
 

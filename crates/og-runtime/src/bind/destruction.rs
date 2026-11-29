@@ -28,7 +28,7 @@ use crate::engine::{Engine, Mount, engine};
 use crate::host::codec::{Layout, RecordKind};
 use crate::host::wire::{
     self, DamageDesc, DestructibleInfo, DestructibleMaterial, DestructionCapabilities,
-    ExplosionDesc, FromJson, record,
+    ExplosionDesc, record,
 };
 use glam::{Quat, Vec3};
 use og_core::block_form::{self as bf, BlockForm, Field, Record};
@@ -252,7 +252,7 @@ fn jq(q: Quat) -> Value {
 }
 
 /// A row read through its IDL type, with the tick's error type.
-fn row<T: FromJson>(l: &Layout, bytes: &[u8]) -> og_core::Result<T> {
+fn row<T: wire::FromWire + Default>(l: &Layout, bytes: &[u8]) -> og_core::Result<T> {
     l.read(bytes).map_err(invalid)
 }
 

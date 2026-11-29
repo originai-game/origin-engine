@@ -55,7 +55,9 @@ export { storagePersistence } from "../src/platform-local.ts";
 import type { PlayerResult } from "./player.ts";
 import type { RoomHost } from "../src/web/shell.ts";
 import { staticSession, unavailable, type PlatformProvider, type Providers, type RoomProvider, type SessionProvider } from "../src/provider.ts";
+import type { RoomHostEvent } from "../types/index.d.ts";
 import { relayRooms } from "../src/web/relay-rooms.ts";
+import { roomEventFromJson, roomOpToJson } from "../src/room-transport.ts";
 
 /** The part of the Player link this needs (connectPlayer's answer). */
 export interface PlayerLink {
@@ -255,7 +257,7 @@ const ROOM_OPS: Record<string, string> = { create: "room.create", join: "room.jo
  */
 export function playerRooms(player: PlayerLink): (RoomHost & { push(event: Record<string, unknown>): void }) | null {
   if (!player.capabilities.includes("room.join")) return null;
-  let deliver: ((events: unknown[]) => void) | null = null;
+  let deliver: ((events: RoomHostEvent[]) => void) | null = null;
   return {
     host: "player",
     handle(ops, to) {
@@ -263,7 +265,7 @@ export function playerRooms(player: PlayerLink): (RoomHost & { push(event: Recor
       for (const op of ops) {
         const name = String(op["op"]);
         const method = ROOM_OPS[name];
-        const { op: _op, ...args } = op;
+        const { op: _op, ...args } = roomOpToJson(op);
         if (!method || !player.capabilities.includes(method)) {
           to([{ type: "error", op: name, code: "unavailable", message: `this Player answers no ${method ?? name}` }]);
           continue;
@@ -277,7 +279,8 @@ export function playerRooms(player: PlayerLink): (RoomHost & { push(event: Recor
       }
     },
     push(event) {
-      deliver?.([event]);
+      const typed = roomEventFromJson(event);
+      if (typed) deliver?.([typed]);
     },
   };
 }

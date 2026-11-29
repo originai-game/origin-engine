@@ -11,7 +11,7 @@ Unasked provider input carried by og_platform_notify as OGWire.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `kind` | `PlatformNoticeKind` | `"purchase"` | — | — | optional | Its kind; an absent kind is refused. |
-| `data` | `unknown` | `null` | — | — | — | The provider-defined notice data. |
+| `data` | `WireValue` | `null` | — | — | — | The provider-defined notice data. |
 | `time` | `number` | `0` | — | — | optional | The provider's UTC clock in milliseconds, when known. |
 | `clock` | `string` | `""` | — | — | optional | Whose clock time reads. |
 
@@ -22,7 +22,7 @@ pub struct PlatformHostNotice {
     #[og::optional]
     pub kind: PlatformNoticeKind,
     /// The provider-defined notice data.
-    pub data: Json,
+    pub data: WireValue,
     /// The provider's UTC clock in milliseconds, when known.
     #[og::optional]
     pub time: f64,

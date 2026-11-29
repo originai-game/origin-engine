@@ -326,9 +326,15 @@ pub fn og_vfx_info(world: u32, asset: f64) -> Result<crate::host::wire::VfxInfo,
 
 pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
-        let raw = crate::host::wire::decode_value(desc)?;
-        let d: crate::host::wire::VfxSpawnDesc = crate::host::wire::value(&raw, "desc")?;
-        let given = |k: &str| raw.get(k).is_some_and(|v| !v.is_null());
+        use crate::host::wire::{self, WireValue};
+        let raw = wire::decode::<WireValue>(desc, "desc")?;
+        let d: crate::host::wire::VfxSpawnDesc = crate::host::wire::decode(desc, "desc")?;
+        let given = |k: &str| match &raw {
+            WireValue::Object(fields) => {
+                fields.get(k).is_some_and(|v| !matches!(v, WireValue::Null))
+            }
+            _ => false,
+        };
         let asset = d.asset as f64;
         loaded(world, asset)?;
         if d.params.len() > og_bundle::vfx::MAX_PARAMS {
@@ -353,7 +359,7 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         if let Some(parent) = d.parent {
             spawn.insert("parent".into(), json!(parent));
         }
-        let spawn_bytes = crate::host::wire::encode_value(&Value::Object(spawn));
+        let spawn_bytes = crate::host::wire::encode_value(&WireValue::from(Value::Object(spawn)));
         let e = crate::host::api::og_world_spawn(world, Some(&spawn_bytes))?;
         let bits = e;
         let seed = match d.seed {
@@ -384,7 +390,7 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
         if given("layers") {
             v["layers"] = json!(d.layers);
         }
-        let v_bytes = crate::host::wire::encode_value(&v);
+        let v_bytes = crate::host::wire::encode_value(&WireValue::from(v));
         crate::host::api::og_world_insert(world, bits as f64, COMPONENT.into(), Some(&v_bytes))?;
         Ok(e)
     })()

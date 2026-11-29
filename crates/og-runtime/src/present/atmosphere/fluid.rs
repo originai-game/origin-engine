@@ -4,9 +4,9 @@
 
 use super::rgb;
 use super::soft::visual;
-use crate::host::wire::{FromJson, record};
+use crate::host::wire::record;
 use crate::present::extract::{Hierarchy, RenderState};
-use crate::present::fx::kept_rows;
+use crate::present::fx::{read_rows, read_rows_over};
 use glam::Vec3;
 use og_ecs::{Entity, World};
 use og_render::Metaballs;
@@ -25,10 +25,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
         return;
     };
     // Fluids as metaballs.
-    for (e, v) in kept_rows(world, layouts.fluid.as_ref()) {
-        let Ok(v) = record::Fluid2D::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in read_rows::<record::Fluid2D>(world, layouts.fluid.as_ref()) {
         if !v.visible {
             continue;
         }
@@ -57,17 +54,13 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     // 3D fluids as a screen-space surface. A fluid sharing a group colours
     // its particles by their mix over the group's fluids' colours (lanes as
     // og-physics' fluid3d_mix gives them).
-    let fluids3: Vec<(u64, record::Fluid3D)> = kept_rows(world, layouts.fluid3d.as_ref())
-        .into_iter()
-        .filter_map(|(e, v)| {
-            // The hand read's size default (zero), not the IDL's (2, 1, 2).
-            let base = record::Fluid3D {
-                size: Vec3::ZERO,
-                ..Default::default()
-            };
-            Some((e, record::Fluid3D::from_json_over(&v, base).ok()?))
-        })
-        .collect();
+    let fluids3 = read_rows_over(world, layouts.fluid3d.as_ref(), || {
+        // The hand read's size default (zero), not the IDL's (2, 1, 2).
+        record::Fluid3D {
+            size: Vec3::ZERO,
+            ..Default::default()
+        }
+    });
     let mut lanes: BTreeMap<(u32, u32), Vec3> = BTreeMap::new();
     let mut mixes = BTreeMap::new();
     for (e, v) in &fluids3 {

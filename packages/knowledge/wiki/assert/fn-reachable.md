@@ -11,13 +11,13 @@ This line runs at least once in the run; one that never ran is listed as uncover
 Also known as: coverage, reached, milestone, progress check, Antithesis reachable
 
 ```ts
-og.assert.reachable(name: string, details?: unknown | null): void
+og.assert.reachable(name: string, details?: WireValue | null): void
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `name` | `string` | no | What reaching it means: `door opened`. |
-| `details` | `unknown \| null` | yes | Values worth seeing the first time. |
+| `details` | `WireValue \| null` | yes | Values worth seeing the first time. |
 
 **Returns** `void`.
 
@@ -32,7 +32,7 @@ pub fn reachable(
     name: String,
     /// Values worth seeing the first time.
     #[og::optional]
-    details: Option<Json>,
+    details: Option<WireValue>,
 ) {
 }
 ```

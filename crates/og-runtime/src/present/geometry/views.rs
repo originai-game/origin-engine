@@ -112,7 +112,9 @@ pub(crate) fn current_view(rs: &RenderState) -> &'static str {
 /// A RenderOptions.debugView value's index in [`VIEWS`] (the IDL's
 /// DebugView order); none or an unknown name is `none`.
 pub(super) fn view_of(v: &Value) -> usize {
-    wire::DebugView::from_json(v).map_or(0, |d| d as usize)
+    v.as_str()
+        .and_then(|name| VIEWS.iter().position(|v| *v == name))
+        .unwrap_or(0)
 }
 
 pub(super) fn physics_view(rs: &mut RenderState, h: &mut Hierarchy) {

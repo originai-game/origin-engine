@@ -353,10 +353,9 @@ fn state(eng: &Engine, world: &World) -> Option<SceneState> {
         .ok()?
         .read::<record::SceneState>(&bytes)
         .ok()?;
-    let text = |v: &serde_json::Value| v.as_str().unwrap_or_default().to_string();
     Some(SceneState {
-        current: text(&r.current),
-        pending: text(&r.pending),
+        current: r.current,
+        pending: r.pending,
         root: r.root,
         changes: r.changes,
     })
@@ -569,7 +568,12 @@ fn place(eng: &Engine, world: &mut World) {
             .iter()
             .any(|b| world.is_alive(Entity::from_bits(*b)))
     });
-    let spawned = crate::host::api::spawn(eng, "og.scene.change", &json!({})).and_then(|root| {
+    let spawned = crate::host::api::spawn(
+        eng,
+        "og.scene.change",
+        &crate::host::wire::SpawnDesc::default(),
+    )
+    .and_then(|root| {
         // The root is the scene's, not one the game spawned.
         eng.state.borrow_mut().game_spawned.remove(&root.to_bits());
         assets::spawn_scene(eng, &desc, Some(root)).map(|v| (root, v))

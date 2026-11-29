@@ -117,3 +117,39 @@ pub struct evPerSecond;
 /// beats per minute
 #[og::unit]
 pub struct bpm;
+
+/// Open OGWire data: natural JavaScript values, with exact floats and typed arrays.
+pub mod wire {
+    /// A recursive open value carried directly by OGWire's primitive tags, never a wrapper object.
+    #[og::union(primitive)]
+    pub enum WireValue {
+        /// No value.
+        Null,
+        /// True or false.
+        Bool(bool),
+        /// An IEEE-754 number, including NaN, infinities and negative zero.
+        Number(f64),
+        /// UTF-8 text.
+        String(String),
+        /// An ordered list of open values.
+        Array(List<WireValue>),
+        /// Open values keyed by strings.
+        Object(Map<WireValue>),
+        /// A compact two-component vector, exposed as `{ x, y }`.
+        Vector2(Vector2),
+        /// A compact three-component vector, exposed as `{ x, y, z }`.
+        Vector3(Vector3),
+        /// A compact quaternion, exposed as `{ x, y, z, w }`.
+        Quaternion(Quaternion),
+        /// Unsigned bytes, kept distinct from an ordinary list.
+        U8(Uint8Array),
+        /// Signed 32-bit integers.
+        I32(Int32Array),
+        /// Unsigned 32-bit integers.
+        U32(Uint32Array),
+        /// IEEE-754 32-bit floats.
+        F32(Float32Array),
+        /// IEEE-754 64-bit floats.
+        F64(Float64Array),
+    }
+}

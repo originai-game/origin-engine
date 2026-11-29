@@ -11,12 +11,12 @@ A value's new form: called once per saved value of the type, in storage order.
 Game code supplies this function.
 
 ```ts
-type RecordFn = (value: unknown, entity: Entity | null) => unknown
+type RecordFn = (value: WireValue, entity: Entity | null) => WireValue
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
-| `value` | `unknown` | no | The old record: its fields by name, as saved. |
+| `value` | `WireValue` | no | The old record: its fields by name, as saved. |
 | `entity` | `Entity \| null` | no | Its entity, or null for the type's resource. |
 
 ```rust
@@ -24,10 +24,10 @@ type RecordFn = (value: unknown, entity: Entity | null) => unknown
 #[og::callback]
 pub fn RecordFn(
     /// The old record: its fields by name, as saved.
-    value: Json,
+    value: WireValue,
     /// Its entity, or null for the type's resource.
     entity: Option<Entity>,
-) -> Json {
+) -> WireValue {
 }
 ```
 

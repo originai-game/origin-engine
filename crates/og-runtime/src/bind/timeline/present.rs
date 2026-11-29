@@ -7,10 +7,97 @@
 //! the sought time's.
 
 use super::*;
+use crate::host::wire;
 use og_timeline::{FieldValue, FieldsKind, FieldsTrack, MATERIAL_FIELDS};
 
 /// What one material is driven to this frame.
 type Driven = BTreeMap<u32, (og_render::MaterialHandle, Vec<(String, FieldValue)>)>;
+
+/// A track value applied to the typed descriptor; false skips an empty key.
+fn material_field(
+    desc: &mut wire::StandardMaterialDesc,
+    name: &str,
+    value: &FieldValue,
+) -> Result<bool, ()> {
+    let numbers = match value {
+        FieldValue::Numbers(n) if n.is_empty() => return Ok(false),
+        FieldValue::Numbers(n) => Some(n.as_slice()),
+        _ => None,
+    };
+    macro_rules! scalar {
+        ($field:ident) => {{
+            let Some([x]) = numbers else { return Err(()) };
+            desc.$field = *x;
+        }};
+    }
+    macro_rules! color {
+        ($field:ident) => {{
+            let Some([r, g, b, ..]) = numbers else {
+                return Err(());
+            };
+            desc.$field = wire::Color {
+                r: *r,
+                g: *g,
+                b: *b,
+            };
+        }};
+    }
+    macro_rules! vector {
+        ($field:ident) => {{
+            let Some([x, y]) = numbers else {
+                return Err(());
+            };
+            desc.$field = glam::Vec2::new(*x, *y);
+        }};
+    }
+    match name {
+        "color" => color!(color),
+        "metalness" => scalar!(metalness),
+        "roughness" => scalar!(roughness),
+        "emissive" => color!(emissive),
+        "emissiveIntensity" => scalar!(emissive_intensity),
+        "opacity" => scalar!(opacity),
+        "transparent" => {
+            let FieldValue::Word(w) = value else {
+                return Err(());
+            };
+            desc.transparent = w == "true";
+        }
+        "alphaTest" => scalar!(alpha_test),
+        "envMapIntensity" => scalar!(env_map_intensity),
+        "normalScale" => vector!(normal_scale),
+        "aoMapIntensity" => scalar!(ao_map_intensity),
+        "rimColor" => color!(rim_color),
+        "rimIntensity" => scalar!(rim_intensity),
+        "rimPower" => scalar!(rim_power),
+        "flashColor" => color!(flash_color),
+        "flash" => scalar!(flash),
+        "dissolve" => scalar!(dissolve),
+        "dissolveEdgeColor" => color!(dissolve_edge_color),
+        "dissolveEdgeWidth" => scalar!(dissolve_edge_width),
+        "dissolveScale" => scalar!(dissolve_scale),
+        "outlineColor" => color!(outline_color),
+        "outlineWidth" => scalar!(outline_width),
+        "clearcoat" => scalar!(clearcoat),
+        "clearcoatRoughness" => scalar!(clearcoat_roughness),
+        "sheen" => scalar!(sheen),
+        "sheenColor" => color!(sheen_color),
+        "sheenRoughness" => scalar!(sheen_roughness),
+        "transmission" => scalar!(transmission),
+        "thickness" => scalar!(thickness),
+        "attenuationDistance" => scalar!(attenuation_distance),
+        "attenuationColor" => color!(attenuation_color),
+        "ior" => scalar!(ior),
+        "iridescence" => scalar!(iridescence),
+        "anisotropy" => scalar!(anisotropy),
+        "anisotropyRotation" => scalar!(anisotropy_rotation),
+        "mapOffset" => vector!(map_offset),
+        "mapRepeat" => vector!(map_repeat),
+        "mapRotation" => scalar!(map_rotation),
+        _ => return Err(()),
+    }
+    Ok(true)
+}
 
 /// Applies every active timeline's material tracks to the scene.
 pub(crate) fn present(world: &World, rs: &mut crate::present::extract::RenderState) {
@@ -80,32 +167,36 @@ fn apply(
             standard: current,
             params: Vec::new(),
         });
-        let mut desc = serde_json::Map::new();
+        let mut desc = wire::StandardMaterialDesc::default();
+        let mut fields = BTreeMap::new();
+        let mut valid = true;
         let mut params = Vec::new();
         for (name, v) in values {
             if MATERIAL_FIELDS.contains(&name.as_str()) {
-                let j = match &v {
-                    FieldValue::Word(w) => json!(w == "true"),
-                    FieldValue::Numbers(n) => match n.as_slice() {
-                        [x] => json!(x),
-                        [x, y] => json!({ "x": x, "y": y }),
-                        [r, g, b, ..] => json!({ "r": r, "g": g, "b": b }),
-                        [] => continue,
-                    },
-                };
-                desc.insert(name, j);
+                match material_field(&mut desc, &name, &v) {
+                    Ok(true) => {
+                        fields.insert(name, wire::WireValue::Bool(true));
+                    }
+                    Ok(false) => {}
+                    Err(()) => valid = false,
+                }
             } else if let FieldValue::Numbers(n) = v {
                 params.push((name, n));
             }
         }
         // From the material as it was, so a field no key sets stays its own.
-        let next = crate::host::api::material(
-            base.standard,
-            &Value::Object(desc),
-            &rs.textures,
-            &rs.texture_arrays,
-        )
-        .unwrap_or(base.standard);
+        let next = if valid {
+            crate::host::api::material(
+                base.standard,
+                &desc,
+                &wire::WireValue::Object(fields),
+                &rs.textures,
+                &rs.texture_arrays,
+            )
+            .unwrap_or(base.standard)
+        } else {
+            base.standard
+        };
         if next != current {
             rs.scene.set_standard_material(h, next);
         }

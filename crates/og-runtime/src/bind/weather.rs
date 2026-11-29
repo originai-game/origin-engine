@@ -12,7 +12,7 @@
 //! bits.
 
 use crate::host::codec::Layout;
-use crate::host::wire::{FromJson, record};
+use crate::host::wire::record;
 use glam::Vec3;
 use og_ecs::{SchemaId, SystemContext, SystemDesc, World};
 use og_env::weather::{Falling, Ground, Rates, disc, step};
@@ -138,7 +138,9 @@ fn run(
     };
     let bytes = ctx.resource_bytes(id)?;
     let mut s = state.decode(&bytes);
-    let row = record::WeatherState::from_json(&s).map_err(invalid)?;
+    let row = state
+        .read::<record::WeatherState>(&bytes)
+        .map_err(invalid)?;
     let next = step(
         Ground {
             wetness: row.wetness,

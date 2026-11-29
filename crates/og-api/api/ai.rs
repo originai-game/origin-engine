@@ -229,7 +229,7 @@ pub struct AiDescription {
     /// running, success or failure.
     pub status: String,
     /// Its blackboard, keys to numbers, booleans, points and entity handles.
-    pub blackboard: Json,
+    pub blackboard: WireValue,
     /// It sees its target.
     pub sees: bool,
     /// Its target (0: none).
@@ -253,7 +253,7 @@ pub fn create(
     /// The world.
     world: World,
     /// {name, keys?, routes?, root}; root is {kind:'tree',node} or {kind:'machine',initial,states}. See file:behaviour for the generated definition schema.
-    definition: Json,
+    definition: WireValue,
 ) -> Result<BehaviourInfo> {
 }
 
@@ -268,7 +268,7 @@ pub fn get(
     entity: Entity,
     /// The key.
     key: String,
-) -> Json {
+) -> WireValue {
 }
 
 /// Set a blackboard value of an agent: a number, a boolean, a point `{x, y, z}` or an entity handle `{entity}`.
@@ -283,7 +283,7 @@ pub fn set(
     /// The key; built-in keys are refused.
     key: String,
     /// The value.
-    value: Json,
+    value: WireValue,
 ) -> Result<Void> {
 }
 

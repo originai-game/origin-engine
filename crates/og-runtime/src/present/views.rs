@@ -11,13 +11,11 @@
 
 use crate::engine::engine;
 use crate::host::codec::Layout;
-use crate::host::wire::{FromJson, PostError, RenderTargetInfo, record};
-use crate::present::extract::{Hierarchy, RenderState};
-use crate::present::fx::{resource, rows};
+use crate::host::wire::{FromWire, PostError, RenderTargetInfo, record};
+use crate::present::extract::{Hierarchy, RenderState, read_resource, read_rows};
 use crate::world::assets::{handle, index_of};
 use glam::{Mat4, Vec3};
 use og_ecs::{Entity, QueryDesc, World};
-use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 
 /// The capacity of PostEffects.custom (`List.Post.8` in the IDL): every
@@ -159,12 +157,8 @@ pub fn og_render_set_post_param(
 ) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
         let eng = engine(world)?;
-        let value: Vec<f32> = match crate::host::wire::decode_value(Some(value)) {
-            // Hand read: a bare number, which the IDL's List.f32 does not hold.
-            Ok(Value::Number(n)) => vec![n.as_f64().unwrap_or(0.0) as f32],
-            Ok(v @ Value::Array(_)) => crate::host::wire::value(&v, "value")?,
-            _ => return Err("value is a list of numbers".into()),
-        };
+        let value = crate::host::wire::decode::<Option<Vec<f32>>>(Some(value), "value")?
+            .ok_or_else(|| "value is a list of numbers".to_owned())?;
         let mut rs = eng.render.borrow_mut();
         let h = index_of(post)
             .and_then(|i| rs.views.posts.get(i).copied())
@@ -271,8 +265,8 @@ fn camera_of(m: Mat4, v: &record::CameraView) -> og_render::Camera {
 }
 
 /// Every component's rows in entity order (views tie on it).
-fn sorted_rows(world: &World, layout: Option<&Layout>) -> Vec<(u64, Value)> {
-    let mut r = rows(world, layout);
+fn sorted_rows<T: FromWire + Default>(world: &World, layout: Option<&Layout>) -> Vec<(u64, T)> {
+    let mut r = read_rows(world, layout);
     og_core::sort::sort_by_key(&mut r, |(e, _)| Entity::from_bits(*e).index());
     r
 }
@@ -311,10 +305,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, keys: &[(u64, u32)], 
     rs.views.entities.clear();
     let targets = &rs.views.targets;
     let target = |h: u64| index(h).and_then(|i| targets.get(i).copied());
-    for (e, v) in sorted_rows(world, rs.draw.views.camera_view.as_ref()) {
-        let Ok(v) = record::CameraView::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in sorted_rows::<record::CameraView>(world, rs.draw.views.camera_view.as_ref()) {
         if !v.active {
             continue;
         }
@@ -342,10 +333,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, keys: &[(u64, u32)], 
         });
         rs.views.entities.push(e);
     }
-    for (e, v) in sorted_rows(world, rs.draw.views.mirror.as_ref()) {
-        let Ok(v) = record::Mirror::from_json(&v) else {
-            continue;
-        };
+    for (e, v) in sorted_rows::<record::Mirror>(world, rs.draw.views.mirror.as_ref()) {
         if !v.active {
             continue;
         }
@@ -371,9 +359,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, keys: &[(u64, u32)], 
 
     // PostEffects.custom, in order, a 0 (or a pass not loaded) skipped.
     scene.look.custom_post.clear();
-    if let Some(p) = resource(world, rs.draw.fx.post.as_ref())
-        && let Ok(p) = record::PostEffects::from_json(&p)
-    {
+    if let Some(p) = read_resource::<record::PostEffects>(world, rs.draw.fx.post.as_ref()) {
         for &v in p.custom.iter().take(POST_SLOTS) {
             if let Some(h) = index(v).and_then(|i| rs.views.posts.get(i).copied()) {
                 scene.look.custom_post.push(h);

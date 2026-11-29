@@ -8,6 +8,7 @@ use crate::engine::{
 };
 use crate::host::codec::{Layout, RecordKind};
 use crate::host::wire;
+use crate::host::wire::ToJson;
 use crate::world::assets::{self, Payload, Status, index_of};
 use og_core::reflect::Reflect;
 use og_core::{Rng, Time};

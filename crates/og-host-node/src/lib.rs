@@ -59,7 +59,7 @@ mod wire;
 pub(crate) use hooks::NodeHooks;
 use offscreen::DEVICES;
 use probe::SERVERS;
-pub use wire::{EnvScope, NodeArray, NodeBytes, NodeFunction, NodeShared, NodeViews};
+pub use wire::{EnvScope, NodeBytes, NodeFunction, NodeShared, NodeViews};
 
 /// The engine's heap, counted for the probe's `memory` (og-core's `alloc`).
 #[global_allocator]

@@ -203,6 +203,63 @@ pub(super) fn f32_at(b: &[u8], i: usize) -> f32 {
     f32::from_le_bytes(b[i * 4..i * 4 + 4].try_into().expect("4 bytes"))
 }
 
+/// A packed field read through the same generated OGWire reader as ABI data.
+pub(super) fn write_field_wire(f: &FieldLayout, b: &[u8], w: &mut crate::host::wire::WireWriter) {
+    let number = |b: &[u8], w: &mut crate::host::wire::WireWriter| match f.kind {
+        Kind::F32 => w.write_f32(f32_at(b, 0)),
+        Kind::F64 => w.write_f64(f64::from_le_bytes(b[..8].try_into().expect("8 bytes"))),
+        Kind::U32 => w.write_u32(u32::from_le_bytes(b[..4].try_into().expect("4 bytes"))),
+        Kind::I32 => w.write_i32(i32::from_le_bytes(b[..4].try_into().expect("4 bytes"))),
+        _ => w.write_u64(u64::from_le_bytes(b[..8].try_into().expect("8 bytes"))),
+    };
+    if f.ty.is_list() {
+        w.begin_array(og_core::list_len(f.ty, b).unwrap_or(0));
+        for item in og_core::list_elements(f.ty, b) {
+            number(item, w);
+        }
+        return;
+    }
+    match f.kind {
+        Kind::F32
+        | Kind::F64
+        | Kind::U32
+        | Kind::I32
+        | Kind::Entity
+        | Kind::Geometry
+        | Kind::Material
+        | Kind::Asset
+        | Kind::Sound => number(b, w),
+        Kind::Bool => w.write_bool(b.iter().any(|x| *x != 0)),
+        Kind::Str => w.write_str(og_core::unpack_str(b)),
+        Kind::Ease => match og_core::ease::Ease::from_bytes(b) {
+            Some(ease) => w.write_str(&ease.to_text()),
+            None => w.write_null(),
+        },
+        Kind::Enum => {
+            let i = u32::from_le_bytes(b[..4].try_into().expect("4 bytes"));
+            match f.variants.get(i as usize) {
+                Some(name) => w.write_str(name),
+                None => w.write_u32(i),
+            }
+        }
+        Kind::Vector2 | Kind::Vector3 | Kind::Quaternion | Kind::Color => {
+            w.begin_map(f.kind.keys().len());
+            for (i, key) in f.kind.keys().iter().enumerate() {
+                w.write_key(key);
+                w.write_f32(f32_at(b, i));
+            }
+        }
+        Kind::Matrix4 => {
+            w.begin_map(1);
+            w.write_key("elements");
+            w.begin_array(16);
+            for i in 0..16 {
+                w.write_f32(f32_at(b, i));
+            }
+        }
+    }
+}
+
 pub(super) fn decode_field(f: &FieldLayout, b: &[u8]) -> Value {
     if f.ty.is_list() {
         // The elements up to its length, each as its kind reads alone.

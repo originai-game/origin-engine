@@ -12,7 +12,7 @@ A lightweight branch-rewind checkpoint: the dialogue, node and story variables (
 |---|---|---|---|---|---|---|
 | `dialogue` | `string` | `""` | — | — | — | The dialogue name. |
 | `node` | `string` | `""` | — | — | — | The flow node to resume at. |
-| `vars` | `unknown` | `null` | — | — | — | Snapshot of story variables at this node. |
+| `vars` | `WireValue` | `null` | — | — | — | Snapshot of story variables at this node. |
 
 ```rust
 /// A lightweight branch-rewind checkpoint: the dialogue, node and story variables (og.flow.checkpoint / og.flow.jump).
@@ -22,7 +22,7 @@ pub struct FlowCheckpoint {
     /// The flow node to resume at.
     pub node: String,
     /// Snapshot of story variables at this node.
-    pub vars: Json,
+    pub vars: WireValue,
 }
 ```
 

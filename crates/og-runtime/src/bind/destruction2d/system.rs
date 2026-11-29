@@ -421,7 +421,7 @@ pub(super) fn run(
             continue;
         }
         let mut vel = l.velocity.1.decode(&vb);
-        let now = record::Velocity::from_json(&vel).map_err(invalid)?;
+        let now: record::Velocity = l.velocity.1.read(&vb).map_err(invalid)?;
         vel["linear"] = jv(now.linear + push.extend(0.0));
         ctx.set_bytes(e, l.velocity.0, &l.velocity.1.enc(&vel)?)?;
     }
@@ -512,8 +512,15 @@ pub(super) fn run(
         }
         let solid = t.grid.solid();
         let e = Entity::from_bits(k);
-        let mut v = l.terrain.1.decode(&ctx.get_bytes(e, l.terrain.0)?);
-        if record::PixelTerrain::from_json(&v).map_err(invalid)?.solid != solid {
+        let bytes = ctx.get_bytes(e, l.terrain.0)?;
+        let mut v = l.terrain.1.decode(&bytes);
+        if l.terrain
+            .1
+            .read::<record::PixelTerrain>(&bytes)
+            .map_err(invalid)?
+            .solid
+            != solid
+        {
             v["solid"] = json!(solid);
             ctx.set_bytes(e, l.terrain.0, &l.terrain.1.enc(&v)?)?;
         }

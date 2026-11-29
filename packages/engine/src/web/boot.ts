@@ -5,8 +5,9 @@
 // video streams the wasm asks for what it loads later.
 
 import { decodeBundleManifest, manifestIntegrityMap, MANIFEST_FILE, type BundleManifest } from "../bundle-manifest.ts";
-import { decodeWire } from "../runtime/wire.ts";
-import type { WebGpuReport, WebPreparedTextures } from "../../types/index.d.ts";
+import { decodeWire, encodeWire } from "../runtime/wire.ts";
+import type { Result } from "../runtime/result.ts";
+import type { VideoCapabilities, WebGpuReport, WebPreparedTextures, WebVideoStreamIndex } from "../../types/index.d.ts";
 import { type BasisTranscoder, TEXTURE_FORMATS, type TextureFormat, VENDORED, loadBasisTranscoder, transcodeKtx2 } from "./basis.ts";
 import { FETCH_CONCURRENCY, fetchResource } from "./fetch.js";
 import type { WebExtras } from "./host.ts";
@@ -152,18 +153,26 @@ export async function installVideo(glue: WebExtras, av1: string | undefined, wor
   if (!glue.og_web_install_video) return null;
   const choice = await chooseDecoder();
   const streams = new VideoStreams(choice, av1 ?? FALLBACK_URL, worker ?? null);
-  glue.og_web_install_video(
-    (key, width, height, codec, config, table, chunkFrames) => streams.stream(key, width, height, 0, table, chunkFrames, codec, config),
+  const capabilities: VideoCapabilities = {
+    streamed: choice.name !== "none",
+    decoder: choice.name,
+    hardware: choice.hardware,
+    maxWidth: choice.maxWidth,
+    maxHeight: choice.maxHeight,
+    codecs: choice.name === "none" ? [] : choice.name === "rav1d-wasm" ? [...choice.codecs, "av1"] : ["av1", ...choice.codecs],
+  };
+  const installed = decodeWire<Result<void>>(glue.og_web_install_video(
+    (bytes) => {
+      const { key, width, height, codec, config, table, chunkFrames } = decodeWire<WebVideoStreamIndex>(bytes);
+      return streams.stream(key, width, height, 0, table, chunkFrames, codec, config);
+    },
     (stream, player, frame, looped) => streams.want(player, stream, frame, looped),
     (stream, n, data) => streams.chunk(stream, n, data),
     (player) => streams.close(player),
     (stream, player) => streams.error(stream, player),
-    choice.name,
-    choice.hardware,
-    choice.maxWidth,
-    choice.maxHeight,
-    [...choice.codecs],
-  );
+    encodeWire(capabilities),
+  ));
+  if (!installed.ok) throw new Error(`video decoder installation: ${installed.reason}`);
   return streams;
 }
 
@@ -461,8 +470,8 @@ export function installTranscoder(glue: Pick<WebExtras, "og_web_set_transcoder" 
       const own = transcodeKtx2(await loaded(), ktx2, isTextureFormat(target) ? target : "rgba8");
       out = { ...own, levels: own.format === "rgba8" ? own.levels[0]! : concat(own.levels) };
     }
-    const refused = out.format === "rgba8" ? glue.og_web_put_texture(key, out.width, out.height, out.levels, out.srgb) : glue.og_web_put_texture_encoded(key, out.format, out.width, out.height, out.srgb, out.levels);
-    if (refused) throw new Error(refused);
+    const answer = decodeWire<Result<void>>(out.format === "rgba8" ? glue.og_web_put_texture(key, out.width, out.height, out.levels, out.srgb) : glue.og_web_put_texture_encoded(key, out.format, out.width, out.height, out.srgb, out.levels));
+    if (!answer.ok) throw new Error(answer.reason);
   };
   glue.og_web_set_transcoder((key, ktx2, target) => {
     transcode(key, ktx2, target).catch((e: unknown) => glue.og_web_fail_texture(key, e instanceof Error ? e.message : String(e)));

@@ -8,6 +8,8 @@ pub const PARTS: &[&str] = &[
     "world.rs",
     "system.rs",
     "game.rs",
+    "host_transport.rs",
+    "memory_view.rs",
     "transform.rs",
     "time.rs",
     "rng.rs",
@@ -77,4 +79,5 @@ pub const PARTS: &[&str] = &[
     "systems_inventory.rs",
     "systems_abilities.rs",
     "web_host.rs",
+    "native_host.rs",
 ];

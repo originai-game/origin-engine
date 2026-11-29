@@ -22,11 +22,13 @@
 #include <jsi/jsi.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -168,20 +170,6 @@ jsi::Value toJs(jsi::Runtime &rt, const OgValue &c) {
     case OG_BYTES:
       return typed(rt, "Uint8Array",
                    jsi::ArrayBuffer(rt, std::make_shared<Owned>(c.ptr, c.len)));
-    case OG_U32_ARRAY:
-      return typed(rt, "Uint32Array",
-                   jsi::ArrayBuffer(rt, std::make_shared<Owned>(c.ptr, c.len * 4)));
-    case OG_VIEWS: {
-      auto cols = (const OgColumn *)c.ptr;
-      jsi::Array out(rt, c.len);
-      for (uint32_t i = 0; i < c.len; i++) {
-        jsi::Value b = jsi::ArrayBuffer(
-            rt, std::make_shared<Borrowed>(cols[i].ptr, cols[i].len));
-        shell.views.emplace_back(rt, b);
-        out.setValueAtIndex(rt, i, std::move(b));
-      }
-      return out;
-    }
     case OG_SHARED:
       return jsi::ArrayBuffer(
           rt, std::make_shared<Borrowed>((uint8_t *)c.ptr, c.len));
@@ -293,6 +281,32 @@ int main(int argc, char **argv) {
   }
   rt.global().setProperty(rt, "__og_host", host);
 
+  // Metadata is decoded in TypeScript; this bridge only borrows the bytes
+  // and tracks the buffer for the same invalidation as every column view.
+  rt.global().setProperty(
+      rt, "__og_column",
+      jsi::Function::createFromHostFunction(
+          rt, jsi::PropNameID::forAscii(rt, "__og_column"), 2,
+          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
+             size_t n) -> jsi::Value {
+            if (n != 2 || !args[0].isNumber() || !args[1].isNumber())
+              throw jsi::JSError(rt, "__og_column needs an address and byte length");
+            double address = args[0].asNumber();
+            double length = args[1].asNumber();
+            if (!std::isfinite(address) || address < 0 ||
+                address > 9007199254740991.0 || std::floor(address) != address ||
+                address > (double)std::numeric_limits<uintptr_t>::max() ||
+                !std::isfinite(length) || length < 0 || length > 4294967295.0 ||
+                std::floor(length) != length)
+              throw jsi::JSError(rt, "__og_column received an invalid address or byte length");
+            auto data = og_c_column(address, (uint32_t)length);
+            if (!data) throw jsi::JSError(rt, "__og_column received unknown or retired column memory");
+            jsi::Value buffer = jsi::ArrayBuffer(
+                rt, std::make_shared<Borrowed>(data, (size_t)length));
+            shell.views.emplace_back(rt, buffer);
+            return buffer;
+          }));
+
   static const auto start = std::chrono::steady_clock::now();
   rt.global().setProperty(
       rt, "__og_now",
@@ -319,12 +333,12 @@ int main(int argc, char **argv) {
           rt, jsi::PropNameID::forAscii(rt, "__og_window_open"), 5,
           [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
              size_t n) -> jsi::Value {
-            if (n < 5) return jsi::String::createFromAscii(rt, "{\"ok\":false,\"reason\":\"arguments\"}");
+            if (n < 5) throw jsi::JSError(rt, "__og_window_open needs five arguments");
             std::string title = args[3].toString(rt).utf8(rt);
-            const char *answer = og_c_window_open(
+            OgValue answer = og_c_window_open(
                 (uint32_t)args[0].asNumber(), (uint32_t)args[1].asNumber(),
                 (uint32_t)args[2].asNumber(), title.c_str(), args[4].getBool());
-            return jsi::String::createFromUtf8(rt, answer);
+            return toJs(rt, answer);
           }));
   rt.global().setProperty(
       rt, "__og_window_fullscreen",
@@ -339,11 +353,11 @@ int main(int argc, char **argv) {
       jsi::Function::createFromHostFunction(
           rt, jsi::PropNameID::forAscii(rt, "__og_audio"), 0,
           [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) {
-            return jsi::String::createFromUtf8(rt, og_c_window_audio());
+            return toJs(rt, og_c_window_audio());
           }));
   // Platform services: `__og_data(game[, document])` loads (null for none) or
   // saves the save document; `__og_provider(path)` opens a store's provider
-  // library; `__og_provider_call(method, json)` calls it (null for none).
+  // library; `__og_provider_call(request)` carries OGWire to and from it.
   auto nullable = [](jsi::Runtime &rt, const char *s) -> jsi::Value {
     return s ? jsi::Value(jsi::String::createFromUtf8(rt, s)) : jsi::Value::null();
   };
@@ -366,18 +380,17 @@ int main(int argc, char **argv) {
           [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
              size_t n) -> jsi::Value {
             std::string path = n > 0 ? args[0].toString(rt).utf8(rt) : "";
-            return jsi::String::createFromUtf8(rt, og_c_provider_open(path.c_str()));
+            return toJs(rt, og_c_provider_open(path.c_str()));
           }));
   rt.global().setProperty(
       rt, "__og_provider_call",
       jsi::Function::createFromHostFunction(
-          rt, jsi::PropNameID::forAscii(rt, "__og_provider_call"), 2,
-          [nullable](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
+          rt, jsi::PropNameID::forAscii(rt, "__og_provider_call"), 1,
+          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args,
                      size_t n) -> jsi::Value {
-            if (n < 2) return jsi::Value::null();
-            std::string method = args[0].toString(rt).utf8(rt);
-            std::string json = args[1].toString(rt).utf8(rt);
-            return nullable(rt, og_c_provider_call(method.c_str(), json.c_str()));
+            if (n < 1) return toJs(rt, og_c_provider_call(nullptr, 0));
+            const auto [bytes, len] = bytesOf(rt, args[0].getObject(rt));
+            return toJs(rt, og_c_provider_call(bytes, (uint32_t)len));
           }));
   jsi::Object env(rt);
   for (const auto &pair : pairs) {

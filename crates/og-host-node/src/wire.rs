@@ -12,9 +12,6 @@ use og_runtime::ColumnPtr;
 use std::cell::{Cell, RefCell};
 use std::ptr;
 
-/// `ArchetypeView.entities`: a fresh `Uint32Array` of (index, generation).
-pub type NodeArray = napi::bindgen_prelude::Uint32Array;
-
 /// A resource's packed bytes, either way (`og_engine_read_resource`,
 /// `og_engine_write_resource_bytes`): copied out of the `Uint8Array` the
 /// runtime passes, and into a fresh one it is handed. A record is a few

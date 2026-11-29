@@ -61,17 +61,23 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
     assert!(cooked.ok(), "{:?}", cooked.errors());
     set_hooks(Rc::new(Assets));
     og_host_begin_bundle();
-    let game = og_game_game(Some(&wire::encode_value(&json!({"seed": 1}))));
-    let engine = og_engine_create(game, &wire::encode_value(&json!({"root": root}))).unwrap();
+    let game = og_game_game(Some(&wire::encode_value(&wire::WireValue::from(
+        json!({"seed": 1}),
+    ))));
+    let engine = og_engine_create(
+        game,
+        &wire::encode_value(&wire::WireValue::from(json!({"root": root}))),
+    )
+    .unwrap();
     let drawn = Rc::new(RefCell::new(Vec::new()));
     set_render_backend(engine, Some(Box::new(Recorder(drawn.clone())))).unwrap();
     let model = og_load_gltf(engine, "base/panel".into(), None).unwrap();
     let animation = og_load_animation(engine, "base/panel".into()).unwrap();
     let entity = og_world_spawn(
         engine,
-        Some(&wire::encode_value(
-            &json!({"position":{"x":5,"y":2,"z":0}}),
-        )),
+        Some(&wire::encode_value(&wire::WireValue::from(
+            json!({"position":{"x":5,"y":2,"z":0}}),
+        ))),
     )
     .unwrap() as f64;
     for (component, fields) in [
@@ -86,7 +92,7 @@ export default file.model({kind:'geometry',desc:{conform:'off',items:[
             engine,
             entity,
             component.into(),
-            Some(&wire::encode_value(&fields)),
+            Some(&wire::encode_value(&wire::WireValue::from(fields))),
         )
         .unwrap();
     }

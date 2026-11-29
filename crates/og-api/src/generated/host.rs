@@ -13,8 +13,6 @@
 
 /// What aliases engine memory, chosen per host.
 pub trait Wire {
-    /// A typed array the host hands out (`ArchetypeView.entities`).
-    type Array;
     /// A component's column views (`ArchetypeView.column`).
     type Views;
     /// A JavaScript function the engine calls back.
@@ -29,7 +27,7 @@ pub trait Wire {
 pub trait Lifecycle: Wire {
     /// Install the game dispatcher. Payload and reply are OGWire: commands take a list of strings, hooks an entity number, UI registration a mount name, other calls null. The reply is DispatchReply; its value is facts, a condition boolean, or null. System time scales and query archetypes are in og_host_shared.
     fn og_host_set_dispatcher(&self, dispatcher: Self::Function);
-    /// The shared buffer: 65536 bytes the engine and the runtime both see, where what crosses on every system call is written as numbers instead of text. Valid until the next engine call. A system's call: four f64 (the time scale, the hit stop's ticks left, the scaled dt and the scaled elapsed time) at bytes 0 to 31, then its query's archetypes from word 8 as og_engine_query_archetypes writes them.
+    /// The shared buffer: 65536 bytes the engine and the runtime both see, valid until the next engine call. Query metadata is an OGWire MemoryQueryPage at byte zero. Packed records use reflection-derived layouts; a partial write follows its record with OGWire List<MemoryRange> at the next word boundary.
     fn og_host_shared(&self) -> Self::Shared;
     /// Assemble a world from a declared game and the declarations made so far. Takes OGWire EngineCreateOptions; answers an OGWire Result of the engine id, also the world handle.
     fn og_engine_create(&self, game: u32, options: Self::Bytes) -> Self::Bytes;
@@ -53,9 +51,9 @@ pub trait Lifecycle: Wire {
     fn og_engine_write_resource(&self, world: u32, resource: String, value: Self::Bytes) -> Self::Bytes;
     /// A resource's packed layout, how the runtime reads and writes its fields as bytes: a Result of `{ epoch, size, fields: [{ name, kind, offset, size, readonly, capacity, variants, element }] }` (`kind`: f32, f64, u32, i32, bool, Vector2, Vector3, Quaternion, Color, Matrix4, handle, str, enum, or list: `element` one of f32, f64, u32, i32, handle and `capacity` its elements, a count lane first, each lane the element's size). Refused for og.Time and og.Rng, whose handles are computed, and for what is not a registered resource.
     fn og_engine_resource_layout(&self, world: u32, resource: String) -> Self::Bytes;
-    /// A resource's packed bytes, then the layout epoch as a little-endian u32 (it moves when any layout is declared again: a new engine, a reload). Empty when refused (undeclared in the running system, not a resource): the runtime then asks og_world_resource for the reason.
+    /// OGWire Result<ResourceCopy>: a resource's packed memory and its live layout epoch. Refused for an undeclared system read or an unregistered resource.
     fn og_engine_read_resource(&self, world: u32, resource: String) -> Self::Bytes;
-    /// Overwrite a resource with packed bytes followed by the layout epoch they were made with (as og_engine_read_resource answers): how the runtime flushes a handle's field writes, once before the next engine call and at the end of every system. Read-only fields keep their value. A Result; refused for a stale epoch, a wrong size, an invalid value or a resource the running system did not declare among its writes.
+    /// Overwrite a resource from an OGWire ResourceCopy: flush a handle's field writes once before the next engine call and at the end of every system. Read-only fields keep their value. Answers OGWire Result<void>; refused for a stale epoch, wrong size, invalid value or undeclared system write.
     fn og_engine_write_resource_bytes(&self, world: u32, resource: String, bytes: Self::Bytes) -> Self::Bytes;
     /// A component's number in this world (its schema id index): what og_engine_query_archetypes lists as an archetype's types and og_engine_view_column takes. 4294967295 for a name this world has not registered as a component. It holds until the layout epoch moves.
     fn og_engine_component_id(&self, world: u32, component: String) -> u32;
@@ -63,9 +61,9 @@ pub trait Lifecycle: Wire {
     fn og_engine_component_layout(&self, world: u32, component: String) -> Self::Bytes;
     /// world.get without text: write the packed bytes of a component (og_engine_component_id's number) of an entity to the start of the shared buffer, and answer the layout epoch they were read under. 0 when refused (no such entity or component, undeclared in the running system, a column a view holds): the runtime then asks og_world_get for the reason.
     fn og_engine_read_component(&self, world: u32, entity: f64, component: u32) -> u32;
-    /// world.set without text: overwrite fields of a component the entity has from the shared buffer. The packed record is at the buffer's start; from the next word boundary after it come a count and that many (offset, size) word pairs, the byte ranges to take (the fields the value named); the rest keeps its value. `epoch` is the layout epoch the bytes were made with. The answer is the layout epoch now, and the write happened only when the two are equal. 0 when refused (as og_engine_read_component, or an invalid value): the runtime then calls og_world_set, which says why.
+    /// Overwrite named fields of a component from shared native memory. The packed record is at the buffer's start; an OGWire List<MemoryRange> follows at the next word boundary. Other fields keep their value. `epoch` must equal the current layout epoch. Answers that epoch when applied or stale, 0 when refused; og_world_set reports the reason.
     fn og_engine_write_component(&self, world: u32, entity: f64, component: u32, epoch: u32) -> u32;
-    /// Write a query's archetypes, from its `from`th, to the shared buffer as u32 words from word 0, and answer how many were written: the query's archetype count, how many follow, their tick and the layout epoch; then per archetype its view handle, its entity count, its type count and its types (og_engine_component_id's numbers). What did not fit is asked for with a later `from`. `from` 0 makes a world query's views (Query.archetypes outside systems).
+    /// Write an OGWire MemoryQueryPage at the start of shared memory and answer the number of archetypes written. Ask for a later `from` when more remain. `from` 0 makes a world query's views; later pages describe those same views.
     fn og_engine_query_archetypes(&self, query: u32, from: u32) -> u32;
     /// ArchetypeView.column: the columns of a component (og_engine_component_id's number) in a view, one per field in field order. A running system's view borrows them when first asked and holds them until the system returns. Empty when refused (a stale view, a component the system did not declare or the archetype lacks, a column borrowed otherwise).
     fn og_engine_view_column(&self, view: u32, component: u32) -> Self::Views;
@@ -85,16 +83,16 @@ pub trait Lifecycle: Wire {
     fn og_platform_set_host(&self, engine: u32, info: Self::Bytes);
     /// Unasked host input as an OGWire PlatformHostNotice, applied at the start of the next tick (og.PlatformNotice) and logged with the answers. False for a malformed notice or an unknown kind.
     fn og_platform_notify(&self, engine: u32, notice: Self::Bytes) -> bool;
-    /// The room ops (IDL `platform` rooms, og.net's lockstep) made since the last call, oldest first, as JSON `[op]`: `{ op: "create", name, capacity }`, `{ op: "join", room, name }`, `{ op: "leave" }`, `{ op: "send", to?, channel?, data? | bytes? }` (bytes base64; a channel starting `og.` is the engine's own). The host carries each in order (docs/design.md §2.8).
-    fn og_room_take(&self, engine: u32) -> String;
-    /// One room event from the host, JSON: `{ type: "joined", room, peer, peers: [{ peer, name }] }`, `{ type: "peer_joined", peer, name }`, `{ type: "peer_left", peer }`, `{ type: "message", from, channel?, data? | bytes? }`, `{ type: "left", reason }` or `{ type: "error", op, code, message }`. Lockstep's messages act between ticks at once; the game's events are sent at the start of the next tick. False for a malformed event.
-    fn og_room_deliver(&self, engine: u32, event: String) -> bool;
-    /// Say what carries this engine's rooms: JSON `{ host, join? }` (`relay`, `player` or `none`), as og.platform.roomInfo reports; with `none` roomCreate and roomJoin are refused. `join` is the room a Play link named (`?room=<id>`): the engine joins it once, itself, and og.RoomJoined answers.
-    fn og_room_set_host(&self, engine: u32, info: String);
-    /// The shared-world ops (IDL `shared`) made since the last call, oldest first, as JSON `[op]`: `{ op: "connect", world, reconnect }` (ask the session provider for a connection and open it; `reconnect` after a lost one), `{ op: "send", bytes }` (one binary message, base64, on the open connection) or `{ op: "close" }`. The host carries each in order (docs/design.md §2.12).
-    fn og_shared_take(&self, engine: u32) -> String;
-    /// One shared-world event from the host, JSON: `{ type: "host", host }` (what carries sessions here: the provider's name, or `none`), `{ type: "open", transport, token }` (connected; the token is the provider's, sent in hello as it is), `{ type: "message", bytes }` (base64), `{ type: "closed", reason }` or `{ type: "refused", code, message }` (the provider refused). Applied at the start of the next tick and journaled (og.platform.journal) without the token. False for a malformed event.
-    fn og_shared_deliver(&self, engine: u32, event: String) -> bool;
+    /// Ordered room operations as an OGWire list of RoomHostOp. Binary payloads are Uint8Array, never base64. Channels starting `og.` belong to the engine.
+    fn og_room_take(&self, engine: u32) -> Self::Bytes;
+    /// Deliver one OGWire RoomHostEvent. Lockstep acts between ticks immediately; game events wait for the next tick. Returns an OGWire Result, including malformed input errors.
+    fn og_room_deliver(&self, engine: u32, event: Self::Bytes) -> Self::Bytes;
+    /// Set OGWire RoomHostInfo: provider name and optional Play-link room (empty for none). The engine joins the link once. Returns an OGWire Result.
+    fn og_room_set_host(&self, engine: u32, info: Self::Bytes) -> Self::Bytes;
+    /// Ordered shared-world operations as an OGWire list of SharedHostOp: connect through the session provider, send raw protocol bytes, or close.
+    fn og_shared_take(&self, engine: u32) -> Self::Bytes;
+    /// Deliver one OGWire SharedHostEvent, with raw binary payloads. Applied next tick and journaled without credentials. Returns an OGWire Result, including malformed input errors.
+    fn og_shared_deliver(&self, engine: u32, event: Self::Bytes) -> Self::Bytes;
     /// Name the content base og.load.data reads catalogs from, for an engine created with `contentLater`: a page that learns it from its Player's hello. Empty for none: waiting data loads then fail `unavailable`. Until it is named they stay pending (30 s at most on the web).
     fn og_engine_set_content(&self, engine: u32, base: String);
     /// Turn an engine's trace on or off (`og run --trace`, the shell's `trace()`). Engine 0xffffffff is the loads made before an engine exists: its boot scene's.
@@ -103,7 +101,7 @@ pub trait Lifecycle: Wire {
     fn og_engine_trace_take(&self, engine: u32, last: bool) -> Self::Bytes;
     /// Turn an engine's performance record on (a fresh one) or off (`og run --perf`, the shell's `perf()`).
     fn og_engine_perf(&self, engine: u32, on: bool);
-    /// OGWire EnginePerfReport for the record so far. budgets is an OGWire map of line names to milliseconds. Malformed budgets return an error value. Frame interval is the presenting host's interval; frame work is engine work.
+    /// OGWire Result<EnginePerfReport> for the record so far. budgets is an OGWire map of line names to milliseconds. Malformed budgets return an error value. Frame interval is the presenting host's interval; frame work is engine work.
     fn og_engine_perf_report(&self, engine: u32, budgets: Self::Bytes) -> Self::Bytes;
     /// Drain OGWire Option<EnginePerfFrames>, null while recording is off. Histograms have eleven upper edges and twelve counts. A hitch exceeds twice the preceding 64-frame median; a long hitch also reaches 250 ms.
     fn og_engine_perf_frames(&self, engine: u32) -> Self::Bytes;
@@ -218,9 +216,9 @@ pub trait WorldApi: Wire {
     /// `ArchetypeView.tick`
     fn og_archetype_view_get_tick(&self, archetype_view: u32) -> u32;
     /// `ArchetypeView.entities`
-    fn og_archetype_view_get_entities(&self, archetype_view: u32) -> Self::Array;
+    fn og_archetype_view_get_entities(&self, archetype_view: u32) -> Self::Bytes;
     /// `ArchetypeView.rows`
-    fn og_archetype_view_get_rows(&self, archetype_view: u32) -> Self::Array;
+    fn og_archetype_view_get_rows(&self, archetype_view: u32) -> Self::Bytes;
     /// `ArchetypeView.entity`
     fn og_archetype_view_entity(&self, archetype_view: u32, index: u32) -> f64;
 }
@@ -428,9 +426,9 @@ pub trait InputApi: Wire {
     /// `og.input.setToggle`
     fn og_input_set_toggle(&self, world: u32, action: String, on: bool) -> Self::Bytes;
     /// `og.input.saveBindings`
-    fn og_input_save_bindings(&self, world: u32) -> String;
+    fn og_input_save_bindings(&self, world: u32) -> Self::Bytes;
     /// `og.input.loadBindings`
-    fn og_input_load_bindings(&self, world: u32, text: String) -> Self::Bytes;
+    fn og_input_load_bindings(&self, world: u32, bindings: Self::Bytes) -> Self::Bytes;
     /// `og.input.startCapture`
     fn og_input_start_capture(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.input.capture`
@@ -2301,7 +2299,7 @@ pub const SYMBOLS: &[&str] = &[
 pub use og_records::{COLUMNS, ColumnDecl, FieldDecl, RECORDS, RecordDecl};
 
 /// The host ABI's constants: the dispatcher's kinds and the shared buffer's layout, one table (og-idl's gen/host.rs) both hosts read.
-/// A system call (`Dispatch.kind`): the shared buffer opens with the time scale's four doubles, then the system's archetypes from word `FRAME_QUERY_WORD`.
+/// A system call (`Dispatch.kind`): payload is OGWire SystemTimeScale; shared memory opens with an OGWire MemoryQueryPage.
 pub const DISPATCH_SYSTEM: u32 = 0;
 /// A command handler's call (`Dispatch.kind`): payload is an OGWire list of argument strings.
 pub const DISPATCH_COMMAND: u32 = 1;
@@ -2317,5 +2315,3 @@ pub const DISPATCH_PLATFORM: u32 = 5;
 pub const DISPATCH_UI: u32 = 6;
 /// The shared buffer's size in bytes: what a host installs, and what both sides view.
 pub const SHARED_BYTES: usize = 65536;
-/// Where a system call's archetypes start in the shared buffer, in words: after the time scale's four doubles.
-pub const FRAME_QUERY_WORD: usize = 8;

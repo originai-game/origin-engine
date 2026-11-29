@@ -126,7 +126,6 @@ fn param_ts(w: Wire) -> &'static str {
         Wire::Token => "{ readonly name: string }",
         Wire::Object => "{ readonly id: number }",
         Wire::Callback => "Function",
-        Wire::Array => "Uint32Array",
         Wire::Bytes => "Uint8Array",
     }
 }
@@ -208,7 +207,6 @@ fn answer(ix: &Index<'_>, b: &Binding<'_>, call: &str, receiver: Option<&str>) -
             };
             (ty, wrap)
         }
-        Wire::Array => ("Uint32Array".into(), call.into()),
         w => (param_ts(w).into(), call.into()),
     }
 }

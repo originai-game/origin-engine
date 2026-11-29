@@ -12,7 +12,7 @@ One named source value; derived values are recomputed, not checkpointed.
 |---|---|---|---|---|---|---|
 | `scope` | `string` | `""` | — | — | — | Stable scope ID. |
 | `id` | `string` | `""` | — | — | — | Stable store ID. |
-| `value` | `unknown` | `null` | — | — | — | Serializable source data. |
+| `value` | `WireValue` | `null` | — | — | — | Serializable source data. |
 
 ```rust
 /// One named source value; derived values are recomputed, not checkpointed.
@@ -22,7 +22,7 @@ pub struct UiStoreValue {
     /// Stable store ID.
     pub id: String,
     /// Serializable source data.
-    pub value: Json,
+    pub value: WireValue,
 }
 ```
 

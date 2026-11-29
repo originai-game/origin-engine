@@ -241,7 +241,7 @@ pub(crate) fn stamp(
             .unwrap_or(0)
             + 1
     };
-    edit_loaded(eng, i, &patch.to_json(next), true)
+    edit_loaded(eng, i, &super::edit::Edit::Stamp(patch.to_json(next)), true)
 }
 
 pub(crate) fn unstamp(eng: &Engine, data: f64, stamp: u32) -> Result<TerrainEdit, String> {

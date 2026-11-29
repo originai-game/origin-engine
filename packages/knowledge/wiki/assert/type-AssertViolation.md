@@ -18,10 +18,10 @@ A site's first violation.
 | `entity` | `string \| null` | `null` | — | — | — | The entity a default invariant found it on (its probe id). |
 | `component` | `string \| null` | `null` | — | — | — | The record: a component or a resource. |
 | `field` | `string \| null` | `null` | — | — | — | The field. |
-| `value` | `unknown` | `null` | — | — | — | What was there (a NaN or an infinity as text). |
-| `expected` | `unknown` | `null` | — | — | — | What was expected: a range, live, finite, the bounds. |
+| `value` | `WireValue` | `null` | — | — | — | What was there (a NaN or an infinity as text). |
+| `expected` | `WireValue` | `null` | — | — | — | What was expected: a range, live, finite, the bounds. |
 | `message` | `string` | `""` | — | — | — | What went wrong, in words. |
-| `details` | `unknown` | `null` | — | — | — | What the call passed as details. |
+| `details` | `WireValue` | `null` | — | — | — | What the call passed as details. |
 | `failures` | `number` | `0` | — | — | — | How many calls violated the site in this report. |
 | `lastTick` | `number` | `0` | — | — | — | The last tick it failed. |
 
@@ -45,13 +45,13 @@ pub struct AssertViolation {
     /// The field.
     pub field: Option<String>,
     /// What was there (a NaN or an infinity as text).
-    pub value: Json,
+    pub value: WireValue,
     /// What was expected: a range, live, finite, the bounds.
-    pub expected: Json,
+    pub expected: WireValue,
     /// What went wrong, in words.
     pub message: String,
     /// What the call passed as details.
-    pub details: Json,
+    pub details: WireValue,
     /// How many calls violated the site in this report.
     pub failures: u32,
     /// The last tick it failed.

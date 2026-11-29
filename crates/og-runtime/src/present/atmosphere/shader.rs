@@ -2,7 +2,7 @@
 //! `og.render.setMaterialShader` and `og.render.setShaderParam`.
 
 use crate::engine::engine;
-use serde_json::Value;
+use crate::host::wire;
 
 /// `og.load.shader`: a cooked shader, added to the scene once per path.
 pub fn og_load_shader(world: u32, path: String) -> Result<u64, String> {
@@ -41,14 +41,16 @@ pub fn og_render_shader_material(
 ) -> Result<u64, String> {
     (|| -> Result<u64, String> {
         let eng = engine(world)?;
-        let desc = crate::host::wire::decode_value(desc)?;
+        let typed: wire::StandardMaterialDesc = wire::decode(desc, "desc")?;
+        let given: wire::WireValue = wire::decode(desc, "desc")?;
         let mut rs = eng.render.borrow_mut();
         let s = crate::world::assets::index_of(shader)
             .and_then(|i| rs.atmo.shaders.get(i).copied())
             .ok_or_else(|| format!("shader {shader} is not loaded in this world"))?;
         let m = crate::host::api::material(
             og_render::StandardMaterial::default(),
-            &desc,
+            &typed,
+            &given,
             &rs.textures,
             &rs.texture_arrays,
         )?;
@@ -59,7 +61,7 @@ pub fn og_render_shader_material(
     })()
 }
 
-/// og.render.setMaterialShader: `shader` is the JSON of a shader handle or null.
+/// og.render.setMaterialShader: an OGWire shader handle or null.
 pub fn og_render_set_material_shader(
     world: u32,
     material: f64,
@@ -99,12 +101,7 @@ pub fn og_render_set_shader_param(
 ) -> Result<(), String> {
     let r = (|| -> Result<(), String> {
         let eng = engine(world)?;
-        let value: Vec<f32> = match crate::host::wire::decode_value(Some(value)) {
-            // Hand read: a bare number, which the IDL's List.f32 does not hold.
-            Ok(Value::Number(n)) => vec![n.as_f64().unwrap_or(0.0) as f32],
-            Ok(v @ Value::Array(_)) => crate::host::wire::value(&v, "value")?,
-            _ => return Err("value is a list of numbers".into()),
-        };
+        let value: Vec<f32> = wire::decode(Some(value), "value")?;
         let mut rs = eng.render.borrow_mut();
         let h = crate::world::assets::index_of(material)
             .and_then(|i| rs.materials.get(i).copied())

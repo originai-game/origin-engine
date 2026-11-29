@@ -11,10 +11,9 @@
 //! pow, which differ by vendor).
 
 use crate::engine::{engine, running};
-use crate::host::wire::{FromJson, record};
+use crate::host::wire::{FromWire, record};
 use glam::{Quat, Vec2, Vec3};
 use og_ecs::{Entity, QueryDesc, SchemaId, World};
-use serde_json::Value;
 
 /// A light as the evaluation sees it: world position and axis.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -202,18 +201,22 @@ fn gather(
     r: &impl Reader,
     layouts: &std::collections::BTreeMap<String, crate::host::codec::Layout>,
 ) -> Result<(Vec<Light>, Vec<Occluder>), String> {
-    let rows = |name: &str| -> Result<Vec<(Entity, Value)>, String> {
+    fn rows<T: FromWire + Default>(
+        r: &impl Reader,
+        layouts: &std::collections::BTreeMap<String, crate::host::codec::Layout>,
+        name: &str,
+    ) -> Result<Vec<(Entity, T)>, String> {
         let (Some(id), Some(layout)) = (r.id(name), layouts.get(name)) else {
             return Ok(Vec::new());
         };
         let mut es = r.entities(name)?;
         og_core::sort::sort_by_key(&mut es, |e| e.index());
         es.into_iter()
-            .map(|e| Ok((e, layout.decode(&r.bytes(e, id)?))))
+            .map(|e| Ok((e, layout.read(&r.bytes(e, id)?)?)))
             .collect()
-    };
-    let lights = rows("og.Light2D")?;
-    let occluders = rows("og.Occluder2D")?;
+    }
+    let lights = rows::<record::Light2D>(r, layouts, "og.Light2D")?;
+    let occluders = rows::<record::Occluder2D>(r, layouts, "og.Occluder2D")?;
     if lights.is_empty() {
         return Ok((Vec::new(), Vec::new()));
     }
@@ -264,7 +267,6 @@ fn gather(
     let lights = lights
         .into_iter()
         .map(|(e, v)| {
-            let v = record::Light2D::from_json(&v)?;
             let (p, q, _) = pose(e);
             let x = og_core::facing::forward_2d(q);
             let axis = Vec2::new(x.x, x.y);
@@ -286,7 +288,6 @@ fn gather(
     let occluders = occluders
         .into_iter()
         .map(|(e, v)| {
-            let v = record::Occluder2D::from_json(&v)?;
             let (p, q, s) = pose(e);
             let outline = local_outline(&v.points, v.width, v.height)
                 .into_iter()

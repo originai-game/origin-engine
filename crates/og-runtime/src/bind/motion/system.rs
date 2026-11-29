@@ -143,16 +143,18 @@ pub(super) fn system(
         s.controller = cb.is_some();
         s.gravity = gravity;
         let c0 = cb.as_ref().map(|b| controller.1.decode(b));
-        if let Some(c) = &c0 {
-            let row = wire::record::CharacterController::from_json(c).map_err(invalid)?;
+        if let Some(bytes) = &cb {
+            let row = controller
+                .1
+                .read::<wire::record::CharacterController>(bytes)
+                .map_err(invalid)?;
             s.gravity = gravity * row.gravity_scale;
             s.grounded = row.grounded;
             s.vertical = row.velocity.y;
         }
         let tb = ctx.get_bytes(e, transform.0)?;
         let mut t = transform.1.decode(&tb);
-        let (mut position, q) =
-            transform_of(&wire::record::Transform::from_json(&t).map_err(invalid)?);
+        let (mut position, q) = transform_of(&transform.1.read(&tb).map_err(invalid)?);
         let mut heading = facing::heading(q);
         let (p0, h0) = (position, heading);
         advance(a, &s, &mut position, &mut heading, dt);

@@ -2,7 +2,7 @@
 
 # The Origin Engine API
 
-`@origingame/engine`, API: 53 modules, generated from `crates/og-api/api/`. Each module has an overview page and every function, component and type a page of its own under `<module>/`; every signature is quoted from the IDL. `og api find <words>` ranks every entry; `og api show <name>` prints one.
+`@origingame/engine`, API: 57 modules, generated from `crates/og-api/api/`. Each module has an overview page and every function, component and type a page of its own under `<module>/`; every signature is quoted from the IDL. `og api find <words>` ranks every entry; `og api show <name>` prints one.
 
 The Origin Engine API. Game code declares components and systems, and reads the world through typed views over engine memory.
 
@@ -12,11 +12,14 @@ Every failure is a returned Result; desc objects may omit any field; nothing rea
 
 | Module | TypeScript | Publish builds | Summary |
 |---|---|---|---|
+| [`wire`](wire.md) | types and tokens | kept | Open OGWire data: natural JavaScript values, with exact floats and typed arrays. |
 | [`math`](math.md) | types and tokens | kept | Plain math values in the three.js vocabulary. They are data: the engine owns the operations, so results are identical on every host. |
 | [`reflect`](reflect.md) | named exports | kept | Reflection: components and resources are declared once with their field layout and metadata, and registered by name. |
 | [`world`](world.md) | types and tokens | kept | The world: an archetype ECS. Entities are generational handles; components are columns in engine memory. |
 | [`system`](system.md) | named exports | kept | Systems: functions the engine calls once per tick with their matched archetypes. |
 | [`game`](game.md) | `og.*` | kept | The game entry: what the bundle's default export declares. |
+| [`hosttransport`](hosttransport.md) | types and tokens | kept | Room and shared-world host transport, carried as OGWire on every engine ABI. |
+| [`memoryview`](memoryview.md) | types and tokens | kept | OGWire metadata around shared native memory. Column and record bytes remain |
 | [`transform`](transform.md) | `og.transform.*` | kept | Transforms in the three.js vocabulary: position, quaternion and scale, composed into matrixWorld down the parent chain. |
 | [`time`](time.md) | `og.time.*` | kept | Simulation time. Game code never reads the wall clock; it reads Time. |
 | [`rng`](rng.md) | types and tokens | kept | Deterministic randomness. Every random draw comes from an Rng stream; the sequence for a seed is identical on every host and in the Web scaffold's rng.ts. |
@@ -65,6 +68,7 @@ Every failure is a returned Result; desc objects may omit any field; nothing rea
 | [`inventory`](inventory.md) | `og.inventory.*` | kept | The records og.systems.inventory carries out, and the moves a game makes with them: an og.Container holds `slots` slot entities (its children, each an og.ItemStack of a table row and a count), a stack holds at most its row's stack limit, read from the item table, and every move, split, merge and craft is all or nothing. An og.Pickup lying in the world is taken by the og.Collector that enters its sensor. Every number is the game's: a container of 0 slots holds nothing. |
 | [`abilities`](abilities.md) | `og.abilities.*` | kept | The records og.systems.abilities carries out: an og.Ability is used on a press of its action or by og.abilities.use when it has a charge, its lock has run out and its pool holds its cost; its charges return one by one. An og.Status on a target merges with one of the same kind by its stacking rule and runs out after its ticks; an og.Stat's value is its base with the og.Modifier entities naming it applied in a fixed order. Every number is the game's: an ability of 0 charges is never used. |
 | [`webhost`](webhost.md) | types and tokens | kept | Typed reports carried by the web host's OGWire extras, outside the game bindings. |
+| [`nativehost`](nativehost.md) | types and tokens | kept | Native host extras, outside the game bindings. All structured arguments and |
 
 ## Units
 

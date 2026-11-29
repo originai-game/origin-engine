@@ -1,4 +1,4 @@
-import type { UiCollection, UiCollectionDesc, UiReadable, UiScope, UiSource, UiStart, UiStores, UiStoreValues, UiWritable, UiStoreCheckpoint } from "@origingame/engine";
+import type { UiCollection, UiCollectionDesc, UiReadable, UiScope, UiSource, UiStart, UiStores, UiStoreValues, UiWritable, UiStoreCheckpoint, WireValue } from "@origingame/engine";
 import type { Result } from "../runtime.ts";
 import { decodeUiPatchReply, decodeUiStoreCheckpoint, encodeUiPatch, encodeUiStoreCheckpoint } from "../generated/ui-wire.ts";
 import { batch, createMemo, createRenderEffect, createRoot, createSignal, untrack, type Accessor, type Signal } from "./signals.ts";
@@ -8,7 +8,7 @@ type Registration = Map<Scope, Set<string>>;
 const ok = (): Result<void> => ({ ok: true, value: undefined });
 
 /** Copy serializable source data, never a callback, getter or mutable author object. */
-function valueCopy(value: unknown, ancestors = new Set<object>()): unknown {
+function valueCopy(value: unknown, ancestors = new Set<object>()): WireValue {
   if (value === null || typeof value === "string" || typeof value === "boolean") return value;
   if (typeof value === "number" && Number.isFinite(value)) return value;
   if (typeof value !== "object" || value === null) throw new Error("store values must be serializable data");
@@ -19,7 +19,7 @@ function valueCopy(value: unknown, ancestors = new Set<object>()): unknown {
   ancestors.add(value);
   try {
     if (Array.isArray(value) && Object.keys(value).length !== value.length) throw new Error("store arrays must be dense");
-    const copy: Record<string, unknown> | unknown[] = Array.isArray(value) ? [] : {};
+    const copy: Record<string, WireValue> | WireValue[] = Array.isArray(value) ? [] : {};
     for (const key of Object.keys(value).sort()) {
       const field = Object.getOwnPropertyDescriptor(value, key)!;
       if (!("value" in field)) throw new Error("accessors are not store values");
@@ -106,7 +106,7 @@ export class UiReactor {
     if (!this.dirty) return;
     const values = [...this.scopes.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).flatMap(scope =>
       [...scope.stores.values()].filter(store => store.kind !== "derived").sort((a, b) => a.source.id < b.source.id ? -1 : a.source.id > b.source.id ? 1 : 0)
-        .map(store => ({ ...store.source, value: untrack(store.read) })));
+        .map(store => ({ ...store.source, value: valueCopy(untrack(store.read)) })));
     const written = decodeUiPatchReply(this.transport(encodeUiPatch({ ops: [], checkpoint: encodeUiStoreCheckpoint({ values }), stores: true })));
     if (written.refusal) throw new Error(written.refusal);
     this.dirty = false;

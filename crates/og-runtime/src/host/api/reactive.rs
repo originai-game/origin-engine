@@ -8,7 +8,6 @@ use crate::engine::{DECL, HANDLES, declare_hook};
 use crate::host::wire;
 use og_core::reflect::FieldType;
 use og_ecs::{Entity, FieldRef, SchemaId, SpatialDesc};
-use serde_json::Value;
 
 /// og.Parent's `entity` field, inside a system or out.
 fn parent_field(eng: &crate::engine::Engine, in_system: bool) -> Result<FieldRef, String> {
@@ -77,11 +76,12 @@ pub fn og_world_removed(world: u32, comp: String) -> Result<Vec<u64>, String> {
 
 fn ids(
     eng: &crate::engine::Engine,
-    list: &[Value],
+    list: &[wire::ReflectedToken],
     in_system: bool,
 ) -> Result<Vec<SchemaId>, String> {
     let mut out = Vec::new();
-    for name in list.iter().filter_map(Value::as_str) {
+    for token in list {
+        let name = token.name.as_str();
         let (_, id) = if in_system {
             running_record(eng, name, RecordKind::Component)?
         } else {
@@ -214,6 +214,5 @@ pub fn og_hook_get_name(hook: u32) -> String {
 }
 
 pub fn og_system_define_hook(name: String, comp: String, desc: &[u8], run: u32) -> u32 {
-    let desc = crate::host::wire::decode_value(Some(desc)).unwrap_or(Value::Null);
-    declare_hook(name, comp, &desc, run)
+    declare_hook(name, comp, desc, run)
 }

@@ -9,8 +9,10 @@ they are not a separately compiled implementation.
 - `og-api` owns generated host traits, constants and typed OGWire readers/writers.
 - `og-runtime` implements the bindings; web, napi and C hosts adapt them.
 
-Complex ABI values use binary OGWire. JSON at provider, Player and probe
-boundaries is separate. Exact source-derived engine identity pins engine-owned
+Structured ABI values use binary OGWire; open payloads use the IDL's recursive
+`WireValue`, including exact floats and typed-array kinds. JSON documents and
+external provider, Player and probe transports are separate from the engine
+ABI. Exact source-derived engine identity pins engine-owned
 saves and handshakes; there is no IDL or wire format revision.
 
 ```sh

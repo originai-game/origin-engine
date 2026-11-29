@@ -459,13 +459,9 @@ pub fn og_load_animgraph(world: u32, path: String) -> Result<u64, String> {
 }
 
 pub fn og_anim_get_node_matrix(world: u32, entity: f64, node: u32) -> Result<glam::Mat4, String> {
-    use wire::FromJson;
     // Reuse world.get's live-entity, system access and column-borrow checks.
-    let skeleton = wire::record::Skeleton::from_json(&crate::host::api::og_world_get(
-        world,
-        entity,
-        "og.Skeleton".into(),
-    )?)?;
+    let skeleton: wire::record::Skeleton =
+        crate::host::api::component_read_typed(world, entity, "og.Skeleton")?;
     let eng = engine(world)?;
     system(&eng)?
         .node_matrix(

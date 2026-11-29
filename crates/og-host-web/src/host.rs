@@ -1,7 +1,7 @@
 //! The web host's side of the `og_api::host` traits: its wire types and
 //! what it does differently (`HostWire`); every binding is the shared one of
 //! `og_runtime::host_impl`, so a member the IDL gains and the shared
-//! bindings lack is a build error here. Views, entities and the dispatcher
+//! bindings lack is a build error here. Views and the dispatcher
 //! are where the web differs.
 
 use crate::{WebHooks, WebHost};
@@ -11,10 +11,8 @@ use og_runtime::host_impl::HostWire;
 use std::rc::Rc;
 
 impl Wire for WebHost {
-    /// Copied into a fresh `Uint32Array` by wasm-bindgen.
-    type Array = Vec<u32>;
-    /// Byte offsets of each field's column in `memory.buffer`.
-    type Views = Vec<u32>;
+    /// OGWire Result<List<MemoryColumn>> describing columns in `memory.buffer`.
+    type Views = Vec<u8>;
     type Function = js_sys::Function;
     /// Copied by wasm-bindgen: a fresh `Uint8Array` out, a copy of one in.
     type Bytes = Vec<u8>;
@@ -28,15 +26,25 @@ impl HostWire for WebHost {
         rt::set_physics_clock(crate::clock_ms);
         og_lanes::set_trace_clock(crate::epoch_ms);
     }
-    fn array(values: Vec<u32>) -> Self::Array {
-        values
-    }
     fn views(columns: Result<Vec<rt::ColumnPtr>, String>) -> Self::Views {
-        // Byte offsets into the wasm memory, one per field; the loader makes
-        // typed arrays over `memory.buffer` at them. Empty is a refusal.
-        columns
-            .map(|cols| cols.iter().map(|c| c.ptr as usize as u32).collect())
-            .unwrap_or_default()
+        rt::wire::encode_result(columns.and_then(|cols| {
+            cols.into_iter()
+                .map(|c| {
+                    let address = c.ptr as usize as u64;
+                    if address > (1u64 << 53) - 1 {
+                        return Err(
+                            "column address exceeds JavaScript's exact integer range".into()
+                        );
+                    }
+                    Ok(rt::wire::MemoryColumn {
+                        address: address as f64,
+                        length: u32::try_from(c.len)
+                            .map_err(|_| "column length exceeds uint32".to_string())?,
+                        writable: c.writable,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()
+        }))
     }
     fn shared() -> Self::Shared {
         // The runtime's own buffer, in the module's memory like the columns.

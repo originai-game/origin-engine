@@ -212,20 +212,6 @@ impl ModelShadows {
         receive: true,
     };
 
-    /// A GltfDesc's flags (each on when omitted); refused when one is not a
-    /// boolean.
-    pub fn from_desc(desc: &Value) -> Result<ModelShadows, String> {
-        let flag = |k: &str| match &desc[k] {
-            Value::Null => Ok(true),
-            Value::Bool(b) => Ok(*b),
-            other => Err(format!("GltfDesc.{k} is a boolean, got {other}")),
-        };
-        Ok(ModelShadows {
-            cast: flag("castShadow")?,
-            receive: flag("receiveShadow")?,
-        })
-    }
-
     /// The og.Model fields they set.
     pub fn model_fields(self, asset: u64) -> Value {
         json!({ "asset": asset as f64, "castShadow": self.cast, "receiveShadow": self.receive })

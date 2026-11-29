@@ -9,14 +9,14 @@ Module [`assert`](../assert.md) · [index](../index.md)
 The condition holds on at least one call in the run; one that never held is listed as uncovered when the run ends.
 
 ```ts
-og.assert.sometimes(condition: boolean, name: string, details?: unknown | null): void
+og.assert.sometimes(condition: boolean, name: string, details?: WireValue | null): void
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `condition` | `boolean` | no | What must hold at least once. |
 | `name` | `string` | no | What it means: `boss reaches phase 2`. |
-| `details` | `unknown \| null` | yes | Values worth seeing at the first time it holds. |
+| `details` | `WireValue \| null` | yes | Values worth seeing at the first time it holds. |
 
 **Returns** `void`.
 
@@ -32,7 +32,7 @@ pub fn sometimes(
     name: String,
     /// Values worth seeing at the first time it holds.
     #[og::optional]
-    details: Option<Json>,
+    details: Option<WireValue>,
 ) {
 }
 ```

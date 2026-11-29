@@ -6,8 +6,8 @@ use super::*;
 /// The id of the style `og.ui.configure` set, none for the default.
 pub(crate) fn style_id(engine: u32) -> Option<String> {
     let eng = crate::engine::engine(engine).ok()?;
-    let handle = eng.state.borrow().ui_desc.get("style")?.as_f64()?;
-    let i = crate::world::assets::index_of(handle)?;
+    let handle = eng.state.borrow().ui_desc.style?;
+    let i = crate::world::assets::index_of(handle as f64)?;
     Some(eng.assets.borrow().styles.get(i)?.id.clone())
 }
 
@@ -23,7 +23,7 @@ pub(crate) fn pack_images(engine: u32) {
     let pack = style_id(engine);
     {
         let st = eng.state.borrow();
-        let given = st.ui_desc.get("sounds").unwrap_or(&Value::Null);
+        let given = &st.ui_desc.sounds;
         match &eng.render.borrow().ui_next {
             Some(next)
                 if next.draws
@@ -34,13 +34,7 @@ pub(crate) fn pack_images(engine: u32) {
             _ => return,
         }
     }
-    let given = eng
-        .state
-        .borrow()
-        .ui_desc
-        .get("sounds")
-        .cloned()
-        .unwrap_or(Value::Null);
+    let given = eng.state.borrow().ui_desc.sounds.clone();
     let mut layers = vec![og_ui_next::pack::Layer::default_pack()];
     layers.extend(pack.as_deref().and_then(|id| pack_layer(engine, id)));
     let all = Pack::new(&layers);
@@ -150,7 +144,7 @@ pub(crate) fn pack_images(engine: u32) {
         }
     }
     // og.ui.configure's sounds win over the pack's own for their events.
-    let configured: wire::UiSounds = wire::value(&given, "sounds").unwrap_or_default();
+    let configured = given.clone().unwrap_or_default();
     for (event, handle) in [
         ("hover", configured.hover),
         ("press", configured.press),
@@ -286,23 +280,29 @@ pub(crate) fn configured_seeds(engine: u32) -> String {
         return String::new();
     };
     let st = eng.state.borrow();
-    let Some(Value::Object(given)) = st.ui_desc.get("seeds") else {
+    let Some(given) = &st.ui_desc.seeds else {
         return String::new();
     };
-    let channel = |c: &Value, k: &str| {
-        crate::bind::modules::srgb8(c.get(k).and_then(Value::as_f64).unwrap_or(0.0) as f32)
-    };
-    let seeds: Map<String, Value> = given
-        .iter()
-        .filter(|(name, c)| og_ui_next::pack::SEEDS.contains(&name.as_str()) && c.is_object())
-        .map(|(name, c)| {
-            let rgb = [channel(c, "r"), channel(c, "g"), channel(c, "b")];
-            (
-                name.clone(),
-                json!(og_core::color::hex_string([rgb[0], rgb[1], rgb[2], 255])),
-            )
-        })
-        .collect();
+    let seeds: Map<String, Value> = [
+        ("primary", &given.primary),
+        ("accent", &given.accent),
+        ("neutral", &given.neutral),
+        ("danger", &given.danger),
+        ("warn", &given.warn),
+        ("success", &given.success),
+        ("info", &given.info),
+        ("team", &given.team),
+    ]
+    .into_iter()
+    .filter_map(|(name, c)| {
+        let c = c.as_ref()?;
+        let rgb = [c.r, c.g, c.b].map(crate::bind::modules::srgb8);
+        Some((
+            name.to_string(),
+            json!(og_core::color::hex_string([rgb[0], rgb[1], rgb[2], 255])),
+        ))
+    })
+    .collect();
     if seeds.is_empty() {
         return String::new();
     }

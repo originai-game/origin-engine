@@ -216,10 +216,10 @@ export function defineGame(desc: GameDescIn = {}): GameToken {
       seed: desc.seed ?? null,
       scenes: desc.scenes ?? null,
       scene: desc.scene ?? null,
-      systems: list.map((s) => systemHandles.get(s) ?? -1),
-      hooks: (desc.hooks ?? []).map((h) => hookHandles.get(h) ?? -1),
+      systems: list.flatMap((s) => { const h = systemHandles.get(s); return h === undefined ? [] : [h]; }),
+      hooks: (desc.hooks ?? []).flatMap((h) => { const id = hookHandles.get(h); return id === undefined ? [] : [id]; }),
       states: (desc.states ?? []).map((s) => ({ name: s.name ?? "", values: [...(s.values ?? [])], initial: s.initial ?? "" })),
-      resources: (desc.resources ?? []).map((r) => r.name),
+      resources: (desc.resources ?? []).map(tokenRef),
       commands,
       commandHelp: desc.commandHelp ?? {},
       maxCatchUpTicks: desc.maxCatchUpTicks ?? 4,
@@ -229,7 +229,7 @@ export function defineGame(desc: GameDescIn = {}): GameToken {
       render: desc.render ?? {},
       look: desc.look ?? "",
       saveVersion: desc.saveVersion ?? null,
-      migrations: migrations.map((m) => m.from),
+      migrations: migrations.map((m) => ({ from: m.from, migrate: callback(m.migrate) })),
     });
     gameHandles.set(token, a.og_game_game(wire));
   });

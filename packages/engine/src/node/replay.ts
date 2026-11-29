@@ -62,8 +62,9 @@ import { nativePlatform, readFake } from "./platform.ts";
 import type { PlatformAnswer, PlatformHost, PlatformLink, PlatformNotice } from "../platform-local.ts";
 import { boundHost, createEngine, fixedClock, type Engine, type GameToken } from "../runtime.ts";
 import { og } from "../index.ts";
-import type { LoadCompletion, World } from "../../types/index.d.ts";
-import { encodeWire } from "../runtime/wire.ts";
+import type { LoadCompletion, World, NativeReplayHash, NativeReplayDiff } from "../../types/index.d.ts";
+import type { Result } from "../runtime/result.ts";
+import { decodeWire, encodeWire } from "../runtime/wire.ts";
 
 /** Fields of a type the hash reads, by type name. */
 type Table = Record<string, string[]>;
@@ -346,11 +347,10 @@ drain();
 if (!scheduled) fail("--commands: the script is malformed (the reason is above)");
 for (const w of scheduled!.warnings) process.stderr.write(`WARN ${w}\n`);
 
-type Hashed = { hash?: string; table?: Table; error?: string };
-function hashNow(table: string): Hashed {
-  const h = JSON.parse(extras.og_node_replay_hash(engine.id, table)) as Hashed;
-  if (h.error) fail(`the world's hash: ${h.error}`);
-  return h;
+function hashNow(table: Table | null): NativeReplayHash {
+  const h = decodeWire<Result<NativeReplayHash>>(extras.og_node_replay_hash(engine.id, encodeWire(table)));
+  if (!h.ok) fail(`the world's hash: ${h.reason}`);
+  return h.value;
 }
 
 function snapshot(): string {
@@ -361,7 +361,7 @@ function snapshot(): string {
 
 const tickMs = 1000 / engine.rate;
 const table: Table = {};
-const tableJson = trace ? JSON.stringify(trace.table) : "";
+const hashTable = trace?.table ?? null;
 const hashes: string[] = [];
 const keyframes: { tick: number; save: string }[] = [];
 const recordedKeyframes = new Map((trace?.keyframes ?? []).map((k) => [k.tick, k.save]));
@@ -376,14 +376,14 @@ const divergentKeyframes: number[] = [];
 function take(tick: number): void {
   if (startTick === null) startTick = tick;
   if (!trace) {
-    const h = hashNow("");
-    for (const [name, fields] of Object.entries(h.table!)) table[name] ??= fields;
+    const h = hashNow(null);
+    for (const [name, fields] of Object.entries(h.table!)) table[name] ??= [...fields];
     hashes.push(h.hash!);
     return;
   }
   const want = trace.hashes[tick - trace.startTick];
   if (want === undefined) return;
-  const got = hashNow(tableJson).hash!;
+  const got = hashNow(hashTable).hash;
   ticksCompared++;
   const differs = got !== want;
   if (differs && firstDivergentTick === null) firstDivergentTick = tick;
@@ -391,7 +391,9 @@ function take(tick: number): void {
   if (save !== undefined) {
     if (differs) divergentKeyframes.push(tick);
     if (firstDivergentTick !== null && keyframe === null) {
-      keyframe = { tick, diff: JSON.parse(extras.og_node_replay_diff(engine.id, save)) as unknown };
+      const diff = decodeWire<Result<NativeReplayDiff>>(extras.og_node_replay_diff(engine.id, save));
+      if (!diff.ok) fail(`the keyframe diff: ${diff.reason}`);
+      keyframe = { tick, diff: diff.value };
     }
   }
 }

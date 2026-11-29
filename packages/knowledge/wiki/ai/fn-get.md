@@ -9,7 +9,7 @@ Module [`ai`](../ai.md) · [index](../index.md)
 A blackboard value of an agent as of its last think.
 
 ```ts
-og.ai.get(world: World, entity: Entity, key: string): unknown
+og.ai.get(world: World, entity: Entity, key: string): WireValue
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -18,7 +18,7 @@ og.ai.get(world: World, entity: Entity, key: string): unknown
 | `entity` | `Entity` | no | The agent. |
 | `key` | `string` | no | The key. |
 
-**Returns** `unknown`: A number, a boolean, a point `{x, y, z}`, an entity handle, or null for an unknown key or an agent that has not thought.
+**Returns** `WireValue`: A number, a boolean, a point `{x, y, z}`, an entity handle, or null for an unknown key or an agent that has not thought.
 
 Binding symbol `og_ai_get` · publish builds: kept
 
@@ -34,7 +34,7 @@ pub fn get(
     entity: Entity,
     /// The key.
     key: String,
-) -> Json {
+) -> WireValue {
 }
 ```
 

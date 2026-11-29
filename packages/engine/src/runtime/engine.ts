@@ -4,7 +4,7 @@ import { DISPATCH_COMMAND, DISPATCH_CONDITION, DISPATCH_FACTS, DISPATCH_HOOK, DI
 import type { A11yUpdate } from "../web/a11y.ts";
 import { type PlatformAnswer, type PlatformCall, type PlatformHost, type PlatformLink, type PlatformNotice, noPlatform } from "../platform-local.ts";
 import { type GameToken, callbacks, conditions, engineGames, engineRoots, gameHandles, hookEntries, systems } from "./declare.ts";
-import { abi, words } from "./host.ts";
+import { abi } from "./host.ts";
 import { checkedProbe } from "./probe-params.ts";
 import { dirtyRecords, flushRecords, forgetRecords } from "./resources.ts";
 import { type CursorImage, type Result, refused } from "./result.ts";
@@ -97,11 +97,10 @@ function dispatchCall(kind: number, engine: number, id: number, query: number, t
       const system = systems.get(id);
       if (!system || !fn) return refused(`the dispatcher has no system with callback id ${id}: the bundle declared ${systems.size} system(s); was the engine built from another bundle?`);
       rt.running = { system, tick };
-      // The shared buffer opens with the time scale: scale, hitStopTicks, scaledDt, scaledElapsed.
-      words();
+      const scale = payload as Api.SystemTimeScale;
       const time = Object.freeze({
         tick, dt, elapsed, rate: rateOf(engine),
-        scale: rt.sharedFloats[0]!, hitStopTicks: rt.sharedFloats[1]!, scaledDt: rt.sharedFloats[2]!, scaledElapsed: rt.sharedFloats[3]!,
+        ...scale,
       });
       fn(new QueryImpl(query, system, engine, described), time, world);
       flushRecords();
@@ -306,6 +305,31 @@ export class Engine {
   /** The fixed tick rate the engine runs at, in hertz (GameDesc.tick, else project.ts's `tick`, else 60). */
   get rate(): number {
     return rateOf(this.id);
+  }
+
+  /** Ordered room operations for the provider, with raw binary payloads. */
+  takeRoom(): Api.RoomHostOp[] {
+    return decodeWire(abi().og_room_take(this.id));
+  }
+
+  /** Deliver provider input; malformed input is a refused Result. */
+  deliverRoom(event: Api.RoomHostEvent): Result<void> {
+    return decodeWire(abi().og_room_deliver(this.id, encodeWire(event)));
+  }
+
+  /** Name the room provider and, optionally, join a Play-link room once. */
+  setRoomHost(host: string, join = ""): Result<void> {
+    return decodeWire(abi().og_room_set_host(this.id, encodeWire({ host, join })));
+  }
+
+  /** Ordered shared-world connection operations, with raw protocol bytes. */
+  takeShared(): Api.SharedHostOp[] {
+    return decodeWire(abi().og_shared_take(this.id));
+  }
+
+  /** Deliver shared-world input, journaled without credentials and applied next tick. */
+  deliverShared(event: Api.SharedHostEvent): Result<void> {
+    return decodeWire(abi().og_shared_deliver(this.id, encodeWire(event)));
   }
 
   /** Attach what answers og.platform's calls: the native host's local store, the web shell's Player bridge. */

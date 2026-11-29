@@ -3,6 +3,7 @@
 //! `tick`, world hash, `FlowView` and `og.flow.history` as an uninterrupted
 //! run.
 
+use og_runtime::wire::{self, WireValue};
 use og_runtime::{
     Dispatch, Fetch, Hooks, og_engine_create, og_engine_frame, og_engine_probe_dump,
     og_flow_choose, og_flow_history, og_flow_inspect, og_flow_load, og_flow_set_fit,
@@ -198,35 +199,44 @@ struct Events {
 
 struct TestHost(Rc<RefCell<Events>>);
 
+fn fields(value: WireValue) -> std::collections::BTreeMap<String, WireValue> {
+    let WireValue::Object(fields) = value else {
+        panic!("expected record fields, got {value:?}");
+    };
+    fields
+}
+
 impl Hooks for TestHost {
     fn dispatch(&self, call: &Dispatch) -> Result<Value, String> {
         if call.kind == 0 && call.id == WATCH {
-            let read_ev = |name: &str| og_world_events(call.engine, name.into());
+            let read_ev = |name: &str| {
+                og_world_events(call.engine, name.into())
+                    .into_iter()
+                    .map(fields)
+            };
+            let text = |e: &std::collections::BTreeMap<String, WireValue>, k: &str| match &e[k] {
+                WireValue::String(s) => s.clone(),
+                value => panic!("expected string {k}, got {value:?}"),
+            };
             let mut ev = self.0.borrow_mut();
             for e in read_ev("og.FlowSegment") {
-                ev.segments
-                    .push(e["node"].as_str().unwrap_or_default().to_string());
+                ev.segments.push(text(&e, "node"));
             }
             for e in read_ev("og.FlowChapter") {
-                ev.chapters
-                    .push(e["chapter"].as_str().unwrap_or_default().to_string());
+                ev.chapters.push(text(&e, "chapter"));
             }
             for e in read_ev("og.FlowInspected") {
-                ev.inspected.push((
-                    e["node"].as_str().unwrap_or_default().to_string(),
-                    e["hotspot"].as_str().unwrap_or_default().to_string(),
-                ));
+                ev.inspected.push((text(&e, "node"), text(&e, "hotspot")));
             }
             for e in read_ev("og.FlowQteResult") {
-                ev.qte_results.push((
-                    e["node"].as_str().unwrap_or_default().to_string(),
-                    e["choice"].as_u64().unwrap_or(0) as u32,
-                    e["grade"].as_str().unwrap_or_default().to_string(),
-                ));
+                let WireValue::Number(choice) = e["choice"] else {
+                    panic!("expected numeric choice");
+                };
+                ev.qte_results
+                    .push((text(&e, "node"), choice as u32, text(&e, "grade")));
             }
             for e in read_ev("og.FlowEnded") {
-                ev.ended
-                    .push(e["ending"].as_str().unwrap_or_default().to_string());
+                ev.ended.push(text(&e, "ending"));
             }
         }
         Ok(Value::Null)
@@ -240,13 +250,13 @@ impl Hooks for TestHost {
     }
 }
 
-fn value(answer: og_runtime::wire::EngineFrameAnswer) -> Value {
+fn value(answer: og_runtime::wire::EngineFrameAnswer) -> og_runtime::wire::EngineFrameAnswer {
     assert!(answer.ok, "{answer:?}");
-    og_runtime::wire::ToJson::to_json(&answer)
+    answer
 }
 
 fn wire(v: Value) -> Vec<u8> {
-    og_runtime::wire::encode_value(&v)
+    og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(v))
 }
 
 fn ticks(engine: u32, n: u32) {
@@ -282,10 +292,10 @@ fn setup_engine(events: Rc<RefCell<Events>>) -> u32 {
 }
 
 fn world_hash(engine: u32) -> String {
-    og_engine_probe_dump(engine, None)["hash"]
-        .as_str()
-        .expect("world hash")
-        .to_string()
+    let wire::DumpResult::World(world) = og_engine_probe_dump(engine, None).unwrap() else {
+        panic!("expected a world dump");
+    };
+    world.hash
 }
 
 #[test]
@@ -297,19 +307,21 @@ fn flow_snapshot_restore_determinism() {
     // Advance into Intro's idle loop, inspect clue, set speed & music, queue choice.
     ticks(a, 24);
     let stage = og_world_find(a, "stage".into()).expect("timeline placed the TS scene") as f64;
-    let audio = og_world_get(a, stage, "og.AudioSource".into()).unwrap();
+    let audio = fields(og_world_get(a, stage, "og.AudioSource".into()).unwrap());
     assert_eq!(
-        audio["sound"].as_f64(),
-        Some(og_load_sound(a, "base/sounds/chime".into()).unwrap() as f64)
+        audio["sound"],
+        WireValue::Number(og_load_sound(a, "base/sounds/chime".into()).unwrap() as f64)
     );
-    assert_eq!(audio["volume"], 0.375);
+    assert_eq!(audio["volume"], WireValue::Number(0.375));
     assert_eq!(
-        og_world_get(a, stage, "og.Transform".into()).unwrap()["position"],
-        json!({"x":2.0,"y":3.0,"z":7.0})
+        fields(og_world_get(a, stage, "og.Transform".into()).unwrap())["position"],
+        WireValue::from(json!({"x":2.0,"y":3.0,"z":7.0}))
     );
     let source = project().join("content/scenes/room.ts");
     let before = std::fs::read(&source).unwrap();
-    let info = og_engine_probe_dump(a, Some(&wire(json!({"what":"entity","id":"stage"}))));
+    let info = wire::ToJson::to_json(
+        &og_engine_probe_dump(a, Some(&wire(json!({"what":"entity","id":"stage"})))).unwrap(),
+    );
     assert_eq!(info["prefab"]["prefab"], "base/prefabs/stage", "{info}");
     let commands = og_runtime::og_commands_help(a);
     for removed in ["save_scene", "apply_prefab"] {
@@ -318,31 +330,31 @@ fn flow_snapshot_restore_determinism() {
     og_runtime::og_engine_probe_commands(a, "0:revert_prefab:stage:AudioSource.volume".into());
     ticks(a, 1);
     assert_eq!(
-        og_world_get(a, stage, "og.AudioSource".into()).unwrap()["volume"],
-        0.25
+        fields(og_world_get(a, stage, "og.AudioSource".into()).unwrap())["volume"],
+        WireValue::Number(0.25)
     );
     let set = og_runtime::og_engine_probe_set(
         a,
         "stage.og.AudioSource.playbackRate".into(),
         &wire(json!(1.75)),
     );
-    assert_eq!(set["ok"], true, "{set}");
+    assert!(set.ok, "{set:?}");
     assert_eq!(
-        og_world_get(a, stage, "og.AudioSource".into()).unwrap()["playbackRate"],
-        1.75
+        fields(og_world_get(a, stage, "og.AudioSource".into()).unwrap())["playbackRate"],
+        WireValue::Number(1.75)
     );
     og_runtime::og_engine_probe_commands(a, "0:revert_prefab:stage".into());
     ticks(a, 1);
     assert_eq!(
-        og_world_get(a, stage, "og.AudioSource".into()).unwrap()["playbackRate"],
-        1.0
+        fields(og_world_get(a, stage, "og.AudioSource".into()).unwrap())["playbackRate"],
+        WireValue::Number(1.0)
     );
     let set = og_runtime::og_engine_probe_set(
         a,
         "stage.og.AudioSource.volume".into(),
         &wire(json!(0.375)),
     );
-    assert_eq!(set["ok"], true, "{set}");
+    assert!(set.ok, "{set:?}");
     assert_eq!(std::fs::read(&source).unwrap(), before);
     og_flow_inspect(a, flow, "clue_letter".into()).unwrap();
     og_flow_set_speed(a, flow, 1.5).unwrap();

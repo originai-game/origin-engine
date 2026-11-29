@@ -60,7 +60,9 @@ pub(crate) fn seen(eng: &Engine) -> Vec<Seen> {
     ) else {
         return Vec::new();
     };
-    rows(world, agent)
+    crate::bind::physics_ext::Reader::World(world)
+        .typed_rows::<record::MotionAgent>(Some(agent))
+        .unwrap_or_default()
         .into_iter()
         .filter_map(|(bits, a)| {
             let e = og_ecs::Entity::from_bits(bits);
@@ -69,7 +71,7 @@ pub(crate) fn seen(eng: &Engine) -> Vec<Seen> {
             let (position, rotation) = transform_of(&t);
             Some(Seen {
                 entity: bits,
-                settings: Settings::of(&record::MotionAgent::from_json(&a).ok()?),
+                settings: Settings::of(&a),
                 position,
                 rotation,
                 scale: t.scale.x,

@@ -18,14 +18,16 @@ import { decodeWire, encodeWire } from "../runtime/wire.ts";
 import { hermesBinding } from "./index.ts";
 import type { ShellProviderFactory } from "../provider.ts";
 import { shellPlatform } from "./platform.ts";
+import type { Result } from "../runtime/result.ts";
+import type { EnginePerfReport, NativeWindowAudio } from "../../types/index.d.ts";
 
 declare const __og_env: Record<string, string | undefined>;
-declare const __og_audio: () => string;
+declare const __og_audio: () => Uint8Array;
 declare const __og_data: (game: string, document?: string) => string | boolean | null;
-declare const __og_provider: (path: string) => string;
-declare const __og_provider_call: (method: string, json: string) => string | null;
+declare const __og_provider: (path: string) => Uint8Array;
+declare const __og_provider_call: (request: Uint8Array) => Uint8Array;
 declare const __og_print: (text: string) => void;
-declare const __og_window_open: (engine: number, width: number, height: number, title: string, keep: boolean) => string;
+declare const __og_window_open: (engine: number, width: number, height: number, title: string, keep: boolean) => Uint8Array;
 declare const __og_window_fullscreen: (on: boolean) => void;
 
 /** Drawn frames before the report's record starts: pipelines compile and assets land in the first ones. */
@@ -51,7 +53,7 @@ export function main(game: GameToken, provider?: ShellProviderFactory): void {
       {
         load: (name) => __og_data(name) as string | null,
         save: (name, document) => __og_data(name, document) === true,
-        open: (path) => JSON.parse(__og_provider(path)) as { ok: boolean; reason?: string },
+        open: (path) => decodeWire<Result<void>>(__og_provider(path)),
         call: __og_provider_call,
         warn: __og_print,
       },
@@ -59,11 +61,7 @@ export function main(game: GameToken, provider?: ShellProviderFactory): void {
     ),
   );
   const [w, h] = (env.OG_SIZE ?? "1280x720").split("x").map(Number);
-  const opened = JSON.parse(__og_window_open(engine.id, w || 1280, h || 720, env.OG_TITLE ?? "Origin", env.OG_SHELL_CAPTURE !== undefined)) as {
-    ok: boolean;
-    value?: string;
-    reason?: string;
-  };
+  const opened = decodeWire<Result<string>>(__og_window_open(engine.id, w || 1280, h || 720, env.OG_TITLE ?? "Origin", env.OG_SHELL_CAPTURE !== undefined));
   if (!opened.ok) throw new Error(`the window: ${opened.reason}`);
   // The first tick boundary, with the surface in place (GameDesc.start).
   const started = engine.advance(0);
@@ -84,7 +82,9 @@ export function main(game: GameToken, provider?: ShellProviderFactory): void {
   };
   g.__og_close = () => engine.destroy();
   g.__og_report = () => {
-    const report = drawn >= SETTLE ? decodeWire<{ json: unknown }>(binding.abi.og_engine_perf_report(engine.id, encodeWire({}))).json : null;
+    const answered = drawn >= SETTLE ? decodeWire<Result<EnginePerfReport>>(binding.abi.og_engine_perf_report(engine.id, encodeWire({}))) : null;
+    if (answered && !answered.ok) throw new Error(answered.reason);
+    const report = answered?.ok ? answered.value.json : null;
     return JSON.stringify({
       engine: "hermes",
       renderer: opened.value,
@@ -93,7 +93,7 @@ export function main(game: GameToken, provider?: ShellProviderFactory): void {
       // display frame's (vsync paces it), `frame work` the engine's tick and draw, the game's code by stage.
       perf: report,
       // What the output device played (null on a machine without one).
-      audio: JSON.parse(__og_audio()) as unknown,
+      audio: decodeWire<NativeWindowAudio | null>(__og_audio()),
     });
   };
 }

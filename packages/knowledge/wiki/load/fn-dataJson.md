@@ -9,7 +9,7 @@ Module [`load`](../load.md) · [index](../index.md)
 The value of a ready og.load.data file read as `json`.
 
 ```ts
-og.load.dataJson(world: World, asset: Asset): Result<unknown>
+og.load.dataJson(world: World, asset: Asset): Result<WireValue>
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -17,7 +17,7 @@ og.load.dataJson(world: World, asset: Asset): Result<unknown>
 | `world` | `World` | no | The world that owns the asset. |
 | `asset` | `Asset` | no | A handle og.load.data answered. |
 
-**Returns** `Result<unknown>`: Refused while it is pending, when it failed (with its reason), when read as `bytes`, or for another kind of asset.
+**Returns** `Result<WireValue>`: Refused while it is pending, when it failed (with its reason), when read as `bytes`, or for another kind of asset.
 
 Binding symbol `og_load_data_json` · publish builds: kept
 
@@ -31,7 +31,7 @@ pub fn dataJson(
     world: World,
     /// A handle og.load.data answered.
     asset: Asset,
-) -> Result<Json> {
+) -> Result<WireValue> {
 }
 ```
 

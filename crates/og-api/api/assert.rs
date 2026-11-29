@@ -29,7 +29,7 @@ pub struct AssertRecord {
     /// The bucket of an each, as text; empty otherwise.
     pub key: String,
     /// What the call passed as details (null for none).
-    pub details: Json,
+    pub details: WireValue,
     /// The tick of the call.
     pub tick: u32,
     /// A site the build found, sent before it runs: listed, not counted as a call.
@@ -101,13 +101,13 @@ pub struct AssertViolation {
     /// The field.
     pub field: Option<String>,
     /// What was there (a NaN or an infinity as text).
-    pub value: Json,
+    pub value: WireValue,
     /// What was expected: a range, live, finite, the bounds.
-    pub expected: Json,
+    pub expected: WireValue,
     /// What went wrong, in words.
     pub message: String,
     /// What the call passed as details.
-    pub details: Json,
+    pub details: WireValue,
     /// How many calls violated the site in this report.
     pub failures: u32,
     /// The last tick it failed.
@@ -165,7 +165,7 @@ pub struct AssertEvent {
     #[og::optional]
     pub key: String,
     /// What the call passed as details.
-    pub details: Json,
+    pub details: WireValue,
     /// A violation's entity (a default invariant).
     #[og::optional]
     pub entity: Option<String>,
@@ -177,7 +177,7 @@ pub struct AssertEvent {
     pub field: Option<String>,
     /// A violation's value.
     #[og::optional]
-    pub value: Json,
+    pub value: WireValue,
     /// A violation in words.
     #[og::optional]
     pub message: String,
@@ -241,7 +241,7 @@ pub fn always(
     name: String,
     /// Values worth seeing when it fails, as `{ hp, damage }`.
     #[og::optional]
-    details: Option<Json>,
+    details: Option<WireValue>,
 ) {
 }
 
@@ -254,7 +254,7 @@ pub fn sometimes(
     name: String,
     /// Values worth seeing at the first time it holds.
     #[og::optional]
-    details: Option<Json>,
+    details: Option<WireValue>,
 ) {
 }
 
@@ -266,7 +266,7 @@ pub fn reachable(
     name: String,
     /// Values worth seeing the first time.
     #[og::optional]
-    details: Option<Json>,
+    details: Option<WireValue>,
 ) {
 }
 
@@ -277,7 +277,7 @@ pub fn unreachable(
     name: String,
     /// Values worth seeing when it does.
     #[og::optional]
-    details: Option<Json>,
+    details: Option<WireValue>,
 ) {
 }
 
@@ -285,7 +285,7 @@ pub fn unreachable(
 #[og::host(false)]
 pub fn each(
     /// The bucket: a string, a number, or a small object of either (`{ level, weapon }`).
-    key: Json,
+    key: WireValue,
     /// What must hold once in the bucket.
     condition: bool,
     /// What it means: `each level cleared`.

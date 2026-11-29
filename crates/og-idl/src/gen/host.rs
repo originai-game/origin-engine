@@ -10,8 +10,8 @@
 //! interface objects as `u32` handles, game callbacks as `u32` ids into the
 //! runtime's callback table, component and resource tokens by schema name. Only
 //! what aliases engine memory differs per host, so it is an associated type of
-//! the host's `Wire` implementation: `ArchetypeView.entities` (`Array`),
-//! `ArchetypeView.column` (`Views`) and the dispatcher (`Function`).
+//! the host's `Wire` implementation: `ArchetypeView.column` (`Views`) and
+//! the dispatcher (`Function`).
 
 use super::{Binding, GENERATED_BY, bindings, default_json, schema_name, snake};
 use crate::index::{Index, TypeDecl};
@@ -73,7 +73,7 @@ const ABI_CONSTS: &[AbiConst] = &[
         "DISPATCH_SYSTEM",
         "u32",
         0,
-        "A system call (`Dispatch.kind`): the shared buffer opens with the time scale's four doubles, then the system's archetypes from word `FRAME_QUERY_WORD`.",
+        "A system call (`Dispatch.kind`): payload is OGWire SystemTimeScale; shared memory opens with an OGWire MemoryQueryPage.",
     ),
     (
         "DISPATCH_COMMAND",
@@ -117,12 +117,6 @@ const ABI_CONSTS: &[AbiConst] = &[
         65536,
         "The shared buffer's size in bytes: what a host installs, and what both sides view.",
     ),
-    (
-        "FRAME_QUERY_WORD",
-        "usize",
-        8,
-        "Where a system call's archetypes start in the shared buffer, in words: after the time scale's four doubles.",
-    ),
 ];
 
 /// The host-ABI constants as Rust items, appended to host.rs.
@@ -158,8 +152,6 @@ pub enum Wire {
     Callback,
     /// A component, resource or event token, by schema name.
     Token,
-    /// A typed array the host hands out (`Self::Array`).
-    Array,
     /// A component's column views (`Self::Views`).
     Views,
     /// Bytes handed to the engine (`Bytes`, a `Uint8Array`): copied across
@@ -180,7 +172,6 @@ impl Wire {
             Wire::U32 | Wire::Object | Wire::Callback => "u32",
             Wire::F64 => "f64",
             Wire::Text | Wire::Token => "String",
-            Wire::Array => "Self::Array",
             Wire::Views => "Self::Views",
             Wire::Bytes | Wire::Binary => "Self::Bytes",
         }
@@ -192,7 +183,6 @@ impl Wire {
             Wire::Bool => "boolean",
             Wire::I32 | Wire::U32 | Wire::F64 | Wire::Object | Wire::Callback => "number",
             Wire::Text | Wire::Token => "string",
-            Wire::Array => "A",
             Wire::Views => "V",
             Wire::Bytes | Wire::Binary => "Uint8Array",
         }
@@ -217,7 +207,7 @@ pub fn wire(ix: &Index<'_>, f: Option<&Function>, ty: &TypeRef) -> Wire {
         "String" => Wire::Text,
         "Bytes" => Wire::Bytes,
         "Uint32Array" | "Float32Array" | "Float64Array" | "Int32Array" | "Uint8Array" => {
-            Wire::Array
+            Wire::Binary
         }
         "View" => Wire::Views,
         _ => match ix.decl(name) {
@@ -313,7 +303,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
         "og_host_shared",
         &[],
         "Self::Shared",
-        "The shared buffer: 65536 bytes the engine and the runtime both see, where what crosses on every system call is written as numbers instead of text. Valid until the next engine call. A system's call: four f64 (the time scale, the hit stop's ticks left, the scaled dt and the scaled elapsed time) at bytes 0 to 31, then its query's archetypes from word 8 as og_engine_query_archetypes writes them.",
+        "The shared buffer: 65536 bytes the engine and the runtime both see, valid until the next engine call. Query metadata is an OGWire MemoryQueryPage at byte zero. Packed records use reflection-derived layouts; a partial write follows its record with OGWire List<MemoryRange> at the next word boundary.",
     ),
     (
         "og_engine_create",
@@ -396,7 +386,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
         "og_engine_read_resource",
         &[("world", "u32", "number"), ("resource", "String", "string")],
         "Self::Bytes",
-        "A resource's packed bytes, then the layout epoch as a little-endian u32 (it moves when any layout is declared again: a new engine, a reload). Empty when refused (undeclared in the running system, not a resource): the runtime then asks og_world_resource for the reason.",
+        "OGWire Result<ResourceCopy>: a resource's packed memory and its live layout epoch. Refused for an undeclared system read or an unregistered resource.",
     ),
     (
         "og_engine_write_resource_bytes",
@@ -406,7 +396,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
             ("bytes", "Self::Bytes", "Uint8Array"),
         ],
         "Self::Bytes",
-        "Overwrite a resource with packed bytes followed by the layout epoch they were made with (as og_engine_read_resource answers): how the runtime flushes a handle's field writes, once before the next engine call and at the end of every system. Read-only fields keep their value. A Result; refused for a stale epoch, a wrong size, an invalid value or a resource the running system did not declare among its writes.",
+        "Overwrite a resource from an OGWire ResourceCopy: flush a handle's field writes once before the next engine call and at the end of every system. Read-only fields keep their value. Answers OGWire Result<void>; refused for a stale epoch, wrong size, invalid value or undeclared system write.",
     ),
     (
         "og_engine_component_id",
@@ -445,13 +435,13 @@ const LIFECYCLE: &[LifecycleMember] = &[
             ("epoch", "u32", "number"),
         ],
         "u32",
-        "world.set without text: overwrite fields of a component the entity has from the shared buffer. The packed record is at the buffer's start; from the next word boundary after it come a count and that many (offset, size) word pairs, the byte ranges to take (the fields the value named); the rest keeps its value. `epoch` is the layout epoch the bytes were made with. The answer is the layout epoch now, and the write happened only when the two are equal. 0 when refused (as og_engine_read_component, or an invalid value): the runtime then calls og_world_set, which says why.",
+        "Overwrite named fields of a component from shared native memory. The packed record is at the buffer's start; an OGWire List<MemoryRange> follows at the next word boundary. Other fields keep their value. `epoch` must equal the current layout epoch. Answers that epoch when applied or stale, 0 when refused; og_world_set reports the reason.",
     ),
     (
         "og_engine_query_archetypes",
         &[("query", "u32", "number"), ("from", "u32", "number")],
         "u32",
-        "Write a query's archetypes, from its `from`th, to the shared buffer as u32 words from word 0, and answer how many were written: the query's archetype count, how many follow, their tick and the layout epoch; then per archetype its view handle, its entity count, its type count and its types (og_engine_component_id's numbers). What did not fit is asked for with a later `from`. `from` 0 makes a world query's views (Query.archetypes outside systems).",
+        "Write an OGWire MemoryQueryPage at the start of shared memory and answer the number of archetypes written. Ask for a later `from` when more remain. `from` 0 makes a world query's views; later pages describe those same views.",
     ),
     (
         "og_engine_view_column",
@@ -533,32 +523,41 @@ const LIFECYCLE: &[LifecycleMember] = &[
     (
         "og_room_take",
         &[("engine", "u32", "number")],
-        "String",
-        "The room ops (IDL `platform` rooms, og.net's lockstep) made since the last call, oldest first, as JSON `[op]`: `{ op: \"create\", name, capacity }`, `{ op: \"join\", room, name }`, `{ op: \"leave\" }`, `{ op: \"send\", to?, channel?, data? | bytes? }` (bytes base64; a channel starting `og.` is the engine's own). The host carries each in order (docs/design.md §2.8).",
+        "Self::Bytes",
+        "Ordered room operations as an OGWire list of RoomHostOp. Binary payloads are Uint8Array, never base64. Channels starting `og.` belong to the engine.",
     ),
     (
         "og_room_deliver",
-        &[("engine", "u32", "number"), ("event", "String", "string")],
-        "bool",
-        "One room event from the host, JSON: `{ type: \"joined\", room, peer, peers: [{ peer, name }] }`, `{ type: \"peer_joined\", peer, name }`, `{ type: \"peer_left\", peer }`, `{ type: \"message\", from, channel?, data? | bytes? }`, `{ type: \"left\", reason }` or `{ type: \"error\", op, code, message }`. Lockstep's messages act between ticks at once; the game's events are sent at the start of the next tick. False for a malformed event.",
+        &[
+            ("engine", "u32", "number"),
+            ("event", "Self::Bytes", "Uint8Array"),
+        ],
+        "Self::Bytes",
+        "Deliver one OGWire RoomHostEvent. Lockstep acts between ticks immediately; game events wait for the next tick. Returns an OGWire Result, including malformed input errors.",
     ),
     (
         "og_room_set_host",
-        &[("engine", "u32", "number"), ("info", "String", "string")],
-        "()",
-        "Say what carries this engine's rooms: JSON `{ host, join? }` (`relay`, `player` or `none`), as og.platform.roomInfo reports; with `none` roomCreate and roomJoin are refused. `join` is the room a Play link named (`?room=<id>`): the engine joins it once, itself, and og.RoomJoined answers.",
+        &[
+            ("engine", "u32", "number"),
+            ("info", "Self::Bytes", "Uint8Array"),
+        ],
+        "Self::Bytes",
+        "Set OGWire RoomHostInfo: provider name and optional Play-link room (empty for none). The engine joins the link once. Returns an OGWire Result.",
     ),
     (
         "og_shared_take",
         &[("engine", "u32", "number")],
-        "String",
-        "The shared-world ops (IDL `shared`) made since the last call, oldest first, as JSON `[op]`: `{ op: \"connect\", world, reconnect }` (ask the session provider for a connection and open it; `reconnect` after a lost one), `{ op: \"send\", bytes }` (one binary message, base64, on the open connection) or `{ op: \"close\" }`. The host carries each in order (docs/design.md §2.12).",
+        "Self::Bytes",
+        "Ordered shared-world operations as an OGWire list of SharedHostOp: connect through the session provider, send raw protocol bytes, or close.",
     ),
     (
         "og_shared_deliver",
-        &[("engine", "u32", "number"), ("event", "String", "string")],
-        "bool",
-        "One shared-world event from the host, JSON: `{ type: \"host\", host }` (what carries sessions here: the provider's name, or `none`), `{ type: \"open\", transport, token }` (connected; the token is the provider's, sent in hello as it is), `{ type: \"message\", bytes }` (base64), `{ type: \"closed\", reason }` or `{ type: \"refused\", code, message }` (the provider refused). Applied at the start of the next tick and journaled (og.platform.journal) without the token. False for a malformed event.",
+        &[
+            ("engine", "u32", "number"),
+            ("event", "Self::Bytes", "Uint8Array"),
+        ],
+        "Self::Bytes",
+        "Deliver one OGWire SharedHostEvent, with raw binary payloads. Applied next tick and journaled without credentials. Returns an OGWire Result, including malformed input errors.",
     ),
     (
         "og_engine_set_content",
@@ -591,7 +590,7 @@ const LIFECYCLE: &[LifecycleMember] = &[
             ("budgets", "Self::Bytes", "Uint8Array"),
         ],
         "Self::Bytes",
-        "OGWire EnginePerfReport for the record so far. budgets is an OGWire map of line names to milliseconds. Malformed budgets return an error value. Frame interval is the presenting host's interval; frame work is engine work.",
+        "OGWire Result<EnginePerfReport> for the record so far. budgets is an OGWire map of line names to milliseconds. Malformed budgets return an error value. Frame interval is the presenting host's interval; frame work is engine work.",
     ),
     (
         "og_engine_perf_frames",
@@ -668,8 +667,6 @@ pub fn host_rs(ix: &Index<'_>) -> String {
     out.push_str(
         "/// What aliases engine memory, chosen per host.\n\
          pub trait Wire {\n\
-         \x20   /// A typed array the host hands out (`ArchetypeView.entities`).\n\
-         \x20   type Array;\n\
          \x20   /// A component's column views (`ArchetypeView.column`).\n\
          \x20   type Views;\n\
          \x20   /// A JavaScript function the engine calls back.\n\
@@ -935,18 +932,15 @@ fn glue_type(target: Target, w: &str) -> String {
         return format!("Option<{}>", glue_type(target, inner));
     }
     match (target, w) {
-        (Target::Web, "Self::Array") => "Vec<u32>".into(),
-        (Target::Web, "Self::Views") => "Vec<u32>".into(),
+        (Target::Web, "Self::Views") => "Vec<u8>".into(),
         (Target::Web, "Self::Function") => "js_sys::Function".into(),
         (Target::Web, "Self::Bytes") => "Vec<u8>".into(),
         (Target::Web, "Self::Shared") => "u32".into(),
-        (Target::Node, "Self::Array") => "crate::NodeArray".into(),
         (Target::Node, "Self::Views") => "crate::NodeViews".into(),
         (Target::Node, "Self::Function") => "crate::NodeFunction".into(),
         (Target::Node, "Self::Bytes") => "crate::NodeBytes".into(),
         (Target::Node, "Self::Shared") => "crate::NodeShared".into(),
-        (Target::C, "Self::Array") => "crate::CArray".into(),
-        (Target::C, "Self::Views") => "crate::CViews".into(),
+        (Target::C, "Self::Views") => "crate::CBytes".into(),
         (Target::C, "Self::Function") => "crate::CFunction".into(),
         (Target::C, "Self::Bytes") => "crate::CBytes".into(),
         (Target::C, "Self::Shared") => "crate::CShared".into(),
@@ -1103,14 +1097,14 @@ pub fn abi_ts(ix: &Index<'_>) -> String {
     out.push_str(&format!("// {GENERATED_BY}\n"));
     out.push_str(
         "// The host ABI: every binding symbol with its wire signature. Both hosts\n\
-         // export exactly these functions; `A` is how a host hands out typed arrays\n\
-         // and `V` how it hands out a component's column views (the shared buffer\n\
+         // export exactly these functions; `V` is how a host hands out a\n\
+         // component's column views (the shared buffer\n\
          // is `unknown`: each loader knows its host's form).\n\n\
          /// The engine's call back into the runtime (`og_host_set_dispatcher`).\n\
          export type Dispatcher = (kind: number, engine: number, id: number, query: number, tick: number, dt: number, elapsed: number, payload: Uint8Array) => Uint8Array;\n\n",
     );
     abi_consts_ts(&mut out);
-    out.push_str("\nexport interface HostAbi<A, V> {\n");
+    out.push_str("\nexport interface HostAbi<V> {\n");
     for (name, params, ret, doc) in HOST_TRAITS.iter().flat_map(|t| t.2.iter()) {
         out.push_str(&format!("  /** {doc} */\n"));
         let ps: Vec<String> = params.iter().map(|(n, _, t)| format!("{n}: {t}")).collect();
@@ -1176,7 +1170,7 @@ fn entity_checks(ix: &Index<'_>, all: &[Binding<'_>], out: &mut String) {
          \x20 throw new Error(`${call}: ${param} is ${what}`);\n\
          }\n\n\
          /** `abi` with every binding that takes an `Entity` checking it is a number first (`notEntity`). */\n\
-         export function checkEntities<A, V>(abi: HostAbi<A, V>): HostAbi<A, V> {\n\
+         export function checkEntities<V>(abi: HostAbi<V>): HostAbi<V> {\n\
          \x20 return {\n\
          \x20   ...abi,\n",
     );

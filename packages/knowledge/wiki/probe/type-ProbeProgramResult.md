@@ -10,7 +10,7 @@ What a program observed: one answer per operation that ran. A false, or entity's
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
-| `results` | `readonly unknown[]` | `[]` | — | — | — | The answers, in order. |
+| `results` | `readonly WireValue[]` | `[]` | — | — | — | The answers, in order. |
 | `refused` | `number \| null` | `null` | — | — | — | The index of the refusing operation, or null. |
 | `tick` | `number` | `0` | — | — | — | The tick after the last operation that ran. |
 
@@ -18,7 +18,7 @@ What a program observed: one answer per operation that ran. A false, or entity's
 /// What a program observed: one answer per operation that ran. A false, or entity's null, stops the program and `refused` names its index.
 pub struct ProbeProgramResult {
     /// The answers, in order.
-    pub results: List<Json>,
+    pub results: List<WireValue>,
     /// The index of the refusing operation, or null.
     pub refused: Option<u32>,
     /// The tick after the last operation that ran.

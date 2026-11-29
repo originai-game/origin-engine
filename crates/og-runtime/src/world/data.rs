@@ -27,6 +27,7 @@
 //! web Worker then checks each later file of the pack against that manifest.
 
 use crate::engine::{Engine, hooks};
+use crate::host::wire;
 use crate::world::assets::{Entry, Fetch, Payload, Status, join};
 use crate::world::uncooked::{Completion, Due, Kind};
 use serde_json::Value;
@@ -116,9 +117,12 @@ fn name_ok(s: &str, max: usize) -> bool {
 
 /// A CatalogEntry's catalog, version and path, the first two checked
 /// (`at` names the entry in a refusal).
-fn names(entry: &Value, at: &str) -> Result<(String, String, String), String> {
-    let text = |k: &str| entry[k].as_str().unwrap_or_default().to_string();
-    let (catalog, version, path) = (text("catalog"), text("version"), text("path"));
+fn names(entry: &wire::CatalogEntry, at: &str) -> Result<(String, String, String), String> {
+    let (catalog, version, path) = (
+        entry.catalog.clone(),
+        entry.version.clone(),
+        entry.path.clone(),
+    );
     if !name_ok(&catalog, 64) {
         return Err(format!(
             "{at}.catalog '{catalog}' is 1 to 64 of letters, digits, `.`, `_` and `-`"
@@ -134,7 +138,7 @@ fn names(entry: &Value, at: &str) -> Result<(String, String, String), String> {
 
 /// `og.load.pack`: a pending entry, or why the entry is refused. A pack
 /// that is opening or open answers its entry and is no new open.
-pub(crate) fn load_pack(eng: &Engine, entry: &Value) -> Result<usize, String> {
+pub(crate) fn load_pack(eng: &Engine, entry: &wire::CatalogEntry) -> Result<usize, String> {
     let (catalog, version, name) = names(entry, "CatalogEntry")?;
     if !name_ok(&name, 128) {
         return Err(format!(
@@ -180,8 +184,8 @@ fn pack_dir(base: &str, catalog: &str, name: &str) -> String {
 }
 
 /// `og.load.data`: a pending entry, or why the desc is refused.
-pub(crate) fn load(eng: &Engine, desc: &Value) -> Result<usize, String> {
-    let (catalog, version, path) = names(&desc["entry"], "DataDesc.entry")?;
+pub(crate) fn load(eng: &Engine, desc: &wire::DataDesc) -> Result<usize, String> {
+    let (catalog, version, path) = names(&desc.entry, "DataDesc.entry")?;
     if path.is_empty()
         || path.len() > 1024
         || path.contains('\\')
@@ -194,12 +198,11 @@ pub(crate) fn load(eng: &Engine, desc: &Value) -> Result<usize, String> {
             "DataDesc.entry.path '{path}' is a `/`-separated path in the version, with no empty, `.` or `..` part"
         ));
     }
-    let json = match desc["format"].as_str() {
-        None | Some("json") => true,
-        Some("bytes") => false,
-        Some(f) => return Err(format!("DataDesc.format is `json` or `bytes`, not `{f}`")),
+    let json = match desc.format {
+        wire::DataFormat::Json => true,
+        wire::DataFormat::Bytes => false,
     };
-    let budget = crate::world::uncooked::Budget::from_desc(desc)?;
+    let budget = crate::world::uncooked::Budget::from_desc(&desc.budget)?;
     let asked_ms = hooks().map_or(0.0, |h| h.now_ms());
     let mut assets = eng.assets.borrow_mut();
     let index = assets.entries.len();

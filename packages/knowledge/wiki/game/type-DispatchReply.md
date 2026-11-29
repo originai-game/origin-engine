@@ -11,7 +11,7 @@ A callback's result, transported as OGWire on every host.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `ok` | `boolean` | `false` | — | — | — | Whether the callback returned normally. |
-| `value` | `unknown` | `null` | — | — | — | Facts, a condition's boolean, or null for a void callback. |
+| `value` | `WireValue` | `null` | — | — | — | Facts, a condition's boolean, or null for a void callback. |
 | `reason` | `string` | `""` | — | — | — | The thrown error, including its stack when available. |
 
 ```rust
@@ -20,7 +20,7 @@ pub struct DispatchReply {
     /// Whether the callback returned normally.
     pub ok: bool,
     /// Facts, a condition's boolean, or null for a void callback.
-    pub value: Json,
+    pub value: WireValue,
     /// The thrown error, including its stack when available.
     pub reason: String,
 }

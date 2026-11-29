@@ -3,8 +3,8 @@
   "breaking": [
     {
       "member": "web host memory, live edit, GPU, pipeline, lanes, panic, audio and texture-preparation extras",
-      "change": "Structured web host extras return OGWire bytes populated from IDL report types instead of JSON strings. Audio and live-edit refusals are binary Result errors; memory returns Result<ProbeMemory | null>.",
-      "fix": "Rebuild the web host and TypeScript worker together. Decode the extras with decodeWire, unwrap memory and live-edit Results, and retain the worker's external probe adapters. Audio statistics share HostAudioStats with native sinks."
+      "change": "Structured web host extras return OGWire bytes populated from IDL report types instead of JSON strings. Audio and live-edit refusals are binary Result errors; memory returns Result<ProbeMemory | null>. Canvas/offscreen attachment resolves to OGWire Result<String>; texture delivery and frame-kind selection return OGWire Result<void> rather than empty-string refusals or thrown JS values.",
+      "fix": "Rebuild the web host and TypeScript worker together. Decode the extras with decodeWire, check their Results, and retain the worker's external probe adapters. Audio statistics share HostAudioStats with native sinks."
     }
   ]
 }

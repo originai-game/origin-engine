@@ -146,7 +146,7 @@ pub struct ProbeState {
     /// The named entities.
     pub entities: List<ProbeEntityRef>,
     /// What GameDesc.facts returned, or null.
-    pub facts: Json,
+    pub facts: WireValue,
 }
 
 /// The advance operation's payload.
@@ -370,7 +370,7 @@ pub struct UiActResult {
 /// What a program observed: one answer per operation that ran. A false, or entity's null, stops the program and `refused` names its index.
 pub struct ProbeProgramResult {
     /// The answers, in order.
-    pub results: List<Json>,
+    pub results: List<WireValue>,
     /// The index of the refusing operation, or null.
     pub refused: Option<u32>,
     /// The tick after the last operation that ran.
@@ -567,7 +567,7 @@ pub struct RunEvent {
     /// A line a reader skims: `pointer down 320,180`, `tap:Play`, `title > shop`, `violation hp-positive`, `fail state:started==true`.
     pub what: String,
     /// The whole of it: the input event, the step's action and args, the screens before and after, the assertion event, the ExpectResult.
-    pub detail: Json,
+    pub detail: WireValue,
 }
 
 /// What happened since the last timeline call, in order.
@@ -663,7 +663,7 @@ pub struct SweepDesc {
     /// The parameter, as `Health.hp`.
     pub parameter: String,
     /// The values to try, in order.
-    pub values: List<Json>,
+    pub values: List<WireValue>,
     /// Fixed steps to advance after each patch.
     pub steps: u32,
     /// Capture width; 0 is the render target's.
@@ -675,7 +675,7 @@ pub struct SweepDesc {
 /// One frame of a sweep.
 pub struct SweepFrame {
     /// The value patched in.
-    pub value: Json,
+    pub value: WireValue,
     /// The tick captured.
     pub tick: u32,
     /// The PNG, base64.
@@ -797,10 +797,10 @@ pub struct EntityDump {
     /// Its name.
     pub name: Option<String>,
     /// Each component's field values, by component name.
-    pub components: Map<Json>,
+    pub components: Map<WireValue>,
     /// Renderer-owned state for this entity (mesh/sprite bounds, LOD, active clip); absent without a renderer.
     #[og::optional]
-    pub render: Json,
+    pub render: WireValue,
     /// Where it came from, for an entity placed from a prefab; absent otherwise.
     #[og::optional]
     pub prefab: EntityPrefab,
@@ -958,7 +958,7 @@ pub struct UiDump {
     pub surface: Option<UiSurface>,
     /// Active UI style pack and theme summary; null without a UI module.
     #[og::optional]
-    pub style: Json,
+    pub style: WireValue,
     /// The elements.
     pub elements: List<UiElement>,
 }
@@ -970,11 +970,11 @@ pub struct DesyncDump {
     /// The first divergent tick: og.Time.tick of the two worlds that differ.
     pub tick: Option<u32>,
     /// This peer: `{ peer, player, hash }`.
-    pub local: Json,
+    pub local: WireValue,
     /// The other peer: `{ peer, player, hash }`.
-    pub remote: Json,
+    pub remote: WireValue,
     /// What differs: `{ components: [{ entity, component, fields: [{ field, local, remote }] }], entities: { onlyLocal, onlyRemote }, resources, events, blocks, allocator }`, in the local world's entity order; `{ pending }` until the other peer's snapshot arrived.
-    pub diff: Json,
+    pub diff: WireValue,
 }
 
 /// The UI layer stack alone (docs/ui.md §6).
@@ -982,7 +982,7 @@ pub struct LayersDump {
     /// The tick.
     pub tick: u32,
     /// The layer stack; empty without a UI module.
-    pub layers: Json,
+    pub layers: WireValue,
 }
 
 /// The UI motion alone (docs/ui.md §6): each element in a visual state or animating, with its states, what is moving, what plays and whether it is leaving.
@@ -990,7 +990,7 @@ pub struct MotionDump {
     /// The tick.
     pub tick: u32,
     /// The moving elements; empty without a UI module.
-    pub motion: Json,
+    pub motion: WireValue,
 }
 
 /// A dump a subsystem registered (`physics`, `render`, `audio`, ...), as its `dump_<name>` command writes it.
@@ -998,7 +998,7 @@ pub struct SubsystemDump {
     /// The dump's name, as DumpDesc.what named it.
     pub name: String,
     /// What the subsystem reported; its shape is the subsystem's.
-    pub data: Json,
+    pub data: WireValue,
 }
 
 /// A dump, tagged by its kind.
@@ -1208,9 +1208,9 @@ pub struct ExpectResult {
     /// The outcome.
     pub status: ExpectStatus,
     /// What was expected.
-    pub expected: Json,
+    pub expected: WireValue,
     /// What was there.
-    pub observed: Json,
+    pub observed: WireValue,
     /// Why it failed or was unchecked; empty on a pass.
     pub reason: String,
 }
@@ -1260,7 +1260,7 @@ pub struct ProbeGetResult {
     pub ok: bool,
     /// The read value, when ok is true.
     #[og::optional]
-    pub value: Json,
+    pub value: WireValue,
     /// Why the read was refused, when ok is false.
     #[og::optional]
     pub error: String,
@@ -1314,7 +1314,7 @@ pub trait RuntimeProbe {
     fn entity(
         /// The probe id.
         id: String,
-    ) -> Option<Map<Json>>;
+    ) -> Option<Map<WireValue>>;
     /// The ranges and authored source-edit targets of one entity's tunable fields. Targets are development-only; the probe never writes source.
     #[og::returns("Null for an unknown entity.")]
     fn bounds(
@@ -1329,7 +1329,7 @@ pub trait RuntimeProbe {
         /// The field, as `Health.hp`.
         parameter: String,
         /// The new value.
-        value: Json,
+        value: WireValue,
     ) -> bool;
     /// Run a program of the members above in order, stopping at the first refusal.
     #[og::custom]
@@ -1478,7 +1478,7 @@ pub trait EngineProbe: RuntimeProbe {
         /// Also answer `types`: each of those records' kind (component, resource or event) and fields with their type, min, max and variants, the events among them.
         #[og::default(false)]
         types: bool,
-    ) -> Json;
+    ) -> WireValue;
     /// The UI element under a point of the play surface: what pick names in the UI, with the document line that built it and the style rules that dress it. A tool asks it first, then pick for the scene.
     #[og::returns(
         "Null when no UI element that shows something or takes input is under the point."
@@ -1513,12 +1513,12 @@ pub trait EngineProbe: RuntimeProbe {
         #[og::default(false)]
         take: bool,
     ) -> ProbeLogs;
-    /// Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using a JSON value. No source files change; use og set for explicit checked TS literal edits.
+    /// Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using an open OGWire value. No source files change; use og set for explicit checked TS literal edits.
     fn set(
         /// Target path (`<entity>.<Component>.<field>` or `<Resource>.<field>`).
         target: String,
-        /// New JSON value.
-        value: Json,
+        /// New reflected value.
+        value: WireValue,
     ) -> ProbeSetResult;
     /// Synchronously read any reflected resource, resource field, entity, component, or component field.
     fn get(

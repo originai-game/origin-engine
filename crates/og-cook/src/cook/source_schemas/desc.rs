@@ -4,7 +4,7 @@
 //! shape, default and range exist once, in the IDL. A desc whose fields
 //! hold run-time handles (a path, a geometry) or indices the cook resolves
 //! by name takes those fields from a cook struct instead ([`Cooked`]).
-use og_api::wire::FromJson;
+use og_api::wire::{FromWire, WireValue, encode_value};
 use og_core::reflect::source::schemars::{self, JsonSchema};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
@@ -14,7 +14,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
 /// Names an IDL type for [`Desc`].
-pub trait IdlType: FromJson + Default {
+pub trait IdlType: FromWire + Default {
     const NAME: &'static str;
 }
 
@@ -238,7 +238,11 @@ impl<'de, T: IdlType, X: Cooked> Deserialize<'de> for Desc<T, X> {
                 }
             }
         }
-        let read = og_api::wire::value::<T>(&value, "")
+        // This is native author storage, not an ABI JSON representation. Use
+        // the same generated typed reader as runtime descs, not a second
+        // typed decoder maintained by the cook.
+        let bytes = encode_value(&WireValue::from(value));
+        let read = og_api::wire::decode::<T>(Some(&bytes), "")
             .map_err(|e| serde::de::Error::custom(e.trim_start_matches(": ")))?;
         let cooked = if !X::SOME {
             serde_json::from_value(Value::Null)

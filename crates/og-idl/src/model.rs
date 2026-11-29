@@ -376,9 +376,18 @@ pub struct Enum {
 #[derive(Debug, Clone)]
 pub struct Case {
     pub name: String,
-    pub payload: Option<String>,
+    pub payload: Option<TypeRef>,
     pub doc: Vec<String>,
     pub line: usize,
+}
+
+/// How a union selects its case on the existing OGWire stream.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnionRepr {
+    /// A string field in an object, with the payload's fields flattened alongside it.
+    Tagged(String),
+    /// The value's primitive tag (and, for typed arrays, its element subtag).
+    Primitive,
 }
 
 #[derive(Debug, Clone)]
@@ -388,7 +397,7 @@ pub struct Union {
     /// Other words for it (`aliases "vibration, haptics"`): synonyms and
     /// other engines' names, read by `og api find` only.
     pub aliases: Vec<String>,
-    pub tag: String,
+    pub repr: UnionRepr,
     pub cases: Vec<Case>,
     pub line: usize,
 }

@@ -10,7 +10,7 @@ Mouse-look (pointer lock, mouse delta, relative mouse movement): set og.PointerL
 
 - **TypeScript**: functions are the namespace `og.input`; components, resources and events are tokens on `og`.
 - **Publish builds**: kept (members may override).
-- **Core** (what most games use): `og.Input`; 90 more are advanced (`og api show input --all`).
+- **Core** (what most games use): `og.Input`; 92 more are advanced (`og api show input --all`).
 - **Index**: [every module](index.md).
 
 ```rust
@@ -71,8 +71,10 @@ Mouse-look (pointer lock, mouse delta, relative mouse movement): set og.PointerL
 | [`og.input.conflicts`](input/fn-conflicts.md) | function | `(world: World, desc?: RebindDesc): Result<readonly BindingConflict[]>` | What a rebinding would share a control with, changing nothing. |
 | [`og.input.resetBindings`](input/fn-resetBindings.md) | function | `(world: World, action?: string): Result<void>` | Back to the defaults: one action's bindings and toggle, or (no action) every action's, and the pads' dead zones. |
 | [`og.input.setToggle`](input/fn-setToggle.md) | function | `(world: World, action: string, on: boolean): Result<void>` | The player's choice for a button action: a press turns it on and the next off (true), or it is down while held (false). |
-| [`og.input.saveBindings`](input/fn-saveBindings.md) | function | `(world: World): string` | The player's settings as text to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults. |
-| [`og.input.loadBindings`](input/fn-loadBindings.md) | function | `(world: World, text: string): Result<readonly string[]>` | Take what og.input.saveBindings wrote, in place of the player's settings now. |
+| [`SavedInputSensitivity`](input/type-SavedInputSensitivity.md) | struct |  | One saved sensitivity, under its action's name. |
+| [`SavedInputBindings`](input/type-SavedInputBindings.md) | struct |  | The player's rebound actions and settings, including actions not defined yet. |
+| [`og.input.saveBindings`](input/fn-saveBindings.md) | function | `(world: World): Result<SavedInputBindings>` | The player's settings to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults. |
+| [`og.input.loadBindings`](input/fn-loadBindings.md) | function | `(world: World, bindings: SavedInputBindings): Result<readonly string[]>` | Take what og.input.saveBindings wrote, in place of the player's settings now. |
 | [`og.input.startCapture`](input/fn-startCapture.md) | function | `(world: World, desc?: CaptureDesc): Result<void>` | Start capturing the player's next input for a slot of an action (a controls screen's "press a key"): read og.input.capture each tick until it is done or cancelled, then og.input.applyCapture. |
 | [`og.input.capture`](input/fn-capture.md) | function | `(world: World): CaptureState` | Where the capture is: active while it waits, done with the control it took, its binding and the conflicts applying it would meet, or cancelled. |
 | [`og.input.cancelCapture`](input/fn-cancelCapture.md) | function | `(world: World): void` | Stop a capture without taking anything. |

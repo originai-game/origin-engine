@@ -56,7 +56,7 @@ use og_physics::{
 };
 use og_ui_model::{Insets, Viewport};
 use og_ui_next::icons::IconAtlas;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::cell::Cell;
 
 /// The system that opens the UI frame, before the game's systems.

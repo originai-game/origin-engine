@@ -41,7 +41,7 @@ definePrimitive<O extends object, S extends object, A, Slots extends Record<stri
 |---|---|---|
 | `name` | `string` | Its name, a literal: packs override its slots as `@Name.slot`, `og check` reads it. |
 | `options?` | `{ [K in keyof NoInfer<O>]?: "string" \| "number" \| "boolean" \| "list" \| "value" \| "callback" } \| undefined` | Its options and their kinds (ui-sdk's `options`): what the Root takes as the primitive's, never forwarded to the root part as host props (a checkbox's `checked` option is not the `checked` its slot reports while indeterminate). Tools read the kinds. |
-| `state` | `(options: O) => S` | The state at first, from the options. JSON values only: it may be checkpointed. |
+| `state` | `(options: O) => S` | The state at first, from the options. Checkpoint serialization validates its data at runtime. |
 | `sync?` | `readonly (keyof O & keyof S & string)[] \| ((options: O) => Partial<S>) \| undefined` | The controlled options: keys whose option, when given, is the state (`value`, `open`); or a function mapping options onto state (a `disabled` copied for every part). A change to a controlled key reaches `on<Key>Change` and waits for the game to pass the value back. |
 | `api` | `(context: PrimitiveContext<O, S>) => A` | Builds the api from the context: behaviors are created here. |
 | `slots` | `(slot: SlotFactory<S, A>) => Slots` | The slots, built with `slot`. |

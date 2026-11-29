@@ -47,4 +47,4 @@ pub struct GamepadInput {
 }
 ```
 
-<sub>Module `input` line 915</sub>
+<sub>Module `input` line 940</sub>

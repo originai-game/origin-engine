@@ -35,9 +35,7 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     post.flash = None;
     scene.frame.shake = CameraShake::default();
     scene.sprite.lighting_2d = None;
-    if let Some(p) = resource(world, layouts.post.as_ref())
-        && let Ok(p) = record::PostEffects::from_json(&p)
-    {
+    if let Some(p) = read_resource::<record::PostEffects>(world, layouts.post.as_ref()) {
         let rgb = |c: &wire::Color| Vec3::new(c.r, c.g, c.b);
         let resolution = |r: wire::AoResolution| match r {
             wire::AoResolution::Full => AoResolution::Full,
@@ -210,12 +208,8 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
         }
     }
     scene.look.stylise = stylise(
-        resource(world, layouts.stylise.as_ref())
-            .and_then(|s| record::Stylise::from_json(&s).ok())
-            .as_ref(),
-        resource(world, layouts.material_style.as_ref())
-            .and_then(|m| record::MaterialStyle::from_json(&m).ok())
-            .as_ref(),
+        read_resource::<record::Stylise>(world, layouts.stylise.as_ref()).as_ref(),
+        read_resource::<record::MaterialStyle>(world, layouts.material_style.as_ref()).as_ref(),
         &fx.look.palettes,
         textures,
     );
@@ -226,8 +220,7 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     if art.texel_paint && !scene.frame.plate.is_some_and(|p| p.active()) {
         scene.look.stylise.paint = None;
     }
-    if let Some(p) = resource(world, layouts.lens_flare.as_ref())
-        && let Ok(p) = record::LensFlare::from_json(&p)
+    if let Some(p) = read_resource::<record::LensFlare>(world, layouts.lens_flare.as_ref())
         && p.enabled
     {
         post.lens_flare = Some(LensFlare {
@@ -254,23 +247,22 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
     {
         q.palette = art.frame.palette;
     }
-    let gi = resource(world, layouts.global_illumination.as_ref());
-    let gi = gi
-        .as_deref()
-        .and_then(|v| record::GlobalIllumination::from_json(v).ok())
-        .or_else(|| {
-            // Without the resource, the profile's default (realistic 3D:
-            // screen and probe GI), whatever look is applied.
-            let layout = layouts.global_illumination.as_ref()?;
-            let profile = if fx.realistic {
-                og_physics::PROFILE_3D
-            } else {
-                og_physics::PROFILE_2D
-            };
-            let v = crate::engine::initial(profile, &layout.schema)?;
-            let full = layout.decode_kept(layout.encode(None, Some(&v)).ok()?);
-            record::GlobalIllumination::from_json(&full).ok()
-        });
+    let gi =
+        read_resource::<record::GlobalIllumination>(world, layouts.global_illumination.as_ref())
+            .or_else(|| {
+                // Without the resource, the profile's default (realistic 3D:
+                // screen and probe GI), whatever look is applied.
+                let layout = layouts.global_illumination.as_ref()?;
+                let profile = if fx.realistic {
+                    og_physics::PROFILE_3D
+                } else {
+                    og_physics::PROFILE_2D
+                };
+                let v = crate::engine::initial(profile, &layout.schema)?;
+                layout
+                    .read::<record::GlobalIllumination>(&layout.encode(None, Some(&v)).ok()?)
+                    .ok()
+            });
     if let Some(g) = gi
         && g.enabled
         && g.allowed
@@ -298,8 +290,7 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
             });
         }
     }
-    if let Some(l) = resource(world, layouts.lighting_2d.as_ref())
-        && let Ok(l) = record::Lighting2D::from_json(&l)
+    if let Some(l) = read_resource::<record::Lighting2D>(world, layouts.lighting_2d.as_ref())
         && l.enabled
     {
         scene.sprite.lighting_2d = Some(Lighting2d {

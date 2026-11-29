@@ -3,6 +3,40 @@
 //! A field holds one value, or a list of at most a fixed number of one number type or handle (`list(u32(), 8)`, the list factory below). A handle is a 64-bit number: keep it in a field of its own kind (`Asset()`, `Texture()`, `Entity()`: every handle type has its factory, named as the type), never another; a `u32` field refuses one and an `f64` loses its type.
 #![og::module(reflect, place = top, core(Vector2, Vector3, Quaternion, Color, FieldOptions, f32, u32, defineComponent, defineResource))]
 
+/// The kind of a reflected type token.
+pub enum ReflectedKind {
+    /// A per-entity component record.
+    component,
+    /// A world-owned singleton record.
+    resource,
+    /// A queued event payload record.
+    event,
+}
+
+/// Reflected token metadata transported between the runtime and a host.
+pub struct ReflectedToken {
+    /// Whether the token names a component, resource or event.
+    pub kind: ReflectedKind,
+    /// Registered type name.
+    pub name: String,
+}
+
+/// One declared column transported to the runtime.
+pub struct ReflectedField {
+    /// Declared field name.
+    pub name: String,
+    /// Scalar, handle, text or list element kind named by its field factory.
+    pub kind: String,
+    /// Initial field value, encoded directly as open OGWire data.
+    pub default: WireValue,
+    /// Authored bounds, units and inspector metadata.
+    pub options: FieldOptions,
+    /// Text capacity, or null for a field without a text capacity.
+    pub capacity: Option<u32>,
+    /// List capacity in elements, or null for a scalar field.
+    pub list: Option<u32>,
+}
+
 /// Metadata of one field. Ranges and units are what Tune and the probe's bounds show. Nothing clamps writes: world.insert and writes from outside the game (the probe's `set`, `patch` and sweeps, Tune, a look's fields at cook) are refused outside min..max with the range named. Game code's other writes (world.set, a resource field, a column) are stored as given.
 #[og::desc]
 pub struct FieldOptions {

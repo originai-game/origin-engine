@@ -99,14 +99,11 @@ pub(super) fn instantiate_in_system(
     eng: &Engine,
     f: &crate::engine::Frame,
     asset: f64,
-    desc: &Value,
+    desc: &wire::SpawnDesc,
 ) -> Result<Entity, String> {
     let (index, scene) = instantiable(eng, asset)?;
     let names = match &scene {
-        Some(s) => {
-            let root = spawn_desc("world.instantiate", desc)?.name;
-            assets::names_free(eng, s, &root)?
-        }
+        Some(s) => assets::names_free(eng, s, &desc.name)?,
         None => Vec::new(),
     };
     let root = spawn_in_system(eng, f, "world.instantiate", desc)?;
@@ -146,7 +143,7 @@ pub(super) fn instantiate_in_system(
 pub fn og_world_instantiate(world: u32, asset: f64, desc: Option<&[u8]>) -> Result<u64, String> {
     (|| {
         let eng = engine(world)?;
-        let desc = crate::host::wire::decode_value(desc)?;
+        let desc: wire::SpawnDesc = wire::decode(desc, "desc")?;
         if let Some(f) = running(world) {
             return instantiate_in_system(&eng, f, asset, &desc).map(Entity::to_bits);
         }

@@ -168,7 +168,7 @@ fn evaluate(
     ctx: &SystemContext<'_>,
     r: &Records,
     (e, snap): (Entity, bool),
-    (v, row): (&mut Value, &record::VirtualCamera),
+    (v, row, layout): (&mut Value, &record::VirtualCamera, &Layout),
     (dt, aspect, zoom): (f32, f32, f32),
     physics: Option<&og_physics::PhysicsQuery>,
     post: &record::PostEffects,
@@ -264,7 +264,9 @@ fn evaluate(
     }
     let focus = row.focus;
     let focus = (focus > 0.0).then(|| (focus, row.focus_range.max(0.0)));
-    let mut camera = record::Camera::from_json(v).map_err(invalid)?;
+    let mut camera: record::Camera = layout
+        .read(&layout.encode(None, Some(v)).map_err(invalid)?)
+        .map_err(invalid)?;
     camera.zoom = zoom;
     Ok(Pose {
         position,
@@ -333,7 +335,7 @@ pub(crate) fn brain(
     let bad = |e: String| Error::new(ErrorKind::Invalid, e);
     let brain_bytes = ctx.resource_bytes(bid)?;
     let mut brain = bl.decode(&brain_bytes);
-    let brain_row = brain_of(&brain).map_err(bad)?;
+    let brain_row = brain_of(bl, &brain_bytes).map_err(bad)?;
     let post = coc::settings(ctx, l).map_err(bad)?;
     let mut activations = brain_row.activations;
     // Every shot, in query order.
@@ -346,7 +348,7 @@ pub(crate) fn brain(
         for &e in a.entities() {
             let bytes = ctx.get_bytes(e, vid)?;
             let v = vl.decode(&bytes);
-            let row = record::VirtualCamera::from_json(&v).map_err(bad)?;
+            let row = vl.read(&bytes).map_err(bad)?;
             shots.push((e, bytes, v, row));
         }
     }
@@ -381,7 +383,12 @@ pub(crate) fn brain(
     let index = |e: Entity| order.iter().position(|x| *x == e);
     let viewport = crate::bind::modules::viewport_of(engine_id);
     let aspect = viewport.width.max(1.0) / viewport.height.max(1.0);
-    let zoom = record::Camera::from_json(cam).map_err(bad)?.zoom.max(0.01);
+    let camera: record::Camera = r
+        .camera
+        .1
+        .read(&r.camera.1.encode(None, Some(cam)).map_err(bad)?)
+        .map_err(bad)?;
+    let zoom = camera.zoom.max(0.01);
     let physics = physics.tick_query().ok();
     // Every enabled shot (and the live and outgoing ones) keeps its follow
     // state current, so a cut to a standby shot lands where it should.
@@ -400,7 +407,7 @@ pub(crate) fn brain(
             ctx,
             r,
             (e, snapped[i]),
-            (v, &*row),
+            (v, &*row, vl),
             (dt, aspect, zoom),
             collide,
             &post,
@@ -429,14 +436,14 @@ pub(crate) fn brain(
         if blends && blend < 1.0 {
             // Interrupted: from the blended pose as shown, held.
             // What the camera shows now: the last pose written.
-            let shown = record::Camera::from_json(cam).map_err(bad)?;
+            let shown = &camera;
             let p = Pose {
                 position: shown.position,
                 rotation: unit(shown.quaternion),
                 fov: shown.fov,
-                lens: Lens::read(&shown, aspect),
+                lens: Lens::read(shown, aspect),
                 coc: wire_coc::read(&shown.coc_sources),
-                post: Post::read(&shown, post.motion_blur_shutter),
+                post: Post::read(shown, post.motion_blur_shutter),
                 focus: if brain_row.focus_held {
                     post_focus(ctx, l).map_err(bad)?
                 } else {
@@ -483,7 +490,11 @@ pub(crate) fn brain(
     brain["blend"] = json!(blend);
     // The brain as this tick's writes left it: the blend's curve and the
     // held pose.
-    let now = brain_of(&brain).map_err(bad)?;
+    let now = brain_of(
+        bl,
+        &bl.encode(Some(&brain_bytes), Some(&brain)).map_err(bad)?,
+    )
+    .map_err(bad)?;
     // The pose: the live shot's, mixed from the outgoing shot (or the held
     // pose: an interrupted blend, or an outgoing shot that went away).
     let mut dropped = None;
@@ -544,13 +555,13 @@ pub(crate) fn brain(
 
 /// og.CameraBrain as its IDL row. An absent fromFov read 50 and an absent
 /// fromFocusRange 1 by hand, where the IDL's defaults are 0: kept.
-fn brain_of(v: &Value) -> Result<record::CameraBrain, String> {
+fn brain_of(layout: &Layout, bytes: &[u8]) -> Result<record::CameraBrain, String> {
     let base = record::CameraBrain {
         from_fov: 50.0,
         from_focus_range: 1.0,
         ..Default::default()
     };
-    record::CameraBrain::from_json_over(v, base)
+    layout.read_over(bytes, base)
 }
 
 /// The brain's held pose: an interrupted blend starts from it.
@@ -582,7 +593,7 @@ fn post_focus(ctx: &SystemContext<'_>, l: &Layouts) -> Result<Option<(f32, f32)>
         dof_focus_range: 1.0,
         ..Default::default()
     };
-    let p = record::PostEffects::from_json_over(&pl.decode(&bytes), base)?;
+    let p = pl.read_over(&bytes, base)?;
     Ok(p.depth_of_field
         .then_some((p.dof_focus_distance, p.dof_focus_range)))
 }

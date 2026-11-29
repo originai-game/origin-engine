@@ -10,9 +10,13 @@
 // napi exports, called from JS only (as room.rs): unused in the lib test build.
 #![cfg_attr(test, allow(dead_code))]
 
+use napi::bindgen_prelude::Buffer;
 use napi_derive::napi;
+use og_api::wire::{
+    self, SharedHostClosed, SharedHostEvent, SharedHostInfo, SharedHostMessage, SharedHostOp,
+    SharedHostOpen,
+};
 use og_shared::client::{Client, ClientEvent};
-use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -33,18 +37,21 @@ thread_local! {
 /// WebTransport the certificate's SHA-256 in hex (empty: the system's
 /// roots). The engine hears that sessions are carried.
 #[napi(js_name = "og_node_shared_attach")]
-pub fn og_node_shared_attach(engine: u32, url: String, token: String, cert_hash: String) -> bool {
+pub fn og_node_shared_attach(engine: u32, url: String, token: String, cert_hash: String) -> Buffer {
+    wire::encode_result(attach(engine, url, token, cert_hash)).into()
+}
+
+fn attach(engine: u32, url: String, token: String, cert_hash: String) -> Result<(), String> {
     let wt = url.starts_with("https://");
     if !(wt || url.starts_with("ws://") || url.starts_with("wss://")) {
-        return false;
+        return Err("a shared-world endpoint is ws://, wss:// or https:// (WebTransport)".into());
     }
     let hashes = match (wt, cert_hash.is_empty()) {
         (_, true) => Vec::new(),
-        (true, false) => match og_shared::wt::parse_hash(&cert_hash) {
-            Ok(h) => vec![h],
-            Err(_) => return false,
-        },
-        (false, false) => return false,
+        (true, false) => vec![og_shared::wt::parse_hash(&cert_hash)?],
+        (false, false) => {
+            return Err("a certificate hash is only used with WebTransport (https://)".into());
+        }
     };
     LINKS.with(|l| {
         l.borrow_mut().insert(
@@ -59,32 +66,28 @@ pub fn og_node_shared_attach(engine: u32, url: String, token: String, cert_hash:
     });
     og_runtime::og_shared_deliver(
         engine,
-        json!({ "type": "host", "host": "static" }).to_string(),
+        &wire::encode_value(&SharedHostEvent::Host(SharedHostInfo {
+            host: "static".into(),
+        })),
     )
 }
 
 fn carry(engine: u32, link: &mut Link) {
-    let ops: Vec<Value> =
-        serde_json::from_str(&og_runtime::og_shared_take(engine)).unwrap_or_default();
-    for op in ops {
-        match op["op"].as_str() {
-            Some("connect") => {
+    for op in og_runtime::og_shared_take(engine) {
+        match op {
+            SharedHostOp::Connect(_) => {
                 link.client = Some(if link.url.starts_with("https://") {
                     Client::connect_wt(&link.url, link.hashes.clone())
                 } else {
                     Client::connect(&link.url)
                 })
             }
-            Some("send") => {
-                if let (Some(c), Some(b)) = (
-                    &link.client,
-                    op["bytes"].as_str().and_then(og_core::base64::decode),
-                ) {
-                    c.send(b);
+            SharedHostOp::Send(message) => {
+                if let Some(c) = &link.client {
+                    c.send(message.bytes);
                 }
             }
-            Some("close") => link.client = None,
-            _ => {}
+            SharedHostOp::Close => link.client = None,
         }
     }
 }
@@ -97,14 +100,15 @@ pub fn og_node_shared_pump(engine: u32) -> u32 {
         let mut links = l.borrow_mut();
         let Some(link) = links.get_mut(&engine) else {
             // No provider here: a join is told so (og.SharedLeft `unavailable`).
-            let ops: Vec<Value> =
-                serde_json::from_str(&og_runtime::og_shared_take(engine)).unwrap_or_default();
-            if !ops.iter().any(|op| op["op"] == "connect") {
+            let ops = og_runtime::og_shared_take(engine);
+            if !ops.iter().any(|op| matches!(op, SharedHostOp::Connect(_))) {
                 return 0;
             }
-            og_runtime::og_shared_deliver(
+            let _ = og_runtime::og_shared_deliver(
                 engine,
-                json!({ "type": "host", "host": "none" }).to_string(),
+                &wire::encode_value(&SharedHostEvent::Host(SharedHostInfo {
+                    host: "none".into(),
+                })),
             );
             return 1;
         };
@@ -119,17 +123,18 @@ pub fn og_node_shared_pump(engine: u32) -> u32 {
                     } else {
                         "ws"
                     };
-                    json!({ "type": "open", "transport": transport, "token": link.token })
+                    SharedHostEvent::Open(SharedHostOpen {
+                        transport: transport.into(),
+                        token: link.token.clone(),
+                    })
                 }
-                ClientEvent::Message(b) => {
-                    json!({ "type": "message", "bytes": og_core::base64::encode(&b) })
-                }
+                ClientEvent::Message(b) => SharedHostEvent::Message(SharedHostMessage { bytes: b }),
                 ClientEvent::Closed(reason) => {
                     link.client = None;
-                    json!({ "type": "closed", "reason": reason })
+                    SharedHostEvent::Closed(SharedHostClosed { reason })
                 }
             };
-            og_runtime::og_shared_deliver(engine, v.to_string());
+            let _ = og_runtime::og_shared_deliver(engine, &wire::encode_value(&v));
             n += 1;
         }
         // What the events made the engine send goes now (the hello after open).

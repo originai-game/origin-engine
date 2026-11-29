@@ -45,7 +45,8 @@ pub fn og_input_intent(world: u32, event: String, payload: &[u8]) -> Result<(), 
         } else {
             event_layout(&eng, &event)?
         };
-        let bytes = layout.encode(None, Some(&crate::host::wire::decode_value(Some(payload))?))?;
+        let payload = wire::decode::<wire::WireValue>(Some(payload), "payload")?;
+        let bytes = layout.encode(None, Some(&payload.to_json()))?;
         // SAFETY: the frame's context remains live throughout this host call.
         let ctx = frame.as_ref().map(|frame| unsafe { frame.ctx() });
         send_intent(&eng, ctx.as_deref(), &event, &bytes)

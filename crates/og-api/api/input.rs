@@ -565,22 +565,47 @@ pub fn setToggle(
 ) -> Result<Void> {
 }
 
-/// The player's settings as text to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults.
+/// One saved sensitivity, under its action's name.
+pub struct SavedInputSensitivity {
+    /// Device class.
+    pub device: InputDevice,
+    /// Analog multiplier.
+    #[og::default(1)]
+    pub scale: f32,
+    /// Inverted x axis.
+    pub invertX: bool,
+    /// Inverted y axis.
+    pub invertY: bool,
+}
+
+/// The player's rebound actions and settings, including actions not defined yet.
+pub struct SavedInputBindings {
+    /// Rebound slots by action name.
+    pub bindings: Map<List<InputBinding>>,
+    /// Toggle choices by action name.
+    pub toggles: Map<bool>,
+    /// Pads with non-default dead zones.
+    pub deadzones: List<DeadzoneDesc>,
+    /// Non-default sensitivity by action name.
+    pub sensitivity: Map<List<SavedInputSensitivity>>,
+}
+
+/// The player's settings to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults.
 pub fn saveBindings(
     /// The world.
     world: World,
-) -> String {
+) -> Result<SavedInputBindings> {
 }
 
 /// Take what og.input.saveBindings wrote, in place of the player's settings now. Bindings for an action not defined yet are kept until it is (load at start, before or after defining).
 #[og::returns(
-    "A warning for each entry it could not take (that action keeps its defaults); refused for text that is not saved bindings."
+    "A warning for each entry it could not take (that action keeps its defaults); refused for values that are not saved bindings."
 )]
 pub fn loadBindings(
     /// The world.
     world: World,
-    /// The saved text.
-    text: String,
+    /// The saved settings.
+    bindings: SavedInputBindings,
 ) -> Result<List<String>> {
 }
 

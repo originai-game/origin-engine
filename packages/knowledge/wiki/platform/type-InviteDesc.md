@@ -14,7 +14,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 |---|---|---|---|---|---|---|
 | `to` | `string` | `""` | — | — | — | The friend's player id (og.platform.friends); empty: the host offers an invite link through the share sheet. |
 | `message` | `string` | `""` | — | — | — | What the invite says, at most 120 characters; empty: the host's own words. |
-| `payload` | `unknown` | `null` | — | — | — | What the game hands the invited player (a room id, a level): any JSON, at most 1 KiB encoded; their og.platform.invites carries it back. |
+| `payload` | `WireValue` | `null` | — | — | — | What the game hands the invited player (a room id, a level): any JSON, at most 1 KiB encoded; their og.platform.invites carries it back. |
 
 ```rust
 /// An invite to this game.
@@ -25,7 +25,7 @@ pub struct InviteDesc {
     /// What the invite says, at most 120 characters; empty: the host's own words.
     pub message: String,
     /// What the game hands the invited player (a room id, a level): any JSON, at most 1 KiB encoded; their og.platform.invites carries it back.
-    pub payload: Json,
+    pub payload: WireValue,
 }
 ```
 

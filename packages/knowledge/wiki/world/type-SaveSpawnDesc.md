@@ -13,7 +13,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `name` | `string` | `""` | — | — | — | A unique name; empty leaves it unnamed. |
-| `components` | `unknown` | `null` | — | — | — | Its components by type name, each a value of the type as this build declares it (`{ "og.Transform": {}, Chest: { gold: 5 } }`). |
+| `components` | `WireValue` | `null` | — | — | — | Its components by type name, each a value of the type as this build declares it (`{ "og.Transform": {}, Chest: { gold: 5 } }`). |
 
 ```rust
 /// An entity a migration adds to a save.
@@ -22,7 +22,7 @@ pub struct SaveSpawnDesc {
     /// A unique name; empty leaves it unnamed.
     pub name: String,
     /// Its components by type name, each a value of the type as this build declares it (`{ "og.Transform": {}, Chest: { gold: 5 } }`).
-    pub components: Json,
+    pub components: WireValue,
 }
 ```
 

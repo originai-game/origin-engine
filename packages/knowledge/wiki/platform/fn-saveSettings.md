@@ -11,13 +11,13 @@ Save the game's settings under `og.settings` (the last save wins), with the same
 Also known as: preferences, PlayerPrefs, settings persistence, options, config file
 
 ```ts
-og.platform.saveSettings(world: World, value: unknown): Result<number>
+og.platform.saveSettings(world: World, value: WireValue): Result<number>
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `world` | `World` | no | The world. |
-| `value` | `unknown` | no | The settings: an object, at most 64 KiB encoded. |
+| `value` | `WireValue` | no | The settings: an object, at most 64 KiB encoded. |
 
 **Returns** `Result<number>`: Refused for a value that is not an object or is too large.
 
@@ -31,7 +31,7 @@ pub fn saveSettings(
     /// The world.
     world: World,
     /// The settings: an object, at most 64 KiB encoded.
-    value: Json,
+    value: WireValue,
 ) -> Result<u32> {
 }
 ```

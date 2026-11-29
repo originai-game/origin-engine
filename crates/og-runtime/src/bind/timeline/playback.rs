@@ -595,7 +595,11 @@ fn path_system(ctx: &mut SystemContext<'_>, engine_id: u32, r: &Rec) -> og_core:
     for e in rows {
         let fb = ctx.get_bytes(e, r.follower.0)?;
         let mut f = r.follower.1.decode(&fb);
-        let row = record::PathFollower::from_json(&f).map_err(invalid)?;
+        let row = r
+            .follower
+            .1
+            .read::<record::PathFollower>(&fb)
+            .map_err(invalid)?;
         let h = row.path;
         if h == 0 || !row.playing {
             continue;
@@ -713,9 +717,11 @@ fn step(
     // camera the new segment takes is the one the old one hands back, in
     // whichever order their rows come.
     for e in &rows {
-        let row =
-            record::Timeline::from_json(&r.timeline.1.decode(&ctx.get_bytes(*e, r.timeline.0)?))
-                .map_err(invalid)?;
+        let row = r
+            .timeline
+            .1
+            .read::<record::Timeline>(&ctx.get_bytes(*e, r.timeline.0)?)
+            .map_err(invalid)?;
         let mut st = lock(state);
         if let Some(run) = st.runs.get_mut(&e.to_bits())
             && run.asset != row.asset
@@ -753,7 +759,11 @@ fn step(
         }
         let cb = ctx.get_bytes(e, r.timeline.0)?;
         let mut comp = r.timeline.1.decode(&cb);
-        let row = record::Timeline::from_json(&comp).map_err(invalid)?;
+        let row = r
+            .timeline
+            .1
+            .read::<record::Timeline>(&cb)
+            .map_err(invalid)?;
         let asset = row.asset;
         let mut run = lock(state).runs.remove(&key).unwrap_or_default();
         let loaded = lock(&reg).timeline(asset);

@@ -101,7 +101,7 @@ pub fn og_platform_save_slot(world: u32, desc: Option<&[u8]>) -> Result<u32, Str
             text.len()
         ));
     }
-    let meta = d.meta;
+    let meta = d.meta.to_json();
     let meta_size = meta.to_string().len();
     if meta_size > MAX_META {
         return Err(format!(

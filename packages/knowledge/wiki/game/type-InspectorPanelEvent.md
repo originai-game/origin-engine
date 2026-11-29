@@ -13,7 +13,7 @@ An inspector control event. Value follows the reflected control's type.
 | `kind` | `string` | `""` | — | — | — | Event kind. |
 | `name` | `string` | `""` | — | — | — | Control or property name. |
 | `row` | `string` | `""` | — | — | — | Shown row key. |
-| `value` | `unknown` | `null` | — | — | — | Reflected control value. |
+| `value` | `WireValue` | `null` | — | — | — | Reflected control value. |
 
 ```rust
 /// An inspector control event. Value follows the reflected control's type.
@@ -25,8 +25,8 @@ pub struct InspectorPanelEvent {
     /// Shown row key.
     pub row: String,
     /// Reflected control value.
-    pub value: Json,
+    pub value: WireValue,
 }
 ```
 
-<sub>Module `game` line 151</sub>
+<sub>Module `game` line 239</sub>

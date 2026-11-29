@@ -7,8 +7,8 @@ use crate::bind::season::Now as SeasonNow;
 use crate::bind::wind::WorldWind;
 use crate::engine::engine;
 use crate::host::codec::Layout;
-use crate::host::wire::{self, FromJson, record};
-use crate::present::fx::resource;
+use crate::host::wire::{self, record};
+use crate::present::extract::read_resource;
 use glam::Vec3;
 #[cfg(not(feature = "publish"))]
 use og_ecs::Entity;
@@ -43,7 +43,7 @@ fn day_night_now(
     physical: Option<&Layout>,
     season: Option<&Layout>,
 ) -> Option<DayNightNow> {
-    let d = record::DayNight::from_json(&*resource(world, layout)?).ok()?;
+    let d = read_resource::<record::DayNight>(world, layout)?;
     if !d.enabled {
         return None;
     }
@@ -80,7 +80,7 @@ pub(crate) fn day_night_look(
 /// An enabled og.Season that sets the sun's path (Season.sun), at the
 /// world's tick.
 fn season_sun(world: &World, layout: Option<&Layout>) -> Option<SeasonNow> {
-    let s = record::Season::from_json(&*resource(world, layout)?).ok()?;
+    let s = read_resource::<record::Season>(world, layout)?;
     let time = world.time();
     Some(SeasonNow::of(&s, time.elapsed())).filter(|s| s.sun)
 }
@@ -91,7 +91,7 @@ fn leaf_calendar(
     world: &World,
     layout: Option<&Layout>,
 ) -> Option<og_render::foliage::LeafCalendar> {
-    let s = record::Season::from_json(&*resource(world, layout)?).ok()?;
+    let s = read_resource::<record::Season>(world, layout)?;
     if !s.enabled {
         return None;
     }
@@ -129,7 +129,7 @@ fn look_at(
 
 /// An enabled og.PhysicalSky as the renderer's atmosphere.
 fn physical_air(world: &World, layout: Option<&Layout>) -> Option<og_render::PhysicalAtmosphere> {
-    let p = record::PhysicalSky::from_json(&*resource(world, layout)?).ok()?;
+    let p = read_resource::<record::PhysicalSky>(world, layout)?;
     if !p.enabled {
         return None;
     }
@@ -198,8 +198,7 @@ pub(super) fn extract(
     }
 
     // The sky: a chosen look, drawn per pixel and lit by.
-    if let Some(s) = resource(world, layouts.sky.as_ref())
-        && let Ok(s) = record::Sky::from_json(&s)
+    if let Some(s) = read_resource::<record::Sky>(world, layouts.sky.as_ref())
         && s.enabled
     {
         let look = SkyLook {
@@ -268,8 +267,7 @@ pub(super) fn extract(
 
     // Clouds over the procedural sky (they bring the built-in one when no
     // sky resource drew it), dimming the light by their cover.
-    scene.atmosphere.clouds = resource(world, layouts.clouds.as_ref())
-        .and_then(|c| record::Clouds::from_json(&c).ok())
+    scene.atmosphere.clouds = read_resource::<record::Clouds>(world, layouts.clouds.as_ref())
         .filter(|c| c.enabled)
         .map(|c| og_render::Clouds {
             kind: match c.kind {
@@ -295,8 +293,7 @@ pub(super) fn extract(
             flash: glam::Vec4::ZERO,
         });
     // The aurora, in the same procedural sky.
-    scene.atmosphere.aurora = resource(world, layouts.aurora.as_ref())
-        .and_then(|a| record::Aurora::from_json(&a).ok())
+    scene.atmosphere.aurora = read_resource::<record::Aurora>(world, layouts.aurora.as_ref())
         .filter(|a| a.enabled)
         .map(|a| og_render::Aurora {
             intensity: a.intensity,
@@ -490,7 +487,5 @@ pub fn og_atmosphere_time_of_day(world: u32) -> f64 {
         return 0.0;
     };
     let time = w.time();
-    resource(w, Some(&layout))
-        .and_then(|d| record::DayNight::from_json(&d).ok())
-        .map_or(9.0, |d| hours(&d, &time))
+    read_resource::<record::DayNight>(w, Some(&layout)).map_or(9.0, |d| hours(&d, &time))
 }

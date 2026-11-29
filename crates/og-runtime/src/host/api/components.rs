@@ -37,7 +37,7 @@ pub fn og_world_insert(
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
             let (layout, id) = running_record(&eng, &comp, RecordKind::Component)?;
-            let value = crate::host::wire::decode_value(value)?;
+            let value = wire::decode::<wire::WireValue>(value, "value")?.to_json();
             let bytes = layout.encode(None, Some(&value))?;
             layout.check_ranges(&value)?;
             queued_structural();
@@ -51,7 +51,7 @@ pub fn og_world_insert(
             Ok(eng.world()?.is_alive(e))
         })?;
         let (layout, id) = component(&eng, &comp)?;
-        let value = crate::host::wire::decode_value(value)?;
+        let value = wire::decode::<wire::WireValue>(value, "value")?.to_json();
         let bytes = layout.encode(None, Some(&value))?;
         layout.check_ranges(&value)?;
         crate::bind::anim::validate_attachment_edit(&eng, eng.world()?, e, &comp, &bytes)?;
@@ -85,7 +85,25 @@ pub fn og_world_remove(world: u32, entity_id: f64, comp: String) -> Result<(), S
     })()
 }
 
-pub fn og_world_get(world: u32, entity_id: f64, comp: String) -> Result<serde_json::Value, String> {
+pub fn og_world_get(world: u32, entity_id: f64, comp: String) -> Result<wire::WireValue, String> {
+    component_read_typed(world, entity_id, &comp)
+}
+
+/// Internal typed read with exactly world.get's entity, access and view checks.
+pub(crate) fn component_read_typed<T: wire::FromWire + Default>(
+    world: u32,
+    entity_id: f64,
+    comp: &str,
+) -> Result<T, String> {
+    component_read(world, entity_id, comp, |layout, bytes| layout.read(bytes))
+}
+
+fn component_read<T>(
+    world: u32,
+    entity_id: f64,
+    comp: &str,
+    read: impl Fn(&Layout, &[u8]) -> Result<T, String>,
+) -> Result<T, String> {
     if let Some(f) = running(world) {
         return (|| {
             let eng = engine(world)?;
@@ -93,13 +111,13 @@ pub fn og_world_get(world: u32, entity_id: f64, comp: String) -> Result<serde_js
             let e = live(&eng, "world.get", entity_id, |e| {
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
-            let (layout, id) = running_record(&eng, &comp, RecordKind::Component)?;
+            let (layout, id) = running_record(&eng, comp, RecordKind::Component)?;
             // SAFETY: the frame is published while its system runs.
             let bytes = unsafe { f.ctx() }.get_bytes(e, id).map_err(|err| {
                 let (entity, system) = conflict_names(&eng, f, e);
-                held_by_view(err, &comp, "world.get", &entity, &system)
+                held_by_view(err, comp, "world.get", &entity, &system)
             })?;
-            Ok(layout.decode(&bytes))
+            read(&layout, &bytes)
         })();
     }
     (|| {
@@ -107,9 +125,9 @@ pub fn og_world_get(world: u32, entity_id: f64, comp: String) -> Result<serde_js
         let e = live(&eng, "world.get", entity_id, |e| {
             Ok(eng.world()?.is_alive(e))
         })?;
-        let (layout, id) = component(&eng, &comp)?;
+        let (layout, id) = component(&eng, comp)?;
         let bytes = eng.world()?.get_bytes(e, id).map_err(err)?;
-        Ok(layout.decode(&bytes))
+        read(&layout, &bytes)
     })()
 }
 
@@ -176,7 +194,7 @@ pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: &[u8]) -> R
                 Ok(unsafe { f.ctx() }.is_alive(e))
             })?;
             let (layout, id) = running_record(&eng, &comp, RecordKind::Component)?;
-            let value = crate::host::wire::decode_value(Some(value))?;
+            let value = wire::decode::<wire::WireValue>(Some(value), "value")?.to_json();
             // SAFETY: the frame is published while its system runs.
             let ctx = unsafe { f.ctx() };
             let (entity, system) = conflict_names(&eng, f, e);
@@ -192,7 +210,7 @@ pub fn og_world_set(world: u32, entity_id: f64, comp: String, value: &[u8]) -> R
             Ok(eng.world()?.is_alive(e))
         })?;
         let (layout, id) = component(&eng, &comp)?;
-        let value = crate::host::wire::decode_value(Some(value))?;
+        let value = wire::decode::<wire::WireValue>(Some(value), "value")?.to_json();
         let w = eng.world()?;
         let current = w.get_bytes(e, id).map_err(err)?;
         let bytes = layout.encode(Some(&current), Some(&value))?;
@@ -230,8 +248,7 @@ pub fn og_engine_read_component(world: u32, entity_id: f64, component: u32) -> u
 
 /// `og_engine_write_component`: overwrites the byte ranges the shared
 /// buffer names in a component the entity has. The record is at the
-/// buffer's start; from the next word boundary after it come a count and
-/// that many `(offset, size)` word pairs, the fields the value named. The
+/// buffer's start; from the next word boundary comes OGWire List<MemoryRange>. The
 /// other bytes keep their value, as `og_world_set` keeps the fields a value
 /// does not name. Answers the layout epoch: the write happened only when
 /// that is `epoch`, the one the bytes were made with. 0 when refused:
@@ -244,15 +261,15 @@ pub fn og_engine_write_component(world: u32, entity_id: f64, component: u32, epo
     // The record with the named ranges taken from the shared buffer.
     let patched = |mut bytes: Vec<u8>| -> Option<Vec<u8>> {
         crate::host::shared::with(|s| {
-            let word = |at: usize| -> Option<usize> {
-                Some(u32::from_le_bytes(s.get(at..at + 4)?.try_into().ok()?) as usize)
-            };
-            let mut at = bytes.len().next_multiple_of(4);
-            for _ in 0..word(at)? {
-                let from = word(at + 4)?;
-                let to = from.checked_add(word(at + 8)?)?;
-                bytes.get_mut(from..to)?.copy_from_slice(&s[from..to]);
-                at += 8;
+            use wire::FromWire;
+            let at = bytes.len().next_multiple_of(4);
+            let ranges =
+                Vec::<wire::MemoryRange>::from_wire(&mut wire::WireReader::new(s.get(at..)?))
+                    .ok()?;
+            for range in ranges {
+                let from = range.offset as usize;
+                let to = from.checked_add(range.size as usize)?;
+                bytes.get_mut(from..to)?.copy_from_slice(s.get(from..to)?);
             }
             Some(bytes)
         })

@@ -9,7 +9,7 @@ Module [`ai`](../ai.md) · [index](../index.md)
 Set a blackboard value of an agent: a number, a boolean, a point `{x, y, z}` or an entity handle `{entity}`.
 
 ```ts
-og.ai.set(world: World, entity: Entity, key: string, value: unknown): Result<void>
+og.ai.set(world: World, entity: Entity, key: string, value: WireValue): Result<void>
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -17,7 +17,7 @@ og.ai.set(world: World, entity: Entity, key: string, value: unknown): Result<voi
 | `world` | `World` | no | The world. |
 | `entity` | `Entity` | no | The agent. |
 | `key` | `string` | no | The key; built-in keys are refused. |
-| `value` | `unknown` | no | The value. |
+| `value` | `WireValue` | no | The value. |
 
 **Returns** `Result<void>`: Refused for an agent that has not thought yet, a built-in key or another kind of value.
 
@@ -36,7 +36,7 @@ pub fn set(
     /// The key; built-in keys are refused.
     key: String,
     /// The value.
-    value: Json,
+    value: WireValue,
 ) -> Result<Void> {
 }
 ```

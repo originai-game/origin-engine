@@ -5,13 +5,13 @@
 // napi registers the exports outside `cfg(test)` only.
 #![cfg_attr(test, allow(dead_code))]
 
+use napi::bindgen_prelude::Uint8Array;
 use napi_derive::napi;
-use serde_json::json;
+use og_api::wire::{self, NativeJsxOutput};
 
-/// `{ ok: true, code, map, warnings }` (the source map as JSON), or
-/// `{ ok: false, reason }` with a code frame.
+/// OGWire Result<NativeJsxOutput>; a source map remains a JSON document.
 #[napi(js_name = "og_node_jsx")]
-pub fn og_node_jsx(path: String, source: String) -> String {
+pub fn og_node_jsx(path: String, source: String) -> Uint8Array {
     // A panic in the compile is the compile's bug: `og build` reports it
     // naming the file instead of the process aborting.
     let compiled =
@@ -20,9 +20,10 @@ pub fn og_node_jsx(path: String, source: String) -> String {
                 "{path}: the JSX compiler failed on this file (a compiler bug)"
             ))
         });
-    match compiled {
-        Ok(m) => json!({ "ok": true, "code": m.code, "map": m.map, "warnings": m.warnings }),
-        Err(reason) => json!({ "ok": false, "reason": reason }),
-    }
-    .to_string()
+    wire::encode_result(compiled.map(|m| NativeJsxOutput {
+        code: m.code,
+        map: m.map,
+        warnings: m.warnings,
+    }))
+    .into()
 }

@@ -12,7 +12,7 @@ A notice og.PlatformNotice announced.
 |---|---|---|---|---|---|---|
 | `notice` | `number` | `0` | — | — | — | Its number. |
 | `kind` | `string` | `""` | — | — | — | `purchase`, `entitlements`, `invite`, `catalog` or `host`. |
-| `data` | `unknown` | `null` | — | — | — | What it carries (see og.PlatformNoticeKind). |
+| `data` | `WireValue` | `null` | — | — | — | What it carries (see og.PlatformNoticeKind). |
 | `tick` | `number` | `0` | — | — | — | The tick it was applied at. |
 | `time` | `number` | `0` | — | `ms` | — | The host's clock when it sent it, UTC milliseconds; 0 when it gave none. |
 
@@ -24,7 +24,7 @@ pub struct PlatformNoticeData {
     /// `purchase`, `entitlements`, `invite`, `catalog` or `host`.
     pub kind: String,
     /// What it carries (see og.PlatformNoticeKind).
-    pub data: Json,
+    pub data: WireValue,
     /// The tick it was applied at.
     pub tick: u32,
     /// The host's clock when it sent it, UTC milliseconds; 0 when it gave none.

@@ -242,7 +242,7 @@ pub(crate) fn replay_if_restored(eng: &Engine) -> Result<(), String> {
         if stamp::removed(&b) {
             continue;
         }
-        edit_loaded(eng, i, &b, false)?;
+        edit_loaded(eng, i, &super::edit::Edit::from_log(b)?, false)?;
         if eng.render.borrow().terrain.loaded[i].collision {
             replayed.insert(i, eng.render.borrow().terrain.loaded[i].field.clone());
         }

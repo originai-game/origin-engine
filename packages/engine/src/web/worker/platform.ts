@@ -19,7 +19,7 @@ declare const self: WorkerScope;
 export function pumpRoom(engine: Engine): void {
   const host = boundHost();
   if (!host) return;
-  const ops = JSON.parse(host.abi.og_room_take(engine.id)) as unknown[];
+  const ops = engine.takeRoom();
   if (ops.length > 0) self.postMessage({ type: "room", ops });
 }
 

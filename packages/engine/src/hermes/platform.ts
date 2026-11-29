@@ -5,20 +5,23 @@
 //
 // A store's provider module default-exports a `ShellProviderFactory`
 // (@origingame/engine/provider). Its native half, when the package has one
-// (`--provider-lib`), is a library with one C entry, `og_provider_call(method,
-// json)` (crates/og-host-c/src/platform.rs); the factory reaches it through
+// (`--provider-lib`), is a library with one C entry, `og_provider_call(bytes,
+// len)` (crates/og-host-c/src/platform.rs); the factory reaches it through
 // `native.call`. The store's credentials and SDK stay in that library and
 // module, never in the engine.
 
 import { localPlatform } from "../platform-local.ts";
 import type { PlatformProvider, ShellNative, ShellProviderFactory } from "../provider.ts";
+import type { Result } from "../runtime/result.ts";
+import { decodeWire, encodeWire } from "../runtime/wire.ts";
+import type { NativeProviderCall, WireValue } from "../../types/index.d.ts";
 
 /** The shell's services: the save document's load and save, the provider library. */
 export interface ShellServices {
   load(game: string): string | null;
   save(game: string, document: string): boolean;
-  open(path: string): { ok: boolean; reason?: string };
-  call(method: string, json: string): string | null;
+  open(path: string): Result<void>;
+  call(request: Uint8Array): Uint8Array;
   warn(message: string): void;
 }
 
@@ -48,8 +51,8 @@ export function shellPlatform(env: Readonly<Record<string, string | undefined>>,
     if (!opened.ok) throw new Error(`the provider library: ${opened.reason}`);
     native = {
       call: (method, args) => {
-        const out = services.call(method, JSON.stringify(args ?? null));
-        return out === null ? null : (JSON.parse(out) as unknown);
+        const request: NativeProviderCall = { method, args: args ?? null };
+        return decodeWire<Result<WireValue>>(services.call(encodeWire(request)));
       },
     };
   }

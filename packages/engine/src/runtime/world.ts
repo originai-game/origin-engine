@@ -91,7 +91,7 @@ export const worldCustom: Custom["World"] = {
   snapshot(world, desc) {
     uiReactors.get(world.id)?.flush();
     const d = desc as { with?: readonly Token[]; resources?: readonly Token[] } | undefined;
-    const wire = d && { with: (d.with ?? []).map((t) => t.name), resources: (d.resources ?? []).map((t) => t.name) };
+    const wire = d && { with: d.with ?? [], resources: d.resources ?? [] };
     return decodeWire(abi().og_world_snapshot(world.id, encodeWireOpt(wire)));
   },
   openSave(world, save) {
@@ -137,16 +137,14 @@ export const worldCustom: Custom["World"] = {
   },
   spatial(world, desc) {
     const d = desc as { with?: readonly Token[]; without?: readonly Token[]; cell?: number } | undefined;
-    const wire = d && { with: (d.with ?? []).map((t) => t.name), without: (d.without ?? []).map((t) => t.name), cell: d.cell ?? 0 };
+    const wire = d && { with: d.with ?? [], without: d.without ?? [], cell: d.cell ?? 0 };
     const answer = decodeWire<Result<number>>(abi().og_world_spatial(world.id, encodeWireOpt(wire)));
     if (!answer.ok) return answer;
     return { ok: true, value: new SpatialIndex(answer.value) };
   },
   query(world, desc) {
     const d = desc as { with?: readonly Token[]; without?: readonly Token[]; changed?: readonly Token[]; added?: readonly Token[]; removed?: readonly Token[] } | undefined;
-    const names = (l?: readonly Token[]) => (l ?? []).map((t) => t.name);
-    const wire = d && { with: names(d.with), without: names(d.without), changed: names(d.changed), added: names(d.added), removed: names(d.removed) };
-    const answer = decodeWire<Result<number>>(abi().og_world_query(world.id, encodeWireOpt(wire)));
+    const answer = decodeWire<Result<number>>(abi().og_world_query(world.id, encodeWireOpt(d)));
     if (!answer.ok) return answer;
     return { ok: true, value: new QueryImpl(answer.value, null, world.id, -1) };
   },

@@ -4,6 +4,10 @@
 #[path = "../../../tests/temp.rs"]
 mod temp;
 
+fn encode(value: serde_json::Value) -> Vec<u8> {
+    og_runtime::wire::encode_value(&og_runtime::wire::WireValue::from(value))
+}
+
 /// Tune discovers checked targets even for unnamed prefab instances; runtime
 /// ids and overridden instance names are not author identities.
 #[test]
@@ -32,15 +36,12 @@ fn tune_discovers_authored_targets_from_live_scene_placements() {
     assert!(report.ok(), "{:?}", report.errors());
     set_hooks(Rc::new(Files));
     og_host_begin_bundle();
-    let game = og_game_game(Some(&wire::encode_value(&json!({"seed":1}))));
-    let engine = og_engine_create(
-        game,
-        &wire::encode_value(&json!({"root":root.to_str().unwrap()})),
-    )
-    .unwrap();
+    let game = og_game_game(Some(&encode(json!({"seed":1}))));
+    let engine = og_engine_create(game, &encode(json!({"root":root.to_str().unwrap()}))).unwrap();
     let scene = og_load_scene(engine, "base/room".into()).unwrap() as f64;
     og_world_instantiate(engine, scene, None).unwrap();
-    let bounds = og_runtime_probe_bounds(engine, "placed/lens".into());
+    let bounds =
+        wire::ToJson::to_json(&og_runtime_probe_bounds(engine, "placed/lens".into()).unwrap());
     for field in ["distance", "azimuth"] {
         assert_eq!(
             bounds[format!("og.OrbitCamera.{field}")]["authoredTarget"],
@@ -59,7 +60,7 @@ fn tune_discovers_authored_targets_from_live_scene_placements() {
         let lens = og_world_children(engine, rig)[0] as f64;
         let entity = og_ecs::Entity::from_bits(lens as u64);
         let id = format!("#{}.{}", entity.index(), entity.generation());
-        let bounds = og_runtime_probe_bounds(engine, id);
+        let bounds = wire::ToJson::to_json(&og_runtime_probe_bounds(engine, id).unwrap());
         assert_eq!(
             bounds["og.OrbitCamera.distance"]["authoredTarget"],
             json!({"scene":"base/rig","entity":"rig/lens","component":"og.OrbitCamera","field":"distance"})
@@ -83,7 +84,8 @@ fn tune_discovers_authored_targets_from_live_scene_placements() {
     assert!(published.ok(), "{:?}", published.errors());
     let refreshed = dev_refresh(engine).unwrap();
     assert!(refreshed.warnings.is_empty());
-    let bounds = og_runtime_probe_bounds(engine, "placed/lens".into());
+    let bounds =
+        wire::ToJson::to_json(&og_runtime_probe_bounds(engine, "placed/lens".into()).unwrap());
     assert!(bounds.as_object().is_some_and(|rows| !rows.is_empty()));
     assert!(
         bounds
@@ -129,12 +131,8 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
     let delayed = Rc::new(Cell::new(true));
     set_hooks(Rc::new(Files(delayed.clone())));
     og_host_begin_bundle();
-    let game = og_game_game(Some(&wire::encode_value(&json!({"seed":1}))));
-    let engine = og_engine_create(
-        game,
-        &wire::encode_value(&json!({"root":root.to_str().unwrap()})),
-    )
-    .unwrap();
+    let game = og_game_game(Some(&encode(json!({"seed":1}))));
+    let engine = og_engine_create(game, &encode(json!({"root":root.to_str().unwrap()}))).unwrap();
     let north = og_load_bundle(engine, "cooked/delivery/north".into()).unwrap() as f64;
     assert_eq!(og_load_status(engine, north), "pending");
     delayed.set(false);
@@ -149,7 +147,7 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
         engine,
         entity,
         "og.Transform".into(),
-        Some(&wire::encode_value(&json!({"scale":{"x":4,"y":5,"z":6}}))),
+        Some(&encode(json!({"scale":{"x":4,"y":5,"z":6}}))),
     )
     .unwrap();
     std::fs::write(root.join("content/shared.ts"), "import {file} from '@origingame/engine/author';export default file.scene({entities:[{name:'shared',components:{'og.Transform':{position:[7,4,1],quaternion:[0,0,0,1],scale:[1,1,1]}}}]});").unwrap();
@@ -158,19 +156,36 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
     let refreshed = dev_refresh(engine).unwrap();
     assert!(refreshed.warnings.is_empty(), "{refreshed:?}");
     assert_eq!(og_load_status(engine, north), "ready");
-    let transform = og_world_get(engine, entity, "og.Transform".into()).unwrap();
-    assert_eq!(transform["position"], json!({"x":7.0,"y":4.0,"z":1.0}));
-    assert_eq!(transform["scale"], json!({"x":4.0,"y":5.0,"z":6.0}));
+    let wire::WireValue::Object(transform) =
+        og_world_get(engine, entity, "og.Transform".into()).unwrap()
+    else {
+        panic!("expected Transform fields");
+    };
+    assert_eq!(
+        transform["position"],
+        wire::WireValue::from(json!({"x":7.0,"y":4.0,"z":1.0}))
+    );
+    assert_eq!(
+        transform["scale"],
+        wire::WireValue::from(json!({"x":4.0,"y":5.0,"z":6.0}))
+    );
     // The updated cooked scene, not a retained edit, is used by later spawns.
     og_world_despawn(engine, placed).unwrap();
     let later = og_world_instantiate(engine, scene, None).unwrap() as f64;
     let later_entity = og_world_children(engine, later)[0] as f64;
-    let later_transform = og_world_get(engine, later_entity, "og.Transform".into()).unwrap();
+    let wire::WireValue::Object(later_transform) =
+        og_world_get(engine, later_entity, "og.Transform".into()).unwrap()
+    else {
+        panic!("expected Transform fields");
+    };
     assert_eq!(
         later_transform["position"],
-        json!({"x":7.0,"y":4.0,"z":1.0})
+        wire::WireValue::from(json!({"x":7.0,"y":4.0,"z":1.0}))
     );
-    assert_eq!(later_transform["scale"], json!({"x":1.0,"y":1.0,"z":1.0}));
+    assert_eq!(
+        later_transform["scale"],
+        wire::WireValue::from(json!({"x":1.0,"y":1.0,"z":1.0}))
+    );
     let shared = og_load_bundle(engine, "cooked/delivery/shared".into()).unwrap() as f64;
     og_load_release(engine, shared).unwrap();
     assert!(
@@ -198,18 +213,106 @@ fn delivery_dependencies_are_pinned_and_asset_identities_are_global() {
 
 #[test]
 fn a_system_desc_the_idl_refuses_refuses_the_engine() {
-    use og_runtime::{og_engine_create, og_game_game, og_host_begin_bundle, wire};
+    use og_runtime::{og_engine_create, og_game_game, og_host_begin_bundle};
     og_host_begin_bundle();
     // Read by hand, a `when` the IDL does not name ran as `during`.
     og_runtime::og_system_define_system(
         "late".into(),
-        &wire::encode_value(&serde_json::json!({"when":"after"})),
+        &encode(serde_json::json!({"when":"after"})),
         0,
     );
-    let game = og_game_game(Some(&wire::encode_value(&serde_json::json!({"seed":1}))));
-    let answer = og_engine_create(game, &wire::encode_value(&serde_json::json!({}))).unwrap_err();
+    let game = og_game_game(Some(&encode(serde_json::json!({"seed":1}))));
+    let answer = og_engine_create(game, &encode(serde_json::json!({}))).unwrap_err();
     assert!(
         answer.contains("og.system 'late': desc.when: 'after' is not a StateWhen"),
         "{answer}"
     );
+}
+
+/// Metadata is generated OGWire; native component bytes remain an in-place view.
+#[test]
+fn memory_view_metadata_and_resource_epochs_use_the_declared_wire_records() {
+    use og_runtime::{wire, *};
+    use serde_json::json;
+    use wire::FromWire;
+
+    og_host_begin_bundle();
+    let fields = encode(json!([
+        {"name":"left","kind":"f64","default":3,"options":{}},
+        {"name":"right","kind":"f64","default":11,"options":{}}
+    ]));
+    og_reflect_define_component("WirePair".into(), &fields).unwrap();
+    og_reflect_define_resource("WireSettings".into(), &fields).unwrap();
+    let game = og_game_game(Some(&encode(
+        json!({"resources":[{"kind":"resource","name":"WireSettings"}]}),
+    )));
+    let engine = og_engine_create(game, &encode(json!({}))).unwrap();
+    let entity = og_world_spawn(engine, None).unwrap() as f64;
+    og_world_insert(engine, entity, "WirePair".into(), Some(&encode(json!({})))).unwrap();
+    let query = og_world_query(
+        engine,
+        Some(&encode(
+            json!({"with":[{"kind":"component","name":"WirePair"}]}),
+        )),
+    )
+    .unwrap();
+    assert_eq!(og_engine_query_archetypes(query, 0), 1);
+    // SAFETY: no host call runs while this thread reads its shared buffer.
+    let page = unsafe {
+        let bytes = std::slice::from_raw_parts(shared::address(), og_api::host::SHARED_BYTES);
+        wire::MemoryQueryPage::from_wire(&mut wire::WireReader::new(bytes)).unwrap()
+    };
+    assert_eq!(page.total, 1);
+    assert_eq!(page.archetypes[0].count, 1);
+    let layout = og_engine_component_layout(engine, "WirePair".into()).unwrap();
+    assert!(page.archetypes[0].types.contains(&layout.id));
+    assert_eq!(
+        og_engine_read_component(engine, entity, layout.id),
+        page.epoch
+    );
+    let field = layout.fields.iter().find(|f| f.name == "right").unwrap();
+    let ranges = wire::encode_value(&vec![wire::MemoryRange {
+        offset: field.offset,
+        size: field.size,
+    }]);
+    let at = (layout.size as usize).next_multiple_of(4);
+    // SAFETY: no host call runs while this thread updates its shared buffer.
+    unsafe {
+        let bytes = std::slice::from_raw_parts_mut(shared::address(), og_api::host::SHARED_BYTES);
+        bytes[field.offset as usize..field.offset as usize + 8]
+            .copy_from_slice(&29f64.to_le_bytes());
+        bytes[at..at + ranges.len()].copy_from_slice(&ranges);
+    }
+    assert_eq!(
+        og_engine_write_component(engine, entity, layout.id, page.epoch),
+        page.epoch
+    );
+    let pair = og_world_get(engine, entity, "WirePair".into()).unwrap();
+    assert_eq!(
+        pair,
+        wire::WireValue::from(json!({"left":3.0,"right":29.0}))
+    );
+
+    let mut copy = og_engine_read_resource(engine, "WireSettings".into()).unwrap();
+    let resource = og_engine_resource_layout(engine, "WireSettings".into()).unwrap();
+    let left = resource
+        .fields
+        .iter()
+        .find(|f| f.name == "left")
+        .unwrap()
+        .offset as usize;
+    copy.bytes[left..left + 8].copy_from_slice(&47f64.to_le_bytes());
+    og_engine_write_resource_bytes(engine, "WireSettings".into(), &wire::encode_value(&copy))
+        .unwrap();
+    assert_eq!(
+        og_world_resource(engine, "WireSettings".into()).unwrap(),
+        wire::WireValue::from(json!({"left":47.0,"right":11.0}))
+    );
+    copy.epoch = copy.epoch.wrapping_sub(1);
+    assert!(
+        og_engine_write_resource_bytes(engine, "WireSettings".into(), &wire::encode_value(&copy))
+            .unwrap_err()
+            .contains("layout")
+    );
+    assert!(og_engine_destroy(engine));
 }

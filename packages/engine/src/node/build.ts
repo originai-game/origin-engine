@@ -31,9 +31,12 @@ import { fileURLToPath } from "node:url";
 import { placeAssertions } from "./assert-sites.ts";
 import { addonPath } from "./addon.ts";
 import { projectRoot, readProject, readStringTableIndex } from "./project.ts";
+import { decodeWire } from "../runtime/wire.ts";
+import type { Result } from "../runtime/result.ts";
+import type { NativeJsxOutput } from "../../types/index.d.ts";
 
-type Compiled = { ok: true; code: string; map: string; warnings: string[] } | { ok: false; reason: string };
-let jsxAddon: { og_node_jsx(path: string, source: string): string } | undefined;
+type Compiled = Result<NativeJsxOutput>;
+let jsxAddon: { og_node_jsx(path: string, source: string): Uint8Array } | undefined;
 
 function base64(text: string): string {
   const bytes = new TextEncoder().encode(text);
@@ -45,7 +48,7 @@ function base64(text: string): string {
 /** A TSX/JSX module through nsh-jsx (the native addon's og_node_jsx). */
 export function compileJsx(path: string, source: string): Compiled {
   jsxAddon ??= createRequire(import.meta.url)(addonPath()) as typeof jsxAddon;
-  return JSON.parse(jsxAddon!.og_node_jsx(path, source)) as Compiled;
+  return decodeWire<Compiled>(jsxAddon!.og_node_jsx(path, source));
 }
 
 /** The bundler's import graph (esbuild's metafile shape): each input by its path relative to the working directory. */
@@ -323,9 +326,9 @@ export async function bundleGame(entry: string, out: string, target: "native" | 
           jsxMs += performance.now() - tJsx;
           jsxCount++;
           if (!out.ok) throw new Error(out.reason);
-          for (const warning of out.warnings) process.stderr.write(`${relative(process.cwd(), a.path)}: ${warning}\n`);
-          const map = base64(out.map);
-          return { contents: `${out.code}\n//# sourceMappingURL=data:application/json;base64,${map}\n`, loader: "js" };
+          for (const warning of out.value.warnings) process.stderr.write(`${relative(process.cwd(), a.path)}: ${warning}\n`);
+          const map = base64(out.value.map);
+          return { contents: `${out.value.code}\n//# sourceMappingURL=data:application/json;base64,${map}\n`, loader: "js" };
         }
         if (!asserts) return undefined;
         const loader = /\.[cm]?ts$/.test(a.path) ? "ts" : "js";

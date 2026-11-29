@@ -1,9 +1,10 @@
 import { abi, words } from "./host.ts";
 import { SHARED_BYTES } from "../generated/abi.ts";
-import { type RecordField, decodeComponentField, encodeComponentField } from "./record-bytes.ts";
+import { decodeComponentField, encodeComponentField } from "./record-bytes.ts";
 import { type Result } from "./result.ts";
 import { rt } from "./state.ts";
-import { decodeWire } from "./wire.ts";
+import { decodeWire, encodeWire } from "./wire.ts";
+import type { ComponentLayout, MemoryRange, PackedLayoutField } from "../../types/index.d.ts";
 
 /** What `og_engine_component_id` answers for a name the world has not registered as a component. */
 const NO_COMPONENT = 4294967295;
@@ -38,8 +39,8 @@ interface ComponentRecord {
   readonly id: number;
   readonly epoch: number;
   /** In the order world.get answers them: by name. */
-  readonly fields: readonly RecordField[];
-  readonly byName: ReadonlyMap<string, RecordField>;
+  readonly fields: readonly PackedLayoutField[];
+  readonly byName: ReadonlyMap<string, PackedLayoutField>;
   /** The word after the record in the shared buffer: where a write's ranges start. */
   readonly rangesAt: number;
 }
@@ -58,19 +59,18 @@ export function componentRecord(engine: number, name: string): ComponentRecord |
   if (!byName) componentRecords.set(engine, (byName = new Map()));
   const known = byName.get(name);
   if (known !== undefined) return known;
-  type Layout = { epoch: number; id: number; size: number; fields: RecordField[] };
-  const answer = decodeWire<Result<Layout>>(abi().og_engine_component_layout(engine, name));
+  const answer = decodeWire<Result<ComponentLayout>>(abi().og_engine_component_layout(engine, name));
   // An unregistered name is asked for again: a later use may register it.
   if (!answer.ok) return null;
   const { epoch, id, size, fields } = answer.value;
   const rangesAt = Math.ceil(size / 4);
-  const read = fields.every((f) => f.kind !== "ease" && f.name !== "__proto__") && (rangesAt + 1 + fields.length * 2) * 4 <= SHARED_BYTES;
+  const read = fields.every((f) => f.kind !== "ease" && f.name !== "__proto__") && rangesAt * 4 < SHARED_BYTES;
   const record = read ? { id, epoch, fields, byName: new Map(fields.map((f) => [f.name, f])), rangesAt } : null;
   byName.set(name, record);
   return record;
 }
 
-/** The component the engine wrote to the shared buffer, as og_world_get's value; undefined when only JSON reads it. */
+/** The component the engine wrote to the shared buffer, as og_world_get's value; undefined when only the reflected wire path reads it. */
 export function decodeComponent(c: ComponentRecord): Record<string, unknown> | undefined {
   words();
   const out: Record<string, unknown> = {};
@@ -86,17 +86,19 @@ export function decodeComponent(c: ComponentRecord): Record<string, unknown> | u
 
 /** Writes the fields `value` names to the shared buffer, and their ranges after the record; false when og_world_set must take the value. */
 export function encodeComponent(c: ComponentRecord, value: Record<string, unknown>): boolean {
-  const w = words();
-  let at = c.rangesAt + 1;
+  words();
+  const ranges: MemoryRange[] = [];
   for (const key in value) {
     const x = value[key];
-    // JSON leaves an undefined value out.
+    // An omitted field keeps its current value.
     if (x === undefined) continue;
     const f = c.byName.get(key);
     if (!f || !encodeComponentField(rt.sharedView, rt.sharedBytes, f, x)) return false;
-    w[at++] = f.offset;
-    w[at++] = f.size;
+    ranges.push({ offset: f.offset, size: f.size });
   }
-  w[c.rangesAt] = (at - c.rangesAt - 1) / 2;
+  const bytes = encodeWire(ranges);
+  const at = c.rangesAt * 4;
+  if (at + bytes.length > SHARED_BYTES) return false;
+  rt.sharedBytes.set(bytes, at);
   return true;
 }

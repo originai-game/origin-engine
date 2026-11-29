@@ -10,7 +10,7 @@ When a host-timed load finished: an uncooked load put in place or a runtime bund
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
-| `kind` | `string` | `""` | — | — | — | `uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack) or `data` (og.load.data). A journal without kinds holds uncooked loads. |
+| `kind` | `string` | `""` | — | — | — | `uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack) or `data` (og.load.data). |
 | `request` | `number` | `0` | — | — | — | The load's number within its kind: 0 for the world's first, then one more for each. |
 | `tick` | `number` | `0` | — | `ticks` | — | The world's tick (world.tick) at the boundary it was put in place: the systems of that tick and every later one see og.load.status ready or failed. |
 | `ok` | `boolean` | `false` | — | — | — | Whether it was ready (else failed). |
@@ -19,7 +19,7 @@ When a host-timed load finished: an uncooked load put in place or a runtime bund
 ```rust
 /// When a host-timed load finished: an uncooked load put in place or a runtime bundle opened. The journal a replay applies again (og.load.completions).
 pub struct LoadCompletion {
-    /// `uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack) or `data` (og.load.data). A journal without kinds holds uncooked loads.
+    /// `uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack) or `data` (og.load.data).
     pub kind: String,
     /// The load's number within its kind: 0 for the world's first, then one more for each.
     pub request: u32,

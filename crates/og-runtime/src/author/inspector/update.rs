@@ -350,7 +350,7 @@ pub(crate) fn take_panel(engine_id: u32) -> og_api::wire::InspectorPanelUpdate {
         ins.panel = None;
         return og_api::wire::InspectorPanelUpdate {
             changed: ins.last.take().is_some(),
-            values: serde_json::Value::Null,
+            values: og_api::wire::WireValue::Null,
         };
     }
     match ins.values.take() {
@@ -358,7 +358,7 @@ pub(crate) fn take_panel(engine_id: u32) -> og_api::wire::InspectorPanelUpdate {
             ins.last = Some(v.clone());
             og_api::wire::InspectorPanelUpdate {
                 changed: true,
-                values: v,
+                values: v.into(),
             }
         }
         None => Default::default(),

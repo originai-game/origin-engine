@@ -13,7 +13,7 @@ The answer to one call.
 | `request` | `number` | `0` | — | — | — | The call's request number. |
 | `method` | `string` | `""` | — | — | — | Its method, such as `store.get`. |
 | `ok` | `boolean` | `false` | — | — | — | Whether it succeeded. |
-| `data` | `unknown` | `null` | — | — | — | The answer (see each function); null on failure. |
+| `data` | `WireValue` | `null` | — | — | — | The answer (see each function); null on failure. |
 | `error` | `PlatformError` | `{ code: "", message: "", retryable: false, revision: 0 }` | — | — | optional | Why it failed. |
 | `tick` | `number` | `0` | — | — | — | The tick it was answered at. |
 | `time` | `number` | `0` | — | `ms` | — | The host's clock when it answered, UTC milliseconds since 1970 (PlatformInfo.clock says whose); 0 when the host gave none. A slot call (saveSlot, loadSlot) answers the time of the store answer that ended it. |
@@ -28,7 +28,7 @@ pub struct PlatformResult {
     /// Whether it succeeded.
     pub ok: bool,
     /// The answer (see each function); null on failure.
-    pub data: Json,
+    pub data: WireValue,
     /// Why it failed.
     #[og::optional]
     pub error: PlatformError,

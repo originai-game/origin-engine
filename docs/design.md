@@ -116,11 +116,24 @@ outside simulation. [UI](ui.md) owns the TSX and styling contracts.
 
 ### 2.8 Platform SDK as host ABI
 
-Complex host ABI values use the binary **OGWire** codec generated from the IDL.
-This is distinct from JSON used by external providers, Player messages and the
-probe's JSON-RPC transport.
+Every structured host ABI value uses the binary **OGWire** codec generated
+from the IDL. Open payloads use the IDL's recursive `WireValue`, preserving
+IEEE-754 numbers and typed-array kinds without JSON conversion or wrappers.
+JSON remains an external document or transport format for provider services,
+Player messages and the probe's JSON-RPC, never a second engine ABI codec.
 The web viewport takes the IDL's `Viewport` in OGWire and answers an OGWire
 `Result<void>`; native hosts construct the same typed value.
+Native replay, UI-frame/accessibility and JSX compiler extras use the IDL's
+`native_host.rs` reports in OGWire `Result` values. CLI reports and source-map
+documents remain JSON outside that ABI. Store libraries export
+`OgValue og_provider_call(const uint8_t *, uint32_t)`: an OGWire
+`NativeProviderCall` request and an `OG_BYTES` reply containing OGWire
+`Result<WireValue>`, borrowed until the next library call. The shell copies the
+reply; an unavailable library is an error value, distinct from a null payload.
+ECS columns and packed records remain native memory views. Their layouts are
+reflection-derived; query pages, column descriptors, partial-write ranges and
+resource-copy envelopes use IDL-generated OGWire records. System time-scale
+facts travel in the typed callback payload, not a separate shared header.
 
 **Providers.** [`@origingame/engine/provider`](../packages/engine/src/provider.ts)
 is the host contract. A page or native shell chooses platform, room, session
@@ -197,6 +210,10 @@ is a bug; backend restrictions are capabilities.
 
 Records, typed component views and desc objects expose engine memory and
 operations. Desc fields are optional with explicit defaults; errors are values.
+Generated OGWire readers validate supplied desc fields against their declared
+types, including scalar kinds, list element types and enum tags; malformed
+values are refused rather than coerced through JSON. Omitted fields retain
+their declared defaults.
 Generated declarations and `og check` are the authority for accepted inputs.
 
 ### 3.3 Command channel

@@ -29,7 +29,7 @@
 use super::cell_store::{self, Loading, Source, lock};
 use super::kept;
 use crate::engine::Engine;
-use crate::host::wire::{FromJson, record};
+use crate::host::wire::{FromWire, record};
 use crate::world::assets::{self, Payload, Placement};
 use og_core::math::Pose;
 use og_ecs::{Entity, QueryDesc, World};
@@ -72,7 +72,11 @@ fn layout(eng: &Engine, name: &str) -> Option<crate::host::codec::Layout> {
     eng.state.borrow().layouts.get(name).cloned()
 }
 
-fn row<T: FromJson>(world: &World, layout: &crate::host::codec::Layout, e: Entity) -> Option<T> {
+fn row<T: FromWire + Default>(
+    world: &World,
+    layout: &crate::host::codec::Layout,
+    e: Entity,
+) -> Option<T> {
     let id = world.id_by_name(&layout.schema).ok()?;
     layout.read(&world.get_bytes(e, id).ok()?).ok()
 }

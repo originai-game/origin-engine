@@ -405,6 +405,42 @@ export interface ColumnKinds {
   ModifierOp: { readonly array: Uint32Array; readonly stride: 1; readonly value: ModifierOp };
 }
 
+// ── wire ────────────────────────────────────────────────────────
+// Open OGWire data: natural JavaScript values, with exact floats and typed arrays.
+
+/**
+ * A recursive open value carried directly by OGWire's primitive tags, never a wrapper object.
+ */
+export type WireValue =
+  /** No value. */
+  | null
+  /** True or false. */
+  | boolean
+  /** An IEEE-754 number, including NaN, infinities and negative zero. */
+  | number
+  /** UTF-8 text. */
+  | string
+  /** An ordered list of open values. */
+  | readonly WireValue[]
+  /** Open values keyed by strings. */
+  | { readonly [key: string]: WireValue }
+  /** A compact two-component vector, exposed as `{ x, y }`. */
+  | Vector2
+  /** A compact three-component vector, exposed as `{ x, y, z }`. */
+  | Vector3
+  /** A compact quaternion, exposed as `{ x, y, z, w }`. */
+  | Quaternion
+  /** Unsigned bytes, kept distinct from an ordinary list. */
+  | Uint8Array
+  /** Signed 32-bit integers. */
+  | Int32Array
+  /** Unsigned 32-bit integers. */
+  | Uint32Array
+  /** IEEE-754 32-bit floats. */
+  | Float32Array
+  /** IEEE-754 64-bit floats. */
+  | Float64Array;
+
 // ── math ────────────────────────────────────────────────────────
 // Plain math values in the three.js vocabulary. They are data: the engine owns the operations, so results are identical on every host.
 
@@ -1194,6 +1230,38 @@ export declare const math: ScalarMath;
 // A field holds one value, or a list of at most a fixed number of one number type or handle (`list(u32(), 8)`, the list factory below). A handle is a 64-bit number: keep it in a field of its own kind (`Asset()`, `Texture()`, `Entity()`: every handle type has its factory, named as the type), never another; a `u32` field refuses one and an `f64` loses its type.
 
 /**
+ * The kind of a reflected type token.
+ * - `"component"`: A per-entity component record.
+ * - `"resource"`: A world-owned singleton record.
+ * - `"event"`: A queued event payload record.
+ */
+export type ReflectedKind = "component" | "resource" | "event";
+
+/** Reflected token metadata transported between the runtime and a host. */
+export interface ReflectedToken {
+  /** Whether the token names a component, resource or event. */
+  readonly kind: ReflectedKind;
+  /** Registered type name. */
+  readonly name: string;
+}
+
+/** One declared column transported to the runtime. */
+export interface ReflectedField {
+  /** Declared field name. */
+  readonly name: string;
+  /** Scalar, handle, text or list element kind named by its field factory. */
+  readonly kind: string;
+  /** Initial field value, encoded directly as open OGWire data. */
+  readonly default: WireValue;
+  /** Authored bounds, units and inspector metadata. */
+  readonly options: FieldOptions;
+  /** Text capacity, or null for a field without a text capacity. */
+  readonly capacity: number | null;
+  /** List capacity in elements, or null for a scalar field. */
+  readonly list: number | null;
+}
+
+/**
  * Metadata of one field. Ranges and units are what Tune and the probe's bounds show. Nothing clamps writes: world.insert and writes from outside the game (the probe's `set`, `patch` and sweeps, Tune, a look's fields at cook) are refused outside min..max with the range named. Game code's other writes (world.set, a resource field, a column) are stored as given.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
@@ -1516,7 +1584,7 @@ export interface SaveRecord {
   /** The saved entity, or null for the resource. */
   readonly entity: Entity | null;
   /** The value's fields by name, as saved. */
-  readonly value: unknown;
+  readonly value: WireValue;
 }
 
 /**
@@ -1570,7 +1638,7 @@ export interface SaveSpawnDesc {
    *
    * @default null
    */
-  readonly components?: unknown;
+  readonly components?: WireValue;
 }
 
 /**
@@ -1579,7 +1647,7 @@ export interface SaveSpawnDesc {
  * @param value The old record: its fields by name, as saved.
  * @param entity Its entity, or null for the type's resource.
  */
-export type RecordFn = (value: unknown, entity: Entity | null) => unknown;
+export type RecordFn = (value: WireValue, entity: Entity | null) => WireValue;
 
 /**
  * Where one saved value goes when its type splits.
@@ -1587,7 +1655,7 @@ export type RecordFn = (value: unknown, entity: Entity | null) => unknown;
  * @param value The old record.
  * @param entity Its entity, or null for the resource.
  */
-export type SplitFn = (value: unknown, entity: Entity | null) => unknown;
+export type SplitFn = (value: WireValue, entity: Entity | null) => WireValue;
 
 /**
  * One step of a game's save migration: changes the save from SaveMigration.from to the next version.
@@ -2276,7 +2344,7 @@ export interface DispatchReply {
   /** Whether the callback returned normally. */
   readonly ok: boolean;
   /** Facts, a condition's boolean, or null for a void callback. */
-  readonly value: unknown;
+  readonly value: WireValue;
   /** The thrown error, including its stack when available. */
   readonly reason: string;
 }
@@ -2338,15 +2406,15 @@ export interface EngineFrameAnswer {
   /** Scheduled command steps remaining. */
   readonly pending?: number;
   /** Focused text control, or null. */
-  readonly text?: unknown;
+  readonly text?: EngineTextTarget | null;
   /** Copied or cut text. */
   readonly copy?: string;
   /** Haptic patterns of start, duration, low and high pulses. */
   readonly haptics?: readonly (readonly (readonly number[])[])[];
   /** Pad, low, high and duration requests. */
   readonly rumble?: readonly (readonly number[])[];
-  /** Reflected accessibility changes, or null. */
-  readonly a11y?: unknown;
+  /** Reflected accessibility changes; absent when unchanged or not requested. */
+  readonly a11y?: EngineA11yUpdate;
   /** A waiting scene or video holds the clock. */
   readonly buffering?: boolean;
   /** The game asks for pointer lock. */
@@ -2354,7 +2422,7 @@ export interface EngineFrameAnswer {
   /** CSS cursor keyword. */
   readonly cursor?: string;
   /** Changed cursor image, or null when removed; absent when unchanged. */
-  readonly cursorImage?: unknown;
+  readonly cursorImage?: EngineCursorImage | null;
   /** Player's fullscreen preference. */
   readonly fullscreen?: boolean;
   /** Low-power adapter preference for the next load. */
@@ -2365,6 +2433,90 @@ export interface EngineFrameAnswer {
   readonly drawn?: boolean;
   /** Host timestamp when the next capped frame is due. */
   readonly nextMs?: number;
+}
+
+/** The focused text control's host overlay, in surface CSS pixels. */
+export interface EngineTextTarget {
+  /** Retained UI node path. */
+  readonly path: string;
+  /** Control x, y, width and height. */
+  readonly rect: [number, number, number, number];
+  /** Caret x, y, width and height. */
+  readonly caret: [number, number, number, number];
+  /** The control accepts multiple lines. */
+  readonly multiline: boolean;
+  /** Selected text; empty when nothing is selected. */
+  readonly selection: string;
+  /** An input method is composing. */
+  readonly composing: boolean;
+  /** HTML input type; absent uses text. */
+  readonly type?: string;
+  /** Virtual keyboard hint. */
+  readonly inputmode?: string;
+  /** Autofill hint. */
+  readonly autocomplete?: string;
+  /** Password control; absent means false. */
+  readonly secret?: boolean;
+}
+
+/** A loaded CSS cursor image and its hotspot. */
+export interface EngineCursorImage {
+  /** Image width in pixels. */
+  readonly width: number;
+  /** Image height in pixels. */
+  readonly height: number;
+  /** Row-major, straight-alpha sRGB RGBA8 pixels in base64. */
+  readonly rgba: string;
+  /** Pointer x and y in image pixels. */
+  readonly hotspot: [number, number];
+}
+
+/** Changes for the host's accessibility mirror. */
+export interface EngineA11yUpdate {
+  /** Replace the mirror's entire tree. */
+  readonly full: boolean;
+  /** Focused node path; empty for none. */
+  readonly focus: string;
+  /** Changed nodes, including the canvas root when its children change. */
+  readonly nodes: readonly EngineA11yNode[];
+}
+
+/** One changed accessibility node, including its ordered children. */
+export interface EngineA11yNode {
+  /** Retained UI node path; the canvas root is "0". */
+  readonly path: string;
+  /** ARIA role. */
+  readonly role: string;
+  /** Accessible name. */
+  readonly name: string;
+  /** Description or placeholder; empty for none. */
+  readonly description: string;
+  /** Textual value. */
+  readonly value: string;
+  /** Active ARIA states. */
+  readonly states: readonly string[];
+  /** Range minimum; null without a range. */
+  readonly valueMin: number | null;
+  /** Range maximum; null without a range. */
+  readonly valueMax: number | null;
+  /** Numeric value; null without a range. */
+  readonly valueNow: number | null;
+  /** Heading level; null for other roles. */
+  readonly level: number | null;
+  /** Live announcement setting: polite, assertive, or empty for none. */
+  readonly live: string;
+  /** Announce the live region's entire text. */
+  readonly atomic: boolean;
+  /** Left edge in surface CSS pixels. */
+  readonly x: number;
+  /** Top edge in surface CSS pixels. */
+  readonly y: number;
+  /** Width in surface CSS pixels. */
+  readonly width: number;
+  /** Height in surface CSS pixels. */
+  readonly height: number;
+  /** Child node paths in tree order. */
+  readonly children: readonly string[];
 }
 
 /**
@@ -2402,7 +2554,7 @@ export interface InspectorPanelEvent {
   /** Shown row key. */
   readonly row: string;
   /** Reflected control value. */
-  readonly value: unknown;
+  readonly value: WireValue;
 }
 
 /** A retained inspector update; values are reflected component and resource data. */
@@ -2410,7 +2562,7 @@ export interface InspectorPanelUpdate {
   /** Values changed since the last take. */
   readonly changed: boolean;
   /** Panel values, or null when closed. */
-  readonly values: unknown;
+  readonly values: WireValue;
 }
 
 /** Chrome trace events retain their extensible event arguments. */
@@ -2440,7 +2592,7 @@ export interface EngineTraceEvent {
   /** Duration in microseconds. */
   readonly dur?: number;
   /** Event-specific facts. */
-  readonly args: unknown;
+  readonly args: WireValue;
 }
 
 /** A performance report: the extensible report document and its readable rendering. */
@@ -2636,7 +2788,7 @@ export interface ProjectStartup {
  *
  * @param world The world, read only.
  */
-export type FactsFn = (world: World) => unknown;
+export type FactsFn = (world: World) => WireValue;
 
 /**
  * The game's setup: called once before the first tick, after GameDesc.scene has spawned. Spawn, insert, load and set resources here; systems then only read and write their views.
@@ -2829,7 +2981,7 @@ export interface ExploreIntent {
    *
    * @default []
    */
-  readonly values?: readonly unknown[];
+  readonly values?: readonly WireValue[];
 }
 
 /** A declared game, the bundle's default export. */
@@ -2842,6 +2994,350 @@ export interface Game {
   readonly systems: readonly System[];
 }
 
+
+/** One field of a reflected record's packed layout, in byte offsets. */
+export interface PackedLayoutField {
+  /** Registered field name. */
+  readonly name: string;
+  /** Stored field kind. */
+  readonly kind: string;
+  /** Byte offset from the start of the packed record. */
+  readonly offset: number;
+  /** Field storage size in bytes. */
+  readonly size: number;
+  /** The host must not write this field. */
+  readonly readonly: boolean;
+  /** A list's element kind; absent for scalar fields. */
+  readonly element?: string;
+  /** A list's capacity in elements. */
+  readonly capacity?: number;
+  /** Enum cases, in stored index order. */
+  readonly variants?: readonly string[];
+}
+
+/** Packed resource metadata returned to a host's typed resource reader. */
+export interface ResourceLayout {
+  /** Live layout mutation counter used to invalidate cached views. */
+  readonly epoch: number;
+  /** Packed resource size in bytes. */
+  readonly size: number;
+  /** Stored fields and their byte positions. */
+  readonly fields: readonly PackedLayoutField[];
+}
+
+/**
+ * A packed native resource memory copy and the layout it was read under.
+ * The envelope is OGWire; bytes are opaque native storage, not another value format.
+ */
+export interface ResourceCopy {
+  /** Live layout mutation counter used to refuse stale writes. */
+  readonly epoch: number;
+  /** The resource's packed native memory. */
+  readonly bytes: Uint8Array;
+}
+
+/** Packed component metadata returned to a host's typed column reader. */
+export interface ComponentLayout {
+  /** Live layout mutation counter used to invalidate cached views. */
+  readonly epoch: number;
+  /** This world's registered component id. */
+  readonly id: number;
+  /** Packed component size in bytes per entity. */
+  readonly size: number;
+  /** Fields sorted by name; each offset remains its packed position. */
+  readonly fields: readonly PackedLayoutField[];
+}
+
+/** One sound frame queued for the web host's decoder Worker. */
+export interface WebAudioDecodeJob {
+  /** Decode job key, returned with the decoded samples. */
+  readonly key: number;
+  /** Frame index in the sound. */
+  readonly frame: number;
+  /** A one-frame QOA file. */
+  readonly qoa: Uint8Array;
+}
+
+/** A streamed video's index handed to the web host's decoder once. */
+export interface WebVideoStreamIndex {
+  /** Stream key used by subsequent chunk and frame calls. */
+  readonly key: number;
+  /** Frame width in texels. */
+  readonly width: number;
+  /** Frame height in texels. */
+  readonly height: number;
+  /** WebCodecs codec string; empty for AV1. */
+  readonly codec: string;
+  /** Codec configuration record; empty for AV1. */
+  readonly config: Uint8Array;
+  /** Each frame's offset in its chunk, byte size and key-frame flag. */
+  readonly table: Uint32Array;
+  /** Frames per chunk. */
+  readonly chunkFrames: number;
+}
+
+// ── hosttransport ───────────────────────────────────────────────
+// Room and shared-world host transport, carried as OGWire on every engine ABI.
+
+/** What carries rooms here, and the room named by a Play link. */
+export interface RoomHostInfo {
+  /** Provider name, or `none`. */
+  readonly host: string;
+  /** Room to join once; empty without a Play link. */
+  readonly join: string;
+}
+
+/** A room's creation request. */
+export interface RoomHostCreate {
+  /** Requested room name; empty lets the provider choose. */
+  readonly name: string;
+  /** Maximum peers. */
+  readonly capacity: number;
+}
+
+/** A room's join request. */
+export interface RoomHostJoin {
+  /** Room id. */
+  readonly room: string;
+  /** Player name; empty for none. */
+  readonly name: string;
+}
+
+/** A matchmaking request. */
+export interface RoomHostQuick {
+  /** Matchmaking pool. */
+  readonly mode: string;
+  /** Number of peers to match. */
+  readonly players: number;
+  /** Timeout in milliseconds; zero waits indefinitely. */
+  readonly timeoutMs: number;
+  /** Player name. */
+  readonly name: string;
+}
+
+/** A message sent through a room provider. */
+export interface RoomHostSend {
+  /** Destination peer; absent broadcasts. */
+  readonly to?: number;
+  /** Engine channel; absent for game messages. */
+  readonly channel?: string;
+  /** Structured message when bytes is absent. */
+  readonly data: WireValue;
+  /** Binary message; absent for structured data. */
+  readonly bytes?: Uint8Array;
+  /** The provider may drop or reorder this message. */
+  readonly unreliable: boolean;
+}
+
+/** An ordered room operation from the engine to its provider. */
+export type RoomHostOp =
+  /** Create a room. */
+  | ({ readonly op: "create" } & RoomHostCreate)
+  /** Join a room. */
+  | ({ readonly op: "join" } & RoomHostJoin)
+  /** Find peers in a matchmaking pool. */
+  | ({ readonly op: "quick" } & RoomHostQuick)
+  /** Leave the room. */
+  | { readonly op: "leave" }
+  /** Send a message. */
+  | ({ readonly op: "send" } & RoomHostSend);
+
+/** A peer named by a room provider. */
+export interface RoomHostPeer {
+  /** Provider-assigned peer number. */
+  readonly peer: number;
+  /** Player name. */
+  readonly name: string;
+}
+
+/** A successful room join. */
+export interface RoomHostJoined {
+  /** Room id. */
+  readonly room: string;
+  /** This client's peer number. */
+  readonly peer: number;
+  /** Peers already present, including this client. */
+  readonly peers: readonly RoomHostPeer[];
+}
+
+/** Another peer joined, possibly returning after a lost connection. */
+export interface RoomHostPeerJoined {
+  /** New peer number. */
+  readonly peer: number;
+  /** Player name. */
+  readonly name: string;
+  /** Previous peer number, when the provider verified a returning peer. */
+  readonly was?: number;
+}
+
+/** A peer left the room. */
+export interface RoomHostPeerLeft {
+  /** Departed peer number. */
+  readonly peer: number;
+}
+
+/** A message received from a room provider. */
+export interface RoomHostMessage {
+  /** Sender's peer number. */
+  readonly from: number;
+  /** Engine channel; absent for game messages. */
+  readonly channel?: string;
+  /** Structured message when bytes is absent. */
+  readonly data: WireValue;
+  /** Binary message; absent for structured data. */
+  readonly bytes?: Uint8Array;
+}
+
+/** The room connection ended. */
+export interface RoomHostLeft {
+  /** Departure reason. */
+  readonly reason: string;
+}
+
+/** A room operation was refused. */
+export interface RoomHostError {
+  /** Operation being answered. */
+  readonly op: string;
+  /** Machine-readable refusal. */
+  readonly code: string;
+  /** Human-readable reason. */
+  readonly message: string;
+}
+
+/** An ordered room event from its provider to the engine. */
+export type RoomHostEvent =
+  /** This client joined. */
+  | ({ readonly type: "joined" } & RoomHostJoined)
+  /** Another peer joined. */
+  | ({ readonly type: "peer_joined" } & RoomHostPeerJoined)
+  /** A peer departed. */
+  | ({ readonly type: "peer_left" } & RoomHostPeerLeft)
+  /** A peer sent a message. */
+  | ({ readonly type: "message" } & RoomHostMessage)
+  /** This client left. */
+  | ({ readonly type: "left" } & RoomHostLeft)
+  /** An operation was refused. */
+  | ({ readonly type: "error" } & RoomHostError);
+
+/** Ask the shared-world session provider for a connection. */
+export interface SharedHostConnect {
+  /** World id. */
+  readonly world: string;
+  /** Reconnecting after a lost connection. */
+  readonly reconnect: boolean;
+}
+
+/** One binary shared-world protocol message. */
+export interface SharedHostMessage {
+  /** Raw protocol bytes, never base64 on the ABI. */
+  readonly bytes: Uint8Array;
+}
+
+/** An ordered shared-world operation for its host. */
+export type SharedHostOp =
+  /** Open a new connection through the session provider. */
+  | ({ readonly op: "connect" } & SharedHostConnect)
+  /** Send a protocol message on the open connection. */
+  | ({ readonly op: "send" } & SharedHostMessage)
+  /** Close the connection without reporting a loss. */
+  | { readonly op: "close" };
+
+/** What carries shared-world sessions here. */
+export interface SharedHostInfo {
+  /** Provider name, or `none`. */
+  readonly host: string;
+}
+
+/** An opened shared-world connection. */
+export interface SharedHostOpen {
+  /** Transport name (`ws` or `wt`). */
+  readonly transport: string;
+  /** Provider credential, sent unchanged and never journaled. */
+  readonly token: string;
+}
+
+/** A shared-world connection was lost. */
+export interface SharedHostClosed {
+  /** Human-readable reason. */
+  readonly reason: string;
+}
+
+/** A session provider refused a connection. */
+export interface SharedHostRefused {
+  /** Machine-readable refusal. */
+  readonly code: string;
+  /** Human-readable reason. */
+  readonly message: string;
+}
+
+/** Shared-world host input, applied next tick and journaled without credentials. */
+export type SharedHostEvent =
+  /** Name the session provider. */
+  | ({ readonly type: "host" } & SharedHostInfo)
+  /** A connection opened. */
+  | ({ readonly type: "open" } & SharedHostOpen)
+  /** A protocol message arrived. */
+  | ({ readonly type: "message" } & SharedHostMessage)
+  /** A connection was lost. */
+  | ({ readonly type: "closed" } & SharedHostClosed)
+  /** The session provider refused a connection. */
+  | ({ readonly type: "refused" } & SharedHostRefused);
+
+// ── memoryview ──────────────────────────────────────────────────
+// OGWire metadata around shared native memory. Column and record bytes remain
+// memory views; their headers and update ranges use these generated records.
+
+/** Time-scale facts delivered to a system callback. */
+export interface SystemTimeScale {
+  /** Authored simulation time multiplier, read as the game's number. */
+  readonly scale: number;
+  /** Remaining hit-stop ticks. */
+  readonly hitStopTicks: number;
+  /** This tick's scaled seconds. */
+  readonly scaledDt: number;
+  /** Accumulated scaled seconds. */
+  readonly scaledElapsed: number;
+}
+
+/** One archetype's shared-memory views. */
+export interface MemoryArchetype {
+  /** The engine's view handle. */
+  readonly view: number;
+  /** Live rows. */
+  readonly count: number;
+  /** Registered component ids in this archetype. */
+  readonly types: readonly number[];
+}
+
+/** A page of query metadata written to the shared buffer as OGWire. */
+export interface MemoryQueryPage {
+  /** Total archetypes; request another page when more remain. */
+  readonly total: number;
+  /** Simulation tick these views belong to. */
+  readonly tick: number;
+  /** Live layout mutation counter. */
+  readonly epoch: number;
+  /** Views fitting in this page. */
+  readonly archetypes: readonly MemoryArchetype[];
+}
+
+/** A named component field's native byte range in a partial write. */
+export interface MemoryRange {
+  /** Byte offset within the packed component. */
+  readonly offset: number;
+  /** Bytes to copy from shared memory. */
+  readonly size: number;
+}
+
+/** One zero-copy column's metadata; the column bytes are not serialized. */
+export interface MemoryColumn {
+  /** Native pointer or wasm byte offset, an integer at most 2^53 - 1. */
+  readonly address: number;
+  /** Column size in bytes. */
+  readonly length: number;
+  /** Whether the runtime borrowed this column for writing. */
+  readonly writable: boolean;
+}
 
 // ── transform ───────────────────────────────────────────────────
 // Transforms in the three.js vocabulary: position, quaternion and scale, composed into matrixWorld down the parent chain.
@@ -9174,6 +9670,34 @@ export interface RumbleDesc {
 
 
 
+
+/** One saved sensitivity, under its action's name. */
+export interface SavedInputSensitivity {
+  /** Device class. */
+  readonly device: InputDevice;
+  /**
+   * Analog multiplier.
+   *
+   * @default 1
+   */
+  readonly scale: number;
+  /** Inverted x axis. */
+  readonly invertX: boolean;
+  /** Inverted y axis. */
+  readonly invertY: boolean;
+}
+
+/** The player's rebound actions and settings, including actions not defined yet. */
+export interface SavedInputBindings {
+  /** Rebound slots by action name. */
+  readonly bindings: Readonly<Record<string, readonly InputBinding[]>>;
+  /** Toggle choices by action name. */
+  readonly toggles: Readonly<Record<string, boolean>>;
+  /** Pads with non-default dead zones. */
+  readonly deadzones: readonly DeadzoneDesc[];
+  /** Non-default sensitivity by action name. */
+  readonly sensitivity: Readonly<Record<string, readonly SavedInputSensitivity[]>>;
+}
 
 
 
@@ -19763,7 +20287,7 @@ export interface ImageInfo {
  */
 export interface LoadCompletion {
   /**
-   * `uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack) or `data` (og.load.data). A journal without kinds holds uncooked loads.
+   * `uncooked` (og.load.imageData, gltfData, environmentData), `bundle` (og.load.bundle of another bundle, og.load.pack) or `data` (og.load.data).
    */
   readonly kind: string;
   /** The load's number within its kind: 0 for the world's first, then one more for each. */
@@ -31285,7 +31809,7 @@ export interface AiDescription {
   /** running, success or failure. */
   readonly status: string;
   /** Its blackboard, keys to numbers, booleans, points and entity handles. */
-  readonly blackboard: unknown;
+  readonly blackboard: WireValue;
   /** It sees its target. */
   readonly sees: boolean;
   /** Its target (0: none). */
@@ -31460,13 +31984,13 @@ export interface StartDesc {
    *
    * @default null
    */
-  readonly cast?: unknown;
+  readonly cast?: WireValue;
   /**
    * Starting values for #og-local variables, `{ mood: 2 }`.
    *
    * @default null
    */
-  readonly vars?: unknown;
+  readonly vars?: WireValue;
   /**
    * A node header, such as `og-flow`: entering a node that has it holds the conversation there (DialogueView.held) until og.story.advance runs the node. Empty: never. og.flow starts its conversation with `og-flow`.
    *
@@ -31520,7 +32044,7 @@ export interface ChoiceView {
   /** Its i18n key. */
   readonly key: string;
   /** The arguments its text was resolved with. */
-  readonly args: unknown;
+  readonly args: WireValue;
   /** Whether it can be chosen now (its `if` holds and a passive check passes). */
   readonly enabled: boolean;
   /** Why it is disabled, resolved in the active locale (empty without a `reason`). */
@@ -31528,7 +32052,7 @@ export interface ChoiceView {
   /** The reason's i18n key. */
   readonly reasonKey: string;
   /** The arguments the reason was resolved with. */
-  readonly reasonArgs: unknown;
+  readonly reasonArgs: WireValue;
   /** Chosen before in this conversation (drawn muted). */
   readonly visited: boolean;
   /** The game's word for its icon: leave, trade, attack, lie... */
@@ -31538,7 +32062,7 @@ export interface ChoiceView {
   /**
    * Its hashtags by name: `#hotspot:knife` is `{ hotspot: "knife" }`, `#default` is `{ default: "" }` (the line's own `#line` included).
    */
-  readonly tags: unknown;
+  readonly tags: WireValue;
 }
 
 /** A node's choice timer. */
@@ -31582,7 +32106,7 @@ export interface DialogueView {
   /** The line's i18n key. */
   readonly key: string;
   /** The arguments it was resolved with (evaluated when it was shown). */
-  readonly args: unknown;
+  readonly args: WireValue;
   /** The line, resolved in the active locale. */
   readonly text: string;
   /**
@@ -31638,7 +32162,7 @@ export interface GraphChoice {
   /** Its i18n key. */
   readonly key: string;
   /** Its hashtags, as ChoiceView.tags. */
-  readonly tags: unknown;
+  readonly tags: WireValue;
   /** The nodes it may lead to: every node its body may jump to, through a check's #fail too. */
   readonly to: readonly string[];
 }
@@ -31648,7 +32172,7 @@ export interface GraphNode {
   /** Its title. */
   readonly title: string;
   /** Its normalized metadata, `{ title: "kitchen", "og-flow": "base/segments/kitchen" }`. */
-  readonly headers: unknown;
+  readonly headers: WireValue;
   /** Its choices, in order (hidden ones too). */
   readonly choices: readonly GraphChoice[];
   /**
@@ -31668,7 +32192,7 @@ export interface StoryLine {
   /** Its i18n key. */
   readonly key: string;
   /** Its arguments. */
-  readonly args: unknown;
+  readonly args: WireValue;
   /** The line, resolved in the active locale. */
   readonly text: string;
   /** Localized Yarn attributes in Unicode scalar offsets. */
@@ -31758,7 +32282,7 @@ export interface BarkView {
   /** The line's i18n key. */
   readonly key: string;
   /** The arguments it was resolved with (evaluated when it was said, world reads included). */
-  readonly args: unknown;
+  readonly args: WireValue;
   /** The line, resolved in the active locale. */
   readonly text: string;
   /** Localized Yarn attributes in Unicode scalar offsets. */
@@ -31965,7 +32489,7 @@ export interface StoreSetDesc {
    *
    * @default null
    */
-  readonly value?: unknown;
+  readonly value?: WireValue;
   /**
    * Write only if the key is at this revision (a conflict otherwise, whose error carries the revision the key is at now); 0 writes whatever is there (the last write wins).
    *
@@ -32097,7 +32621,7 @@ export interface SaveSlotDesc {
    *
    * @default null
    */
-  readonly meta?: unknown;
+  readonly meta?: WireValue;
 }
 
 /**
@@ -32162,7 +32686,7 @@ export interface PlatformHostCall {
   /** The provider method. */
   readonly method: string;
   /** The method's arguments, including provider-defined values. */
-  readonly args: unknown;
+  readonly args: WireValue;
   /** The tick that made the request. */
   readonly tick: number;
 }
@@ -32188,7 +32712,7 @@ export interface PlatformHostAnswer {
   /** Whether it succeeded; an absent discriminator is refused. */
   readonly ok?: boolean;
   /** The provider-defined answer on success. */
-  readonly data: unknown;
+  readonly data: WireValue;
   /** The refusal on failure. */
   readonly error?: PlatformHostError;
   /** The provider's UTC clock in milliseconds, when known. */
@@ -32202,7 +32726,7 @@ export interface PlatformHostNotice {
   /** Its kind; an absent kind is refused. */
   readonly kind?: PlatformNoticeKind;
   /** The provider-defined notice data. */
-  readonly data: unknown;
+  readonly data: WireValue;
   /** The provider's UTC clock in milliseconds, when known. */
   readonly time?: number;
   /** Whose clock time reads. */
@@ -32218,7 +32742,7 @@ export interface PlatformResult {
   /** Whether it succeeded. */
   readonly ok: boolean;
   /** The answer (see each function); null on failure. */
-  readonly data: unknown;
+  readonly data: WireValue;
   /** Why it failed. */
   readonly error?: PlatformError;
   /** The tick it was answered at. */
@@ -32313,7 +32837,7 @@ export interface PlatformNoticeData {
   /** `purchase`, `entitlements`, `invite`, `catalog` or `host`. */
   readonly kind: string;
   /** What it carries (see og.PlatformNoticeKind). */
-  readonly data: unknown;
+  readonly data: WireValue;
   /** The tick it was applied at. */
   readonly tick: number;
   /**
@@ -32438,7 +32962,7 @@ export interface InviteDesc {
    *
    * @default null
    */
-  readonly payload?: unknown;
+  readonly payload?: WireValue;
 }
 
 /**
@@ -32512,7 +33036,7 @@ export interface PlatformHanded {
   /**
    * What was handed, with the time the host gave it: the host's info, the answer or the notice.
    */
-  readonly value: unknown;
+  readonly value: WireValue;
 }
 
 
@@ -32616,7 +33140,7 @@ export interface RoomMessageData {
   /** The tick it was delivered at. */
   readonly tick: number;
   /** What it carries, when it was sent as a JSON value; null when it was sent as bytes. */
-  readonly data: unknown;
+  readonly data: WireValue;
   /** What it carries, when it was sent as bytes. */
   readonly bytes: Uint8Array | null;
 }
@@ -33610,7 +34134,7 @@ export interface UiCollectionDesc {
 }
 
 /**
- * Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. Re-register the same IDs on reload to preserve source values.
+ * Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. Re-register the same IDs on reload to preserve source values. Store generics describe the game's TypeScript values without a static wire-domain constraint; source writes and checkpoints validate serialization at runtime.
  */
 export interface UiScope {
   /** The stable scope ID. */
@@ -33621,7 +34145,7 @@ export interface UiScope {
    * @param id An explicit, nonempty stable store ID.
    * @param initial The initial serializable value, used only for a new store.
    */
-  writable<T extends unknown>(id: string, initial: T): UiWritable<T>;
+  writable<T>(id: string, initial: T): UiWritable<T>;
   /**
    * Create a named readable store. start runs when its first subscriber arrives and its cleanup runs when the last leaves. No promises, timers or wall-clock work in a tick.
    *
@@ -33629,7 +34153,7 @@ export interface UiScope {
    * @param initial The initial serializable value.
    * @param start The synchronous start/stop notifier.
    */
-  readable<T extends unknown>(id: string, initial: T, start?: UiStart<T>): UiReadable<T>;
+  readable<T>(id: string, initial: T, start?: UiStart<T>): UiReadable<T>;
   /**
    * Derive a store synchronously from one store or a tuple of stores. Inputs are explicit and settle before subscribers run; undeclared reads and reentrant writes report errors in every build. Failure preserves the last good value, or the optional initial fallback; without either it reports an error and yields undefined.
    *
@@ -33638,13 +34162,13 @@ export interface UiScope {
    * @param compute A pure synchronous function of the input values.
    * @param initial An optional fallback if the first computation fails.
    */
-  derived<S extends UiStores, T extends unknown>(id: string, stores: S, compute: UiDerive<S, T>, initial?: T): UiReadable<T>;
+  derived<S extends UiStores, T>(id: string, stores: S, compute: UiDerive<S, T>, initial?: T): UiReadable<T>;
   /**
    * Read a store by subscribing and immediately unsubscribing, as svelte/store get does.
    *
    * @param store The named store.
    */
-  get<T extends unknown>(store: UiReadable<T>): T;
+  get<T>(store: UiReadable<T>): T;
   /**
    * The engine-specific store: ordered rows with stable string keys, plus insert, remove, move and field patch. Duplicate keys and key-changing patches are refused. Re-registration keeps data and order.
    *
@@ -33652,7 +34176,7 @@ export interface UiScope {
    * @param items Initial rows, used only for a new collection.
    * @param desc The key field.
    */
-  collection<T extends unknown>(id: string, items: readonly T[], desc?: UiCollectionDesc): UiCollection<T>;
+  collection<T>(id: string, items: readonly T[], desc?: UiCollectionDesc): UiCollection<T>;
   /**
    * Drain operation and scheduler errors naming scope and store. Errors are reported in publish too; the scheduler never throws into the engine.
    */
@@ -33881,7 +34405,7 @@ export interface UiStoreValue {
   /** Stable store ID. */
   readonly id: string;
   /** Serializable source data. */
-  readonly value: unknown;
+  readonly value: WireValue;
 }
 
 /** Presentation source values, encoded and restored by the TS signals graph. */
@@ -34183,7 +34707,7 @@ export interface ProbeState {
   /** The named entities. */
   readonly entities: readonly ProbeEntityRef[];
   /** What GameDesc.facts returned, or null. */
-  readonly facts: unknown;
+  readonly facts: WireValue;
 }
 
 /** The advance operation's payload. */
@@ -34390,7 +34914,7 @@ export interface UiActResult {
  */
 export interface ProbeProgramResult {
   /** The answers, in order. */
-  readonly results: readonly unknown[];
+  readonly results: readonly WireValue[];
   /** The index of the refusing operation, or null. */
   readonly refused: number | null;
   /** The tick after the last operation that ran. */
@@ -34656,7 +35180,7 @@ export interface RunEvent {
   /**
    * The whole of it: the input event, the step's action and args, the screens before and after, the assertion event, the ExpectResult.
    */
-  readonly detail: unknown;
+  readonly detail: WireValue;
 }
 
 /** What happened since the last timeline call, in order. */
@@ -34798,7 +35322,7 @@ export interface SweepDesc {
    *
    * @default []
    */
-  readonly values?: readonly unknown[];
+  readonly values?: readonly WireValue[];
   /**
    * Fixed steps to advance after each patch.
    *
@@ -34822,7 +35346,7 @@ export interface SweepDesc {
 /** One frame of a sweep. */
 export interface SweepFrame {
   /** The value patched in. */
-  readonly value: unknown;
+  readonly value: WireValue;
   /** The tick captured. */
   readonly tick: number;
   /** The PNG, base64. */
@@ -34972,11 +35496,11 @@ export interface EntityDump {
   /** Its name. */
   readonly name: string | null;
   /** Each component's field values, by component name. */
-  readonly components: Readonly<Record<string, unknown>>;
+  readonly components: Readonly<Record<string, WireValue>>;
   /**
    * Renderer-owned state for this entity (mesh/sprite bounds, LOD, active clip); absent without a renderer.
    */
-  readonly render?: unknown;
+  readonly render?: WireValue;
   /** Where it came from, for an entity placed from a prefab; absent otherwise. */
   readonly prefab?: EntityPrefab;
   /**
@@ -35169,7 +35693,7 @@ export interface UiDump {
   /** The surface the bounds are on; null without a UI module. */
   readonly surface: UiSurface | null;
   /** Active UI style pack and theme summary; null without a UI module. */
-  readonly style?: unknown;
+  readonly style?: WireValue;
   /** The elements. */
   readonly elements: readonly UiElement[];
 }
@@ -35181,13 +35705,13 @@ export interface DesyncDump {
   /** The first divergent tick: og.Time.tick of the two worlds that differ. */
   readonly tick: number | null;
   /** This peer: `{ peer, player, hash }`. */
-  readonly local: unknown;
+  readonly local: WireValue;
   /** The other peer: `{ peer, player, hash }`. */
-  readonly remote: unknown;
+  readonly remote: WireValue;
   /**
    * What differs: `{ components: [{ entity, component, fields: [{ field, local, remote }] }], entities: { onlyLocal, onlyRemote }, resources, events, blocks, allocator }`, in the local world's entity order; `{ pending }` until the other peer's snapshot arrived.
    */
-  readonly diff: unknown;
+  readonly diff: WireValue;
 }
 
 /** The UI layer stack alone (docs/ui.md §6). */
@@ -35195,7 +35719,7 @@ export interface LayersDump {
   /** The tick. */
   readonly tick: number;
   /** The layer stack; empty without a UI module. */
-  readonly layers: unknown;
+  readonly layers: WireValue;
 }
 
 /**
@@ -35205,7 +35729,7 @@ export interface MotionDump {
   /** The tick. */
   readonly tick: number;
   /** The moving elements; empty without a UI module. */
-  readonly motion: unknown;
+  readonly motion: WireValue;
 }
 
 /**
@@ -35215,7 +35739,7 @@ export interface SubsystemDump {
   /** The dump's name, as DumpDesc.what named it. */
   readonly name: string;
   /** What the subsystem reported; its shape is the subsystem's. */
-  readonly data: unknown;
+  readonly data: WireValue;
 }
 
 /** A dump, tagged by its kind. */
@@ -35486,9 +36010,9 @@ export interface ExpectResult {
   /** The outcome. */
   readonly status: ExpectStatus;
   /** What was expected. */
-  readonly expected: unknown;
+  readonly expected: WireValue;
   /** What was there. */
-  readonly observed: unknown;
+  readonly observed: WireValue;
   /** Why it failed or was unchecked; empty on a pass. */
   readonly reason: string;
 }
@@ -35536,7 +36060,7 @@ export interface ProbeGetResult {
   /** True when the target was read. */
   readonly ok: boolean;
   /** The read value, when ok is true. */
-  readonly value?: unknown;
+  readonly value?: WireValue;
   /** Why the read was refused, when ok is false. */
   readonly error?: string;
 }
@@ -35587,7 +36111,7 @@ export interface RuntimeProbe {
    * @param id The probe id.
    * @returns Null for an unknown entity.
    */
-  entity(id: string): Readonly<Record<string, unknown>> | null;
+  entity(id: string): Readonly<Record<string, WireValue>> | null;
   /**
    * The ranges and authored source-edit targets of one entity's tunable fields. Targets are development-only; the probe never writes source.
    *
@@ -35603,7 +36127,7 @@ export interface RuntimeProbe {
    * @param value The new value.
    * @returns False is a refusal.
    */
-  patch(id: string, parameter: string, value: unknown): boolean;
+  patch(id: string, parameter: string, value: WireValue): boolean;
   /**
    * Run a program of the members above in order, stopping at the first refusal.
    *
@@ -35743,7 +36267,7 @@ export interface EngineProbe extends RuntimeProbe {
    * @param records The records to read; null or empty: the game's own.
    * @param types Also answer `types`: each of those records' kind (component, resource or event) and fields with their type, min, max and variants, the events among them. Default `false`.
    */
-  observe(records?: readonly string[] | null, types?: boolean): unknown;
+  observe(records?: readonly string[] | null, types?: boolean): WireValue;
   /**
    * The UI element under a point of the play surface: what pick names in the UI, with the document line that built it and the style rules that dress it. A tool asks it first, then pick for the scene.
    *
@@ -35772,12 +36296,12 @@ export interface EngineProbe extends RuntimeProbe {
    */
   logs(take?: boolean): ProbeLogs;
   /**
-   * Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using a JSON value. No source files change; use og set for explicit checked TS literal edits.
+   * Synchronously write any reflected component or resource field (`<entity>.<Component>.<field>` or `<Resource>.<field>`) in memory using an open OGWire value. No source files change; use og set for explicit checked TS literal edits.
    *
    * @param target Target path (`<entity>.<Component>.<field>` or `<Resource>.<field>`).
-   * @param value New JSON value.
+   * @param value New reflected value.
    */
-  set(target: string, value: unknown): ProbeSetResult;
+  set(target: string, value: WireValue): ProbeSetResult;
   /**
    * Synchronously read any reflected resource, resource field, entity, component, or component field.
    *
@@ -37623,7 +38147,7 @@ export interface AssertRecord {
   /** The bucket of an each, as text; empty otherwise. */
   readonly key: string;
   /** What the call passed as details (null for none). */
-  readonly details: unknown;
+  readonly details: WireValue;
   /** The tick of the call. */
   readonly tick: number;
   /** A site the build found, sent before it runs: listed, not counted as a call. */
@@ -37693,13 +38217,13 @@ export interface AssertViolation {
   /** The field. */
   readonly field: string | null;
   /** What was there (a NaN or an infinity as text). */
-  readonly value: unknown;
+  readonly value: WireValue;
   /** What was expected: a range, live, finite, the bounds. */
-  readonly expected: unknown;
+  readonly expected: WireValue;
   /** What went wrong, in words. */
   readonly message: string;
   /** What the call passed as details. */
-  readonly details: unknown;
+  readonly details: WireValue;
   /** How many calls violated the site in this report. */
   readonly failures: number;
   /** The last tick it failed. */
@@ -37761,7 +38285,7 @@ export interface AssertEvent {
   /** An each's bucket. */
   readonly key?: string;
   /** What the call passed as details. */
-  readonly details: unknown;
+  readonly details: WireValue;
   /** A violation's entity (a default invariant). */
   readonly entity?: string | null;
   /** A violation's record. */
@@ -37769,7 +38293,7 @@ export interface AssertEvent {
   /** A violation's field. */
   readonly field?: string | null;
   /** A violation's value. */
-  readonly value?: unknown;
+  readonly value?: WireValue;
   /** A violation in words. */
   readonly message?: string;
 }
@@ -41343,7 +41867,7 @@ export interface FlowCheckpoint {
   /** The flow node to resume at. */
   readonly node: string;
   /** Snapshot of story variables at this node. */
-  readonly vars: unknown;
+  readonly vars: WireValue;
 }
 
 /**
@@ -41363,7 +41887,7 @@ export interface FlowJumpDesc {
    *
    * @default null
    */
-  readonly vars?: unknown;
+  readonly vars?: WireValue;
 }
 
 /** A flow node on og.flow.chart's layout. */
@@ -43064,6 +43588,315 @@ export interface WebPreparedTextures {
   readonly formats: string;
 }
 
+// ── nativehost ──────────────────────────────────────────────────
+// Native host extras, outside the game bindings. All structured arguments and
+// results cross the JavaScript boundary as OGWire, including error values.
+
+/** Portable world hash and the table used when the caller requested discovery. */
+export interface NativeReplayHash {
+  /** Sixteen hexadecimal digits. */
+  readonly hash: string;
+  /** Type names mapped to their fields; null when the caller supplied a table. */
+  readonly table: Readonly<Record<string, readonly string[]>> | null;
+}
+
+/** Entities present on only one side of a replay comparison. */
+export interface NativeReplayEntities {
+  /** Entity ids present only in the recorded snapshot. */
+  readonly onlyLocal: readonly string[];
+  /** Entity ids present only in the current world. */
+  readonly onlyRemote: readonly string[];
+}
+
+/**
+ * Replay comparison. Record changes contain reflected game fields and values;
+ * module changes contain the owning module's report.
+ */
+export interface NativeReplayDiff {
+  /** At least one compared part differs. */
+  readonly differs: boolean;
+  /** Component changes with reflected field values. */
+  readonly components: readonly WireValue[];
+  /** Entities absent from one side of the comparison. */
+  readonly entities: NativeReplayEntities;
+  /** Resource changes with reflected field values. */
+  readonly resources: readonly WireValue[];
+  /** Event queue changes. */
+  readonly events: readonly WireValue[];
+  /** Module-owned snapshot block changes. */
+  readonly blocks: readonly WireValue[];
+  /** Entity allocator slots or free lists differ. */
+  readonly allocator: boolean;
+  /** Changes omitted after the report's limit. */
+  readonly truncated: number;
+}
+
+/** Entities that could not be paired across a restart. */
+export interface NativeRestartEntities {
+  /** Fresh-start entity paths absent after restart. */
+  readonly missing: readonly string[];
+  /** Restarted entity paths absent from a fresh start. */
+  readonly extra: readonly string[];
+}
+
+/** Structural restart comparison; record and module details carry reflected values. */
+export interface NativeRestartDiff {
+  /** At least one compared part differs. */
+  readonly differs: boolean;
+  /** The restarted world's structural hash, as sixteen hexadecimal digits. */
+  readonly hash: string;
+  /** The fresh-start world's structural hash, as sixteen hexadecimal digits. */
+  readonly startHash: string;
+  /** Component changes with reflected field values. */
+  readonly components: readonly WireValue[];
+  /** Name changes for paired entities. */
+  readonly names: readonly WireValue[];
+  /** Entities that could not be paired. */
+  readonly entities: NativeRestartEntities;
+  /** Resource changes with reflected field values. */
+  readonly resources: readonly WireValue[];
+  /** Event queue changes, including the first differing payload. */
+  readonly events: readonly WireValue[];
+  /** Module block changes not reported by entity. */
+  readonly blocks: readonly WireValue[];
+  /** Module-owned per-entity and global record changes. */
+  readonly records: readonly WireValue[];
+  /** Module blocks not compared, each with its reason. */
+  readonly unchecked: readonly string[];
+  /** Changes omitted after the report's limit. */
+  readonly truncated: number;
+  /** Authored kept fields and their fresh-start and restarted values. */
+  readonly kept: readonly WireValue[];
+}
+
+/** Compiled JavaScript and its external source-map document (JSON text). */
+export interface NativeJsxOutput {
+  /** Compiled JavaScript module text. */
+  readonly code: string;
+  /** Source-map JSON document text. */
+  readonly map: string;
+  /** Compiler diagnostics that did not refuse the module. */
+  readonly warnings: readonly string[];
+}
+
+/** UI-check viewport facts, in CSS pixels. */
+export interface NativeUiViewport {
+  /** Viewport width in CSS pixels. */
+  readonly width: number;
+  /** Viewport height in CSS pixels. */
+  readonly height: number;
+  /** Device pixels per CSS pixel. */
+  readonly dpr: number;
+  /** Left, top, right, bottom. */
+  readonly safeArea: readonly number[];
+  /** The primary pointer is coarse, such as a finger. */
+  readonly coarsePointer: boolean;
+  /** The host prefers increased contrast. */
+  readonly highContrast: boolean;
+  /** The active theme reduces motion. */
+  readonly reducedMotion: boolean;
+  /** x, y, width, height. */
+  readonly covered: readonly number[];
+  /** The viewport's active named breakpoint. */
+  readonly breakpoint: string;
+}
+
+/** A laid-out UI element. Detail is the UI module's open inspection properties. */
+export interface NativeUiElement {
+  /** Stable element id. */
+  readonly id: string;
+  /** Parent id; empty for a root. */
+  readonly parent: string;
+  /** Full path through the UI tree. */
+  readonly path: string;
+  /** Element kind, such as button or label. */
+  readonly kind: string;
+  /** The control refuses interaction. */
+  readonly disabled: boolean;
+  /** A container or the surface clips part of the element. */
+  readonly clipped: boolean;
+  /** Displayed text; empty for none. */
+  readonly text: string;
+  /** Accessibility role; empty for a presentational element. */
+  readonly role: string;
+  /** Accessible name. */
+  readonly name: string;
+  /** Current control value as text. */
+  readonly value: string;
+  /** Active accessibility states. */
+  readonly states: readonly string[];
+  /** The element draws an opaque background over its bounds. */
+  readonly opaque: boolean;
+  /** Left edge in CSS pixels. */
+  readonly x: number;
+  /** Top edge in CSS pixels. */
+  readonly y: number;
+  /** Visible width in CSS pixels. */
+  readonly width: number;
+  /** Visible height in CSS pixels. */
+  readonly height: number;
+  /** Module-owned inspection properties, including source and bindings. */
+  readonly detail: Readonly<Record<string, WireValue>>;
+}
+
+/** One accessible element and its rectangle. */
+export interface NativeUiA11yNode {
+  /** Full element path. */
+  readonly path: string;
+  /** Accessibility role. */
+  readonly role: string;
+  /** Active accessibility states. */
+  readonly states: readonly string[];
+  /** Visible x, y, width and height in CSS pixels. */
+  readonly rect: readonly number[];
+}
+
+/** The complete accessibility reading for a UI-check frame. */
+export interface NativeUiA11y {
+  /** Focused element path; empty without focus. */
+  readonly focused: string;
+  /** Focusable element paths in navigation order. */
+  readonly focusOrder: readonly string[];
+  /** Elements with accessibility roles. */
+  readonly nodes: readonly NativeUiA11yNode[];
+}
+
+/** Layout work reported with the UI frame. */
+export interface NativeUiStats {
+  /** Elements present in the reading. */
+  readonly elements: number;
+  /** Elements rebuilt for the frame. */
+  readonly rebuilt: number;
+  /** Elements laid out for the frame. */
+  readonly laidOut: number;
+  /** Retained paint commands. */
+  readonly keptCommands: number;
+}
+
+/** An overlap observed by the renderer. */
+export interface NativeUiOverlap {
+  /** Path of the observed element. */
+  readonly path: string;
+  /** Path of the overlapping element. */
+  readonly other: string;
+  /** Intersection x, y, width and height in CSS pixels. */
+  readonly rect: readonly number[];
+  /** The overlapping elements participate in normal layout flow. */
+  readonly inFlow: boolean;
+}
+
+/** The element that emitted a drawn text line. */
+export interface NativeUiTextSource {
+  /** Emitting element path, or null after it departed. */
+  readonly path: string | null;
+  /** The emitting element is clipped. */
+  readonly clipped: boolean;
+}
+
+/** A drawn text line, in CSS pixels and linear RGBA. */
+export interface NativeUiText {
+  /** Text as drawn. */
+  readonly text: string;
+  /** Font size in CSS pixels. */
+  readonly size: number;
+  /** Line x, y, width and height in CSS pixels. */
+  readonly bounds: readonly number[];
+  /** Clip x, y, width and height in CSS pixels. */
+  readonly clip: readonly number[];
+  /** Linear red, green, blue and alpha. */
+  readonly color: readonly number[];
+  /** Emitting element metadata, or null when unavailable. */
+  readonly source: NativeUiTextSource | null;
+}
+
+/** A drawn solid or image fill, in CSS pixels and linear RGBA. */
+export interface NativeUiFill {
+  /** Fill x, y, width and height in CSS pixels. */
+  readonly rect: readonly number[];
+  /** Linear red, green, blue and alpha. */
+  readonly color: readonly number[];
+}
+
+/** An element's visual-state groups, each a [group, state] pair. */
+export interface NativeUiMotion {
+  /** Full element path. */
+  readonly path: string;
+  /** Active visual states, each a group and state pair. */
+  readonly states: readonly (readonly string[])[];
+}
+
+/**
+ * The native checker's current reading. Paint observations not yet supplied by
+ * the renderer are empty lists, never guessed measurements.
+ */
+export interface NativeUiFrame {
+  /** Surface and host accessibility preferences. */
+  readonly viewport: NativeUiViewport;
+  /** Configured style name; empty for the default style. */
+  readonly style: string;
+  /** Contrast variant in effect. */
+  readonly contrast: Contrast;
+  /** Whether each named style event has a sound. */
+  readonly sounds: Readonly<Record<string, boolean>>;
+  /** Primary, hovered and active palette colors in linear RGBA. */
+  readonly primary: readonly (readonly number[])[];
+  /** Laid-out UI elements. */
+  readonly elements: readonly NativeUiElement[];
+  /** Observed element overlaps. */
+  readonly overlaps: readonly NativeUiOverlap[];
+  /** Layout and retained-command counts. */
+  readonly stats: NativeUiStats;
+  /** Draw calls reported for the frame. */
+  readonly draws: number;
+  /** Drawn text lines. */
+  readonly texts: readonly NativeUiText[];
+  /** Drawn solid and image fills. */
+  readonly fills: readonly NativeUiFill[];
+  /** Accessibility focus and node reading. */
+  readonly a11y: NativeUiA11y;
+  /** Elements with declared visual states. */
+  readonly motion: readonly NativeUiMotion[];
+  /** Diagnostics associated with this reading. */
+  readonly warnings: readonly string[];
+}
+
+/** What the native window's output device has played; null without a device. */
+export interface NativeWindowAudio {
+  /** Output device name. */
+  readonly device: string;
+  /** Device sample rate in frames per second. */
+  readonly sampleRate: number;
+  /** Audio frames played. */
+  readonly frames: number;
+  /** Maximum simultaneous voices. */
+  readonly voicesPeak: number;
+  /** Commands received too late for their scheduled frame. */
+  readonly late: number;
+  /** Commands dropped by the device link. */
+  readonly dropped: number;
+}
+
+/**
+ * A store library's private method and its provider-defined payload. The
+ * library answers Result<WireValue> in OGWire; null is an ordinary payload value.
+ */
+export interface NativeProviderCall {
+  /** Provider-defined method name. */
+  readonly method: string;
+  /** Provider-defined arguments; null without arguments. */
+  readonly args: WireValue;
+}
+
+/** The last frame drawn by the native renderer, including its actual size. */
+export interface NativeRenderFrame {
+  /** Frame width in pixels. */
+  readonly width: number;
+  /** Frame height in pixels. */
+  readonly height: number;
+  /** RGBA8 rows, top first; width × height × 4 bytes. */
+  readonly rgba: Uint8Array;
+}
+
 // ── og ──────────────────────────────────────────────────────────
 
 /**
@@ -43655,19 +44488,19 @@ export declare namespace og {
      */
     function setToggle(world: World, action: string, on: boolean): Result<void>;
     /**
-     * The player's settings as text to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults.
+     * The player's settings to keep (og.platform.saveSettings, a save): every rebound action's bindings, the toggles and the dead zones that differ from the defaults.
      *
      * @param world The world.
      */
-    function saveBindings(world: World): string;
+    function saveBindings(world: World): Result<SavedInputBindings>;
     /**
      * Take what og.input.saveBindings wrote, in place of the player's settings now. Bindings for an action not defined yet are kept until it is (load at start, before or after defining).
      *
      * @param world The world.
-     * @param text The saved text.
-     * @returns A warning for each entry it could not take (that action keeps its defaults); refused for text that is not saved bindings.
+     * @param bindings The saved settings.
+     * @returns A warning for each entry it could not take (that action keeps its defaults); refused for values that are not saved bindings.
      */
-    function loadBindings(world: World, text: string): Result<readonly string[]>;
+    function loadBindings(world: World, bindings: SavedInputBindings): Result<readonly string[]>;
     /**
      * Start capturing the player's next input for a slot of an action (a controls screen's "press a key"): read og.input.capture each tick until it is done or cancelled, then og.input.applyCapture.
      *
@@ -44120,7 +44953,7 @@ export declare namespace og {
      */
     function setMaterialShader(world: World, material: Material, shader: Shader | null): Result<void>;
     /**
-     * Set a parameter of a shader material, by the name its shader declares: a number for float, two to four for vec2, vec3, vec4 and color.
+     * Set a parameter of a shader material, by the name its shader declares: a list with one number for float, two to four for vec2, vec3, vec4 and color.
      *
      * @param world The world whose renderer owns the material.
      * @param material A material made by og.render.shaderMaterial or given a shader by og.render.setMaterialShader.
@@ -44831,7 +45664,7 @@ export declare namespace og {
      * @param asset A handle og.load.data answered.
      * @returns Refused while it is pending, when it failed (with its reason), when read as `bytes`, or for another kind of asset.
      */
-    function dataJson(world: World, asset: Asset): Result<unknown>;
+    function dataJson(world: World, asset: Asset): Result<WireValue>;
     /**
      * The bytes of a ready og.load.data file read as `bytes`.
      *
@@ -46017,7 +46850,7 @@ export declare namespace og {
      * @param definition {name, keys?, routes?, root}; root is {kind:'tree',node} or {kind:'machine',initial,states}. See file:behaviour for the generated definition schema.
      * @returns Refused for invalid definitions or missing cooked subtrees.
      */
-    function create(world: World, definition: unknown): Result<BehaviourInfo>;
+    function create(world: World, definition: WireValue): Result<BehaviourInfo>;
     /**
      * A blackboard value of an agent as of its last think.
      *
@@ -46026,7 +46859,7 @@ export declare namespace og {
      * @param key The key.
      * @returns A number, a boolean, a point `{x, y, z}`, an entity handle, or null for an unknown key or an agent that has not thought.
      */
-    function get(world: World, entity: Entity, key: string): unknown;
+    function get(world: World, entity: Entity, key: string): WireValue;
     /**
      * Set a blackboard value of an agent: a number, a boolean, a point `{x, y, z}` or an entity handle `{entity}`.
      *
@@ -46036,7 +46869,7 @@ export declare namespace og {
      * @param value The value.
      * @returns Refused for an agent that has not thought yet, a built-in key or another kind of value.
      */
-    function set(world: World, entity: Entity, key: string, value: unknown): Result<void>;
+    function set(world: World, entity: Entity, key: string, value: WireValue): Result<void>;
     /**
      * Start an agent's behaviour afresh at its next think, as a new behaviour would: a machine in its initial state (its entry actions run again), a tree at its root, every timer and cooldown reset, the blackboard back to the declared keys, wander's centre where it then stands, and what it saw and heard forgotten. Actions without a speed keep the speed it first started with. For a new run or a respawn; an agent that has not thought yet starts afresh anyway.
      *
@@ -46211,7 +47044,7 @@ export declare namespace og {
      * @param name The variable.
      * @returns A number, a boolean, a string, or null for one nothing declares.
      */
-    function get(world: World, name: string): unknown;
+    function get(world: World, name: string): WireValue;
     /**
      * Set a story variable; quests whose conditions now hold advance.
      *
@@ -46220,7 +47053,7 @@ export declare namespace og {
      * @param value A number, a boolean or a string.
      * @returns Refused for another kind of value or a world without a loaded story.
      */
-    function set(world: World, name: string, value: unknown): Result<void>;
+    function set(world: World, name: string, value: WireValue): Result<void>;
     /**
      * A new playthrough: the story's variables, seen nodes, conversations and quests are cleared. Lines read stay read (DialogueView.seen), so a second playthrough can skip them.
      *
@@ -46404,7 +47237,7 @@ export declare namespace og {
      * @param attrs Its attributes: an object of at most 16 strings (up to 512 characters), numbers, booleans or null, keys a lowercase letter then letters, digits and `_`.
      * @returns Refused for a malformed name or attributes. Fire and forget: nothing answers.
      */
-    function telemetry(world: World, name: string, attrs?: unknown): Result<void>;
+    function telemetry(world: World, name: string, attrs?: WireValue): Result<void>;
     /**
      * Ask for Origin Point for something the player did.
      *
@@ -46435,7 +47268,7 @@ export declare namespace og {
      * @param value The settings: an object, at most 64 KiB encoded.
      * @returns Refused for a value that is not an object or is too large.
      */
-    function saveSettings(world: World, value: unknown): Result<number>;
+    function saveSettings(world: World, value: WireValue): Result<number>;
     /**
      * Save a long text under a slot, in as many store keys as it needs, with one request. The parts go in the bank of keys the slot's last save did not use (`<slot>.a*` or `<slot>.b*`), then the manifest (`<slot>`: the bank, the part count, the length, a checksum and `meta`) is written last, at the revision read before: a save cut short leaves the last one whole, and another device's save landing meanwhile is a conflict, never a mix. A slot takes at most 17 keys (two banks and the manifest).
      *
@@ -46656,7 +47489,7 @@ export declare namespace og {
      * @param to The one peer to send it to; omitted is every other peer.
      * @returns Refused when in no room, for a message over 64 KiB, or a peer not in the room.
      */
-    function roomSend(world: World, data: Uint8Array | unknown, to?: number): Result<void>;
+    function roomSend(world: World, data: WireValue, to?: number): Result<void>;
     /**
      * The peers in this engine's room, this one included, by number; empty in none.
      *
@@ -46711,7 +47544,7 @@ export declare namespace og {
      * @param key The key, such as `menu.start`.
      * @param args The arguments: an object of strings and numbers, `{ count: 3, name: "Kai" }`.
      */
-    function t(world: World, key: string, args?: unknown): string;
+    function t(world: World, key: string, args?: WireValue): string;
     /**
      * Whether the active locale's own table has the key (not a fallback).
      *
@@ -47259,7 +48092,7 @@ export declare namespace og {
      * @param name What it means, in a few words: `hp never negative`.
      * @param details Values worth seeing when it fails, as `{ hp, damage }`.
      */
-    function always(condition: boolean, name: string, details?: unknown | null): void;
+    function always(condition: boolean, name: string, details?: WireValue | null): void;
     /**
      * The condition holds on at least one call in the run; one that never held is listed as uncovered when the run ends.
      *
@@ -47267,21 +48100,21 @@ export declare namespace og {
      * @param name What it means: `boss reaches phase 2`.
      * @param details Values worth seeing at the first time it holds.
      */
-    function sometimes(condition: boolean, name: string, details?: unknown | null): void;
+    function sometimes(condition: boolean, name: string, details?: WireValue | null): void;
     /**
      * This line runs at least once in the run; one that never ran is listed as uncovered.
      *
      * @param name What reaching it means: `door opened`.
      * @param details Values worth seeing the first time.
      */
-    function reachable(name: string, details?: unknown | null): void;
+    function reachable(name: string, details?: WireValue | null): void;
     /**
      * This line never runs: running it is a violation.
      *
      * @param name What reaching it would mean: `fell through the floor`.
      * @param details Values worth seeing when it does.
      */
-    function unreachable(name: string, details?: unknown | null): void;
+    function unreachable(name: string, details?: WireValue | null): void;
     /**
      * One bucket per distinct key (a level, a weapon, an enemy kind): each bucket the run saw must hold its condition once (Antithesis's SOMETIMES_EACH). Buckets seen that never held are listed as uncovered, and every bucket is in the probe's report, the hints a search of the game's states starts from.
      *
@@ -47289,7 +48122,7 @@ export declare namespace og {
      * @param condition What must hold once in the bucket.
      * @param name What it means: `each level cleared`.
      */
-    function each(key: unknown, condition: boolean, name: string): void;
+    function each(key: WireValue, condition: boolean, name: string): void;
     /**
      * The one call the members above make into the engine: a site's first call, a violation or a first firing. Game code calls those, not this. With null, it only answers the report's epoch.
      *
@@ -48396,7 +49229,7 @@ export declare namespace og {
      * @param schema The game component each row is read as.
      * @returns Refused as og.table.load is.
      */
-    function replace<C extends AnyComponent>(world: World, path: string, data: unknown, schema: C): Result<TableInfo>;
+    function replace<C extends AnyComponent>(world: World, path: string, data: WireValue, schema: C): Result<TableInfo>;
     /**
      * The handle of a row by its table and id.
      *

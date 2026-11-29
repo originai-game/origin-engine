@@ -12,31 +12,12 @@ pub(crate) fn time_scale_json(scale: og_core::TimeScale, time: og_core::Time) ->
     })
 }
 
-/// A system call's time scale, written to the shared buffer as four
-/// doubles: scale, hitStopTicks, scaledDt, scaledElapsed
-/// ([`crate::host::shared`]; `dispatch` in runtime.ts reads them).
-pub(crate) fn put_time(
-    shared: &mut [u8],
-    read: &TimeRead,
-    scale: f32,
-    hit_stop: u32,
-    dt: f64,
-    elapsed: f64,
-) {
-    for (i, v) in time_numbers(read, scale, hit_stop, dt, elapsed)
-        .into_iter()
-        .enumerate()
-    {
-        crate::host::shared::put_f64(shared, i, v);
-    }
-}
-
-/// [`put_time`]'s numbers. The scale, an f32 field, is what JavaScript's
+/// A system callback's time-scale numbers. The scale, an f32 field, is what JavaScript's
 /// `Number` reads from its `{}` text: the double nearest its own shortest
 /// digits (0.3, not the 0.30000001192092896 it widens to). The scaled step
 /// and elapsed time are f64 clocks (`og_core::TimeScale::seconds`), passed
 /// as they are; what is not finite is NaN.
-pub(super) fn time_numbers(
+pub(crate) fn time_numbers(
     read: &TimeRead,
     scale: f32,
     hit_stop: u32,

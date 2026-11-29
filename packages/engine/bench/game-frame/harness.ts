@@ -114,7 +114,7 @@ export function run(o: Options): Report {
       };
     } else wrapped[symbol] = f;
   }
-  bindHost({ ...o.binding, abi: wrapped as unknown as HostAbi<Uint32Array, unknown> });
+  bindHost({ ...o.binding, abi: wrapped as unknown as HostAbi<unknown> });
 
   const created = createEngine(o.game, { ...(o.root === undefined ? {} : { root: o.root }), ...(o.project === undefined ? {} : { project: o.project }) });
   if (!created.ok) throw new Error(`createEngine: ${created.reason}`);

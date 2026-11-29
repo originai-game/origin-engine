@@ -3,19 +3,18 @@
 use super::*;
 
 impl Layout {
-    /// A layout from the wire form of `Fields`: a JSON list of
+    /// A layout from the generated wire form of `Fields`: a list of
     /// `{ name, kind, default, options }`, in declaration order.
-    pub fn from_fields(schema: &str, kind: RecordKind, fields: &Value) -> Result<Layout, String> {
-        let list = fields.as_array().ok_or_else(|| {
-            format!("'{schema}': fields cross as a list of {{ name, kind, default, options }}")
-        })?;
-        let mut out = Vec::with_capacity(list.len());
-        for f in list {
-            let name = f["name"]
-                .as_str()
-                .ok_or_else(|| format!("'{schema}': a field without a name"))?
-                .to_string();
-            let kind_name = f["kind"].as_str().unwrap_or_default();
+    pub fn from_fields(
+        schema: &str,
+        kind: RecordKind,
+        fields: &[og_api::wire::ReflectedField],
+    ) -> Result<Layout, String> {
+        use og_api::wire::ToJson;
+        let mut out = Vec::with_capacity(fields.len());
+        for f in fields {
+            let name = f.name.clone();
+            let kind_name = f.kind.as_str();
             let variants = enum_variants(kind_name);
             let k = match variants {
                 _ if kind_name == "Ease" => Kind::Ease,
@@ -24,53 +23,25 @@ impl Layout {
                     format!("'{schema}.{name}': `{kind_name}` is not a column kind; use a column factory such as f32() or Vector3()")
                 })?,
             };
-            let capacity = match f.get("capacity") {
-                None | Some(Value::Null) => None,
-                Some(c) => Some(
-                    c.as_u64()
-                        .and_then(|c| usize::try_from(c).ok())
-                        .ok_or_else(|| {
-                            format!(
-                                "'{schema}.{name}': a capacity is a whole number of bytes, got {c}"
-                            )
-                        })?,
-                ),
-            };
-            let list = match f.get("list") {
-                None | Some(Value::Null) => None,
-                Some(c) => Some(
-                    c.as_u64()
-                        .and_then(|c| usize::try_from(c).ok())
-                        .ok_or_else(|| {
-                            format!(
-                                "'{schema}.{name}': a list's capacity is a whole number of elements, got {c}"
-                            )
-                        })?,
-                ),
-            };
+            let capacity = f.capacity.map(|n| n as usize);
+            let list = f.list.map(|n| n as usize);
             let ty = k
                 .field_type(kind == RecordKind::Component, capacity, list)
                 .map_err(|e| format!("'{schema}.{name}': {e}"))?;
-            let o = &f["options"];
-            if list.is_some() && o.get("tunable").and_then(Value::as_bool) == Some(true) {
+            let o = &f.options;
+            if list.is_some() && o.tunable {
                 return Err(format!(
                     "'{schema}.{name}': a list is never tunable (Tune and the probe's bounds move one number)"
                 ));
             }
-            let opt_num = |key: &str| o.get(key).and_then(Value::as_f64);
-            let opt_str = |key: &str| {
-                o.get(key)
-                    .and_then(Value::as_str)
-                    .filter(|s| !s.is_empty())
-                    .map(str::to_string)
-            };
-            let weak = o.get("weak").and_then(Value::as_bool).unwrap_or(false);
+            let opt_str = |s: &str| (!s.is_empty()).then(|| s.to_owned());
+            let weak = o.weak;
             if weak && k != Kind::Entity {
                 return Err(format!(
                     "'{schema}.{name}': only an Entity field is weak (it names an entity that may be despawned)"
                 ));
             }
-            let worldspace = opt_str("worldspace");
+            let worldspace = opt_str(&o.worldspace);
             if let Some(w) = &worldspace {
                 og_core::Worldspace::of(w, ty).map_err(|e| format!("'{schema}.{name}': {e}"))?;
             }
@@ -79,16 +50,16 @@ impl Layout {
                 kind: k,
                 column: kind_name.to_string(),
                 ty,
-                default: f.get("default").cloned().unwrap_or(Value::Null),
+                default: f.default.to_json(),
                 readonly: false,
-                tunable: o.get("tunable").and_then(Value::as_bool).unwrap_or(false),
+                tunable: o.tunable,
                 weak,
-                min: opt_num("min"),
-                max: opt_num("max"),
-                step: opt_num("step"),
-                unit: opt_str("unit"),
-                label: opt_str("label"),
-                doc: opt_str("doc").unwrap_or_default(),
+                min: o.min.map(f64::from),
+                max: o.max.map(f64::from),
+                step: o.step.map(f64::from),
+                unit: opt_str(&o.unit),
+                label: opt_str(&o.label),
+                doc: o.doc.clone(),
                 variants: variants.unwrap_or_default(),
                 worldspace,
             });
@@ -352,11 +323,32 @@ impl Layout {
         Ok(())
     }
 
-    /// Packed bytes as the row type the IDL generates for the record
-    /// (`wire::record`): [`Layout::decode`] read by its fields' rules, so a
-    /// field the runtime reads is the IDL's by name, type and default.
-    pub fn read<T: crate::host::wire::FromJson>(&self, bytes: &[u8]) -> Result<T, String> {
-        T::from_json(&self.decode(bytes)).map_err(|e| format!("'{}': {e}", self.schema))
+    /// Packed bytes as the IDL's generated row type, without a JSON intermediate.
+    pub fn read<T: crate::host::wire::FromWire + Default>(
+        &self,
+        bytes: &[u8],
+    ) -> Result<T, String> {
+        self.read_over(bytes, T::default())
+    }
+
+    /// A packed row read over an explicit base for fields absent from its layout.
+    pub fn read_over<T: crate::host::wire::FromWire>(
+        &self,
+        bytes: &[u8],
+        base: T,
+    ) -> Result<T, String> {
+        let mut w = crate::host::wire::WireWriter::new();
+        w.begin_map(self.fields.len());
+        let mut at = 0;
+        for f in self.fields.iter() {
+            let size = f.ty.size();
+            w.write_key(&f.name);
+            write_field_wire(f, &bytes[at..at + size], &mut w);
+            at += size;
+        }
+        let packet = w.into_bytes();
+        T::from_wire_over(&mut crate::host::wire::WireReader::new(&packet), base)
+            .map_err(|e| format!("'{}': {e}", self.schema))
     }
 
     /// The value of packed bytes as JSON.

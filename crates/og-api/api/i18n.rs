@@ -104,7 +104,7 @@ pub fn t(
     key: String,
     /// The arguments: an object of strings and numbers, `{ count: 3, name: "Kai" }`.
     #[og::optional]
-    args: Json,
+    args: WireValue,
 ) -> String {
 }
 

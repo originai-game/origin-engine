@@ -1,10 +1,11 @@
 import { componentId, forgetComponents } from "./components.ts";
 import { iteratedSystems, type SystemEntry, type Token } from "./declare.ts";
 import { COLUMNS, type ColumnArray, type ColumnSpec, abi, words } from "./host.ts";
-import { FRAME_QUERY_WORD } from "../generated/abi.ts";
+import { readWire } from "../generated/wire-value.ts";
+import type { MemoryQueryPage } from "../../types/index.d.ts";
 import { type Result, refused } from "./result.ts";
 import { rt } from "./state.ts";
-import { decodeWire } from "./wire.ts";
+import { decodeWire, WireReader } from "./wire.ts";
 
 // ── views ─────────────────────────────────────────────────────────────────
 
@@ -102,7 +103,7 @@ class ArchetypeViewImpl {
 
   get entities(): Uint32Array {
     this.#check();
-    return (this.#entities ??= abi().og_archetype_view_get_entities(this.#view));
+    return (this.#entities ??= decodeWire<Uint32Array>(abi().og_archetype_view_get_entities(this.#view)));
   }
 
   #rows: Uint32Array | null = null;
@@ -110,7 +111,7 @@ class ArchetypeViewImpl {
   /** The rows the query's change filters pass (every row without filters). */
   get rows(): Uint32Array {
     this.#check();
-    return (this.#rows ??= abi().og_archetype_view_get_rows(this.#view));
+    return (this.#rows ??= decodeWire<Uint32Array>(abi().og_archetype_view_get_rows(this.#view)));
   }
 
   entity(index: number): number {
@@ -216,35 +217,27 @@ export class QueryImpl {
     if (this.#cached && this.#cachedEpoch === rt.epoch) return this.#cached;
     if (this.#system) iteratedSystems.add(this.#system.name);
     const list: ArchetypeViewImpl[] = [];
-    let at = FRAME_QUERY_WORD;
     if (this.#described !== rt.sharedStamp) {
       rt.sharedStamp++;
       abi().og_engine_query_archetypes(this.#handle, 0);
-      at = 0;
     }
     for (;;) {
-      const w = words();
-      const total = w[at]!;
-      const written = w[at + 1]!;
-      const tick = w[at + 2]!;
-      if (w[at + 3] !== rt.componentIdsEpoch) {
+      words();
+      // Shared memory holds a generated OGWire page followed by unused capacity.
+      const page = readWire(new WireReader(rt.sharedBytes)) as MemoryQueryPage;
+      const { total, tick, epoch, archetypes } = page;
+      if (epoch !== rt.componentIdsEpoch) {
         // Layouts were declared again (a new engine, a reload): the numbers may have moved.
         forgetComponents();
-        rt.componentIdsEpoch = w[at + 3]!;
+        rt.componentIdsEpoch = epoch;
       }
-      let p = at + 4;
-      for (let k = 0; k < written; k++) {
-        const n = w[p + 2]!;
-        const types = new Array<number>(n);
-        for (let i = 0; i < n; i++) types[i] = w[p + 3 + i]!;
-        list.push(new ArchetypeViewImpl(w[p]!, w[p + 1]!, tick, types, this.#engine, this.#system));
-        p += 3 + n;
+      for (const { view, count, types } of archetypes) {
+        list.push(new ArchetypeViewImpl(view, count, tick, types, this.#engine, this.#system));
       }
-      if (written === 0 || list.length >= total) break;
+      if (archetypes.length === 0 || list.length >= total) break;
       // The rest did not fit: asked for from where this stopped.
       rt.sharedStamp++;
       abi().og_engine_query_archetypes(this.#handle, list.length);
-      at = 0;
     }
     this.#cached = list;
     this.#cachedEpoch = rt.epoch;

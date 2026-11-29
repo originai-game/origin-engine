@@ -12,7 +12,7 @@ import { expect, test } from "bun:test";
 import { catalogHeadAnswer, checkPlatformProvider, CORE_METHODS, CORE_ONLY_METHODS, staticCatalog, ERROR_CODES, HOST_EXTENSIONS, RETRYABLE_CODES, SERVICE_METHODS, unavailable, type PlatformProvider } from "../src/provider.ts";
 import * as vocabulary from "../src/generated/vocabulary.ts";
 import { fail, LOCAL_CAPABILITIES, localPlatform, memoryPersistence, noPlatform } from "../src/platform-local.ts";
-import { pageProviders, playerPlatform, type PlayerLink } from "../shell/platform.ts";
+import { pageProviders, playerPlatform, playerRooms, type PlayerLink } from "../shell/platform.ts";
 import { contentBase } from "../shell/page.ts";
 import type { PlayerResult } from "../shell/player.ts";
 
@@ -166,6 +166,30 @@ test("the Player bridge keeps the contract over a Player with every method and o
   expect(f.answers["store.set"]?.[0]).toMatchObject({ ok: true });
   expect(f.answers["leaderboard.around"]?.[0]).toMatchObject({ ok: true });
   expect(f.answers["point"]?.[0]).toMatchObject({ ok: false, error: { code: "unavailable" } });
+
+  // Room providers carry raw bytes; only the external Player protocol uses base64.
+  const sent: Record<string, unknown>[] = [];
+  const rooms = playerRooms({
+    ...player(["room.join", "room.send"]),
+    async request(_method, args) { sent.push(args ?? {}); return { ok: true, data: null }; },
+  })!;
+  const delivered: unknown[] = [];
+  rooms.handle([
+    { op: "send", data: null, bytes: new Uint8Array([0, 127, 128, 255]), unreliable: false },
+    { op: "send", data: null, bytes: new Uint8Array(), unreliable: false },
+    { op: "send", data: { "$og.bytes": "ordinary game data" }, unreliable: false },
+  ], (events) => delivered.push(...events));
+  expect(sent.map((s) => s["bytes"])).toEqual(["AH+A/w==", "", undefined]);
+  expect(sent[2]?.["data"]).toEqual({ "$og.bytes": "ordinary game data" });
+  rooms.push({ type: "message", from: 1, bytes: "AH+A/w==" });
+  rooms.push({ type: "message", from: 1, bytes: "" });
+  rooms.push({ type: "peer_joined", peer: 2, name: "returning", was: 1 });
+  rooms.push({ type: "message", from: 1, bytes: "!invalid!" });
+  expect(delivered).toEqual([
+    { type: "message", from: 1, data: null, bytes: new Uint8Array([0, 127, 128, 255]) },
+    { type: "message", from: 1, data: null, bytes: new Uint8Array() },
+    { type: "peer_joined", peer: 2, name: "returning", was: 1 },
+  ]);
 });
 
 test("the checker catches a provider that answers twice, never, out of shape, an unlisted method, or leaves the game paused", async () => {

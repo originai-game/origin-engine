@@ -90,7 +90,7 @@ fn span_to(name: &str, cat: &str, tid: u32, start: f64, end: f64, args: Value) -
         tid,
         ts: Some(ts as f64),
         dur: Some((end - ts) as f64),
-        args,
+        args: args.into(),
         ..Default::default()
     }
 }
@@ -103,7 +103,7 @@ fn thread_named(tid: u32, name: &str) -> [EngineTraceEvent; 2] {
             ph: "M".into(),
             pid: 1,
             tid,
-            args: json!({ "name": name }),
+            args: json!({ "name": name }).into(),
             ..Default::default()
         },
         EngineTraceEvent {
@@ -111,7 +111,7 @@ fn thread_named(tid: u32, name: &str) -> [EngineTraceEvent; 2] {
             ph: "M".into(),
             pid: 1,
             tid,
-            args: json!({ "sort_index": tid }),
+            args: json!({ "sort_index": tid }).into(),
             ..Default::default()
         },
     ]
@@ -317,7 +317,7 @@ pub(crate) fn gpu_frames(engine: u32, frames: &[og_render::GpuFrame]) {
                             pid: 1,
                             tid: GPU,
                             ts: Some((at * 1000.0).round()),
-                            args: a,
+                            args: a.into(),
                             ..Default::default()
                         });
                     }
@@ -414,7 +414,7 @@ fn lanes(tr: &mut Trace) -> Vec<EngineTraceEvent> {
             pid: 1,
             tid: LANE_THREADS - 1,
             ts: Some((now() * 1000.0).round()),
-            args: json!({ "dropped": taken.dropped }),
+            args: json!({ "dropped": taken.dropped }).into(),
             ..Default::default()
         });
     }

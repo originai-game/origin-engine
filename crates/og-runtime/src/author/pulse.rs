@@ -8,7 +8,7 @@
 //! step and render times. Nothing here changes the world.
 
 use crate::host::codec::{Layout, RecordKind};
-use crate::host::wire::FromJson;
+use crate::host::wire::record;
 use og_ecs::World;
 use serde_json::{Value, json};
 
@@ -21,21 +21,17 @@ fn round(x: f32) -> f64 {
     (f64::from(x) * 1e4).round() / 1e4
 }
 
-fn camera(world: &World, layouts: &std::collections::BTreeMap<String, Layout>) -> Value {
-    let Ok(id) = world.id_by_name("og.Camera") else {
-        return Value::Null;
-    };
-    let Ok(bytes) = world.resource_bytes(id) else {
-        return Value::Null;
-    };
+fn camera(
+    world: &World,
+    layouts: &std::collections::BTreeMap<String, Layout>,
+) -> Option<record::Camera> {
+    let id = world.id_by_name("og.Camera").ok()?;
+    let bytes = world.resource_bytes(id).ok()?;
     let layout = match layouts.get("og.Camera") {
         Some(l) => l.clone(),
-        None => match world.schema(id) {
-            Ok(s) => Layout::from_schema(s, RecordKind::Resource),
-            Err(_) => return Value::Null,
-        },
+        None => Layout::from_schema(world.schema(id).ok()?, RecordKind::Resource),
     };
-    layout.decode(&bytes)
+    layout.read(&bytes).ok()
 }
 
 /// The sample, as `dump_pulse` writes it.
@@ -45,7 +41,6 @@ pub(crate) fn pulse(engine: u32, world: &World) -> Result<Value, String> {
     let time = world.time();
     let scale = world.time_scale();
     let cam = camera(world, &st.layouts);
-    let cam = crate::host::wire::record::Camera::from_json(&cam).ok();
     let kick = cam.as_ref().map_or(glam::Vec3::ZERO, |c| c.kick);
     let kick_len =
         (f64::from(kick.x).powi(2) + f64::from(kick.y).powi(2) + f64::from(kick.z).powi(2)).sqrt();

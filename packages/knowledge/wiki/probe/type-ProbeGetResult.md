@@ -11,7 +11,7 @@ Outcome of a synchronous probe get call.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `ok` | `boolean` | `false` | — | — | — | True when the target was read. |
-| `value` | `unknown` | `null` | — | — | optional | The read value, when ok is true. |
+| `value` | `WireValue` | `null` | — | — | optional | The read value, when ok is true. |
 | `error` | `string` | `""` | — | — | optional | Why the read was refused, when ok is false. |
 
 ```rust
@@ -21,7 +21,7 @@ pub struct ProbeGetResult {
     pub ok: bool,
     /// The read value, when ok is true.
     #[og::optional]
-    pub value: Json,
+    pub value: WireValue,
     /// Why the read was refused, when ok is false.
     #[og::optional]
     pub error: String,

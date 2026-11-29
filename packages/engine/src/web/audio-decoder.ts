@@ -15,6 +15,9 @@
 // Worker cannot start (the constructor throws or the Worker fails to load)
 // no decoder runs and the engine decodes as it mixes.
 
+import type { WebAudioDecodeJob } from "../../types/index.d.ts";
+import { decodeWire } from "../runtime/wire.ts";
+
 /**
  * Decodes a QOA file (https://qoaformat.org; og-cook's `src/qoa.rs`, which
  * the engine decodes with) to interleaved 16-bit samples, or null when it is
@@ -135,10 +138,10 @@ self.onmessage = (e) => {
 `;
 }
 
-/** The glue members the decoder uses (crates/og-host-web/src/audio.rs); absent in an older engine module. */
+/** The glue members the decoder uses (crates/og-host-web/src/audio.rs). */
 export interface DecoderGlue {
-  og_web_audio_decode_jobs?(engine: number, max: number): unknown[];
-  og_web_audio_put_decoded?(engine: number, key: number, samples: Int16Array): boolean;
+  og_web_audio_decode_jobs(engine: number, max: number): Uint8Array;
+  og_web_audio_put_decoded(engine: number, key: number, samples: Int16Array): boolean;
 }
 
 /** Jobs the engine Worker keeps with the decoder at once (a third of a second of a 48 kHz voice each). */
@@ -146,7 +149,7 @@ export const DECODE_IN_FLIGHT = 32;
 
 /** The engine Worker's side of one engine's decoder Worker. */
 export class AudioDecoder {
-  readonly #glue: Required<DecoderGlue>;
+  readonly #glue: DecoderGlue;
   readonly #engine: number;
   readonly #worker: Worker;
   readonly #url: string | null;
@@ -161,7 +164,7 @@ export class AudioDecoder {
    */
   alive = true;
 
-  private constructor(glue: Required<DecoderGlue>, engine: number, worker: Worker, url: string | null) {
+  private constructor(glue: DecoderGlue, engine: number, worker: Worker, url: string | null) {
     this.#glue = glue;
     this.#engine = engine;
     this.#worker = worker;
@@ -173,13 +176,11 @@ export class AudioDecoder {
   }
 
   /**
-   * The decoder for `engine`, or null where none can run (the module has no
-   * decode members, or the Worker constructor refuses its script): then
+   * The decoder for `engine`, or null where none can run (the Worker
+   * constructor refuses its script): then
    * the engine decodes each frame as it mixes it.
    */
   static start(glue: DecoderGlue, engine: number, spawn?: () => Worker): AudioDecoder | null {
-    const { og_web_audio_decode_jobs: jobs, og_web_audio_put_decoded: put } = glue;
-    if (!jobs || !put) return null;
     let url: string | null = null;
     try {
       let worker: Worker;
@@ -189,7 +190,7 @@ export class AudioDecoder {
         url = URL.createObjectURL(new Blob([decoderSource()], { type: "text/javascript" }));
         worker = new Worker(url);
       }
-      return new AudioDecoder({ og_web_audio_decode_jobs: jobs.bind(glue), og_web_audio_put_decoded: put.bind(glue) }, engine, worker, url);
+      return new AudioDecoder(glue, engine, worker, url);
     } catch {
       if (url) URL.revokeObjectURL(url);
       return null;
@@ -200,14 +201,12 @@ export class AudioDecoder {
   feed(): number {
     const room = DECODE_IN_FLIGHT - this.inFlight;
     if (room <= 0 || !this.alive) return 0;
-    const flat = this.#glue.og_web_audio_decode_jobs(this.#engine, room);
-    if (flat.length === 0) return 0;
-    const keys: number[] = [];
-    const files: Uint8Array[] = [];
-    for (let i = 0; i + 2 < flat.length; i += 3) {
-      keys.push(flat[i] as number);
-      files.push(flat[i + 2] as Uint8Array);
-    }
+    const jobs = decodeWire<WebAudioDecodeJob[]>(this.#glue.og_web_audio_decode_jobs(this.#engine, room));
+    if (jobs.length === 0) return 0;
+    const keys = jobs.map((job) => job.key);
+    // Decoded arrays share the wire packet's buffer. Give each transfer its
+    // own buffer so a batch never transfers the same buffer more than once.
+    const files = jobs.map((job) => job.qoa.slice());
     this.inFlight += keys.length;
     this.#worker.postMessage({ keys, files } satisfies DecodeRequest, files.map((f) => f.buffer as ArrayBuffer));
     return keys.length;

@@ -69,9 +69,8 @@ pub(crate) fn style_files(eng: &Engine) -> Vec<String> {
         .state
         .borrow()
         .ui_desc
-        .get("style")
-        .and_then(Value::as_f64)
-        .and_then(crate::world::assets::index_of);
+        .style
+        .and_then(|h| crate::world::assets::index_of(h as f64));
     style
         .and_then(|i| eng.assets.borrow().styles.get(i).map(|s| s.files.clone()))
         .unwrap_or_default()
@@ -84,9 +83,15 @@ pub(crate) fn style_files(eng: &Engine) -> Vec<String> {
 pub(crate) fn configure(eng: &Engine, style_fonts: &[usize], chain: &[usize]) {
     let desc = eng.state.borrow().ui_desc.clone();
     let font_of = |field: &str| {
-        desc.get(field)
-            .and_then(Value::as_f64)
-            .and_then(crate::world::assets::index_of)
+        match field {
+            "font" => desc.font,
+            "displayFont" => desc.display_font,
+            "monoFont" => desc.mono_font,
+            "roundedFont" => desc.rounded_font,
+            "style" => desc.style,
+            _ => None,
+        }
+        .and_then(|h| crate::world::assets::index_of(h as f64))
     };
     // The style's own families for each role.
     let style = font_of("style");
@@ -104,13 +109,8 @@ pub(crate) fn configure(eng: &Engine, style_fonts: &[usize], chain: &[usize]) {
             list.push(id);
         }
     };
-    for h in desc
-        .get("fallbackFonts")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-    {
-        let i = h.as_f64().and_then(crate::world::assets::index_of);
+    for &h in &desc.fallback_fonts {
+        let i = crate::world::assets::index_of(h as f64);
         let id = i.and_then(|i| faces.face(eng, i));
         push(&mut fallback, id);
     }

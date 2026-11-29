@@ -9,13 +9,13 @@ Module [`ai`](../ai.md) · [index](../index.md)
 Compile a structured behaviour now. Uses file.behaviour's definition shape, except subtree source values are canonical cooked behaviour ID strings rather than author ref tokens. Uses the same native compiler and validation as cook; no text parser.
 
 ```ts
-og.ai.create(world: World, definition: unknown): Result<BehaviourInfo>
+og.ai.create(world: World, definition: WireValue): Result<BehaviourInfo>
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `world` | `World` | no | The world. |
-| `definition` | `unknown` | no | {name, keys?, routes?, root}; root is {kind:'tree',node} or {kind:'machine',initial,states}. See file:behaviour for the generated definition schema. |
+| `definition` | `WireValue` | no | {name, keys?, routes?, root}; root is {kind:'tree',node} or {kind:'machine',initial,states}. See file:behaviour for the generated definition schema. |
 
 **Returns** `Result<BehaviourInfo>`: Refused for invalid definitions or missing cooked subtrees.
 
@@ -28,7 +28,7 @@ pub fn create(
     /// The world.
     world: World,
     /// {name, keys?, routes?, root}; root is {kind:'tree',node} or {kind:'machine',initial,states}. See file:behaviour for the generated definition schema.
-    definition: Json,
+    definition: WireValue,
 ) -> Result<BehaviourInfo> {
 }
 ```

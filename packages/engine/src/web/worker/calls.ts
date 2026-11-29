@@ -5,7 +5,7 @@
 import { beginBundle, boundHost, type Engine } from "../../runtime.ts";
 import { decodeWire, encodeWire } from "../../runtime/wire.ts";
 import type { Result } from "../../runtime/result.ts";
-import type { ProbeMemory, HostDevRefresh, WebLanesReport, WebPipelineCompile } from "../../../types/index.d.ts";
+import type { EnginePerfReport, ProbeMemory, HostDevRefresh, WebLanesReport, WebPipelineCompile } from "../../../types/index.d.ts";
 import { deviceReport } from "../boot.ts";
 import { adapterName } from "../webgpu.ts";
 import { pumpRoom } from "./platform.ts";
@@ -66,12 +66,14 @@ export function callsOf(run: Run): Calls {
       // A harness's frame is scripted: it waits for every pipeline it meets (og-render gpu/deferred.rs), as the
       // native one does. Its time is the harness's and the machine's, not the display's: automatic quality must
       // not read it (a loaded machine stepped the same script down a render-scale rung at a different tick each run).
-      run.glue!.og_web_frame_kind(e.id, "scripted");
+      const scripted = decodeWire<Result<void>>(run.glue!.og_web_frame_kind(e.id, "scripted"));
+      if (!scripted.ok) throw new Error(scripted.reason);
       let answered: ReturnType<typeof e.frame>;
       try {
         answered = e.frame(Number(ms));
       } finally {
-        run.glue!.og_web_frame_kind(e.id, "display");
+        const display = decodeWire<Result<void>>(run.glue!.og_web_frame_kind(e.id, "display"));
+        if (!display.ok) throw new Error(display.reason);
       }
       run.relay(answered);
       pumpRoom(e);
@@ -117,7 +119,9 @@ export function callsOf(run: Run): Calls {
         abi.og_engine_perf(run.engine.id, a === "start");
         return true;
       }
-      const report = decodeWire<{ json: Record<string, unknown>; text: string }>(abi.og_engine_perf_report(run.engine.id, encodeWire(budgets ?? {})));
+      const answered = decodeWire<Result<EnginePerfReport>>(abi.og_engine_perf_report(run.engine.id, encodeWire(budgets ?? {})));
+      if (!answered.ok) throw new Error(answered.reason);
+      const report = { json: { ...answered.value.json } as Record<string, unknown>, text: answered.value.text };
       // The adapter the times were measured on (the renderer's own device), so CPU WebGPU is never read as a GPU.
       const adapter = adapterOf(run);
       report.json["adapter"] = adapter;

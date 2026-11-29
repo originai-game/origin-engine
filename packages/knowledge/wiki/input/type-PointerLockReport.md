@@ -20,4 +20,4 @@ pub struct PointerLockReport {
 }
 ```
 
-<sub>Module `input` line 893</sub>
+<sub>Module `input` line 918</sub>

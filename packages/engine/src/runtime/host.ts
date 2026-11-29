@@ -15,7 +15,7 @@ export type ColumnArray = Float32Array | Float64Array | Uint32Array | Int32Array
 /** How a loader hands the runtime its host. */
 export interface HostBinding {
   /** The exported binding symbols. */
-  readonly abi: HostAbi<Uint32Array, unknown>;
+  readonly abi: HostAbi<unknown>;
   /** The host's name, for messages: `web` or `node`. */
   readonly name: string;
   /**
@@ -57,7 +57,7 @@ export const ARRAYS = {
   Uint8Array,
 } as const;
 
-const queue: Array<(abi: HostAbi<Uint32Array, unknown>) => void> = [];
+const queue: Array<(abi: HostAbi<unknown>) => void> = [];
 const uiRegistrationReads = new Set([
   "og_engine_ui_patch", "og_engine_resource_layout", "og_engine_read_resource",
   "og_engine_component_id", "og_engine_component_layout", "og_engine_read_component",
@@ -74,7 +74,7 @@ const uiRegistrationReads = new Set([
 const abiReturns = new Map(bindings.calls.filter(call => "symbol" in call)
   .map(call => [call.symbol, call.returns]));
 
-function registrationBoundary(abi: HostAbi<Uint32Array, unknown>): HostAbi<Uint32Array, unknown> {
+function registrationBoundary(abi: HostAbi<unknown>): HostAbi<unknown> {
   return new Proxy(abi, {
     get(target, property, receiver) {
       if (!rt.uiRegistrationErrors || typeof property !== "string" || uiRegistrationReads.has(property)) {
@@ -115,7 +115,7 @@ export function boundHost(): HostBinding | null {
 }
 
 
-export function abi(): HostAbi<Uint32Array, unknown> {
+export function abi(): HostAbi<unknown> {
   if (!rt.host) throw new Error("no engine host is loaded: start the game through @origingame/engine's web or node loader");
   // A resource handle's writes reach the engine before anything else does.
   if (dirtyRecords.length > 0) flushRecords();
@@ -134,7 +134,6 @@ export function words(): Uint32Array {
   if (rt.sharedWords.length === 0) {
     const { buffer, offset } = rt.host!.shared();
     rt.sharedWords = new Uint32Array(buffer, offset, SHARED_BYTES / 4);
-    rt.sharedFloats = new Float64Array(buffer, offset, SHARED_BYTES / 8);
     rt.sharedBytes = new Uint8Array(buffer, offset, SHARED_BYTES);
     rt.sharedView = new DataView(buffer, offset, SHARED_BYTES);
   }
@@ -142,7 +141,7 @@ export function words(): Uint32Array {
 }
 
 /** Run now if a host is bound, else when one is. */
-export function declare(call: (abi: HostAbi<Uint32Array, unknown>) => void): void {
+export function declare(call: (abi: HostAbi<unknown>) => void): void {
   if (rt.host) call(rt.host.abi);
   else queue.push(call);
 }

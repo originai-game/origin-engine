@@ -51,19 +51,13 @@ pub(crate) fn image_data(
     eng: &Engine,
     name: &str,
     bytes: Vec<u8>,
-    desc: &Value,
+    desc: &wire::ImageDataDesc,
 ) -> Result<usize, String> {
-    let budget = Budget::from_desc(desc)?;
-    let (pixel, linear) = match &desc["kind"] {
-        Value::Null => (false, false),
-        Value::String(k) if k == "color" => (false, false),
-        Value::String(k) if k == "linear" => (false, true),
-        Value::String(k) if k == "pixel" => (true, false),
-        other => {
-            return Err(format!(
-                "ImageDataDesc.kind is color, linear or pixel, got {other}"
-            ));
-        }
+    let budget = Budget::from_desc(&desc.budget)?;
+    let (pixel, linear) = match desc.kind {
+        wire::ImageKind::Color => (false, false),
+        wire::ImageKind::Linear => (false, true),
+        wire::ImageKind::Pixel => (true, false),
     };
     let header = check_image(name, &bytes, &budget)?;
     Ok(queue(eng, name, &budget, |u| Work::Image {

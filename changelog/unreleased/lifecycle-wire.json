@@ -4,7 +4,7 @@
     {
       "member": "Lifecycle and Present host ABI; game dispatcher",
       "change": "Engine creation, advance, frame, commands, log/output drains, inspector events/updates, trace and performance reports now carry OGWire bytes on wasm, Node and C hosts. Dispatcher payloads and replies are OGWire values, not JSON strings or equals-prefixed results. Performance call sites use firstFrame and lastFrame.",
-      "fix": "Rebuild hosts together with the engine. Encode EngineCreateOptions, command argument lists, InspectorPanelEvent and performance budgets with OGWire; decode lifecycle answers using the generated contracts. Dispatch callbacks return DispatchReply. InspectorPanelUpdate.changed distinguishes unchanged values from a closed panel. The probe JSON-RPC entry remains JSON text."
+      "fix": "Rebuild hosts together with the engine. Encode EngineCreateOptions, command argument lists, InspectorPanelEvent and performance budgets with OGWire; decode lifecycle answers using the generated contracts, including Result<EnginePerfReport> for performance reports. Dispatch callbacks return DispatchReply. InspectorPanelUpdate.changed distinguishes unchanged values from a closed panel. The probe JSON-RPC entry remains JSON text."
     }
   ]
 }

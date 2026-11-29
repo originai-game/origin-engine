@@ -12,9 +12,9 @@
 
 use crate::engine::engine;
 use crate::host::wire::{
-    BarkView, CheckView, ChoiceView, ChosenView, DialogueView, FromJson, MarkerView, ObjectiveView,
-    OneOf, QuestView, RewardView, RollView, SpeakerView, StoryAsset, StoryLine, TextSpan,
-    TimerView, record,
+    BarkView, CheckView, ChoiceView, ChosenView, DialogueView, MarkerView, ObjectiveView, OneOf,
+    QuestView, RewardView, RollView, SpeakerView, StoryAsset, StoryLine, TextSpan, TimerView,
+    record,
 };
 use og_core::Rng;
 use og_ecs::{Entity, QueryDesc, StateBlock, SystemContext, SystemDesc, World};
@@ -717,7 +717,7 @@ fn tr(engine: u32, key: &str, args: &Value) -> String {
     if key.is_empty() {
         return String::new();
     }
-    let bytes = crate::host::wire::encode_value(args);
+    let bytes = crate::host::wire::encode_value(&crate::host::wire::WireValue::from(args.clone()));
     crate::bind::i18n::og_i18n_t(engine, key.to_string(), Some(&bytes))
 }
 

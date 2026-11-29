@@ -27,7 +27,7 @@ pub use sky::og_atmosphere_time_of_day;
 pub(crate) use water::{ModuleState, ocean_of, read_water, river_of, water_mesh_from};
 
 use crate::host::codec::Layout;
-use crate::host::wire::{Color, FromJson, record};
+use crate::host::wire::{Color, record};
 use crate::present::extract::{Hierarchy, RenderState};
 use glam::Vec3;
 use og_core::IdMap;
@@ -170,12 +170,11 @@ fn fog_volumes(
     h: &mut Hierarchy,
 ) {
     scene.atmosphere.fog_volumes =
-        crate::present::fx::kept_rows(world, layouts.fog_volume.as_ref())
+        crate::present::fx::read_rows::<record::FogVolume>(world, layouts.fog_volume.as_ref())
             .into_iter()
-            .filter_map(|(e, v)| {
-                let v = record::FogVolume::from_json(&v).ok()?;
+            .map(|(e, v)| {
                 let (scale, quaternion, position) = h.world_of(e).to_scale_rotation_translation();
-                Some(og_render::FogVolume {
+                og_render::FogVolume {
                     at: og_env::volume::Placement {
                         position,
                         quaternion,
@@ -189,7 +188,7 @@ fn fog_volumes(
                     color: rgb(&v.color),
                     density: v.density,
                     scattering: v.scattering,
-                })
+                }
             })
             .collect();
 }

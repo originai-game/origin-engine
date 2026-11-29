@@ -29,8 +29,8 @@
 
 use crate::Fetch;
 use crate::engine::{Engine, Hooks, hooks};
+use crate::host::wire;
 use crate::world::assets::{Entry, Payload, Status};
-use serde_json::Value;
 use std::collections::BTreeMap;
 
 mod budget;
@@ -468,44 +468,28 @@ impl Uncooked {
 }
 
 /// `og.load.replayCompletions`: refused once a tick has run.
-pub(crate) fn replay(eng: &Engine, tick: u64, list: &Value) -> Result<(), String> {
+pub(crate) fn replay(eng: &Engine, tick: u64, list: &[wire::LoadCompletion]) -> Result<(), String> {
     if tick > 0 {
         return Err(format!(
             "og.load.replayCompletions is for a world that has not ticked; this one is at tick {tick}"
         ));
     }
-    let items = list
-        .as_array()
-        .ok_or("completions is a list of { kind, request, tick, ok, integrity }")?;
     let mut schedule = BTreeMap::new();
-    for (i, c) in items.iter().enumerate() {
-        let num = |k: &str| {
-            c[k].as_f64()
-                .filter(|v| *v >= 0.0 && v.fract() == 0.0)
-                .ok_or_else(|| format!("completions[{i}].{k} is a whole number"))
-        };
-        let request = num("request")? as u32;
-        let tick = num("tick")? as u64;
-        let ok = c["ok"]
-            .as_bool()
-            .ok_or_else(|| format!("completions[{i}].ok is a boolean"))?;
-        // A journal from before loads had kinds holds uncooked loads alone.
-        let kind = match c.get("kind").and_then(Value::as_str) {
-            None | Some("uncooked") => Kind::Uncooked,
-            Some("bundle") => Kind::Bundle,
-            Some("data") => Kind::Data,
-            Some(k) => {
+    for (i, c) in list.iter().enumerate() {
+        if !c.tick.is_finite() || c.tick < 0.0 || c.tick.fract() != 0.0 {
+            return Err(format!("completions[{i}].tick is a whole number"));
+        }
+        let request = c.request;
+        let tick = c.tick as u64;
+        let kind = match c.kind.as_str() {
+            "uncooked" => Kind::Uncooked,
+            "bundle" => Kind::Bundle,
+            "data" => Kind::Data,
+            k => {
                 return Err(format!(
                     "completions[{i}].kind is `uncooked`, `bundle` or `data`, not `{k}`"
                 ));
             }
-        };
-        let integrity = match c.get("integrity") {
-            None | Some(Value::Null) => String::new(),
-            Some(v) => v
-                .as_str()
-                .ok_or_else(|| format!("completions[{i}].integrity is a string"))?
-                .to_string(),
         };
         schedule.insert(
             (kind, request),
@@ -513,8 +497,8 @@ pub(crate) fn replay(eng: &Engine, tick: u64, list: &Value) -> Result<(), String
                 kind,
                 request,
                 tick,
-                ok,
-                integrity,
+                ok: c.ok,
+                integrity: c.integrity.clone().unwrap_or_default(),
             },
         );
     }

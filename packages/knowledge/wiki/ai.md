@@ -39,9 +39,9 @@ An entity with an og.AiAgent (and an og.Transform) thinks in the og.ai system be
 | [`NoiseDesc`](ai/type-NoiseDesc.md) | desc struct |  | A noise agents may hear next tick. |
 | [`AiDescription`](ai/type-AiDescription.md) | struct |  | What an agent is doing. |
 | [`og.ai.load`](ai/fn-load.md) | function | `(world: World, path: string): Result<BehaviourInfo>` | Load native behaviour fields compiled from a checked file.behaviour declaration. |
-| [`og.ai.create`](ai/fn-create.md) | function | `(world: World, definition: unknown): Result<BehaviourInfo>` | Compile a structured behaviour now. |
-| [`og.ai.get`](ai/fn-get.md) | function | `(world: World, entity: Entity, key: string): unknown` | A blackboard value of an agent as of its last think. |
-| [`og.ai.set`](ai/fn-set.md) | function | `(world: World, entity: Entity, key: string, value: unknown): Result<void>` | Set a blackboard value of an agent: a number, a boolean, a point `{x, y, z}` or an entity handle `{entity}`. |
+| [`og.ai.create`](ai/fn-create.md) | function | `(world: World, definition: WireValue): Result<BehaviourInfo>` | Compile a structured behaviour now. |
+| [`og.ai.get`](ai/fn-get.md) | function | `(world: World, entity: Entity, key: string): WireValue` | A blackboard value of an agent as of its last think. |
+| [`og.ai.set`](ai/fn-set.md) | function | `(world: World, entity: Entity, key: string, value: WireValue): Result<void>` | Set a blackboard value of an agent: a number, a boolean, a point `{x, y, z}` or an entity handle `{entity}`. |
 | [`og.ai.restart`](ai/fn-restart.md) | function | `(world: World, entity: Entity): Result<void>` | Start an agent's behaviour afresh at its next think, as a new behaviour would: a machine in its initial state (its entry actions run again), a tree at its root, every timer and cooldown reset, the bl… |
 | [`og.ai.finish`](ai/fn-finish.md) | function | `(world: World, entity: Entity, success: boolean, action?: string): boolean` | End an agent's running game actions (og.AiActionStarted): each answers success or failure at the agent's next think and sends og.AiActionStopped. |
 | [`og.ai.noise`](ai/fn-noise.md) | function | `(world: World, desc?: NoiseDesc): Result<void>` | Make a noise agents may hear next tick (a gunshot, a door, a thrown stone). |

@@ -81,7 +81,7 @@ test("a TSX component's ops, its updates and its events", async () => {
   try {
     const rt = fileURLToPath(new URL("../src/ui/rt.ts", import.meta.url));
     const ui = fileURLToPath(new URL("../src/ui/index.ts", import.meta.url));
-    const code = compiled.code.replace('"@origingame/engine/ui/rt"', JSON.stringify(rt)).replace('"@origingame/engine/ui"', JSON.stringify(ui));
+    const code = compiled.value.code.replace('"@origingame/engine/ui/rt"', JSON.stringify(rt)).replace('"@origingame/engine/ui"', JSON.stringify(ui));
     writeFileSync(join(dir, "Hud.js"), code);
     const { Hud } = await import(join(dir, "Hud.js"));
 

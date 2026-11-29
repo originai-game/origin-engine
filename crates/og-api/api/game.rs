@@ -6,7 +6,7 @@ pub struct DispatchReply {
     /// Whether the callback returned normally.
     pub ok: bool,
     /// Facts, a condition's boolean, or null for a void callback.
-    pub value: Json,
+    pub value: WireValue,
     /// The thrown error, including its stack when available.
     pub reason: String,
 }
@@ -82,7 +82,7 @@ pub struct EngineFrameAnswer {
     pub pending: u32,
     /// Focused text control, or null.
     #[og::optional]
-    pub text: Json,
+    pub text: Option<EngineTextTarget>,
     /// Copied or cut text.
     #[og::optional]
     pub copy: String,
@@ -92,9 +92,9 @@ pub struct EngineFrameAnswer {
     /// Pad, low, high and duration requests.
     #[og::optional]
     pub rumble: List<List<f64>>,
-    /// Reflected accessibility changes, or null.
+    /// Reflected accessibility changes; absent when unchanged or not requested.
     #[og::optional]
-    pub a11y: Json,
+    pub a11y: EngineA11yUpdate,
     /// A waiting scene or video holds the clock.
     #[og::optional]
     pub buffering: bool,
@@ -106,7 +106,7 @@ pub struct EngineFrameAnswer {
     pub cursor: String,
     /// Changed cursor image, or null when removed; absent when unchanged.
     #[og::optional]
-    pub cursorImage: Json,
+    pub cursorImage: Option<EngineCursorImage>,
     /// Player's fullscreen preference.
     #[og::optional]
     pub fullscreen: bool,
@@ -122,6 +122,94 @@ pub struct EngineFrameAnswer {
     /// Host timestamp when the next capped frame is due.
     #[og::optional]
     pub nextMs: f64,
+}
+
+/// The focused text control's host overlay, in surface CSS pixels.
+pub struct EngineTextTarget {
+    /// Retained UI node path.
+    pub path: String,
+    /// Control x, y, width and height.
+    pub rect: Array<f64, 4>,
+    /// Caret x, y, width and height.
+    pub caret: Array<f64, 4>,
+    /// The control accepts multiple lines.
+    pub multiline: bool,
+    /// Selected text; empty when nothing is selected.
+    pub selection: String,
+    /// An input method is composing.
+    pub composing: bool,
+    /// HTML input type; absent uses text.
+    #[og::optional]
+    pub r#type: String,
+    /// Virtual keyboard hint.
+    #[og::optional]
+    pub inputmode: String,
+    /// Autofill hint.
+    #[og::optional]
+    pub autocomplete: String,
+    /// Password control; absent means false.
+    #[og::optional]
+    pub secret: bool,
+}
+
+/// A loaded CSS cursor image and its hotspot.
+pub struct EngineCursorImage {
+    /// Image width in pixels.
+    pub width: u32,
+    /// Image height in pixels.
+    pub height: u32,
+    /// Row-major, straight-alpha sRGB RGBA8 pixels in base64.
+    pub rgba: String,
+    /// Pointer x and y in image pixels.
+    pub hotspot: Array<u32, 2>,
+}
+
+/// Changes for the host's accessibility mirror.
+pub struct EngineA11yUpdate {
+    /// Replace the mirror's entire tree.
+    pub full: bool,
+    /// Focused node path; empty for none.
+    pub focus: String,
+    /// Changed nodes, including the canvas root when its children change.
+    pub nodes: List<EngineA11yNode>,
+}
+
+/// One changed accessibility node, including its ordered children.
+pub struct EngineA11yNode {
+    /// Retained UI node path; the canvas root is "0".
+    pub path: String,
+    /// ARIA role.
+    pub role: String,
+    /// Accessible name.
+    pub name: String,
+    /// Description or placeholder; empty for none.
+    pub description: String,
+    /// Textual value.
+    pub value: String,
+    /// Active ARIA states.
+    pub states: List<String>,
+    /// Range minimum; null without a range.
+    pub valueMin: Option<f64>,
+    /// Range maximum; null without a range.
+    pub valueMax: Option<f64>,
+    /// Numeric value; null without a range.
+    pub valueNow: Option<f64>,
+    /// Heading level; null for other roles.
+    pub level: Option<u32>,
+    /// Live announcement setting: polite, assertive, or empty for none.
+    pub live: String,
+    /// Announce the live region's entire text.
+    pub atomic: bool,
+    /// Left edge in surface CSS pixels.
+    pub x: f64,
+    /// Top edge in surface CSS pixels.
+    pub y: f64,
+    /// Width in surface CSS pixels.
+    pub width: f64,
+    /// Height in surface CSS pixels.
+    pub height: f64,
+    /// Child node paths in tree order.
+    pub children: List<String>,
 }
 
 /// A command-channel file. Binary media is base64; JSON output is a document, not a host protocol.
@@ -157,7 +245,7 @@ pub struct InspectorPanelEvent {
     /// Shown row key.
     pub row: String,
     /// Reflected control value.
-    pub value: Json,
+    pub value: WireValue,
 }
 
 /// A retained inspector update; values are reflected component and resource data.
@@ -165,7 +253,7 @@ pub struct InspectorPanelUpdate {
     /// Values changed since the last take.
     pub changed: bool,
     /// Panel values, or null when closed.
-    pub values: Json,
+    pub values: WireValue,
 }
 
 /// Chrome trace events retain their extensible event arguments.
@@ -199,7 +287,7 @@ pub struct EngineTraceEvent {
     #[og::optional]
     pub dur: f64,
     /// Event-specific facts.
-    pub args: Json,
+    pub args: WireValue,
 }
 
 /// A performance report: the extensible report document and its readable rendering.
@@ -398,7 +486,7 @@ pub struct ProjectStartup {
 pub fn FactsFn(
     /// The world, read only.
     world: World,
-) -> Json {
+) -> WireValue {
 }
 
 /// The game's setup: called once before the first tick, after GameDesc.scene has spawned. Spawn, insert, load and set resources here; systems then only read and write their views.
@@ -491,7 +579,7 @@ pub struct ExploreIntent {
     /// The event's name.
     pub event: String,
     /// The payloads to send, as objects of its fields. Empty: drawn from its reflection (each enum variant, a ranged integer's values, both bools, a ranged float's min, middle and max; other fields at their defaults).
-    pub values: List<Json>,
+    pub values: List<WireValue>,
 }
 
 /// A declared game, the bundle's default export.
@@ -511,4 +599,86 @@ pub fn game(
     /// Tick, scenes, systems and commands.
     desc: GameDesc,
 ) -> Game {
+}
+
+/// One field of a reflected record's packed layout, in byte offsets.
+pub struct PackedLayoutField {
+    /// Registered field name.
+    pub name: String,
+    /// Stored field kind.
+    pub kind: String,
+    /// Byte offset from the start of the packed record.
+    pub offset: u32,
+    /// Field storage size in bytes.
+    pub size: u32,
+    /// The host must not write this field.
+    pub readonly: bool,
+    /// A list's element kind; absent for scalar fields.
+    #[og::optional]
+    pub element: String,
+    /// A list's capacity in elements.
+    #[og::optional]
+    pub capacity: u32,
+    /// Enum cases, in stored index order.
+    #[og::optional]
+    pub variants: List<String>,
+}
+
+/// Packed resource metadata returned to a host's typed resource reader.
+pub struct ResourceLayout {
+    /// Live layout mutation counter used to invalidate cached views.
+    pub epoch: u32,
+    /// Packed resource size in bytes.
+    pub size: u32,
+    /// Stored fields and their byte positions.
+    pub fields: List<PackedLayoutField>,
+}
+
+/// A packed native resource memory copy and the layout it was read under.
+/// The envelope is OGWire; bytes are opaque native storage, not another value format.
+pub struct ResourceCopy {
+    /// Live layout mutation counter used to refuse stale writes.
+    pub epoch: u32,
+    /// The resource's packed native memory.
+    pub bytes: Uint8Array,
+}
+
+/// Packed component metadata returned to a host's typed column reader.
+pub struct ComponentLayout {
+    /// Live layout mutation counter used to invalidate cached views.
+    pub epoch: u32,
+    /// This world's registered component id.
+    pub id: u32,
+    /// Packed component size in bytes per entity.
+    pub size: u32,
+    /// Fields sorted by name; each offset remains its packed position.
+    pub fields: List<PackedLayoutField>,
+}
+
+/// One sound frame queued for the web host's decoder Worker.
+pub struct WebAudioDecodeJob {
+    /// Decode job key, returned with the decoded samples.
+    pub key: u32,
+    /// Frame index in the sound.
+    pub frame: u32,
+    /// A one-frame QOA file.
+    pub qoa: Uint8Array,
+}
+
+/// A streamed video's index handed to the web host's decoder once.
+pub struct WebVideoStreamIndex {
+    /// Stream key used by subsequent chunk and frame calls.
+    pub key: f64,
+    /// Frame width in texels.
+    pub width: u32,
+    /// Frame height in texels.
+    pub height: u32,
+    /// WebCodecs codec string; empty for AV1.
+    pub codec: String,
+    /// Codec configuration record; empty for AV1.
+    pub config: Uint8Array,
+    /// Each frame's offset in its chunk, byte size and key-frame flag.
+    pub table: Uint32Array,
+    /// Frames per chunk.
+    pub chunkFrames: u32,
 }

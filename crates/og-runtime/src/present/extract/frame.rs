@@ -25,7 +25,7 @@ struct Begun {
     framed: Option<(Vec3, Vec3)>,
     /// The render target's size.
     size: (u32, u32),
-    camera: Option<std::sync::Arc<Value>>,
+    camera: Option<crate::host::wire::record::Camera>,
     settings: Option<crate::host::wire::record::RenderSettings>,
     /// The world's zero in the absolute world (og.WorldOrigin).
     zero: glam::DVec3,
@@ -83,9 +83,21 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
     let framed = super::review::bounds(rs, h, &ids).map(|(a, b)| (a + back, b + back));
     rs.ids.instances = ids;
     let size = backend_size(rs);
-    let camera = resource(world, rs.camera.as_ref());
-    let settings = resource(world, rs.settings.as_ref())
-        .and_then(|s| crate::host::wire::record::RenderSettings::from_json(&s).ok());
+    // Preserve the extraction-only background fallback for partial layouts.
+    let camera = rs.camera.as_ref().and_then(|layout| {
+        let id = world.id_by_name(&layout.schema).ok()?;
+        let base = crate::host::wire::record::Camera {
+            background: crate::host::wire::Color {
+                r: 0.0,
+                g: 0.0,
+                b: 0.0,
+            },
+            ..Default::default()
+        };
+        layout.read_over(&world.resource_bytes(id).ok()?, base).ok()
+    });
+    let settings =
+        read_resource::<crate::host::wire::record::RenderSettings>(world, rs.settings.as_ref());
     // A display frame between ticks: every world matrix and the camera
     // from here on are blended with the tick before (`super::interpolate`).
     super::interpolate::begin(world, rs, settings.as_ref(), h);
@@ -161,20 +173,7 @@ fn begin(world: &World, rs: &mut RenderState, h: &mut Hierarchy) -> Begun {
 #[allow(clippy::disallowed_methods)]
 fn camera(rs: &mut RenderState, b: &Begun) -> View {
     let (zero, size, framed) = (b.zero, b.size, b.framed);
-    // An absent background lane read 0 by hand, where the IDL's default is
-    // the dark blue: kept.
-    let base = crate::host::wire::record::Camera {
-        background: crate::host::wire::Color {
-            r: 0.0,
-            g: 0.0,
-            b: 0.0,
-        },
-        ..Default::default()
-    };
-    let camera = b
-        .camera
-        .as_deref()
-        .and_then(|c| crate::host::wire::record::Camera::from_json_over(c, base).ok());
+    let camera = &b.camera;
     // Camera.backgroundTexture + backgroundFit: the renderer's texture it names, once loaded.
     let plate = camera.as_ref().and_then(|c| {
         let idx = crate::world::assets::index_of(c.background_texture as f64)?;
@@ -195,7 +194,7 @@ fn camera(rs: &mut RenderState, b: &Begun) -> View {
     scene.frame.plate_over = None;
     scene.frame.camera_cut = false;
     let (mut origin, mut look_along) = (Vec3::ZERO, None);
-    if let Some(c) = &camera {
+    if let Some(c) = camera {
         let (position, rot) = super::interpolate::camera_pose(c);
         let (position, rot, cut) = super::interpolate::camera(&rs.interp, position, rot);
         scene.frame.camera_cut = cut;
@@ -293,8 +292,11 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
             ambient_occlusion: s.ambient_occlusion,
             // On the lazy og.GlobalIllumination's `allowed` (crate::present::fx).
             global_illumination: crate::present::fx::gi_allowed(
-                crate::present::fx::resource(world, layouts.fx.global_illumination.as_ref())
-                    .as_deref(),
+                read_resource::<crate::host::wire::record::GlobalIllumination>(
+                    world,
+                    layouts.fx.global_illumination.as_ref(),
+                )
+                .as_ref(),
                 rs.fx.gi_preset,
             ),
             ao_resolution: match s.ao_resolution {
@@ -316,8 +318,11 @@ fn settings(world: &World, rs: &mut RenderState, b: &Begun, exposure: f32) {
         scene.frame.camera.exposure = og_render::Exposure::linear(exposure);
         scene.frame.quality = og_render::RenderQuality {
             global_illumination: crate::present::fx::gi_allowed(
-                crate::present::fx::resource(world, layouts.fx.global_illumination.as_ref())
-                    .as_deref(),
+                read_resource::<crate::host::wire::record::GlobalIllumination>(
+                    world,
+                    layouts.fx.global_illumination.as_ref(),
+                )
+                .as_ref(),
                 rs.fx.gi_preset,
             ),
             ..og_render::RenderQuality::default()
@@ -472,7 +477,7 @@ fn finish(
     vp: (f32, f32),
     _tick: u64,
 ) {
-    let (fresh, size, zero, camera) = (b.fresh, b.size, b.zero, b.camera.clone());
+    let (fresh, size, zero, camera) = (b.fresh, b.size, b.zero, b.camera.as_ref());
     let (origin, look_along) = (view.origin, view.look_along);
     // Sprites and ribbons queued this tick.
     super::fx::queued(rs, fresh, vp);
@@ -486,11 +491,9 @@ fn finish(
     // bounds view).
     super::geometry::extract(world, rs, &mut h, vp);
     let list = rs.kept_models.list;
-    let lens = camera
-        .as_deref()
-        .and_then(|c| crate::host::wire::record::Camera::from_json(c).ok());
+    let lens = camera;
     let physical = rs.review.is_none()
-        && lens.as_ref().is_some_and(|c| {
+        && lens.is_some_and(|c| {
             c.lens_mode == crate::host::wire::CameraLensMode::Physical || c.post_blending
         });
     let previous = super::fx::motion(
@@ -505,7 +508,7 @@ fn finish(
     if rs.review.is_none()
         && let Some(c) = lens
     {
-        super::super::lens::post::apply(&c, &mut rs.scene.look.post, rs.fx.motion_clock.seconds);
+        super::super::lens::post::apply(c, &mut rs.scene.look.post, rs.fx.motion_clock.seconds);
     }
     // Layer masks, secondary cameras and custom post passes.
     super::views::extract(world, rs, keys, &mut h);
@@ -521,7 +524,7 @@ fn finish(
     super::video::extract(world, rs);
     // The UI, over everything else; anchored nodes moved with their
     // entity's drawn place (`super::interpolate`).
-    super::interpolate::ui_anchors(rs, &mut h, camera.as_deref());
+    super::interpolate::ui_anchors(rs, &mut h, camera);
     super::modules::emit(rs);
     // The inspector's gizmo (development builds).
     #[cfg(not(feature = "publish"))]

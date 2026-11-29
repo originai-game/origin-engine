@@ -12,7 +12,6 @@ pub const PRIMITIVES: &[&str] = &[
     "f32",
     "f64",
     "String",
-    "Json",
     "Bytes",
     "Float32Array",
     "Float64Array",
@@ -239,6 +238,9 @@ impl<'a> Index<'a> {
         }
         match self.decl(name) {
             Some(TypeDecl::Enum(_)) | Some(TypeDecl::Handle(_)) => true,
+            Some(TypeDecl::Union(u)) if u.repr == UnionRepr::Primitive => {
+                u.cases.iter().any(|c| c.payload.is_none())
+            }
             Some(TypeDecl::Struct(s)) => {
                 s.desc
                     || s.fields

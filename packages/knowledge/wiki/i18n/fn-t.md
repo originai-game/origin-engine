@@ -11,14 +11,14 @@ A key's message in the active locale, formatted with its arguments; a key no tab
 Also known as: translate, localised string, localized text, gettext, Godot tr, Unity LocalizedString, translation key
 
 ```ts
-og.i18n.t(world: World, key: string, args?: unknown): string
+og.i18n.t(world: World, key: string, args?: WireValue): string
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `world` | `World` | no | The world. |
 | `key` | `string` | no | The key, such as `menu.start`. |
-| `args` | `unknown` | yes | The arguments: an object of strings and numbers, `{ count: 3, name: "Kai" }`. |
+| `args` | `WireValue` | yes | The arguments: an object of strings and numbers, `{ count: 3, name: "Kai" }`. |
 
 **Returns** `string`.
 
@@ -36,7 +36,7 @@ pub fn t(
     key: String,
     /// The arguments: an object of strings and numbers, `{ count: 3, name: "Kai" }`.
     #[og::optional]
-    args: Json,
+    args: WireValue,
 ) -> String {
 }
 ```

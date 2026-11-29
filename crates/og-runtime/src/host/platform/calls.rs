@@ -1,6 +1,7 @@
 //! The game's calls: the key-value store, settings, leaderboards, telemetry, points and AI marks.
 
 use super::*;
+use crate::host::wire::{self, WireValue};
 
 pub(super) fn valid_key(key: &str) -> bool {
     (1..=64).contains(&key.len())
@@ -47,7 +48,7 @@ pub fn og_platform_store_set(world: u32, desc: Option<&[u8]>) -> Result<u32, Str
             "'{key}' is not a store key: 1 to 64 of letters, digits, '.', '_' and '-'"
         ));
     }
-    let value = d.value;
+    let value = d.value.to_json();
     let size = value.to_string().len();
     if size > MAX_VALUE {
         return Err(format!(
@@ -71,7 +72,7 @@ pub fn og_platform_load_settings(world: u32) -> u32 {
 }
 
 pub fn og_platform_save_settings(world: u32, value: &[u8]) -> Result<u32, String> {
-    let v = crate::host::wire::decode_value(Some(value))?;
+    let v = wire::decode::<WireValue>(Some(value), "value")?.to_json();
     if !v.is_object() {
         return Err("settings are an object: { volume: 0.8, ... }".into());
     }
@@ -135,7 +136,7 @@ pub fn og_platform_telemetry(world: u32, name: String, attrs: Option<&[u8]>) -> 
         ));
     }
     let attrs = match attrs {
-        Some(a) => crate::host::wire::decode_value(Some(a))?,
+        Some(a) => wire::decode::<WireValue>(Some(a), "attrs")?.to_json(),
         None => json!({}),
     };
     let Some(o) = attrs.as_object() else {

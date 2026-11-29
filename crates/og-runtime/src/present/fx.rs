@@ -6,8 +6,8 @@
 //! extraction it reads the world and never writes it.
 
 use crate::host::codec::{ColRow, Layout, Rec, Slot};
-use crate::host::wire::{self, FromJson, record};
-use crate::present::extract::{Hierarchy, RenderState};
+use crate::host::wire::{self, FromWire, record};
+use crate::present::extract::{Hierarchy, RenderState, read_resource};
 use glam::{Mat4, Vec2, Vec3};
 use og_core::IdMap;
 use og_ecs::{Entity, World};
@@ -348,43 +348,36 @@ pub(crate) fn light_masks(world: &World, layouts: &FxLayouts) -> IdMap<u64, u32>
 /// realtime light volumes): og.GlobalIllumination's `allowed`, where the
 /// presets write it, and the switch of a preset applied before the world
 /// had the resource (`FxState::gi_preset`).
-pub(crate) fn gi_allowed(gi: Option<&Value>, preset: Option<bool>) -> bool {
+pub(crate) fn gi_allowed(gi: Option<&record::GlobalIllumination>, preset: Option<bool>) -> bool {
     // A resource that does not read is skipped, as one not there.
-    gi.is_none_or(|g| record::GlobalIllumination::from_json(g).map_or(true, |g| g.allowed))
-        && preset.unwrap_or(true)
+    gi.is_none_or(|g| g.allowed) && preset.unwrap_or(true)
 }
 
-pub(crate) fn resource(world: &World, layout: Option<&Layout>) -> Option<Arc<Value>> {
-    let layout = layout?;
-    let id = world.id_by_name(&layout.schema).ok()?;
-    Some(layout.decode_kept(world.resource_bytes(id).ok()?))
+/// Typed rows in entity order, as [`kept_rows`] draws them.
+pub(crate) fn read_rows<T: FromWire + Default>(
+    world: &World,
+    layout: Option<&Layout>,
+) -> Vec<(u64, T)> {
+    read_rows_over(world, layout, T::default)
 }
 
-/// Decoded rows of one component in entity order: `(entity bits, value)`.
-pub(crate) fn rows(world: &World, layout: Option<&Layout>) -> Vec<(u64, Value)> {
-    let Some(layout) = layout else {
-        return Vec::new();
-    };
-    let rows = crate::present::extract::column_rows(world, layout);
-    let mut rows: Vec<_> = rows.iter().collect();
+/// Typed rows in entity order with extraction's per-call defaults.
+pub(crate) fn read_rows_over<T: FromWire>(
+    world: &World,
+    layout: Option<&Layout>,
+    base: impl Fn() -> T,
+) -> Vec<(u64, T)> {
+    let mut rows = crate::present::extract::read_rows_over(world, layout, base);
     og_core::sort::sort_by_key(&mut rows, |(e, _)| Entity::from_bits(*e).index());
-    let mut bytes = Vec::new();
-    rows.into_iter()
-        .map(|(e, row)| {
-            bytes.clear();
-            row.pack(&mut bytes);
-            (e, layout.decode(&bytes))
-        })
-        .collect()
+    rows
 }
 
-/// [`rows`] of a component extraction reads every frame whose rows are few
+/// Rows of a component extraction reads every frame whose rows are few
 /// and seldom change (the terrains and what they draw over them, the
 /// atmosphere's water, ropes, cloth, soft bodies, fluids and wind motors):
 /// each row's JSON is kept with its bytes ([`Layout::kept_rows`], shared by
 /// the layout's clones) and decoded again only when its bytes differ from
-/// those of the row at its place in the last read, as [`resource`] keeps a
-/// resource's. The same rows in the same order as [`rows`], each the JSON
+/// those of the row at its place in the last read. Each row is the JSON
 /// its bytes decode to; the kept rows are this read's, so a row gone is
 /// dropped with it (engine s110: decoding these rows, and dropping their
 /// JSON after, was most of terrain and atmosphere extraction on the web).

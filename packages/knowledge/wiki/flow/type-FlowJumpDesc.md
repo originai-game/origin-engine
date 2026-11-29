@@ -13,7 +13,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `node` | `string` | `""` | — | — | — | The flow node title to jump to. |
-| `vars` | `unknown` | `null` | — | — | — | Optional story variables to apply before entering `node` (null/omitted keeps current variables). |
+| `vars` | `WireValue` | `null` | — | — | — | Optional story variables to apply before entering `node` (null/omitted keeps current variables). |
 
 ```rust
 /// Jump a running flow to another node, optionally restoring story variables from a FlowCheckpoint (og.flow.jump).
@@ -22,7 +22,7 @@ pub struct FlowJumpDesc {
     /// The flow node title to jump to.
     pub node: String,
     /// Optional story variables to apply before entering `node` (null/omitted keeps current variables).
-    pub vars: Json,
+    pub vars: WireValue,
 }
 ```
 

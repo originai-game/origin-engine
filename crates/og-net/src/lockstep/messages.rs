@@ -174,7 +174,7 @@ impl Lockstep {
                     Some(bytes) => {
                         ds.diff = Some(
                             match (Snapshot::decode(&ds.local), Snapshot::decode(&bytes)) {
-                                (Ok(a), Ok(b)) => diff(&a, &b),
+                                (Ok(a), Ok(b)) => diff(&a, &b).into_json(),
                                 (Err(e), _) | (_, Err(e)) => json!({ "error": e }),
                             },
                         );

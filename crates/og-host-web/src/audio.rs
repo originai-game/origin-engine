@@ -21,11 +21,10 @@
 //!
 //! Structured results use OGWire except `og_web_audio_pump` (a
 //! Float32Array of interleaved stereo frames, empty when nothing is due),
-//! `og_web_audio_close` (whether a mixer was open),
-//! `og_web_audio_decode_jobs` (an Array) and `og_web_audio_put_decoded`
+//! `og_web_audio_close` (whether a mixer was open) and `og_web_audio_put_decoded`
 //! (whether the answer was taken).
 
-use og_api::wire::{self, HostAudioStats};
+use og_api::wire::{self, HostAudioStats, WebAudioDecodeJob};
 use og_audio::{Clock, Mixer};
 use og_core::IdMap;
 use og_runtime::host_impl::no_audio;
@@ -169,20 +168,24 @@ pub fn og_web_audio_insert_qoa(engine: u32, id: String, qoa: &[u8]) -> Vec<u8> {
 
 /// Up to `max` of the engine's decode jobs (og-audio `decode.rs`: the
 /// frames the decode-ahead and new sounds want), soonest needed first, for
-/// the decoder Worker: a flat Array `[key, frame, Uint8Array, ...]`, each
-/// Uint8Array a one-frame QOA file. Empty for an engine without audio.
+/// the decoder Worker: OGWire List<WebAudioDecodeJob>, each containing a
+/// one-frame QOA file. Empty for an engine without audio.
 #[wasm_bindgen]
-pub fn og_web_audio_decode_jobs(engine: u32, max: u32) -> js_sys::Array {
-    let out = js_sys::Array::new();
-    let Some(link) = og_audio::link(engine) else {
-        return out;
-    };
-    for job in link.bank().take_decode_jobs(max as usize) {
-        out.push(&JsValue::from(job.key));
-        out.push(&JsValue::from(job.frame));
-        out.push(&js_sys::Uint8Array::from(&job.qoa[..]));
-    }
-    out
+pub fn og_web_audio_decode_jobs(engine: u32, max: u32) -> Vec<u8> {
+    let jobs: Vec<WebAudioDecodeJob> = og_audio::link(engine)
+        .map(|link| {
+            link.bank()
+                .take_decode_jobs(max as usize)
+                .into_iter()
+                .map(|job| WebAudioDecodeJob {
+                    key: job.key,
+                    frame: job.frame,
+                    qoa: job.qoa,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    wire::encode_value(&jobs)
 }
 
 /// The decoder Worker's answer to job `key`: the frame's interleaved

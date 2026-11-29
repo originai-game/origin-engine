@@ -16,6 +16,7 @@ publish = ["og-records/publish"]
 [dependencies]
 og-records = { path = "../og-records" }
 glam = { workspace = true }
+serde = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 
 [dev-dependencies]

@@ -245,14 +245,14 @@ fn pick(
 One entity's published parameters: its tunable fields as `Component.field` keys.
 
 ```ts
-RuntimeProbe.entity(id: string): Readonly<Record<string, unknown>> | null
+RuntimeProbe.entity(id: string): Readonly<Record<string, WireValue>> | null
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `id` | `string` | no | The probe id. |
 
-**Returns** `Readonly<Record<string, unknown>> | null`: Null for an unknown entity.
+**Returns** `Readonly<Record<string, WireValue>> | null`: Null for an unknown entity.
 
 Binding symbol `og_runtime_probe_entity` · publish builds: kept
 
@@ -263,7 +263,7 @@ Binding symbol `og_runtime_probe_entity` · publish builds: kept
 fn entity(
     /// The probe id.
     id: String,
-) -> Option<Map<Json>>;
+) -> Option<Map<WireValue>>;
 ```
 
 <sub>Module `probe` line 1311</sub>
@@ -304,14 +304,14 @@ fn bounds(
 Move one tunable field for this run only; it applies within one frame. The probe never writes project files.
 
 ```ts
-RuntimeProbe.patch(id: string, parameter: string, value: unknown): boolean
+RuntimeProbe.patch(id: string, parameter: string, value: WireValue): boolean
 ```
 
 | Parameter | Type | Optional | Doc |
 |---|---|---|---|
 | `id` | `string` | no | The probe id. |
 | `parameter` | `string` | no | The field, as `Health.hp`. |
-| `value` | `unknown` | no | The new value. |
+| `value` | `WireValue` | no | The new value. |
 
 **Returns** `boolean`: False is a refusal.
 
@@ -326,7 +326,7 @@ fn patch(
     /// The field, as `Health.hp`.
     parameter: String,
     /// The new value.
-    value: Json,
+    value: WireValue,
 ) -> bool;
 ```
 

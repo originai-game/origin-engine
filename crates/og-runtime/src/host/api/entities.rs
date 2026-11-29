@@ -46,61 +46,37 @@ pub(crate) fn forget_name(eng: &Engine, e: Entity) {
     }
 }
 
-/// A desc's `parent` (SpawnDesc, of `call`): none when absent or null, else
-/// its number; anything else is refused as the runtime refuses a value that
-/// is not an entity where one is expected (generated/abi.ts `notEntity`).
-pub(super) fn spawn_parent(call: &str, desc: &Value) -> Result<Option<f64>, String> {
-    let pass = "pass the number world.spawn, world.find or a.entity(i) returned";
-    let what = match desc.get("parent") {
-        None | Some(Value::Null) => return Ok(None),
-        Some(Value::Number(n)) => return Ok(n.as_f64()),
-        Some(Value::Object(o)) if o.contains_key("ok") => {
-            "a Result, not an entity (world.spawn answers { ok, value }: pass its value)"
-                .to_string()
-        }
-        Some(Value::String(_)) => format!("a string, not an entity ({pass})"),
-        Some(Value::Bool(_)) => format!("a boolean, not an entity ({pass})"),
-        Some(_) => format!("an object, not an entity ({pass})"),
-    };
-    Err(format!("{call}: parent is {what}"))
-}
-
 /// [`spawn`] for the engine's own entities (a glTF's lights).
-pub(crate) fn spawn_entity(eng: &Engine, call: &str, desc: &Value) -> Result<Entity, String> {
+pub(crate) fn spawn_entity(
+    eng: &Engine,
+    call: &str,
+    desc: &wire::SpawnDesc,
+) -> Result<Entity, String> {
     spawn(eng, call, desc)
 }
 
-/// A SpawnDesc read from `desc` (of `call`): its parent checked first, so a
-/// value that is not an entity is refused as [`spawn_parent`] words it.
-pub(super) fn spawn_desc(call: &str, desc: &Value) -> Result<crate::host::wire::SpawnDesc, String> {
-    spawn_parent(call, desc)?;
-    wire::value(desc, "desc")
+/// A spawn's initial og.Transform, with the IDL defaults already applied.
+pub(super) fn spawn_transform(desc: &wire::SpawnDesc) -> Value {
+    use wire::ToJson;
+    json!({
+        "position": desc.position.to_json(),
+        "quaternion": desc.quaternion.to_json(),
+        "scale": desc.scale.to_json(),
+    })
 }
 
-/// The og.Transform fields a desc names (the layout's defaults for the rest).
-pub(super) fn spawn_transform(desc: &Value) -> Value {
-    let mut value = serde_json::Map::new();
-    for key in ["position", "quaternion", "scale"] {
-        if let Some(v) = desc.get(key).filter(|v| !v.is_null()) {
-            value.insert(key.to_string(), v.clone());
-        }
-    }
-    Value::Object(value)
-}
-
-pub(crate) fn spawn(eng: &Engine, call: &str, desc: &Value) -> Result<Entity, String> {
-    let d = spawn_desc(call, desc)?;
-    let name = d.name;
+pub(crate) fn spawn(eng: &Engine, _call: &str, d: &wire::SpawnDesc) -> Result<Entity, String> {
+    let name = &d.name;
     if !name.is_empty() {
-        World::validate_name(&name).map_err(err)?;
-        if name_taken(eng, &name, |e| eng.world().is_ok_and(|w| w.is_alive(e))) {
+        World::validate_name(name).map_err(err)?;
+        if name_taken(eng, name, |e| eng.world().is_ok_and(|w| w.is_alive(e))) {
             return Err(format!("an entity named '{name}' already exists"));
         }
     }
     let mut components = Vec::new();
     if !d.bare {
         let (layout, id) = component(eng, "og.Transform")?;
-        components.push((id, layout.encode(None, Some(&spawn_transform(desc)))?));
+        components.push((id, layout.encode(None, Some(&spawn_transform(d)))?));
     }
     if let Some(p) = d.parent.map(|p| p as f64) {
         let parent = entity(p)?;
@@ -113,7 +89,7 @@ pub(crate) fn spawn(eng: &Engine, call: &str, desc: &Value) -> Result<Entity, St
     before_structural(eng);
     let e = eng.world()?.spawn_bytes(components).map_err(err)?;
     if !name.is_empty() {
-        set_name(eng, e, &name);
+        set_name(eng, e, name);
     }
     eng.state
         .borrow_mut()
@@ -138,24 +114,23 @@ pub(super) fn spawn_in_system(
     eng: &Engine,
     f: &crate::engine::Frame,
     call: &str,
-    desc: &Value,
+    d: &wire::SpawnDesc,
 ) -> Result<Entity, String> {
-    let d = spawn_desc(call, desc)?;
-    let name = d.name;
+    let name = &d.name;
     if !name.is_empty() {
-        World::validate_name(&name).map_err(err)?;
+        World::validate_name(name).map_err(err)?;
     }
     // SAFETY: the frame is published while its system runs.
     if !name.is_empty()
-        && (name_taken(eng, &name, |e| unsafe { f.ctx() }.is_alive(e))
-            || eng.state.borrow().held_names.contains(&name))
+        && (name_taken(eng, name, |e| unsafe { f.ctx() }.is_alive(e))
+            || eng.state.borrow().held_names.contains(name))
     {
         return Err(format!("an entity named '{name}' already exists"));
     }
     let mut components = Vec::new();
     if !d.bare {
         let (layout, id) = running_record(eng, "og.Transform", RecordKind::Component)?;
-        components.push((id, layout.encode(None, Some(&spawn_transform(desc)))?));
+        components.push((id, layout.encode(None, Some(&spawn_transform(d)))?));
     }
     if let Some(p) = d.parent.map(|p| p as f64) {
         let (layout, id) = running_record(eng, "og.Parent", RecordKind::Component)?;
@@ -187,9 +162,9 @@ pub(super) fn spawn_in_system(
     if !name.is_empty() {
         // Into the world with the spawn, when the system returns: a
         // snapshot a later system takes this tick has it.
-        runtime_name(eng, e, &name);
+        runtime_name(eng, e, name);
         // SAFETY: as above.
-        unsafe { f.ctx() }.set_name(e, &name);
+        unsafe { f.ctx() }.set_name(e, name);
     }
     eng.state
         .borrow_mut()
@@ -202,13 +177,13 @@ pub fn og_world_spawn(world: u32, desc: Option<&[u8]>) -> Result<u64, String> {
     if let Some(f) = running(world) {
         return (|| {
             let eng = engine(world)?;
-            let desc = crate::host::wire::decode_value(desc)?;
+            let desc: wire::SpawnDesc = wire::decode(desc, "desc")?;
             spawn_in_system(&eng, f, "world.spawn", &desc).map(Entity::to_bits)
         })();
     }
     (|| {
         let eng = engine(world)?;
-        let desc = crate::host::wire::decode_value(desc)?;
+        let desc: wire::SpawnDesc = wire::decode(desc, "desc")?;
         spawn(&eng, "world.spawn", &desc).map(Entity::to_bits)
     })()
 }

@@ -62,7 +62,7 @@ pub(super) fn bark_view(
         bark: b.bark.clone(),
         seq: b.seq,
         key: b.key.clone(),
-        args,
+        args: args.into(),
         text,
         spans,
         speaker: SpeakerView {

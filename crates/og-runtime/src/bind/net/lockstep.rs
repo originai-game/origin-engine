@@ -3,32 +3,11 @@
 use super::*;
 
 pub fn og_net_submit(world: u32, input: Option<&[u8]>) -> Result<(), String> {
-    let d = crate::host::wire::decode_value(input)?;
-    let i: crate::host::wire::InputDesc = crate::host::wire::value(&d, "input")?;
-    // Only the fields given are written; the rest keep og.PlayerInput's defaults.
-    let mut fields = serde_json::Map::new();
-    for (k, v) in [
-        ("buttons", json!(i.buttons)),
-        ("x", json!(i.x)),
-        ("y", json!(i.y)),
-        ("aimX", json!(i.aim_x)),
-        ("aimY", json!(i.aim_y)),
-    ] {
-        if d.get(k).is_none_or(Value::is_null) {
-            continue;
+    let i: wire::InputDesc = wire::decode(input, "input")?;
+    for (k, v) in [("x", i.x), ("y", i.y), ("aimX", i.aim_x), ("aimY", i.aim_y)] {
+        if !v.is_finite() {
+            return Err(format!("{k} must be a finite number, got {v}"));
         }
-        if !v.as_f64().is_some_and(f64::is_finite) {
-            return Err(format!("{k} must be a finite number, got {}", d[k]));
-        }
-        fields.insert(k.into(), v);
-    }
-    if let Some(k) = d.as_object().and_then(|o| {
-        o.keys()
-            .find(|k| !matches!(k.as_str(), "buttons" | "x" | "y" | "aimX" | "aimY"))
-    }) {
-        return Err(format!(
-            "og.net.submit takes buttons, x, y, aimX and aimY; not '{k}'"
-        ));
     }
     if let Some(input) = with(world, |n| {
         (!n.shape.input.is_empty()).then(|| n.shape.input.clone())
@@ -44,7 +23,7 @@ pub fn og_net_submit(world: u32, input: Option<&[u8]>) -> Result<(), String> {
         Some(l) => l,
         None => return Err("og.PlayerInput is not registered in this world".into()),
     };
-    let bytes = layout.encode(None, Some(&Value::Object(fields)))?;
+    let bytes = layout.encode(None, Some(&i.to_json()))?;
     with(world, |n| n.ls.set_local(bytes));
     Ok(())
 }
@@ -56,15 +35,6 @@ pub(super) fn state_zero(engine: u32, name: &str) -> Vec<u8> {
         .and_then(|e| e.state.borrow().layouts.get(name).cloned())
         .and_then(|l| l.encode(None, None).ok())
         .unwrap_or_default()
-}
-
-/// A token's name: `{ kind, name }` (a token as JSON) or the name itself.
-pub(super) fn token_name(v: &Value) -> Option<String> {
-    match v {
-        Value::String(s) => Some(s.clone()),
-        Value::Object(o) => o.get("name").and_then(Value::as_str).map(str::to_string),
-        _ => None,
-    }
 }
 
 /// A game's own component that og.net.shape may name: registered, not the
@@ -127,18 +97,8 @@ pub fn og_net_shape(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     if with(world, |n| n.ls.running()) {
         return Err("og.net.shape: lockstep runs; set the shape before the room starts".into());
     }
-    let name = |k: &str, v: &Option<Value>| -> Result<Option<String>, String> {
-        match v {
-            None => Ok(None),
-            Some(v) => token_name(v)
-                .map(Some)
-                .ok_or_else(|| format!("og.net.shape's {k} is a component token, got {v}")),
-        }
-    };
-    let (input, command) = match (name("input", &d.input), name("command", &d.command)) {
-        (Ok(i), Ok(c)) => (i.unwrap_or_default(), c.unwrap_or_default()),
-        (Err(e), _) | (_, Err(e)) => return Err(e),
-    };
+    let input = d.input.map(|t| t.name).unwrap_or_default();
+    let command = d.command.map(|t| t.name).unwrap_or_default();
     let input = if input == PLAYER_INPUT {
         String::new()
     } else {
@@ -205,16 +165,14 @@ pub fn og_net_submit_input(world: u32, component: String, value: &[u8]) -> Resul
     if shape.input.is_empty() {
         return Err("og.net.submitInput needs og.net.shape's input; og.PlayerInput's is given with og.net.submit".into());
     }
-    let name =
-        token_name(&serde_json::from_str(&component).unwrap_or(Value::String(component.clone())))
-            .unwrap_or(component);
+    let name = component;
     if name != shape.input {
         return Err(format!(
             "og.net.submitInput takes '{}', og.net.shape's input; not '{name}'",
             shape.input
         ));
     }
-    let v = crate::host::wire::decode_value(Some(value))?;
+    let v = wire::decode::<wire::WireValue>(Some(value), "value")?.to_json();
     if v.get("player").is_some() || v.get("tick").is_some() {
         return Err("og.net.submitInput: `player` and `tick` are the engine's".into());
     }
@@ -233,9 +191,7 @@ pub fn og_net_submit_input(world: u32, component: String, value: &[u8]) -> Resul
 pub fn og_net_command(world: u32, component: String, value: &[u8]) -> Result<(), String> {
     let eng = engine_of(world)?;
     let shape = with(world, |n| n.shape.clone());
-    let name =
-        token_name(&serde_json::from_str(&component).unwrap_or(Value::String(component.clone())))
-            .unwrap_or(component);
+    let name = component;
     if shape.command.is_empty() {
         return Err(
             "og.net.command needs a command component: og.net.shape(world, { command: MyCommand })"
@@ -248,7 +204,7 @@ pub fn og_net_command(world: u32, component: String, value: &[u8]) -> Result<(),
             shape.command
         ));
     }
-    let v = crate::host::wire::decode_value(Some(value))?;
+    let v = wire::decode::<wire::WireValue>(Some(value), "value")?.to_json();
     if v.get("player").is_some() {
         return Err("og.net.command: `player` is the engine's (the seat that gave it)".into());
     }
@@ -273,16 +229,14 @@ pub fn og_net_command(world: u32, component: String, value: &[u8]) -> Result<(),
     })
 }
 
-pub fn og_net_commands(world: u32, component: String) -> Result<serde_json::Value, String> {
+pub fn og_net_commands(world: u32, component: String) -> Result<Vec<wire::WireValue>, String> {
     let (shape, eng) = {
         let e = engine_of(world)?;
         (with(world, |n| n.shape.clone()), e)
     };
-    let name =
-        token_name(&serde_json::from_str(&component).unwrap_or(Value::String(component.clone())))
-            .unwrap_or(component);
+    let name = component;
     if shape.command.is_empty() {
-        return Ok(json!([]));
+        return Ok(Vec::new());
     }
     if name != shape.command {
         return Err(format!(
@@ -323,11 +277,11 @@ pub fn og_net_commands(world: u32, component: String) -> Result<serde_json::Valu
         for c in list {
             {
                 let b = layout.encode(Some(&c), Some(&json!({ "player": seat })))?;
-                out.push(layout.decode(&b))
+                out.push(layout.decode(&b).into())
             }
         }
     }
-    Ok(Value::Array(out))
+    Ok(out)
 }
 
 pub fn og_net_status(world: u32) -> LockstepStatus {
@@ -377,8 +331,8 @@ pub fn og_net_status(world: u32) -> LockstepStatus {
 
 /// `v` read as `T`; `T`'s default when it is absent, `null` or of
 /// another type.
-pub(super) fn read<T: wire::FromJson + Default>(v: &Value) -> T {
-    wire::value(v, "").unwrap_or_default()
+pub(super) fn read<T: serde::de::DeserializeOwned + Default>(v: &Value) -> T {
+    serde_json::from_value(v.clone()).unwrap_or_default()
 }
 
 pub fn og_net_resimulating(world: u32) -> bool {

@@ -37,8 +37,7 @@ pub(crate) fn resource_value(eng: &Engine, name: &str) -> Result<Value, String> 
             return ctx.resource::<Rng>().map(|r| rng_json(&r)).map_err(err);
         }
         drop(st);
-        let (layout, id) = running_record(eng, name, RecordKind::Resource)?;
-        let bytes = ctx.resource_bytes(id).map_err(err)?;
+        let (layout, bytes) = resource_packed(eng, name)?;
         return Ok(layout.decode(&bytes));
     }
     let w = eng.world()?;
@@ -48,6 +47,35 @@ pub(crate) fn resource_value(eng: &Engine, name: &str) -> Result<Value, String> 
     if name == Rng::NAME {
         return w.resource::<Rng>().map(|r| rng_json(&r)).map_err(err);
     }
+    let (layout, bytes) = resource_packed(eng, name)?;
+    Ok(layout.decode(&bytes))
+}
+
+/// Generated typed read of a reflected resource with world.resource's access
+/// checks and lazy defaults, without a dynamic reflection intermediate.
+pub(crate) fn resource_read_typed<T: wire::FromWire + Default>(
+    eng: &Engine,
+    name: &str,
+) -> Result<T, String> {
+    let (layout, bytes) = resource_packed(eng, name)?;
+    layout.read(&bytes)
+}
+
+fn resource_packed(eng: &Engine, name: &str) -> Result<(Layout, Vec<u8>), String> {
+    if let Some(f) = running(eng.id) {
+        let st = eng.state.borrow();
+        let s = &st.systems[f.system];
+        if !s.reads.iter().chain(&s.writes).any(|r| r == name) {
+            drop(st);
+            return Err(undeclared(eng, f.system, "read", name));
+        }
+        drop(st);
+        let (layout, id) = running_record(eng, name, RecordKind::Resource)?;
+        // SAFETY: the frame is published while its system runs.
+        let bytes = unsafe { f.ctx() }.resource_bytes(id).map_err(err)?;
+        return Ok((layout, bytes));
+    }
+    let w = eng.world()?;
     let layout = eng
         .state
         .borrow()
@@ -60,16 +88,19 @@ pub(crate) fn resource_value(eng: &Engine, name: &str) -> Result<Value, String> 
     // read without registering it, so reading leaves the hash alone.
     let Ok(id) = w.id_by_name(name) else {
         if crate::engine::lazy::is_deferred(eng, name) {
-            return Ok(layout.decode(&layout.encode(None, None)?));
+            let bytes = layout.encode(None, None)?;
+            return Ok((layout, bytes));
         }
         return Err(format!("no type named '{name}'"));
     };
     let bytes = w.resource_bytes(id).map_err(err)?;
-    Ok(layout.decode(&bytes))
+    Ok((layout, bytes))
 }
 
-pub fn og_world_resource(world: u32, res: String) -> Result<serde_json::Value, String> {
-    engine(world).and_then(|eng| resource_value(&eng, &res))
+pub fn og_world_resource(world: u32, res: String) -> Result<wire::WireValue, String> {
+    engine(world)
+        .and_then(|eng| resource_value(&eng, &res))
+        .map(Into::into)
 }
 
 pub(super) fn event_layout(eng: &Engine, name: &str) -> Result<(Layout, og_ecs::SchemaId), String> {
@@ -95,8 +126,8 @@ pub(super) fn event_layout(eng: &Engine, name: &str) -> Result<(Layout, og_ecs::
 /// during the previous one), which the system must declare among its reads;
 /// between ticks, the events sent since the last tick, which the next tick
 /// delivers. The IDL answers a list, so a refusal is an empty list.
-pub fn og_world_events(world: u32, event: String) -> Vec<Value> {
-    let list = (|| -> Result<Vec<Value>, String> {
+pub fn og_world_events(world: u32, event: String) -> Vec<wire::WireValue> {
+    let list = (|| -> Result<Vec<wire::WireValue>, String> {
         let eng = engine(world)?;
         let bytes = if let Some(f) = running(world) {
             if crate::host::platform::is_platform_event(&event)
@@ -115,7 +146,7 @@ pub fn og_world_events(world: u32, event: String) -> Vec<Value> {
             let all = eng.world()?.pending_events_bytes(id).map_err(err)?;
             (layout, all)
         };
-        Ok(bytes.1.iter().map(|b| bytes.0.decode(b)).collect())
+        bytes.1.iter().map(|b| bytes.0.read(b)).collect()
     })();
     list.unwrap_or_default()
 }
@@ -129,8 +160,10 @@ pub fn og_world_emit(world: u32, event: String, payload: &[u8]) -> Result<(), St
             if !declared {
                 return Err(undeclared(&eng, f.system, "write", &event));
             }
-            let bytes =
-                layout.encode(None, Some(&crate::host::wire::decode_value(Some(payload))?))?;
+            let bytes = layout.encode(
+                None,
+                Some(&wire::decode::<wire::WireValue>(Some(payload), "payload")?.to_json()),
+            )?;
             // SAFETY: the frame is published while its system runs.
             unsafe { f.ctx() }
                 .send_bytes(id, &bytes)
@@ -140,7 +173,10 @@ pub fn og_world_emit(world: u32, event: String, payload: &[u8]) -> Result<(), St
     (|| {
         let eng = engine(world)?;
         let (layout, id) = event_layout(&eng, &event)?;
-        let bytes = layout.encode(None, Some(&crate::host::wire::decode_value(Some(payload))?))?;
+        let bytes = layout.encode(
+            None,
+            Some(&wire::decode::<wire::WireValue>(Some(payload), "payload")?.to_json()),
+        )?;
         eng.world()?.send_bytes(id, &bytes).map_err(err)
     })()
 }

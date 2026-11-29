@@ -18,7 +18,7 @@
 
 use crate::engine::{Engine, engine, queued_structural, running};
 use crate::host::codec::{ColRow, Key, Layout, Rec, Slot};
-use crate::host::wire::{FromJson, record};
+use crate::host::wire::{ToJson, record};
 use crate::present::extract::{Hierarchy, RenderState, column_rows};
 use glam::{Quat, Vec2, Vec3};
 use og_anim::{FlipbookSheet, FlipbookSystem};

@@ -422,21 +422,31 @@ impl Parse for ColumnAttr {
 }
 
 struct UnionAttr {
-    tag: String,
+    repr: UnionRepr,
 }
 
 impl Parse for UnionAttr {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         let key = Ident::parse_any(input)?;
+        if unraw(&key) == "primitive" && input.is_empty() {
+            return Ok(Self {
+                repr: UnionRepr::Primitive,
+            });
+        }
         if unraw(&key) != "tag" {
-            return Err(syn::Error::new(key.span(), "expected `tag = \"...\"`"));
+            return Err(syn::Error::new(
+                key.span(),
+                "expected `primitive` or `tag = \"...\"`",
+            ));
         }
         let _: Token![=] = input.parse()?;
         let s: syn::LitStr = input.parse()?;
         if !input.is_empty() {
             return Err(input.error("unexpected extra tokens"));
         }
-        Ok(Self { tag: s.value() })
+        Ok(Self {
+            repr: UnionRepr::Tagged(s.value()),
+        })
     }
 }
 
@@ -1212,7 +1222,7 @@ impl Loader {
         let name = unraw(&e.ident);
         let mut doc = Vec::new();
         let mut aliases = Vec::new();
-        let mut union_tag: Option<String> = None;
+        let mut union_repr: Option<UnionRepr> = None;
 
         for attr in &e.attrs {
             if let Some(d) = doc_attr(attr) {
@@ -1229,7 +1239,7 @@ impl Loader {
                     Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
                 },
                 "union" => match attr.parse_args::<UnionAttr>() {
-                    Ok(UnionAttr { tag }) => union_tag = Some(tag),
+                    Ok(UnionAttr { repr }) => union_repr = Some(repr),
                     Err(e) => self.error(line_of(attr.span(), offset), e.to_string()),
                 },
                 other => self.error(
@@ -1239,7 +1249,7 @@ impl Loader {
             }
         }
 
-        if let Some(tag) = union_tag {
+        if let Some(repr) = union_repr {
             let mut cases = Vec::new();
             for v in &e.variants {
                 cases.push(self.load_union_case(v, offset));
@@ -1248,7 +1258,7 @@ impl Loader {
                 name,
                 doc,
                 aliases,
-                tag,
+                repr,
                 cases,
                 line,
             }));
@@ -1334,12 +1344,16 @@ impl Loader {
         let payload = match &v.fields {
             SynFields::Unit => None,
             SynFields::Unnamed(u) if u.unnamed.len() == 1 => {
-                parse_type_ref(&u.unnamed[0].ty).map(|t| t.name().to_string())
+                let ty = parse_type_ref(&u.unnamed[0].ty);
+                if ty.is_none() {
+                    self.error(vline, "union payload must be a type reference");
+                }
+                ty
             }
             _ => {
                 self.error(
                     vline,
-                    "union case payload must be a single struct name `case(Payload)`",
+                    "union case payload must be a single type `case(Payload)`",
                 );
                 None
             }

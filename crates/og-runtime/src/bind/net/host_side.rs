@@ -3,10 +3,8 @@
 use super::*;
 
 /// `og_room_take`: the ops since the last call, oldest first.
-pub fn og_room_take(engine: u32) -> String {
-    with(engine, |n| {
-        Value::Array(std::mem::take(&mut n.outbox)).to_string()
-    })
+pub fn og_room_take(engine: u32) -> Vec<RoomHostOp> {
+    with(engine, |n| std::mem::take(&mut n.outbox))
 }
 
 /// `og_room_set_host`: what carries the rooms, and with `join` the room a
@@ -15,10 +13,8 @@ pub fn og_room_take(engine: u32) -> String {
 /// same og.RoomJoined as for its own roomJoin, and a roomJoin of its own
 /// meanwhile is refused as one already being joined. Without a host, or
 /// with a malformed id, og.RoomJoined says why.
-pub fn og_room_set_host(engine: u32, info: String) {
-    let v: Value = serde_json::from_str(&info).unwrap_or(Value::Null);
-    let host = v["host"].as_str().unwrap_or("none").to_string();
-    let join = v["join"].as_str().unwrap_or("").to_string();
+pub fn og_room_set_host(engine: u32, info: &[u8]) -> Result<(), String> {
+    let RoomHostInfo { host, join } = wire::decode(Some(info), "info")?;
     with(engine, |n| {
         n.host = host;
         if join.is_empty() || n.link == join {
@@ -50,22 +46,47 @@ pub fn og_room_set_host(engine: u32, info: String) {
         match can_join(n) {
             Ok(()) => {
                 n.stage = Stage::Joining;
-                n.outbox.push(protocol::join(&join, ""));
+                n.outbox.push(RoomHostOp::Join(RoomHostJoin {
+                    room: join,
+                    name: String::new(),
+                }));
             }
             Err(e) => n
                 .pending
                 .push(refused(format!("the Play link's room '{join}': {e}"))),
         }
     });
+    Ok(())
 }
 
 /// `og_room_deliver`: one event from the host.
-pub fn og_room_deliver(engine: u32, event: String) -> bool {
-    let Ok(v) = serde_json::from_str::<Value>(&event) else {
-        return false;
-    };
-    let Ok(e) = Event::parse(&v) else {
-        return false;
+pub fn og_room_deliver(engine: u32, event: &[u8]) -> Result<(), String> {
+    let event: RoomHostEvent = wire::decode(Some(event), "event")?;
+    let e = match event {
+        RoomHostEvent::Joined(e) => Event::Joined {
+            room: e.room,
+            peer: e.peer,
+            peers: e.peers.into_iter().map(|p| (p.peer, p.name)).collect(),
+        },
+        RoomHostEvent::PeerJoined(e) => Event::PeerJoined {
+            peer: e.peer,
+            name: e.name,
+            was: e.was,
+        },
+        RoomHostEvent::PeerLeft(e) => Event::PeerLeft { peer: e.peer },
+        RoomHostEvent::Message(e) => Event::Message {
+            from: e.from,
+            channel: e.channel,
+            payload: e
+                .bytes
+                .map_or_else(|| Payload::Json(e.data.to_json()), Payload::Bytes),
+        },
+        RoomHostEvent::Left(e) => Event::Left { reason: e.reason },
+        RoomHostEvent::Error(e) => Event::Error {
+            op: e.op,
+            code: e.code,
+            message: e.message,
+        },
     };
     let tick = tick_of(engine);
     with(engine, |n| {
@@ -152,5 +173,5 @@ pub fn og_room_deliver(engine: u32, event: String) -> bool {
         }
         flush(engine, n, tick);
     });
-    true
+    Ok(())
 }

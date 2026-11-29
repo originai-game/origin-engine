@@ -463,8 +463,8 @@ fn r2(x: f64) -> f64 {
     (x * 100.0).round() / 100.0 + 0.0
 }
 
-/// The report of the rows recorded so far, as JSON and text:
-/// `{ json, text }`. `budgets` is a JSON object of line name to the most
+/// The report of the rows recorded so far, as typed data and text:
+/// `{ json, text }`. `budgets` maps a line name to the most
 /// milliseconds its median may take (`"gpu frame"`, `"gpu <pass>"`, a
 /// [`CPU`] line, `"frame interval"`); a line over its budget is flagged.
 pub fn report(
@@ -654,8 +654,7 @@ pub fn report(
 }
 
 /// The frames recorded since the last call, binned (field telemetry's
-/// `frames`, docs/web-export.md §Telemetry), as JSON `{ count, ms, bins,
-/// interval, work, hitches, longHitches, max }`, or `null` while the
+/// `frames`, docs/web-export.md §Telemetry), as a typed record, or `None` while the
 /// record is off. Only real frames with an interval count; the counts
 /// start again.
 pub fn take_frames(engine: u32) -> Option<og_api::wire::EnginePerfFrames> {

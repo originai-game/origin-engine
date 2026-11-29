@@ -11,7 +11,7 @@ The game's own facts for the probe's state(): a small JSON object, computed from
 Game code supplies this function.
 
 ```ts
-type FactsFn = (world: World) => unknown
+type FactsFn = (world: World) => WireValue
 ```
 
 | Parameter | Type | Optional | Doc |
@@ -24,8 +24,8 @@ type FactsFn = (world: World) => unknown
 pub fn FactsFn(
     /// The world, read only.
     world: World,
-) -> Json {
+) -> WireValue {
 }
 ```
 
-<sub>Module `game` line 396</sub>
+<sub>Module `game` line 484</sub>

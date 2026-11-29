@@ -1666,7 +1666,7 @@ pub fn setMaterialShader(
 ) -> Result<Void> {
 }
 
-/// Set a parameter of a shader material, by the name its shader declares: a number for float, two to four for vec2, vec3, vec4 and color.
+/// Set a parameter of a shader material, by the name its shader declares: a list with one number for float, two to four for vec2, vec3, vec4 and color.
 #[og::returns(
     "Refused for a material without a shader or a parameter its shader does not declare."
 )]

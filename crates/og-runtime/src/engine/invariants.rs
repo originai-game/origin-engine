@@ -20,6 +20,7 @@
 //! and placed at the record and field (`finite Health.hp`, `Health.hp`).
 
 use crate::engine::Engine;
+use crate::host::wire::ToJson;
 use og_core::FieldType;
 use og_core::reflect::Scalar;
 use og_ecs::{Entity, SchemaId, World};
@@ -460,7 +461,7 @@ pub fn og_assert_record(world: u32, record: &[u8]) -> u32 {
         location: r.location,
         condition,
         key: r.key,
-        details: r.details,
+        details: r.details.to_json(),
         tick: u64::from(r.tick),
         declared: r.declared,
     });

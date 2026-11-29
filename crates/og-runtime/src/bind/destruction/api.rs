@@ -3,11 +3,15 @@
 //! system, through its declared access.
 
 use super::*;
-use crate::host::api::{og_world_alive, og_world_get, og_world_has};
+use crate::host::api::{og_world_alive, og_world_has};
 
 /// `e`'s row of `name`, read as world.get reads it.
-pub(super) fn row_of<T: FromJson>(world: u32, name: &str, e: Entity) -> Result<T, String> {
-    T::from_json(&og_world_get(world, e.to_bits() as f64, name.into())?)
+pub(super) fn row_of<T: wire::FromWire + Default>(
+    world: u32,
+    name: &str,
+    e: Entity,
+) -> Result<T, String> {
+    crate::host::api::component_read_typed(world, e.to_bits() as f64, name)
 }
 
 /// The og.Destructible `e` names: itself, or the one its og.Chunk is of.

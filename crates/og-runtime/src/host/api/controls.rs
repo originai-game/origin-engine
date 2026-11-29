@@ -1,7 +1,7 @@
 //! Transform, random, audio, input and camera binding calls.
 
 use super::*;
-use crate::host::wire::{FromJson, record};
+use crate::host::wire::record;
 
 // ── transform ───────────────────────────────────────────────────────────────
 
@@ -715,7 +715,7 @@ fn surface_size(eng: &Engine) -> (f32, f32) {
 pub fn og_camera_look_at(world: u32, target: &[u8]) {
     let _ = (|| -> Result<(), String> {
         let eng = engine(world)?;
-        let cam = record::Camera::from_json(&resource_value(&eng, "og.Camera")?)?;
+        let cam: record::Camera = resource_read_typed(&eng, "og.Camera")?;
         let q = og_core::facing::camera_look(
             cam.position,
             wire::decode(Some(target), "target")?,
@@ -728,7 +728,7 @@ pub fn og_camera_look_at(world: u32, target: &[u8]) {
 }
 
 fn view_proj(eng: &Engine) -> Result<(glam::Mat4, glam::Mat4, f32, f32), String> {
-    let cam = record::Camera::from_json(&resource_value(eng, "og.Camera")?)?;
+    let cam: record::Camera = resource_read_typed(eng, "og.Camera")?;
     let (w, h) = surface_size(eng);
     let vp = camera_view_proj(&cam, w, h);
     Ok((vp, vp.inverse(), w, h))
@@ -737,7 +737,17 @@ fn view_proj(eng: &Engine) -> Result<(glam::Mat4, glam::Mat4, f32, f32), String>
 /// [`camera_of`] of og.Camera's JSON (a value that is not one: the default
 /// camera).
 pub(crate) fn camera_view(cam: &Value, w: f32, h: f32) -> og_ui_next::view::WorldView {
-    camera_of(&record::Camera::from_json(cam).unwrap_or_default(), w, h)
+    let camera = (|| {
+        let decl = og_api::host::RECORDS
+            .iter()
+            .find(|decl| decl.schema == "og.Camera")
+            .ok_or("og.Camera has no reflected declaration")?;
+        let layout = Layout::from_decl(decl)?;
+        let bytes = layout.encode(None, Some(cam))?;
+        layout.read::<record::Camera>(&bytes)
+    })()
+    .unwrap_or_default();
+    camera_of(&camera, w, h)
 }
 
 /// og.Camera's projection times view on a `w`×`h` surface, and its eye,

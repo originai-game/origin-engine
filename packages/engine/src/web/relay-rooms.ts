@@ -39,6 +39,8 @@
 // plain `ws://`, so a public one sits behind a TLS proxy.
 
 import type { RoomProvider } from "../provider.ts";
+import type { RoomHostEvent, RoomHostOp } from "@origingame/engine";
+import { roomEventFromJson, roomOpToJson } from "../room-transport.ts";
 
 /** The web relay room provider, and what its page may do with it. */
 export interface RelayRooms extends RoomProvider {
@@ -73,7 +75,7 @@ const RECONNECT_FIRST_MS = 250;
 const RECONNECT_MAX_MS = 4000;
 const RECONNECT_WINDOW_MS = 30_000;
 
-type Op = Record<string, unknown>;
+type Op = RoomHostOp;
 
 /** The page's timers, written out as the socket is: a game's type check has no DOM. */
 const timers = globalThis as unknown as { setTimeout(f: () => void, ms: number): unknown; clearTimeout(timer: unknown): void };
@@ -93,14 +95,14 @@ export function relayRooms(url: string, options: { readonly WebSocket?: SocketFa
   const base = `${parts[1]}/`;
   let state: RelayRooms["state"] = "connecting";
   let closing = false;
-  let deliver: ((events: unknown[]) => void) | null = null;
+  let deliver: ((events: RoomHostEvent[]) => void) | null = null;
   /** Events heard before the page gave a deliver (a room joined by the URL's path). */
-  const early: unknown[] = [];
+  const early: RoomHostEvent[] = [];
   /** Ops made while a socket opens that nothing is asked of again (the first, or one a later ask opened). */
   const waiting: Op[] = [];
   let socket: InstanceType<SocketFactory> | null = null;
   /** The create, join or quick the relay has not answered yet (the path's room: the relay joined it as the socket opened). */
-  let asked: Op | null = /^[A-Za-z0-9._-]{1,64}$/.test(parts[2]!) ? { op: "join", room: parts[2], name: "" } : null;
+  let asked: Op | null = /^[A-Za-z0-9._-]{1,64}$/.test(parts[2]!) ? { op: "join", room: parts[2]!, name: "" } : null;
   /** The room this peer is in, its number and name there and a quick play room's key. */
   let room: { id: string; peer: number; name: string; key?: string } | null = null;
   /** A leave is on its way: `left` answers. */
@@ -110,12 +112,12 @@ export function relayRooms(url: string, options: { readonly WebSocket?: SocketFa
   /** While a lost connection is tried again: when that ends, the next wait and its timer. */
   let mending: { until: number; wait: number; why: string; timer?: unknown } | null = null;
 
-  const emit = (events: unknown[]) => {
+  const emit = (events: RoomHostEvent[]) => {
     if (events.length === 0) return;
     if (deliver) deliver(events);
     else early.push(...events);
   };
-  const offline = (op: Op, message: string) => ({ type: "error", op: String(op["op"]), code: "offline", message });
+  const offline = (op: Op, message: string): RoomHostEvent => ({ type: "error", op: op.op, code: "offline", message });
   const refuse = (ops: readonly Op[], message: string) => emit(ops.filter((o) => ASKS.has(String(o["op"]))).map((o) => offline(o, message)));
   /** This peer is in no room and asks for none any more: the engine hears `left` if it was in one or waiting for one. */
   const gone = (why: string) => {
@@ -131,7 +133,7 @@ export function relayRooms(url: string, options: { readonly WebSocket?: SocketFa
       if (!room) asked = op;
     } else if (kind === "leave") leaving = true;
     else if (rejoining) return;
-    to.send(JSON.stringify(op));
+    to.send(JSON.stringify(roomOpToJson(op)));
   };
   /** An op while the lost connection is tried again. */
   const away = (op: Op) => {
@@ -143,9 +145,11 @@ export function relayRooms(url: string, options: { readonly WebSocket?: SocketFa
   };
   /** An event from the relay: noted, and passed on to the engine. */
   const hear = (event: unknown) => {
+    const typed = roomEventFromJson(event);
+    if (!typed) return;
     const e = (event ?? {}) as Record<string, unknown>;
     if (e["type"] === "joined") {
-      const name = asked ? String(asked["name"] ?? "") : (room?.name ?? "");
+      const name = asked && "name" in asked ? asked.name : (room?.name ?? "");
       room = { id: String(e["room"] ?? ""), peer: Number(e["peer"] ?? 0), name, ...(typeof e["key"] === "string" ? { key: e["key"] } : {}) };
       asked = null;
       rejoining = false;
@@ -157,7 +161,7 @@ export function relayRooms(url: string, options: { readonly WebSocket?: SocketFa
       if (rejoining) return gone(`the relay connection was lost, and room '${room?.id}' did not take this peer back (${String(e["code"])}: ${String(e["message"])})`);
       if (!room) asked = null;
     }
-    emit([event]);
+    emit([typed]);
   };
 
   /** Opens a socket to `target`. `fresh`: nothing is asked of it again (what waits goes as it is), else it stands for the lost one. */
@@ -177,7 +181,7 @@ export function relayRooms(url: string, options: { readonly WebSocket?: SocketFa
         else if (room) {
           rejoining = true;
           s.send(JSON.stringify({ op: "join", room: room.id, name: room.name, was: room.peer, ...(room.key === undefined ? {} : { key: room.key }) }));
-        } else if (asked) s.send(JSON.stringify(asked));
+        } else if (asked) s.send(JSON.stringify(roomOpToJson(asked)));
       }
       if (closing) finish();
     };

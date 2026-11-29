@@ -8,12 +8,12 @@
 //! - `src/generated/glue.rs` (`og api gen`) holds one entry per symbol,
 //!   `fn(args: *const OgValue, out: *mut OgValue)`, and `SYMBOLS`, the table
 //!   [`og_c_symbols`] hands the shell.
-//! - An answer's memory (a string, bytes, an array, views) is this host's
+//! - An answer's memory (a string, bytes or an array) is this host's
 //!   and stays valid until the next entry is called on the thread: the
 //!   shell copies it into its engine's values first.
-//! - Column views alias engine memory, one `OgColumn` per field; before a
-//!   column moves the host calls the shell's `invalidate`, which detaches
-//!   the buffers it made over them.
+//! - Column metadata is OGWire Result<List<MemoryColumn>>; column views
+//!   alias engine memory. Before a column moves the host calls the shell's
+//!   `invalidate`, which detaches the buffers it made over them.
 //! - The shared buffer is this host's memory, installed once per thread.
 
 #[doc(hidden)]
@@ -38,7 +38,7 @@ use std::rc::Rc;
 #[derive(Clone, Copy)]
 pub struct OgValue {
     pub tag: u32,
-    /// Elements behind `ptr` (bytes, words or columns).
+    /// Elements behind `ptr` (bytes or words).
     pub len: u32,
     /// A bool (0 or 1), a number or a handle.
     pub num: f64,
@@ -52,10 +52,6 @@ pub const OG_NUMBER: u32 = 2;
 pub const OG_STRING: u32 = 3;
 /// A `Uint8Array`, `len` bytes.
 pub const OG_BYTES: u32 = 4;
-/// A `Uint32Array`, `len` words.
-pub const OG_U32_ARRAY: u32 = 5;
-/// Column views: `len` `OgColumn`s.
-pub const OG_VIEWS: u32 = 6;
 /// The dispatcher: `ptr` is an `OgDispatcher` the shell keeps alive.
 pub const OG_FUNCTION: u32 = 7;
 /// The shared buffer: `len` is its size in bytes.
@@ -83,14 +79,6 @@ impl OgValue {
         let bytes = unsafe { std::slice::from_raw_parts(self.ptr.cast::<u8>(), self.len as usize) };
         String::from_utf8_lossy(bytes).into_owned()
     }
-}
-
-/// One column handed to the shell: `len` bytes at `ptr`.
-#[repr(C)]
-pub struct OgColumn {
-    pub ptr: *mut u8,
-    pub len: usize,
-    pub writable: bool,
 }
 
 /// The shell's dispatcher (`og_host_set_dispatcher`).
@@ -140,8 +128,6 @@ static HEAP: og_runtime::CountingAlloc<std::alloc::System> =
     og_runtime::CountingAlloc(std::alloc::System);
 
 pub struct CHost;
-pub struct CArray(pub Vec<u32>);
-pub struct CViews(pub Vec<ColumnPtr>);
 pub struct CFunction(pub *const OgDispatcher);
 pub struct CBytes(pub Vec<u8>);
 pub struct CShared;
@@ -154,8 +140,7 @@ impl std::ops::Deref for CBytes {
 }
 
 impl Wire for CHost {
-    type Array = CArray;
-    type Views = CViews;
+    type Views = CBytes;
     type Function = CFunction;
     type Bytes = CBytes;
     type Shared = CShared;
@@ -167,11 +152,31 @@ impl HostWire for CHost {
             dispatcher: dispatcher.0,
         }));
     }
-    fn array(values: Vec<u32>) -> CArray {
-        CArray(values)
-    }
-    fn views(columns: Result<Vec<ColumnPtr>, String>) -> CViews {
-        CViews(columns.unwrap_or_default())
+    fn views(columns: Result<Vec<ColumnPtr>, String>) -> CBytes {
+        CBytes(rt::wire::encode_result(columns.and_then(|cols| {
+            let metadata = cols
+                .iter()
+                .map(|c| {
+                    let address = c.ptr as usize as u64;
+                    if address > (1u64 << 53) - 1 {
+                        return Err(
+                            "column address exceeds JavaScript's exact integer range".into()
+                        );
+                    }
+                    Ok(rt::wire::MemoryColumn {
+                        address: address as f64,
+                        length: u32::try_from(c.len)
+                            .map_err(|_| "column length exceeds uint32".to_string())?,
+                        writable: c.writable,
+                    })
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            BORROWED_COLUMNS.with(|b| {
+                b.borrow_mut()
+                    .extend(cols.iter().map(|c| (c.ptr as usize, c.len)));
+            });
+            Ok(metadata)
+        })))
     }
     fn shared() -> CShared {
         CShared
@@ -227,6 +232,9 @@ impl Hooks for CHooks {
     }
 
     fn invalidate_views(&self, moving: bool) {
+        if moving {
+            BORROWED_COLUMNS.with(|b| b.borrow_mut().clear());
+        }
         let d = unsafe { &*self.dispatcher };
         unsafe { (d.invalidate)(d.ctx, moving) };
     }
@@ -315,12 +323,31 @@ enum Kept {
     None,
     Text(String),
     Bytes(Vec<u8>),
-    Words(Vec<u32>),
-    Columns(Vec<OgColumn>),
 }
 
 thread_local! {
     static ANSWER: RefCell<Kept> = const { RefCell::new(Kept::None) };
+    static BORROWED_COLUMNS: RefCell<std::collections::BTreeSet<(usize, usize)>> = const { RefCell::new(std::collections::BTreeSet::new()) };
+}
+
+/// Resolve only live engine-issued column memory, never an arbitrary JS address.
+#[unsafe(no_mangle)]
+pub extern "C" fn og_c_column(address: f64, length: u32) -> *mut u8 {
+    if !address.is_finite()
+        || address < 0.0
+        || address.fract() != 0.0
+        || address > 9007199254740991.0
+    {
+        return std::ptr::null_mut();
+    }
+    let key = (address as usize, length as usize);
+    BORROWED_COLUMNS.with(|b| {
+        if b.borrow().contains(&key) {
+            key.0 as *mut u8
+        } else {
+            std::ptr::null_mut()
+        }
+    })
 }
 
 /// A wire type written to an `OgValue`.
@@ -337,8 +364,6 @@ fn keep(k: Kept, tag: u32, len: usize, out: *mut OgValue) {
         let ptr: *const c_void = match &*a {
             Kept::Text(s) => s.as_ptr().cast(),
             Kept::Bytes(b) => b.as_ptr().cast(),
-            Kept::Words(w) => w.as_ptr().cast(),
-            Kept::Columns(c) => c.as_ptr().cast(),
             Kept::None => std::ptr::null(),
         };
         // SAFETY: the caller's `out`.
@@ -394,27 +419,6 @@ impl IntoC for CBytes {
     unsafe fn into_c(self, out: *mut OgValue) {
         let len = self.0.len();
         keep(Kept::Bytes(self.0), OG_BYTES, len, out);
-    }
-}
-impl IntoC for CArray {
-    unsafe fn into_c(self, out: *mut OgValue) {
-        let len = self.0.len();
-        keep(Kept::Words(self.0), OG_U32_ARRAY, len, out);
-    }
-}
-impl IntoC for CViews {
-    unsafe fn into_c(self, out: *mut OgValue) {
-        let cols: Vec<OgColumn> = self
-            .0
-            .iter()
-            .map(|c| OgColumn {
-                ptr: c.ptr,
-                len: c.len,
-                writable: c.writable,
-            })
-            .collect();
-        let len = cols.len();
-        keep(Kept::Columns(cols), OG_VIEWS, len, out);
     }
 }
 impl IntoC for CShared {

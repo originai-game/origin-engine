@@ -8,6 +8,7 @@ use crate::{
     DECODED_IMAGES, FETCHER, FILES, IMAGE_DECODER, INFLATED, INFLATER, ORPHANED, PERFORMANCE,
     REQUESTED, VIDEO,
 };
+use og_api::wire;
 use og_runtime::{Dispatch, Fetch, Hooks};
 use wasm_bindgen::prelude::*;
 
@@ -139,9 +140,9 @@ impl Hooks for WebHooks {
     fn prefetch_modules(&self, modules: &[String]) {
         crate::MODULE_PREFETCHER.with(|f| {
             if let Some(prefetch) = &*f.borrow() {
-                let names: js_sys::Array = modules.iter().map(|m| JsValue::from_str(m)).collect();
+                let names = wire::encode_value(modules);
                 // A failed prefetch is the first call's to load or report.
-                let _ = prefetch.call1(&JsValue::NULL, &names);
+                let _ = prefetch.call1(&JsValue::NULL, &js_sys::Uint8Array::from(names.as_slice()));
             }
         });
     }
@@ -212,16 +213,17 @@ impl Hooks for WebHooks {
             let Some(h) = &*v.borrow() else {
                 return false;
             };
-            let args = js_sys::Array::new();
-            args.push(&JsValue::from_f64(stream as f64));
-            args.push(&JsValue::from(size.0));
-            args.push(&JsValue::from(size.1));
-            args.push(&JsValue::from_str(codec));
-            args.push(&js_sys::Uint8Array::from(config));
-            args.push(&js_sys::Uint32Array::from(table));
-            args.push(&JsValue::from(chunk_frames));
+            let index = wire::encode_value(&wire::WebVideoStreamIndex {
+                key: stream as f64,
+                width: size.0,
+                height: size.1,
+                codec: codec.to_string(),
+                config: config.to_vec(),
+                table: table.to_vec(),
+                chunk_frames,
+            });
             h.stream
-                .apply(&JsValue::NULL, &args)
+                .call1(&JsValue::NULL, &js_sys::Uint8Array::from(index.as_slice()))
                 .ok()
                 .and_then(|r| r.as_bool())
                 .unwrap_or(false)

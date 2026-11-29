@@ -5,7 +5,7 @@
 //! `RngStream` is): its world, its tween handle, its defaults and its last
 //! refusal. The timeline itself is og.tween's state, so snapshots cover it.
 
-use super::tweens::{component_schema, ease_of, has, lanes, required, token_name};
+use super::tweens::{component_schema, ease_of, has, lanes, required};
 use super::*;
 use crate::engine::HANDLES;
 use crate::host::wire::{
@@ -111,8 +111,10 @@ fn repeat_of(n: i32) -> Result<i32, String> {
 pub fn og_tween_timeline(world: u32, desc: Option<&[u8]>) -> u32 {
     let made = (|| -> Result<(u32, Option<String>), String> {
         let eng = engine(world)?;
-        let raw = crate::host::wire::decode_value(desc)?;
-        let (d, read) = match crate::host::wire::value::<TimelineDesc>(&raw, "desc") {
+        // A malformed packet makes no timeline; valid but refused settings
+        // still create one with its defaults and the refusal recorded.
+        crate::host::wire::decode::<crate::host::wire::WireValue>(desc, "desc")?;
+        let (d, read) = match crate::host::wire::decode::<TimelineDesc>(desc, "desc") {
             Ok(d) => (d, Ok(())),
             Err(e) => (TimelineDesc::default(), Err(e)),
         };
@@ -254,8 +256,7 @@ fn tweens(
         .component
         .as_ref()
         .or(defaults.component.as_ref())
-        .map_or(Some("og.Transform".to_string()), token_name)
-        .ok_or("vars.component is a component token, such as og.Sprite")?;
+        .map_or_else(|| "og.Transform".to_string(), |t| t.name.clone());
     let (index, schema) = component_schema(eng, &component)?;
     if v.field.is_empty() {
         return Err("vars.field names the field, such as `position.y`".into());

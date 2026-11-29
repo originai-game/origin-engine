@@ -5,11 +5,13 @@
 
 import type { HostAbi } from "../generated/abi.ts";
 import { ARRAYS, type ColumnArray, type HostBinding } from "../runtime.ts";
+import type { MemoryColumn } from "../../types/index.d.ts";
+import type { Result } from "../runtime/result.ts";
+import { decodeWire } from "../runtime/wire.ts";
 
-declare const __og_host: HostAbi<Uint32Array, unknown>;
+declare const __og_host: HostAbi<unknown>;
 declare const __og_now: () => number;
-
-const arrays = new WeakMap<ArrayBuffer, ColumnArray>();
+declare const __og_column: (address: number, length: number) => ArrayBuffer;
 
 /** The shell's host as the runtime binds it; Hermes has no `performance`, so the shell's clock stands in. */
 export function hermesBinding(): HostBinding {
@@ -17,19 +19,32 @@ export function hermesBinding(): HostBinding {
   g.performance ??= { now: __og_now };
   const abi = __og_host;
   let shared: ArrayBuffer | null = null;
+  const arrays = new Map<number, ColumnArray>();
   return {
     abi,
     name: "hermes",
     shared: () => ({ buffer: (shared ??= abi.og_host_shared() as ArrayBuffer), offset: 0 }),
-    // Column views are ArrayBuffers over engine memory, one per field; each
-    // keeps its typed array while the shell has not detached it.
-    columns(raw, kinds) {
-      if (!Array.isArray(raw) || raw.length === 0) return null;
-      return (raw as ArrayBuffer[]).map((buffer, i) => {
-        const known = arrays.get(buffer);
-        if (known) return known;
-        const made = new ARRAYS[kinds[i]!.array](buffer);
-        arrays.set(buffer, made);
+    // Only the metadata crosses OGWire. The scalar bridge borrows each
+    // column's memory and the shell detaches it before that memory moves.
+    columns(raw, kinds, count) {
+      const answer = decodeWire<Result<MemoryColumn[]>>(raw as Uint8Array);
+      if (!answer.ok) return null;
+      const columns = answer.value;
+      if (columns.length !== kinds.length) throw new Error("column metadata does not match the reflected fields");
+      if (arrays.size > 4096) arrays.clear();
+      return columns.map((column, i) => {
+        const kind = kinds[i]!;
+        const ctor = ARRAYS[kind.array];
+        const length = count * kind.stride;
+        if (!Number.isSafeInteger(column.address) || column.address < 0 ||
+            column.length !== length * ctor.BYTES_PER_ELEMENT) {
+          throw new Error("column metadata does not match the reflected byte length");
+        }
+        const known = arrays.get(column.address);
+        if (known && known.buffer.byteLength === column.length &&
+            known.length === length && known.constructor === ctor) return known;
+        const made = new ctor(__og_column(column.address, column.length));
+        arrays.set(column.address, made);
         return made;
       });
     },

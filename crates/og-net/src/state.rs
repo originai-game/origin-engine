@@ -789,6 +789,36 @@ fn field_changes(
     out
 }
 
+/// A replay comparison. Changes carry reflected record values or a module's
+/// own report; the envelope is independent of its external serialization.
+pub struct SnapshotDiff {
+    pub differs: bool,
+    pub components: Vec<Value>,
+    pub only_local: Vec<String>,
+    pub only_remote: Vec<String>,
+    pub resources: Vec<Value>,
+    pub events: Vec<Value>,
+    pub blocks: Vec<Value>,
+    pub allocator: bool,
+    pub truncated: usize,
+}
+
+impl SnapshotDiff {
+    /// The external probe's desync report (JSON-RPC, not the host ABI).
+    pub fn into_json(self) -> Value {
+        json!({
+            "differs": self.differs,
+            "components": self.components,
+            "entities": { "onlyLocal": self.only_local, "onlyRemote": self.only_remote },
+            "resources": self.resources,
+            "events": self.events,
+            "blocks": self.blocks,
+            "allocator": self.allocator,
+            "truncated": self.truncated,
+        })
+    }
+}
+
 /// What differs between this peer's snapshot (`local`) and another's
 /// (`remote`) of the same tick, leaving out each peer's session:
 ///
@@ -803,7 +833,7 @@ fn field_changes(
 ///
 /// Components are listed in the local snapshot's entity order, so the first
 /// one is the first that differs in storage order.
-pub fn diff(local: &Snapshot, remote: &Snapshot) -> Value {
+pub fn diff(local: &Snapshot, remote: &Snapshot) -> SnapshotDiff {
     let mut components = Vec::new();
     let mut truncated = 0usize;
     let mut push = |list: &mut Vec<Value>, v: Value| {
@@ -819,7 +849,7 @@ pub fn diff(local: &Snapshot, remote: &Snapshot) -> Value {
     let mut only_local = Vec::new();
     for row in &local.rows {
         let Some(other) = by_entity(remote, row.entity) else {
-            only_local.push(json!(local.entity_id(row.entity)));
+            only_local.push(local.entity_id(row.entity));
             continue;
         };
         for (t, bytes) in &row.components {
@@ -858,11 +888,11 @@ pub fn diff(local: &Snapshot, remote: &Snapshot) -> Value {
             }
         }
     }
-    let only_remote: Vec<Value> = remote
+    let only_remote: Vec<String> = remote
         .rows
         .iter()
         .filter(|r| by_entity(local, r.entity).is_none())
-        .map(|r| json!(remote.entity_id(r.entity)))
+        .map(|r| remote.entity_id(r.entity))
         .collect();
     let mut resources = Vec::new();
     for (t, bytes) in &local.resources {
@@ -921,16 +951,17 @@ pub fn diff(local: &Snapshot, remote: &Snapshot) -> Value {
         || !events.is_empty()
         || !blocks.is_empty()
         || allocator;
-    json!({
-        "differs": differs,
-        "components": components,
-        "entities": { "onlyLocal": only_local, "onlyRemote": only_remote },
-        "resources": resources,
-        "events": events,
-        "blocks": blocks,
-        "allocator": allocator,
-        "truncated": truncated,
-    })
+    SnapshotDiff {
+        differs,
+        components,
+        only_local,
+        only_remote,
+        resources,
+        events,
+        blocks,
+        allocator,
+        truncated,
+    }
 }
 
 /// What [`restart_diff`] leaves out: a type by name, all of it (an empty
@@ -1530,6 +1561,23 @@ fn block_changes(
     out
 }
 
+/// Structural restart comparison, before host or CLI serialization.
+pub struct RestartDiff {
+    pub differs: bool,
+    pub hash: String,
+    pub start_hash: String,
+    pub components: Vec<Value>,
+    pub names: Vec<Value>,
+    pub missing: Vec<String>,
+    pub extra: Vec<String>,
+    pub resources: Vec<Value>,
+    pub events: Vec<Value>,
+    pub blocks: Vec<Value>,
+    pub records: Vec<Value>,
+    pub unchecked: Vec<String>,
+    pub truncated: usize,
+}
+
 /// What differs between a fresh start's world (`start`) and the world after
 /// a restart (`now`), structurally: entities paired by name, then in spawn
 /// order within their component set; every handle field (u64, and lists of
@@ -1561,7 +1609,7 @@ pub fn restart_diff(
     ignore: &Ignore,
     forms: Forms<'_>,
     handles: Names<'_>,
-) -> Value {
+) -> RestartDiff {
     let pairing = pair(start, now);
     let map = &pairing.now_to_start;
     let mut truncated = 0usize;
@@ -1623,15 +1671,15 @@ pub fn restart_diff(
             }
         }
     }
-    let missing: Vec<Value> = pairing
+    let missing: Vec<String> = pairing
         .missing
         .iter()
-        .map(|&i| json!(start.entity_path(start.rows[i].entity)))
+        .map(|&i| start.entity_path(start.rows[i].entity))
         .collect();
-    let extra: Vec<Value> = pairing
+    let extra: Vec<String> = pairing
         .extra
         .iter()
-        .map(|&j| json!(now.entity_path(now.rows[j].entity)))
+        .map(|&j| now.entity_path(now.rows[j].entity))
         .collect();
     let mut resources = Vec::new();
     for (t, bytes) in &start.resources {
@@ -1743,10 +1791,10 @@ pub fn restart_diff(
                     json!({ "block": name, "startBytes": ours.len(), "nowBytes": theirs.len() }),
                 );
             }
-            (Some(Err(e)), _) | (_, Some(Err(e))) => unchecked.push(json!(format!("{name}: {e}"))),
-            (None, _) | (_, None) => unchecked.push(json!(format!(
-                "{name}: this world has no such block to read it"
-            ))),
+            (Some(Err(e)), _) | (_, Some(Err(e))) => unchecked.push(format!("{name}: {e}")),
+            (None, _) | (_, None) => {
+                unchecked.push(format!("{name}: this world has no such block to read it"))
+            }
             _ => blocks
                 .push(json!({ "block": name, "startBytes": ours.len(), "nowBytes": theirs.len() })),
         }
@@ -1771,20 +1819,24 @@ pub fn restart_diff(
         || !events.is_empty()
         || !blocks.is_empty()
         || !records.is_empty();
-    json!({
-        "differs": differs,
-        "hash": format!("{:016x}", structural_hash(now, &now_order, ignore, handles)),
-        "startHash": format!("{:016x}", structural_hash(start, &start_order, ignore, handles)),
-        "components": components,
-        "names": names,
-        "entities": { "missing": missing, "extra": extra },
-        "resources": resources,
-        "events": events,
-        "blocks": blocks,
-        "records": records,
-        "unchecked": unchecked,
-        "truncated": truncated,
-    })
+    RestartDiff {
+        differs,
+        hash: format!("{:016x}", structural_hash(now, &now_order, ignore, handles)),
+        start_hash: format!(
+            "{:016x}",
+            structural_hash(start, &start_order, ignore, handles)
+        ),
+        components,
+        names,
+        missing,
+        extra,
+        resources,
+        events,
+        blocks,
+        records,
+        unchecked,
+        truncated,
+    }
 }
 
 #[cfg(test)]

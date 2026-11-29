@@ -13,7 +13,7 @@
 
 use super::{MAX_VALUE, call, request, valid_key, with};
 use crate::engine::{engine, running};
-use crate::host::wire;
+use crate::host::wire::{self, ToJson};
 use og_core::Reflect;
 use serde_json::{Value, json};
 
@@ -154,8 +154,8 @@ fn read_grants(world: u32) -> Result<Vec<u32>, String> {
     crate::host::api::resource_value(&eng, GRANTS).map(|v| grant_ids(&v))
 }
 
-pub fn og_platform_grant(world: u32, purchase: String) -> Result<serde_json::Value, String> {
-    let granted = (|| -> Result<bool, String> {
+pub fn og_platform_grant(world: u32, purchase: String) -> Result<bool, String> {
+    (|| {
         token("a purchase id", &purchase)?;
         let mut ids = read_grants(world)?;
         let key = grant_key(&purchase);
@@ -169,11 +169,7 @@ pub fn og_platform_grant(world: u32, purchase: String) -> Result<serde_json::Val
         }
         crate::engine::write_resource_value(world, GRANTS, &json!({ "ids": ids }))?;
         Ok(true)
-    })();
-    match granted {
-        Ok(new) => Ok(json!(new)),
-        Err(e) => Err(e),
-    }
+    })()
 }
 
 pub fn og_platform_granted(world: u32, purchase: String) -> bool {
@@ -219,12 +215,10 @@ pub fn og_platform_achievement_progress(world: u32, desc: Option<&[u8]>) -> Resu
         world,
         "achievement.progress",
         (|| {
-            let raw = crate::host::wire::decode_value(desc)?;
-            let d: wire::AchievementProgressDesc = wire::value(&raw, "desc")?;
+            let d: wire::AchievementProgressDesc = wire::decode(desc, "desc")?;
             let id = d.id.as_str();
             named("an achievement id", id)?;
-            // Read as f64, as the host is sent it: the IDL's percent is an f32.
-            let percent = raw["percent"].as_f64().unwrap_or(0.0);
+            let percent = d.percent;
             if !(0.0..=100.0).contains(&percent) {
                 return Err(format!("percent is 0 to 100, got {percent}"));
             }
@@ -266,7 +260,7 @@ pub fn og_platform_invite_send(world: u32, desc: Option<&[u8]>) -> Result<u32, S
             if message.chars().count() > 120 {
                 return Err("an invite's message is at most 120 characters".into());
             }
-            let payload = d.payload.clone();
+            let payload = d.payload.to_json();
             let size = payload.to_string().len();
             if size > MAX_PAYLOAD {
                 return Err(format!(

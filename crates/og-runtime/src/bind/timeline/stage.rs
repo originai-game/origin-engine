@@ -29,7 +29,6 @@ use crate::engine::{Engine, before_structural};
 use crate::world::assets::{self, Prepared};
 use crate::world::scenes;
 use og_ecs::{Entity, World};
-use serde_json::json;
 use std::collections::BTreeSet;
 
 /// The scenes due and not yet in the world, by asset id.
@@ -154,7 +153,10 @@ fn place(eng: &Engine, world: &mut World, owner: Entity, id: &str) -> Result<Ent
                 .into(),
         );
     };
-    let desc = json!({ "parent": owner.to_bits() as f64 });
+    let desc = crate::host::wire::SpawnDesc {
+        parent: Some(owner.to_bits()),
+        ..Default::default()
+    };
     let root = crate::host::api::spawn(eng, "og.timeline", &desc)?;
     // The root is the scene's, not one the game spawned.
     eng.state.borrow_mut().game_spawned.remove(&root.to_bits());

@@ -25,7 +25,10 @@
 
 use crate::engine::{Engine, engine, running};
 use crate::host::codec::{Layout, RecordKind};
-use crate::host::wire::{self, SharedObjectInfo, SharedRemote, SharedState, SharedStatus, record};
+use crate::host::wire::{
+    self, SharedHostConnect, SharedHostEvent, SharedHostMessage, SharedHostOp, SharedObjectInfo,
+    SharedRemote, SharedState, SharedStatus, ToJson, record,
+};
 use og_ecs::{Entity, QueryDesc, SystemContext, SystemDesc, World};
 use og_shared::protocol::{
     Authority, AvatarState, ClientMsg, Hello, MAX_EVENT, MAX_FIELDS, MAX_OBJECT, ObjectOp, Place,
@@ -91,6 +94,13 @@ struct Remote {
     drawn_jump: Option<u32>,
 }
 
+/// Host input and engine-local session termination share the next-tick queue.
+enum SessionInput {
+    Host(SharedHostEvent),
+    Left,
+    GaveUp,
+}
+
 #[derive(Default)]
 pub(crate) struct Session {
     /// What carries sessions here (the provider's name); empty: none said.
@@ -105,8 +115,8 @@ pub(crate) struct Session {
     event: String,
     fingerprint: u64,
     /// Delivered events waiting for the next tick, and ops for the host.
-    inbox: Vec<Value>,
-    outbox: VecDeque<Value>,
+    inbox: Vec<SessionInput>,
+    outbox: VecDeque<SharedHostOp>,
     open: bool,
     transport: String,
     view: View,
@@ -182,10 +192,10 @@ fn tick_of(engine: u32) -> u64 {
 impl Session {
     fn send(&mut self, bytes: Vec<u8>) {
         self.bytes_out += bytes.len() as u64;
-        self.push(json!({ "op": "send", "bytes": og_core::base64::encode(&bytes) }));
+        self.push(SharedHostOp::Send(SharedHostMessage { bytes }));
     }
 
-    fn push(&mut self, op: Value) {
+    fn push(&mut self, op: SharedHostOp) {
         self.outbox.push_back(op);
         while self.outbox.len() > KEEP_OPS {
             self.outbox.pop_front();
@@ -196,7 +206,10 @@ impl Session {
         self.asking = true;
         self.open = false;
         let world = self.world.clone();
-        self.push(json!({ "op": "connect", "world": world, "reconnect": reconnect }));
+        self.push(SharedHostOp::Connect(SharedHostConnect {
+            world,
+            reconnect,
+        }));
     }
 
     fn ended(&self) -> bool {
@@ -207,38 +220,24 @@ impl Session {
 // ── the host's side ──────────────────────────────────────────────────────
 
 /// `og_shared_take`: the ops since the last call, oldest first.
-pub fn og_shared_take(engine: u32) -> String {
-    with(engine, |s| {
-        Value::Array(std::mem::take(&mut s.outbox).into()).to_string()
-    })
+pub fn og_shared_take(engine: u32) -> Vec<SharedHostOp> {
+    with(engine, |s| std::mem::take(&mut s.outbox).into())
 }
 
 /// `og_shared_deliver`: one event from the host, applied as the next tick
 /// starts and journaled now with the tick it was handed at.
-pub fn og_shared_deliver(engine: u32, event: String) -> bool {
-    let Ok(v) = serde_json::from_str::<Value>(&event) else {
-        return false;
-    };
-    let ok = match v["type"].as_str() {
-        Some("host") => v["host"].is_string(),
-        Some("open") => v["token"].is_string() || v["token"].is_null(),
-        Some("message") => v["bytes"]
-            .as_str()
-            .is_some_and(|b| og_core::base64::decode(b).is_some()),
-        Some("closed" | "refused") => true,
-        _ => false,
-    };
-    if !ok {
-        return false;
-    }
-    let mut kept = v.clone();
+pub fn og_shared_deliver(engine: u32, event: &[u8]) -> Result<(), String> {
+    let event: SharedHostEvent = wire::decode(Some(event), "event")?;
+    // The journal is an internal document, not an ABI codec. Keep its
+    // credential-free value directly, with binary data as numeric bytes.
+    let mut kept = event.to_json();
     if let Some(o) = kept.as_object_mut() {
         // The token is the provider's credential: never kept.
         o.remove("token");
     }
     crate::host::platform::journal_handed(engine, tick_of(engine), "shared", &kept);
-    with(engine, |s| s.inbox.push(v));
-    true
+    with(engine, |s| s.inbox.push(SessionInput::Host(event)));
+    Ok(())
 }
 
 // ── the game's calls ─────────────────────────────────────────────────────
@@ -325,18 +324,19 @@ pub fn og_shared_shape(world: u32, desc: Option<&[u8]>) -> Result<(), String> {
     if !with(world, |s| s.ended()) {
         return Err("og.shared.shape: a session is on; set the shape before og.shared.join".into());
     }
-    let name = |v: &Option<Value>, what: &str| -> Result<String, String> {
+    let name = |v: &Option<wire::ReflectedToken>, what: &str| -> Result<String, String> {
         match v {
-            None | Some(Value::Null) => Ok(String::new()),
-            Some(v) => Ok(token_name(&v.to_string())).and_then(|n| {
+            None => Ok(String::new()),
+            Some(v) => {
+                let n = v.name.clone();
                 if n.is_empty() {
                     Err(format!(
-                        "og.shared.shape's {what} is a component token, got {v}"
+                        "og.shared.shape's {what} is a component token, got {v:?}"
                     ))
                 } else {
                     Ok(n)
                 }
-            }),
+            }
         }
     };
     let (avatar, object, event) = (
@@ -450,22 +450,21 @@ pub fn og_shared_leave(world: u32) -> Result<(), String> {
         if s.open {
             s.send(ClientMsg::Leave.to_bytes());
         }
-        s.push(json!({ "op": "close" }));
+        s.push(SharedHostOp::Close);
         s.open = false;
         s.asking = false;
         // The system says og.SharedLeft and despawns the others next tick.
-        s.inbox.push(json!({ "type": "left" }));
+        s.inbox.push(SessionInput::Left);
         Ok(())
     })
 }
 
 pub fn og_shared_teleport(world: u32, position: &[u8]) -> Result<(), String> {
-    let p: Value =
-        crate::host::wire::decode_value(Some(position)).map_err(|e| format!("position: {e}"))?;
-    let at = [&p["x"], &p["y"], &p["z"]].map(|v| v.as_f64().unwrap_or(f64::NAN));
+    let p: glam::Vec3 = wire::decode(Some(position), "position")?;
+    let at = p.to_array().map(f64::from);
     if !at.iter().all(|v| v.is_finite()) {
         return Err(format!(
-            "og.shared.teleport: the position is not finite: {p}"
+            "og.shared.teleport: the position is not finite: {p:?}"
         ));
     }
     with(world, |s| s.teleport = Some(at));
@@ -492,8 +491,8 @@ pub fn og_shared_send(world: u32, component: String, value: &[u8]) -> Result<(),
     if !joined {
         return Err("og.shared.send: not joined (og.SharedJoined has not arrived)".into());
     }
-    let v: Value =
-        crate::host::wire::decode_value(Some(value)).map_err(|e| format!("value: {e}"))?;
+    // The component layout remains an internal serde-based schema.
+    let v = wire::decode::<wire::WireValue>(Some(value), "value")?.to_json();
     if v.get("from").is_some() {
         return Err("og.shared.send: `from` is the engine's (the sender)".into());
     }
@@ -513,7 +512,7 @@ pub fn og_shared_send(world: u32, component: String, value: &[u8]) -> Result<(),
     Ok(())
 }
 
-pub fn og_shared_events(world: u32, component: String) -> Result<Value, String> {
+pub fn og_shared_events(world: u32, component: String) -> Result<Vec<wire::WireValue>, String> {
     let eng = engine_of(world)?;
     let name = token_name(&component);
     let (event, list, entities) = with(world, |s| {
@@ -525,7 +524,7 @@ pub fn og_shared_events(world: u32, component: String) -> Result<Value, String> 
         (s.event.clone(), s.events.clone(), entities)
     });
     if event.is_empty() {
-        return Ok(json!([]));
+        return Ok(Vec::new());
     }
     if name != event {
         return Err(format!(
@@ -546,9 +545,9 @@ pub fn og_shared_events(world: u32, component: String) -> Result<Value, String> 
         } else {
             base
         };
-        out.push(layout.decode(&b));
+        out.push(layout.decode(&b).into());
     }
-    Ok(Value::Array(out))
+    Ok(out)
 }
 
 /// A joined session's next op number, after the checks put and remove share.
@@ -605,35 +604,26 @@ pub fn og_shared_put(
         ));
     }
     op_ready(world, &key, "put")?;
-    // Read as f64: a place is exact at any distance.
-    let d: Value = crate::host::wire::decode_value(desc).map_err(|e| format!("desc: {e}"))?;
-    let p = &d["position"];
-    let at = [&p["x"], &p["y"], &p["z"]].map(|v| v.as_f64().unwrap_or(0.0));
-    let yaw = d["yaw"].as_f64().unwrap_or(0.0);
-    if !at.iter().chain([&yaw]).all(|v| v.is_finite()) {
-        return Err(format!("og.shared.put: the place is not finite: {d}"));
+    let d: wire::SharedPutDesc = wire::decode(desc, "desc")?;
+    let at = d.position.to_array().map(f64::from);
+    let yaw = d.yaw;
+    if !at.iter().all(|v| v.is_finite()) || !yaw.is_finite() {
+        return Err(format!("og.shared.put: the place is not finite: {d:?}"));
     }
-    let expect = match &d["expect"] {
-        Value::Null => None,
-        v => Some(
-            v.as_u64()
-                .and_then(|v| u32::try_from(v).ok())
-                .ok_or_else(|| format!("og.shared.put: expect is a version, got {v}"))?,
-        ),
-    };
-    let v: Value =
-        crate::host::wire::decode_value(Some(value)).map_err(|e| format!("value: {e}"))?;
+    let expect = d.expect;
+    // Only the native component-layout boundary uses serde values.
+    let v = wire::decode::<wire::WireValue>(Some(value), "value")?.to_json();
     let Some(layout) = eng.state.borrow().layouts.get(&name).cloned() else {
         return Err(format!("'{name}' is not registered in this world"));
     };
     let bytes = layout.encode(None, Some(&v))?;
-    let place = Place::from_world(cs, at, yaw as f32);
+    let place = Place::from_world(cs, at, yaw);
     Ok(send_op(world, key, expect, Some((place, bytes))))
 }
 
 pub fn og_shared_remove(world: u32, key: String, expect: &[u8]) -> Result<u32, String> {
     op_ready(world, &key, "remove")?;
-    let expect = match crate::host::wire::decode_value(Some(expect)).unwrap_or(Value::Null) {
+    let expect = match wire::decode::<wire::WireValue>(Some(expect), "expect")?.to_json() {
         Value::Null => None,
         v => Some(
             v.as_u64()
@@ -891,7 +881,7 @@ fn system(ctx: &mut SystemContext<'_>, engine_id: u32) -> og_core::Result<()> {
             s.state = SharedState::Refused;
             s.reason = "offline: no connection for 30 s".into();
             s.asking = false;
-            s.inbox.push(json!({ "type": "gave-up" }));
+            s.inbox.push(SessionInput::GaveUp);
             return;
         }
         if !s.asking && s.retry_at.is_some_and(|t| tick >= t) {
@@ -1052,15 +1042,27 @@ fn apply(
     local: Option<Entity>,
     origin: [f64; 3],
     tick: u64,
-    ev: &Value,
+    ev: &SessionInput,
 ) -> og_core::Result<()> {
     let ended = |ctx: &mut SystemContext<'_>, reason: String| -> og_core::Result<()> {
         clear_remotes(ctx, engine_id, recs)?;
         recs.event(ctx, LEFT, &json!({ "reason": short(&reason) }))
     };
-    match ev["type"].as_str().unwrap_or("") {
-        "host" => {
-            let host = ev["host"].as_str().unwrap_or("none").to_string();
+    let ev = match ev {
+        SessionInput::Host(ev) => ev,
+        SessionInput::Left => {
+            with(engine_id, |s| {
+                s.state = SharedState::Off;
+                s.reason = "left".into();
+                s.session = None;
+            });
+            return ended(ctx, "left".into());
+        }
+        SessionInput::GaveUp => return ended(ctx, with(engine_id, |s| s.reason.clone())),
+    };
+    match ev {
+        SharedHostEvent::Host(ev) => {
+            let host = ev.host.clone();
             let refuse = with(engine_id, |s| {
                 s.host = host.clone();
                 (host == "none" && s.asking).then(|| {
@@ -1074,12 +1076,8 @@ fn apply(
                 ended(ctx, r)?;
             }
         }
-        "refused" => {
-            let reason = format!(
-                "{}: {}",
-                ev["code"].as_str().unwrap_or("failed"),
-                ev["message"].as_str().unwrap_or("")
-            );
+        SharedHostEvent::Refused(ev) => {
+            let reason = format!("{}: {}", ev.code, ev.message);
             let end = with(engine_id, |s| {
                 if s.ended() {
                     return None;
@@ -1094,9 +1092,9 @@ fn apply(
                 ended(ctx, r)?;
             }
         }
-        "open" => {
-            let token = ev["token"].as_str().unwrap_or("").to_string();
-            let transport = ev["transport"].as_str().unwrap_or("ws").to_string();
+        SharedHostEvent::Open(ev) => {
+            let token = ev.token.clone();
+            let transport = ev.transport.clone();
             let kind = match local {
                 Some(e) => {
                     let id = ctx.id_by_name(AVATAR)?;
@@ -1108,7 +1106,7 @@ fn apply(
             };
             with(engine_id, |s| {
                 if s.ended() {
-                    s.push(json!({ "op": "close" }));
+                    s.push(SharedHostOp::Close);
                     return;
                 }
                 s.asking = false;
@@ -1129,20 +1127,7 @@ fn apply(
                 s.send(ClientMsg::Hello(hello).to_bytes());
             });
         }
-        "closed" | "gave-up" | "left" => {
-            let t = ev["type"].as_str().unwrap_or("");
-            if t == "left" {
-                with(engine_id, |s| {
-                    s.state = SharedState::Off;
-                    s.reason = "left".into();
-                    s.session = None;
-                });
-                return ended(ctx, "left".into());
-            }
-            if t == "gave-up" {
-                let r = with(engine_id, |s| s.reason.clone());
-                return ended(ctx, r);
-            }
+        SharedHostEvent::Closed(_) => {
             with(engine_id, |s| {
                 s.open = false;
                 s.asking = false;
@@ -1160,11 +1145,10 @@ fn apply(
                 }
             });
         }
-        "message" => {
-            let bytes =
-                og_core::base64::decode(ev["bytes"].as_str().unwrap_or("")).unwrap_or_default();
+        SharedHostEvent::Message(ev) => {
+            let bytes = &ev.bytes;
             with(engine_id, |s| s.bytes_in += bytes.len() as u64);
-            let Ok(msg) = ServerMsg::decode(&bytes) else {
+            let Ok(msg) = ServerMsg::decode(bytes) else {
                 warn(
                     engine_id,
                     tick,
@@ -1174,7 +1158,6 @@ fn apply(
             };
             message(ctx, engine_id, recs, transform, local, origin, tick, msg)?;
         }
-        _ => {}
     }
     Ok(())
 }
@@ -1251,7 +1234,7 @@ fn message(
                 s.reason = reason.clone();
                 s.open = false;
                 s.session = None;
-                s.push(json!({ "op": "close" }));
+                s.push(SharedHostOp::Close);
             });
             clear_remotes(ctx, engine_id, recs)?;
             recs.event(ctx, LEFT, &json!({ "reason": short(&reason) }))?;
@@ -1430,7 +1413,7 @@ fn message(
         ServerMsg::Moving { .. } => {
             // The server drains: a new connection through the provider, at once.
             with(engine_id, |s| {
-                s.push(json!({ "op": "close" }));
+                s.push(SharedHostOp::Close);
                 s.open = false;
                 s.state = SharedState::Reconnecting;
                 s.session = None;
