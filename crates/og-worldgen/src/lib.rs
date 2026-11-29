@@ -16,6 +16,7 @@ pub mod graph;
 pub mod grid;
 pub mod place;
 pub mod region;
+pub mod road;
 pub mod sample;
 pub mod simulate;
 pub mod spline;

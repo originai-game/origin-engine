@@ -19,6 +19,7 @@ use crate::region::{Field, Lattice};
 
 mod constraints;
 mod recipe;
+pub use crate::road::Roads;
 pub use constraints::Channel;
 pub use recipe::{Outputs, Recipe, Source, Step};
 
@@ -126,6 +127,84 @@ pub struct Generated {
     pub control: Option<Vec<u8>>,
     /// The rivers' length in metres (sample to downstream sample).
     pub river_length: f32,
+    /// The roads its roads stages laid.
+    pub roads: Vec<Road>,
+}
+
+/// A road a roads stage laid: its stations in terrain-centred metres (x,
+/// height, z) with their distance along it, and the distance ranges it
+/// bridges and fords. A spline of kind linear through the stations is the
+/// road: hand it to og.procgen.splineRibbon and splineAlong.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Road {
+    pub stations: Vec<[f32; 4]>,
+    pub bridges: Vec<[f32; 2]>,
+    pub fords: Vec<[f32; 2]>,
+}
+
+/// A roads stage's table's columns.
+const ROAD_COLUMNS: [&str; 6] = ["road", "x", "y", "z", "distance", "crossing"];
+
+impl Road {
+    /// The laid roads as a table, one row per station (f32 bits; crossing
+    /// 0 ground, 1 ford, 2 bridge), about `half` (the terrain's centre).
+    pub(crate) fn table(laid: &[crate::road::Laid], half: [f64; 2]) -> crate::graph::Table {
+        let mut data = Vec::new();
+        for (k, l) in laid.iter().enumerate() {
+            let within = |r: &[[f64; 2]], d: f64| r.iter().any(|[a, b]| d >= *a && d <= *b);
+            for s in &l.line.stations {
+                let crossing = if within(&l.bridges, s.distance) {
+                    2
+                } else if within(&l.fords, s.distance) {
+                    1
+                } else {
+                    0
+                };
+                data.extend([
+                    k as u32,
+                    ((s.at[0] - half[0]) as f32).to_bits(),
+                    (s.at[1] as f32).to_bits(),
+                    ((s.at[2] - half[1]) as f32).to_bits(),
+                    (s.distance as f32).to_bits(),
+                    crossing,
+                ]);
+            }
+        }
+        crate::graph::Table {
+            columns: ROAD_COLUMNS.iter().map(|c| c.to_string()).collect(),
+            data,
+        }
+    }
+
+    /// The roads of a table [`Road::table`] wrote.
+    pub(crate) fn from_table(t: &crate::graph::Table) -> Vec<Road> {
+        let mut roads: Vec<Road> = Vec::new();
+        let mut last: Option<(u32, u32, f32)> = None;
+        for row in t.data.as_chunks::<{ ROAD_COLUMNS.len() }>().0 {
+            let f = |k: usize| f32::from_bits(row[k]);
+            if last.is_none_or(|(r, _, _)| r != row[0]) {
+                roads.push(Road::default());
+                last = None;
+            }
+            let road = roads.last_mut().expect("a road");
+            let d = f(4);
+            road.stations.push([f(1), f(2), f(3), d]);
+            let crossing = row[5];
+            let list = match crossing {
+                2 => Some(&mut road.bridges),
+                1 => Some(&mut road.fords),
+                _ => None,
+            };
+            if let Some(list) = list {
+                match (last, list.last_mut()) {
+                    (Some((_, c, _)), Some(range)) if c == crossing => range[1] = d,
+                    _ => list.push([d, d]),
+                }
+            }
+            last = Some((row[0], crossing, d));
+        }
+        roads
+    }
 }
 
 pub const NONE: u32 = u32::MAX;

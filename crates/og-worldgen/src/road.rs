@@ -1,0 +1,856 @@
+//! Road networks routed over relief.
+//!
+//! [`route`] finds the cheapest road between two points over a height field
+//! by A* over (node, heading) states on a grid of router nodes `step`
+//! samples apart. A node moves to every node of its k-ring whose offset
+//! is primitive (no shorter move along it), `reach` nodes at most, as
+//! Galin et al. 2010 ("Procedural generation of roads") route over a
+//! terrain: the larger the reach, the shallower the angle across a slope a
+//! single move can take.
+//!
+//! - a move steeper than `grade` is not taken, so a climb the road cannot
+//!   take straight is taken across the slope, and in a narrow valley as
+//!   switchbacks;
+//! - a move costs its length times `1 + slope · (grade of the move /
+//!   grade)²`, plus `turn` metres for each 90° of heading change, plus
+//!   `hairpin` metres for a turn past 90° (a switchback's landing, which
+//!   the road's conform levels);
+//! - water is a class per sample: fordable water costs `ford` per metre;
+//!   water that cannot be forded is crossed only by a bridge, a straight
+//!   jump from a dry node across it to the first dry node past it, no
+//!   longer than `bridge` metres, costing `bridgeCost` per metre;
+//! - a move along a road already laid costs `reuse` times as much, so later
+//!   roads join earlier ones as trunks.
+//!
+//! [`network`] joins points by the minimum spanning tree of their distances
+//! plus the shortest further pairs (`loops`), routed shortest first; each
+//! route keeps only the stretches off the roads before it, so roads meet at
+//! junctions instead of running twice. Each road is simplified
+//! (Douglas–Peucker, keeping bridge and ford ends) into the points of a
+//! Catmull-Rom spline for [`crate::spline::Line`].
+//!
+//! Integer state order breaks every tie and costs are f64 sums in a fixed
+//! order, so the same inputs give the same roads on every host.
+
+use crate::region::{Field, Lattice};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+
+/// The water classes of [`Cost::water`].
+pub const DRY: u8 = 0;
+pub const FORD: u8 = 1;
+pub const DEEP: u8 = 2;
+
+/// What a road costs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Cost {
+    /// Lattice samples between two router nodes.
+    pub step: u32,
+    /// The farthest move in router nodes (1: the eight neighbours; 4 takes
+    /// a slope at 14° to its contours).
+    pub reach: u32,
+    /// The greatest rise per metre of a move.
+    pub grade: f32,
+    /// Extra cost per metre at full grade (quadratic in the grade).
+    pub slope: f32,
+    /// Metres of cost per 90° of turn.
+    pub turn: f32,
+    /// Metres of cost for a turn past 90° (a hairpin).
+    pub hairpin: f32,
+    /// Cost factor along a road already laid (0 to 1).
+    pub reuse: f32,
+    /// Cost per metre of fording.
+    pub ford: f32,
+    /// The longest bridge in metres (0: none).
+    pub bridge: f32,
+    /// Cost per metre of bridge.
+    pub bridge_cost: f32,
+}
+
+impl Cost {
+    pub fn check(&self) -> Result<(), String> {
+        if !(1..=64).contains(&self.step) {
+            return Err(format!("step must be 1 to 64 samples, got {}", self.step));
+        }
+        if !(1..=8).contains(&self.reach) {
+            return Err(format!("reach must be 1 to 8 nodes, got {}", self.reach));
+        }
+        for (key, v, lo, hi) in [
+            ("grade", self.grade, 1e-3, 10.0),
+            ("slopeCost", self.slope, 0.0, 1e6),
+            ("turnCost", self.turn, 0.0, 1e6),
+            ("hairpinCost", self.hairpin, 0.0, 1e6),
+            ("reuse", self.reuse, 0.01, 1.0),
+            ("fordCost", self.ford, 1.0, 1e6),
+            ("bridge", self.bridge, 0.0, 1e5),
+            ("bridgeCost", self.bridge_cost, 1.0, 1e6),
+        ] {
+            if !(v.is_finite() && v >= lo && v <= hi) {
+                return Err(format!("{key} must be {lo} to {hi}, got {v}"));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// The ground roads are routed over.
+#[derive(Clone, Copy)]
+pub struct Terrain<'a> {
+    pub lattice: &'a Lattice,
+    pub height: &'a Field<f32>,
+    /// Each sample's water class ([`DRY`], [`FORD`], [`DEEP`]); none: dry.
+    pub water: Option<&'a Field<u8>>,
+}
+
+/// How a stretch of road crosses the ground.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Crossing {
+    Ground,
+    Ford,
+    Bridge,
+}
+
+/// A road: points through which its spline passes (x, ground y, z), and the
+/// point index ranges `[a, b]` it fords and bridges.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Road {
+    pub points: Vec<[f64; 3]>,
+    pub bridges: Vec<[usize; 2]>,
+    pub fords: Vec<[usize; 2]>,
+    /// The network's points it runs between (an end that joins another road
+    /// is that road's: `u32::MAX`).
+    pub ends: [u32; 2],
+}
+
+/// The moves of a k-ring of `reach`: every offset with no shorter move
+/// along it, by angle from +x.
+fn moves(reach: u32) -> Vec<(i32, i32)> {
+    fn gcd(a: i32, b: i32) -> i32 {
+        if b == 0 { a.abs() } else { gcd(b, a % b) }
+    }
+    let k = reach as i32;
+    let mut out = vec![];
+    for dz in -k..=k {
+        for dx in -k..=k {
+            if (dx, dz) != (0, 0) && gcd(dx, dz) == 1 {
+                out.push((dx, dz));
+            }
+        }
+    }
+    // By quadrant, then by cross product: an exact angle order.
+    let half = |(x, z): (i32, i32)| u8::from(z < 0 || (z == 0 && x < 0));
+    out.sort_by(|&a, &b| {
+        half(a)
+            .cmp(&half(b))
+            .then_with(|| (b.0 * a.1).cmp(&(a.0 * b.1)))
+    });
+    out
+}
+
+/// The router's grid over the terrain's region.
+struct Grid<'a> {
+    t: Terrain<'a>,
+    step: usize,
+    size: [usize; 2],
+    /// Each node's height, and its distance in samples (Chebyshev) to the
+    /// nearest wet sample, so a move that cannot reach water skips its walk.
+    heights: Vec<f32>,
+    dry: Vec<u32>,
+}
+
+impl<'a> Grid<'a> {
+    fn new(t: Terrain<'a>, step: u32) -> Grid<'a> {
+        let step = step as usize;
+        let r = t.height.region;
+        let size = [(r.columns() - 1) / step + 1, (r.rows() - 1) / step + 1];
+        let (cols, rows) = (r.columns(), r.rows());
+        // Multi-source breadth first over the samples, 8-connected.
+        let mut near = vec![u32::MAX; cols * rows];
+        let mut queue = std::collections::VecDeque::new();
+        if let Some(w) = t.water {
+            for (i, &v) in w.data.iter().enumerate() {
+                if v != DRY {
+                    near[i] = 0;
+                    queue.push_back(i);
+                }
+            }
+        }
+        while let Some(i) = queue.pop_front() {
+            let (c, rr) = ((i % cols) as i64, (i / cols) as i64);
+            for dz in -1..=1i64 {
+                for dx in -1..=1i64 {
+                    let (qc, qr) = (c + dx, rr + dz);
+                    if qc < 0 || qr < 0 || qc >= cols as i64 || qr >= rows as i64 {
+                        continue;
+                    }
+                    let q = qr as usize * cols + qc as usize;
+                    if near[q] == u32::MAX {
+                        near[q] = near[i] + 1;
+                        queue.push_back(q);
+                    }
+                }
+            }
+        }
+        let mut heights = Vec::with_capacity(size[0] * size[1]);
+        let mut dry = Vec::with_capacity(size[0] * size[1]);
+        for nr in 0..size[1] {
+            for nc in 0..size[0] {
+                let (c, rr) = (nc * step, nr * step);
+                heights.push(t.height.at(c, rr));
+                dry.push(near[rr * cols + c]);
+            }
+        }
+        Grid {
+            t,
+            step,
+            size,
+            heights,
+            dry,
+        }
+    }
+
+    fn sample(&self, node: usize) -> (usize, usize) {
+        (
+            (node % self.size[0]) * self.step,
+            (node / self.size[0]) * self.step,
+        )
+    }
+
+    fn position(&self, node: usize) -> [f64; 2] {
+        let (c, r) = self.sample(node);
+        self.t.lattice.position(self.t.height.region.index(c, r))
+    }
+
+    fn height(&self, node: usize) -> f32 {
+        self.heights[node]
+    }
+
+    /// The node nearest world `(x, z)`, clamped onto the grid.
+    fn nearest(&self, x: f64, z: f64) -> usize {
+        let first = self.t.lattice.position(self.t.height.region.index(0, 0));
+        let s = self.step as f64;
+        let c = ((x - first[0]) / (self.t.lattice.spacing[0] * s)).round();
+        let r = ((z - first[1]) / (self.t.lattice.spacing[1] * s)).round();
+        let c = c.clamp(0.0, (self.size[0] - 1) as f64) as usize;
+        let r = r.clamp(0.0, (self.size[1] - 1) as f64) as usize;
+        r * self.size[0] + c
+    }
+
+    fn water(&self, c: usize, r: usize) -> u8 {
+        self.t.water.map_or(DRY, |w| w.at(c, r))
+    }
+
+    /// The worst water class on the straight line between two nodes, by the
+    /// samples it passes.
+    fn wet(&self, a: usize, b: usize) -> u8 {
+        let ((c0, r0), (c1, r1)) = (self.sample(a), self.sample(b));
+        let n = c0.abs_diff(c1).max(r0.abs_diff(r1)).max(1);
+        if self.dry[a] as usize > n {
+            return DRY;
+        }
+        let mut worst = DRY;
+        for k in 0..=n {
+            let c = (c0 as f64 + (c1 as f64 - c0 as f64) * k as f64 / n as f64).round() as usize;
+            let r = (r0 as f64 + (r1 as f64 - r0 as f64) * k as f64 / n as f64).round() as usize;
+            worst = worst.max(self.water(c, r));
+        }
+        worst
+    }
+
+    fn neighbour(&self, node: usize, d: (i32, i32), k: i32) -> Option<usize> {
+        let (c, r) = ((node % self.size[0]) as i32, (node / self.size[0]) as i32);
+        let (qc, qr) = (c + d.0 * k, r + d.1 * k);
+        (qc >= 0 && qr >= 0 && (qc as usize) < self.size[0] && (qr as usize) < self.size[1])
+            .then(|| qr as usize * self.size[0] + qc as usize)
+    }
+}
+
+fn distance(a: [f64; 2], b: [f64; 2]) -> f64 {
+    ((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1])).sqrt()
+}
+
+fn key(v: f64) -> u64 {
+    let b = v.to_bits();
+    if b >> 63 == 1 { !b } else { b | 1 << 63 }
+}
+
+/// One routed path: nodes and how each move to the next crosses.
+struct Path {
+    nodes: Vec<usize>,
+    moves: Vec<Crossing>,
+}
+
+/// The cheapest path between two nodes, or `None` when the grade and the
+/// water leave none.
+fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &[bool]) -> Option<Path> {
+    let dirs = moves(c.reach);
+    let any = dirs.len();
+    let headings = any + 1;
+    let n = g.size[0] * g.size[1];
+    let mut cost = vec![f64::INFINITY; n * headings];
+    let mut prev = vec![u32::MAX; n * headings];
+    let mut how = vec![Crossing::Ground; n * headings];
+    let goal = g.position(to);
+    let goal_y = f64::from(g.height(to));
+    // Admissible: no road is shorter than the straight line or than its
+    // climb at the greatest grade, and none costs less than reuse per metre.
+    let floor = if road.iter().any(|&r| r) {
+        f64::from(c.reuse)
+    } else {
+        1.0
+    };
+    let grade_m = f64::from(c.grade);
+    let h = |node: usize| {
+        let climb = (f64::from(g.height(node)) - goal_y).abs() / grade_m;
+        distance(g.position(node), goal).max(climb) * floor
+    };
+    let start = from * headings + any;
+    cost[start] = 0.0;
+    let mut open = BinaryHeap::new();
+    open.push(Reverse((key(h(from)), start as u32)));
+    let turn_cos: Vec<[f64; 2]> = dirs
+        .iter()
+        .map(|&(x, z)| {
+            let l = f64::from(x * x + z * z).sqrt();
+            [f64::from(x) / l, f64::from(z) / l]
+        })
+        .collect();
+    let grade = f64::from(c.grade);
+    let mut best = None;
+    while let Some(Reverse((k, s))) = open.pop() {
+        let s = s as usize;
+        let (node, heading) = (s / headings, s % headings);
+        let here = cost[s];
+        // A stale entry: the state was reached cheaper since.
+        if k != key(here + h(node)) {
+            continue;
+        }
+        if node == to {
+            best = Some(s);
+            break;
+        }
+        let at = g.position(node);
+        let y = f64::from(g.height(node));
+        for (d, &dir) in dirs.iter().enumerate() {
+            let turn = if heading == any {
+                0.0
+            } else {
+                let (a, b) = (turn_cos[heading], turn_cos[d]);
+                let cos = a[0] * b[0] + a[1] * b[1];
+                f64::from(c.turn) * (1.0 - cos)
+                    + if cos < -1e-9 {
+                        f64::from(c.hairpin)
+                    } else {
+                        0.0
+                    }
+            };
+            // The move to the neighbour, or a bridge across deep water.
+            if let Some(q) = g.neighbour(node, dir, 1) {
+                let wet = g.wet(node, q);
+                let len = distance(at, g.position(q));
+                if wet == DEEP {
+                    // A bridge: keep going while the water is deep.
+                    if c.bridge <= 0.0 || g.wet(node, node) != DRY {
+                        continue;
+                    }
+                    let mut k = 2;
+                    let mut landed = None;
+                    while let Some(p) = g.neighbour(node, dir, k) {
+                        let l = distance(at, g.position(p));
+                        if l > f64::from(c.bridge) {
+                            break;
+                        }
+                        let (pc, pr) = g.sample(p);
+                        if g.water(pc, pr) == DRY {
+                            landed = Some((p, l));
+                            break;
+                        }
+                        k += 1;
+                    }
+                    let Some((p, l)) = landed else { continue };
+                    let rise = (f64::from(g.height(p)) - y).abs() / l;
+                    if rise > grade {
+                        continue;
+                    }
+                    let step = l * f64::from(c.bridge_cost) + turn;
+                    relax(
+                        &mut open,
+                        &mut cost,
+                        &mut prev,
+                        &mut how,
+                        s,
+                        p * headings + d,
+                        here + step,
+                        h(p),
+                        Crossing::Bridge,
+                    );
+                    continue;
+                }
+                let rise = (f64::from(g.height(q)) - y).abs() / len;
+                if rise > grade {
+                    continue;
+                }
+                let per = 1.0 + f64::from(c.slope) * (rise / grade) * (rise / grade);
+                let mut step = len * per;
+                if wet == FORD {
+                    step *= f64::from(c.ford);
+                }
+                if road[node] && road[q] {
+                    step *= f64::from(c.reuse);
+                }
+                let crossing = if wet == FORD {
+                    Crossing::Ford
+                } else {
+                    Crossing::Ground
+                };
+                relax(
+                    &mut open,
+                    &mut cost,
+                    &mut prev,
+                    &mut how,
+                    s,
+                    q * headings + d,
+                    here + step + turn,
+                    h(q),
+                    crossing,
+                );
+            }
+        }
+    }
+    let mut s = best?;
+    let mut nodes = vec![s / headings];
+    let mut moves = vec![];
+    while prev[s] != u32::MAX {
+        moves.push(how[s]);
+        s = prev[s] as usize;
+        nodes.push(s / headings);
+    }
+    nodes.reverse();
+    moves.reverse();
+    Some(Path { nodes, moves })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn relax(
+    open: &mut BinaryHeap<Reverse<(u64, u32)>>,
+    cost: &mut [f64],
+    prev: &mut [u32],
+    how: &mut [Crossing],
+    from: usize,
+    to: usize,
+    total: f64,
+    heuristic: f64,
+    crossing: Crossing,
+) {
+    // Ties keep the first found, which the fixed state order makes the same.
+    if total < cost[to] {
+        cost[to] = total;
+        prev[to] = from as u32;
+        how[to] = crossing;
+        open.push(Reverse((key(total + heuristic), to as u32)));
+    }
+}
+
+/// The cheapest road between `from` and `to` (world x, z), as router nodes'
+/// world points with ground heights and the crossings of each move.
+pub fn route(t: Terrain, c: &Cost, from: [f64; 2], to: [f64; 2]) -> Result<Road, String> {
+    c.check()?;
+    let g = Grid::new(t, c.step);
+    let road = vec![false; g.size[0] * g.size[1]];
+    let (a, b) = (g.nearest(from[0], from[1]), g.nearest(to[0], to[1]));
+    let p = search(&g, c, a, b, &road).ok_or_else(|| no_route(from, to))?;
+    Ok(road_of(&g, &p.nodes, &p.moves, [0, 1], 0.0))
+}
+
+fn no_route(from: [f64; 2], to: [f64; 2]) -> String {
+    format!(
+        "no road from ({:.1}, {:.1}) to ({:.1}, {:.1}) keeps under the grade and across the water (raise grade or bridge)",
+        from[0], from[1], to[0], to[1]
+    )
+}
+
+/// The points of a path, simplified within `tolerance` metres, keeping the
+/// ends of every bridge and ford.
+fn road_of(g: &Grid, nodes: &[usize], moves: &[Crossing], ends: [u32; 2], tolerance: f64) -> Road {
+    let points: Vec<[f64; 3]> = nodes
+        .iter()
+        .map(|&n| {
+            let p = g.position(n);
+            [p[0], f64::from(g.height(n)), p[1]]
+        })
+        .collect();
+    let mut keep = vec![false; points.len()];
+    keep[0] = true;
+    *keep.last_mut().unwrap() = true;
+    for (i, m) in moves.iter().enumerate() {
+        let before = if i > 0 {
+            moves[i - 1]
+        } else {
+            Crossing::Ground
+        };
+        let after = moves.get(i + 1).copied().unwrap_or(Crossing::Ground);
+        if *m != Crossing::Ground || before != Crossing::Ground || after != Crossing::Ground {
+            keep[i] = true;
+            keep[i + 1] = true;
+        }
+    }
+    // Douglas–Peucker between kept points.
+    let mut stack = vec![];
+    let kept: Vec<usize> = (0..points.len()).filter(|&i| keep[i]).collect();
+    for w in kept.windows(2) {
+        stack.push((w[0], w[1]));
+    }
+    while let Some((a, b)) = stack.pop() {
+        let (pa, pb) = (points[a], points[b]);
+        let (dx, dz) = (pb[0] - pa[0], pb[2] - pa[2]);
+        let len2 = dx * dx + dz * dz;
+        let mut worst = (0.0f64, 0usize);
+        for (i, p) in points.iter().enumerate().take(b).skip(a + 1) {
+            let t = if len2 > 0.0 {
+                (((p[0] - pa[0]) * dx + (p[2] - pa[2]) * dz) / len2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            let (ex, ez) = (pa[0] + dx * t - p[0], pa[2] + dz * t - p[2]);
+            let d = (ex * ex + ez * ez).sqrt();
+            if d > worst.0 {
+                worst = (d, i);
+            }
+        }
+        if worst.0 > tolerance && worst.1 > a {
+            keep[worst.1] = true;
+            stack.push((a, worst.1));
+            stack.push((worst.1, b));
+        }
+    }
+    let index: Vec<usize> = (0..points.len()).filter(|&i| keep[i]).collect();
+    let mut road = Road {
+        points: index.iter().map(|&i| points[i]).collect(),
+        bridges: vec![],
+        fords: vec![],
+        ends,
+    };
+    // A kept pair whose moves all cross one way is that crossing's range.
+    for (k, w) in index.windows(2).enumerate() {
+        let span = &moves[w[0]..w[1]];
+        for (crossing, list) in [
+            (Crossing::Bridge, &mut road.bridges),
+            (Crossing::Ford, &mut road.fords),
+        ] {
+            if span.iter().all(|m| *m == crossing) {
+                match list.last_mut() {
+                    Some(last) if last[1] == k => last[1] = k + 1,
+                    _ => list.push([k, k + 1]),
+                }
+            }
+        }
+    }
+    road
+}
+
+/// How [`network`] joins its points.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Network {
+    pub cost: Cost,
+    /// Further pairs joined beyond the spanning tree, as a share of its
+    /// edges (0: a tree).
+    pub loops: f32,
+    /// Douglas–Peucker tolerance in metres for each road's points.
+    pub simplify: f32,
+}
+
+/// Roads joining `points` (world x, z) over the terrain.
+pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>, String> {
+    n.cost.check()?;
+    if !(n.loops.is_finite() && (0.0..=8.0).contains(&n.loops)) {
+        return Err(format!("loops must be 0 to 8, got {}", n.loops));
+    }
+    if !(n.simplify.is_finite() && n.simplify >= 0.0) {
+        return Err(format!("simplify must be at least 0, got {}", n.simplify));
+    }
+    if points.iter().flatten().any(|v| !v.is_finite()) {
+        return Err("a road network's points must be finite".into());
+    }
+    let g = Grid::new(t, n.cost.step);
+    let nodes: Vec<usize> = points.iter().map(|p| g.nearest(p[0], p[1])).collect();
+    let pairs = edges(points, n.loops);
+    let mut road = vec![false; g.size[0] * g.size[1]];
+    let mut roads = vec![];
+    for (a, b) in pairs {
+        if nodes[a] == nodes[b] {
+            continue;
+        }
+        let p = search(&g, &n.cost, nodes[a], nodes[b], &road)
+            .ok_or_else(|| no_route(points[a], points[b]))?;
+        // The stretches off the roads already laid, each from (or to) the
+        // junction where it leaves (or joins) one.
+        let mut i = 0;
+        let m = p.nodes.len();
+        while i + 1 < m {
+            if road[p.nodes[i]] && road[p.nodes[i + 1]] {
+                i += 1;
+                continue;
+            }
+            let start = i;
+            let mut end = i + 1;
+            while end + 1 < m && !(road[p.nodes[end]] && road[p.nodes[end + 1]]) {
+                end += 1;
+            }
+            let ends = [
+                if start == 0 { a as u32 } else { u32::MAX },
+                if end == m - 1 { b as u32 } else { u32::MAX },
+            ];
+            roads.push(road_of(
+                &g,
+                &p.nodes[start..=end],
+                &p.moves[start..end],
+                ends,
+                f64::from(n.simplify),
+            ));
+            i = end;
+        }
+        for &q in &p.nodes {
+            road[q] = true;
+        }
+    }
+    Ok(roads)
+}
+
+/// The spanning tree of the points' distances (Prim, from point 0), then
+/// the shortest other pairs, `loops` of the tree's edge count, shortest
+/// first.
+fn edges(points: &[[f64; 2]], loops: f32) -> Vec<(usize, usize)> {
+    let n = points.len();
+    if n < 2 {
+        return vec![];
+    }
+    let mut tree = vec![];
+    let mut inside = vec![false; n];
+    let mut best = vec![(f64::INFINITY, 0usize); n];
+    inside[0] = true;
+    for j in 1..n {
+        best[j] = (distance(points[0], points[j]), 0);
+    }
+    for _ in 1..n {
+        let mut pick = None;
+        for j in 0..n {
+            if !inside[j] && pick.is_none_or(|p: usize| best[j].0 < best[p].0) {
+                pick = Some(j);
+            }
+        }
+        let j = pick.expect("a point outside the tree");
+        inside[j] = true;
+        tree.push((best[j].1.min(j), best[j].1.max(j), best[j].0));
+        for k in 0..n {
+            let d = distance(points[j], points[k]);
+            if !inside[k] && d < best[k].0 {
+                best[k] = (d, j);
+            }
+        }
+    }
+    let extra = (f64::from(loops) * tree.len() as f64).round() as usize;
+    let mut others = vec![];
+    for a in 0..n {
+        for b in a + 1..n {
+            if !tree.iter().any(|&(x, y, _)| (x, y) == (a, b)) {
+                others.push((a, b, distance(points[a], points[b])));
+            }
+        }
+    }
+    others.sort_by(|x, y| x.2.total_cmp(&y.2).then((x.0, x.1).cmp(&(y.0, y.1))));
+    let mut all: Vec<(usize, usize, f64)> = tree;
+    all.extend(others.into_iter().take(extra));
+    all.sort_by(|x, y| x.2.total_cmp(&y.2).then((x.0, x.1).cmp(&(y.0, y.1))));
+    all.into_iter().map(|(a, b, _)| (a, b)).collect()
+}
+
+// ── the terrain stage's kernel ───────────────────────────────────────────
+
+use crate::spline::{self, Height, Line, Profile, Section};
+use og_core::glam::Vec3;
+use og_timeline::{Path as Curve, PathDesc, PathKind};
+
+/// A roads stage: places joined by routed roads (and roads given as
+/// points), conformed into the ground.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Roads {
+    /// Places to join, world x and z.
+    pub points: Vec<[f64; 2]>,
+    /// Roads given as points (world x and z) their spline passes through.
+    pub paths: Vec<Vec<[f64; 2]>>,
+    pub network: Network,
+    /// Gathered flow (samples) at which a river is water a road fords, and
+    /// past which it must be bridged (0: never).
+    pub ford_at: f32,
+    pub deep_at: f32,
+    /// Ground below the sea is deep water.
+    pub sea: Option<f32>,
+    pub section: Section,
+    /// The profile's smoothing window in metres.
+    pub smooth: f32,
+}
+
+/// A conformed road: its stations and how each stretch crosses.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Laid {
+    pub line: Line,
+    /// Distance ranges along it that are bridges and fords.
+    pub bridges: Vec<[f64; 2]>,
+    pub fords: Vec<[f64; 2]>,
+}
+
+impl Roads {
+    pub fn check(&self) -> Result<(), String> {
+        self.network.cost.check()?;
+        self.section.check()?;
+        for (key, v) in [
+            ("ford", self.ford_at),
+            ("deep", self.deep_at),
+            ("smooth", self.smooth),
+            ("loops", self.network.loops),
+            ("simplify", self.network.simplify),
+        ] {
+            if !(v.is_finite() && v >= 0.0) {
+                return Err(format!("roads.{key} must be at least 0, got {v}"));
+            }
+        }
+        if self.points.iter().flatten().any(|v| !v.is_finite())
+            || self
+                .paths
+                .iter()
+                .flatten()
+                .flatten()
+                .any(|v| !v.is_finite())
+        {
+            return Err("roads: points must be finite".into());
+        }
+        if self.paths.iter().any(|p| p.len() < 2) {
+            return Err("roads: a path needs at least two points".into());
+        }
+        Ok(())
+    }
+
+    /// The water class of each sample: deep below the sea and where the
+    /// flow gathers `deep_at`, fordable from `ford_at`.
+    pub fn water(&self, height: &Field<f32>, gathered: Option<&Field<f32>>) -> Option<Field<u8>> {
+        let rivers = gathered.filter(|_| self.ford_at > 0.0 || self.deep_at > 0.0);
+        if rivers.is_none() && self.sea.is_none() {
+            return None;
+        }
+        let mut w = Field {
+            region: height.region,
+            data: vec![DRY; height.data.len()],
+        };
+        for (i, v) in w.data.iter_mut().enumerate() {
+            if self.sea.is_some_and(|s| height.data[i] < s) {
+                *v = DEEP;
+            } else if let Some(g) = rivers {
+                let a = g.data[i];
+                if self.deep_at > 0.0 && a >= self.deep_at {
+                    *v = DEEP;
+                } else if self.ford_at > 0.0 && a >= self.ford_at {
+                    *v = FORD;
+                }
+            }
+        }
+        Some(w)
+    }
+
+    /// Routes the roads over `height`, conforms them into it and answers
+    /// the roads and the weight under them (1 on the road, fading across
+    /// its shoulder).
+    pub fn run(
+        &self,
+        lattice: &Lattice,
+        height: &mut Field<f32>,
+        gathered: Option<&Field<f32>>,
+    ) -> Result<(Vec<Laid>, Field<f32>), String> {
+        self.check()?;
+        let water = self.water(height, gathered);
+        let mut routed = {
+            let t = Terrain {
+                lattice,
+                height,
+                water: water.as_ref(),
+            };
+            network(t, &self.network, &self.points)?
+        };
+        for p in &self.paths {
+            routed.push(Road {
+                points: p
+                    .iter()
+                    .map(|q| {
+                        let y = crate::place::sample(lattice, height, q[0], q[1])
+                            .map_or(0.0, |s| f64::from(s.0));
+                        [q[0], y, q[1]]
+                    })
+                    .collect(),
+                bridges: vec![],
+                fords: vec![],
+                ends: [u32::MAX; 2],
+            });
+        }
+        let mut weight = Field {
+            region: height.region,
+            data: vec![0.0f32; height.data.len()],
+        };
+        let step = lattice.spacing[0].min(lattice.spacing[1]);
+        let profile = Profile {
+            height: Height::Ground,
+            smooth: self.smooth,
+            grade: self.network.cost.grade,
+            lift: 0.0,
+        };
+        let mut laid = Vec::with_capacity(routed.len());
+        for road in &routed {
+            let mut points: Vec<Vec3> = road
+                .points
+                .iter()
+                .map(|p| Vec3::new(p[0] as f32, p[1] as f32, p[2] as f32))
+                .collect();
+            points.dedup();
+            if points.len() < 2 {
+                continue;
+            }
+            let curve = Curve::new(PathDesc {
+                points: points.clone(),
+                closed: false,
+                kind: PathKind::CatmullRom,
+                tension: 0.5,
+            })?;
+            // Each point's distance along the curve, for its crossings.
+            let along: Vec<f64> = points
+                .iter()
+                .map(|&p| f64::from(curve.nearest(p).t) * f64::from(curve.length()))
+                .collect();
+            let ranges = |list: &[[usize; 2]]| -> Vec<[f64; 2]> {
+                list.iter()
+                    .filter(|[a, b]| *b < along.len() && a < b)
+                    .map(|&[a, b]| [along[a], along[b]])
+                    .collect()
+            };
+            let (bridges, fords) = (ranges(&road.bridges), ranges(&road.fords));
+            let line = Line::new(
+                &curve,
+                &profile,
+                Some(spline::Ground { lattice, height }),
+                step,
+                &bridges,
+            )?;
+            spline::conform(
+                lattice,
+                height,
+                Some(&mut weight),
+                &line,
+                &self.section,
+                &bridges,
+            )?;
+            laid.push(Laid {
+                line,
+                bridges,
+                fords,
+            });
+        }
+        Ok((laid, weight))
+    }
+}

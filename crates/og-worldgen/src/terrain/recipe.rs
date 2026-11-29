@@ -68,6 +68,14 @@ pub enum Step {
         weights: Arc<[f32]>,
         border: u32,
     },
+    /// Roads routed over the heights as they stand (their rivers from the
+    /// latest flow, when there is one) and conformed into them; `layer`
+    /// paints their weight onto that control-map layer once the biomes
+    /// have made it. Points are terrain-centred metres.
+    Roads {
+        roads: crate::road::Roads,
+        layer: Option<u32>,
+    },
     /// The control map: moisture from the flow and noise, then each rule.
     Biomes {
         moisture: Moisture,
@@ -87,6 +95,7 @@ impl Step {
             Step::Clamp(_) => "clamp",
             Step::Channels(_) => "channels",
             Step::Preserve { .. } => "preserve",
+            Step::Roads { .. } => "roads",
             Step::Biomes { .. } => "biomes",
         }
     }
@@ -100,6 +109,9 @@ pub struct Outputs {
     pub control: Vec<Port>,
     /// River lengths in metres, summed in order as `f32`.
     pub lengths: Vec<Port>,
+    /// Each roads step's weight field, its roads' stations (a table) and
+    /// the layer it paints.
+    pub roads: Vec<(Port, Port, Option<u32>)>,
 }
 
 impl Recipe {
@@ -228,6 +240,22 @@ impl Recipe {
                     constraints::check_preserve(weights, *border, self.columns, self.rows)
                         .map_err(|e| format!("stages[{i}]: {e}"))?
                 }
+                Step::Roads { roads, layer } => {
+                    roads.check().map_err(|e| format!("stages[{i}]: {e}"))?;
+                    if let Some(l) = layer {
+                        whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
+                        if !self.steps.iter().any(|s| matches!(s, Step::Biomes { .. })) {
+                            return Err(format!(
+                                "stages[{i}]: a road layer paints the biomes' control map; list a biomes stage"
+                            ));
+                        }
+                    }
+                    if (roads.ford_at > 0.0 || roads.deep_at > 0.0) && !flowed {
+                        return Err(format!(
+                            "stages[{i}]: roads read the rivers' flow for fords and bridges; list a flow stage before them"
+                        ));
+                    }
+                }
                 Step::Biomes { moisture: m, rules } => {
                     if !flowed {
                         return Err(format!(
@@ -284,6 +312,7 @@ impl Recipe {
         let mut flowed: Option<[Port; 4]> = None;
         let mut control = Vec::new();
         let mut lengths = Vec::new();
+        let mut roads = Vec::new();
         let sea = self.sea;
         for step in &self.steps {
             let needs_flow = || {
@@ -341,6 +370,39 @@ impl Recipe {
                     },
                     &[heights, original],
                 )?,
+                Step::Roads { roads: r, layer } => {
+                    let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
+                    let shift = |p: &[f64; 2]| [p[0] + half[0], p[1] + half[1]];
+                    let mut r = r.clone();
+                    r.points = r.points.iter().map(shift).collect();
+                    r.paths = r
+                        .paths
+                        .iter()
+                        .map(|p| p.iter().map(shift).collect())
+                        .collect();
+                    r.sea = sea;
+                    let wet = r.ford_at > 0.0 || r.deep_at > 0.0;
+                    let at = match flowed.filter(|_| wet) {
+                        Some([_, _, a, _]) => g.add(
+                            RoadsStage {
+                                roads: r,
+                                half,
+                                rivers: true,
+                            },
+                            &[heights, a],
+                        )?,
+                        None => g.add(
+                            RoadsStage {
+                                roads: r,
+                                half,
+                                rivers: false,
+                            },
+                            &[heights],
+                        )?,
+                    };
+                    roads.push((g.port(at, "weight")?, g.port(at, "lines")?, *layer));
+                    at
+                }
                 Step::Biomes { moisture, rules } => {
                     let [_, _, a, _] = needs_flow()?;
                     let m = g.add(
@@ -377,6 +439,7 @@ impl Recipe {
                 heights,
                 control,
                 lengths,
+                roads,
             },
         ))
     }
@@ -395,6 +458,9 @@ impl Recipe {
         let mut wanted = vec![out.heights];
         wanted.extend(&out.control);
         wanted.extend(&out.lengths);
+        for (w, l, _) in &out.roads {
+            wanted.extend([*w, *l]);
+        }
         let eval = g.eval_observed(
             &self.lattice(),
             self.region(),
@@ -425,8 +491,20 @@ impl Recipe {
                 .extend(page.data.iter().flatten());
         }
         let mut river_length = 0.0f32;
-        for layer in layers {
-            river_length += layer.number()? as f32;
+        for _ in &out.lengths {
+            river_length += layers.next().ok_or("a river length is missing")?.number()? as f32;
+        }
+        let mut roads = Vec::new();
+        for (_, _, layer) in &out.roads {
+            let (Some(Layer::F32(weight)), Some(Layer::Table(lines))) =
+                (layers.next(), layers.next())
+            else {
+                return Err("a roads stage's weight or lines are missing".into());
+            };
+            if let (Some(l), Some(control)) = (layer, control.as_mut()) {
+                paint(control, &weight.data, *l as usize);
+            }
+            roads.extend(super::Road::from_table(&lines));
         }
         if control.is_some() {
             stage("biomes", &heights);
@@ -435,7 +513,34 @@ impl Recipe {
             heights,
             control,
             river_length,
+            roads,
         })
+    }
+}
+
+/// Paints `weight` onto layer `layer` of the control pages: each sample's
+/// weights scaled by 1 − w, then w added to the layer's channel.
+fn paint(control: &mut [u8], weight: &[f32], layer: usize) {
+    let n = weight.len();
+    let pages = control.len() / (n * 4);
+    if layer / 4 >= pages {
+        return;
+    }
+    for (i, &w) in weight.iter().enumerate() {
+        if w <= 0.0 {
+            continue;
+        }
+        let w = w.min(1.0);
+        for page in 0..pages {
+            for k in 0..4 {
+                let at = (page * n + i) * 4 + k;
+                let mut v = f32::from(control[at]) * (1.0 - w);
+                if page * 4 + k == layer {
+                    v += w * 255.0;
+                }
+                control[at] = (v + 0.5).floor().clamp(0.0, 255.0) as u8;
+            }
+        }
     }
 }
 
@@ -881,5 +986,123 @@ impl Stage for BiomesStage {
             region: cx.region,
             data: page,
         })])
+    }
+}
+
+/// [`crate::road::Roads`] over the region: global (routes cross it).
+struct RoadsStage {
+    roads: crate::road::Roads,
+    /// Half the terrain's size: lattice metres minus it are terrain-centred.
+    half: [f64; 2],
+    /// It reads the latest flow's gathered samples.
+    rivers: bool,
+}
+
+impl Stage for RoadsStage {
+    fn kind(&self) -> &'static str {
+        "roads"
+    }
+    fn reads(&self) -> &'static [&'static str] {
+        if self.rivers {
+            &["heights", "gathered"]
+        } else {
+            &["heights"]
+        }
+    }
+    fn writes(&self) -> &'static [&'static str] {
+        &["heights", "weight", "lines"]
+    }
+    fn reach(&self) -> Reach {
+        Reach::Global
+    }
+    fn params(&self, h: &mut StableHasher) {
+        let crate::road::Roads {
+            points,
+            paths,
+            network,
+            ford_at,
+            deep_at,
+            sea,
+            section,
+            smooth,
+        } = &self.roads;
+        h.write_u32(u32::from(self.rivers));
+        h.write_u64(points.len() as u64);
+        for p in points {
+            h.write_u64(p[0].to_bits());
+            h.write_u64(p[1].to_bits());
+        }
+        h.write_u64(paths.len() as u64);
+        for path in paths {
+            h.write_u64(path.len() as u64);
+            for p in path {
+                h.write_u64(p[0].to_bits());
+                h.write_u64(p[1].to_bits());
+            }
+        }
+        let crate::road::Network {
+            cost,
+            loops,
+            simplify,
+        } = network;
+        let crate::road::Cost {
+            step,
+            reach,
+            grade,
+            slope,
+            turn,
+            hairpin,
+            reuse,
+            ford,
+            bridge,
+            bridge_cost,
+        } = cost;
+        h.write_u32(*step);
+        h.write_u32(*reach);
+        float(
+            h,
+            &[
+                *grade,
+                *slope,
+                *turn,
+                *hairpin,
+                *reuse,
+                *ford,
+                *bridge,
+                *bridge_cost,
+                *loops,
+                *simplify,
+                *ford_at,
+                *deep_at,
+                *smooth,
+            ],
+        );
+        option(h, *sea);
+        let crate::spline::Section {
+            width,
+            shoulder,
+            depth,
+            bowl,
+            cut,
+            fill,
+            reach,
+            round,
+            lower,
+            raise,
+        } = section;
+        float(h, &[*width, *shoulder, *depth, *cut, *fill, *reach, *round]);
+        h.write_u32(u32::from(*bowl) | u32::from(*lower) << 1 | u32::from(*raise) << 2);
+        h.write_u64(self.half[0].to_bits());
+        h.write_u64(self.half[1].to_bits());
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let mut heights = i[0].f32()?.clone();
+        let gathered = if self.rivers { Some(i[1].f32()?) } else { None };
+        let (laid, weight) = self.roads.run(cx.lattice, &mut heights, gathered)?;
+        Ok(vec![
+            Layer::F32(heights),
+            Layer::F32(weight),
+            Layer::Table(super::Road::table(&laid, self.half)),
+        ])
     }
 }
