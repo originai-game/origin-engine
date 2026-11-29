@@ -59,7 +59,7 @@ export default file.theme({
       "colors": {
         "stage-hi": "#2a62b8", "stage-lo": "#1a3f99", "stage-glow": "#ffc61a",
         "fg": { "light": "#22142e", "dark": "#fff6e3" }, "fg-muted": { "light": "#4f3d5c", "dark": "#e6d6bd" }, "fg-subtle": { "light": "#62506d", "dark": "#b8a88f" },
-        "gold": { "light": "#7a4d00", "dark": "#ffcf5a" }, "part-fg": "#22142e", "part-on": "#ffffff", "part-gold": "#ffc61a", "part-orange": "#ff7a1a",
+        "gold": { "light": "#744800", "dark": "#ffcf5a" }, "xp": { "light": "#682db0", "dark": "#de85ff" }, "accent-ink": { "light": "#184ea6", "dark": "#93acf3" }, "epic": "#682db0", "part-fg": "#22142e", "part-on": "#ffffff", "part-gold": "#ffc61a", "part-orange": "#ff7a1a",
         "accent": "#2fae45", "accent-fg": "#22142e", "track": "#3a2f52"
       },
       "textShadow": { "wordmark": "0 5px 0 #22142e", "pop": "0 2px 0 #22142e" }

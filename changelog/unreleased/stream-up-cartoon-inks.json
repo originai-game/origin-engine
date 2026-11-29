@@ -1,0 +1,16 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "themes cartoon: gold, xp, epic, accent-ink",
+      "change": "Its light-scheme gold (#744800), xp (#682db0) and accent ink (#184ea6) are darker, and its epic is #682db0 in both schemes (cartoon's rows are tan in both), so a speaker's name, a prestige multiplier, an epic item's name and a loadout's price hold 4.5:1 on the pack's tan rows and yellow selected row (the design's xp and epic read 3.9 to 4.4:1, accent ink 4.2:1, gold 4.47:1). The dark scheme's gold, xp and accent ink keep the derived values.",
+      "fix": "A game on the theme that wants other values sets them in its style's `theme.colors`.",
+      "find": [
+        "@themes/cartoon",
+        "text-epic",
+        "text-xp",
+        "text-accent-ink"
+      ]
+    }
+  ]
+}
