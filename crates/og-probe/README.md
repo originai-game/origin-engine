@@ -13,3 +13,9 @@ Commands schedule input and world operations and report facts. Frames without
 a usable renderer are unchecked. Publish compiles out tool-only members and
 keeps the player surface. The browser's asynchronous Worker bridge and origin
 checks are specified in [web export](../../docs/web-export.md#the-og-probe-wire).
+
+`ui` and `ui_act` read and drive the UI semantically, without frames or
+coordinates (`src/probe/semantic.rs`): the accessibility tree by role, name,
+value and state, and verbs on a node named by selector (`role/name`, `#id`,
+`@ref`, scoped with ` > `), injected as recorded and replayed input. Their
+contract is the probe IDL's `UiActDesc` and `UiNode` (`og api show`).

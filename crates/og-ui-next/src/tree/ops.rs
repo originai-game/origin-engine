@@ -70,10 +70,14 @@ pub enum Event {
     /// frame: `x`, `y` the offset, `value` `"viewportWidth viewportHeight
     /// contentWidth contentHeight"` (`onScroll`).
     Scroll,
+    /// An agent called one of the actions its `agentActions` lists
+    /// (`onAgent`): the action in `key`, its argument as text in `value`
+    /// (the probe's semantic actions, `ui_act`).
+    Agent,
 }
 
 impl Event {
-    const ALL: [Event; 22] = [
+    const ALL: [Event; 23] = [
         Event::Press,
         Event::Tap,
         Event::PointerDown,
@@ -96,6 +100,7 @@ impl Event {
         Event::Swipe,
         Event::ContextMenu,
         Event::Scroll,
+        Event::Agent,
     ];
 
     pub fn bit(self) -> u32 {
@@ -293,6 +298,10 @@ impl Tree {
                             }
                         }
                         "actions" => self.input.per[e as usize].actions = value.into(),
+                        // What an agent may call on it, and the id `#id`
+                        // selectors name it by (definePrimitive's root).
+                        "agentActions" => self.input.per[e as usize].agent = value.trim().into(),
+                        "agentId" => self.input.per[e as usize].agent_id = value.trim().into(),
                         "keys" => self.input.per[e as usize].keys = value.trim().into(),
                         "autofocus" => {
                             let on = !matches!(value, "" | "false" | "0" | "null");

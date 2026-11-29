@@ -392,6 +392,11 @@ pub const CORE_ACTIONS: &[(&str, &str, &str)] = &[
         "pointer_lock:<on|off>",
         "Report the pointer locked or released, as the web shell does from pointerlockchange (og.PointerLock.locked); headless hosts never lock on their own.",
     ),
+    (
+        "ui",
+        "ui:<action>:<selector>[:<value>]",
+        "Act on a UI node by role and name, as the probe's ui_act: focus, activate, increment, decrement, set, type, select, expand, collapse, scroll, drag (`ui:drag:<selector>:<to>`) or act (`ui:act:<selector>:<agent action>[:<value>]`). A selector is `role/name`, `#id` or `@ref`, scoped with ` > `; a refusal warns with the candidates. It applies at the start of the next frame.",
+    ),
 ];
 
 /// What scheduling a script did.

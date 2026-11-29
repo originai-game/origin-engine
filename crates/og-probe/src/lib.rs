@@ -46,7 +46,8 @@ pub use command::{
 pub use expect::{ExpectResult, Status};
 pub use hooks::{
     Capture, DrawReason, Drawn, Frame, Pick, PrefabEdit, RawFrame, Rebuilt, Reloader, SceneAuthor,
-    SceneView, Seen, SeenView, Shown, ShownJoint, StaticUi, UiElement, UiTree, Viewpoint, pick_ui,
+    SceneView, Seen, SeenView, SemanticNode, Shown, ShownJoint, StaticUi, UiElement, UiTree,
+    Viewpoint, pick_ui,
 };
 pub use input::{InjectedInput, Input, InputSink, WorldInput};
 pub use names::Names;
@@ -54,5 +55,5 @@ pub use probe::{
     AfterTickFn, BUILD, DeriveFn, ENGINE_VERSION, FRAME_UNCHECKED, GateFn, Heard, InputFilterFn,
     ListenFn, MAX_CAPTURE_EDGE, MAX_CAPTURE_VIEWS, MAX_SNAPSHOTS, MAX_SWEEP_VALUES, MEMBERS,
     PLAYTEST_MAX_TICKS, PROBE_PROGRAM_MAX_OPERATIONS, PUBLISH_MEMBERS, Probe, ReaderFn, SweepDesc,
-    resource_json, served_members, time_json,
+    UiAct, resource_json, served_members, time_json,
 };

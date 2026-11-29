@@ -53,6 +53,14 @@ pub struct OpNode<'a> {
     /// It draws a nine-sliced frame its fill colours (a tint mask): that
     /// fill (linear RGB, alpha), at rest. `None`: no such frame.
     pub frame: Option<[f32; 4]>,
+    /// Its `name` (what `anchor` finds it by), `agentActions` and
+    /// `agentId`: empty for none.
+    pub name: &'a str,
+    pub agent: &'a str,
+    pub agent_id: &'a str,
+    /// It is `draggable`, and a `dropTarget`.
+    pub draggable: bool,
+    pub drop_target: bool,
 }
 
 impl Tree {
@@ -197,6 +205,11 @@ impl Tree {
                             && im.tint == crate::record::Tint::Fill)
                             .then_some(el.record.skin.fill)
                     },
+                    name: self.input.per(e as u32).map_or("", |p| &p.name),
+                    agent: self.input.per(e as u32).map_or("", |p| &p.agent),
+                    agent_id: self.input.per(e as u32).map_or("", |p| &p.agent_id),
+                    draggable: self.input.per(e as u32).is_some_and(|p| !p.drag.is_empty()),
+                    drop_target: self.input.per(e as u32).is_some_and(|p| !p.drop.is_empty()),
                 })
             })
             .collect()
@@ -213,6 +226,18 @@ impl Tree {
             scale: 1.0,
         };
         a11y::snapshot(&self.arena, &self.sem, self.focused(), viewport)
+    }
+
+    /// The accessibility tree now as a reader walks it ([`a11y::outline`]),
+    /// with the focus where input put it: the probe's semantic tree.
+    pub fn a11y_outline(&self) -> Vec<a11y::Outlined> {
+        let (width, height) = self.size;
+        let viewport = a11y::Viewport {
+            width,
+            height,
+            scale: 1.0,
+        };
+        a11y::outline(&self.arena, &self.sem, self.focused(), viewport)
     }
 
     /// The viewport the tree lays out in, CSS px.

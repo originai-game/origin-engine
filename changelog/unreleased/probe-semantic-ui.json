@@ -1,0 +1,20 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "probe.ui, probe.uiAct",
+      "summary": "Agents drive the UI by role and name, without frames or coordinates. `ui` answers the accessibility tree as a screen reader walks it: each node's `ref`, `role`, `name`, `value`, `states`, range, the primitive `id` and agent actions it carries, and `actions`, the verbs `uiAct` takes on it. `uiAct({ target, action, value?, name?, to? })` acts on the node a selector names (`button/Resume`, `#inv`, `@12`, `dialog/Settings > slider/Music volume`): focus, activate, increment, decrement, set, type, select, expand, collapse, scroll, drag (`to`, a drop target) or act (a primitive's agent action `name`). It answers `{ ok, node, events }`, or `{ ok: false, error, candidates }` naming the nodes an ambiguous or missing selector could mean. Every action is injected input, recorded and replayed, applied at the start of the next frame. Programs (`run`) take `ui` and `ui_act` operations."
+    },
+    {
+      "member": "commands ui",
+      "summary": "The command channel's `ui:<action>:<selector>[:<value>]` is uiAct as a script step: `0.5:ui:activate:button/Resume`, `1:ui:set:slider/Music volume:40`, `1:ui:drag:gridcell/Longbow:gridcell/Empty equip weapon`, `1:ui:act:#inv:sort`. A refusal warns with the candidates."
+    }
+  ],
+  "breaking": [
+    {
+      "member": "input.A11yActionKind, input.A11yRequest, input.A11yAction",
+      "change": "A11yActionKind gains `agent`, and A11yRequest and the A11yAction event gain `name` and `value`: an agent request calls the action `name` with `value` on the node at `path`. Only the probe sends it; the page's input ring refuses it. The platform's probe contract (origin-agent `packages/contracts/src/probe.ts`) gains the `ui` and `uiAct` members and their UiTreeResult, UiActDesc and UiActResult shapes.",
+      "fix": "A system that reads A11yAction events matches the `agent` kind too, or ignores it; a probe client adds the `ui` and `uiAct` members from this release's probe types."
+    }
+  ]
+}

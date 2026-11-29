@@ -251,10 +251,15 @@ impl TextInput {
 #[reflect(name = "og.A11yAction")]
 pub struct A11yAction {
     /// What is asked ([`crate::A11yAct::index`]).
-    #[reflect(variants = ["focus", "activate", "increment", "decrement"])]
+    #[reflect(variants = ["focus", "activate", "increment", "decrement", "agent"])]
     pub action: u32,
     /// The node's id in the UI's accessibility tree, as text.
     pub path: Str256,
+    /// An `agent` request's action, as the primitive publishes it (`set`);
+    /// empty for the others.
+    pub name: Str256,
+    /// An `agent` request's argument as text (`40`, `High`); empty for none.
+    pub value: Str256,
 }
 
 impl A11yAction {

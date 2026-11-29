@@ -146,7 +146,8 @@ pub struct GamepadState {
 
 /// What an assistive technology asks of one UI control (the `a11y` kind):
 /// the web shell's mirror of the accessibility tree sends it when a screen
-/// reader focuses, activates or adjusts a mirrored node.
+/// reader focuses, activates or adjusts a mirrored node; the probe's
+/// semantic actions (`ui_act`) send it too, with [`A11yAct::Agent`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum A11yAct {
     /// Move the UI's focus to the control (with the focus ring).
@@ -157,18 +158,23 @@ pub enum A11yAct {
     Increment,
     /// Step it down.
     Decrement,
+    /// Call one of the agent actions a primitive publishes (its `name`),
+    /// with an argument as text (its `value`), as a person using the
+    /// control would; `set` on a text field replaces its text.
+    Agent,
 }
 
 impl A11yAct {
     /// Every action, in variant order (the IDL's `A11yActionKind`).
-    pub const ALL: [A11yAct; 4] = [
+    pub const ALL: [A11yAct; 5] = [
         A11yAct::Focus,
         A11yAct::Activate,
         A11yAct::Increment,
         A11yAct::Decrement,
+        A11yAct::Agent,
     ];
     /// The variant names, by index.
-    pub const NAMES: [&'static str; 4] = ["focus", "activate", "increment", "decrement"];
+    pub const NAMES: [&'static str; 5] = ["focus", "activate", "increment", "decrement", "agent"];
 
     /// Its variant index.
     pub fn index(self) -> u32 {
@@ -245,10 +251,16 @@ pub enum InjectedInput {
     /// [`crate::TextInput`] events; the UI's focused field takes them.
     Text { text: String, composing: bool },
     /// An assistive technology's request on the UI control at `path` (an
-    /// engine extension): focus, activate, increment or decrement it.
+    /// engine extension): focus, activate, increment or decrement it, or
+    /// call its agent action `name` with `value` (both empty otherwise).
     /// Raises an [`crate::A11yAction`] event; the UI acts on it at the
     /// start of the next frame, against the last frame's controls.
-    A11y { action: A11yAct, path: String },
+    A11y {
+        action: A11yAct,
+        path: String,
+        name: String,
+        value: String,
+    },
     /// The host reports whether the pointer is locked to the play surface
     /// now (an engine extension): the web shell sends it from the page's
     /// `pointerlockchange`; [`crate::PointerLock::locked`] follows it.
@@ -390,9 +402,21 @@ impl InjectedInput {
                 if path.is_empty() {
                     return None;
                 }
+                let text = |key: &str| match value.get(key) {
+                    None | Some(Value::Null) => Some(String::new()),
+                    Some(v) => v.as_str().map(str::to_owned),
+                };
+                let action = A11yAct::from_name(value.get("action")?.as_str()?)?;
+                let name = text("name")?;
+                // An agent request names its action; the others take none.
+                if (action == A11yAct::Agent) == name.is_empty() {
+                    return None;
+                }
                 Some(InjectedInput::A11y {
-                    action: A11yAct::from_name(value.get("action")?.as_str()?)?,
+                    action,
                     path: path.to_owned(),
+                    name,
+                    value: text("value")?,
                 })
             }
             "wheel" => Some(InjectedInput::Wheel {
@@ -484,8 +508,18 @@ impl InjectedInput {
                 }
                 v
             }
-            InjectedInput::A11y { action, path } => {
-                json!({"kind": "a11y", "action": action.name(), "path": path})
+            InjectedInput::A11y {
+                action,
+                path,
+                name,
+                value,
+            } => {
+                let mut v = json!({"kind": "a11y", "action": action.name(), "path": path});
+                if *action == A11yAct::Agent {
+                    v["name"] = json!(name);
+                    v["value"] = json!(value);
+                }
+                v
             }
         }
     }

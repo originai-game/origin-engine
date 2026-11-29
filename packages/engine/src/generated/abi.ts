@@ -1153,6 +1153,10 @@ export interface HostAbi<A, V> {
   og_engine_probe_observe(engine_probe: number, records: Uint8Array | undefined, types: boolean | undefined): Uint8Array;
   /** `EngineProbe.pickUi` */
   og_engine_probe_pick_ui(engine_probe: number, x: number, y: number): Uint8Array;
+  /** `EngineProbe.ui` */
+  og_engine_probe_ui(engine_probe: number, within: Uint8Array | undefined): Uint8Array;
+  /** `EngineProbe.uiAct` */
+  og_engine_probe_ui_act(engine_probe: number, desc: Uint8Array | undefined): Uint8Array;
   /** `EngineProbe.logs` */
   og_engine_probe_logs(engine_probe: number, take: boolean | undefined): Uint8Array;
   /** `EngineProbe.set` */
@@ -1934,6 +1938,8 @@ export const SYMBOLS: readonly string[] = [
   "og_engine_probe_assertion_events",
   "og_engine_probe_observe",
   "og_engine_probe_pick_ui",
+  "og_engine_probe_ui",
+  "og_engine_probe_ui_act",
   "og_engine_probe_logs",
   "og_engine_probe_set",
   "og_engine_probe_get",

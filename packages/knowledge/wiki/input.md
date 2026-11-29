@@ -104,7 +104,7 @@ Mouse-look (pointer lock, mouse delta, relative mouse movement): set og.PointerL
 | [`WheelInput`](input/type-WheelInput.md) | struct |  | A wheel or trackpad scroll at a point. |
 | [`TextEntry`](input/type-TextEntry.md) | struct |  | Typed or composed text: what the page's `beforeinput` inserted (a key's character, a paste, an input method's commit), or with `composing` an input method's composition so far. |
 | [`A11yActionKind`](input/type-A11yActionKind.md) | enum |  | What an assistive technology asks of a UI control. |
-| [`A11yRequest`](input/type-A11yRequest.md) | struct |  | A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native window sends it for the platform's r… |
+| [`A11yRequest`](input/type-A11yRequest.md) | struct |  | A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, a native window sends it for the platform's reade… |
 | [`InjectedInput`](input/type-InjectedInput.md) | union |  | One input event in the game's own vocabulary, as the probe's input() and playtest scripts carry it. |
 | [`og.Input`](input/record-Input.md) | resource |  | The input state at the start of this tick (og-input's og.Input). |
 | [`og.Pointers`](input/record-Pointers.md) | resource |  | Every pointer on the play surface at once, at the start of this tick (og-input's og.Pointers): a touch stick and a touch button can be held together. |

@@ -5,11 +5,13 @@ mod actions;
 #[cfg(not(feature = "publish"))]
 mod marks;
 mod protocol;
+mod semantic;
 pub(crate) mod state;
 pub(crate) mod timeline;
 
 #[cfg(not(feature = "publish"))]
 pub use marks::MarksDesc;
+pub use semantic::UiAct;
 
 use crate::assertions::Assertions;
 use crate::command::{
@@ -19,8 +21,8 @@ use crate::command::{
 use crate::expect::{ExpectResult, Watch};
 use crate::hooks::{Capture, Reloader, SceneAuthor, SceneView, UiTree, find_by_id, find_by_text};
 use crate::input::{
-    InjectedInput, InputSink, KeyAction, Modifiers, PointerAction, PointerButton, WorldInput,
-    key_for_char,
+    A11yAct, InjectedInput, InputSink, KeyAction, Modifiers, PointerAction, PointerButton,
+    WorldInput, key_for_char,
 };
 use crate::names::Names;
 use crate::value;
@@ -97,6 +99,8 @@ pub const MEMBERS: &[&str] = &[
     "assertion_events",
     "observe",
     "pick_ui",
+    "ui",
+    "ui_act",
     "marks",
     "timeline",
     "visible",

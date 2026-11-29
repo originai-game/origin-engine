@@ -121,6 +121,15 @@ impl og_probe::UiTree for MaterialProbe {
             .unwrap_or_default()
     }
 
+    fn semantic(&self, _world: &og_ecs::World) -> Vec<og_probe::SemanticNode> {
+        self.render
+            .borrow()
+            .ui_next
+            .as_ref()
+            .map(|next| next.semantic())
+            .unwrap_or_default()
+    }
+
     fn surface(&self, _world: &og_ecs::World) -> Option<(f32, f32, f32)> {
         let v = crate::bind::modules::viewport_of(self.engine);
         Some((v.width, v.height, if v.dpr > 0.0 { v.dpr } else { 1.0 }))

@@ -1261,6 +1261,10 @@ pub trait ProbeApi: Wire {
     fn og_engine_probe_observe(&self, engine_probe: u32, records: Option<Self::Bytes>, types: Option<bool>) -> Self::Bytes;
     /// `EngineProbe.pickUi`
     fn og_engine_probe_pick_ui(&self, engine_probe: u32, x: f64, y: f64) -> Self::Bytes;
+    /// `EngineProbe.ui`
+    fn og_engine_probe_ui(&self, engine_probe: u32, within: Option<Self::Bytes>) -> Self::Bytes;
+    /// `EngineProbe.uiAct`
+    fn og_engine_probe_ui_act(&self, engine_probe: u32, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `EngineProbe.logs`
     fn og_engine_probe_logs(&self, engine_probe: u32, take: Option<bool>) -> Self::Bytes;
     /// `EngineProbe.set`
@@ -2119,6 +2123,8 @@ pub const SYMBOLS: &[&str] = &[
     "og_engine_probe_assertion_events",
     "og_engine_probe_observe",
     "og_engine_probe_pick_ui",
+    "og_engine_probe_ui",
+    "og_engine_probe_ui_act",
     "og_engine_probe_logs",
     "og_engine_probe_set",
     "og_engine_probe_get",

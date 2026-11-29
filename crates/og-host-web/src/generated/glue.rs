@@ -2855,6 +2855,18 @@ pub fn og_engine_probe_pick_ui(engine_probe: u32, x: f64, y: f64) -> Vec<u8> {
 
 #[cfg(not(feature = "publish"))]
 #[wasm_bindgen]
+pub fn og_engine_probe_ui(engine_probe: u32, within: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProbeApi>::og_engine_probe_ui(&Host, engine_probe, within)
+}
+
+#[cfg(not(feature = "publish"))]
+#[wasm_bindgen]
+pub fn og_engine_probe_ui_act(engine_probe: u32, desc: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProbeApi>::og_engine_probe_ui_act(&Host, engine_probe, desc)
+}
+
+#[cfg(not(feature = "publish"))]
+#[wasm_bindgen]
 pub fn og_engine_probe_logs(engine_probe: u32, take: Option<bool>) -> Vec<u8> {
     <Host as ProbeApi>::og_engine_probe_logs(&Host, engine_probe, take)
 }

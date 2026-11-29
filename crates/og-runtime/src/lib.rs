@@ -246,6 +246,8 @@ pub fn ui_a11y_action(engine: u32, request: serde_json::Value) -> bool {
     let event = og_input::InjectedInput::A11y {
         action,
         path: request.target_node.0.to_string(),
+        name: String::new(),
+        value: String::new(),
     };
     og_input::InputSink::inject(&mut og_input::InputLayer::new(), world, &event)
 }

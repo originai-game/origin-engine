@@ -5338,17 +5338,24 @@ export interface TextEntry {
  * - `"activate"`: Press it, as Enter on it would (a text control takes the focus).
  * - `"increment"`: Step an adjustable control (a slider, a stepper) up.
  * - `"decrement"`: Step an adjustable control down.
+ * - `"agent"`: Call one of the agent actions the control's primitive publishes (`name`, from definePrimitive's `agent.actions`) with `value`, as a person using it would; `set` on a text field replaces its text. The probe's semantic actions (uiAct) send it; the page never does.
  */
-export type A11yActionKind = "focus" | "activate" | "increment" | "decrement";
+export type A11yActionKind = "focus" | "activate" | "increment" | "decrement" | "agent";
 
 /**
- * A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native window sends it for the platform's reader. Raises an A11yAction event; the UI acts on it at the start of the next frame.
+ * A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, a native window sends it for the platform's reader, and the probe's uiAct sends it for an agent. Raises an A11yAction event; the UI acts on it at the start of the next frame.
  */
 export interface A11yRequest {
   /** What is asked. */
   readonly action: A11yActionKind;
   /** The node's id in the UI's accessibility tree, as text. */
   readonly path: string;
+  /**
+   * An `agent` request's action (`set`, `select`), at most 255 bytes; required for `agent` and refused for the others.
+   */
+  readonly name?: string;
+  /** An `agent` request's argument as text (`40`, `High`, `true`), at most 255 bytes. */
+  readonly value?: string;
 }
 
 /**
@@ -6264,6 +6271,10 @@ export interface A11yAction {
   readonly action: A11yActionKind;
   /** The node's id in the UI's accessibility tree, as text. */
   readonly path: string;
+  /** An `agent` request's action; empty for the others. */
+  readonly name: string;
+  /** An `agent` request's argument as text; empty for none. */
+  readonly value: string;
 }
 
 // ── camera ──────────────────────────────────────────────────────
@@ -29351,8 +29362,9 @@ export interface UiScope {
  * - `"mouse_move"`: `mouse_move:dx,dy`: move the mouse by relative CSS pixels (movementX/Y, summed in og.Pointers.movement: mouse-look) with the pointer's position held, as a locked pointer moves.
  * - `"pointer_lock"`: `pointer_lock:<on|off>`: report the pointer locked or released (og.PointerLock.locked), as the web shell does from pointerlockchange; headless hosts never lock on their own.
  * - `"revert_prefab"`: `revert_prefab:<entity>[:<Component>[.<field>]]`: reset selected live fields to the cooked prefab's values in memory only; authored overrides and source files remain unchanged.
+ * - `"ui"`: `ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActDesc): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal warns with the candidates.
  */
-export type CoreAction = "screenshot" | "listen" | "touch_move_to" | "touch_move" | "touch_start" | "touch_end" | "scroll" | "touch" | "gamepad" | "intent" | "key_down" | "key_up" | "type" | "compose" | "commit" | "move_to_text" | "teleport" | "frame_entity" | "dump_world" | "dump_entity" | "dump_drawn" | "dump_ui" | "set" | "get" | "seed" | "pause" | "resume" | "advance" | "quit" | "describe" | "expect" | "invariant" | "help" | "mouse_move" | "pointer_lock" | "revert_prefab";
+export type CoreAction = "screenshot" | "listen" | "touch_move_to" | "touch_move" | "touch_start" | "touch_end" | "scroll" | "touch" | "gamepad" | "intent" | "key_down" | "key_up" | "type" | "compose" | "commit" | "move_to_text" | "teleport" | "frame_entity" | "dump_world" | "dump_entity" | "dump_drawn" | "dump_ui" | "set" | "get" | "seed" | "pause" | "resume" | "advance" | "quit" | "describe" | "expect" | "invariant" | "help" | "mouse_move" | "pointer_lock" | "revert_prefab" | "ui";
 
 /**
  * A registered action. It runs at the start of the tick it was scheduled for.
@@ -29653,7 +29665,152 @@ export type ProbeOperation =
   /** Evaluate an expectation; answers its ExpectResult, failed or not (a malformed one is a refusal). */
   | ({ readonly op: "expect" } & ExpectOperation)
   /** Describe the frame; answers its Description. */
-  | { readonly op: "describe" };
+  | { readonly op: "describe" }
+  /** The semantic UI tree; answers its UiTreeResult (null without a UI). */
+  | ({ readonly op: "ui" } & UiOperation)
+  /** Act on a UI node; answers its UiActResult. A refused act answers why and stops the program there. */
+  | ({ readonly op: "ui_act" } & UiActDesc);
+
+/** The ui operation's payload. */
+export interface UiOperation {
+  /** A selector whose subtree alone is listed; absent is the whole tree. */
+  readonly within?: string;
+}
+
+/**
+ * What uiAct may do to a node: each is injected input a screen reader's request, typed text or the wheel is made of, applied at the start of the next frame.
+ * - `"focus"`: Move the focus to it, with the ring.
+ * - `"activate"`: Press it, as Enter on it would; a reader's activation also focuses it.
+ * - `"increment"`: Step an adjustable control (a slider, a stepper) up.
+ * - `"decrement"`: Step it down.
+ * - `"set"`: Give it `value`: its primitive's `set` agent action, else a text field's whole text.
+ * - `"type"`: Focus a text field and type `value` at its caret.
+ * - `"select"`: Activate the option inside it whose name is `value` (option, tab, radio, menu item, tree item, grid cell), else call its primitive's `select` agent action (a closed select's items).
+ * - `"expand"`: Expand it: its primitive's `expand` agent action, else activate it when it is collapsed; nothing when it is expanded already.
+ * - `"collapse"`: Collapse it, as expand.
+ * - `"scroll"`: Scroll it a page `up`, `down` (the default), `left` or `right` with the wheel at its centre.
+ * - `"drag"`: Pick a draggable node up and put it down on the drop target `to` names, as confirm carries it.
+ * - `"act"`: Call the agent action `name` its primitive publishes (definePrimitive's `agent.actions`) with `value`.
+ */
+export type UiVerb = "focus" | "activate" | "increment" | "decrement" | "set" | "type" | "select" | "expand" | "collapse" | "scroll" | "drag" | "act";
+
+/**
+ * One semantic UI action (uiAct, the run op ui_act, the command channel's `ui:` step).
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface UiActDesc {
+  /**
+   * The node: `role/name` (`button/Resume`; exact ignoring case, else the one name containing it), `role` alone, `/name` (any role), `#id` (a primitive root's id) or `@ref` (as ui lists it); a part after ` > ` is inside the one before (`dialog/Settings > slider/Music`).
+   *
+   * @default ""
+   */
+  readonly target?: string;
+  /**
+   * What to do.
+   *
+   * @default "focus"
+   */
+  readonly action?: UiVerb;
+  /**
+   * set's value, type's text, select's option, scroll's direction, act's argument.
+   *
+   * @default ""
+   */
+  readonly value?: string;
+  /**
+   * act's agent action.
+   *
+   * @default ""
+   */
+  readonly name?: string;
+  /**
+   * drag's drop target, a selector.
+   *
+   * @default ""
+   */
+  readonly to?: string;
+}
+
+/** A node a selector could mean, when it named none or several. */
+export interface UiCandidate {
+  /** Its ref. */
+  readonly ref: string;
+  /** Its role. */
+  readonly role: string;
+  /** Its name. */
+  readonly name: string;
+}
+
+/** One node of the UI's accessibility tree, as ui lists it. */
+export interface UiNode {
+  /**
+   * Its id in the accessibility tree, as `@ref` selects it and an a11y request names it; stable while the node lives.
+   */
+  readonly ref: string;
+  /** Its parent's ref; empty at the top. */
+  readonly parent: string;
+  /** The `id` its primitive's root was given, as `#id` selects it. */
+  readonly id?: string;
+  /** Its ARIA role (`button`, `slider`, `option`, `text`, `group`). */
+  readonly role: string;
+  /** Its accessible name: its label, else the text inside it. */
+  readonly name: string;
+  /** Its value as text (a field's text, a select's choice); empty for none. */
+  readonly value: string;
+  /**
+   * `disabled`, `checked`, `mixed`, `pressed`, `selected`, `expanded`, `collapsed`, `busy`, `invalid`, `modal`, `current`, `focusable` and `focused`.
+   */
+  readonly states: readonly string[];
+  /** The UiVerb names uiAct takes on it. */
+  readonly actions: readonly string[];
+  /** The agent actions its primitive publishes, which act calls. */
+  readonly agent?: readonly string[];
+  /** A carried node may be put down on it (drag's `to`). */
+  readonly dropTarget?: boolean;
+  /** A range's least value. */
+  readonly min?: number;
+  /** A range's greatest value. */
+  readonly max?: number;
+  /** A range's value now. */
+  readonly now?: number;
+  /** Its box on the play surface: for a person reading along, never needed to act. */
+  readonly rect: UiRect;
+  /** Its element's path, as dump_ui and touch_move_to name it. */
+  readonly path?: string;
+}
+
+/** The UI's accessibility tree as a screen reader walks it. */
+export interface UiTreeResult {
+  /** False when `within` named no node. */
+  readonly ok: boolean;
+  /** The tick it was read at. */
+  readonly tick?: number;
+  /** The focused node's ref; empty for none. */
+  readonly focus?: string;
+  /**
+   * Every node, a parent before its children, siblings in reading order; behind an open modal only the topmost one and what holds it.
+   */
+  readonly nodes?: readonly UiNode[];
+  /** Why `within` named no node, when ok is false. */
+  readonly error?: string;
+  /** What it could have meant. */
+  readonly candidates?: readonly UiCandidate[];
+}
+
+/** What uiAct did. */
+export interface UiActResult {
+  /** True when the action's input was injected. */
+  readonly ok: boolean;
+  /** The node it acted on, as it was before. */
+  readonly node?: UiNode;
+  /** How many input events it injected (0 when it was so already). */
+  readonly events?: number;
+  /** Why it was refused, when ok is false. */
+  readonly error?: string;
+  /** The nodes the selector could have meant, or the options select found. */
+  readonly candidates?: readonly UiCandidate[];
+}
 
 /**
  * What a program observed: one answer per operation that ran. A false, or entity's null, stops the program and `refused` names its index.
@@ -31022,6 +31179,19 @@ export interface EngineProbe extends RuntimeProbe {
    * @returns Null when no UI element that shows something or takes input is under the point.
    */
   pickUi(x: number, y: number): UiPickElement | null;
+  /**
+   * The UI's accessibility tree as data, without a frame or coordinates: each node's ref, role, name, value, states and the actions uiAct takes on it. An agent reads it, then acts by role and name.
+   *
+   * @param within A selector whose subtree alone is listed (uiAct's target form).
+   * @returns Null without a UI.
+   */
+  ui(within?: string | null): UiTreeResult | null;
+  /**
+   * Act on the UI node a selector names (`button/Resume`, `#loadout`, `dialog/Settings > slider/Music volume`) by role and name, never by coordinates: focus, activate, step, set, type, select, expand, collapse, scroll, drag or a primitive's agent action. It is injected input (a screen reader's requests, typed text, the wheel), recorded and replayed as any; it applies at the start of the next frame, so advance then ui reads what it did.
+   *
+   * @param desc The target, the action and its arguments.
+   */
+  uiAct(desc?: UiActDesc): UiActResult;
   /**
    * Recent probe log and warning entries (including refusal reasons from patch, reload and commands).
    *

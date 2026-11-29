@@ -48,6 +48,7 @@ A string: one of the variants below. The zero value is `"screenshot"`.
 | `"mouse_move"` | `mouse_move:dx,dy`: move the mouse by relative CSS pixels (movementX/Y, summed in og.Pointers.movement: mouse-look) with the pointer's position held, as a locked pointer moves. |
 | `"pointer_lock"` | `pointer_lock:<on\|off>`: report the pointer locked or released (og.PointerLock.locked), as the web shell does from pointerlockchange; headless hosts never lock on their own. |
 | `"revert_prefab"` | `revert_prefab:<entity>[:<Component>[.<field>]]`: reset selected live fields to the cooked prefab's values in memory only; authored overrides and source files remain unchanged. |
+| `"ui"` | `ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActDesc): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal warns with the candidates. |
 
 ```rust
 /// The actions the engine ships. Arguments follow the action, separated by `:`.
@@ -124,6 +125,8 @@ pub enum CoreAction {
     pointer_lock,
     /// `revert_prefab:<entity>[:<Component>[.<field>]]`: reset selected live fields to the cooked prefab's values in memory only; authored overrides and source files remain unchanged.
     revert_prefab,
+    /// `ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActDesc): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal warns with the candidates.
+    ui,
 }
 ```
 

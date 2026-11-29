@@ -176,6 +176,19 @@ pub fn og_engine_probe_pick_ui(probe: u32, x: f64, y: f64) -> Value {
     member(probe, "pick_ui", json!({ "x": x, "y": y }))
 }
 
+pub fn og_engine_probe_ui(probe: u32, within: Option<&[u8]>) -> Value {
+    let within = wire::decode_value(within).unwrap_or(Value::Null);
+    member(probe, "ui", json!({ "within": within }))
+}
+
+pub fn og_engine_probe_ui_act(probe: u32, desc: Option<&[u8]>) -> Value {
+    member(
+        probe,
+        "ui_act",
+        wire::decode_value(desc).unwrap_or(json!({})),
+    )
+}
+
 pub fn og_runtime_probe_entity(probe: u32, id: String) -> Value {
     member(probe, "entity", json!({ "id": id }))
 }

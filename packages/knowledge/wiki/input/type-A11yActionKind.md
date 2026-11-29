@@ -16,6 +16,7 @@ A string: one of the variants below. The zero value is `"focus"`.
 | `"activate"` | Press it, as Enter on it would (a text control takes the focus). |
 | `"increment"` | Step an adjustable control (a slider, a stepper) up. |
 | `"decrement"` | Step an adjustable control down. |
+| `"agent"` | Call one of the agent actions the control's primitive publishes (`name`, from definePrimitive's `agent.actions`) with `value`, as a person using it would; `set` on a text field replaces its text. The probe's semantic actions (uiAct) send it; the page never does. |
 
 ```rust
 /// What an assistive technology asks of a UI control.
@@ -28,6 +29,8 @@ pub enum A11yActionKind {
     increment,
     /// Step an adjustable control down.
     decrement,
+    /// Call one of the agent actions the control's primitive publishes (`name`, from definePrimitive's `agent.actions`) with `value`, as a person using it would; `set` on a text field replaces its text. The probe's semantic actions (uiAct) send it; the page never does.
+    agent,
 }
 ```
 

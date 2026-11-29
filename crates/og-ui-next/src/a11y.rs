@@ -97,6 +97,9 @@ pub struct Sem {
     pub tab_index: Option<i32>,
     /// It listens to `press` or `tap`.
     pub press: bool,
+    /// It publishes agent actions (`agentActions`): a node even unnamed,
+    /// so the probe's semantic actions reach it.
+    pub agent: bool,
     pub level: Option<u8>,
     pub live: Option<Live>,
     /// `valueMin`, `valueMax`, `valueNow`.
@@ -140,6 +143,7 @@ impl Sem {
             s.disabled,
             s.tab_index,
             s.press,
+            s.agent,
         )
             .hash(&mut h);
         s.range.map(|v| v.map(f64::to_bits)).hash(&mut h);
@@ -169,6 +173,7 @@ static PLAIN: Sem = Sem {
     disabled: false,
     tab_index: None,
     press: false,
+    agent: false,
     level: None,
     live: None,
     range: [None; 3],
@@ -302,6 +307,7 @@ impl Semantics {
             "current" => s.current = v.flag() == Some(true),
             "disabled" => s.disabled = v.flag() == Some(true),
             "tabIndex" => s.tab_index = v.number().map(|n| n as i32),
+            "agentActions" => s.agent = v.text().is_some_and(|t| !t.trim().is_empty()),
             "level" => {
                 s.level = v
                     .number()
@@ -509,11 +515,11 @@ fn role(s: &Sem, run: bool) -> Option<Role> {
         Kind::Placeholder => None,
         Kind::View if s.modal => Some(Role::Dialog),
         Kind::View if s.press => Some(Role::Button),
-        Kind::View => (s.focusable() || s.label.is_some()).then_some(Role::Group),
+        Kind::View => (s.focusable() || s.label.is_some() || s.agent).then_some(Role::Group),
     }
 }
 
 mod export;
 mod tree;
-pub use export::{Facts, facts, snapshot, target, web};
+pub use export::{Facts, Outlined, facts, outline, snapshot, target, web};
 pub use tree::{Tree, Viewport};

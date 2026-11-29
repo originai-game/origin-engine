@@ -48,6 +48,13 @@ Probe entity ids are entity names; an unnamed entity is `#<index>.<generation>`.
 | [`EntityOperation`](probe/type-EntityOperation.md) | struct |  | The entity operation's payload. |
 | [`ExpectOperation`](probe/type-ExpectOperation.md) | struct |  | The expect operation's payload. |
 | [`ProbeOperation`](probe/type-ProbeOperation.md) | union |  | One operation of a probe program, which runs in one evaluation so a scripted segment costs one round trip. |
+| [`UiOperation`](probe/type-UiOperation.md) | struct |  | The ui operation's payload. |
+| [`UiVerb`](probe/type-UiVerb.md) | enum |  | What uiAct may do to a node: each is injected input a screen reader's request, typed text or the wheel is made of, applied at the start of the next frame. |
+| [`UiActDesc`](probe/type-UiActDesc.md) | desc struct |  | One semantic UI action (uiAct, the run op ui_act, the command channel's `ui:` step). |
+| [`UiCandidate`](probe/type-UiCandidate.md) | struct |  | A node a selector could mean, when it named none or several. |
+| [`UiNode`](probe/type-UiNode.md) | struct |  | One node of the UI's accessibility tree, as ui lists it. |
+| [`UiTreeResult`](probe/type-UiTreeResult.md) | struct |  | The UI's accessibility tree as a screen reader walks it. |
+| [`UiActResult`](probe/type-UiActResult.md) | struct |  | What uiAct did. |
 | [`ProbeProgramResult`](probe/type-ProbeProgramResult.md) | struct |  | What a program observed: one answer per operation that ran. |
 | [`Hello`](probe/type-Hello.md) | struct |  | The wire's hello: who is speaking. |
 | [`BuildProfile`](probe/type-BuildProfile.md) | enum |  | The build configuration; publish builds keep only the player-facing probe members. |
@@ -154,4 +161,4 @@ pub const PROBE_PROGRAM_MAX_OPERATIONS: u32 = 256;
 pub const CAPTURE_FIT: u32 = 1280;
 ```
 
-<sub>Module `probe` line 248</sub>
+<sub>Module `probe` line 392</sub>

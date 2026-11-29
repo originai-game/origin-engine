@@ -6,6 +6,6 @@
 //! in the world hash, replayed.
 
 pub use og_input::{
-    InjectedInput, Input, InputLayer, InputSink, KEY_CODES, KeyAction, Modifiers, PointerAction,
-    PointerButton, WorldInput, key_for_char, key_index,
+    A11yAct, InjectedInput, Input, InputLayer, InputSink, KEY_CODES, KeyAction, Modifiers,
+    PointerAction, PointerButton, WorldInput, key_for_char, key_index,
 };

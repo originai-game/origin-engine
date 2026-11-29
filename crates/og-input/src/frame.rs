@@ -392,9 +392,9 @@ pub struct InputFrame {
     /// stick and a button can be held together.
     pub pointers: crate::Pointers,
     /// An assistive technology's requests this tick (og-input's
-    /// `og.A11yAction`, from the shell's mirror of the accessibility tree):
-    /// the action and the control's path.
-    pub a11y: Vec<(crate::A11yAct, String)>,
+    /// `og.A11yAction`, from the shell's mirror of the accessibility tree
+    /// or the probe's semantic actions).
+    pub a11y: Vec<A11yAsk>,
     /// Every key held, and every key that went down this tick, by code
     /// (og-input's [`crate::KEY_CODES`]): what UI actions bind.
     pub keys_held: Vec<&'static str>,
@@ -402,6 +402,17 @@ pub struct InputFrame {
     /// og-input's gameplay actions this tick (their state and bindings),
     /// which a UI action may follow ([`crate::ActionDesc::action`]).
     pub actions: Vec<crate::ActionFeed>,
+}
+
+/// One assistive technology's request of a tick ([`InputFrame::a11y`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct A11yAsk {
+    pub act: crate::A11yAct,
+    /// The node's id in the UI's accessibility tree, as text.
+    pub path: String,
+    /// An `agent` request's action and argument; empty for the others.
+    pub name: String,
+    pub value: String,
 }
 
 impl InputFrame {
@@ -530,7 +541,12 @@ impl InputFrame {
     pub fn with_a11y(mut self, events: &[crate::A11yAction]) -> InputFrame {
         for e in events {
             if let Some(act) = e.act() {
-                self.a11y.push((act, e.path.as_str().to_owned()));
+                self.a11y.push(A11yAsk {
+                    act,
+                    path: e.path.as_str().to_owned(),
+                    name: e.name.as_str().to_owned(),
+                    value: e.value.as_str().to_owned(),
+                });
             }
         }
         self

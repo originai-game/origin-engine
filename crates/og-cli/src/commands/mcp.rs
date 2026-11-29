@@ -893,7 +893,7 @@ fn tools() -> Value {
     json!([
         tool(
             "probe",
-            "One call to the probe of a running game (`og run --port P`, `og dev`), as `og probe`: the member's result as JSON (a refusal, false or null, is a result); a JSON-RPC error or an unreachable probe is an error. Captured PNGs (`capture`, `marks`, `capture_views`, `sweep`) are written to `out` (or `<stem>-<view>.png`) and also returned as image blocks; `listen`'s WAV is written to `out` (default `listen.wav`). `api_show probe` lists the members: describe, visible, dump, capture, capture_views, marks, sweep, listen, pick, pick_ui, set, get, logs, run, commands...",
+            "One call to the probe of a running game (`og run --port P`, `og dev`), as `og probe`: the member's result as JSON (a refusal, false or null, is a result); a JSON-RPC error or an unreachable probe is an error. Captured PNGs (`capture`, `marks`, `capture_views`, `sweep`) are written to `out` (or `<stem>-<view>.png`) and also returned as image blocks; `listen`'s WAV is written to `out` (default `listen.wav`). `api_show probe` lists the members: ui and ui_act (the UI by role and name, no coordinates), describe, visible, dump, capture, capture_views, marks, sweep, listen, pick, pick_ui, set, get, logs, run, commands...",
             json!({
                 "method": s("The member, as the wire names it: `describe`, `visible`, `capture_views`, `set`, `get`, `logs`, `dump`..."),
                 "params": { "type": "object", "description": "Its params, such as {\"id\": \"player\"}." },

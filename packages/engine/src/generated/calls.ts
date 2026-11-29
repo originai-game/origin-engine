@@ -413,6 +413,12 @@ export class EngineProbe extends RuntimeProbe {
   pickUi(x: number, y: number): unknown {
     return decodeWire(abi().og_engine_probe_pick_ui(this.#handle, x, y));
   }
+  ui(within?: unknown): unknown {
+    return decodeWire(abi().og_engine_probe_ui(this.#handle, encodeWireOpt(within)));
+  }
+  uiAct(desc?: unknown): unknown {
+    return decodeWire(abi().og_engine_probe_ui_act(this.#handle, encodeWireOpt(desc)));
+  }
   logs(take?: boolean): unknown {
     return decodeWire(abi().og_engine_probe_logs(this.#handle, take));
   }

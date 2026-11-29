@@ -179,6 +179,10 @@ pub(super) struct Per {
     pub drop: Box<str>,
     /// `name`: what `anchor` and `spotlight` find it by (empty: none).
     pub name: Box<str>,
+    /// `agentActions`: the actions an agent may call on it, by spaces
+    /// (`onAgent`), and `agentId`: its stable id (empty: none).
+    pub agent: Box<str>,
+    pub agent_id: Box<str>,
     /// `spotlight`: the name of the node it lights; its `bg-*` covers the
     /// surface outside that node's box, and it takes presses only there.
     pub spotlight: Box<str>,
@@ -946,6 +950,50 @@ impl Tree {
         if e != NONE && self.focusable(e) {
             self.input.modality = Modality::Keyboard;
             self.focus(e);
+        }
+    }
+
+    /// An agent called `name` with `value` on `node` (the probe's
+    /// semantic actions): the nearest node around it whose `agentActions`
+    /// lists the action hears `agent`; else `set` on an `Input` replaces
+    /// its text as typing over all of it would. Whether one answered.
+    pub fn agent(&mut self, node: Id, name: &str, value: &str) -> bool {
+        let from = self.of_node(node);
+        if from == NONE || self.disabled(from) || !self.reachable(from) {
+            return false;
+        }
+        let mut e = from;
+        while e != NONE {
+            let el = &self.els[e as usize];
+            let lists = self
+                .input
+                .per(e)
+                .is_some_and(|p| p.agent.split(' ').any(|a| a == name));
+            if !el.dead && el.js != NONE && lists {
+                let mut ev = Fired::at(el.js, OpEvent::Agent, 0.0, 0.0);
+                ev.key = name.into();
+                ev.value = value.into();
+                self.events.push(ev);
+                return true;
+            }
+            e = el.parent;
+        }
+        if name != "set" || !self.input.per(from).is_some_and(|p| p.input) {
+            return false;
+        }
+        self.input.modality = Modality::Keyboard;
+        self.focus(from);
+        if self.editing() != Some(from) {
+            return false;
+        }
+        let p = &mut self.input.per[from as usize];
+        p.anchor = 0;
+        p.caret = p.value.len();
+        if value.is_empty() {
+            self.key("Backspace", false, false, false, false);
+            true
+        } else {
+            self.type_text(value)
         }
     }
 

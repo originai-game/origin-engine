@@ -2855,6 +2855,18 @@ unsafe extern "C" fn og_engine_probe_pick_ui(args: *const crate::OgValue, out: *
 }
 
 #[cfg(not(feature = "publish"))]
+unsafe extern "C" fn og_engine_probe_ui(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProbeApi>::og_engine_probe_ui(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+#[cfg(not(feature = "publish"))]
+unsafe extern "C" fn og_engine_probe_ui_act(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProbeApi>::og_engine_probe_ui_act(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+#[cfg(not(feature = "publish"))]
 unsafe extern "C" fn og_engine_probe_logs(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as ProbeApi>::og_engine_probe_logs(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -4109,6 +4121,10 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_engine_probe_observe", arity: 3, call: og_engine_probe_observe },
     #[cfg(not(feature = "publish"))]
     crate::Symbol { name: c"og_engine_probe_pick_ui", arity: 3, call: og_engine_probe_pick_ui },
+    #[cfg(not(feature = "publish"))]
+    crate::Symbol { name: c"og_engine_probe_ui", arity: 2, call: og_engine_probe_ui },
+    #[cfg(not(feature = "publish"))]
+    crate::Symbol { name: c"og_engine_probe_ui_act", arity: 2, call: og_engine_probe_ui_act },
     #[cfg(not(feature = "publish"))]
     crate::Symbol { name: c"og_engine_probe_logs", arity: 2, call: og_engine_probe_logs },
     #[cfg(not(feature = "publish"))]

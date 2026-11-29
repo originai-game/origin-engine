@@ -974,14 +974,22 @@ pub enum A11yActionKind {
     increment,
     /// Step an adjustable control down.
     decrement,
+    /// Call one of the agent actions the control's primitive publishes (`name`, from definePrimitive's `agent.actions`) with `value`, as a person using it would; `set` on a text field replaces its text. The probe's semantic actions (uiAct) send it; the page never does.
+    agent,
 }
 
-/// A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native window sends it for the platform's reader. Raises an A11yAction event; the UI acts on it at the start of the next frame.
+/// A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, a native window sends it for the platform's reader, and the probe's uiAct sends it for an agent. Raises an A11yAction event; the UI acts on it at the start of the next frame.
 pub struct A11yRequest {
     /// What is asked.
     pub action: A11yActionKind,
     /// The node's id in the UI's accessibility tree, as text.
     pub path: String,
+    /// An `agent` request's action (`set`, `select`), at most 255 bytes; required for `agent` and refused for the others.
+    #[og::optional]
+    pub name: String,
+    /// An `agent` request's argument as text (`40`, `High`, `true`), at most 255 bytes.
+    #[og::optional]
+    pub value: String,
 }
 
 /// One input event in the game's own vocabulary, as the probe's input() and playtest scripts carry it.
@@ -1580,4 +1588,8 @@ pub struct A11yAction {
     pub action: A11yActionKind,
     /// The node's id in the UI's accessibility tree, as text.
     pub path: String,
+    /// An `agent` request's action; empty for the others.
+    pub name: String,
+    /// An `agent` request's argument as text; empty for none.
+    pub value: String,
 }

@@ -106,7 +106,7 @@ fn every_member_answers_the_current_contract() {
     assert_eq!(hello["tier"], json!("vulkan"));
     assert!(["dev", "release"].contains(&hello["build"].as_str().unwrap()));
     assert_eq!(hello["members"], json!(MEMBERS));
-    assert_eq!(MEMBERS.len(), 36, "13 probe members + 23 wire members");
+    assert_eq!(MEMBERS.len(), 38, "13 probe members + 25 wire members");
     t.err("save_scene", json!({"write":true}), -32601);
     // assertions: an empty report, a fresh one after take.
     let report = t.ok("assertions", json!({"take": true}));
@@ -221,6 +221,31 @@ fn every_member_answers_the_current_contract() {
     assert_eq!(t.ok("pick_ui", json!({"x": 5, "y": 3})), menu);
     assert_eq!(t.ok("pick_ui", json!({"x": 500, "y": 300})), Value::Null);
     t.err("pick_ui", json!({"x": 1}), INVALID_PARAMS);
+
+    // ui: the accessibility tree (none in a static UI); ui_act: a refusal
+    // that names why, and malformed params.
+    assert_eq!(t.ok("ui", json!({}))["nodes"], json!([]));
+    let refused = t.ok(
+        "ui_act",
+        json!({"target": "button/Resume", "action": "activate"}),
+    );
+    assert_eq!(refused["ok"], json!(false));
+    assert!(
+        refused["error"].as_str().unwrap().contains("button/Resume"),
+        "{refused}"
+    );
+    let unknown = t.ok(
+        "ui_act",
+        json!({"target": "button/Resume", "action": "poke"}),
+    );
+    assert!(
+        unknown["error"]
+            .as_str()
+            .unwrap()
+            .contains("not a UI action"),
+        "{unknown}"
+    );
+    t.err("ui_act", json!({"action": "activate"}), INVALID_PARAMS);
 
     // entity: tunable fields as Component.field; null for an unknown entity.
     assert_eq!(

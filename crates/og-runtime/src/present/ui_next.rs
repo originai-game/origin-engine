@@ -566,6 +566,25 @@ impl Next {
         // device.
         if tree.has_ops() {
             tree.wheel(ptr.x, ptr.y, ptr.wheel[0], ptr.wheel[1]);
+            // An assistive technology's (or an agent's) requests come
+            // first, so text typed in the same frame goes where it focused.
+            for ask in &input.a11y {
+                let Some(node) = og_ui_next::a11y::target(&ask.path) else {
+                    continue;
+                };
+                match ask.act {
+                    og_input::A11yAct::Focus => tree.a11y_focus(node),
+                    // A reader's activation lands where its cursor is: the
+                    // focus moves there, as a press on it moves it.
+                    og_input::A11yAct::Activate => {
+                        tree.a11y_focus(node);
+                        _ = tree.a11y_act(node, None);
+                    }
+                    og_input::A11yAct::Increment => _ = tree.a11y_act(node, Some(true)),
+                    og_input::A11yAct::Decrement => _ = tree.a11y_act(node, Some(false)),
+                    og_input::A11yAct::Agent => _ = tree.agent(node, &ask.name, &ask.value),
+                }
+            }
             // Typed text and IME preedit go into the focused `Input` before
             // its keys edit it.
             tree.text_frame(&input.text, input.composition.as_deref());
@@ -583,22 +602,6 @@ impl Next {
             for name in &fired {
                 if !(a_taken && name == "confirm") {
                     tree.action(name);
-                }
-            }
-            for (act, path) in &input.a11y {
-                let Some(node) = og_ui_next::a11y::target(path) else {
-                    continue;
-                };
-                match act {
-                    og_input::A11yAct::Focus => tree.a11y_focus(node),
-                    // A reader's activation lands where its cursor is: the
-                    // focus moves there, as a press on it moves it.
-                    og_input::A11yAct::Activate => {
-                        tree.a11y_focus(node);
-                        _ = tree.a11y_act(node, None);
-                    }
-                    og_input::A11yAct::Increment => _ = tree.a11y_act(node, Some(true)),
-                    og_input::A11yAct::Decrement => _ = tree.a11y_act(node, Some(false)),
                 }
             }
             // The d-pad moves the focus on each press; the left stick past

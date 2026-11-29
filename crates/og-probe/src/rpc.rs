@@ -427,6 +427,28 @@ impl Probe {
                 (Some(x), Some(y)) => or_null(self.pick_ui(world, x, y)),
                 _ => return Err(RpcError::invalid("x and y must be finite numbers")),
             },
+            #[cfg(not(feature = "publish"))]
+            "ui" => or_null(self.ui(world, p.get("within").and_then(Value::as_str))),
+            #[cfg(not(feature = "publish"))]
+            "ui_act" => {
+                let text = |k: &str| -> Result<String, RpcError> {
+                    match p.get(k) {
+                        None | Some(Value::Null) => Ok(String::new()),
+                        Some(Value::String(s)) => Ok(s.clone()),
+                        // A number or a bool is its words (`set` 40, true).
+                        Some(v @ (Value::Number(_) | Value::Bool(_))) => Ok(v.to_string()),
+                        Some(_) => Err(RpcError::invalid(format!("{k} must be a string"))),
+                    }
+                };
+                let act = crate::probe::UiAct {
+                    target: string(p, "target")?.to_owned(),
+                    action: string(p, "action")?.to_owned(),
+                    value: text("value")?,
+                    name: text("name")?,
+                    to: text("to")?,
+                };
+                self.ui_act(world, &act)
+            }
             "entity" => or_null(self.entity(world, string(p, "id")?)),
             #[cfg(not(feature = "publish"))]
             "bounds" => or_null(self.bounds(world, string(p, "id")?)),

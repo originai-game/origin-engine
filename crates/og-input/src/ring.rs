@@ -28,7 +28,8 @@
 //! over several slots, which [`drain`] joins), word 3 the UTF-8 length and
 //! the text in words 4–15. An a11y slot (kind 5, an engine extension) is
 //! laid out as a text slot, word 1 the action (0 focus, 1 activate, 2
-//! increment, 3 decrement) and the control's path as the text. A pointer
+//! increment, 3 decrement) and the control's path as the text; the page
+//! never sends an `agent` request (the probe's), which the writer refuses. A pointer
 //! slot carries the mouse's relative movement (`movementX`, `movementY`)
 //! as f32 bits in words 9–10 (0 when none). A pointer lock slot (kind 6,
 //! an engine extension) carries word 1 1 when the pointer is locked now,
@@ -160,9 +161,14 @@ pub fn decode_slot(slot: &[u8]) -> Result<InjectedInput, String> {
             .map_err(|_| "an a11y path that is not UTF-8".to_owned())?;
         let action =
             A11yAct::from_index(w(1)).ok_or_else(|| format!("a11y action {}", w(1) as i32))?;
+        if action == A11yAct::Agent {
+            return Err("an agent request is the probe's, never the page's".into());
+        }
         return Ok(InjectedInput::A11y {
             action,
             path: path.to_owned(),
+            name: String::new(),
+            value: String::new(),
         });
     }
     let action = ACTIONS
@@ -328,7 +334,7 @@ pub fn encode_slot(event: &InjectedInput) -> [u8; SLOT_WORDS * 4] {
 fn text_slot(event: &InjectedInput) -> Option<(u32, u32, &str)> {
     match event {
         InjectedInput::Text { text, composing } => Some((4, u32::from(*composing), text)),
-        InjectedInput::A11y { action, path } => Some((5, action.index(), path)),
+        InjectedInput::A11y { action, path, .. } => Some((5, action.index(), path)),
         _ => None,
     }
 }
@@ -343,6 +349,8 @@ fn with_piece(event: &InjectedInput, piece: &str) -> InjectedInput {
         InjectedInput::A11y { action, .. } => InjectedInput::A11y {
             action: *action,
             path: piece.to_owned(),
+            name: String::new(),
+            value: String::new(),
         },
         e => e.clone(),
     }
@@ -357,7 +365,16 @@ pub fn new_ring() -> Vec<u8> {
 /// ring is full (the event is dropped) or `ring` is not [`BYTE_LEN`] long.
 /// For native hosts and tests; the web shell writes from TypeScript.
 pub fn write(ring: &mut [u8], event: &InjectedInput) -> bool {
-    if ring.len() != BYTE_LEN || matches!(event, InjectedInput::Intent { .. }) {
+    if ring.len() != BYTE_LEN
+        || matches!(
+            event,
+            InjectedInput::Intent { .. }
+                | InjectedInput::A11y {
+                    action: A11yAct::Agent,
+                    ..
+                }
+        )
+    {
         return false;
     }
     // A text (or a path) longer than a slot takes several, the later ones
@@ -429,7 +446,7 @@ pub fn drain(ring: &[u8]) -> Drained {
                 }
             }
             // So does an a11y slot continuing a path.
-            Ok(InjectedInput::A11y { action, path })
+            Ok(InjectedInput::A11y { action, path, .. })
                 if word(slot, 2) == 1
                     && matches!(out.events.last(), Some(InjectedInput::A11y { action: a, .. }) if *a == action) =>
             {

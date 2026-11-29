@@ -183,14 +183,26 @@ impl InputSink for InputLayer {
                     }
                 }
             }
-            InjectedInput::A11y { action, path } => {
-                // A path past an event's 255 bytes names no control.
-                let Ok(path) = og_core::Str256::new(path) else {
+            InjectedInput::A11y {
+                action,
+                path,
+                name,
+                value,
+            } => {
+                // A path past an event's 255 bytes names no control; a name
+                // or a value past 255 is refused the same way.
+                let (Ok(path), Ok(name), Ok(value)) = (
+                    og_core::Str256::new(path),
+                    og_core::Str256::new(name),
+                    og_core::Str256::new(value),
+                ) else {
                     return false;
                 };
                 let e = crate::resource::A11yAction {
                     action: action.index(),
                     path,
+                    name,
+                    value,
                 };
                 if world.send(e).is_err() {
                     return false;

@@ -65,6 +65,61 @@ impl Next {
             .unwrap_or_default()
     }
 
+    /// The accessibility tree as the probe's semantic `ui` lists it, a
+    /// parent before its children, in the surface's CSS px; each node with
+    /// the agent actions, the id and the drag facts of the TSX element it
+    /// is, and that element's path.
+    pub(crate) fn semantic(&self) -> Vec<og_probe::SemanticNode> {
+        let Some(tree) = self.tree.as_ref() else {
+            return Vec::new();
+        };
+        let unit = self.unit;
+        let ops = tree.dump_ops();
+        let parent: std::collections::HashMap<u32, u32> =
+            ops.iter().map(|n| (n.id, n.parent)).collect();
+        let path = |mut id: u32| {
+            let mut ids = vec![id];
+            while let Some(&p) = parent.get(&id).filter(|&&p| p != 0) {
+                ids.push(p);
+                id = p;
+            }
+            ids.iter()
+                .rev()
+                .map(u32::to_string)
+                .collect::<Vec<_>>()
+                .join("/")
+        };
+        let by_node: std::collections::HashMap<_, _> = ops.iter().map(|n| (n.node, n)).collect();
+        tree.a11y_outline()
+            .into_iter()
+            .map(|o| {
+                let op = by_node.get(&o.id);
+                og_probe::SemanticNode {
+                    r#ref: o.id.to_string(),
+                    parent: if o.parent == 0 {
+                        String::new()
+                    } else {
+                        o.parent.to_string()
+                    },
+                    id: op.map_or(String::new(), |n| n.agent_id.to_owned()),
+                    role: o.facts.role.into(),
+                    name: o.facts.name,
+                    value: o.facts.value,
+                    states: o.facts.states.iter().map(|s| s.to_string()).collect(),
+                    reader: o.actions.iter().map(|s| s.to_string()).collect(),
+                    agent: op.map_or(Vec::new(), |n| {
+                        n.agent.split_whitespace().map(str::to_owned).collect()
+                    }),
+                    draggable: op.is_some_and(|n| n.draggable),
+                    drop_target: op.is_some_and(|n| n.drop_target),
+                    range: o.range,
+                    rect: o.rect.map(|v| v * unit),
+                    path: op.map_or(String::new(), |n| path(n.id)),
+                }
+            })
+            .collect()
+    }
+
     /// The TSX renderer's nodes that show, and the focus order as their
     /// paths, with the accessibility tree built whole now (only when the
     /// probe asks). Each is what a game-making agent reads: its op id, its

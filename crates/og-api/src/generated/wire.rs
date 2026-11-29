@@ -9296,13 +9296,14 @@ pub mod input {
         Activate,
         Increment,
         Decrement,
+        Agent,
     }
 
     impl A11yActionKind {
         /// The variants' IDL names, in index order.
-        pub const NAMES: &'static [&'static str] = &["focus", "activate", "increment", "decrement"];
+        pub const NAMES: &'static [&'static str] = &["focus", "activate", "increment", "decrement", "agent"];
         /// Every variant, in index order.
-        pub const ALL: &'static [Self] = &[Self::Focus, Self::Activate, Self::Increment, Self::Decrement];
+        pub const ALL: &'static [Self] = &[Self::Focus, Self::Activate, Self::Increment, Self::Decrement, Self::Agent];
         /// The IDL name.
         pub fn as_str(self) -> &'static str {
             Self::NAMES[self as usize]
@@ -9345,6 +9346,8 @@ pub mod input {
     pub struct A11yRequest {
         pub action: A11yActionKind,
         pub path: String,
+        pub name: Option<String>,
+        pub value: Option<String>,
     }
 
     impl Default for A11yRequest {
@@ -9352,6 +9355,8 @@ pub mod input {
             Self {
                 action: Default::default(),
                 path: Default::default(),
+                name: Default::default(),
+                value: Default::default(),
             }
         }
     }
@@ -9365,6 +9370,8 @@ pub mod input {
             Ok(Self {
                 action: field(o, "action", d.action)?,
                 path: field(o, "path", d.path)?,
+                name: field(o, "name", d.name)?,
+                value: field(o, "value", d.value)?,
             })
         }
     }
@@ -9379,6 +9386,8 @@ pub mod input {
                 match r.read_key()? {
                     "action" => out.action = wire_field_over(r, "action", out.action)?,
                     "path" => out.path = wire_field_over(r, "path", out.path)?,
+                    "name" => out.name = wire_field_over(r, "name", out.name)?,
+                    "value" => out.value = wire_field_over(r, "value", out.value)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -9396,6 +9405,16 @@ pub mod input {
             w.write_key("path");
             self.path.to_wire(w);
             n += 1;
+            if let Some(x) = &self.name {
+                w.write_key("name");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.value {
+                w.write_key("value");
+                x.to_wire(w);
+                n += 1;
+            }
             n
         }
     }
@@ -9413,6 +9432,12 @@ pub mod input {
             let mut o = Map::new();
             o.insert("action".into(), self.action.to_json());
             o.insert("path".into(), self.path.to_json());
+            if let Some(x) = &self.name {
+                o.insert("name".into(), x.to_json());
+            }
+            if let Some(x) = &self.value {
+                o.insert("value".into(), x.to_json());
+            }
             Value::Object(o)
         }
     }
@@ -40356,6 +40381,8 @@ pub mod probe {
         Entity(EntityOperation),
         Expect(ExpectOperation),
         Describe,
+        Ui(UiOperation),
+        UiAct(UiActDesc),
     }
 
     impl Default for ProbeOperation {
@@ -40367,7 +40394,7 @@ pub mod probe {
     impl ProbeOperation {
         /// The tag key and the cases' tags, in order.
         pub const TAG: &'static str = "op";
-        pub const TAGS: &'static [&'static str] = &["advance", "input", "pause", "resume", "read", "pick", "entity", "expect", "describe"];
+        pub const TAGS: &'static [&'static str] = &["advance", "input", "pause", "resume", "read", "pick", "entity", "expect", "describe", "ui", "ui_act"];
         /// This case's tag.
         pub fn tag(&self) -> &'static str {
             match self {
@@ -40380,6 +40407,8 @@ pub mod probe {
                 Self::Entity(_) => "entity",
                 Self::Expect(_) => "expect",
                 Self::Describe => "describe",
+                Self::Ui(_) => "ui",
+                Self::UiAct(_) => "ui_act",
             }
         }
     }
@@ -40401,6 +40430,8 @@ pub mod probe {
                 "entity" => Self::Entity(EntityOperation::from_json(v)?),
                 "expect" => Self::Expect(ExpectOperation::from_json(v)?),
                 "describe" => Self::Describe,
+                "ui" => Self::Ui(UiOperation::from_json(v)?),
+                "ui_act" => Self::UiAct(UiActDesc::from_json(v)?),
                 t => return Err(at(Self::TAG, unknown_variant("ProbeOperation", t, Self::TAGS))),
             })
         }
@@ -40431,6 +40462,8 @@ pub mod probe {
                     r.skip_value()?;
                     Self::Describe
                 }
+                "ui" => Self::Ui(UiOperation::from_wire(r)?),
+                "ui_act" => Self::UiAct(UiActDesc::from_wire(r)?),
                 t => return Err(at(Self::TAG, wire_unknown_variant("ProbeOperation", t, Self::TAGS))),
             })
         }
@@ -40449,6 +40482,8 @@ pub mod probe {
                 Self::Entity(p) => p.write_wire_fields(w),
                 Self::Expect(p) => p.write_wire_fields(w),
                 Self::Describe => 0,
+                Self::Ui(p) => p.write_wire_fields(w),
+                Self::UiAct(p) => p.write_wire_fields(w),
             };
             w.write_key(Self::TAG);
             w.write_str(self.tag());
@@ -40468,11 +40503,787 @@ pub mod probe {
                 Self::Entity(p) => p.to_json(),
                 Self::Expect(p) => p.to_json(),
                 Self::Describe => Value::Object(Map::new()),
+                Self::Ui(p) => p.to_json(),
+                Self::UiAct(p) => p.to_json(),
             };
             if let Value::Object(o) = &mut v {
                 o.insert(Self::TAG.into(), Value::String(self.tag().into()));
             }
             v
+        }
+    }
+
+    /// `UiOperation`: packages/knowledge/wiki/probe.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiOperation {
+        pub within: Option<String>,
+    }
+
+    impl Default for UiOperation {
+        fn default() -> Self {
+            Self {
+                within: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for UiOperation {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                within: field(o, "within", d.within)?,
+            })
+        }
+    }
+
+    impl FromWire for UiOperation {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "within" => out.within = wire_field_over(r, "within", out.within)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiOperation {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            if let Some(x) = &self.within {
+                w.write_key("within");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for UiOperation {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiOperation {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            if let Some(x) = &self.within {
+                o.insert("within".into(), x.to_json());
+            }
+            Value::Object(o)
+        }
+    }
+
+    /// `UiVerb`: packages/knowledge/wiki/probe.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum UiVerb {
+        #[default]
+        Focus,
+        Activate,
+        Increment,
+        Decrement,
+        Set,
+        Type,
+        Select,
+        Expand,
+        Collapse,
+        Scroll,
+        Drag,
+        Act,
+    }
+
+    impl UiVerb {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["focus", "activate", "increment", "decrement", "set", "type", "select", "expand", "collapse", "scroll", "drag", "act"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Focus, Self::Activate, Self::Increment, Self::Decrement, Self::Set, Self::Type, Self::Select, Self::Expand, Self::Collapse, Self::Scroll, Self::Drag, Self::Act];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("UiVerb", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for UiVerb {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "UiVerb", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for UiVerb {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "UiVerb", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for UiVerb {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for UiVerb {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `UiActDesc`: packages/knowledge/wiki/probe.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiActDesc {
+        pub target: String,
+        pub action: UiVerb,
+        pub value: String,
+        pub name: String,
+        pub to: String,
+    }
+
+    impl Default for UiActDesc {
+        fn default() -> Self {
+            Self {
+                target: Default::default(),
+                action: Default::default(),
+                value: Default::default(),
+                name: Default::default(),
+                to: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for UiActDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                target: field(o, "target", d.target)?,
+                action: field(o, "action", d.action)?,
+                value: field(o, "value", d.value)?,
+                name: field(o, "name", d.name)?,
+                to: field(o, "to", d.to)?,
+            })
+        }
+    }
+
+    impl FromWire for UiActDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "target" => out.target = wire_field_over(r, "target", out.target)?,
+                    "action" => out.action = wire_field_over(r, "action", out.action)?,
+                    "value" => out.value = wire_field_over(r, "value", out.value)?,
+                    "name" => out.name = wire_field_over(r, "name", out.name)?,
+                    "to" => out.to = wire_field_over(r, "to", out.to)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiActDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("target");
+            self.target.to_wire(w);
+            n += 1;
+            w.write_key("action");
+            self.action.to_wire(w);
+            n += 1;
+            w.write_key("value");
+            self.value.to_wire(w);
+            n += 1;
+            w.write_key("name");
+            self.name.to_wire(w);
+            n += 1;
+            w.write_key("to");
+            self.to.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for UiActDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiActDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("target".into(), self.target.to_json());
+            o.insert("action".into(), self.action.to_json());
+            o.insert("value".into(), self.value.to_json());
+            o.insert("name".into(), self.name.to_json());
+            o.insert("to".into(), self.to.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `UiCandidate`: packages/knowledge/wiki/probe.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiCandidate {
+        pub r#ref: String,
+        pub role: String,
+        pub name: String,
+    }
+
+    impl Default for UiCandidate {
+        fn default() -> Self {
+            Self {
+                r#ref: Default::default(),
+                role: Default::default(),
+                name: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for UiCandidate {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                r#ref: field(o, "ref", d.r#ref)?,
+                role: field(o, "role", d.role)?,
+                name: field(o, "name", d.name)?,
+            })
+        }
+    }
+
+    impl FromWire for UiCandidate {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "ref" => out.r#ref = wire_field_over(r, "ref", out.r#ref)?,
+                    "role" => out.role = wire_field_over(r, "role", out.role)?,
+                    "name" => out.name = wire_field_over(r, "name", out.name)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiCandidate {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("ref");
+            self.r#ref.to_wire(w);
+            n += 1;
+            w.write_key("role");
+            self.role.to_wire(w);
+            n += 1;
+            w.write_key("name");
+            self.name.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for UiCandidate {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiCandidate {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("ref".into(), self.r#ref.to_json());
+            o.insert("role".into(), self.role.to_json());
+            o.insert("name".into(), self.name.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `UiNode`: packages/knowledge/wiki/probe.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiNode {
+        pub r#ref: String,
+        pub parent: String,
+        pub id: Option<String>,
+        pub role: String,
+        pub name: String,
+        pub value: String,
+        pub states: Vec<String>,
+        pub actions: Vec<String>,
+        pub agent: Option<Vec<String>>,
+        pub drop_target: Option<bool>,
+        pub min: Option<f64>,
+        pub max: Option<f64>,
+        pub now: Option<f64>,
+        pub rect: UiRect,
+        pub path: Option<String>,
+    }
+
+    impl Default for UiNode {
+        fn default() -> Self {
+            Self {
+                r#ref: Default::default(),
+                parent: Default::default(),
+                id: Default::default(),
+                role: Default::default(),
+                name: Default::default(),
+                value: Default::default(),
+                states: Default::default(),
+                actions: Default::default(),
+                agent: Default::default(),
+                drop_target: Default::default(),
+                min: Default::default(),
+                max: Default::default(),
+                now: Default::default(),
+                rect: Default::default(),
+                path: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for UiNode {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                r#ref: field(o, "ref", d.r#ref)?,
+                parent: field(o, "parent", d.parent)?,
+                id: field(o, "id", d.id)?,
+                role: field(o, "role", d.role)?,
+                name: field(o, "name", d.name)?,
+                value: field(o, "value", d.value)?,
+                states: field(o, "states", d.states)?,
+                actions: field(o, "actions", d.actions)?,
+                agent: field(o, "agent", d.agent)?,
+                drop_target: field(o, "dropTarget", d.drop_target)?,
+                min: field(o, "min", d.min)?,
+                max: field(o, "max", d.max)?,
+                now: field(o, "now", d.now)?,
+                rect: field(o, "rect", d.rect)?,
+                path: field(o, "path", d.path)?,
+            })
+        }
+    }
+
+    impl FromWire for UiNode {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "ref" => out.r#ref = wire_field_over(r, "ref", out.r#ref)?,
+                    "parent" => out.parent = wire_field_over(r, "parent", out.parent)?,
+                    "id" => out.id = wire_field_over(r, "id", out.id)?,
+                    "role" => out.role = wire_field_over(r, "role", out.role)?,
+                    "name" => out.name = wire_field_over(r, "name", out.name)?,
+                    "value" => out.value = wire_field_over(r, "value", out.value)?,
+                    "states" => out.states = wire_field_over(r, "states", out.states)?,
+                    "actions" => out.actions = wire_field_over(r, "actions", out.actions)?,
+                    "agent" => out.agent = wire_field_over(r, "agent", out.agent)?,
+                    "dropTarget" => out.drop_target = wire_field_over(r, "dropTarget", out.drop_target)?,
+                    "min" => out.min = wire_field_over(r, "min", out.min)?,
+                    "max" => out.max = wire_field_over(r, "max", out.max)?,
+                    "now" => out.now = wire_field_over(r, "now", out.now)?,
+                    "rect" => out.rect = wire_field_over(r, "rect", out.rect)?,
+                    "path" => out.path = wire_field_over(r, "path", out.path)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiNode {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("ref");
+            self.r#ref.to_wire(w);
+            n += 1;
+            w.write_key("parent");
+            self.parent.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.id {
+                w.write_key("id");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("role");
+            self.role.to_wire(w);
+            n += 1;
+            w.write_key("name");
+            self.name.to_wire(w);
+            n += 1;
+            w.write_key("value");
+            self.value.to_wire(w);
+            n += 1;
+            w.write_key("states");
+            self.states.to_wire(w);
+            n += 1;
+            w.write_key("actions");
+            self.actions.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.agent {
+                w.write_key("agent");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.drop_target {
+                w.write_key("dropTarget");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.min {
+                w.write_key("min");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.max {
+                w.write_key("max");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.now {
+                w.write_key("now");
+                x.to_wire(w);
+                n += 1;
+            }
+            w.write_key("rect");
+            self.rect.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.path {
+                w.write_key("path");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for UiNode {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiNode {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("ref".into(), self.r#ref.to_json());
+            o.insert("parent".into(), self.parent.to_json());
+            if let Some(x) = &self.id {
+                o.insert("id".into(), x.to_json());
+            }
+            o.insert("role".into(), self.role.to_json());
+            o.insert("name".into(), self.name.to_json());
+            o.insert("value".into(), self.value.to_json());
+            o.insert("states".into(), self.states.to_json());
+            o.insert("actions".into(), self.actions.to_json());
+            if let Some(x) = &self.agent {
+                o.insert("agent".into(), x.to_json());
+            }
+            if let Some(x) = &self.drop_target {
+                o.insert("dropTarget".into(), x.to_json());
+            }
+            if let Some(x) = &self.min {
+                o.insert("min".into(), x.to_json());
+            }
+            if let Some(x) = &self.max {
+                o.insert("max".into(), x.to_json());
+            }
+            if let Some(x) = &self.now {
+                o.insert("now".into(), x.to_json());
+            }
+            o.insert("rect".into(), self.rect.to_json());
+            if let Some(x) = &self.path {
+                o.insert("path".into(), x.to_json());
+            }
+            Value::Object(o)
+        }
+    }
+
+    /// `UiTreeResult`: packages/knowledge/wiki/probe.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiTreeResult {
+        pub ok: bool,
+        pub tick: Option<u32>,
+        pub focus: Option<String>,
+        pub nodes: Option<Vec<UiNode>>,
+        pub error: Option<String>,
+        pub candidates: Option<Vec<UiCandidate>>,
+    }
+
+    impl Default for UiTreeResult {
+        fn default() -> Self {
+            Self {
+                ok: Default::default(),
+                tick: Default::default(),
+                focus: Default::default(),
+                nodes: Default::default(),
+                error: Default::default(),
+                candidates: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for UiTreeResult {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                ok: field(o, "ok", d.ok)?,
+                tick: field(o, "tick", d.tick)?,
+                focus: field(o, "focus", d.focus)?,
+                nodes: field(o, "nodes", d.nodes)?,
+                error: field(o, "error", d.error)?,
+                candidates: field(o, "candidates", d.candidates)?,
+            })
+        }
+    }
+
+    impl FromWire for UiTreeResult {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "ok" => out.ok = wire_field_over(r, "ok", out.ok)?,
+                    "tick" => out.tick = wire_field_over(r, "tick", out.tick)?,
+                    "focus" => out.focus = wire_field_over(r, "focus", out.focus)?,
+                    "nodes" => out.nodes = wire_field_over(r, "nodes", out.nodes)?,
+                    "error" => out.error = wire_field_over(r, "error", out.error)?,
+                    "candidates" => out.candidates = wire_field_over(r, "candidates", out.candidates)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiTreeResult {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("ok");
+            self.ok.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.tick {
+                w.write_key("tick");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.focus {
+                w.write_key("focus");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.nodes {
+                w.write_key("nodes");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.error {
+                w.write_key("error");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.candidates {
+                w.write_key("candidates");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for UiTreeResult {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiTreeResult {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("ok".into(), self.ok.to_json());
+            if let Some(x) = &self.tick {
+                o.insert("tick".into(), x.to_json());
+            }
+            if let Some(x) = &self.focus {
+                o.insert("focus".into(), x.to_json());
+            }
+            if let Some(x) = &self.nodes {
+                o.insert("nodes".into(), x.to_json());
+            }
+            if let Some(x) = &self.error {
+                o.insert("error".into(), x.to_json());
+            }
+            if let Some(x) = &self.candidates {
+                o.insert("candidates".into(), x.to_json());
+            }
+            Value::Object(o)
+        }
+    }
+
+    /// `UiActResult`: packages/knowledge/wiki/probe.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiActResult {
+        pub ok: bool,
+        pub node: Option<UiNode>,
+        pub events: Option<u32>,
+        pub error: Option<String>,
+        pub candidates: Option<Vec<UiCandidate>>,
+    }
+
+    impl Default for UiActResult {
+        fn default() -> Self {
+            Self {
+                ok: Default::default(),
+                node: Default::default(),
+                events: Default::default(),
+                error: Default::default(),
+                candidates: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for UiActResult {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                ok: field(o, "ok", d.ok)?,
+                node: field(o, "node", d.node)?,
+                events: field(o, "events", d.events)?,
+                error: field(o, "error", d.error)?,
+                candidates: field(o, "candidates", d.candidates)?,
+            })
+        }
+    }
+
+    impl FromWire for UiActResult {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "ok" => out.ok = wire_field_over(r, "ok", out.ok)?,
+                    "node" => out.node = wire_field_over(r, "node", out.node)?,
+                    "events" => out.events = wire_field_over(r, "events", out.events)?,
+                    "error" => out.error = wire_field_over(r, "error", out.error)?,
+                    "candidates" => out.candidates = wire_field_over(r, "candidates", out.candidates)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiActResult {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("ok");
+            self.ok.to_wire(w);
+            n += 1;
+            if let Some(x) = &self.node {
+                w.write_key("node");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.events {
+                w.write_key("events");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.error {
+                w.write_key("error");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.candidates {
+                w.write_key("candidates");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for UiActResult {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiActResult {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("ok".into(), self.ok.to_json());
+            if let Some(x) = &self.node {
+                o.insert("node".into(), x.to_json());
+            }
+            if let Some(x) = &self.events {
+                o.insert("events".into(), x.to_json());
+            }
+            if let Some(x) = &self.error {
+                o.insert("error".into(), x.to_json());
+            }
+            if let Some(x) = &self.candidates {
+                o.insert("candidates".into(), x.to_json());
+            }
+            Value::Object(o)
         }
     }
 
@@ -58580,6 +59391,8 @@ pub mod record {
         pub struct A11yAction {
             pub action: A11yActionKind,
             pub path: String,
+            pub name: String,
+            pub value: String,
         }
 
         impl Default for A11yAction {
@@ -58587,6 +59400,8 @@ pub mod record {
                 Self {
                     action: Default::default(),
                     path: Default::default(),
+                    name: Default::default(),
+                    value: Default::default(),
                 }
             }
         }
@@ -58600,6 +59415,8 @@ pub mod record {
                 Ok(Self {
                     action: field(o, "action", d.action)?,
                     path: field(o, "path", d.path)?,
+                    name: field(o, "name", d.name)?,
+                    value: field(o, "value", d.value)?,
                 })
             }
         }
@@ -58614,6 +59431,8 @@ pub mod record {
                     match r.read_key()? {
                         "action" => out.action = wire_field_over(r, "action", out.action)?,
                         "path" => out.path = wire_field_over(r, "path", out.path)?,
+                        "name" => out.name = wire_field_over(r, "name", out.name)?,
+                        "value" => out.value = wire_field_over(r, "value", out.value)?,
                         _ => r.skip_value()?,
                     }
                 }

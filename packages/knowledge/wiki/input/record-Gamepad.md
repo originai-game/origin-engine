@@ -262,7 +262,7 @@ pub struct Gamepad {
 }
 ```
 
-<sub>Module `input` line 1266</sub>
+<sub>Module `input` line 1274</sub>
 
 <a id="member-Gamepad-connected"></a>
 
@@ -292,7 +292,7 @@ pub fn connected(
 }
 ```
 
-<sub>Module `input` line 1430</sub>
+<sub>Module `input` line 1438</sub>
 
 <a id="member-Gamepad-down"></a>
 
@@ -325,7 +325,7 @@ pub fn down(
 }
 ```
 
-<sub>Module `input` line 1437</sub>
+<sub>Module `input` line 1445</sub>
 
 <a id="member-Gamepad-justPressed"></a>
 
@@ -358,7 +358,7 @@ pub fn justPressed(
 }
 ```
 
-<sub>Module `input` line 1446</sub>
+<sub>Module `input` line 1454</sub>
 
 <a id="member-Gamepad-justReleased"></a>
 
@@ -391,7 +391,7 @@ pub fn justReleased(
 }
 ```
 
-<sub>Module `input` line 1455</sub>
+<sub>Module `input` line 1463</sub>
 
 <a id="member-Gamepad-axis"></a>
 
@@ -424,4 +424,4 @@ pub fn axis(
 }
 ```
 
-<sub>Module `input` line 1464</sub>
+<sub>Module `input` line 1472</sub>

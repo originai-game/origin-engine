@@ -505,6 +505,48 @@ pub trait UiTree {
     fn screens(&self, _world: &World) -> Vec<String> {
         Vec::new()
     }
+
+    /// The UI's accessibility tree as a screen reader walks it, a parent
+    /// before its children: what the probe's semantic `ui` lists and
+    /// `ui_act` names nodes in. Empty without one.
+    fn semantic(&self, _world: &World) -> Vec<SemanticNode> {
+        Vec::new()
+    }
+}
+
+/// One node of the UI's accessibility tree (`ui`; IDL `probe.UiNode`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SemanticNode {
+    /// Its id in the accessibility tree, as text: what an a11y request
+    /// names it by, and `@<ref>` selects it.
+    pub r#ref: String,
+    /// Its parent's ref; empty at the top.
+    pub parent: String,
+    /// The stable id its primitive's root was given (`id`), `#<id>`
+    /// selects it; empty for none.
+    pub id: String,
+    /// Its ARIA role (`button`, `slider`, `option`).
+    pub role: String,
+    /// Its accessible name.
+    pub name: String,
+    /// Its value as text; empty for none.
+    pub value: String,
+    pub states: Vec<String>,
+    /// What a reader may ask of it: `focus`, `activate`, `increment`,
+    /// `decrement`.
+    pub reader: Vec<String>,
+    /// The agent actions its primitive publishes (`agent.actions`).
+    pub agent: Vec<String>,
+    /// It is `draggable`, and a `dropTarget`.
+    pub draggable: bool,
+    pub drop_target: bool,
+    /// `valueMin`, `valueMax`, `valueNow`.
+    pub range: [Option<f64>; 3],
+    /// Its box on the play surface, CSS px: x, y, width, height.
+    pub rect: [f32; 4],
+    /// Its element's path, as `dump_ui` and `touch_move_to` name it; empty
+    /// when none.
+    pub path: String,
 }
 
 /// A fixed UI tree: for tests, and for a host with no UI module yet.

@@ -444,6 +444,27 @@ macro_rules! __og_host_bindings_engine {
                 ))
             }
 
+            fn og_engine_probe_ui(
+                &self,
+                engine_probe: u32,
+                within: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_ui(
+                    engine_probe,
+                    within.as_deref(),
+                ))
+            }
+            fn og_engine_probe_ui_act(
+                &self,
+                engine_probe: u32,
+                desc: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_engine_probe_ui_act(
+                    engine_probe,
+                    desc.as_deref(),
+                ))
+            }
+
             fn og_engine_probe_logs(&self, engine_probe: u32, take: Option<bool>) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_engine_probe_logs(
                     engine_probe,

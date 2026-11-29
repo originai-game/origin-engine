@@ -130,6 +130,78 @@ pub fn snapshot(
     (by, order)
 }
 
+/// One node of the tree as [`outline`] lists it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Outlined {
+    /// Its arena id: the path an a11y request names it by.
+    pub id: Id,
+    /// Its nearest ancestor's in the tree (the root's children: [`ROOT`]'s).
+    pub parent: Id,
+    pub facts: Facts,
+    /// Its box in the viewport, CSS px: x, y, width, height.
+    pub rect: [f32; 4],
+    /// `valueMin`, `valueMax`, `valueNow`.
+    pub range: [Option<f64>; 3],
+    /// What a reader may ask of it: `focus`, `activate`, `increment`,
+    /// `decrement`.
+    pub actions: Vec<&'static str>,
+}
+
+/// The whole tree now as a screen reader walks it, every node but the root
+/// in tree order (a parent before its children, siblings in reading
+/// order): behind an open modal, only the topmost one and what holds it.
+/// For the probe's semantic tree (`ui`); nothing is kept.
+pub fn outline(
+    arena: &Arena,
+    sem: &Semantics,
+    focus: Option<Id>,
+    viewport: Viewport,
+) -> Vec<Outlined> {
+    let whole = Tree::whole(arena, sem, focus, viewport);
+    let by: FxHashMap<NodeId, &Node> = whole.nodes.iter().map(|(id, n)| (*id, n)).collect();
+    let mut out = Vec::new();
+    let mut stack: Vec<(NodeId, NodeId)> = by
+        .get(&ROOT)
+        .map(|r| r.children().iter().rev().map(|c| (*c, ROOT)).collect())
+        .unwrap_or_default();
+    while let Some((id, parent)) = stack.pop() {
+        let Some(n) = by.get(&id) else { continue };
+        let mut facts = facts(n);
+        if id == whole.focus {
+            facts.states.push("focused");
+        }
+        let b = n.bounds().unwrap_or_default();
+        out.push(Outlined {
+            id: id.0 as Id,
+            parent: parent.0 as Id,
+            facts,
+            rect: [
+                b.x0 as f32,
+                b.y0 as f32,
+                (b.x1 - b.x0) as f32,
+                (b.y1 - b.y0) as f32,
+            ],
+            range: [
+                n.min_numeric_value(),
+                n.max_numeric_value(),
+                n.numeric_value(),
+            ],
+            actions: [
+                (Action::Focus, "focus"),
+                (Action::Click, "activate"),
+                (Action::Increment, "increment"),
+                (Action::Decrement, "decrement"),
+            ]
+            .into_iter()
+            .filter(|(a, _)| n.supports_action(*a))
+            .map(|(_, name)| name)
+            .collect(),
+        });
+        stack.extend(n.children().iter().rev().map(|c| (*c, id)));
+    }
+    out
+}
+
 /// The ARIA role a node mirrors as ([`role_of`] backwards).
 fn aria(role: Role) -> &'static str {
     match role {

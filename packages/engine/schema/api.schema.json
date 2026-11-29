@@ -13748,6 +13748,13 @@
         "EntityOperation",
         "ExpectOperation",
         "ProbeOperation",
+        "UiOperation",
+        "UiVerb",
+        "UiActDesc",
+        "UiCandidate",
+        "UiNode",
+        "UiTreeResult",
+        "UiActResult",
         "ProbeProgramResult",
         "Hello",
         "BuildProfile",
@@ -14333,6 +14340,36 @@
               ],
               "returns": "Option<UiPickElement>",
               "returnsDoc": "Null when no UI element that shows something or takes input is under the point.",
+              "publish": false
+            },
+            {
+              "name": "ui",
+              "doc": "The UI's accessibility tree as data, without a frame or coordinates: each node's ref, role, name, value, states and the actions uiAct takes on it. An agent reads it, then acts by role and name.",
+              "params": [
+                {
+                  "name": "within",
+                  "type": "Option<String>",
+                  "optional": true,
+                  "doc": "A selector whose subtree alone is listed (uiAct's target form)."
+                }
+              ],
+              "returns": "Option<UiTreeResult>",
+              "returnsDoc": "Null without a UI.",
+              "publish": false
+            },
+            {
+              "name": "uiAct",
+              "doc": "Act on the UI node a selector names (`button/Resume`, `#loadout`, `dialog/Settings > slider/Music volume`) by role and name, never by coordinates: focus, activate, step, set, type, select, expand, collapse, scroll, drag or a primitive's agent action. It is injected input (a screen reader's requests, typed text, the wheel), recorded and replayed as any; it applies at the start of the next frame, so advance then ui reads what it did.",
+              "params": [
+                {
+                  "name": "desc",
+                  "type": "UiActDesc",
+                  "optional": true,
+                  "flatten": true,
+                  "doc": "The target, the action and its arguments."
+                }
+              ],
+              "returns": "UiActResult",
               "publish": false
             },
             {
@@ -23259,19 +23296,21 @@
         "focus",
         "activate",
         "increment",
-        "decrement"
+        "decrement",
+        "agent"
       ],
       "x-og-variants": {
         "focus": "Move the UI's focus to it (with the focus ring).",
         "activate": "Press it, as Enter on it would (a text control takes the focus).",
         "increment": "Step an adjustable control (a slider, a stepper) up.",
-        "decrement": "Step an adjustable control down."
+        "decrement": "Step an adjustable control down.",
+        "agent": "Call one of the agent actions the control's primitive publishes (`name`, from definePrimitive's `agent.actions`) with `value`, as a person using it would; `set` on a text field replaces its text. The probe's semantic actions (uiAct) send it; the page never does."
       }
     },
     "A11yRequest": {
       "x-og-kind": "struct",
       "x-og-module": "input",
-      "description": "A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, and a native window sends it for the platform's reader. Raises an A11yAction event; the UI acts on it at the start of the next frame.",
+      "description": "A screen reader's request on a UI control: the web shell's accessibility mirror sends it when a reader focuses, activates or adjusts a mirrored node, a native window sends it for the platform's reader, and the probe's uiAct sends it for an agent. Raises an A11yAction event; the UI acts on it at the start of the next frame.",
       "type": "object",
       "properties": {
         "action": {
@@ -23281,6 +23320,14 @@
         "path": {
           "type": "string",
           "description": "The node's id in the UI's accessibility tree, as text."
+        },
+        "name": {
+          "type": "string",
+          "description": "An `agent` request's action (`set`, `select`), at most 255 bytes; required for `agent` and refused for the others."
+        },
+        "value": {
+          "type": "string",
+          "description": "An `agent` request's argument as text (`40`, `High`, `true`), at most 255 bytes."
         }
       },
       "required": [
@@ -23517,6 +23564,14 @@
             "path": {
               "type": "string",
               "description": "The node's id in the UI's accessibility tree, as text."
+            },
+            "name": {
+              "type": "string",
+              "description": "An `agent` request's action (`set`, `select`), at most 255 bytes; required for `agent` and refused for the others."
+            },
+            "value": {
+              "type": "string",
+              "description": "An `agent` request's argument as text (`40`, `High`, `true`), at most 255 bytes."
             }
           },
           "required": [
@@ -24595,11 +24650,21 @@
         "path": {
           "type": "string",
           "description": "The node's id in the UI's accessibility tree, as text."
+        },
+        "name": {
+          "type": "string",
+          "description": "An `agent` request's action; empty for the others."
+        },
+        "value": {
+          "type": "string",
+          "description": "An `agent` request's argument as text; empty for none."
         }
       },
       "required": [
         "action",
-        "path"
+        "path",
+        "name",
+        "value"
       ],
       "additionalProperties": false
     },
@@ -52481,7 +52546,8 @@
         "help",
         "mouse_move",
         "pointer_lock",
-        "revert_prefab"
+        "revert_prefab",
+        "ui"
       ],
       "x-og-variants": {
         "screenshot": "`screenshot[:path][:full|:N]`: capture the next frame. Without a renderer it writes nothing and logs, not as a warning, that the frame is unchecked.",
@@ -52519,7 +52585,8 @@
         "help": "`help`: list every action the channel knows, core and registered.",
         "mouse_move": "`mouse_move:dx,dy`: move the mouse by relative CSS pixels (movementX/Y, summed in og.Pointers.movement: mouse-look) with the pointer's position held, as a locked pointer moves.",
         "pointer_lock": "`pointer_lock:<on|off>`: report the pointer locked or released (og.PointerLock.locked), as the web shell does from pointerlockchange; headless hosts never lock on their own.",
-        "revert_prefab": "`revert_prefab:<entity>[:<Component>[.<field>]]`: reset selected live fields to the cooked prefab's values in memory only; authored overrides and source files remain unchanged."
+        "revert_prefab": "`revert_prefab:<entity>[:<Component>[.<field>]]`: reset selected live fields to the cooked prefab's values in memory only; authored overrides and source files remain unchanged.",
+        "ui": "`ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActDesc): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal warns with the candidates."
       }
     },
     "CommandDesc": {
@@ -53264,8 +53331,341 @@
             "op"
           ],
           "additionalProperties": false
+        },
+        {
+          "description": "The semantic UI tree; answers its UiTreeResult (null without a UI).",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ui"
+            },
+            "within": {
+              "type": "string",
+              "description": "A selector whose subtree alone is listed; absent is the whole tree."
+            }
+          },
+          "required": [
+            "op"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiOperation"
+        },
+        {
+          "description": "Act on a UI node; answers its UiActResult. A refused act answers why and stops the program there.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "ui_act"
+            },
+            "target": {
+              "type": "string",
+              "description": "The node: `role/name` (`button/Resume`; exact ignoring case, else the one name containing it), `role` alone, `/name` (any role), `#id` (a primitive root's id) or `@ref` (as ui lists it); a part after ` > ` is inside the one before (`dialog/Settings > slider/Music`)."
+            },
+            "action": {
+              "$ref": "#/$defs/UiVerb",
+              "description": "What to do."
+            },
+            "value": {
+              "type": "string",
+              "description": "set's value, type's text, select's option, scroll's direction, act's argument."
+            },
+            "name": {
+              "type": "string",
+              "description": "act's agent action."
+            },
+            "to": {
+              "type": "string",
+              "description": "drag's drop target, a selector."
+            }
+          },
+          "required": [
+            "op",
+            "target",
+            "action",
+            "value",
+            "name",
+            "to"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiActDesc"
         }
       ]
+    },
+    "UiOperation": {
+      "x-og-kind": "struct",
+      "x-og-module": "probe",
+      "description": "The ui operation's payload.",
+      "type": "object",
+      "properties": {
+        "within": {
+          "type": "string",
+          "description": "A selector whose subtree alone is listed; absent is the whole tree."
+        }
+      },
+      "additionalProperties": false
+    },
+    "UiVerb": {
+      "x-og-kind": "enum",
+      "x-og-module": "probe",
+      "description": "What uiAct may do to a node: each is injected input a screen reader's request, typed text or the wheel is made of, applied at the start of the next frame.",
+      "type": "string",
+      "enum": [
+        "focus",
+        "activate",
+        "increment",
+        "decrement",
+        "set",
+        "type",
+        "select",
+        "expand",
+        "collapse",
+        "scroll",
+        "drag",
+        "act"
+      ],
+      "x-og-variants": {
+        "focus": "Move the focus to it, with the ring.",
+        "activate": "Press it, as Enter on it would; a reader's activation also focuses it.",
+        "increment": "Step an adjustable control (a slider, a stepper) up.",
+        "decrement": "Step it down.",
+        "set": "Give it `value`: its primitive's `set` agent action, else a text field's whole text.",
+        "type": "Focus a text field and type `value` at its caret.",
+        "select": "Activate the option inside it whose name is `value` (option, tab, radio, menu item, tree item, grid cell), else call its primitive's `select` agent action (a closed select's items).",
+        "expand": "Expand it: its primitive's `expand` agent action, else activate it when it is collapsed; nothing when it is expanded already.",
+        "collapse": "Collapse it, as expand.",
+        "scroll": "Scroll it a page `up`, `down` (the default), `left` or `right` with the wheel at its centre.",
+        "drag": "Pick a draggable node up and put it down on the drop target `to` names, as confirm carries it.",
+        "act": "Call the agent action `name` its primitive publishes (definePrimitive's `agent.actions`) with `value`."
+      }
+    },
+    "UiActDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "probe",
+      "description": "One semantic UI action (uiAct, the run op ui_act, the command channel's `ui:` step).",
+      "type": "object",
+      "properties": {
+        "target": {
+          "type": "string",
+          "description": "The node: `role/name` (`button/Resume`; exact ignoring case, else the one name containing it), `role` alone, `/name` (any role), `#id` (a primitive root's id) or `@ref` (as ui lists it); a part after ` > ` is inside the one before (`dialog/Settings > slider/Music`).",
+          "default": ""
+        },
+        "action": {
+          "$ref": "#/$defs/UiVerb",
+          "description": "What to do.",
+          "default": "focus"
+        },
+        "value": {
+          "type": "string",
+          "description": "set's value, type's text, select's option, scroll's direction, act's argument.",
+          "default": ""
+        },
+        "name": {
+          "type": "string",
+          "description": "act's agent action.",
+          "default": ""
+        },
+        "to": {
+          "type": "string",
+          "description": "drag's drop target, a selector.",
+          "default": ""
+        }
+      },
+      "additionalProperties": false
+    },
+    "UiCandidate": {
+      "x-og-kind": "struct",
+      "x-og-module": "probe",
+      "description": "A node a selector could mean, when it named none or several.",
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "description": "Its ref."
+        },
+        "role": {
+          "type": "string",
+          "description": "Its role."
+        },
+        "name": {
+          "type": "string",
+          "description": "Its name."
+        }
+      },
+      "required": [
+        "ref",
+        "role",
+        "name"
+      ],
+      "additionalProperties": false
+    },
+    "UiNode": {
+      "x-og-kind": "struct",
+      "x-og-module": "probe",
+      "description": "One node of the UI's accessibility tree, as ui lists it.",
+      "type": "object",
+      "properties": {
+        "ref": {
+          "type": "string",
+          "description": "Its id in the accessibility tree, as `@ref` selects it and an a11y request names it; stable while the node lives."
+        },
+        "parent": {
+          "type": "string",
+          "description": "Its parent's ref; empty at the top."
+        },
+        "id": {
+          "type": "string",
+          "description": "The `id` its primitive's root was given, as `#id` selects it."
+        },
+        "role": {
+          "type": "string",
+          "description": "Its ARIA role (`button`, `slider`, `option`, `text`, `group`)."
+        },
+        "name": {
+          "type": "string",
+          "description": "Its accessible name: its label, else the text inside it."
+        },
+        "value": {
+          "type": "string",
+          "description": "Its value as text (a field's text, a select's choice); empty for none."
+        },
+        "states": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "`disabled`, `checked`, `mixed`, `pressed`, `selected`, `expanded`, `collapsed`, `busy`, `invalid`, `modal`, `current`, `focusable` and `focused`."
+        },
+        "actions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The UiVerb names uiAct takes on it."
+        },
+        "agent": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The agent actions its primitive publishes, which act calls."
+        },
+        "dropTarget": {
+          "type": "boolean",
+          "description": "A carried node may be put down on it (drag's `to`)."
+        },
+        "min": {
+          "type": "number",
+          "description": "A range's least value."
+        },
+        "max": {
+          "type": "number",
+          "description": "A range's greatest value."
+        },
+        "now": {
+          "type": "number",
+          "description": "A range's value now."
+        },
+        "rect": {
+          "$ref": "#/$defs/UiRect",
+          "description": "Its box on the play surface: for a person reading along, never needed to act."
+        },
+        "path": {
+          "type": "string",
+          "description": "Its element's path, as dump_ui and touch_move_to name it."
+        }
+      },
+      "required": [
+        "ref",
+        "parent",
+        "role",
+        "name",
+        "value",
+        "states",
+        "actions",
+        "rect"
+      ],
+      "additionalProperties": false
+    },
+    "UiTreeResult": {
+      "x-og-kind": "struct",
+      "x-og-module": "probe",
+      "description": "The UI's accessibility tree as a screen reader walks it.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "False when `within` named no node."
+        },
+        "tick": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The tick it was read at."
+        },
+        "focus": {
+          "type": "string",
+          "description": "The focused node's ref; empty for none."
+        },
+        "nodes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UiNode"
+          },
+          "description": "Every node, a parent before its children, siblings in reading order; behind an open modal only the topmost one and what holds it."
+        },
+        "error": {
+          "type": "string",
+          "description": "Why `within` named no node, when ok is false."
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UiCandidate"
+          },
+          "description": "What it could have meant."
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "additionalProperties": false
+    },
+    "UiActResult": {
+      "x-og-kind": "struct",
+      "x-og-module": "probe",
+      "description": "What uiAct did.",
+      "type": "object",
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "description": "True when the action's input was injected."
+        },
+        "node": {
+          "$ref": "#/$defs/UiNode",
+          "description": "The node it acted on, as it was before."
+        },
+        "events": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "How many input events it injected (0 when it was so already)."
+        },
+        "error": {
+          "type": "string",
+          "description": "Why it was refused, when ok is false."
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UiCandidate"
+          },
+          "description": "The nodes the selector could have meant, or the options select found."
+        }
+      },
+      "required": [
+        "ok"
+      ],
+      "additionalProperties": false
     },
     "ProbeProgramResult": {
       "x-og-kind": "struct",

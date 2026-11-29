@@ -21,6 +21,7 @@ impl Probe {
                 .inject
                 .key_step(&mut self.host, &mut self.schedule, world, step),
             "teleport" | "frame_entity" | "set" | "seed" => self.world_step(world, step),
+            "ui" => self.ui_step(world, step),
             #[cfg(not(feature = "publish"))]
             "describe" | "dump_world" | "dump_ui" | "dump_entity" | "dump_drawn" | "get"
             | "help" => self.dump_step(world, step),

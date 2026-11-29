@@ -20,4 +20,4 @@ pub struct ProbeWorldMemory {
 }
 ```
 
-<sub>Module `probe` line 451</sub>
+<sub>Module `probe` line 595</sub>
