@@ -499,7 +499,9 @@ function container(): void {
   // The installers as publish builds them; the channel is --from's parent, as /downloads/engine/ holds <version>/.
   const launcher = mkdtempSync(join(tmpdir(), "og-install-launcher-"));
   run(step, ["bun", join(repo, "packages", "launcher", "build.ts"), launcher], repo);
-  const mounts = ["-v", `${HERE}:/install:ro`, "-v", `${join(repo, "tests", "fixtures", "vfx-release")}:/fixtures/vfx-release:ro`, "-v", `${launcher}:/launcher:ro`, "-v", `${FROM}:/channel/${VERSION}:ro`];
+  // run.ts imports the bundle manifest decoder at ../../packages/engine/src from /install.
+  const decoder = join(repo, "packages", "engine", "src", "bundle-manifest.ts");
+  const mounts = ["-v", `${HERE}:/install:ro`, "-v", `${decoder}:/packages/engine/src/bundle-manifest.ts:ro`, "-v", `${join(repo, "tests", "fixtures", "vfx-release")}:/fixtures/vfx-release:ro`, "-v", `${launcher}:/launcher:ro`, "-v", `${FROM}:/channel/${VERSION}:ro`];
   const inner = ["bun", "/install/run.ts", "--version", VERSION!, "--host-only", "--from", `/channel/${VERSION}`, "--installer", "/launcher/install.sh", ...(CORE ? ["--core"] : []), ...(PUBKEY ? ["--pubkey", PUBKEY] : [])];
   // The container has no GPU: OG_RENDERER=none (docs/ci.md, Resources and evidence)
   // runs simulation checks and leaves frames unchecked, rather than failing at the adapter.
