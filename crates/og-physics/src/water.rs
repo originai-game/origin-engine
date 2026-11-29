@@ -26,7 +26,6 @@ use og_core::glam::Vec3;
 mod body;
 pub(crate) mod clip;
 mod line;
-mod mesh;
 mod query;
 pub(crate) mod submersion;
 mod surface;
@@ -34,7 +33,7 @@ mod wakes;
 
 pub use body::WaterBody;
 pub(crate) use line::LineState;
-pub use mesh::WaterMesh;
+pub use og_env::WaterMesh;
 pub use query::WaterAt;
 pub(crate) use query::{at, level, ripple};
 pub(crate) use submersion::Under;

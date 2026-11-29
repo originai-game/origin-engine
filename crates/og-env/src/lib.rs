@@ -29,4 +29,7 @@ pub mod season;
 pub mod shore;
 pub mod sight;
 pub mod volume;
+pub mod water_mesh;
 pub mod weather;
+
+pub use water_mesh::WaterMesh;
