@@ -1,0 +1,7 @@
+{
+  "simulation": "unchanged",
+  "fixed": [{
+    "member": "og.render meshlet culling",
+    "summary": "Cluster dispatch arguments are copied out of the writable draw table before dispatch, avoiding an indirect/storage usage conflict on WebGPU without changing cluster selection."
+  }]
+}

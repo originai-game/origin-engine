@@ -353,6 +353,8 @@ pub(crate) struct MeshletGpu {
     held: HeldTables,
     items: wgpu::Buffer,
     draws: wgpu::Buffer,
+    /// The cluster dispatch's arguments cannot alias its writable draw table.
+    dispatch: wgpu::Buffer,
     /// Balanced 64-cluster work chunks emitted by `cull_instances` for `cull_clusters`.
     chunks: wgpu::Buffer,
     no_pyramid: wgpu::TextureView,

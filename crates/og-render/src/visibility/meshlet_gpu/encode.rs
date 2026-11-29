@@ -337,8 +337,12 @@ impl MeshletGpu {
         }
         let [inst_group, cluster_group] = &self.cull_groups.as_ref().expect("made above").3;
         let inst_wgs = workgroups.div_ceil(64);
-        let dispatch = |pass: &mut wgpu::ComputePass<'_>, slot: u64| {
+        let dispatch = |encoder: &mut wgpu::CommandEncoder, slot: u64| {
             let [p_inst, p_fin, p_cluster] = self.cull.wait();
+            let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: Some("meshlet instances"),
+                timestamp_writes: None,
+            });
             pass.set_pipeline(p_inst);
             pass.set_bind_group(0, inst_group, &[slot as u32]);
             pass.dispatch_workgroups(
@@ -349,18 +353,20 @@ impl MeshletGpu {
             pass.set_pipeline(p_fin);
             pass.set_bind_group(0, inst_group, &[slot as u32]);
             pass.dispatch_workgroups(1, 1, 1);
-            pass.set_pipeline(p_cluster);
-            pass.set_bind_group(0, cluster_group, &[slot as u32]);
-            pass.dispatch_workgroups_indirect(&self.draws, chunk_indirect_byte);
-            self.compact.encode(pass, slots);
-        };
-        {
+            drop(pass);
+            // The cluster stage writes other words of draws. WebGPU's
+            // synchronization scope is the whole buffer, not byte ranges.
+            encoder.copy_buffer_to_buffer(&self.draws, chunk_indirect_byte, &self.dispatch, 0, 12);
             let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("meshlet cull"),
+                label: Some("meshlet clusters"),
                 timestamp_writes: None,
             });
-            dispatch(&mut pass, 0);
-        }
+            pass.set_pipeline(p_cluster);
+            pass.set_bind_group(0, cluster_group, &[slot as u32]);
+            pass.dispatch_workgroups_indirect(&self.dispatch, 0);
+            self.compact.encode(&mut pass, slots);
+        };
+        dispatch(&mut encoder, 0);
         if let Some((depth, samples)) = depth {
             for d in self.frame.iter().filter(|d| d.view == 0) {
                 let b = &batches[d.batch as usize];
@@ -412,7 +418,8 @@ impl MeshletGpu {
                 timestamp_writes: None,
             });
             gc.rebuild_pyramid(&mut pass);
-            dispatch(&mut pass, PARAMS_SLOT);
+            drop(pass);
+            dispatch(&mut encoder, PARAMS_SLOT);
         }
         if let Some(word) = gc.meshlet_triangles_word() {
             encoder.copy_buffer_to_buffer(

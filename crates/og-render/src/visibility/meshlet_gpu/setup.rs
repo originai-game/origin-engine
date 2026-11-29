@@ -215,6 +215,12 @@ impl MeshletGpu {
             held: Default::default(),
             items: buffer(device, "meshlet items", 0, storage_usage()),
             draws: buffer(device, "meshlet draws", 0, Self::draws_usage()),
+            dispatch: buffer(
+                device,
+                "meshlet dispatch",
+                12,
+                wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::INDIRECT,
+            ),
             chunks: buffer(device, "meshlet cull chunks", 0, storage_usage()),
             no_pyramid,
             cull_groups: None,
