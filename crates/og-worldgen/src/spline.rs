@@ -599,6 +599,21 @@ pub fn conform(
                 if out <= 0.0 || inside(skip, along).is_some() {
                     continue;
                 }
+                // A segment's banks end square at a station inside the
+                // line, except in the wedge outside a bend, which no
+                // segment's side covers: round there, they would reach
+                // back past the neighbouring segment, across a drop in
+                // the line (a waterfall's lip, a step) steeper than they
+                // stand, and cut the ground beside it to the far level.
+                let wedge = |j: usize, end: f64| {
+                    let (u, _) = project(line, j, x, z);
+                    u == end
+                };
+                if (t == 0.0 && k > 0 && !wedge(k - 1, 1.0))
+                    || (t == 1.0 && k + 2 < s.len() && !wedge(k + 1, 0.0))
+                {
+                    continue;
+                }
                 let side = usize::from(
                     (b.at[0] - a.at[0]) * (z - a.at[2]) - (b.at[2] - a.at[2]) * (x - a.at[0]) > 0.0,
                 );

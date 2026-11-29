@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "og.procgen.spline.conform",
+      "change": "A segment's cut and fill banks end square at a station inside the line and round only in the wedge outside a bend, which no segment's side covers. Before, every segment's banks were round at both ends, so where the line drops steeply between two stations (a waterfall's lip, a step in a road) the lower stations' banks reached back past the drop and cut the ground beside the upper stretch to the lower level. The water stage now conforms each run of a river with its neighbouring stations as skipped context, so a run's ends no longer round back over the next run's bed: rivers above a fall keep their own bed and banks, and the cliff below the lip stays a cliff instead of a rock wedge in a cut.",
+      "fix": "Nothing to write; ground beside falls, steps and bends changes, so recapture frames and reread heights there."
+    }
+  ]
+}

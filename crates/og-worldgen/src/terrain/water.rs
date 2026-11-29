@@ -944,7 +944,21 @@ pub(super) fn water(
         let mut start = 0;
         while start + 1 < line.len() {
             let end = (start + RUN).min(line.len() - 1);
-            let run = &line[start..=end];
+            // Each run carries its neighbouring stations, stamping nothing
+            // along them: its ends are the river's stations inside a line,
+            // whose bed and banks end square instead of rounding back over
+            // the next run's (up a waterfall, to the pool's level).
+            let (from, to) = (start.saturating_sub(1), (end + 1).min(line.len() - 1));
+            let run = &line[from..=to];
+            let edge = 1e-4;
+            let along = |j: usize| f64::from(line[j].along);
+            let mut skip = Vec::new();
+            if from < start {
+                skip.push([along(from), along(start) - edge]);
+            }
+            if end < to {
+                skip.push([along(end) + edge, along(to)]);
+            }
             let stations = spline::Line {
                 stations: run
                     .iter()
@@ -963,7 +977,8 @@ pub(super) fn water(
                     })
                     .collect(),
             };
-            let mean = |f: fn(&Vertex) -> f32| run.iter().map(f).sum::<f32>() / run.len() as f32;
+            let own = &line[start..=end];
+            let mean = |f: fn(&Vertex) -> f32| own.iter().map(f).sum::<f32>() / own.len() as f32;
             let bank = mean(|v| v.bank);
             let section = spline::Section {
                 width: 2.0 * mean(|v| v.half),
@@ -983,7 +998,7 @@ pub(super) fn water(
                 Some(&mut bed),
                 &stations,
                 &section,
-                &[],
+                &skip,
             )
             .expect("a checked section");
             start = end;
