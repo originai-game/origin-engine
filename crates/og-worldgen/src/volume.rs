@@ -515,25 +515,7 @@ fn cell_height(
         sample(c, r + 1),
         sample(c + 1, r + 1),
     );
-    let side = |a: f32, b: f32, t: f32| a * (1.0 - t) + b * t;
-    match (fx, fy) {
-        (0.0, _) => return side(h00, h01, fy),
-        (1.0, _) => return side(h10, h11, fy),
-        (_, 0.0) => return side(h00, h10, fx),
-        (_, 1.0) => return side(h01, h11, fx),
-        _ => {}
-    }
-    if !og_core::math::heightfield_zigzag(h00, h10, h01, h11) {
-        if fx + fy <= 1.0 {
-            h00 + (h10 - h00) * fx + (h01 - h00) * fy
-        } else {
-            h11 + (h01 - h11) * (1.0 - fx) + (h10 - h11) * (1.0 - fy)
-        }
-    } else if fy >= fx {
-        h00 + (h11 - h01) * fx + (h01 - h00) * fy
-    } else {
-        h00 + (h10 - h00) * fx + (h11 - h10) * fy
-    }
+    og_core::math::heightfield_triangle([h00, h10, h01, h11], fx, fy).0
 }
 
 fn cell_and_fraction(i: usize, s: usize, samples: u32) -> (u32, f32) {

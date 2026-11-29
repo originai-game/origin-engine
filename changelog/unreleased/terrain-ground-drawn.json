@@ -1,0 +1,20 @@
+{
+  "breaking": [
+    {
+      "member": "TerrainRoadsStage.section",
+      "change": "A road's level zone is its width plus shoulders exactly (it no longer reaches a sample diagonal further), its bed and shoulders lie on one base `depth` under the line (no step at the carriageway's edge), and its banks are rounded at the toe as well as the crest over `round`.",
+      "fix": "Set `depth` to the clearance the road's surface mesh stands over; give `shoulder` the width of the verges the road draws."
+    },
+    {
+      "member": "TerrainRoadsStage.paths",
+      "change": "Roads given as paths keep the heights they were drawn over: their hairpins are no longer levelled. A routed road levels only a hairpin's turn, never a loop that comes back round, and a bridge's deck stays straight between its ends through the smoothing window.",
+      "fix": "Nothing to change; a path that needs a level turn is drawn with its own heights."
+    }
+  ],
+  "fixed": [
+    {
+      "member": "file.terrain",
+      "summary": "Whatever stands on or reads the ground (scatter, roads, along, plots) reads the triangles the terrain draws, so nothing floats over or sinks into a cell's diagonal."
+    }
+  ]
+}

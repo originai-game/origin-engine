@@ -184,6 +184,40 @@ pub fn reach(layers: &[Layer]) -> f64 {
         .sum()
 }
 
+/// The ground as the terrain draws it at world `(x, z)`: the height on the
+/// triangle its cell is split into (the diagonal whose ends differ less,
+/// `og_core::math::heightfield_zigzag`, as terrain_vertex.wgsl and
+/// `og_render_data::terrain::TerrainSampler::height` split it), and that
+/// triangle's slope along x and z. `None` outside the field. Whatever
+/// stands on the ground, drapes over it or reads its height for a mesh
+/// reads this, so nothing sinks into or floats over what is drawn.
+pub fn drawn(lattice: &Lattice, f: &Field<f32>, x: f64, z: f64) -> Option<(f32, f32, f32)> {
+    let region = f.region;
+    let (columns, rows) = (region.columns(), region.rows());
+    let first = region.index(0, 0);
+    let axis = |v: f64, spacing: f64, first: i64, n: usize| {
+        let g = v / spacing;
+        let i = g.floor();
+        let mut k = i as i64 - first;
+        let mut t = (g - i) as f32;
+        if k == n as i64 - 1 && n > 1 {
+            k -= 1;
+            t = 1.0;
+        }
+        (k >= 0 && k + 1 < n as i64).then_some((k as usize, t))
+    };
+    let (c, fx) = axis(x, lattice.spacing[0], first[0], columns)?;
+    let (r, fz) = axis(z, lattice.spacing[1], first[1], rows)?;
+    let at = |c: usize, r: usize| f.data[r * columns + c];
+    let h = [at(c, r), at(c + 1, r), at(c, r + 1), at(c + 1, r + 1)];
+    let (value, gx, gz) = og_core::math::heightfield_triangle(h, fx, fz);
+    Some((
+        value,
+        gx / lattice.spacing[0] as f32,
+        gz / lattice.spacing[1] as f32,
+    ))
+}
+
 /// A field's value at world `(x, z)`, bilinear between its samples, with
 /// its slope along x and z. `None` outside the field.
 pub fn sample(lattice: &Lattice, f: &Field<f32>, x: f64, z: f64) -> Option<(f32, f32, f32)> {
@@ -673,7 +707,7 @@ pub fn edit(
                     continue;
                 }
                 let y = height
-                    .and_then(|f| sample(&lattice, f, x, z))
+                    .and_then(|f| drawn(&lattice, f, x, z))
                     .map_or(0.0, |s| f64::from(s.0));
                 let r = q.quaternion;
                 let len = r.iter().map(|v| v * v).sum::<f32>().sqrt();
@@ -795,7 +829,7 @@ fn align(
     h: &mut u64,
 ) -> Placed {
     let (y, dx, dz) = height
-        .and_then(|f| sample(lattice, f, x, z))
+        .and_then(|f| drawn(lattice, f, x, z))
         .unwrap_or((0.0, 0.0, 0.0));
     // The ground's normal (-dx, 1, -dz), leant towards by `align`.
     let a = l.align.clamp(0.0, 1.0);

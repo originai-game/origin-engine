@@ -46,6 +46,51 @@ pub fn heightfield_zigzag(h00: f32, h10: f32, h01: f32, h11: f32) -> bool {
     (h00 - h11).abs() <= (h10 - h01).abs()
 }
 
+/// A height-field cell's height at `(fx, fz)` in 0..=1 on the triangle
+/// [`heightfield_zigzag`] splits it into (as terrain_vertex.wgsl draws
+/// it), and that triangle's slope per cell along x and z. On the cell's
+/// edge the height is the edge's own lerp, so the cell beside it gives the
+/// same bits.
+pub fn heightfield_triangle(h: [f32; 4], fx: f32, fz: f32) -> (f32, f32, f32) {
+    let [h00, h10, h01, h11] = h;
+    let (value, gx, gz) = if !heightfield_zigzag(h00, h10, h01, h11) {
+        if fx + fz <= 1.0 {
+            (
+                h00 + (h10 - h00) * fx + (h01 - h00) * fz,
+                h10 - h00,
+                h01 - h00,
+            )
+        } else {
+            (
+                h11 + (h01 - h11) * (1.0 - fx) + (h10 - h11) * (1.0 - fz),
+                h11 - h01,
+                h11 - h10,
+            )
+        }
+    } else if fz >= fx {
+        (
+            h00 + (h11 - h01) * fx + (h01 - h00) * fz,
+            h11 - h01,
+            h01 - h00,
+        )
+    } else {
+        (
+            h00 + (h10 - h00) * fx + (h11 - h10) * fz,
+            h10 - h00,
+            h11 - h10,
+        )
+    };
+    let side = |a: f32, b: f32, t: f32| a * (1.0 - t) + b * t;
+    let value = match (fx, fz) {
+        (0.0, _) => side(h00, h01, fz),
+        (1.0, _) => side(h10, h11, fz),
+        (_, 0.0) => side(h00, h10, fx),
+        (_, 1.0) => side(h01, h11, fx),
+        _ => value,
+    };
+    (value, gx, gz)
+}
+
 use std::f64::consts::{FRAC_PI_2, FRAC_PI_4, FRAC_PI_6, PI};
 
 // π/2 split for Cody–Waite reduction: A and B have 28 significant bits, so

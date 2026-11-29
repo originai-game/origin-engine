@@ -26,7 +26,6 @@
 //! edges. Only `+ − × ÷`, `sqrt`, `floor` and integer hashes, as
 //! og-timeline's paths: the same bits on every host.
 
-use crate::place::sample;
 use crate::region::{Field, Lattice};
 use og_core::glam::{Quat, Vec3};
 use og_core::hash::{GOLDEN64, mix64, splitmix64_next, unit24_of64};
@@ -43,7 +42,7 @@ pub struct Ground<'a> {
 impl Ground<'_> {
     /// The ground's height and slope along x and z at world `(x, z)`.
     pub fn at(&self, x: f64, z: f64) -> Option<(f32, f32, f32)> {
-        sample(self.lattice, self.height, x, z)
+        crate::place::drawn(self.lattice, self.height, x, z)
     }
 }
 
@@ -212,18 +211,25 @@ impl Line {
                         .map_or(f64::from(s.position.y), |(h, _, _)| f64::from(h))
                 })
                 .collect();
-            for k in 0..=n {
-                if let Some([a, b]) = inside(spans, even(k)) {
-                    let (ka, kb) = (
-                        ((a / ds).floor() as usize).min(n),
-                        ((b / ds).ceil() as usize).min(n),
-                    );
-                    if kb > ka {
-                        let t = (k - ka.min(k)) as f64 / (kb - ka) as f64;
-                        ys[k] = ys[ka] + (ys[kb] - ys[ka]) * t.clamp(0.0, 1.0);
+            // A span's deck runs straight between its ends: before the
+            // window, so the valley under it never pulls its approaches
+            // down, and again after it and the grade, so the window never
+            // bends the deck (a bridge is rigid, its approaches graded).
+            let deck = |ys: &mut [f64]| {
+                for k in 0..=n {
+                    if let Some([a, b]) = inside(spans, even(k)) {
+                        let (ka, kb) = (
+                            ((a / ds).floor() as usize).min(n),
+                            ((b / ds).ceil() as usize).min(n),
+                        );
+                        if kb > ka {
+                            let t = (k - ka.min(k)) as f64 / (kb - ka) as f64;
+                            ys[k] = ys[ka] + (ys[kb] - ys[ka]) * t.clamp(0.0, 1.0);
+                        }
                     }
                 }
-            }
+            };
+            deck(&mut ys);
             if ds > 0.0 {
                 smooth(&mut ys, (f64::from(profile.smooth) * 0.5 / ds) as usize);
             }
@@ -238,6 +244,7 @@ impl Line {
                     }
                 }
             }
+            deck(&mut ys);
             for s in &mut stations {
                 let g = s.distance / ds.max(1e-12);
                 let k = (g.floor() as usize).min(n.saturating_sub(1));
@@ -375,6 +382,72 @@ impl Section {
         }
         Ok(())
     }
+
+    /// Metres either side of the line the level zone reaches: the bed and
+    /// its shoulders.
+    pub fn level(&self) -> f64 {
+        f64::from(self.width) * 0.5 + f64::from(self.shoulder)
+    }
+
+    /// The level zone's height `d` metres from a line at `target`. A road's
+    /// bed and shoulders are one smooth base `depth` under the line (the
+    /// clearance its surface mesh stands over), so the ground never steps
+    /// between them; a bowl is `depth` deep at the centre, rising to the
+    /// line's height at its edge, where its shoulders lie level with it.
+    pub fn bed(&self, target: f64, d: f64) -> f64 {
+        let (half, depth) = (f64::from(self.width) * 0.5, f64::from(self.depth));
+        if !self.bowl {
+            target - depth
+        } else if d <= half {
+            let u = d / half.max(1e-9);
+            target - depth * (1.0 - u * u)
+        } else {
+            target
+        }
+    }
+
+    /// The height the banks start from at the level zone's edge.
+    pub fn base(&self, target: f64) -> f64 {
+        self.bed(target, self.level())
+    }
+
+    /// A bank's rise `out` metres past the level zone at gradient `g`, its
+    /// toe rounded over `round` metres (a parabola meeting the level zone
+    /// and the bank's straight face with their own slopes: C1).
+    pub fn cone(&self, out: f64, g: f64) -> f64 {
+        let r = f64::from(self.round);
+        let out = out.max(0.0);
+        if out < r {
+            g * out * out / (2.0 * r)
+        } else {
+            g * (out - r * 0.5)
+        }
+    }
+
+    /// The ground `g` past the level zone, cut down to the cut banks' `hi`
+    /// and filled up to the fill banks' `lo` as the section may, rounded
+    /// over `round` where the bank meets the ground (C1 at its crest), and
+    /// never past `base`, the level zone's edge it banks from.
+    pub fn meet(&self, g: f64, hi: f64, lo: f64, base: f64) -> f64 {
+        let round = f64::from(self.round);
+        let mut v = g;
+        if self.lower && hi < v {
+            v = smin(v, hi, round).max(base.min(hi));
+        }
+        if self.raise && lo > v {
+            v = smax(v, lo, round).min(base.max(lo));
+        }
+        v
+    }
+
+    /// Metres a bank that has not met the ground by `reach` gives way to
+    /// it over, on a lattice `cell` metres apart: over a sample's width or
+    /// `round` it stood as a wall.
+    pub fn fade(&self, cell: f64) -> f64 {
+        f64::from(self.round)
+            .max(2.0 * cell)
+            .max(f64::from(self.reach) * 0.35)
+    }
 }
 
 fn smin(a: f64, b: f64, k: f64) -> f64 {
@@ -438,23 +511,15 @@ pub fn conform(
     let first = region.index(0, 0);
     let s = &line.stations;
     let cell = lattice.spacing[0].max(lattice.spacing[1]);
-    // The ground is drawn as triangles between its samples, so a level
-    // zone kept only at sample centres lets the bank's next sample rise
-    // into it between them: the level zone reaches a sample diagonal
-    // further, and the bed and shoulder lie level wherever they are drawn.
-    let diagonal = lattice.spacing[0].hypot(lattice.spacing[1]);
+    // The level zone is the bed and its shoulders, exactly: a surface mesh
+    // laid over it covers it, and the banks rise from its edge with a
+    // rounded toe, so no sample's triangle steps up inside it.
     let half = f64::from(section.width) * 0.5;
-    let flat = half + f64::from(section.shoulder) + diagonal;
+    let flat = section.level();
     let (reach, round) = (f64::from(section.reach), f64::from(section.round));
     let band = flat + reach + round;
-    let (cut, fill, depth) = (
-        f64::from(section.cut),
-        f64::from(section.fill),
-        f64::from(section.depth),
-    );
-    // A bank that has not met the ground by `reach` gives way to it over
-    // this: over a sample's width or `round` it stood as a wall.
-    let fade = round.max(2.0 * cell).max(reach * 0.35);
+    let (cut, fill) = (f64::from(section.cut), f64::from(section.fill));
+    let fade = section.fade(cell);
     // Each station's bank gradients, left and right: the section's, or
     // steeper where the ground falls (or rises) away faster, so the bank
     // meets the ground within `reach`.
@@ -468,9 +533,11 @@ pub fn conform(
                     st.at[0] + right[0] * side * span,
                     st.at[2] + right[1] * side * span,
                 );
-                match crate::place::sample(lattice, heights, x, z) {
-                    Some((g, _, _)) if reach > 0.0 => {
-                        let rise = (f64::from(g) - st.at[1]) / reach;
+                // The cone's run to `reach`, its rounded toe included.
+                let run = section.cone(reach, 1.0);
+                match crate::place::drawn(lattice, heights, x, z) {
+                    Some((g, _, _)) if run > 0.0 => {
+                        let rise = (f64::from(g) - section.base(st.at[1])) / run;
                         [cut.max(rise), fill.max(-rise)]
                     }
                     _ => [cut, fill],
@@ -623,12 +690,13 @@ pub fn conform(
                 };
                 let g = f64::from(heights.data[at]);
                 let keep = smoothstep((reach - out) / fade);
+                let base = section.base(target);
                 if section.lower {
-                    let up = target + out * lerp(0);
+                    let up = base + section.cone(out, lerp(0));
                     slot.hi = slot.hi.min(up + (g - up).max(0.0) * (1.0 - keep));
                 }
                 if section.raise {
-                    let down = target - out * lerp(1);
+                    let down = base - section.cone(out, lerp(1));
                     slot.lo = slot.lo.max(down - (down - g).max(0.0) * (1.0 - keep));
                 }
             }
@@ -663,12 +731,7 @@ pub fn conform(
             let earlier = weight.as_deref().map_or(0.0, |w| f64::from(w.data[at]));
             let surface = if d <= flat {
                 let bed = if d <= half {
-                    if section.bowl {
-                        let u = d / half.max(1e-9);
-                        target - depth * (1.0 - u * u)
-                    } else {
-                        target - depth
-                    }
+                    section.bed(target, d)
                 } else {
                     // The shoulder ramps toward another leg's bed where
                     // their level zones overlap: each bed's pull fades
@@ -683,10 +746,11 @@ pub fn conform(
                         0.0
                     };
                     let own = pull(e);
+                    let (mine, theirs) = (section.base(target), section.base(other.1));
                     if own + w > 0.0 {
-                        (target * own + other.1 * w) / (own + w)
+                        (mine * own + theirs * w) / (own + w)
                     } else {
-                        target
+                        mine
                     }
                 };
                 let bed = match (section.lower, section.raise) {
@@ -697,24 +761,15 @@ pub fn conform(
                 };
                 bed + (g - bed) * earlier * 0.5
             } else {
-                let mut v = g;
-                if hi < v {
-                    // Rounded where it meets the ground, never below the
-                    // line it is the bank of.
-                    v = smin(v, hi, round).max(target.min(hi));
-                }
-                if lo > v {
-                    v = smax(v, lo, round).min(target.max(lo));
-                }
+                let v = section.meet(g, hi, lo, section.base(target));
                 v + (g - v) * earlier
             };
             heights.data[at] = surface as f32;
             if let Some(w) = weight.as_deref_mut() {
-                let shoulder = flat - diagonal;
                 let v = if d <= half {
                     1.0
-                } else if d < shoulder {
-                    1.0 - (d - half) / (shoulder - half)
+                } else if d < flat {
+                    1.0 - (d - half) / (flat - half)
                 } else {
                     0.0
                 };
@@ -1116,12 +1171,33 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
     let m = profile.len();
     let mut p = Vec::with_capacity(n * m);
     let mut mesh = Mesh::default();
-    // Each profile point's last place: on the inside of a bend tighter
-    // than its offset a point would step back along the line and fold
-    // the ribbon over itself, so it holds there until the line's turn
-    // carries its place forward again (the inner edge pinches).
-    let mut held: Vec<Option<(f64, f64)>> = vec![None; m];
-    for s in &stations {
+    // Each station's turn per metre, signed (right positive): the cross
+    // product of its neighbours' directions over the distance between
+    // them, averaged over two stations either side. On the inside of a
+    // bend a point no further out than the bend's radius moves forward;
+    // one past it would step back along the line and fold the ribbon over
+    // itself, so the inner offsets are held within 0.9 of the radius and
+    // the inner edge pinches smoothly toward the bend's centre.
+    let turn: Vec<f64> = {
+        let raw: Vec<f64> = (0..n)
+            .map(|i| {
+                let (a, b) = (
+                    &stations[i.saturating_sub(1)],
+                    &stations[(i + 1).min(n - 1)],
+                );
+                let ds = b.distance - a.distance;
+                let cross = a.forward[0] * b.forward[1] - a.forward[1] * b.forward[0];
+                if ds > 1e-9 { cross / ds } else { 0.0 }
+            })
+            .collect();
+        (0..n)
+            .map(|i| {
+                let (lo, hi) = (i.saturating_sub(2), (i + 2).min(n - 1));
+                raw[lo..=hi].iter().sum::<f64>() / (hi - lo + 1) as f64
+            })
+            .collect()
+    };
+    for (i, s) in stations.iter().enumerate() {
         let right = s.right();
         let follow = inside(&r.follow, s.distance).is_some();
         let v = if r.v.is_empty() {
@@ -1135,14 +1211,11 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
             keyed(&r.widths, s.distance)
         };
         for (j, q) in profile.iter().enumerate() {
-            let across = f64::from(q[0]) * scale;
-            let (mut x, mut z) = (s.at[0] + right[0] * across, s.at[2] + right[1] * across);
-            if let Some((hx, hz)) = held[j]
-                && (x - hx) * s.forward[0] + (z - hz) * s.forward[1] <= 0.0
-            {
-                (x, z) = (hx, hz);
+            let mut across = f64::from(q[0]) * scale;
+            if across * turn[i] > 0.0 {
+                across = across.signum() * across.abs().min(0.9 / turn[i].abs());
             }
-            held[j] = Some((x, z));
+            let (x, z) = (s.at[0] + right[0] * across, s.at[2] + right[1] * across);
             let y = match ground
                 .filter(|_| r.drape && !follow)
                 .and_then(|g| g.at(x, z))
