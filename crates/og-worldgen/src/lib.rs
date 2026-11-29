@@ -5,4 +5,8 @@
 //! threads, no platform `libm` and no hash-map order, so the same inputs give
 //! the same samples bit for bit on native and wasm.
 
+pub mod region;
+pub mod sample;
 pub mod terrain;
+
+pub use region::{Field, Lattice, Region};

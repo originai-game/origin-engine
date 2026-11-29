@@ -11,3 +11,7 @@ autotests = false
 og-core = { path = "../og-core" }
 # The control map's layer count is the cooked terrain format's.
 og-render-data = { path = "../og-render-data" }
+
+[[test]]
+name = "tests"
+path = "tests/it/main.rs"
