@@ -180,6 +180,11 @@ pub(crate) struct TerrainState {
     /// their indices by content ID.
     pub instance_sets: Vec<std::sync::Arc<og_render::InstanceSet>>,
     pub instance_ids: BTreeMap<String, usize>,
+    /// Generated terrains' rivers and lakes placed in the world
+    /// (og.Water.terrain), for the tick and the frame.
+    pub waters: crate::bind::terrain_water::Placed,
+    /// Each terrain's lakes' meshes in the scene, by load index.
+    pub lake_meshes: Vec<(usize, Vec<og_render::MeshHandle>)>,
 }
 
 fn band_weight(v: f32, lo: f32, hi: f32, fade: f32) -> f32 {
@@ -466,6 +471,8 @@ fn info(index: usize, t: &LoadedTerrain) -> TerrainInfo {
         collision: t.collision,
         cast_shadows: t.cast_shadows,
         sea_level: t.sea_level,
+        rivers: t.cooked.as_ref().map_or(0, |c| c.water.rivers.len() as u32),
+        lakes: t.cooked.as_ref().map_or(0, |c| c.water.lakes.len() as u32),
         holes: t
             .field
             .as_ref()

@@ -5716,6 +5716,11 @@
           "default": 0
         },
         {
+          "name": "terrain",
+          "column": "Entity",
+          "default": 0
+        },
+        {
           "name": "riverWidth",
           "column": "f32",
           "default": 6,

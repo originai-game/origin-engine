@@ -21,7 +21,9 @@ A loaded terrain.
 | `collision` | `boolean` | `false` | — | — | — | Whether its terrain file asks for a collider (`collision`, default true). |
 | `castShadows` | `boolean` | `false` | — | — | — | Its terrain file's `castShadows`. |
 | `holes` | `boolean` | `false` | — | — | — | Whether it has holes (its terrain file's `holes` map, or og.terrain.edit's `hole` brush): cells cut out of the surface, neither drawn nor collided with. |
-| `seaLevel` | `number \| null` | `null` | — | `m` | — | A processed terrain's sea level (`process.sea`) above its entity: place an og.Water there, the terrain's size; null without a sea. |
+| `seaLevel` | `number \| null` | `null` | — | `m` | — | A generated terrain's sea level (`generate.sea`) above its entity: place an og.Water there, the terrain's size; null without a sea. |
+| `rivers` | `number` | `0` | — | — | — | The rivers its water stage made: an og.Water whose `terrain` is the og.Terrain's entity draws them. |
+| `lakes` | `number` | `0` | — | — | — | The lakes its water stage made, drawn by the same og.Water. |
 
 ```rust
 /// A loaded terrain.
@@ -51,9 +53,13 @@ pub struct TerrainInfo {
     pub castShadows: bool,
     /// Whether it has holes (its terrain file's `holes` map, or og.terrain.edit's `hole` brush): cells cut out of the surface, neither drawn nor collided with.
     pub holes: bool,
-    /// A processed terrain's sea level (`process.sea`) above its entity: place an og.Water there, the terrain's size; null without a sea.
+    /// A generated terrain's sea level (`generate.sea`) above its entity: place an og.Water there, the terrain's size; null without a sea.
     #[og::unit(m)]
     pub seaLevel: Option<f32>,
+    /// The rivers its water stage made: an og.Water whose `terrain` is the og.Terrain's entity draws them.
+    pub rivers: u32,
+    /// The lakes its water stage made, drawn by the same og.Water.
+    pub lakes: u32,
 }
 ```
 

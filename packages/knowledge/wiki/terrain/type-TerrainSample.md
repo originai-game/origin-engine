@@ -37,4 +37,4 @@ pub struct TerrainSample {
 }
 ```
 
-<sub>Module `terrain` line 528</sub>
+<sub>Module `terrain` line 532</sub>

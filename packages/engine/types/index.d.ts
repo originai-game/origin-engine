@@ -23400,6 +23400,10 @@ export interface Water {
    */
   river: Path;
   /**
+   * An og.Terrain entity whose generated rivers and lakes (its `water` stage) this water draws and floats bodies on, with this water's look, in place of size, geometry and river: lakes still at their level, rivers flowing as fast and as white as the stage made them. 0: none.
+   */
+  terrain: Entity;
+  /**
    * The river's width across.
    *
    * @default 6
@@ -34545,11 +34549,17 @@ export interface TerrainInfo {
    */
   readonly holes: boolean;
   /**
-   * A processed terrain's sea level (`process.sea`) above its entity: place an og.Water there, the terrain's size; null without a sea.
+   * A generated terrain's sea level (`generate.sea`) above its entity: place an og.Water there, the terrain's size; null without a sea.
    *
    * @unit m (metres)
    */
   readonly seaLevel: number | null;
+  /**
+   * The rivers its water stage made: an og.Water whose `terrain` is the og.Terrain's entity draws them.
+   */
+  readonly rivers: number;
+  /** The lakes its water stage made, drawn by the same og.Water. */
+  readonly lakes: number;
 }
 
 /**
@@ -43108,7 +43118,7 @@ export declare namespace og {
   /**
    * A planar water surface on the entity's xz plane (centred on it, turned with it): colour by the water's depth over what is below, foam where it meets geometry, animated waves, refraction and reflections (screen-space, the sky's cubemap where that misses, or a planar reflection), the sun's shadows, caustics below it and an underwater view. With an og.WaterSurface on the same entity its wave heights displace the surface (centred on the entity, unrotated). Bodies crossing it are og.Splash events, og.physics.waterHeight answers its surface and an og.Buoyancy hull floats on it.
    */
-  const Water: ComponentType<{ readonly size: FieldSpec<"Vector2">; readonly depth: FieldSpec<"f32">; readonly geometry: FieldSpec<"Geometry">; readonly river: FieldSpec<"Path">; readonly riverWidth: FieldSpec<"f32">; readonly riverSpeed: FieldSpec<"f32">; readonly segments: FieldSpec<"u32">; readonly shallow: FieldSpec<"Color">; readonly deep: FieldSpec<"Color">; readonly depthFade: FieldSpec<"f32">; readonly absorption: FieldSpec<"Color">; readonly scattering: FieldSpec<"Color">; readonly opacity: FieldSpec<"f32">; readonly foam: FieldSpec<"Color">; readonly foamWidth: FieldSpec<"f32">; readonly waveScale: FieldSpec<"f32">; readonly waveSpeed: FieldSpec<"f32">; readonly waveStrength: FieldSpec<"f32">; readonly refraction: FieldSpec<"f32">; readonly reflectivity: FieldSpec<"f32">; readonly planarReflection: FieldSpec<"f32">; readonly shadows: FieldSpec<"f32">; readonly f0: FieldSpec<"f32">; readonly reflectionBias: FieldSpec<"f32">; readonly underwaterColor: FieldSpec<"Color">; readonly underwaterDensity: FieldSpec<"f32">; readonly caustics: FieldSpec<"f32">; readonly causticsScale: FieldSpec<"f32">; readonly normalMap: FieldSpec<"Texture">; readonly normalScale: FieldSpec<"f32">; readonly glint: FieldSpec<"f32">; readonly flow: FieldSpec<"Vector2">; readonly flowMap: FieldSpec<"Texture">; readonly wind: FieldSpec<"Vector2">; readonly swell: FieldSpec<"f32">; readonly choppiness: FieldSpec<"f32">; readonly endless: FieldSpec<"bool">; readonly seabed: FieldSpec<"Entity">; readonly shore: FieldSpec<"f32">; readonly shoreWaveLength: FieldSpec<"f32">; readonly shoreFoam: FieldSpec<"f32">; readonly foamStreaks: FieldSpec<"f32">; readonly meniscus: FieldSpec<"f32">; readonly dynamicWaves: FieldSpec<"f32">; readonly spray: FieldSpec<"f32"> }, Water>;
+  const Water: ComponentType<{ readonly size: FieldSpec<"Vector2">; readonly depth: FieldSpec<"f32">; readonly geometry: FieldSpec<"Geometry">; readonly river: FieldSpec<"Path">; readonly terrain: FieldSpec<"Entity">; readonly riverWidth: FieldSpec<"f32">; readonly riverSpeed: FieldSpec<"f32">; readonly segments: FieldSpec<"u32">; readonly shallow: FieldSpec<"Color">; readonly deep: FieldSpec<"Color">; readonly depthFade: FieldSpec<"f32">; readonly absorption: FieldSpec<"Color">; readonly scattering: FieldSpec<"Color">; readonly opacity: FieldSpec<"f32">; readonly foam: FieldSpec<"Color">; readonly foamWidth: FieldSpec<"f32">; readonly waveScale: FieldSpec<"f32">; readonly waveSpeed: FieldSpec<"f32">; readonly waveStrength: FieldSpec<"f32">; readonly refraction: FieldSpec<"f32">; readonly reflectivity: FieldSpec<"f32">; readonly planarReflection: FieldSpec<"f32">; readonly shadows: FieldSpec<"f32">; readonly f0: FieldSpec<"f32">; readonly reflectionBias: FieldSpec<"f32">; readonly underwaterColor: FieldSpec<"Color">; readonly underwaterDensity: FieldSpec<"f32">; readonly caustics: FieldSpec<"f32">; readonly causticsScale: FieldSpec<"f32">; readonly normalMap: FieldSpec<"Texture">; readonly normalScale: FieldSpec<"f32">; readonly glint: FieldSpec<"f32">; readonly flow: FieldSpec<"Vector2">; readonly flowMap: FieldSpec<"Texture">; readonly wind: FieldSpec<"Vector2">; readonly swell: FieldSpec<"f32">; readonly choppiness: FieldSpec<"f32">; readonly endless: FieldSpec<"bool">; readonly seabed: FieldSpec<"Entity">; readonly shore: FieldSpec<"f32">; readonly shoreWaveLength: FieldSpec<"f32">; readonly shoreFoam: FieldSpec<"f32">; readonly foamStreaks: FieldSpec<"f32">; readonly meniscus: FieldSpec<"f32">; readonly dynamicWaves: FieldSpec<"f32">; readonly spray: FieldSpec<"f32"> }, Water>;
   /**
    * Draws the og.WaterLine on the same entity in the sprite order: the body from its surface down, a gradient from the top colour to the bottom one, and a bright lip along the surface.
    */

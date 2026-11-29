@@ -259,7 +259,7 @@ fn river_height(wide: &og_env::river::River, fall: f64, p: Vec2) -> f32 {
     let Some(at) = wide.at(p) else {
         return 0.0;
     };
-    let d = at.across.abs() * wide.width * 0.5;
+    let d = at.across.abs() * wide.widths()[0] * 0.5;
     let half = RIVER_WIDTH * 0.5;
     // How far below the fall's lip, along the fall's own direction: a
     // plane across the valley. The course's `along` jumps where the nearest
@@ -380,7 +380,7 @@ fn river(scene: &mut RenderScene) {
                 -size * 0.5 + (i as u32 / n) as f32 * cell,
             );
             let bed = wide.at(p).map_or(0.0, |at| {
-                let d = at.across.abs() * wide.width * 0.5;
+                let d = at.across.abs() * wide.widths()[0] * 0.5;
                 crate::fx_scenes::smooth(at.level + 0.25, at.level - 0.15, y)
                     * (1.0
                         - crate::fx_scenes::smooth(

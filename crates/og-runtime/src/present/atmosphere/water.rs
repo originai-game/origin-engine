@@ -198,7 +198,13 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
             let (_, r, t) = m.to_scale_rotation_translation();
             Mat4::from_rotation_translation(r, t)
         };
-        scene.world.water.push(Water {
+        let placed = crate::bind::terrain_water::waters_of(
+            terrain,
+            terrain_layout,
+            &crate::bind::physics_ext::Reader::World(world),
+            &v,
+        );
+        let base = Water {
             transform,
             size: row.size,
             segments: row.segments,
@@ -253,7 +259,40 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 mesh.is_some(),
             ),
             river: river_of(engine, &v),
-        });
+        };
+        let Some(placed) = placed else {
+            scene.world.water.push(base);
+            continue;
+        };
+        // og.Water.terrain: each lake still water over its mesh, each river
+        // its ribbon, all with this water's look.
+        let still = Water {
+            heights: None,
+            wakes: None,
+            shore: None,
+            river: None,
+            wind: Vec2::ZERO,
+            endless: false,
+            flow: Vec2::ZERO,
+            flow_map: None,
+            ..base
+        };
+        let meshes = crate::bind::terrain_water::lake_meshes(terrain, scene, placed.index);
+        for mesh in meshes {
+            scene.world.water.push(Water {
+                transform: placed.model,
+                mesh: Some(mesh),
+                ..still.clone()
+            });
+        }
+        let (_, r, t) = placed.model.to_scale_rotation_translation();
+        for (river, _) in &placed.rivers {
+            scene.world.water.push(Water {
+                transform: Mat4::from_rotation_translation(r, t),
+                river: Some(river.clone()),
+                ..still.clone()
+            });
+        }
     }
     // 2D water over its spring line.
     let lines: IdMap<u64, record::WaterLine> = IdMap::from_iter(

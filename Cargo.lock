@@ -3813,6 +3813,7 @@ dependencies = [
  "og-env",
  "og-lanes",
  "og-render-data",
+ "og-worldgen",
  "pollster",
  "serde",
  "serde_json",

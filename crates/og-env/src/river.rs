@@ -1,6 +1,7 @@
-//! W5: a river, the water of an og.Water laid along a path: its centreline
-//! (the path sampled evenly, xz and the water's level y), its width and its
-//! speed. The same record floats bodies in the tick (og-physics'
+//! W5: a river, the water of an og.Water laid along a path or down a
+//! terrain's generated course: its centreline (xz and the water's level y)
+//! and along it its width, its speed and how white it breaks. The same
+//! record floats bodies in the tick (og-physics'
 //! `WaterBody`: the current carries them) and draws the river (the
 //! renderer's ribbon and its flow), so a floater drifts with the water it
 //! is drawn on, the same on every run.
@@ -15,20 +16,36 @@
 use og_core::glam::{Vec2, Vec3, Vec3Swizzles};
 use std::collections::BTreeMap;
 
-/// A river's centreline, width (m) and mid-stream speed (m/s).
+/// A river's centreline and, at every point of it, its width (m), its
+/// mid-stream speed (m/s) and how white it breaks (0 to 1).
 #[derive(Clone, Debug, PartialEq)]
 pub struct River {
     /// The centreline's points (frame xz and the water's level y), at
     /// least two, none repeated.
     points: Vec<Vec3>,
+    /// Per point: the width, the speed and the whiteness.
+    widths: Vec<f32>,
+    speeds: Vec<f32>,
+    white: Vec<f32>,
     /// The arc length to each point (m, along xz).
     along: Vec<f64>,
     /// Segment AABBs expanded by half width, in canonical segment order.
     grid: BTreeMap<(i32, i32), Vec<usize>>,
     grid_origin: Vec2,
     cell: f32,
+}
+
+/// One point of a river's course ([`River::stations`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Station {
+    /// Frame xz and the water's level y.
+    pub at: Vec3,
+    /// The width across (m).
     pub width: f32,
+    /// The current mid-stream (m/s).
     pub speed: f32,
+    /// How white the water breaks there (0 to 1): rapids.
+    pub white: f32,
 }
 
 /// The river at a point ([`River::at`]).
@@ -57,42 +74,60 @@ pub fn bank_profile(across: f32) -> f32 {
 impl River {
     /// A river along `points` (the centreline in order: frame xz and the
     /// water's level y; repeated points are dropped), `width` across (m)
-    /// and `speed` mid-stream (m/s). None with fewer than two points or no
-    /// width.
+    /// and `speed` mid-stream (m/s) all along. None with fewer than two
+    /// points or no width.
     pub fn new(points: &[Vec3], width: f32, speed: f32) -> Option<River> {
-        let mut kept: Vec<Vec3> = Vec::with_capacity(points.len());
-        for &p in points {
-            if !p.is_finite() {
+        let stations: Vec<Station> = points
+            .iter()
+            .map(|&at| Station {
+                at,
+                width,
+                speed,
+                white: 0.0,
+            })
+            .collect();
+        River::stations(&stations)
+    }
+
+    /// A river through `stations` in order (repeated points are dropped).
+    /// None with fewer than two points, or a width that is not above 0.
+    pub fn stations(stations: &[Station]) -> Option<River> {
+        let mut kept: Vec<Station> = Vec::with_capacity(stations.len());
+        for s in stations {
+            if !s.at.is_finite()
+                || !(s.width.is_finite() && s.width > 0.0)
+                || !s.speed.is_finite()
+                || !s.white.is_finite()
+            {
                 return None;
             }
             if kept
                 .last()
-                .is_none_or(|q: &Vec3| q.xz().distance(p.xz()) > 1e-4)
+                .is_none_or(|q| q.at.xz().distance(s.at.xz()) > 1e-4)
             {
-                kept.push(p);
+                kept.push(*s);
             }
         }
-        if kept.len() < 2 || !width.is_finite() || width <= 0.0 {
+        if kept.len() < 2 {
             return None;
         }
         let mut along = vec![0.0f64];
         for w in kept.windows(2) {
-            let d = f64::from(w[0].xz().distance(w[1].xz()));
+            let d = f64::from(w[0].at.xz().distance(w[1].at.xz()));
             along.push(along.last().copied().unwrap_or(0.0) + d);
         }
         let cell = kept
             .windows(2)
-            .map(|w| w[0].xz().distance(w[1].xz()))
-            .fold(width, f32::max);
-        let grid_origin = kept[0].xz();
+            .map(|w| w[0].at.xz().distance(w[1].at.xz()))
+            .chain(kept.iter().map(|s| s.width))
+            .fold(0.0, f32::max);
+        let grid_origin = kept[0].at.xz();
         let mut grid: BTreeMap<(i32, i32), Vec<usize>> = BTreeMap::new();
         for (i, w) in kept.windows(2).enumerate() {
-            let lo = ((w[0].xz().min(w[1].xz()) - Vec2::splat(width * 0.5) - grid_origin) / cell)
-                .floor()
-                .as_ivec2();
-            let hi = ((w[0].xz().max(w[1].xz()) + Vec2::splat(width * 0.5) - grid_origin) / cell)
-                .floor()
-                .as_ivec2();
+            let half = Vec2::splat(w[0].width.max(w[1].width) * 0.5);
+            let (a, b) = (w[0].at.xz(), w[1].at.xz());
+            let lo = ((a.min(b) - half - grid_origin) / cell).floor().as_ivec2();
+            let hi = ((a.max(b) + half - grid_origin) / cell).floor().as_ivec2();
             for z in lo.y..=hi.y {
                 for x in lo.x..=hi.x {
                     grid.entry((x, z)).or_default().push(i);
@@ -100,14 +135,35 @@ impl River {
             }
         }
         Some(River {
-            points: kept,
+            points: kept.iter().map(|s| s.at).collect(),
+            widths: kept.iter().map(|s| s.width).collect(),
+            speeds: kept.iter().map(|s| s.speed.max(0.0)).collect(),
+            white: kept.iter().map(|s| s.white.clamp(0.0, 1.0)).collect(),
             along,
             grid,
             grid_origin,
             cell,
-            width,
-            speed: speed.max(0.0),
         })
+    }
+
+    /// The width at each point of the centreline (m).
+    pub fn widths(&self) -> &[f32] {
+        &self.widths
+    }
+
+    /// The mid-stream speed at each point (m/s).
+    pub fn speeds(&self) -> &[f32] {
+        &self.speeds
+    }
+
+    /// How white the water breaks at each point (0 to 1).
+    pub fn white(&self) -> &[f32] {
+        &self.white
+    }
+
+    /// The fastest mid-stream speed anywhere along it (m/s).
+    pub fn top_speed(&self) -> f32 {
+        self.speeds.iter().copied().fold(0.0, f32::max)
     }
 
     /// The centreline's points (frame xz and level y).
@@ -119,12 +175,8 @@ impl River {
     pub fn translated(&self, delta: Vec3) -> River {
         River {
             points: self.points.iter().map(|&p| p + delta).collect(),
-            along: self.along.clone(),
-            grid: self.grid.clone(),
             grid_origin: self.grid_origin + delta.xz(),
-            cell: self.cell,
-            width: self.width,
-            speed: self.speed,
+            ..self.clone()
         }
     }
 
@@ -151,7 +203,8 @@ impl River {
             }
         }
         let (i, t, d) = best?;
-        let half = self.width * 0.5;
+        let lerp = |v: &[f32]| v[i] + (v[i + 1] - v[i]) * t;
+        let half = lerp(&self.widths) * 0.5;
         let a = self.points[i];
         let b = self.points[i + 1];
         let tangent = (b.xz() - a.xz()).normalize();
@@ -167,7 +220,7 @@ impl River {
         let across = (d / half) * if side >= 0.0 { 1.0 } else { -1.0 };
         Some(RiverPoint {
             level: a.y + (b.y - a.y) * t,
-            velocity: tangent * (self.speed * bank_profile(across)),
+            velocity: tangent * (lerp(&self.speeds) * bank_profile(across)),
             tangent,
             across,
             along: self.along[i] + (self.along[i + 1] - self.along[i]) * f64::from(t),

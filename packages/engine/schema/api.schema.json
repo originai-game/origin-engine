@@ -45653,6 +45653,11 @@
           "description": "A river along this path (og.path; its heights the water's level): a ribbon riverWidth across in place of the grid, its current riverSpeed mid-stream, slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where it drops steeper than 45 degrees it falls. 0: none.",
           "default": 0
         },
+        "terrain": {
+          "$ref": "#/$defs/Entity",
+          "description": "An og.Terrain entity whose generated rivers and lakes (its `water` stage) this water draws and floats bodies on, with this water's look, in place of size, geometry and river: lakes still at their level, rivers flowing as fast and as white as the stage made them. 0: none.",
+          "default": 0
+        },
         "riverWidth": {
           "type": "number",
           "description": "The river's width across.",
@@ -62410,8 +62415,20 @@
               "type": "null"
             }
           ],
-          "description": "A processed terrain's sea level (`process.sea`) above its entity: place an og.Water there, the terrain's size; null without a sea.",
+          "description": "A generated terrain's sea level (`generate.sea`) above its entity: place an og.Water there, the terrain's size; null without a sea.",
           "x-og-unit": "m"
+        },
+        "rivers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The rivers its water stage made: an og.Water whose `terrain` is the og.Terrain's entity draws them."
+        },
+        "lakes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The lakes its water stage made, drawn by the same og.Water."
         }
       },
       "required": [
@@ -62426,7 +62443,9 @@
         "collision",
         "castShadows",
         "holes",
-        "seaLevel"
+        "seaLevel",
+        "rivers",
+        "lakes"
       ],
       "additionalProperties": false
     },

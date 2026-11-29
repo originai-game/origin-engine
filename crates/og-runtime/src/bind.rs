@@ -30,6 +30,7 @@ pub(crate) mod story;
 pub(crate) mod table;
 pub(crate) mod terrain;
 pub(crate) mod terrain_stream;
+pub(crate) mod terrain_water;
 pub(crate) mod timeline;
 pub(crate) mod vfx;
 pub(crate) mod video;

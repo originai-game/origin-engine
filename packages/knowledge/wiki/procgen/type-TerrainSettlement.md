@@ -34,4 +34,4 @@ pub struct TerrainSettlement {
 }
 ```
 
-<sub>Module `procgen` line 1428</sub>
+<sub>Module `procgen` line 1492</sub>

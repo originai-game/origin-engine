@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "og.Water.terrain",
+      "change": "New: an og.Terrain entity whose generated rivers and lakes this og.Water is. Each lake is drawn as still water over its basin, each river as a ribbon whose width, speed and white water follow its course, with falls where it drops steeply; og.physics.waterHeight and og.Buoyancy read the same water. TerrainInfo.rivers and lakes count them.",
+      "fix": "Add an og.Water with terrain set to the og.Terrain entity to show a generated terrain's water; its other fields set the look."
+    }
+  ]
+}

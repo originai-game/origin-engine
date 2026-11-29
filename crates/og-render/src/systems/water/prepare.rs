@@ -157,7 +157,7 @@ impl WaterRenderer {
             }
             let shore_view = shore_view(&self.shores, &self.no_shore, water);
             let normal_view = water.normal_map.and_then(textures);
-            // A river's flow map is its current, its length the river's speed.
+            // A river's flow map is its current, its length the river's fastest speed.
             let flow_view = match river {
                 Some(m) => Some(&m.flow),
                 None => water.flow_map.and_then(textures),
@@ -165,7 +165,7 @@ impl WaterRenderer {
             // With a flow map the flow's length is the speed: three.js'
             // flowSpeed 0.03 for a zero flow.
             let flow = match river {
-                Some(m) => Vec2::new(m.river.speed.max(1e-3), 0.0),
+                Some(m) => Vec2::new(m.river.top_speed().max(1e-3), 0.0),
                 None if flow_view.is_some() && water.flow.length_squared() < 1e-12 => {
                     Vec2::new(0.03, 0.0)
                 }

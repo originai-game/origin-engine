@@ -56029,6 +56029,8 @@ pub mod terrain {
         pub cast_shadows: bool,
         pub holes: bool,
         pub sea_level: Option<f32>,
+        pub rivers: u32,
+        pub lakes: u32,
     }
 
     impl Default for TerrainInfo {
@@ -56046,6 +56048,8 @@ pub mod terrain {
                 cast_shadows: Default::default(),
                 holes: Default::default(),
                 sea_level: Default::default(),
+                rivers: Default::default(),
+                lakes: Default::default(),
             }
         }
     }
@@ -56069,6 +56073,8 @@ pub mod terrain {
                 cast_shadows: field(o, "castShadows", d.cast_shadows)?,
                 holes: field(o, "holes", d.holes)?,
                 sea_level: field(o, "seaLevel", d.sea_level)?,
+                rivers: field(o, "rivers", d.rivers)?,
+                lakes: field(o, "lakes", d.lakes)?,
             })
         }
     }
@@ -56093,6 +56099,8 @@ pub mod terrain {
                     "castShadows" => out.cast_shadows = wire_field_over(r, "castShadows", out.cast_shadows)?,
                     "holes" => out.holes = wire_field_over(r, "holes", out.holes)?,
                     "seaLevel" => out.sea_level = wire_field_over(r, "seaLevel", out.sea_level)?,
+                    "rivers" => out.rivers = wire_field_over(r, "rivers", out.rivers)?,
+                    "lakes" => out.lakes = wire_field_over(r, "lakes", out.lakes)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -56140,6 +56148,12 @@ pub mod terrain {
             w.write_key("seaLevel");
             self.sea_level.to_wire(w);
             n += 1;
+            w.write_key("rivers");
+            self.rivers.to_wire(w);
+            n += 1;
+            w.write_key("lakes");
+            self.lakes.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -56167,6 +56181,8 @@ pub mod terrain {
             o.insert("castShadows".into(), self.cast_shadows.to_json());
             o.insert("holes".into(), self.holes.to_json());
             o.insert("seaLevel".into(), self.sea_level.to_json());
+            o.insert("rivers".into(), self.rivers.to_json());
+            o.insert("lakes".into(), self.lakes.to_json());
             Value::Object(o)
         }
     }
@@ -76634,6 +76650,7 @@ pub mod record {
             pub depth: f32,
             pub geometry: u64,
             pub river: u64,
+            pub terrain: u64,
             pub river_width: f32,
             pub river_speed: f32,
             pub segments: u32,
@@ -76684,6 +76701,7 @@ pub mod record {
                     depth: Default::default(),
                     geometry: Default::default(),
                     river: Default::default(),
+                    terrain: Default::default(),
                     river_width: 6.0_f32,
                     river_speed: 1.5_f32,
                     segments: 64,
@@ -76740,6 +76758,7 @@ pub mod record {
                     depth: field(o, "depth", d.depth)?,
                     geometry: field(o, "geometry", d.geometry)?,
                     river: field(o, "river", d.river)?,
+                    terrain: field(o, "terrain", d.terrain)?,
                     river_width: field(o, "riverWidth", d.river_width)?,
                     river_speed: field(o, "riverSpeed", d.river_speed)?,
                     segments: field(o, "segments", d.segments)?,
@@ -76797,6 +76816,7 @@ pub mod record {
                         "depth" => out.depth = wire_field_over(r, "depth", out.depth)?,
                         "geometry" => out.geometry = wire_field_over(r, "geometry", out.geometry)?,
                         "river" => out.river = wire_field_over(r, "river", out.river)?,
+                        "terrain" => out.terrain = wire_field_over(r, "terrain", out.terrain)?,
                         "riverWidth" => out.river_width = wire_field_over(r, "riverWidth", out.river_width)?,
                         "riverSpeed" => out.river_speed = wire_field_over(r, "riverSpeed", out.river_speed)?,
                         "segments" => out.segments = wire_field_over(r, "segments", out.segments)?,

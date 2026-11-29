@@ -19,6 +19,8 @@ pub struct Water {
     pub geometry: Geometry,
     /// A river along this path (og.path; its heights the water's level): a ribbon riverWidth across in place of the grid, its current riverSpeed mid-stream, slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where it drops steeper than 45 degrees it falls. 0: none.
     pub river: Path,
+    /// An og.Terrain entity whose generated rivers and lakes (its `water` stage) this water draws and floats bodies on, with this water's look, in place of size, geometry and river: lakes still at their level, rivers flowing as fast and as white as the stage made them. 0: none.
+    pub terrain: Entity,
     /// The river's width across.
     #[og::default(6)]
     #[og::min(0)]

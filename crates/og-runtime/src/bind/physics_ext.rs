@@ -532,53 +532,93 @@ pub(crate) fn waters(eng: &Engine, r: &Reader<'_>) -> Result<Vec<og_physics::Wat
         return Ok(Vec::new());
     }
     let zero = r.zero(origin.as_ref())?;
+    let terrains = &eng.render.borrow().terrain;
     Ok(rows
         .into_iter()
-        .filter_map(|(id, v)| {
-            let w = record::Water::from_json(&v).ok()?;
+        .flat_map(|(id, v)| {
+            let Some(w) = record::Water::from_json(&v).ok() else {
+                return Vec::new();
+            };
             let e = Entity::from_bits(id);
-            let position = r.position(e)?;
-            if w.geometry != 0 {
-                // No wave heights on a mesh: still water over its triangles.
-                let (at, q, scale) = r.pose(e)?;
-                let world = glam::Mat4::from_scale_rotation_translation(scale, q, at);
-                return Some(og_physics::WaterBody {
+            let Some(position) = r.position(e) else {
+                return Vec::new();
+            };
+            if w.terrain != 0 {
+                // A generated terrain's rivers and lakes, each a body.
+                let Some(t) =
+                    crate::bind::terrain_water::waters_of(terrains, terrain.as_ref(), r, &v)
+                else {
+                    return Vec::new();
+                };
+                let body = |depth: f32| og_physics::WaterBody {
                     entity: id,
                     position,
-                    rotation: q,
-                    depth: w.depth,
+                    rotation: glam::Quat::IDENTITY,
+                    // The water's own depth, and a metre below its bed.
+                    depth: depth + 1.0,
                     size: w.size,
                     endless: false,
                     sea: None,
                     zero,
                     shore: None,
                     river: None,
-                    mesh: Some(crate::present::atmosphere::water_mesh_of(
-                        eng.id, w.geometry, world,
-                    )?),
+                    mesh: None,
+                };
+                let rivers = t.rivers.iter().map(|(river, depth)| og_physics::WaterBody {
+                    river: Some(river.clone()),
+                    ..body(*depth)
                 });
+                let lakes = t.lakes.iter().map(|(mesh, depth)| og_physics::WaterBody {
+                    mesh: Some(mesh.clone()),
+                    ..body(*depth)
+                });
+                return lakes.chain(rivers).collect();
             }
-            let sea = og_env::ocean::Ocean::new(w.wind, w.swell, w.choppiness);
-            Some(og_physics::WaterBody {
-                entity: id,
-                position,
-                rotation: r.pose(e)?.1,
-                depth: w.depth,
-                size: w.size,
-                endless: w.endless,
-                shore: crate::bind::seabed::coast(
-                    &eng.render.borrow().terrain,
-                    terrain.as_ref(),
-                    r,
-                    &v,
+            (|| {
+                if w.geometry != 0 {
+                    // No wave heights on a mesh: still water over its triangles.
+                    let (at, q, scale) = r.pose(e)?;
+                    let world = glam::Mat4::from_scale_rotation_translation(scale, q, at);
+                    return Some(og_physics::WaterBody {
+                        entity: id,
+                        position,
+                        rotation: q,
+                        depth: w.depth,
+                        size: w.size,
+                        endless: false,
+                        sea: None,
+                        zero,
+                        shore: None,
+                        river: None,
+                        mesh: Some(crate::present::atmosphere::water_mesh_of(
+                            eng.id, w.geometry, world,
+                        )?),
+                    });
+                }
+                let sea = og_env::ocean::Ocean::new(w.wind, w.swell, w.choppiness);
+                Some(og_physics::WaterBody {
+                    entity: id,
                     position,
-                    sea.as_ref(),
-                ),
-                sea,
-                zero,
-                river: crate::present::atmosphere::river_of(eng.id, &v),
-                mesh: None,
-            })
+                    rotation: r.pose(e)?.1,
+                    depth: w.depth,
+                    size: w.size,
+                    endless: w.endless,
+                    shore: crate::bind::seabed::coast(
+                        &eng.render.borrow().terrain,
+                        terrain.as_ref(),
+                        r,
+                        &v,
+                        position,
+                        sea.as_ref(),
+                    ),
+                    sea,
+                    zero,
+                    river: crate::present::atmosphere::river_of(eng.id, &v),
+                    mesh: None,
+                })
+            })()
+            .into_iter()
+            .collect()
         })
         .collect())
 }
@@ -655,14 +695,21 @@ fn body_height(
     x: f64,
     z: f64,
 ) -> Result<Option<f32>, String> {
-    let Some(water) = waters(eng, r)?
+    let bodies: Vec<_> = waters(eng, r)?
         .into_iter()
-        .find(|b| b.entity == e.to_bits())
-    else {
+        .filter(|b| b.entity == e.to_bits())
+        .collect();
+    if bodies.is_empty() {
         return Ok(None);
-    };
+    }
+    // A terrain's water is several bodies: the first over the point.
     let seconds = r.time().elapsed();
-    Ok(Some(water.height(x, z, seconds).unwrap_or(0.0)))
+    Ok(Some(
+        bodies
+            .iter()
+            .find_map(|b| b.height(x, z, seconds))
+            .unwrap_or(0.0),
+    ))
 }
 
 /// `og.physics.waterHeight`: the entity's y, its og.Water's surface over

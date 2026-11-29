@@ -1,5 +1,6 @@
-//! W5: a river's surface ([`crate::Water::river`]): a ribbon along its
-//! centreline, its width across, drawn as a surface over a mesh (uv: u
+//! W5: a river's surface ([`crate::Water::river`]): the shared spline
+//! ribbon (`og_worldgen::spline::ribbon`) along its centreline, its width
+//! across, drawn as a surface over a mesh (uv: u
 //! across from the left bank, v down the river), and a flow map of its
 //! current (`og_env::river`: along the centreline, slowing to the banks)
 //! over that uv. The tick floats bodies on the same record, so a floater
@@ -8,11 +9,17 @@
 //! Where the course drops steeper than 45 degrees the ribbon hangs: the
 //! water falls there, drawn as a sheet of falling water (water.wgsl), and
 //! the pool below churns white: wholly at the fall's foot, fading to clear
-//! water by [`churn_length`] downstream (the flow map's b).
+//! water by [`churn_length`] downstream (the flow map's b). Rapids the
+//! river's own course names white churn the same way.
+//!
+//! The width, the speed and the whiteness vary along the course: the flow
+//! map's rg carries each row's speed as a share of the river's fastest,
+//! which is the flow's length.
 
 use crate::Vertex;
 use glam::{Mat4, Vec2, Vec3, Vec3Swizzles};
 use og_env::river::{River, bank_profile};
+use og_worldgen::spline::{self, Line, Station};
 use std::sync::Arc;
 
 /// The flow map's texels across the river.
@@ -25,6 +32,11 @@ const STEP: f32 = 1.0;
 const FALL_SLOPE: f32 = 1.0;
 /// The most a fall's arc runs or drops between two rows (m).
 const NAPPE_ROW: f32 = 0.25;
+/// The churn of the whitest rapids, as a share of a fall's foot: the
+/// flow map's b, whose cut leaves about half the surface white in
+/// patches, the water's colour between them (judged on frames; a full
+/// share drew a closed sheet).
+const RAPIDS: f32 = 0.5;
 
 /// How far below a fall of `drop` metres a river `width` across churns
 /// white (m). The plunging jet carries air down into its pool and the
@@ -45,7 +57,7 @@ pub(crate) struct Ribbon {
     pub indices: Vec<u32>,
     /// rgba8 rows of [`ACROSS`] texels, the first row the river's mouth
     /// (the image's top at v 1: three.js' flipY, as flow maps are read): rg
-    /// the current over the river's speed (`* 0.5 + 0.5`), b how churned the
+    /// the current over the river's fastest speed (`* 0.5 + 0.5`), b how churned the
     /// water is below a fall, a how far down a fall's arc it is (0 at the
     /// lip and off falls, 1 at the foot).
     pub flow: Vec<[u8; 4]>,
@@ -80,7 +92,10 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
     // far down its fall each point is (0 at the lip, 1 at the foot).
     let mut course: Vec<Vec3> = vec![points[0]];
     let mut fallen = vec![0.0f32];
-    for w in points.windows(2) {
+    // Where each course point lies between the river's own points: the
+    // segment and how far along it, for its width, speed and whiteness.
+    let mut station: Vec<(usize, f32)> = vec![(0, 0.0)];
+    for (seg, w) in points.windows(2).enumerate() {
         let (a, b) = (w[0], w[1]);
         let run = a.xz().distance(b.xz());
         let drop = a.y - b.y;
@@ -92,22 +107,44 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
                 p.y = a.y - drop * s * s;
                 course.push(p);
                 fallen.push(s * s);
+                station.push((seg, s));
             }
         } else {
             let pieces = (run / step).ceil().max(1.0) as usize;
             course.extend((1..=pieces).map(|k| a.lerp(b, k as f32 / pieces as f32)));
             fallen.extend((1..=pieces).map(|_| 0.0));
+            station.extend((1..=pieces).map(|k| (seg, k as f32 / pieces as f32)));
         }
     }
     course.truncate(MAX_ROWS);
     fallen.truncate(MAX_ROWS);
-    let n = course.len();
-    let tangent = |i: usize| -> Vec2 {
-        let a = course[i.saturating_sub(1)].xz();
-        let b = course[(i + 1).min(n - 1)].xz();
-        (b - a).normalize_or(Vec2::X)
+    station.truncate(MAX_ROWS);
+    let at = |v: &[f32], i: usize| {
+        let (seg, t) = station[i];
+        v[seg] + (v[(seg + 1).min(v.len() - 1)] - v[seg]) * t
     };
-    let half = river.width * 0.5;
+    let n = course.len();
+    // The course as the shared spline's line (og_worldgen::spline), its
+    // distance along the water's own path (a fall's arc included), so the
+    // surface is that mechanism's ribbon.
+    let mut along = vec![0.0f64; n];
+    for i in 1..n {
+        along[i] = along[i - 1] + f64::from(course[i - 1].distance(course[i]));
+    }
+    let line = Line::from_stations(
+        (0..n)
+            .map(|i| {
+                let (a, b) = (course[i.saturating_sub(1)], course[(i + 1).min(n - 1)]);
+                let t = (b.xz() - a.xz()).normalize_or(Vec2::X);
+                Station {
+                    at: [course[i].x, course[i].y, course[i].z].map(f64::from),
+                    forward: [f64::from(t.x), f64::from(t.y)],
+                    distance: along[i],
+                }
+            })
+            .collect(),
+    );
+    let top = river.top_speed().max(1e-6);
     // How churned the water is at each point: 1 at the foot of a fall,
     // easing to none [`churn_length`] of the whole fall's drop downstream.
     let mut churn = vec![0.0f32; n];
@@ -140,53 +177,79 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
         churn[i] = since.map_or(0.0, |(d, drop)| {
             // Thinning fast past the foot and easing out: (1 - t)², no
             // slope where it ends.
-            let t = (d / churn_length(drop, river.width)).clamp(0.0, 1.0);
+            let t = (d / churn_length(drop, at(river.widths(), i))).clamp(0.0, 1.0);
             (1.0 - t) * (1.0 - t)
         });
     }
-    let mut vertices = Vec::with_capacity(2 * n);
+    // Rapids churn as their course says, but as broken white over the
+    // water's colour, never a plunge pool's closed sheet: at their whitest
+    // RAPIDS of a fall's foot (a cascade reach drawn at a pool's full churn
+    // read as one opaque white board down the whole hillside).
+    for (i, c) in churn.iter_mut().enumerate() {
+        if fallen[i] == 0.0 || fallen[i] >= 1.0 {
+            *c = c.max(RAPIDS * at(river.white(), i));
+        }
+    }
     let mut flow = vec![[128u8, 128, 0, 255]; ACROSS as usize * n];
-    for (i, c) in course.iter().enumerate() {
-        let t = tangent(i);
-        // Right of the tangent facing downstream (+across).
-        let right = Vec2::new(-t.y, t.x);
-        let v = (i as f32 + 0.5) / n as f32;
-        // The surface's normal: up, tilted down the river by the steeper of
-        // the two stretches it joins (a fall's edge hangs with the fall).
-        let (down, along) = [(i.saturating_sub(1), i), (i, (i + 1).min(n - 1))]
-            .into_iter()
-            .filter(|(a, b)| a != b)
-            .map(|(a, b)| {
-                let (a, b) = (course[a], course[b]);
-                let run = a.xz().distance(b.xz()).max(1e-4);
-                ((b.y - a.y) / run, (b.xz() - a.xz()).normalize_or(t))
-            })
-            .max_by(|x, y| x.0.abs().total_cmp(&y.0.abs()))
-            .unwrap_or((0.0, t));
-        let normal = Vec3::new(-along.x * down, 1.0, -along.y * down).normalize();
-        let world = |s: f32| Vec3::new(c.x + right.x * s, c.y, c.z + right.y * s);
-        let local = |p: Vec3| inverse.transform_point3(p);
-        let ln = inverse.transform_vector3(normal).normalize_or(Vec3::Y);
-        vertices.push(vertex(local(world(-half)), ln, Vec2::new(0.0, v)));
-        vertices.push(vertex(local(world(half)), ln, Vec2::new(1.0, v)));
+    for (i, st) in line.stations.iter().enumerate() {
+        let t = Vec2::new(st.forward[0] as f32, st.forward[1] as f32);
+        let share = at(river.speeds(), i) / top;
         let row = n - 1 - i;
         for k in 0..ACROSS {
             let across = -1.0 + 2.0 * (k as f32 + 0.5) / ACROSS as f32;
-            let f = t * bank_profile(across);
+            let f = t * (share * bank_profile(across));
             let byte = |x: f32| ((x * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
             let white = (churn[i] * 255.0).round() as u8;
             let down = (fallen[i] * 255.0).round() as u8;
             flow[row * ACROSS as usize + k as usize] = [byte(f.x), byte(f.y), white, down];
         }
     }
-    let mut indices = Vec::with_capacity(6 * (n - 1));
-    for i in 0..(n - 1) as u32 {
-        let (l0, r0, l1, r1) = (2 * i, 2 * i + 1, 2 * i + 2, 2 * i + 3);
-        indices.extend_from_slice(&[l0, l1, r1, l0, r1, r0]);
-    }
+    // The surface: a level section the river's width across (u 0 at the
+    // left bank, 1 at the right), at the water's height, its v each
+    // point's flow-map row.
+    let mesh = spline::ribbon(
+        &line,
+        &spline::Ribbon {
+            profile: vec![[-0.5, 0.0], [0.5, 0.0]],
+            u: vec![0.0, 1.0],
+            u_scale: 1.0,
+            v_scale: 1.0,
+            from: 0.0,
+            to: 0.0,
+            drape: false,
+            lift: 0.0,
+            follow: Vec::new(),
+            widths: (0..n)
+                .map(|i| [along[i], f64::from(at(river.widths(), i))])
+                .collect(),
+            v: (0..n)
+                .map(|i| [along[i], (i as f64 + 0.5) / n as f64])
+                .collect(),
+        },
+        None,
+    )
+    .unwrap_or_default();
+    let vertices = mesh
+        .positions
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .zip(mesh.normals.as_chunks::<3>().0)
+        .zip(mesh.uvs.as_chunks::<2>().0)
+        .map(|((p, nn), uv)| {
+            let ln = inverse
+                .transform_vector3(Vec3::from(*nn))
+                .normalize_or(Vec3::Y);
+            vertex(
+                inverse.transform_point3(Vec3::from(*p)),
+                ln,
+                Vec2::from(*uv),
+            )
+        })
+        .collect();
     Ribbon {
         vertices,
-        indices,
+        indices: mesh.indices,
         flow,
         rows: n as u32,
     }

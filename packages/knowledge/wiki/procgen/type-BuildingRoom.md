@@ -30,4 +30,4 @@ pub struct BuildingRoom {
 }
 ```
 
-<sub>Module `procgen` line 2215</sub>
+<sub>Module `procgen` line 2283</sub>
