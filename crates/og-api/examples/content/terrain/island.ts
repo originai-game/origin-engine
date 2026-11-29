@@ -27,8 +27,8 @@ export default file.terrain({
     ],
   },
   layers: [
-    { color: [0.32, 0.45, 0.2], roughness: 0.95 },
-    { color: [0.45, 0.43, 0.4], roughness: 0.9, triplanar: true },
-    { color: [0.24, 0.2, 0.15], roughness: 0.55 },
+    { color: [0.08, 0.12, 0.045], roughness: 0.95 },
+    { color: [0.2, 0.19, 0.17], roughness: 0.9, triplanar: true },
+    { color: [0.07, 0.055, 0.04], roughness: 0.55 },
   ],
 });
