@@ -391,7 +391,12 @@ pub(crate) fn declaration(
             height_contrast,
             macro_variation,
             displacement,
-            cell_variation
+            cell_variation,
+            surface_only,
+            detail,
+            detail_strength,
+            far,
+            far_distance
         );
         layers.push((v.albedo.map(|r| r.id), v.normal.map(|r| r.id), layer));
     }
@@ -1041,6 +1046,11 @@ pub(crate) fn cook_terrain(
                 macro_variation: l.macro_variation,
                 displacement: l.displacement,
                 cell_variation: l.cell_variation,
+                surface_only: u32::from(l.surface_only),
+                detail: l.detail,
+                detail_strength: l.detail_strength,
+                far: l.far,
+                far_distance: l.far_distance,
             }
         })
         .collect();

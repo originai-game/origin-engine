@@ -57031,9 +57031,14 @@ pub mod terrain {
         pub anti_tiling: f32,
         pub height_contrast: f32,
         pub macro_variation: f32,
+        pub far: f32,
+        pub far_distance: f32,
         pub displacement: f32,
         pub cell_variation: f32,
         pub normal_strength: f32,
+        pub detail: f32,
+        pub detail_strength: f32,
+        pub surface_only: bool,
         pub slope_min: f32,
         pub slope_max: f32,
         pub slope_fade: f32,
@@ -57053,9 +57058,14 @@ pub mod terrain {
                 anti_tiling: Default::default(),
                 height_contrast: Default::default(),
                 macro_variation: Default::default(),
+                far: Default::default(),
+                far_distance: Default::default(),
                 displacement: Default::default(),
                 cell_variation: Default::default(),
                 normal_strength: 1.0_f32,
+                detail: Default::default(),
+                detail_strength: Default::default(),
+                surface_only: Default::default(),
                 slope_min: Default::default(),
                 slope_max: 90.0_f32,
                 slope_fade: 4.0_f32,
@@ -57081,9 +57091,14 @@ pub mod terrain {
                 anti_tiling: field(o, "antiTiling", d.anti_tiling)?,
                 height_contrast: field(o, "heightContrast", d.height_contrast)?,
                 macro_variation: field(o, "macroVariation", d.macro_variation)?,
+                far: field(o, "far", d.far)?,
+                far_distance: field(o, "farDistance", d.far_distance)?,
                 displacement: field(o, "displacement", d.displacement)?,
                 cell_variation: field(o, "cellVariation", d.cell_variation)?,
                 normal_strength: field(o, "normalStrength", d.normal_strength)?,
+                detail: field(o, "detail", d.detail)?,
+                detail_strength: field(o, "detailStrength", d.detail_strength)?,
+                surface_only: field(o, "surfaceOnly", d.surface_only)?,
                 slope_min: field(o, "slopeMin", d.slope_min)?,
                 slope_max: field(o, "slopeMax", d.slope_max)?,
                 slope_fade: field(o, "slopeFade", d.slope_fade)?,
@@ -57110,9 +57125,14 @@ pub mod terrain {
                     "antiTiling" => out.anti_tiling = wire_field_over(r, "antiTiling", out.anti_tiling)?,
                     "heightContrast" => out.height_contrast = wire_field_over(r, "heightContrast", out.height_contrast)?,
                     "macroVariation" => out.macro_variation = wire_field_over(r, "macroVariation", out.macro_variation)?,
+                    "far" => out.far = wire_field_over(r, "far", out.far)?,
+                    "farDistance" => out.far_distance = wire_field_over(r, "farDistance", out.far_distance)?,
                     "displacement" => out.displacement = wire_field_over(r, "displacement", out.displacement)?,
                     "cellVariation" => out.cell_variation = wire_field_over(r, "cellVariation", out.cell_variation)?,
                     "normalStrength" => out.normal_strength = wire_field_over(r, "normalStrength", out.normal_strength)?,
+                    "detail" => out.detail = wire_field_over(r, "detail", out.detail)?,
+                    "detailStrength" => out.detail_strength = wire_field_over(r, "detailStrength", out.detail_strength)?,
+                    "surfaceOnly" => out.surface_only = wire_field_over(r, "surfaceOnly", out.surface_only)?,
                     "slopeMin" => out.slope_min = wire_field_over(r, "slopeMin", out.slope_min)?,
                     "slopeMax" => out.slope_max = wire_field_over(r, "slopeMax", out.slope_max)?,
                     "slopeFade" => out.slope_fade = wire_field_over(r, "slopeFade", out.slope_fade)?,
@@ -57154,6 +57174,12 @@ pub mod terrain {
             w.write_key("macroVariation");
             self.macro_variation.to_wire(w);
             n += 1;
+            w.write_key("far");
+            self.far.to_wire(w);
+            n += 1;
+            w.write_key("farDistance");
+            self.far_distance.to_wire(w);
+            n += 1;
             w.write_key("displacement");
             self.displacement.to_wire(w);
             n += 1;
@@ -57162,6 +57188,15 @@ pub mod terrain {
             n += 1;
             w.write_key("normalStrength");
             self.normal_strength.to_wire(w);
+            n += 1;
+            w.write_key("detail");
+            self.detail.to_wire(w);
+            n += 1;
+            w.write_key("detailStrength");
+            self.detail_strength.to_wire(w);
+            n += 1;
+            w.write_key("surfaceOnly");
+            self.surface_only.to_wire(w);
             n += 1;
             w.write_key("slopeMin");
             self.slope_min.to_wire(w);
@@ -57204,9 +57239,14 @@ pub mod terrain {
             o.insert("antiTiling".into(), self.anti_tiling.to_json());
             o.insert("heightContrast".into(), self.height_contrast.to_json());
             o.insert("macroVariation".into(), self.macro_variation.to_json());
+            o.insert("far".into(), self.far.to_json());
+            o.insert("farDistance".into(), self.far_distance.to_json());
             o.insert("displacement".into(), self.displacement.to_json());
             o.insert("cellVariation".into(), self.cell_variation.to_json());
             o.insert("normalStrength".into(), self.normal_strength.to_json());
+            o.insert("detail".into(), self.detail.to_json());
+            o.insert("detailStrength".into(), self.detail_strength.to_json());
+            o.insert("surfaceOnly".into(), self.surface_only.to_json());
             o.insert("slopeMin".into(), self.slope_min.to_json());
             o.insert("slopeMax".into(), self.slope_max.to_json());
             o.insert("slopeFade".into(), self.slope_fade.to_json());

@@ -129,6 +129,10 @@ input! {
         detail: Option<f32>,
         #[schemars(range(min = 0, max = 4))]
         detail_strength: Option<f32>,
+        #[schemars(range(min = 0, max = 64))]
+        far: Option<f32>,
+        #[schemars(range(min = 0, max = 100000), extend("x-og-unit" = "m"))]
+        far_distance: Option<f32>,
     }
 }
 

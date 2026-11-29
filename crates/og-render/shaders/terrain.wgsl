@@ -20,7 +20,7 @@
 
 struct TerrainLayerGpu {
   color: vec4<f32>,     // rgb: tint (linear), w: roughness
-  mapping: vec4<f32>,   // x: repeats per metre, y: 1 triplanar, z: normal strength, w: bits (1 albedo map, 2 normal map, 4 the normal map holds x and y alone)
+  mapping: vec4<f32>,   // x: repeats per metre, y: 1 triplanar, z: normal strength, w: bits (1 albedo map, 2 normal map, 4 the normal map holds x and y alone, 8 surface only)
   slope: vec4<f32>,     // x: min (deg), y: max (deg), z: fade (deg), w: the albedo's layer (layer arrays)
   altitude: vec4<f32>,  // x: min (m), y: max (m), z: fade (m), w: the normal map's layer (layer arrays)
   offset: vec4<f32>,    // xyz: the layer's uv at the frame's origin, whole repeats dropped (origin.rs), w: displacement (world m)
@@ -33,6 +33,8 @@ struct TerrainLayerGpu {
   hex: array<vec4<f32>, 3>,
   hex_base: array<vec4<i32>, 2>,  // the origin cell's ids: xz.xy, zy.xy | xy.xy, -, -
   coarse: vec4<f32>,    // xyz: the uv at the frame's origin at a quarter of the frequency, whole repeats dropped, w: cell variation
+  detail: vec4<f32>,    // xyz: the detail read's uv at the frame's origin, whole repeats dropped, w: its strength (0: none)
+  fine: vec4<f32>,      // x: how many times finer than the layer's repeat the detail read is; y: how many times coarser the distant read is (`far`, 0 or 1: none); z: metres where it has blended in
 };
 
 struct TerrainUniform {

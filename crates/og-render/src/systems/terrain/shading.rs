@@ -58,10 +58,30 @@ pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
         hex,
         hex_base,
         coarse: {
-            let mut c = uv_offset(origin, l.tile * 4.0);
+            let mut c = uv_offset(origin, l.tile * l.far.max(1.0));
             c[3] = l.cell_variation.clamp(0.0, 1.0);
             c
         },
+        detail: {
+            let fine = l.detail.clamp(0.0, 64.0);
+            let mut d = uv_offset(origin, l.tile / fine.max(1.0));
+            d[3] = if fine > 1.0 {
+                l.detail_strength.clamp(0.0, 4.0)
+            } else {
+                0.0
+            };
+            d
+        },
+        fine: [
+            l.detail.clamp(1.0, 64.0),
+            l.far.clamp(0.0, 64.0),
+            if l.far_distance > 0.0 {
+                l.far_distance
+            } else {
+                40.0 * l.tile
+            },
+            0.0,
+        ],
         ..LayerGpu::default()
     }
 }

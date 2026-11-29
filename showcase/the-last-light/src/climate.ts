@@ -114,7 +114,7 @@ function dress(world: World, weights: readonly number[]): void {
   if (ground !== null) must(world.set(ground, og.Grass, { tipColor: year.tip, baseColor: year.base, dryColor: year.dry, dryness: year.dryness, height: year.height }));
   const terrain = must(og.terrain.load(world, "base/terrain/coast"));
   // The turf layer as content/terrain/coast.ts has it, in the season's colour.
-  must(og.terrain.setLayer(world, terrain.data, 0, { color: year.turf, roughness: 0.95, tile: 7, antiTiling: 0.7, macroVariation: 0.6 }));
+  must(og.terrain.setLayer(world, terrain.data, 0, { color: year.turf, roughness: 0.95, tile: 7, antiTiling: 0.7, macroVariation: 0.6, far: 4 }));
   const grow = (name: string, size: number) => {
     const e = world.find(name);
     if (e !== null) must(world.set(e, og.TerrainScatter, { minScale: 0.8 * size, maxScale: 1.25 * size }));

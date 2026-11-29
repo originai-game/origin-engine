@@ -125,6 +125,11 @@ struct LayerGpu {
     /// xyz: the uv at the scene's origin at a quarter of the frequency,
     /// w: the cell variation.
     coarse: [f32; 4],
+    /// xyz: the detail read's uv at the scene's origin, whole repeats
+    /// dropped; w: its strength (0: not read).
+    detail: [f32; 4],
+    /// x: how many times finer than the layer's repeat the detail read is.
+    fine: [f32; 4],
 }
 
 /// `TerrainUniform` in terrain.wgsl.

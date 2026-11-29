@@ -4,7 +4,7 @@ import { SAMPLES, SIZE, carve, heights } from "../../lib/cave.ts";
 // The hill with its caves cut out: the heightfield draws, collides and is
 // walked everywhere but the cells the cave mesh replaces (the volume's
 // hole mask). Grass where level, rock where steep, the edge broken up by
-// noise.
+// noise; grass is surface-only, so the cave's floor and walls are rock.
 const h = heights();
 const cave = carve(h);
 
@@ -20,7 +20,7 @@ export default file.terrain({
     ],
   },
   layers: [
-    { color: [0.3, 0.42, 0.2], roughness: 0.95 },
+    { color: [0.3, 0.42, 0.2], roughness: 0.95, surfaceOnly: true },
     { color: [0.46, 0.42, 0.36], roughness: 1, projectSlope: 45 },
   ],
 });

@@ -208,6 +208,11 @@ fn layer_desc(l: &TerrainLayer) -> TerrainLayerDesc {
         macro_variation: l.macro_variation,
         displacement: l.displacement,
         cell_variation: l.cell_variation,
+        surface_only: l.surface_only,
+        detail: l.detail,
+        detail_strength: l.detail_strength,
+        far: l.far,
+        far_distance: l.far_distance,
     }
 }
 
@@ -265,6 +270,11 @@ pub fn og_terrain_set_layer(
             macro_variation: v.macro_variation.clamp(0.0, 1.0),
             displacement: v.displacement.clamp(0.0, 4.0),
             cell_variation: v.cell_variation.clamp(0.0, 1.0),
+            surface_only: v.surface_only,
+            detail: v.detail.clamp(0.0, 64.0),
+            detail_strength: v.detail_strength.clamp(0.0, 4.0),
+            far: v.far.clamp(0.0, 64.0),
+            far_distance: v.far_distance.clamp(0.0, 100000.0),
         };
         Ok(())
     })() {

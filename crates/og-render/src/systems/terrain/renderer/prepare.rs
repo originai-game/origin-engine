@@ -156,7 +156,8 @@ impl TerrainRenderer {
                         .normal
                         .and_then(&arrays)
                         .is_some_and(|a| two_channel(a.format()));
-                    let bits = layer_bits(albedo.is_some(), normal.is_some(), two_channel);
+                    let bits = layer_bits(albedo.is_some(), normal.is_some(), two_channel)
+                        | (u32::from(l.surface_only) << 3);
                     let at = |layer: Option<u32>| layer.unwrap_or(0).min(1 << 24) as f32;
                     layers[i] = LayerGpu {
                         color: l.color.extend(l.roughness.clamp(0.04, 1.0)).to_array(),
@@ -199,7 +200,8 @@ impl TerrainRenderer {
                 let two_channel = normal
                     .and_then(&textures)
                     .is_some_and(|v| two_channel(v.texture().format()));
-                let bits = layer_bits(albedo.is_some(), normal.is_some(), two_channel);
+                let bits = layer_bits(albedo.is_some(), normal.is_some(), two_channel)
+                    | (u32::from(l.surface_only) << 3);
                 layers[i] = LayerGpu {
                     color: l.color.extend(l.roughness.clamp(0.04, 1.0)).to_array(),
                     mapping: [
@@ -592,7 +594,8 @@ impl TerrainRenderer {
 }
 
 /// A layer's `mapping.w` (terrain.wgsl `TerrainLayerGpu`): which maps it
-/// has, and whether its normal map holds x and y alone.
+/// has, and whether its normal map holds x and y alone (its callers add 8
+/// for a surface-only layer).
 fn layer_bits(albedo: bool, normal: bool, two_channel: bool) -> u32 {
     u32::from(albedo) | (u32::from(normal) << 1) | (u32::from(normal && two_channel) << 2)
 }

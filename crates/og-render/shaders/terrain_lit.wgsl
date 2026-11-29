@@ -110,11 +110,15 @@ fn value_noise(x: vec2<f32>) -> f32 {
   return mix(mix(h.x, h.y, u.x), mix(h.z, h.w, u.x), u.y);
 }
 
+// How much of layer `li`'s coarse read (`far` times its repeat) is
+// blended in at `p`: none nearer than half its `farDistance`, all of it
+// (taps_albedo's half) from there on, so the ground far off keeps a
+// pattern its mips would average away (the distance blend of UE's and
+// Frostbite's terrain materials).
 fn layer_coarse(li: u32, p: vec3<f32>) -> f32 {
-  let amount = terrain.layers[li].look.w;
-  if (amount <= 0.0) { return 0.0; }
-  let tile = 1.0 / max(terrain.layers[li].mapping.x, 1e-6);
-  return smoothstep(10.0 * tile, 40.0 * tile, distance(p, frame.view_pos.xyz)) * clamp(amount, 0.0, 1.0);
+  let f = terrain.layers[li].fine;
+  if (f.y <= 1.0) { return 0.0; }
+  return smoothstep(0.5 * f.z, f.z, distance(p, frame.view_pos.xyz));
 }
 
 fn macro_tint(li: u32, p: vec3<f32>) -> vec3<f32> {
@@ -200,6 +204,35 @@ fn unfolded_at(
   return o;
 }
 
+// ── Detail normals ──────────────────────────────────────────────────────
+// Up close, where one repeat of a layer spans metres, its normal map read
+// again `fine` times finer (plainly, along the same plane), its slopes
+// added to the first read's (Reoriented-free UDN blending: slopes add, as
+// two height maps summed; Barré-Brisebois and Hill, "Blending in
+// Detail", 2012), so the ground keeps a grain under the eye. The far
+// read's own mips flatten it with distance; past 64 of its repeats it is
+// not read at all.
+
+// How much of layer `i`'s detail read a point `p` takes (0: none).
+fn detail_near(i: u32, p: vec3<f32>) -> f32 {
+  let strength = terrain.layers[i].detail.w;
+  if (strength <= 0.0 || (u32(terrain.layers[i].mapping.w) & 2u) == 0u) { return 0.0; }
+  let repeat = 1.0 / max(terrain.layers[i].mapping.x * terrain.layers[i].fine.x, 1e-6);
+  return strength * (1.0 - smoothstep(32.0 * repeat, 64.0 * repeat, distance(p, frame.view_pos.xyz)));
+}
+
+// The tangent-space normal `m` of plane `plane` with layer `i`'s detail
+// read's slopes added, `near` of them (detail_near).
+fn detail_normal(i: u32, plane: u32, m: vec3<f32>, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>, near: f32) -> vec3<f32> {
+  if (near <= 0.0) { return m; }
+  let k = terrain.layers[i].mapping.x * terrain.layers[i].fine.x;
+  let uv = plane_of(p, plane) * k + plane_of(terrain.layers[i].detail.xyz, plane);
+  let d = layer_normal_map(i, uv, plane_of(dpx, plane) * k, plane_of(dpy, plane) * k);
+  let tilt = layer_normal_tilt(i);
+  let slope = m.xy / max(m.z, 0.05) + (d.xy / max(d.z, 0.05) - tilt) * near;
+  return normalize(vec3<f32>(slope, 1.0));
+}
+
 // Its albedo, height and detailed normal at a fragment `lift` metres
 // above the field on a face whose drawn normal is `face` (`n`, the
 // ground's, where the ground is not displaced): the normal map read about
@@ -219,6 +252,7 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
   let proj = layer_projection(i, lay);
   let at = unfolded_at(i, p, n, face, lift, dpx, dpy);
   let coarse = layer_coarse(i, p);
+  let near = detail_near(i, p);
   var albedo = vec4<f32>(0.0);
   var normal = vec3<f32>(0.0);
   var tone = vec3<f32>(0.0);
@@ -250,7 +284,8 @@ fn sample_layer(i: u32, p: vec3<f32>, n: vec3<f32>, lay: Lay, face: vec3<f32>, l
     if (has_albedo) { albedo += a * proj.w[k]; }
     if (has_normal) {
       let m = taps_normal(i, t, w);
-      normal += plane_normal(proj.whiteout[k], plane, m.normal, n, terrain.layers[i].mapping.z) * proj.w[k];
+      let tangent = detail_normal(i, plane, m.normal, p, dpx, dpy, near);
+      normal += plane_normal(proj.whiteout[k], plane, tangent, n, terrain.layers[i].mapping.z) * proj.w[k];
       if (plane == 0u) {
         tone += m.tone * proj.w[k];
         tone_w += proj.w[k];
@@ -349,7 +384,7 @@ fn blended_roughness(pick: LayerPick, w: vec4<f32>) -> f32 {
 // the field (`sample_layer`).
 fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, lay: Lay, face: vec3<f32>, lift: f32, control: array<vec4<f32>, 4>, dpx: vec3<f32>, dpy: vec3<f32>) -> TerrainLook {
   let count = u32(terrain.origin.w);
-  let pick = pick_layers(p, n_geo, control);
+  let pick = pick_layers(p, n_geo, control, lay.under);
   // The picked layers' colours and normals (a layer of weight 0 skips its maps).
   var samples: array<LayerSample, 4>;
   var heights_of = vec4<f32>(1.0);
@@ -382,7 +417,7 @@ fn terrain_look(p: vec3<f32>, n_geo: vec3<f32>, lay: Lay, face: vec3<f32>, lift:
 // the layers' relief (y), with the lit pass's weights: the layers' heights
 // are sampled only where height blending or weather reads them.
 fn terrain_roughness(p: vec3<f32>, n_geo: vec3<f32>, lay: Lay, control: array<vec4<f32>, 4>, dpx: vec3<f32>, dpy: vec3<f32>) -> vec2<f32> {
-  let pick = pick_layers(p, n_geo, control);
+  let pick = pick_layers(p, n_geo, control, lay.under);
   var heights_of = vec4<f32>(1.0);
   if ((terrain.params.x > 0.0 && !pick.fallback) || weather_active()) {
     for (var k = 0u; k < 4u; k++) {
@@ -494,7 +529,7 @@ fn terrain_debug(in: TerrainOut, point: TerrainPoint) -> vec3<f32> {
   let cell = (in.local.xz - terrain_min()) / (level.camera.z * level.center.z);
   let edge = abs(fract(cell - 0.5) - 0.5) / max(fwidthFine(cell), vec2<f32>(1e-5));
   if (frame.light_color.w > 9.5) {
-    let pick = pick_layers(in.world, point.normal, point.control);
+    let pick = pick_layers(in.world, point.normal, point.control, 0.0);
     let layer = terrain.layers[pick.ids.x];
     if (frame.light_color.w > 10.5) {
       if ((u32(layer.mapping.w) & 1u) == 0u) { return debug_unsupported(in.clip.xy).rgb; }
@@ -516,7 +551,7 @@ fn terrain_debug(in: TerrainOut, point: TerrainPoint) -> vec3<f32> {
     return terrain_debug_color(u32(mip)) * (1.0 - 0.5 * fract(mip));
   }
   if (frame.light_color.w > 7.5) {
-    let pick = pick_layers(in.world, point.normal, point.control);
+    let pick = pick_layers(in.world, point.normal, point.control, 0.0);
     if (pick.fallback) { return vec3<f32>(1.0, 0.0, 1.0); }
     let share = pick.w.x / max(dot(pick.w, vec4<f32>(1.0)), 1e-5);
     return terrain_debug_color(pick.ids.x) * (0.25 + 0.75 * share);
@@ -767,8 +802,15 @@ fn vs_stamp(v: StampIn) -> StampOut {
 // ground's by the blend, the control channels there and the blend's share.
 struct StampGround {
   normal: vec3<f32>,
+  // The ground's control map within the band; past it, none (1: the
+  // layers' own rules decide, as on a terrain without a control map): the
+  // ground's channels were painted for the surface over the fragment,
+  // not for a cave's wall under it.
   control: array<vec4<f32>, 4>,
   ground: f32,
+  // How much of the fragment is a face under the ground's surface (a
+  // cave's): surface-only layers do not show there (`Lay.under`).
+  under: f32,
   local: vec3<f32>,
   // The ground's point it reads (the terrain's space).
   reads: vec3<f32>,
@@ -794,7 +836,10 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
   let band = stamp.params.x;
   o.ground = select(0.0, 1.0 - smoothstep(band / 3.0, band, abs(above)), band > 0.0);
   o.normal = normalize(mix(n_mesh, normalize(terrain.normal * m.normal), o.ground));
-  o.control = m.control;
+  for (var k = 0u; k < 4u; k++) {
+    o.control[k] = mix(vec4<f32>(1.0), m.control[k], o.ground);
+  }
+  o.under = select(0.0, 1.0 - o.ground, above < 0.0);
   o.local = local;
   o.reads = vec3<f32>(local.x + out.x, local.y, local.z + out.y);
   return o;
@@ -808,8 +853,38 @@ fn stamp_ground(p: vec3<f32>, n_mesh: vec3<f32>) -> StampGround {
 // grass names no `projectSlope`: the height field never stands it up).
 const STAMP_PROJECT_SLOPE: f32 = 45.0;
 
-fn stamp_lay(n_mesh: vec3<f32>) -> Lay {
-  return Lay(normalize(n_mesh), STAMP_PROJECT_SLOPE);
+fn stamp_lay(n_mesh: vec3<f32>, under: f32) -> Lay {
+  return Lay(normalize(n_mesh), STAMP_PROJECT_SLOPE, under);
+}
+
+// The share of the sky a stamp's fragment sees past the height field
+// around it (`local`, the terrain's space): per azimuth of eight, the
+// steepest rise of the ground over it at 1, 2, 4, 8, 16 and 32 cells out,
+// the slice open from that elevation up, cosine weighted (cos² of it), as
+// the horizon map's `horizon_occlusion` reads the ground's. A hole's cell
+// counts at the height it was cut from: the hole mask covers the cave's
+// roof as well as its openings (the volume replaces the ground in a band
+// round it), so under a hill every slice is shut and a cave's interior
+// sees the sky only where the ground around falls away, as at its mouth.
+// The sun into it is the cascades' shadow.
+fn stamp_sky(local: vec3<f32>) -> f32 {
+  let cell = terrain_cell();
+  let at = (local.xz - terrain_min()) / cell;
+  var open = 0.0;
+  for (var k = 0u; k < 8u; k++) {
+    let a = f32(k) * (PI / 4.0);
+    let dir = vec2<f32>(cos(a), sin(a));
+    var rise = 0.0;
+    var d = 1.0;
+    for (var j = 0u; j < 6u; j++) {
+      let s = at + dir * d;
+      let h = terrain_height_from(resident_from(0u, s), s);
+      rise = max(rise, (h - local.y) / (d * length(dir * cell)));
+      d *= 2.0;
+    }
+    open += 1.0 / (1.0 + rise * rise);
+  }
+  return open / 8.0;
 }
 
 @fragment
@@ -818,11 +893,14 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   let dpx = dpdxFine(p);
   let dpy = dpdyFine(p);
   let g = stamp_ground(p, normalize(in.normal));
-  let look = terrain_look(p, g.normal, stamp_lay(in.normal), g.normal, 0.0, g.control, dpx, dpy);
+  let look = terrain_look(p, g.normal, stamp_lay(in.normal, g.under), g.normal, 0.0, g.control, dpx, dpy);
   var grass = grass_far(look.albedo, p, g.local, g.normal, g.control, max(length(dpx), length(dpy)));
   grass.albedo = mix(look.albedo, grass.albedo, g.ground);
   grass.light = mix(vec2<f32>(1.0), grass.light, g.ground);
   grass.through *= g.ground;
+  // Its own faces see the sky the height field leaves them (`stamp_sky`;
+  // within the band the ground's horizon map, terrain_shade).
+  grass.light.y *= mix(stamp_sky(g.local), 1.0, g.ground);
   return terrain_shade(in.clip.xy, p, resident_from(0u, (g.reads.xz - terrain_min()) / terrain_cell()), g.ground, grass, look.normal, look.roughness, g.normal, normalize(in.normal), look.height);
 }
 
@@ -830,6 +908,6 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
 fn fs_stamp_prepass(in: StampOut) -> TerrainPrepass {
   let p = in.world;
   let g = stamp_ground(p, normalize(in.normal));
-  let roughness = terrain_roughness(p, g.normal, stamp_lay(in.normal), g.control, dpdxFine(p), dpdyFine(p));
+  let roughness = terrain_roughness(p, g.normal, stamp_lay(in.normal, g.under), g.control, dpdxFine(p), dpdyFine(p));
   return terrain_prepass_out(in.clip.xy, p, g.normal, g.normal, roughness, in.cur_clip, in.prev_clip);
 }

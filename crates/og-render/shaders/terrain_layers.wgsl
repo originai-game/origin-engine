@@ -124,14 +124,17 @@ fn axis_plane(a: u32) -> u32 {
 // The height field's ground names 0 (such a layer is read from above at
 // any slope, as its author set it); a stamp's mesh names
 // STAMP_PROJECT_SLOPE, for it has walls no layer's author planned for.
+// `under`: how much of the point is under the ground's surface (a stamp's
+// face in a cave, 0 to 1), where surface-only layers do not show.
 struct Lay {
   n: vec3<f32>,
   steep: f32,
+  under: f32,
 };
 
 // The height field's own: by its normal `n`, each layer as it says.
 fn ground_lay(n: vec3<f32>) -> Lay {
-  return Lay(n, 0.0);
+  return Lay(n, 0.0, 0.0);
 }
 
 fn layer_projection(li: u32, lay: Lay) -> Projection {
@@ -236,8 +239,7 @@ fn turn2(v: vec2<f32>, c: vec2<f32>) -> vec2<f32> {
 }
 
 // The taps one plane takes of a layer's maps: one (plain) or three
-// (hex-tiling), with the uv at a quarter of the frequency (macro
-// variation's distance blend).
+// (hex-tiling), with the uv `far` times coarser (the distance blend).
 struct PlaneTaps {
   uv: array<vec2<f32>, 3>,
   dx: array<vec2<f32>, 3>,
@@ -290,9 +292,10 @@ fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>)
   let gx = plane_of(dpx, plane) * k;
   let gy = plane_of(dpy, plane) * k;
   var t: PlaneTaps;
-  t.coarse_uv = u * 0.25 + plane_of(terrain.layers[li].coarse.xyz, plane);
-  t.coarse_dx = gx * 0.25;
-  t.coarse_dy = gy * 0.25;
+  let coarse = 1.0 / max(terrain.layers[li].fine.y, 1.0);
+  t.coarse_uv = u * coarse + plane_of(terrain.layers[li].coarse.xyz, plane);
+  t.coarse_dx = gx * coarse;
+  t.coarse_dy = gy * coarse;
   if (terrain.layers[li].look.x <= 0.0) {
     t.n = 1u;
     t.uv[0] = u + plane_of(terrain.layers[li].offset.xyz, plane);
@@ -359,10 +362,10 @@ struct TapsAlbedo {
 };
 
 // A plane's albedo (and height in alpha): its taps blended, then the
-// quarter-frequency tap mixed in by `coarse`.
+// coarse tap (`far`) mixed in by `coarse`.
 fn taps_albedo(i: u32, t: PlaneTaps, coarse: f32) -> TapsAlbedo {
   // The taps' reads (up to 3, skipping pruned weights), then the
-  // quarter-frequency one (3, where `coarse` asks), in one loop (one copy
+  // coarse one (3, where `coarse` asks), in one loop (one copy
   // of the read: DXC inlines every call).
   var c: array<vec4<f32>, 4>;
   let taps = select(3u, 1u, t.n == 1u);
@@ -495,7 +498,8 @@ fn plane_normal(whiteout: u32, plane: u32, m: vec3<f32>, n: vec3<f32>, strength:
 
 
 // The four layers a pixel blends: the strongest raw weights (control map
-// times the slope and altitude rules), ties to the lower layer, and those
+// times the slope and altitude rules, a surface-only layer's times the
+// share of the point over the ground), ties to the lower layer, and those
 // weights; with four layers or fewer, every layer. Where nothing shows
 // (no weight past the height blend's floor, or a sum near 0), the first
 // layer alone (`fallback`).
@@ -506,7 +510,7 @@ struct LayerPick {
   fallback: bool,
 };
 
-fn pick_layers(p: vec3<f32>, n: vec3<f32>, c: array<vec4<f32>, 4>) -> LayerPick {
+fn pick_layers(p: vec3<f32>, n: vec3<f32>, c: array<vec4<f32>, 4>, under: f32) -> LayerPick {
   let count = min(u32(terrain.origin.w), 16u);
   // A face turned past vertical (a stamp's overhang, the underside of an
   // arch) is as steep as a slope rule can name: it takes what a vertical
@@ -521,7 +525,9 @@ fn pick_layers(p: vec3<f32>, n: vec3<f32>, c: array<vec4<f32>, 4>) -> LayerPick 
   for (var i = 0u; i < count; i++) {
     let slope = terrain.layers[i].slope;
     let alt = terrain.layers[i].altitude;
-    let w = c[i / 4u][i % 4u] * band(angle, slope.x, slope.y, slope.z) * band(altitude, alt.x, alt.y, alt.z);
+    let surface = (u32(terrain.layers[i].mapping.w) & 8u) != 0u;
+    let w = c[i / 4u][i % 4u] * band(angle, slope.x, slope.y, slope.z) * band(altitude, alt.x, alt.y, alt.z)
+      * select(1.0, 1.0 - under, surface);
     top = max(top, w);
     sum += w;
     // Insert below every weight at least as large (ties keep the lower layer first).

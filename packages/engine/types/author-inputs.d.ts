@@ -6053,6 +6053,8 @@ readonly "color"?: ((ReadonlyArray<(number)> & { readonly length: 3 }) | (null))
 readonly "detail"?: ((number) | (null));
 readonly "detailStrength"?: ((number) | (null));
 readonly "displacement"?: ((number) | (null));
+readonly "far"?: ((number) | (null));
+readonly "farDistance"?: ((number) | (null));
 readonly "heightContrast"?: ((number) | (null));
 readonly "macroVariation"?: ((number) | (null));
 readonly "normal"?: (((Input_terrainDefinitions["ContentRef"])) | ((null)));

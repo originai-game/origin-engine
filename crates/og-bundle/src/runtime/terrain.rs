@@ -479,6 +479,11 @@ impl Bundle {
                     macro_variation: l.macro_variation,
                     displacement: l.displacement,
                     cell_variation: l.cell_variation,
+                    surface_only: l.surface_only != 0,
+                    detail: l.detail,
+                    detail_strength: l.detail_strength,
+                    far: l.far,
+                    far_distance: l.far_distance,
                 },
             });
         }

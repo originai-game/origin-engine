@@ -609,6 +609,11 @@ fn layer_from_desc(v: &TerrainLayerDesc) -> TerrainLayer {
         macro_variation: v.macro_variation.clamp(0.0, 1.0),
         displacement: v.displacement.clamp(0.0, 4.0),
         cell_variation: v.cell_variation.clamp(0.0, 1.0),
+        surface_only: v.surface_only,
+        detail: v.detail.clamp(0.0, 64.0),
+        detail_strength: v.detail_strength.clamp(0.0, 4.0),
+        far: v.far.clamp(0.0, 64.0),
+        far_distance: v.far_distance.clamp(0.0, 100000.0),
     }
 }
 

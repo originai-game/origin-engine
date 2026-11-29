@@ -96,7 +96,7 @@ pub struct Terrain {
     pub displacementDistance: f32,
 }
 
-/// Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres of the ground's surface (above or below), takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve or hole the ground under it (og.terrain.stamp) and make it solid with an og.Collider naming the same geometry.
+/// Draws a mesh as part of a loaded terrain (a cliff, arch or overhang), placed by the entity's world transform. Within `blend` metres of the ground's surface it takes the ground's look and normal, so it meets it without a seam; past that its faces take the layers by their own slope and altitude rules (biplanar where steep), never a surfaceOnly layer under the ground, and they see only the sky the ground around them leaves (a cave is dark inside but by its openings). Drawn with the og.Terrain of the same data; carve the ground under it (og.terrain.stamp) and collide it with an og.Collider.
 #[og::component]
 pub struct TerrainStamp {
     /// The terrain (og.terrain.load's TerrainInfo.data).
@@ -673,11 +673,20 @@ pub struct TerrainLayerDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub heightContrast: f32,
-    /// A slow drift of brightness and hue over the ground and, with distance, the texture at a quarter of its frequency blended in, so a field of one layer does not read as one texture from afar. 0: none.
+    /// A slow drift of brightness and hue over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint. 0: none.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
     pub macroVariation: f32,
+    /// With distance its albedo is read again this many times coarser and half blended in (a distance blend), so a field of it far off keeps a pattern instead of its maps' mean colour. 0 or 1: none.
+    #[og::min(0)]
+    #[og::max(64)]
+    pub far: f32,
+    /// Metres from the camera where the coarse read (`far`) has blended in, starting from half of that. 0: 40 of its repeats.
+    #[og::min(0)]
+    #[og::max(100000)]
+    #[og::unit(m)]
+    pub farDistance: f32,
     /// Metres the drawn ground rises and falls by the layer's height map (its albedo's alpha, about its middle) within og.Terrain's `displacementDistance`, where the layer shows and the ground is not steep. Only drawn: collision, og.terrain.sample and picking keep the height field. 0: flat.
     #[og::min(0)]
     #[og::max(4)]
@@ -693,6 +702,16 @@ pub struct TerrainLayerDesc {
     #[og::min(0)]
     #[og::max(4)]
     pub normalStrength: f32,
+    /// Close to the camera its normal map is read again this many times finer and the two reads' slopes added, so the ground keeps grain where one repeat spans metres (a detail normal; its mips flatten it with distance, and it is not read past 64 of its repeats). 0 or 1: none.
+    #[og::min(0)]
+    #[og::max(64)]
+    pub detail: f32,
+    /// How strongly the detail read bends the surface. 0: not read.
+    #[og::min(0)]
+    #[og::max(4)]
+    pub detailStrength: f32,
+    /// Shown only on the ground and what stands above it: never on an og.TerrainStamp's faces under the ground's surface (a cave's floor and walls take the other layers by their own rules).
+    pub surfaceOnly: bool,
     /// The flattest slope it shows on.
     #[og::min(0)]
     #[og::max(90)]

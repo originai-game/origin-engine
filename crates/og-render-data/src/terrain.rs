@@ -240,6 +240,23 @@ pub struct TerrainLayer {
     /// each cell's brightness (up to ±25 %) and warmth (±20 %) move by it
     /// (`cell_tone`, terrain_layers.wgsl).
     pub cell_variation: f32,
+    /// Shown only on the ground and on what stands above it: never on a
+    /// terrain stamp's faces under the ground's surface (a cave's floor
+    /// and walls), where the other layers' own rules decide.
+    pub surface_only: bool,
+    /// How many times finer than its repeat its normal map is read again
+    /// close to the camera, the two reads' slopes added (a detail normal;
+    /// 0 or 1: none). The far read's mips flatten it with distance; the
+    /// read stops past 64 of its repeats.
+    pub detail: f32,
+    /// How strongly the detail read bends the surface (0: not read).
+    pub detail_strength: f32,
+    /// How many times coarser its albedo is read again with distance and
+    /// half blended in (a distance blend; 0 or 1: none).
+    pub far: f32,
+    /// Metres from the camera where the coarse read has blended in,
+    /// starting from half of that (0: 40 repeats).
+    pub far_distance: f32,
 }
 
 impl Default for TerrainLayer {
@@ -264,6 +281,11 @@ impl Default for TerrainLayer {
             macro_variation: 0.0,
             displacement: 0.0,
             cell_variation: 0.0,
+            surface_only: false,
+            detail: 0.0,
+            detail_strength: 0.0,
+            far: 0.0,
+            far_distance: 0.0,
         }
     }
 }

@@ -1,0 +1,33 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "TerrainLayerDesc macroVariation",
+      "change": "macroVariation is only the slow drift of brightness and hue now; it no longer blends in a quarter-frequency read of the layer with distance. That distance blend is the new `far` (how many times coarser) and `farDistance` (metres where it has blended in, from half of that; 0: 40 repeats).",
+      "fix": "Where a layer relied on macroVariation for its far look, add far: 4 (the old quarter frequency) and leave farDistance 0, or choose both for the layer's scale.",
+      "find": [
+        "macroVariation"
+      ]
+    }
+  ],
+  "added": [
+    {
+      "member": "TerrainLayerDesc detail and detailStrength (file.terrain layers, og.terrain.create, setLayer)",
+      "summary": "A layer's normal map is read again `detail` times finer close to the camera and its slopes added with `detailStrength`, so ground whose repeat spans metres keeps a grain under the eye. Not read past 64 of the fine repeats. 0 reads none."
+    },
+    {
+      "member": "TerrainLayerDesc surfaceOnly",
+      "summary": "A surface-only layer never shows on an og.TerrainStamp's faces under the ground's surface, so a cave's floor and walls take the other layers by their own rules."
+    },
+    {
+      "member": "TerrainLayerDesc far and farDistance",
+      "summary": "With distance a layer's albedo is read again `far` times coarser and half blended in, starting at half of `farDistance` and complete at it, so fields far off keep a pattern instead of their maps' mean colour."
+    }
+  ],
+  "fixed": [
+    {
+      "member": "og.TerrainStamp",
+      "summary": "Past its blend band a stamp's faces no longer take the control map painted for the ground over them (a cave under a grassy hill drew grass on its walls): the layers' own rules decide there. And they see only the sky the height field around them leaves, traced over eight directions (a hole's cell at the height it was cut from), instead of the whole open sky: a cave's interior is dark but where the ground around it falls away, and the sun reaches it only through its openings."
+    }
+  ]
+}

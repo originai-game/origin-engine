@@ -6,7 +6,7 @@ Module [`terrain`](../terrain.md) · [index](../index.md)
 
 ### `og.TerrainStamp` (component)
 
-Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres of the ground's surface (above or below), takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve or hole the ground under it (og.terrain.stamp) and make it solid with an og.Collider naming the same geometry.
+Draws a mesh as part of a loaded terrain (a cliff, arch or overhang), placed by the entity's world transform. Within `blend` metres of the ground's surface it takes the ground's look and normal, so it meets it without a seam; past that its faces take the layers by their own slope and altitude rules (biplanar where steep), never a surfaceOnly layer under the ground, and they see only the sky the ground around them leaves (a cave is dark inside but by its openings). Drawn with the og.Terrain of the same data; carve the ground under it (og.terrain.stamp) and collide it with an og.Collider.
 
 Token `og.TerrainStamp`, registered under the schema name `og.TerrainStamp`; its value type is `TerrainStamp`.
 
@@ -19,7 +19,7 @@ Token `og.TerrainStamp`, registered under the schema name `og.TerrainStamp`; its
 | `castShadows` | `boolean` | `true` | — | — | — | Cast shadows (with its terrain's own castShadows). |
 
 ```rust
-/// Draws a mesh as part of a loaded terrain: a cliff, arch or overhang the height field cannot make, placed by the entity's world transform. It is shaded with the terrain's own layers and rules (by its own normal: grass on its top, rock on its walls, biplanar where steep) and, within `blend` metres of the ground's surface (above or below), takes the ground's look and normal, so it meets the terrain without a seam. Drawn with the og.Terrain drawing the same data. Only drawn: carve or hole the ground under it (og.terrain.stamp) and make it solid with an og.Collider naming the same geometry.
+/// Draws a mesh as part of a loaded terrain (a cliff, arch or overhang), placed by the entity's world transform. Within `blend` metres of the ground's surface it takes the ground's look and normal, so it meets it without a seam; past that its faces take the layers by their own slope and altitude rules (biplanar where steep), never a surfaceOnly layer under the ground, and they see only the sky the ground around them leaves (a cave is dark inside but by its openings). Drawn with the og.Terrain of the same data; carve the ground under it (og.terrain.stamp) and collide it with an og.Collider.
 #[og::component]
 pub struct TerrainStamp {
     /// The terrain (og.terrain.load's TerrainInfo.data).

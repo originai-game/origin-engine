@@ -813,7 +813,6 @@ row!(
     /// One layer: its textures (ranges of `strings`; [`NONE`] for none),
     /// or with the terrain's arrays its layers of them, and og-render's
     /// `TerrainLayer` fields.
-    /// v4: `displacement`; v5: `cell_variation`.
     TerrainLayerRow, "og.Terrain.layer" {
         albedo_at: u32,
         albedo_len: u32,
@@ -845,6 +844,14 @@ row!(
         displacement: f32,
         /// Each cell's own tone (og-render's `TerrainLayer::cell_variation`).
         cell_variation: f32,
+        /// og-render's `TerrainLayer::surface_only` (0 or 1).
+        surface_only: u32,
+        /// og-render's `TerrainLayer::detail` and `detail_strength`.
+        detail: f32,
+        detail_strength: f32,
+        /// og-render's `TerrainLayer::far` and `far_distance`.
+        far: f32,
+        far_distance: f32,
     }
 );
 
