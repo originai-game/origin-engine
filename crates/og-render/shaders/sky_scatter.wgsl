@@ -174,17 +174,20 @@ fn air_path(d: vec3<f32>, sun: vec3<f32>, moon: vec3<f32>, moon_light: vec3<f32>
 // unit `sun` with light `sun_light` (its colour at illuminance 1) and the
 // moon along unit `moon` with `moon_light` (zero: none). The moonlit sky is the same scattering of
 // the moon's light (Jensen et al., "A Physically-Based Night Sky Model",
-// 2001, §4): the day's blue, dim, brightest round the moon.
-fn physical_sky_lit(d: vec3<f32>, sun: vec3<f32>, sun_light: vec3<f32>, moon: vec3<f32>, moon_light: vec3<f32>, h0: f32, steps: u32) -> vec3<f32> {
+// 2001, §4): the day's blue, dim, brightest round the moon. `ground` is the
+// ground's light besides: rgb the sky's on it (irradiance over pi, in the
+// result's units), w the share of the sun and the moon that reaches it. The
+// clear sky's ground, Hillaire's, is (0, 0, 0, 1): the open sun alone.
+fn physical_sky_lit(d: vec3<f32>, sun: vec3<f32>, sun_light: vec3<f32>, moon: vec3<f32>, moon_light: vec3<f32>, ground: vec4<f32>, h0: f32, steps: u32) -> vec3<f32> {
   let bottom = SCATTER[3].x;
   let height = max(h0, 0.001);
   let o = vec3<f32>(0.0, bottom + height, 0.0);
   let top = scatter_sphere(height, d, SCATTER[3].y);
   if (top.z < 0.5) { return vec3<f32>(0.0); }
-  let ground = scatter_sphere(height, d, bottom);
-  let hits = ground.z > 0.5 && ground.x > 0.0;
+  let hit = scatter_sphere(height, d, bottom);
+  let hits = hit.z > 0.5 && hit.x > 0.0;
   let start = max(top.x, 0.0);
-  let end = select(top.y, ground.x, hits);
+  let end = select(top.y, hit.x, hits);
   if (end <= start) { return vec3<f32>(0.0); }
   let moonlit = max(moon_light.r, max(moon_light.g, moon_light.b)) > 0.0;
   let phases = scatter_phases(dot(d, sun));
@@ -208,8 +211,9 @@ fn physical_sky_lit(d: vec3<f32>, sun: vec3<f32>, sun_light: vec3<f32>, moon: ve
     l += t * scattered * (1.0 - seg) / x.ext;
     t *= seg;
   }
+  l *= SCATTER[3].w;
   if (hits) {
-    let p = o + d * ground.x;
+    let p = o + d * hit.x;
     let up = p / length(p);
     let mu = dot(up, sun);
     var lit = scatter_sun_transmittance(bottom, mu) * max(mu, 0.0) * sun_light;
@@ -217,9 +221,9 @@ fn physical_sky_lit(d: vec3<f32>, sun: vec3<f32>, sun_light: vec3<f32>, moon: ve
       let mu_moon = dot(up, moon);
       lit += scatter_sun_transmittance(bottom, mu_moon) * max(mu_moon, 0.0) * moon_light;
     }
-    l += t * lit * SCATTER[4].rgb / PI;
+    l += t * SCATTER[4].rgb * (lit * (ground.w * SCATTER[3].w / PI) + ground.rgb);
   }
-  return l * SCATTER[3].w;
+  return l;
 }
 
 // The sun's light seen along `d` from `h0` km up (the disc's colour).

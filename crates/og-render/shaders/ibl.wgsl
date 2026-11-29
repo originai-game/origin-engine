@@ -52,7 +52,7 @@ fn looked_sky(d: vec3<f32>) -> vec3<f32> {
     // The physical sky from the look's altitude (sky.wgsl's sky_physical_look
     // without the stars and the moon's disc).
     let h0 = params.scatter[3].z;
-    let sky = physical_sky_lit(d, sun, params.look[4].yzw, params.moon[0].xyz, params.moon[1].rgb, h0, 16u) + params.scatter[5].rgb;
+    let sky = physical_sky_lit(d, sun, params.look[4].yzw, params.moon[0].xyz, params.moon[1].rgb, vec4<f32>(0.0, 0.0, 0.0, 1.0), h0, 16u) + params.scatter[5].rgb;
     let disc = smoothstep(params.look[3].x, params.look[3].y, dot(d, sun)) * params.look[3].z;
     return sky * params.look[1].w + params.look[4].yzw * physical_sun(d, h0) * disc;
   }

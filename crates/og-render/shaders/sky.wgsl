@@ -173,6 +173,40 @@ fn sky_view_lut_sample(d: vec3<f32>, h0: f32) -> vec3<f32> {
   return textureSampleLevel(sky_view_lut, ibl_sampler, vec2<f32>(u, v), 0.0).rgb;
 }
 
+// How much of the sky's light reaches the air under a cloud layer the viewer is under (cloud_under: the gaps, and
+// what a slab of the layer lets through), as the march lights the air between the eye and a base; 1 without clouds
+// and over the layer.
+fn sky_air_light() -> f32 {
+  let c = frame.clouds;
+  if (c[3].w < 0.5 || cloud_viewer() >= c[0].z) { return 1.0; }
+  return cloud_under();
+}
+
+// The share of the light the air scatters along unit `d` that it scatters under the cloud layer: a ray over the
+// horizon runs (base - eye) / sin(elevation) under it, of a clear day's horizontal in-scatter, which the air gathers
+// over some 50 km (its extinction near the ground: Rayleigh's green and a clear day's aerosols, about 0.02 per km);
+// a ray under the horizon runs under it to the ground. Low rays are lit as the air under the cover is, the zenith's
+// as the open air over it, with no step at the horizon between the sky and the ground beyond the land.
+fn sky_air_under(d: vec3<f32>) -> f32 {
+  let rise = max(frame.clouds[0].z - cloud_viewer(), 0.0);
+  return 1.0 - exp(-rise / (max(d.y, 1e-4) * 50000.0));
+}
+
+// The light on the physical sky's ground (sky_scatter.wgsl physical_sky_lit `ground`), as the world's own ground
+// takes it under the clouds: the sun as the cover dims it (frame.clouds[4].y, Clouds::light) and, where the clouds
+// cast shadows, by the share of the field their shadows leave lit (cloud_shadow on average: cloud_under); and the
+// clear sky's light from overhead as much of it as the cover lets under it, as cloud_ground lights it. The sun's
+// share is over the air's (sky_air_light), by which the sun and the moon passed in are dimmed. Without clouds, the
+// open sun alone.
+fn sky_ground_light(air: f32) -> vec4<f32> {
+  let c = frame.clouds;
+  if (c[3].w < 0.5) { return vec4<f32>(0.0, 0.0, 0.0, 1.0); }
+  let under = cloud_under();
+  let shade = select(1.0, 1.0 - c[11].y * (1.0 - under), c[11].x > 0.0);
+  let sky = clear_sky_light(vec3<f32>(0.0, 1.0, 0.0)) * under / max(frame.sky_horizon.w, 1e-4);
+  return vec4<f32>(sky, c[4].y * shade / max(air, 1e-4));
+}
+
 // The look drawn by the physical sky (sky_scatter.wgsl): the scattered
 // sunlight and moonlight, the disc reddened by the air it crosses, the
 // night's floor, then the stars and the moon as sky_look draws them.
@@ -183,11 +217,21 @@ fn sky_physical_look(d: vec3<f32>) -> vec3<f32> {
   let light = frame.sky_glow.yzw;
   let moon_light = sky_moon_light();
   let moon_dir = select(sun, normalize(frame.sky_moon.xyz), frame.sky_moon.w > 0.0);
+  // Under the horizon the ray crosses the air under the clouds to the sky's ground, both lit as the world's own air
+  // and ground are (sky_air_light, sky_ground_light), so it is marched here: the view LUT bakes the clear sky's,
+  // lit by the open sun, which under a closing deck drew a plain beyond the land brighter than the sky over it.
+  let bottom = frame.sky_scatter[3].x;
+  let below = asin(up) < -atan2(sqrt(h0 * (2.0 * bottom + h0)), bottom);
+  let open_air = mix(1.0, sky_air_light(), sky_air_under(d));
   var raw_sky: vec3<f32>;
-  if (sky_params.lut.x >= 0.0 && frame.time.y == sky_params.lut.y && abs(h0 - sky_params.lut.x) < 0.05 && textureDimensions(sky_view_lut).x > 1u) {
-    raw_sky = sky_view_lut_sample(d, h0);
+  if (!below && sky_params.lut.x >= 0.0 && frame.time.y == sky_params.lut.y && abs(h0 - sky_params.lut.x) < 0.05 && textureDimensions(sky_view_lut).x > 1u) {
+    raw_sky = sky_view_lut_sample(d, h0) * open_air;
+  } else if (!below) {
+    raw_sky = physical_sky_lit(d, sun, light, moon_dir, moon_light, vec4<f32>(0.0, 0.0, 0.0, 1.0), h0, 24u) * open_air;
   } else {
-    raw_sky = physical_sky_lit(d, sun, light, moon_dir, moon_light, h0, 24u);
+    let air = sky_air_light();
+    let ground = sky_ground_light(air);
+    raw_sky = physical_sky_lit(d, sun, light * air, moon_dir, moon_light * air, ground, h0, 24u);
   }
   let sky = sky_rolloff((raw_sky + frame.sky_scatter[5].rgb) * frame.sky_horizon.w, 0.6, 0.8);
   // Composite the solar radiance after atmospheric scattering, as in
