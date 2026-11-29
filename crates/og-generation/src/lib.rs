@@ -96,31 +96,17 @@ fn fbm(d: &wire::FbmDesc) -> Fbm {
     }
 }
 
-/// Evaluates `FbmDesc` with optional multi-octave domain warping.
+/// Evaluates `FbmDesc` with its domain warp (og-core's `Fbm::at_warped`).
 fn eval_fbm(d: &wire::FbmDesc, x: f32, y: f32, z: f32) -> f32 {
-    let base = fbm(d);
-    let flat = !d.three_d;
-    if d.warp == 0.0 {
-        return base.at(x, y, z, flat);
-    }
-    let wf = d.frequency * d.warp_frequency;
-    let warp_octaves = d.warp_octaves;
-    let warp_gen = |offset: u32| Fbm {
-        seed: d.seed.wrapping_add(offset),
-        kind: NoiseKind::Simplex,
-        octaves: warp_octaves,
-        frequency: wf,
-        lacunarity: d.lacunarity,
-        gain: d.gain,
-    };
-    let wx = warp_gen(0x517c_c1b7).at(x, y, z, flat);
-    let wy = warp_gen(0x27d4_eb2d).at(x, y, z, flat);
-    let wz = if flat {
-        0.0
-    } else {
-        warp_gen(0x1656_67b1).at(x, y, z, false)
-    };
-    base.at(x + wx * d.warp, y + wy * d.warp, z + wz * d.warp, flat)
+    fbm(d).at_warped(
+        x,
+        y,
+        z,
+        !d.three_d,
+        d.warp,
+        d.warp_frequency,
+        d.warp_octaves,
+    )
 }
 
 pub fn og_procgen_noise(desc: &[u8], x: f64, y: f64, z: f64) -> Result<f32, String> {
@@ -254,18 +240,19 @@ pub fn og_procgen_noise_grid(desc: Option<&[u8]>) -> Result<Vec<f32>, String> {
             "desc.x, desc.y and desc.z must be finite and desc.step finite and at least 0".into(),
         );
     }
-    if d.noise.warp == 0.0 {
-        return Ok(fbm(&d.noise).grid(w, h, d.x, d.y, d.step, d.z, !d.noise.three_d));
-    }
-    let mut out = Vec::with_capacity((w as usize) * (h as usize));
-    for j in 0..h {
-        let py = d.y + j as f32 * d.step;
-        for i in 0..w {
-            let px = d.x + i as f32 * d.step;
-            out.push(eval_fbm(&d.noise, px, py, d.z));
-        }
-    }
-    Ok(out)
+    let n = &d.noise;
+    Ok(fbm(n).grid_warped(
+        w,
+        h,
+        d.x,
+        d.y,
+        d.step,
+        d.z,
+        !n.three_d,
+        n.warp,
+        n.warp_frequency,
+        n.warp_octaves,
+    ))
 }
 
 pub fn og_procgen_poisson_disk(desc: Option<&[u8]>) -> Result<Vec<Vec2>, String> {

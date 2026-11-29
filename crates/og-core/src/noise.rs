@@ -638,8 +638,10 @@ impl Fbm {
         if norm > 0.0 { sum / norm } else { 0.0 }
     }
 
-    /// Domain-warped fractal sum: offsets the input coordinate by a secondary
-    /// noise field scaled by `warp_strength` and `warp_scale` before evaluating.
+    /// Domain-warped fractal sum: offsets the input coordinate by
+    /// `warp_strength` times a simplex fractal sum of `warp_octaves` octaves
+    /// at `warp_scale` times this frequency (this lacunarity and gain), one
+    /// per axis on its own derived seed, before evaluating.
     #[allow(clippy::too_many_arguments)]
     pub fn at_warped(
         &self,
@@ -649,28 +651,24 @@ impl Fbm {
         flat: bool,
         warp_strength: f32,
         warp_scale: f32,
+        warp_octaves: u32,
     ) -> f32 {
         if warp_strength == 0.0 {
             return self.at(x, y, z, flat);
         }
-        let wf = self.frequency * warp_scale;
-        let s1 = self.seed.wrapping_add(0x517c_c1b7);
-        let s2 = self.seed.wrapping_add(0x27d4_eb2d);
-        let s3 = self.seed.wrapping_add(0x1656_67b1);
-        let wx = if flat {
-            simplex2(s1, x * wf, y * wf)
-        } else {
-            simplex3(s1, x * wf, y * wf, z * wf)
+        let warp = |offset: u32| Fbm {
+            seed: self.seed.wrapping_add(offset),
+            kind: NoiseKind::Simplex,
+            octaves: warp_octaves,
+            frequency: self.frequency * warp_scale,
+            ..*self
         };
-        let wy = if flat {
-            simplex2(s2, x * wf, y * wf)
-        } else {
-            simplex3(s2, x * wf, y * wf, z * wf)
-        };
+        let wx = warp(0x517c_c1b7).at(x, y, z, flat);
+        let wy = warp(0x27d4_eb2d).at(x, y, z, flat);
         let wz = if flat {
             0.0
         } else {
-            simplex3(s3, x * wf, y * wf, z * wf)
+            warp(0x1656_67b1).at(x, y, z, false)
         };
         self.at(
             x + wx * warp_strength,
@@ -759,7 +757,7 @@ impl Fbm {
         z: f32,
         flat: bool,
     ) -> Vec<f32> {
-        self.grid_warped(width, height, x0, y0, step, z, flat, 0.0, 1.0)
+        self.grid_warped(width, height, x0, y0, step, z, flat, 0.0, 1.0, 1)
     }
 
     /// Domain-warped `width` × `height` grid, row-major from `(x0, y0)`.
@@ -775,6 +773,7 @@ impl Fbm {
         flat: bool,
         warp_strength: f32,
         warp_scale: f32,
+        warp_octaves: u32,
     ) -> Vec<f32> {
         let total = (u64::from(width) * u64::from(height)) as usize;
         let mut out = Vec::with_capacity(total);
@@ -782,7 +781,7 @@ impl Fbm {
             let py = y0 + j as f32 * step;
             for i in 0..width {
                 let px = x0 + i as f32 * step;
-                out.push(self.at_warped(px, py, z, flat, warp_strength, warp_scale));
+                out.push(self.at_warped(px, py, z, flat, warp_strength, warp_scale, warp_octaves));
             }
         }
         out
