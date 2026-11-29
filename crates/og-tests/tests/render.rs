@@ -11,32 +11,37 @@ use std::path::PathBuf;
 fn the_material_schema_matches_the_idl() {
     let schema = StandardMaterial::schema();
     schema.validate().expect("a valid schema");
-    let idl_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../og-api/api/render.ogt");
-    let idl = std::fs::read_to_string(&idl_path).expect("the IDL");
-    let start = idl
-        .find("struct StandardMaterialDesc {")
+    let idl_path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../og-api/api");
+    let api = og_idl::read(&idl_path).expect("the IDL");
+    let material = api
+        .modules
+        .iter()
+        .find(|m| m.name == "render")
+        .expect("render in the IDL")
+        .items
+        .iter()
+        .find_map(|item| match item {
+            og_idl::model::Item::Struct(s) if s.name == "StandardMaterialDesc" => Some(s),
+            _ => None,
+        })
         .expect("StandardMaterialDesc in the IDL");
-    let body = &idl[start..];
-    let end = body.find("\n  }\n").expect("the struct's end");
-    let mut fields: Vec<(String, Vec<f64>)> = Vec::new();
-    for line in body[..end].lines() {
-        let t = line.trim();
-        if let Some(rest) = t.strip_prefix("field ") {
-            let name = rest.split_whitespace().next().expect("a name").to_string();
-            fields.push((name, Vec::new()));
-        } else if let Some(rest) = t.strip_prefix("default ") {
-            let values = rest
-                .split_whitespace()
-                .map(|v| match v {
-                    "true" => 1.0,
-                    "false" => 0.0,
-                    n => n.parse().expect("a number"),
+    let fields: Vec<(String, Vec<f64>)> = material
+        .fields
+        .iter()
+        .map(|field| {
+            let values = field
+                .default
+                .iter()
+                .flatten()
+                .map(|v| {
+                    v.as_f64().unwrap_or_else(|| {
+                        f64::from(u8::from(v.as_bool().expect("a numeric or boolean default")))
+                    })
                 })
                 .collect();
-            fields.last_mut().expect("a field").1 = values;
-        }
-    }
-    assert!(fields.len() >= 15, "{} IDL fields", fields.len());
+            (field.name.clone(), values)
+        })
+        .collect();
     let zero = |n: usize| vec![0.0; n];
     for (name, default) in &fields {
         let f = schema

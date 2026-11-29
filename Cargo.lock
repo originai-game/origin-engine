@@ -3972,6 +3972,7 @@ dependencies = [
  "og-core",
  "og-css",
  "og-env",
+ "og-idl",
  "og-probe",
  "og-render",
  "og-shape",
