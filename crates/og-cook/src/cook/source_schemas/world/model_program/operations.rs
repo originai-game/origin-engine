@@ -362,6 +362,10 @@ pub enum BasicOperation {
         levels: Option<Count>,
         sharp: Option<Names>,
     },
+    Tessellate {
+        id: Id,
+        levels: Option<Count>,
+    },
     Displace {
         id: Id,
         noise: Option<Noise>,

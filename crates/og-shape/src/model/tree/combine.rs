@@ -443,6 +443,12 @@ impl Model {
         self.edit(id, |s, _| Ok(crate::edit::subdivide(s, d)?))
     }
 
+    /// Splits the part's triangles at their midpoints, its shape unmoved
+    /// ([`crate::edit::tessellate`]).
+    pub fn tessellate(&mut self, id: Id, levels: u32) -> Result<(), ModelError> {
+        self.edit(id, |s, _| Ok(crate::edit::tessellate(s, levels)?))
+    }
+
     /// Chamfers on named edges ([`crate::bevel::chamfer`]).
     pub fn chamfer(&mut self, id: Id, d: &Chamfer) -> Result<(), ModelError> {
         self.edit(id, |s, _| Ok(crate::bevel::chamfer(s, d)?))

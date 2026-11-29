@@ -1,0 +1,8 @@
+{
+  "added": [
+    {
+      "member": "file.model-program: tessellate",
+      "summary": "`{op: \"tessellate\", id, levels}` splits every triangle into four at its edges' midpoints, levels times, carrying faces, names, UVs and colours: more vertices for displace on a faceted part without moving its facets (subdivide stays Catmull–Clark and rounds the cage). displace's documentation now points to tessellate."
+    }
+  ]
+}

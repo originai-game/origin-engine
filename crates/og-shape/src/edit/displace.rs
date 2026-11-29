@@ -5,9 +5,10 @@
 //! integer lattice, hashed with the seed. Its arithmetic is `+ - * /`,
 //! `floor` and one square root per normal, each correctly rounded, in a
 //! fixed order, so the same solid and desc give the same bytes on every
-//! host. It moves vertices and adds none: subdivide the part first
-//! (a `sphere` or a `box` with `subdivide`) until its edges are shorter
-//! than about a quarter of `scale`.
+//! host. It moves vertices and adds none: tessellate the part first
+//! ([`super::tessellate`], which keeps its facets where they are; not
+//! `subdivide`, which rounds them) until its edges are shorter than about
+//! a quarter of `scale`.
 
 use super::*;
 

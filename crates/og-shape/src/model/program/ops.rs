@@ -183,6 +183,7 @@ pub const OPS: &[(&str, &[&str])] = &[
     ("shell", &["id", "thickness", "open"]),
     ("dent", &["id", "at", "radius", "depth"]),
     ("subdivide", &["id", "levels", "sharp"]),
+    ("tessellate", &["id", "levels"]),
     (
         "displace",
         &[

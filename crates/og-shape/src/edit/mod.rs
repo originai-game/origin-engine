@@ -11,6 +11,7 @@
 //! | [`seat`] | cut the volume a part fills | `cut`, `<part>.*` |
 //! | [`shell`] | cut a solid offset inside the surface | `cut`, `shell.*` |
 //! | [`dent`] | press the surface in, subdividing where needed | `dent` on moved faces |
+//! | [`tessellate`] | split every triangle into four at its midpoints, the shape unmoved | none |
 //! | [`displace`] | move the surface along its normals by noise (fbm, ridged, craters) | none |
 //! | [`merge`] | append, no boolean | faces as given |
 
@@ -34,6 +35,7 @@ mod pocket;
 mod seat;
 mod shell;
 mod split;
+mod tessellate;
 pub use dent::*;
 pub use displace::{Displace, MAX_OCTAVES, Noise, displace, displace_report};
 pub use hole::*;
@@ -42,6 +44,7 @@ pub use pocket::*;
 pub use seat::*;
 pub use shell::*;
 pub use split::*;
+pub use tessellate::{MAX_TESSELLATE, split4, tessellate, tessellate_mesh};
 
 /// Why an edit could not be honoured.
 #[derive(Clone, Debug, PartialEq)]

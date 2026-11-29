@@ -822,6 +822,10 @@ pub(crate) fn dispatch(m: &mut Model, a: &Args) -> Result<(Value, bool), ModelEr
                 let r = m.displace(a.id("id")?, &d)?;
                 Ok((json!({"crossingPairs": r.crossing_pairs}), true))
             }
+            "tessellate" => {
+                m.tessellate(a.id("id")?, a.u32_or("levels", 0)?)?;
+                Ok((none(), true))
+            }
             "subdivide" => {
                 let d = Subdivide {
                     levels: a.u32_or("levels", 0)?,
