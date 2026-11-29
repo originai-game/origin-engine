@@ -91,8 +91,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Focus.ring",
-        "the ring a control shows while a keyboard or pad focuses it, unless its own classes style focus-visible",
-        "outline-regular outline-focus -outline-offset-2",
+        "the ring a control shows while a keyboard or pad focuses it, unless its own classes style focus-visible: outside the part, a gap off it, so it reads on a filled button and never crosses a label (a drawn part's ring is its silhouette, grown)",
+        "outline-thick outline-focus outline-offset-2",
     ),
     (
         "Button.plate",
@@ -197,12 +197,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Checkbox.indicator",
         "a checkbox's box; checked: and indeterminate: follow the checkbox",
-        "flex items-center justify-center size-5 shrink-0 rounded-control bg-fill-strong inset-ring-regular inset-ring-border-strong text-accent-fg transition duration-instant group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50",
+        "flex items-center justify-center size-5 shrink-0 rounded-control bg-fill-strong inset-ring-regular inset-ring-rim-strong text-accent-fg transition duration-instant group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50",
     ),
     (
         "Radio.indicator",
         "a radio's circle; checked: follows the radio",
-        "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong inset-ring-regular inset-ring-border-strong transition duration-instant group-hover/radio:inset-ring-accent group-active/radio:scale-press checked:inset-ring-accent disabled:opacity-50",
+        "flex items-center justify-center size-5 shrink-0 rounded-capsule bg-fill-strong inset-ring-regular inset-ring-rim-strong transition duration-instant group-hover/radio:inset-ring-accent group-active/radio:scale-press checked:inset-ring-accent disabled:opacity-50",
     ),
     (
         "Radio.dot",
@@ -212,7 +212,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Switch.track",
         "a switch's track; checked: follows the switch",
-        "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong inset-ring-hairline inset-ring-border-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:bg-accent checked:inset-ring-0 disabled:opacity-50",
+        "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:bg-accent checked:inset-ring-0 disabled:opacity-50",
     ),
     (
         "Switch.thumb",
@@ -251,12 +251,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Toggle.item",
-        "a toggle button, alone or in a toggle group; aria-pressed: is on",
-        "flex-row items-center justify-center gap-2 min-h-11 min-w-11 px-3 rounded-control text-sm font-semibold text-fg-muted transition duration-instant hover:bg-hover hover:text-fg active:bg-pressed aria-pressed:bg-layer-4 aria-pressed:text-fg aria-pressed:shadow-raise disabled:text-fg-subtle",
+        "a toggle button, alone or in a toggle group, and a segmented control's segment; aria-pressed: is a toggle that is on, checked: the chosen segment",
+        "flex-row items-center justify-center gap-2 min-h-11 min-w-11 px-3 rounded-control text-sm font-semibold text-fg-muted transition duration-instant hover:bg-hover hover:text-fg active:bg-pressed aria-pressed:bg-layer-4 aria-pressed:text-fg aria-pressed:shadow-raise checked:bg-layer-4 checked:text-fg checked:shadow-raise disabled:text-fg-subtle",
     ),
     (
         "ToggleGroup.frame",
-        "a toggle group's box: a segmented control's well",
+        "a toggle group's and a segmented control's box: the well their items sit in",
         "flex-row items-stretch gap-0.5 p-0.5 rounded-field bg-layer-2 inset-ring-hairline inset-ring-border",
     ),
     (
@@ -287,7 +287,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "NumberInput.frame",
         "a number input's box, around its field and steppers",
-        "flex-row items-center rounded-field bg-well inset-ring-hairline inset-ring-border focus-within:inset-ring-regular focus-within:inset-ring-accent disabled:opacity-50",
+        "flex-row items-center rounded-field bg-well inset-ring-hairline inset-ring-well-rim focus-within:inset-ring-regular focus-within:inset-ring-accent disabled:opacity-50",
     ),
     (
         "NumberInput.field",
@@ -297,7 +297,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "NumberInput.step",
         "a number input's decrement and increment buttons",
-        "flex items-center justify-center size-11 shrink-0 rounded-control text-lg font-bold text-fg-muted transition duration-instant hover:bg-hover hover:text-fg active:bg-pressed disabled:text-fg-subtle",
+        "flex items-center justify-center size-11 shrink-0 rounded-control text-lg font-bold text-fg-muted transition duration-instant hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg focus-visible:inset-ring-regular focus-visible:inset-ring-focus active:bg-pressed disabled:text-fg-subtle disabled:opacity-40",
     ),
     (
         "Dialog.frame",
@@ -405,9 +405,24 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "inset-ring-hairline inset-ring-danger",
     ),
     (
+        "Toast.mark",
+        "the mark at the head of a toast with a tone, so its tone is not hue alone: a check or an alert, in the tone's ink",
+        "size-5 shrink-0",
+    ),
+    (
+        "Toast.mark.success",
+        "the check of a toast saying something went well",
+        "text-success",
+    ),
+    (
+        "Toast.mark.danger",
+        "the alert of a toast saying something failed",
+        "text-danger",
+    ),
+    (
         "Select.trigger",
         "a select's button, showing its value",
-        "flex-row items-center justify-between gap-2 min-h-11 px-3 rounded-field bg-well inset-ring-hairline inset-ring-border text-fg transition duration-instant hover:inset-ring-border-strong active:bg-pressed aria-expanded:inset-ring-accent aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger disabled:text-fg-subtle disabled:opacity-50",
+        "flex-row items-center justify-between gap-2 min-h-11 px-3 rounded-field bg-well inset-ring-hairline inset-ring-well-rim text-fg transition duration-instant hover:inset-ring-rim-strong active:bg-pressed aria-expanded:inset-ring-accent aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger disabled:text-fg-subtle disabled:opacity-50",
     ),
     (
         "Select.list",
@@ -422,7 +437,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Collapsible.trigger",
         "what a collapsible's or accordion item's header presses",
-        "flex-row items-center justify-between gap-2 min-h-11 px-3 text-fg font-semibold hover:bg-hover active:bg-pressed disabled:text-fg-subtle disabled:opacity-50",
+        "flex-row items-center justify-between gap-2 min-h-11 px-3 rounded-control text-fg font-semibold hover:bg-hover active:bg-pressed disabled:text-fg-subtle disabled:opacity-50",
     ),
     (
         "Collapsible.chevron",
@@ -442,7 +457,7 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Progress.track",
         "a progress bar's track; its indicator is Progress.fill",
-        "w-full h-2 overflow-hidden rounded-capsule bg-fill-strong shadow-sunk",
+        "w-full h-2 overflow-hidden rounded-capsule bg-track shadow-sunk",
     ),
     (
         "Progress.fill",
@@ -526,8 +541,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Hint.bar",
-        "the footer of input hints a full-screen built-in shows (A Select · B Back): its type and spacing",
-        "flex-row flex-wrap items-center gap-x-6 gap-y-1 text-base font-semibold text-fg text-shadow-xs text-shadow-bg",
+        "the footer of input hints a full-screen built-in shows (A Select · B Back): its type and spacing, on the well a tag stands in, so the words read over any picture",
+        "flex-row flex-wrap items-center gap-x-5 gap-y-1 w-fit max-w-full px-3.5 py-1 rounded-capsule bg-well text-base font-semibold text-fg",
     ),
     (
         "Hint.item",
@@ -1216,12 +1231,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Field.frame",
         "a text field or input's box (an Input's own, by default): its focus, invalid value, read-only and disabled states",
-        "min-h-11 px-3 py-2 rounded-field bg-well text-base text-fg inset-ring-hairline inset-ring-border placeholder:text-fg-subtle data-readonly:bg-transparent aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger focus:inset-ring-regular focus:inset-ring-accent disabled:opacity-50 disabled:inset-ring-border",
+        "min-h-11 px-3 py-2 rounded-field bg-well text-base text-fg inset-ring-hairline inset-ring-well-rim placeholder:text-fg-subtle data-readonly:bg-transparent data-readonly:inset-ring-border aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger focus:inset-ring-regular focus:inset-ring-accent focus-visible:inset-ring-thick focus-visible:inset-ring-focus disabled:opacity-50 disabled:inset-ring-well-rim",
     ),
     (
         "Field.area",
         "a multi-line text field's box (an Input with multiline or rows, by default), in the same states",
-        "min-h-11 px-3 py-2 rounded-field bg-well text-base text-fg inset-ring-hairline inset-ring-border placeholder:text-fg-subtle data-readonly:bg-transparent aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger focus:inset-ring-regular focus:inset-ring-accent disabled:opacity-50 disabled:inset-ring-border",
+        "min-h-11 px-3 py-2 rounded-field bg-well text-base text-fg inset-ring-hairline inset-ring-well-rim placeholder:text-fg-subtle data-readonly:bg-transparent data-readonly:inset-ring-border aria-invalid:inset-ring-regular aria-invalid:inset-ring-danger focus:inset-ring-regular focus:inset-ring-accent focus-visible:inset-ring-thick focus-visible:inset-ring-focus disabled:opacity-50 disabled:inset-ring-well-rim",
     ),
     (
         "Field.label",

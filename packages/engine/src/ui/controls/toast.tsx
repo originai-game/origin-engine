@@ -21,8 +21,8 @@ export interface ToastStackOptions {
  * The toast stack's primitive (ui-sdk's `toastPrimitive`): `Root` (the
  * region at the top of the screen, which passes presses through between
  * toasts), `Toast` (one toast, keyed by `id`: announced as it arrives, a
- * `status` or a danger one's `alert`; a swipe sideways or up dismisses it) and `Close` (its dismiss button, keyed by the
- * toast's `id`).
+ * `status` or a danger one's `alert`; a swipe sideways or up dismisses it), `Mark` (a toned toast's
+ * check or alert, so its tone is not hue alone) and `Close` (its dismiss button, keyed by the toast's `id`).
  */
 export const ToastPrimitive = definePrimitive({
   name: "Toast",
@@ -49,6 +49,13 @@ export const ToastPrimitive = definePrimitive({
         },
       },
     }),
+    mark: slot<{ tone?: ToastItem["tone"] }>({
+      render: "icon",
+      present: (_s, p) => p.props.tone !== undefined,
+      variant: (_s, p) => p.props.tone,
+      variants: ["success", "danger"],
+      attrs: (_s, p) => ({ name: p.props.tone === "danger" ? "alert" : "check" }),
+    }),
     close: slot<{ id: string }>({
       role: "button",
       focus: "self",
@@ -68,8 +75,8 @@ export interface ToastStackProps extends ToastStackOptions {
 /**
  * Short messages that come and go at the top of the screen (NSH base's
  * `ToastStack` and `Toast`), the `ToastPrimitive` dressed by the pack:
- * each enters and leaves by `Toast.frame`, and the stack (`Toast.stack`)
- * clears the top safe area. A game puts it on the `toast` layer.
+ * each enters and leaves by `Toast.frame`, a toned one leads with its mark
+ * (`Toast.mark`), and the stack (`Toast.stack`) clears the top safe area. A game puts it on the `toast` layer.
  */
 export function ToastStack(props: ToastStackProps): UiChild {
   return (
@@ -77,6 +84,7 @@ export function ToastStack(props: ToastStackProps): UiChild {
       <For each={props.toasts} key={(t) => t.id}>
         {(t) => (
           <ToastPrimitive.Toast id={t().id} tone={t().tone}>
+            <ToastPrimitive.Mark tone={t().tone} />
             <View class="flex-col min-w-0 grow">
               <Text class="font-semibold truncate">{t().title}</Text>
               <Show when={t().description}>

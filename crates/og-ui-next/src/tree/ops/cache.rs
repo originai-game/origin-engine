@@ -427,12 +427,22 @@ impl Tree {
         // its focus (they read `focus-visible:`) or draw an outline.
         // (An entry that reads a combination of states tracks them all, so
         // whether focus-visible changes its record is asked directly.)
+        // The ring lies outside the control, on what the control stands on,
+        // so its colour is the focus colour of that ground's scheme: the
+        // parent's, where a part fixes a scheme of its own (a white plastic
+        // panel in a dark page).
         if states & FOCUS_VISIBLE != 0
             && record.skin.outline.width == 0.0
             && *self.classes.record(class, states & !FOCUS_VISIBLE, data) == record
         {
             let ring = self.classes.get("@Focus.ring", "");
-            record.skin.outline = self.classes.record(ring, 0, 0).skin.outline;
+            let parent = self.els[e as usize].parent;
+            let ground = if parent != NONE && self.els[parent as usize].other {
+                crate::classes::OTHER_SCHEME
+            } else {
+                0
+            };
+            record.skin.outline = self.classes.record(ring, ground, 0).skin.outline;
         }
         if let Some(w) = self.els[e as usize].image.as_ref().and_then(|im| im.wipe) {
             record.skin.image.wipe = w;

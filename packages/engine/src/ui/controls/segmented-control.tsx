@@ -42,16 +42,17 @@ export const SegmentedControlPrimitive = definePrimitive({
   },
   slots: (slot) => ({
     root: slot({
+      pack: "ToggleGroup.frame",
       role: "radiogroup",
-      class: "flex-row items-stretch gap-0.5 p-0.5 rounded-field bg-layer-2 inset-ring-hairline inset-ring-border",
+      // Equal columns as wide as the longest label needs: a segment never truncates while its row has room.
+      class: "grid grid-flow-col auto-cols-fr",
       attrs: (s) => ({ disabled: s.disabled }),
       use: (api) => [api.nav.region],
     }),
     item: slot<{ value: string; disabled?: boolean | undefined }>({
+      pack: "Toggle.item",
       role: "radio",
       focus: "roving",
-      class:
-        "grow basis-0 flex-row items-center justify-center gap-2 min-h-11 min-w-11 px-3 rounded-control text-sm font-semibold text-fg-muted transition duration-instant hover:bg-hover hover:text-fg active:bg-pressed checked:bg-layer-4 checked:text-fg checked:shadow-raise disabled:text-fg-subtle",
       attrs: (s, p) => ({ haptic: "tick", disabled: s.disabled || p.props.disabled }),
       use: (api) => [api.group.item],
     }),
@@ -72,8 +73,8 @@ export interface SegmentedControlProps extends SegmentedControlOptions {
 /**
  * One of a few options, side by side in a well (ui-sdk's
  * `SegmentedControl`, rune-kit's segmented control), the
- * `SegmentedControlPrimitive` dressed by the pack (`SegmentedControl.root`,
- * `SegmentedControl.item`, `checked:` on the chosen one).
+ * `SegmentedControlPrimitive` dressed by the pack as a toggle group
+ * (`ToggleGroup.frame`, `Toggle.item`, `checked:` on the chosen one).
  */
 export function SegmentedControl(props: SegmentedControlProps): UiChild {
   return (

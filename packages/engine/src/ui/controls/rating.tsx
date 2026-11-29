@@ -39,7 +39,7 @@ export const RatingPrimitive = definePrimitive({
       role: "slider",
       focus: "self",
       keys: ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End"],
-      class: "flex-row items-center gap-1 min-h-11 w-fit",
+      class: "flex-row items-center gap-1 min-h-11 w-fit px-2 -mx-2 rounded-control",
       attrs: (s, p) => ({ valueMin: 0, valueMax: p.api.max(), valueNow: s.value, valueText: `${s.value} / ${p.api.max()}`, disabled: s.disabled, readOnly: s.readOnly }),
       on: {
         key: (e, c) => {

@@ -56,6 +56,108 @@ fn face() -> og_text::fonts::Collection {
 }
 
 #[test]
+fn focus_ring_takes_the_focus_colour_of_the_ground_it_lies_on() {
+    use og_ui_next::{
+        classes::{Classes, Env, OTHER_SCHEME},
+        pack::{Layer, Pack, Scheme},
+    };
+    // A dark page over the default pack, resolving each scheme's tokens.
+    let mut tree = pack_tree();
+    let pack = Pack::new(&[Layer::default_pack()]);
+    let classes = std::cell::RefCell::new(Scheme::ALL.map(|scheme| {
+        let mut classes = Classes::new(Some(&pack.theme_json(scheme))).unwrap().0;
+        classes.set_variants(pack.variants().clone());
+        classes
+    }));
+    tree.set_resolver(Box::new(move |class, style, states, data| {
+        let dark = states & OTHER_SCHEME == 0;
+        classes.borrow_mut()[usize::from(dark)].record_data(
+            class,
+            style,
+            &Env {
+                dark,
+                states,
+                window: [800.0, 600.0],
+                ..Default::default()
+            },
+            data,
+        )
+    }));
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "flex-col items-start size-full gap-8 p-8");
+    // A control on the page (the dark scheme), beside a swatch of the
+    // page's focus colour.
+    b.create(2, UiHostTag::View);
+    b.class(2, "w-32 h-12 bg-surface");
+    b.listen(2, UiEventKind::Press);
+    b.insert(1, 2);
+    b.create(3, UiHostTag::View);
+    b.class(3, "w-6 h-6 bg-focus");
+    b.insert(1, 3);
+    // A part that fixes the light scheme, holding a control and a swatch of
+    // its focus colour.
+    b.create(4, UiHostTag::View);
+    b.class(4, "scheme-light flex-col items-start gap-8 p-8 bg-surface");
+    b.create(5, UiHostTag::View);
+    b.class(5, "w-40 h-12 bg-surface");
+    b.listen(5, UiEventKind::Press);
+    b.insert(4, 5);
+    b.create(6, UiHostTag::View);
+    b.class(6, "w-7 h-7 bg-focus");
+    b.insert(4, 6);
+    b.insert(1, 4);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    tree.set_time(0.1, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+
+    // The ring is the box grown by its offset and width; a swatch is its box.
+    let ring = |tree: &Tree, w: f32| {
+        let q = tree
+            .drawn
+            .quads
+            .iter()
+            .find(|q| q.rect[2] > w && q.rect[2] <= w + 16.0);
+        q.expect("the focused control draws a ring").color
+    };
+    let swatch = |tree: &Tree, w: f32| {
+        let q = tree
+            .drawn
+            .quads
+            .iter()
+            .find(|q| q.rect[2] == w && q.rect[3] == w);
+        q.expect("the swatch is drawn").color
+    };
+    let (page, part) = (swatch(&tree, 24.0), swatch(&tree, 28.0));
+    assert_ne!(page, part, "the two schemes name different focus colours");
+
+    assert!(tree.key("Tab", false, false, false, false));
+    assert_eq!(tree.focused_id(), Some(2));
+    tree.set_time(1.0, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(
+        ring(&tree, 128.0),
+        page,
+        "on the page, the page's focus colour"
+    );
+
+    assert!(tree.key("Tab", false, false, false, false));
+    assert_eq!(tree.focused_id(), Some(5));
+    tree.set_time(2.0, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(
+        ring(&tree, 160.0),
+        part,
+        "on a light part, the light scheme's focus colour"
+    );
+}
+
+#[test]
 fn tree_checkpoint_restores_focus_scroll_input_sound_rng_and_vcursor() {
     let mut tree = pack_tree();
     let mut fonts = face();

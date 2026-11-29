@@ -3,7 +3,7 @@
 <a id="component-SegmentedControl"></a>
 ### `SegmentedControl`
 
-One of a few options, side by side in a well (ui-sdk's `SegmentedControl`, rune-kit's segmented control), the `SegmentedControlPrimitive` dressed by the pack (`SegmentedControl.root`, `SegmentedControl.item`, `checked:` on the chosen one).
+One of a few options, side by side in a well (ui-sdk's `SegmentedControl`, rune-kit's segmented control), the `SegmentedControlPrimitive` dressed by the pack as a toggle group (`ToggleGroup.frame`, `Toggle.item`, `checked:` on the chosen one).
 
 `import { SegmentedControl } from "@origingame/engine/ui/components"` (kit `controls`, `packages/engine/src/ui/controls/segmented-control.tsx`).
 

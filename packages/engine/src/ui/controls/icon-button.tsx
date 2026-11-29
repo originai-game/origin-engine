@@ -84,6 +84,6 @@ export const fixtures: Record<string, Partial<IconButtonProps>> = {
   ghost: { label: "Close", icon: "close", onPress: press },
   neutral: { label: "Settings", icon: "settings", variant: "neutral", onPress: press },
   primary: { label: "Play", icon: "play", variant: "primary", size: "lg", onPress: press },
-  pressed: { label: "Mute", icon: "volume", pressed: true, onPress: press },
+  pressed: { label: "Mute", icon: "soundOff", pressed: true, onPress: press },
   disabled: { label: "Locked", icon: "lock", disabled: true, onPress: press },
 };

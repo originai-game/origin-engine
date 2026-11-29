@@ -37,7 +37,7 @@ export const RadioPrimitive = definePrimitive({
     item: slot<{ value: string }>({
       role: "radio",
       focus: "roving",
-      class: "group/radio flex-row items-center gap-3 min-h-11",
+      class: "group/radio flex-row items-center gap-3 min-h-11 px-2 -mx-2 rounded-control",
       attrs: (s) => (s.disabled ? { disabled: true } : {}),
       use: (api) => [api.group.item],
     }),

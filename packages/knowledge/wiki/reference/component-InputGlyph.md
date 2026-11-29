@@ -3,7 +3,7 @@
 <a id="component-InputGlyph"></a>
 ### `InputGlyph`
 
-One input binding, drawn the same everywhere a prompt names a key: given an action, the binding's own glyph on the device used last (the engine resolves it; it draws unboxed, since the glyph is its own cap); given only words, a key cap on the key gradient in the key ink. Pressed sinks and lights the cap; disabled greys it. Purely presentational: it takes no presses.
+One input binding, drawn the same everywhere a prompt names a key: given an action, the binding's own glyph on the device used last (the engine resolves it; it draws unboxed, since the glyph is its own cap); given only words, a key cap on the key gradient in the key ink. Pressed sinks and lights the cap; disabled greys and darkens it, opaque still, so the key reads over the scene. Purely presentational: it takes no presses.
 
 `import { InputGlyph } from "@origingame/engine/ui/components"` (kit `controls`, `packages/engine/src/ui/controls/input-glyph.tsx`).
 

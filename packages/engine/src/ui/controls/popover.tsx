@@ -37,7 +37,7 @@ export const PopoverPrimitive = definePrimitive({
   },
   slots: (slot) => ({
     root: slot({ class: "relative self-start" }),
-    trigger: slot({ use: (api) => [api.trigger] }),
+    trigger: slot({ class: "rounded-button", use: (api) => [api.trigger] }),
     outside: slot({ present: (s) => s.open, use: (api) => [api.outside] }),
     content: slot({
       pack: "frame",

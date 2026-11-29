@@ -47,7 +47,7 @@ export const CheckboxPrimitive = definePrimitive({
     root: slot({
       role: "checkbox",
       focus: "self",
-      class: "group/checkbox flex-row items-center gap-3 min-h-11",
+      class: "group/checkbox flex-row items-center gap-3 min-h-11 px-2 -mx-2 rounded-control",
       attrs: (s) => ({ haptic: "tick", invalid: s.invalid }),
       use: (api) => [api.control],
     }),

@@ -47,6 +47,7 @@ export const MenuPrimitive = definePrimitive({
   slots: (slot) => ({
     root: slot({ class: "relative self-start" }),
     trigger: slot<{ context?: boolean | undefined }>({
+      class: "rounded-button",
       attrs: (s, p) => ({ name: p.api.popup.names.trigger, expanded: s.open }),
       on: {
         press: (e, c) => {
