@@ -7,7 +7,8 @@
 //        without collapsing creases on large billows (mean ~0.5)
 //     g: ridged C2 periodic gradient noise at 4, 8 and 16 cells (cirrus fibres)
 //     b: inverted Worley fBm at 8, 16 and 32 cells (cirrus patches)
-//     a: smooth-minimum Worley wisps for ragged cloud undersides
+//     a: Perlin-Worley for a cloud's base, undulated by a wide Perlin
+//        octave (no cells of its own a deck's base shows as scallops)
 //   detail, 64³ rgba16float (read on two lattices of the field, some 128 and
 //   79 tiles to its period: clouds_shape.wgsl cloud_detail_at):
 //     r: fine multi-octave Worley billows
@@ -207,10 +208,18 @@ fn shape(@builtin(global_invocation_id) id: vec3<u32>) {
   let w8 = 1.0 - cell_distance(p, 8.0, 30u);
   let w16 = 1.0 - cell_distance(p, 16.0, 33u);
   let w32 = 1.0 - cell_distance(p, 32.0, 36u);
-  let wisps = 1.0
-    - 0.625 * cell_distance_smooth(p, 8.0, 30u)
-    - 0.250 * cell_distance_smooth(p, 16.0, 33u)
-    - 0.125 * cell_distance_smooth(p, 32.0, 36u);
+  // The base's erosion: Schneider's Perlin-Worley (Perlin fBm dilated by
+  // smooth Worley, as TileableVolumeNoise builds it), undulated by a wide
+  // Perlin octave. The Worley cells alone at 8 cells drew an overcast's base
+  // as rows of scallops; here the fBm carries the forms and the cells, at
+  // 16, only roughen them. Its finer octaves (Perlin 16, Worley 32) and any
+  // stretch of its spread left small peaks the detail eroded into bright
+  // pits in a deck, as did a curl warp, which squeezes the field into them.
+  // Its mean, 0.54, is the cells' it replaces (simulated over 150 000
+  // points), which the base's erosion is set for.
+  let cells = 1.0 - cell_distance_smooth(p, 16.0, 33u);
+  let fbm = clamp(0.5 + 0.5 * (0.6 * perlin3(p, 4, 71u) + 0.4 * perlin3(p, 8, 72u)), 0.0, 1.0);
+  let wisps = cells + fbm * (1.0 - cells) - 0.23 + 0.25 * perlin3(p, 2, 74u);
   textureStore(volume_out, vec3<i32>(id), vec4<f32>(
     perlin_worley(p),
     streaks,
