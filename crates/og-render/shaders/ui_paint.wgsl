@@ -45,7 +45,7 @@ struct PaintGpu {
   // neighbours' far ends in r, width and flags in p, 9 a glyph's raster,
   // 10 a group's composite: its result's top left and size on the output
   // in uv, device px), y and z its gradient, or its first segment and their
-  // count, or an image's flags (1 fill, 2 tile), or a raster's tier (0
+  // count, or an image's flags (1 fill, 2 tile, 4 mask), or a raster's tier (0
   // coverage, 1 colour, 2 distance field), or a group's flags (z: 1 cut to
   // its rounded box), w its transform (0 none).
   k: vec4<u32>,
@@ -422,7 +422,8 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
       }
       case 7u: {
         // A texture's region, nine-sliced: its colour times the quad's (the
-        // ink tints a mask; a picture's is white).
+        // ink tints a mask; a picture's is white), or with flag 4 its alpha
+        // alone, so its shape draws in the quad's colour.
         let size = vec2<f32>(textureDimensions(page));
         let region = (q.uv.zw - q.uv.xy) * size;
         let tile = (q.k.z & 2u) != 0u;
@@ -440,7 +441,9 @@ fn fs_paint(in: PaintOut) -> @location(0) vec4<f32> {
         if (!tile && y.y > 0.5) { ky = min(ky, x.z); }
         let k = vec2<f32>(kx, ky) / size;
         let s = textureSampleGrad(page, page_sampler, q.uv.xy + vec2<f32>(x.x, y.x) / size, local_dx * k, local_dy * k);
-        rgb *= s.rgb;
+        if ((q.k.z & 4u) == 0u) {
+          rgb *= s.rgb;
+        }
         a *= s.a;
         if (!fill && x.y > 0.5 && y.y > 0.5) {
           a = 0.0;

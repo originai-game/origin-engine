@@ -47,7 +47,9 @@ pub enum PaintKind {
     /// right, bottom, left) drawn `radius` CSS px wide on screen, the
     /// edges and centre stretched or tiled ([`IMAGE_TILE`]), the centre
     /// drawn with [`IMAGE_FILL`] (flags in `b`; no insets and the fill:
-    /// the plain image). `wipe` cuts it radially ([`PaintQuad::wipe`]).
+    /// the plain image). With [`IMAGE_MASK`] the texture gives its alpha
+    /// only: its shape in `color`, whatever the art's own colours.
+    /// `wipe` cuts it radially ([`PaintQuad::wipe`]).
     Image = 7,
     /// A polyline (`<Line>`): points `a..a + b` of [`Paint::points`]
     /// (CSS px from `rect`'s top left), stroked `p`'s x wide in `color`,
@@ -248,6 +250,8 @@ pub fn color_then(inner: &ColorMatrix, outer: &ColorMatrix) -> ColorMatrix {
 pub const IMAGE_FILL: u32 = 1;
 /// Tile the edges and the centre (CSS's `round`) instead of stretching.
 pub const IMAGE_TILE: u32 = 2;
+/// Draw the texture's shape in the quad's colour: its alpha, not its colours.
+pub const IMAGE_MASK: u32 = 4;
 
 /// A gradient: `stops` of [`Paint::stops`] from `first`. A
 /// [`GRADIENT_LINEAR`] one runs along the CSS angle `angle` (radians, 0 up,

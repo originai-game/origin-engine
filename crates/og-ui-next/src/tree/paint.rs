@@ -606,7 +606,7 @@ impl Tree {
                         width.map(|w| w * fit),
                         im.slice,
                         t.to_bits(),
-                        og_draw::paint::IMAGE_FILL,
+                        og_draw::paint::IMAGE_FILL | og_draw::paint::IMAGE_MASK,
                     )
                 });
             }
