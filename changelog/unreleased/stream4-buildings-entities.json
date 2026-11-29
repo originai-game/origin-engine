@@ -1,0 +1,22 @@
+{
+  "simulation": "changed",
+  "breaking": [
+    {
+      "member": "file.buildings",
+      "change": "Every building is its own entity (`plot-<n>`, at its footprint's middle on its ground floor) with a model per storey (`<id>#building-<n>#storey-<k>`), a reflection probe per storey boxed to its rooms, its own trimesh collider (`<id>#building-<n>#collision`) and each door leaf a child og.Door with a kinematic box, og.Interactable and a navmesh link numbered from 1. The `<id>#model` and `<id>#collision` outputs and the `buildings` and `collision` entities are gone.",
+      "fix": "Reference a building's storey models and collision by `<id>#building-<n>#storey-<k>` and `<id>#building-<n>#collision`; find doors by their og.Door component under each `plot-<n>` entity and move the leaf from `open`."
+    }
+  ],
+  "added": [
+    {
+      "member": "ModelRole.Architecture",
+      "summary": "Generated buildings are cooked as architecture: no prop face budget reduces them."
+    }
+  ],
+  "fixed": [
+    {
+      "member": "file.navmesh",
+      "summary": "Bakes trimesh and convex colliders from their mesh, box-shaped colliders at every instance of an instance set (furniture), and an og.Door link across each door leaf with a link id, so doorways are linked instead of sealed."
+    }
+  ]
+}

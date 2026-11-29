@@ -286,14 +286,19 @@ input! {
     /// rule by weight among those whose bounds accept it, and its building
     /// (og.procgen.building's mechanism) is built on the cooked heights;
     /// when it does not fit, the other accepting rules are tried in order,
-    /// and a plot none fits stays empty. Every building cooks into one
-    /// drawn model (`<id>#model`, a primitive per material, each part's
-    /// material drawn by label from `materials`) and one collision model
-    /// (`<id>#collision`: every solid surface, floors and treads included,
-    /// which the scene's trimesh og.Collider names and a file.navmesh
-    /// walks); the pieces its
-    /// openings, corners and furnishing rules place are one instance set
-    /// (`<id>#instances`) drawn and collided per kind, as a scatter's.
+    /// and a plot none fits stays empty. Every building is its own entity
+    /// (`plot-<n>`, at its footprint's middle on its ground floor): a
+    /// model per storey (`<id>#building-<n>#storey-<k>`, a primitive per
+    /// material, each part's material drawn by label from `materials`,
+    /// never reduced by a prop's face budget), a reflection probe per
+    /// storey boxed to its rooms, its solid surfaces as one triangle mesh
+    /// (`<id>#building-<n>#collision`, floors and treads included, which
+    /// its trimesh og.Collider names and a file.navmesh walks) and each
+    /// door leaf a child og.Door (kinematic box, og.Interactable, its
+    /// navmesh link numbered from 1 across the asset, which a navmesh
+    /// bake seals and links). The pieces its openings, corners and
+    /// furnishing rules place are one instance set (`<id>#instances`)
+    /// drawn and collided per kind, as a scatter's.
     /// Everything is terrain-local: place this scene where the terrain's
     /// entity stands.
     #[schemars(extend("x-og-output-kind" = "scene", "x-og-aliases" = "fill plots with buildings, settlement buildings, village houses, town on terrain, procedural houses, building generator, facades, roofs, interiors"))]
@@ -335,8 +340,8 @@ input! {
         #[schemars(extend("x-og-unit" = "m"))]
         setback: Option<[f64; 3]>,
         /// The building: og.procgen.building's BuildingDesc. Its
-        /// footprint and ground are the plot's (left out here) and its
-        /// seed is drawn per plot.
+        /// footprint, plot and ground are the plot's (left out here) and
+        /// its seed is drawn per plot.
         building: Desc<wire::BuildingDesc>,
     }
 }

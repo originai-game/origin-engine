@@ -13,6 +13,8 @@ pub(crate) struct Prepared {
     input: input::NavmeshInput,
     origin: crate::cook::generator::source::Diagnostic,
     triangles: Vec<[Vec3; 3]>,
+    /// The links its scene's og.Door entities stand for.
+    doors: Vec<(u32, og_ai::nav::Link)>,
     notes: Vec<String>,
     hash: u64,
 }
@@ -26,6 +28,7 @@ impl Prepared {
             input,
             origin,
             triangles: Vec::new(),
+            doors: Vec::new(),
             notes: Vec::new(),
             hash: 0,
         }
@@ -66,7 +69,20 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
         (|| {
             let input = &prepared.input;
             let mut triangles = Vec::new();
+            let mut doors = Vec::new();
             let mut notes = Vec::new();
+            // A collider's instance set (`<asset>#instances`): the scene
+            // asset's own.
+            let sets = |id: &str| -> Result<og_render_data::instances::InstanceSet, String> {
+                let asset = id
+                    .strip_suffix(&format!("#{}", crate::cook::formats::scene::INSTANCES))
+                    .ok_or_else(|| format!("'{id}' is not an instance set"))?;
+                let bytes = documents
+                    .get(asset)
+                    .and_then(|d| d.instances.as_ref())
+                    .ok_or_else(|| format!("instance set '{id}' has not been made"))?;
+                og_render_data::instances::InstanceSet::decode(bytes)
+            };
             let models = |id: &str, _: Option<&str>| {
                 let source = sources
                     .iter()
@@ -91,8 +107,13 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
                         .get(&asset)
                         .ok_or_else(|| format!("scene '{asset}' has not been captured"))?;
                     let nodes = flatten.scene(&asset, doc).map_err(|e| e.0)?;
+                    let mut out = Baked {
+                        triangles: &mut triangles,
+                        doors: &mut doors,
+                        notes: &mut notes,
+                    };
                     for (scene, matrix) in
-                        scene_triangles(&nodes, matrix, &models, &mut triangles, &mut notes)?
+                        scene_triangles(&nodes, matrix, &models, &sets, &mut out)?
                     {
                         pending.push((scene, matrix, chain.clone()));
                     }
@@ -118,12 +139,20 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
             for value in triangles.iter().flatten().flat_map(|v| v.to_array()) {
                 hash.write_u32(value.to_bits());
             }
+            for (id, l) in &doors {
+                hash.write_u32(*id);
+                for c in [l.start, l.end].iter().flat_map(|v| v.to_array()) {
+                    hash.write_u32(c.to_bits());
+                }
+                hash.write_u64(u64::from(l.open));
+            }
             for terrain in &input.terrains {
                 hash.write_u64(super::terrain::get(source, &terrain.terrain.id)?.hash);
                 hash.write_u32(u32::from(terrain.water_area.unwrap_or(0)));
                 hash.write_u32(terrain.water_depth.unwrap_or(0.3).to_bits());
             }
             prepared.triangles = triangles;
+            prepared.doors = doors;
             prepared.notes = notes;
             prepared.hash = hash.finish();
             Ok(())
@@ -174,12 +203,31 @@ fn numbers<const N: usize>(
     values.try_into().ok()
 }
 
+/// What a scene's entities give a bake.
+struct Baked<'a> {
+    triangles: &'a mut Vec<[Vec3; 3]>,
+    doors: &'a mut Vec<(u32, og_ai::nav::Link)>,
+    notes: &'a mut Vec<String>,
+}
+
+/// The asset a component's reference field names.
+fn reference(v: Option<&serde_json::Value>) -> Option<&str> {
+    let v = v?;
+    v.as_str()
+        .or_else(|| v.get("$ogRef").and_then(serde_json::Value::as_str))
+}
+
+/// Every entity's drawn model and solid collider, placed: a box, sphere,
+/// capsule or cylinder as its box; a trimesh or convex shape as its mesh;
+/// a collider over an instance set at each instance of its kind; and each
+/// og.Door with a link a door link across its leaf, which the leaf's own
+/// box seals.
 fn scene_triangles(
     nodes: &[prefab::Node],
     parent: Mat4,
     models: &geometry::Models<'_>,
-    out: &mut Vec<[Vec3; 3]>,
-    notes: &mut Vec<String>,
+    sets: &dyn Fn(&str) -> Result<og_render_data::instances::InstanceSet, String>,
+    out: &mut Baked<'_>,
 ) -> Result<Vec<(String, Mat4)>, String> {
     let mut scenes = Vec::new();
     for e in nodes {
@@ -202,7 +250,7 @@ fn scene_triangles(
         if let Some(model) = &e.model
             && !dynamic
         {
-            model_triangles(model, m, models, out)?;
+            model_triangles(model, m, models, out.triangles)?;
         }
         if let Some(c) = e.components.get("og.Collider")
             && !dynamic
@@ -212,37 +260,98 @@ fn scene_triangles(
                     .and_then(serde_json::Value::as_f64)
                     .map_or(default, |v| v as f32)
             };
-            let half = match c
+            let offset = vector(numbers(Some(c), "offset"), Vec3::ZERO);
+            let shape = c
                 .get("shape")
                 .and_then(serde_json::Value::as_str)
-                .unwrap_or("box")
-            {
-                "box" => vector(numbers(Some(c), "size"), Vec3::ONE) * 0.5,
-                "sphere" => Vec3::splat(scalar("radius", 0.5)),
-                shape @ ("capsule" | "cylinder") => {
+                .unwrap_or("box");
+            let half = match shape {
+                "box" => Some(vector(numbers(Some(c), "size"), Vec3::ONE) * 0.5),
+                "sphere" => Some(Vec3::splat(scalar("radius", 0.5))),
+                "capsule" | "cylinder" => {
                     let r = scalar("radius", 0.5);
-                    Vec3::new(
+                    Some(Vec3::new(
                         r,
                         scalar("height", 1.0) * 0.5 + if shape == "capsule" { r } else { 0.0 },
                         r,
-                    )
+                    ))
+                }
+                "trimesh" | "convex" => {
+                    match reference(c.get("mesh")) {
+                        Some(mesh) => model_triangles(mesh, m, models, out.triangles)?,
+                        None => out.notes.push(format!(
+                            "entity '{}': its {shape} collider names no mesh",
+                            e.name
+                        )),
+                    }
+                    None
                 }
                 _ => {
-                    notes.push(format!(
-                        "entity '{}': a convex or mesh collider is baked from its model only",
+                    out.notes.push(format!(
+                        "entity '{}': a {shape} collider is not baked",
                         e.name
                     ));
-                    continue;
+                    None
                 }
             };
-            let offset = vector(numbers(Some(c), "offset"), Vec3::ZERO);
-            out.extend(
-                og_ai::nav::bake::box_triangles(offset, half)
-                    .into_iter()
-                    .map(|t| t.map(|v| m.transform_point3(v))),
-            );
+            if let Some(half) = half {
+                let shape = og_ai::nav::bake::box_triangles(offset, half);
+                let places: Vec<Mat4> = match reference(c.get("instances")) {
+                    Some(id) => {
+                        let set = sets(id)?;
+                        let kind = c
+                            .get("instanceKind")
+                            .and_then(serde_json::Value::as_u64)
+                            .unwrap_or(0);
+                        let o = Mat4::from_translation(
+                            og_core::glam::DVec3::from_array(set.origin).as_vec3(),
+                        );
+                        set.instances
+                            .iter()
+                            .filter(|i| u64::from(i.kind) == kind)
+                            .map(|i| m * o * i.transform())
+                            .collect()
+                    }
+                    None => vec![m],
+                };
+                for p in places {
+                    out.triangles
+                        .extend(shape.iter().map(|t| t.map(|v| p.transform_point3(v))));
+                }
+            }
         }
-        scenes.extend(scene_triangles(&e.children, m, models, out, notes)?);
+        if let Some(d) = e.components.get("og.Door") {
+            let id = d
+                .get("link")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(0) as u32;
+            let width = e
+                .components
+                .get("og.Collider")
+                .and_then(|c| numbers::<3>(Some(c), "size"))
+                .map_or(1.0, |s| s[0]);
+            if id > 0 {
+                // From a step before the closed leaf to a step past it.
+                let across = |z: f32| m.transform_point3(Vec3::new(width / 2.0, 0.0, z));
+                out.doors.push((
+                    id,
+                    og_ai::nav::Link {
+                        start: across(-0.6),
+                        end: across(0.6),
+                        kind: og_ai::nav::LinkKind::Door,
+                        bidirectional: true,
+                        cost: 0.0,
+                        duration: 0.0,
+                        open: d
+                            .get("open")
+                            .and_then(serde_json::Value::as_bool)
+                            .unwrap_or(false),
+                        game: false,
+                    },
+                ));
+            }
+        }
+        scenes.extend(scene_triangles(&e.children, m, models, sets, out)?);
     }
     Ok(scenes)
 }
@@ -508,7 +617,15 @@ pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
     }
     areas_list.extend(areas(&input.areas));
     let areas = areas_list;
-    let links = links(&input.links)?;
+    let mut links = links(&input.links)?;
+    for (id, l) in &prepared.doors {
+        if links.iter().any(|(i, _)| i == id) {
+            return Err(prepared.error(format!(
+                "link id {id} is a link line's and a door's in its scene"
+            )));
+        }
+        links.push((*id, l.clone()));
+    }
     let mut profiles = Vec::new();
     let mut names = BTreeSet::new();
     for agent in &input.agents {

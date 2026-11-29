@@ -4,13 +4,19 @@
 //! og-shape's building mechanism builds the rule's building on the cooked
 //! heights under it. Everything is terrain-local, as the plots are.
 //!
-//! It writes three outputs beside its scene: `<id>#model` (every
-//! building's parts, a primitive per material, each label's material drawn
-//! from the library per building as a district draws it), `<id>#collision`
-//! (every solid surface as one triangle mesh, which the scene's
-//! og.Collider of shape trimesh names and a navmesh bake walks) and
-//! `<id>#instances` (the pieces the openings, corners and furnishing rules
-//! place, drawn and collided per kind as a scatter's).
+//! Each building is its own entity (`plot-<n>`) in its own frame (its
+//! footprint's middle at its ground floor), so it is culled, detailed and
+//! lit as itself: a model per storey (`<id>#building-<n>#storey-<k>`, a
+//! primitive per material, each label's material drawn from the library
+//! per building as a district draws it, cooked as architecture: no prop
+//! face budget), a reflection probe per storey boxed to its rooms, its
+//! solid surfaces as one triangle mesh (`<id>#building-<n>#collision`,
+//! which its og.Collider of shape trimesh names and a navmesh bake walks)
+//! and each door leaf an og.Door child (`<id>#leaf-<j>`, one model per
+//! leaf alike)
+//! with a navmesh link of its own id. The pieces the openings, corners and
+//! furnishing rules place are `<id>#instances`, drawn and collided per
+//! kind as a scatter's.
 
 use glam::{DQuat, DVec2, Vec3};
 use og_core::hash::splitmix64;
@@ -28,11 +34,7 @@ use crate::cook::source_schemas::procedural::{
 
 /// The derived outputs every buildings asset declares.
 pub(crate) fn outputs() -> BTreeMap<String, String> {
-    BTreeMap::from([
-        ("model".into(), "model".into()),
-        ("collision".into(), "model".into()),
-        (scene::INSTANCES.into(), "instances".into()),
-    ])
+    BTreeMap::from([(scene::INSTANCES.into(), "instances".into())])
 }
 
 /// A unit draw from `seed`.
@@ -167,11 +169,88 @@ pub(crate) fn collision_glb(m: &Mesh) -> Result<Vec<u8>, String> {
     }))
 }
 
-/// What one buildings asset expands to.
+/// `m`'s triangles split by the storey their middle stands in: storey `k`
+/// from `floors[k]` up to the next storey's floor (the last one up to the
+/// roof's top; anything under the ground floor, its foundation and steps,
+/// is the ground floor's).
+fn by_storey(m: &Mesh, floors: &[f64]) -> Vec<Mesh> {
+    let mut out = vec![Mesh::default(); floors.len()];
+    let mut seen: Vec<Vec<u32>> = vec![vec![u32::MAX; m.positions.len()]; floors.len()];
+    for t in m.indices.as_chunks::<3>().0 {
+        let y = t
+            .iter()
+            .map(|&i| f64::from(m.positions[i as usize][1]))
+            .sum::<f64>()
+            / 3.0;
+        let k = floors.iter().skip(1).filter(|f| y >= **f - 1e-4).count();
+        let o = &mut out[k];
+        for &i in t {
+            let s = &mut seen[k][i as usize];
+            if *s == u32::MAX {
+                *s = o.positions.len() as u32;
+                o.positions.push(m.positions[i as usize]);
+                o.normals.push(m.normals[i as usize]);
+                o.uvs.push(m.uvs[i as usize]);
+            }
+            o.indices.push(*s);
+        }
+    }
+    out
+}
+
+/// The glb of `acc` with the library's materials it uses.
+fn model_glb(acc: &Acc, materials: &[parse::Material], depth: usize) -> Result<Vec<u8>, String> {
+    let used: BTreeSet<&str> = acc.keys().map(|(m, _)| m.as_str()).collect();
+    let mats: Vec<&parse::Material> = materials
+        .iter()
+        .filter(|m| used.contains(m.name.as_str()))
+        .collect();
+    glb::write(acc, &mats, &|id| format!("{}{id}", "../".repeat(depth)))
+}
+
+/// Where a storey's reflection probe captures from and the box it
+/// reaches: the storey's rooms' bounds from floor to the next floor,
+/// centred on the bounds' middle, or (when that stands in or beside a
+/// partition) on the middle of the largest room clear of every wall,
+/// shrunk to stay inside the bounds so it never reaches the facades.
+fn probe_box(rooms: &[&b::Room], floor: f64, up: f64) -> Option<(DVec2, DVec2)> {
+    let pts = rooms.iter().flat_map(|r| r.polygon.iter().copied());
+    let (lo, hi) = pts.fold((DVec2::INFINITY, DVec2::NEG_INFINITY), |(l, h), p| {
+        (l.min(p), h.max(p))
+    });
+    if !(hi.x > lo.x && hi.y > lo.y && up > floor) {
+        return None;
+    }
+    let clear = |p: DVec2| {
+        rooms.iter().all(|r| {
+            let n = r.polygon.len();
+            (0..n).all(|i| {
+                let (a, c) = (r.polygon[i], r.polygon[(i + 1) % n]);
+                let e = c - a;
+                let t = ((p - a).dot(e) / e.length_squared().max(1e-12)).clamp(0.0, 1.0);
+                p.distance(a + e * t) >= 0.3
+            })
+        })
+    };
+    let mid = (lo + hi) / 2.0;
+    let mut by_area: Vec<&&b::Room> = rooms.iter().collect();
+    by_area.sort_by(|x, y| area(&y.polygon).total_cmp(&area(&x.polygon)));
+    let at = std::iter::once(mid)
+        .chain(
+            by_area
+                .iter()
+                .map(|r| r.polygon.iter().copied().sum::<DVec2>() / r.polygon.len() as f64),
+        )
+        .find(|p| clear(*p))?;
+    let half = (hi - lo) / 2.0 - (at - mid).abs();
+    (half.x > 0.5 && half.y > 0.5).then_some((at, half * 2.0))
+}
+
+/// What one buildings asset expands to: its scene and its models by
+/// asset id.
 struct Made {
     doc: scene::Document,
-    model: Vec<u8>,
-    collision: Vec<u8>,
+    models: Vec<(String, Vec<u8>)>,
     images: BTreeMap<String, Vec<u8>>,
 }
 
@@ -199,11 +278,13 @@ fn make(
     let library = Library::new(materials);
     let pieces = input.pieces.as_deref().unwrap_or_default();
     let seed = u64::from(input.seed.unwrap_or(0));
-    let mut acc: Acc = BTreeMap::new();
-    let mut collision = Mesh::default();
+    let depth = s.rel.matches('/').count();
+    let mut models = Vec::new();
     let mut set = InstanceSet::default();
     let mut entities = Vec::new();
-    let mut built = 0usize;
+    let mut piece_entities = Vec::new();
+    let mut link = 0u32;
+    let mut leaf_models: BTreeMap<u64, String> = BTreeMap::new();
     for (n, plot) in settled.plots.iter().enumerate() {
         let q: Vec<DVec2> = plot
             .footprint
@@ -245,6 +326,7 @@ fn make(
                 let mut desc = og_generation::building_of(&rule.building.0).ok()?;
                 desc.ground = Some(ground_under(field, &footprint));
                 desc.footprint = footprint;
+                desc.plot = q.clone();
                 desc.seed = seed;
                 let made = b::build(&desc).ok()?;
                 Some((desc, made))
@@ -252,15 +334,125 @@ fn make(
         else {
             continue;
         };
+        // The building's own frame: its footprint's middle at its ground
+        // floor, so its levels of detail, its culling and its probes are
+        // its own.
+        let mid = desc.footprint.iter().copied().sum::<DVec2>() / desc.footprint.len() as f64;
+        let origin = glam::DVec3::new(mid.x, made.floor, mid.y);
+        let name = format!("plot-{n}");
+        let id = format!("{}#building-{n}", s.rel);
+        let mut floors: Vec<f64> = made.rooms.iter().map(|r| r.floor).collect();
+        floors.sort_by(f64::total_cmp);
+        floors.dedup_by(|a, b| (*a - *b).abs() < 1e-6);
+        if floors.is_empty() {
+            floors.push(made.floor);
+        }
+        let mut storeys: Vec<Acc> = vec![BTreeMap::new(); floors.len()];
         for (label, m) in &made.parts {
             let look = library.draw(label, desc.seed, &whose)?;
-            add_mesh(&mut acc, &look, 0, m, glam::DVec3::ZERO);
+            for (k, part) in by_storey(m, &floors).iter().enumerate() {
+                if !part.indices.is_empty() {
+                    add_mesh(&mut storeys[k], &look, 0, part, origin);
+                }
+            }
         }
-        let first = collision.positions.len() as u32;
-        collision.positions.extend(&made.collision.positions);
-        collision
-            .indices
-            .extend(made.collision.indices.iter().map(|i| first + i));
+        let mut children = Vec::new();
+        for (k, acc) in storeys.iter().enumerate() {
+            if acc.is_empty() {
+                continue;
+            }
+            let model = format!("{id}#storey-{k}");
+            models.push((model.clone(), model_glb(acc, materials, depth)?));
+            children.push(json!({
+                "name": format!("{name}/storey-{k}"),
+                "model": {"$ogRef": model},
+                "static": true,
+                "components": {"og.Transform": {}},
+            }));
+            // Each storey's own reflection: its rooms see their walls, not
+            // the sky outside.
+            let up = floors.get(k + 1).copied().unwrap_or(made.top);
+            let rooms: Vec<&b::Room> = made.rooms.iter().filter(|r| r.storey == k as u32).collect();
+            if let Some((c, size)) = probe_box(&rooms, floors[k], up) {
+                let p = glam::DVec3::new(c.x, (floors[k] + up) / 2.0, c.y) - origin;
+                children.push(json!({
+                    "name": format!("{name}/probe-{k}"),
+                    "components": {
+                        "og.Transform": {"position": p.as_vec3().to_array()},
+                        "og.Volume": {"size": [size.x, up - floors[k], size.y], "fade": 0.2},
+                        "og.ReflectionProbe": {"resolution": 128},
+                    },
+                }));
+            }
+        }
+        let mut collision = made.collision.clone();
+        let o = origin.as_vec3();
+        for p in &mut collision.positions {
+            *p = [p[0] - o.x, p[1] - o.y, p[2] - o.z];
+        }
+        let collision_id = format!("{id}#collision");
+        models.push((collision_id.clone(), collision_glb(&collision)?));
+        // Each leaf an entity the game swings: an og.Door with its navmesh
+        // link (the bake seals the doorway with the leaf and links its
+        // sides), used through og.Interactable, its box kinematic.
+        for (j, l) in made.leaves.iter().enumerate() {
+            let look = library.draw("leaf", desc.seed, &whose)?;
+            let mut acc: Acc = BTreeMap::new();
+            add_mesh(&mut acc, &look, 0, &l.mesh, glam::DVec3::ZERO);
+            // Leaves alike share one model: the same mesh in its own frame
+            // and the same drawn look.
+            let mut key = og_core::hash::StableHasher::new();
+            for ((m, _), mesh) in &acc {
+                key.write_str(m);
+                for v in mesh.positions.iter().chain(&mesh.normals).flatten() {
+                    key.write_u32(v.to_bits());
+                }
+                for v in mesh
+                    .uvs
+                    .iter()
+                    .flatten()
+                    .chain(mesh.colors.iter().flatten())
+                {
+                    key.write_u32(v.to_bits());
+                }
+            }
+            let next = leaf_models.len();
+            let model = leaf_models
+                .entry(key.finish())
+                .or_insert_with(|| format!("{}#leaf-{next}", s.rel))
+                .clone();
+            if leaf_models.len() > next {
+                models.push((model.clone(), model_glb(&acc, materials, depth)?));
+            }
+            link += 1;
+            let p = l.position - origin;
+            children.push(json!({
+                "name": format!("{name}/door-{j}"),
+                "model": {"$ogRef": model},
+                "components": {
+                    "og.Transform": {
+                        "position": p.as_vec3().to_array(),
+                        "quaternion": DQuat::from_rotation_y(l.yaw).as_quat().to_array(),
+                    },
+                    "og.RigidBody": {"kind": "kinematic"},
+                    "og.Collider": {
+                        "shape": "box",
+                        "size": [l.width, l.height, l.thickness],
+                        "offset": [l.width / 2.0, l.height / 2.0, 0.0],
+                    },
+                    "og.Interactable": {},
+                    "og.Door": {"link": link},
+                },
+            }));
+        }
+        entities.push(json!({
+            "name": name,
+            "components": {
+                "og.Transform": {"position": origin.as_vec3().to_array()},
+                "og.Collider": {"shape": "trimesh", "mesh": {"$ogRef": collision_id}},
+            },
+            "children": children,
+        }));
         // Without `pieces` the openings stay bare holes.
         for p in made.pieces.iter().filter(|_| input.pieces.is_some()) {
             let Some(kind) = pieces.get(p.kind as usize).ok_or_else(|| {
@@ -279,8 +471,8 @@ fn make(
                     ScatterTarget::Model { asset } => (true, &graph.outputs[&asset.id].asset),
                     ScatterTarget::Prefab { asset } => (false, &graph.outputs[&asset.id].asset),
                 };
-                entities.push(json!({
-                    "name": format!("plot-{n}/piece-{}", entities.len()),
+                piece_entities.push(json!({
+                    "name": format!("plot-{n}/piece-{}", piece_entities.len()),
                     "model": model.then(|| json!({"$ogRef": asset})),
                     "prefab": (!model).then(|| json!({"$ogRef": asset})),
                     "components": {"og.Transform": {
@@ -298,21 +490,13 @@ fn make(
                 ));
             }
         }
-        built += 1;
     }
-    if built == 0 {
+    if entities.is_empty() {
         return Err(format!(
             "no rule builds on any of the terrain's {} plots",
             settled.plots.len()
         ));
     }
-    let used: BTreeSet<&str> = acc.keys().map(|(m, _)| m.as_str()).collect();
-    let mats: Vec<&parse::Material> = materials
-        .iter()
-        .filter(|m| used.contains(m.name.as_str()))
-        .collect();
-    let depth = s.rel.matches('/').count();
-    let model = glb::write(&acc, &mats, &|id| format!("{}{id}", "../".repeat(depth)))?;
     let images = library_images(&s.rel, materials, module, generated)?;
 
     let mut doc = s
@@ -321,31 +505,15 @@ fn make(
         .ok_or("buildings needs its checked record context")?
         .as_ref()
         .clone();
-    let at_origin = json!({"position": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": [1, 1, 1]});
     let push = |doc: &mut scene::Document, v: serde_json::Value| {
         serde_json::from_value(v)
             .map(|e| doc.scene.entities.push(e))
             .map_err(|e| e.to_string())
     };
-    push(
-        &mut doc,
-        json!({
-            "name": "buildings",
-            "model": {"$ogRef": format!("{}#model", s.rel)},
-            "static": true,
-            "components": {"og.Transform": at_origin},
-        }),
-    )?;
-    push(
-        &mut doc,
-        json!({
-            "name": "collision",
-            "components": {
-                "og.Transform": at_origin,
-                "og.Collider": {"shape": "trimesh", "mesh": {"$ogRef": format!("{}#collision", s.rel)}},
-            },
-        }),
-    )?;
+    for e in entities {
+        push(&mut doc, e)?;
+    }
+    let at_origin = json!({"position": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": [1, 1, 1]});
     let set_ref = json!({"$ogRef": format!("{}#{}", s.rel, scene::INSTANCES)});
     for (k, kind) in pieces.iter().enumerate() {
         let Some(kind) = kind else { continue };
@@ -385,7 +553,7 @@ fn make(
             json!({"name": format!("piece-{k}"), "components": components}),
         )?;
     }
-    for e in entities {
+    for e in piece_entities {
         push(&mut doc, e)?;
     }
     if let Some(site) = doc.site("") {
@@ -405,8 +573,7 @@ fn make(
     doc.instances = Some(std::sync::Arc::new(set.encode()));
     Ok(Made {
         doc,
-        model,
-        collision: collision_glb(&collision)?,
+        models,
         images,
     })
 }
@@ -436,23 +603,15 @@ pub(crate) fn expand(
                     consumed.insert(input.materials.id);
                 }
                 s.scene = Some(std::sync::Arc::new(m.doc));
-                let mut model = Source::made(
-                    root,
-                    format!("{}#model", s.rel),
-                    &crate::cook::model::MODEL,
-                    m.model,
-                );
-                model.settings.files = m.images;
-                model.settings.role = crate::cook::conform::ModelRole::Architecture;
-                extra.push(model);
-                let mut collision = Source::made(
-                    root,
-                    format!("{}#collision", s.rel),
-                    &crate::cook::model::MODEL,
-                    m.collision,
-                );
-                collision.settings.role = crate::cook::conform::ModelRole::Architecture;
-                extra.push(collision);
+                for (rel, glb) in m.models {
+                    let collision = rel.ends_with("#collision");
+                    let mut model = Source::made(root, rel, &crate::cook::model::MODEL, glb);
+                    if !collision {
+                        model.settings.files = m.images.clone();
+                    }
+                    model.settings.role = crate::cook::conform::ModelRole::Architecture;
+                    extra.push(model);
+                }
             }
             Err(e) => s.error = Some(e),
         }
