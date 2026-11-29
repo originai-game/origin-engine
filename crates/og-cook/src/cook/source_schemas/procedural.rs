@@ -249,7 +249,10 @@ input! {
         material: String,
         /// Its points, left to right seen along the road: metres right of
         /// the centre line and up from the road's line (a point given
-        /// twice is a hard edge, a kerb's face).
+        /// twice is a hard edge, a kerb's face). It is closed down to a
+        /// metre under the road's line into a solid; a profile whose last
+        /// point is its first is a solid already and is swept as drawn,
+        /// clockwise seen along the road (a coping, a deck's boards).
         #[schemars(length(min = 2, max = 64), extend("x-og-unit" = "m"))]
         profile: Vec<[f32; 2]>,
         /// Lay it again mirrored across the centre line (a verge either

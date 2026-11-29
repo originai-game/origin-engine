@@ -26128,7 +26128,7 @@
         },
         "reuse": {
           "type": "number",
-          "description": "Cost factor along a road already laid, so later roads join earlier ones as trunks.",
+          "description": "Cost factor along a road already laid, its bridges included, so later roads join earlier ones as trunks and cross water on a bridge already there.",
           "default": 0.3,
           "minimum": 0.01,
           "maximum": 1,

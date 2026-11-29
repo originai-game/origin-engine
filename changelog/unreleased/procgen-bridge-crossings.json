@@ -1,0 +1,15 @@
+{
+  "simulation": "changed",
+  "added": [
+    {
+      "member": "file.scatter roads.strips[].profile",
+      "summary": "A profile whose last point is its first is a solid already and is swept as drawn (clockwise seen along the road), instead of being closed a metre under the road: a coping over a parapet, a deck's boards over its stone."
+    }
+  ],
+  "fixed": [
+    {
+      "member": "og.procgen terrain roads stage",
+      "summary": "A later road crosses water on a bridge an earlier road already laid, at the cost per metre of following a road, instead of building its own bridge beside it."
+    }
+  ]
+}

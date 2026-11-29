@@ -1342,7 +1342,7 @@ pub struct RoadCostDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub hairpinCost: f32,
-    /// Cost factor along a road already laid, so later roads join earlier ones as trunks.
+    /// Cost factor along a road already laid, its bridges included, so later roads join earlier ones as trunks and cross water on a bridge already there.
     #[og::default(0.3)]
     #[og::min(0.01)]
     #[og::max(1)]

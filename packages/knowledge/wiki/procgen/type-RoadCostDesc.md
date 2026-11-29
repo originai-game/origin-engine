@@ -18,7 +18,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `climbCost` | `number` | `4` | ≥ 0 | — | — | Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit. |
 | `turnCost` | `number` | `6` | ≥ 0 | `m` | — | Metres of cost per 90° of turn. |
 | `hairpinCost` | `number` | `30` | ≥ 0 | `m` | — | Metres of cost for a turn past 90° (a hairpin). |
-| `reuse` | `number` | `0.3` | 0.01 … 1 | `ratio` | — | Cost factor along a road already laid, so later roads join earlier ones as trunks. |
+| `reuse` | `number` | `0.3` | 0.01 … 1 | `ratio` | — | Cost factor along a road already laid, its bridges included, so later roads join earlier ones as trunks and cross water on a bridge already there. |
 | `fordCost` | `number` | `3` | ≥ 1 | — | — | Cost factor per metre of ford. |
 | `bridge` | `number` | `40` | ≥ 0 | `m` | — | The longest bridge; 0 builds none. |
 | `bridgeCost` | `number` | `8` | ≥ 1 | — | — | Cost factor per metre of bridge. |
@@ -57,7 +57,7 @@ pub struct RoadCostDesc {
     #[og::min(0)]
     #[og::unit(m)]
     pub hairpinCost: f32,
-    /// Cost factor along a road already laid, so later roads join earlier ones as trunks.
+    /// Cost factor along a road already laid, its bridges included, so later roads join earlier ones as trunks and cross water on a bridge already there.
     #[og::default(0.3)]
     #[og::min(0.01)]
     #[og::max(1)]

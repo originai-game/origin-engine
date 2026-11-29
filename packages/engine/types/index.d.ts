@@ -5739,7 +5739,7 @@ export interface RoadCostDesc {
    */
   readonly hairpinCost?: number;
   /**
-   * Cost factor along a road already laid, so later roads join earlier ones as trunks.
+   * Cost factor along a road already laid, its bridges included, so later roads join earlier ones as trunks and cross water on a bridge already there.
    *
    * @default 0.3
    * @range 0.01..1

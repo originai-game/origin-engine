@@ -6739,7 +6739,7 @@ readonly "grade"?: (number);
 readonly "hairpinCost"?: (number);
 /** The farthest move in router nodes: 1 is the eight neighbours, 4 takes a slope at 14° to its contours. */
 readonly "reach"?: (number);
-/** Cost factor along a road already laid, so later roads join earlier ones as trunks. */
+/** Cost factor along a road already laid, its bridges included, so later roads join earlier ones as trunks and cross water on a bridge already there. */
 readonly "reuse"?: (number);
 /** Lattice samples between two router nodes. */
 readonly "step"?: (number);

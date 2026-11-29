@@ -373,10 +373,16 @@ pub(super) fn surface(
         // lift), then down its outer side, back under it and up its inner
         // side, each corner a hard edge, so the road is a solid its
         // collider and a bridge's deck share and no edge shows a crack.
+        // A profile that ends where it starts is already closed (a coping
+        // over a parapet, a deck's boards over its stone) and is swept as
+        // it is drawn.
         let lift = strip.lift.unwrap_or(0.03);
         let close = |open: &[[f32; 2]]| -> Vec<[f32; 2]> {
             let mut p: Vec<[f32; 2]> = open.iter().map(|q| [q[0], q[1] + lift]).collect();
             let (first, last) = (p[0], p[p.len() - 1]);
+            if first == last {
+                return p;
+            }
             p.extend([
                 last,
                 [last[0], -UNDERSIDE],

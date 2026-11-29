@@ -19,8 +19,9 @@
 //!   water that cannot be forded is crossed only by a bridge, a straight
 //!   jump from a dry node across it to the first dry node past it, no
 //!   longer than `bridge` metres, costing `bridgeCost` per metre;
-//! - a move along a road already laid costs `reuse` times as much, so later
-//!   roads join earlier ones as trunks.
+//! - a move along a road already laid, a bridge it built included, costs
+//!   `reuse` times as much, so later roads join earlier ones as trunks and
+//!   cross a river on the bridge already there.
 //!
 //! [`network`] joins points by Kruskal's spanning tree over their pairs,
 //! shortest first, skipping pairs no road reaches, plus the shortest
@@ -281,9 +282,44 @@ struct Path {
     moves: Vec<Crossing>,
 }
 
+/// The roads a network has laid so far: the router nodes they pass and
+/// the bridges they cross, each by its two ends (lower node first).
+struct Built {
+    nodes: Vec<bool>,
+    bridges: std::collections::BTreeSet<(usize, usize)>,
+}
+
+impl Built {
+    fn new(n: usize) -> Built {
+        Built {
+            nodes: vec![false; n],
+            bridges: Default::default(),
+        }
+    }
+
+    /// Whether the move from `a` to `b` (a bridge or not) is along a road
+    /// already laid: a bridge only on a bridge laid between the same ends.
+    fn along(&self, a: usize, b: usize, crossing: Crossing) -> bool {
+        self.nodes[a]
+            && self.nodes[b]
+            && (crossing != Crossing::Bridge || self.bridges.contains(&(a.min(b), a.max(b))))
+    }
+
+    fn lay(&mut self, p: &Path) {
+        for (w, m) in p.nodes.windows(2).zip(&p.moves) {
+            if *m == Crossing::Bridge {
+                self.bridges.insert((w[0].min(w[1]), w[0].max(w[1])));
+            }
+        }
+        for &q in &p.nodes {
+            self.nodes[q] = true;
+        }
+    }
+}
+
 /// The cheapest path between two nodes, or `None` when the grade and the
 /// water leave none.
-fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &[bool]) -> Option<Path> {
+fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &Built) -> Option<Path> {
     let dirs = moves(c.reach);
     let any = dirs.len();
     let headings = any + 1;
@@ -295,7 +331,7 @@ fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &[bool]) -> Option<P
     let goal_y = f64::from(g.height(to));
     // Admissible: no road is shorter than the straight line or than its
     // climb at the greatest grade, and none costs less than reuse per metre.
-    let floor = if road.iter().any(|&r| r) {
+    let floor = if road.nodes.iter().any(|&r| r) {
         f64::from(c.reuse)
     } else {
         1.0
@@ -373,7 +409,15 @@ fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &[bool]) -> Option<P
                     if rise > grade {
                         continue;
                     }
-                    let step = l * f64::from(c.bridge_cost) + turn;
+                    // A bridge already laid is road to cross again, so
+                    // later roads share one crossing instead of building
+                    // their own beside it.
+                    let per = if road.along(node, p, Crossing::Bridge) {
+                        f64::from(c.reuse)
+                    } else {
+                        f64::from(c.bridge_cost)
+                    };
+                    let step = l * per + turn;
                     relax(
                         &mut open,
                         &mut cost,
@@ -396,7 +440,7 @@ fn search(g: &Grid, c: &Cost, from: usize, to: usize, road: &[bool]) -> Option<P
                 if wet == FORD {
                     step *= f64::from(c.ford);
                 }
-                if road[node] && road[q] {
+                if road.along(node, q, Crossing::Ground) {
                     step *= f64::from(c.reuse);
                 }
                 let crossing = if wet == FORD {
@@ -457,7 +501,7 @@ fn relax(
 pub fn route(t: Terrain, c: &Cost, from: [f64; 2], to: [f64; 2]) -> Result<Road, String> {
     c.check()?;
     let g = Grid::new(t, c.step);
-    let road = vec![false; g.size[0] * g.size[1]];
+    let road = Built::new(g.size[0] * g.size[1]);
     let (a, b) = (g.nearest(from[0], from[1]), g.nearest(to[0], to[1]));
     let p = search(&g, c, a, b, &road).ok_or_else(|| no_route(from, to))?;
     Ok(road_of(&g, &p.nodes, &p.moves, [0, 1], 0.0))
@@ -574,7 +618,7 @@ pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>
     }
     let g = Grid::new(t, n.cost.step);
     let nodes: Vec<usize> = points.iter().map(|p| g.nearest(p[0], p[1])).collect();
-    let mut road = vec![false; g.size[0] * g.size[1]];
+    let mut road = Built::new(g.size[0] * g.size[1]);
     let mut roads = vec![];
     // Kruskal over the pairs shortest first: a pair is routed when it joins
     // two parts of the network, skipped when no road reaches; then the
@@ -588,7 +632,7 @@ pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>
         }
         i
     }
-    let lay = |a: usize, b: usize, road: &mut Vec<bool>, roads: &mut Vec<Road>| -> bool {
+    let lay = |a: usize, b: usize, road: &mut Built, roads: &mut Vec<Road>| -> bool {
         if nodes[a] == nodes[b] {
             return true;
         }
@@ -600,13 +644,14 @@ pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>
         let mut i = 0;
         let m = p.nodes.len();
         while i + 1 < m {
-            if road[p.nodes[i]] && road[p.nodes[i + 1]] {
+            let on = |i: usize| road.along(p.nodes[i], p.nodes[i + 1], p.moves[i]);
+            if on(i) {
                 i += 1;
                 continue;
             }
             let start = i;
             let mut end = i + 1;
-            while end + 1 < m && !(road[p.nodes[end]] && road[p.nodes[end + 1]]) {
+            while end + 1 < m && !on(end) {
                 end += 1;
             }
             let ends = [
@@ -622,9 +667,7 @@ pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>
             ));
             i = end;
         }
-        for &q in &p.nodes {
-            road[q] = true;
-        }
+        road.lay(&p);
         true
     };
     let mut tree = 0usize;
