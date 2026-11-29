@@ -656,6 +656,66 @@ pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>
     Ok(roads)
 }
 
+/// Levels a road's turns tighter than its width: where two stretches of
+/// `line` far apart along it come within twice `flat` (its bed and
+/// shoulder) of each other, as a hairpin's legs and turn do, every station
+/// between them takes their mean height, and the stations either side
+/// climb to it no steeper than `grade`. A hairpin's turn is level, as a
+/// built one is; graded, its legs' beds overlap at different heights and
+/// the ground between them is a bank the carriageway drapes over.
+fn level_turns(line: &mut Line, flat: f64, grade: f64) {
+    let s = &mut line.stations;
+    let n = s.len();
+    if n < 3 || flat <= 0.0 {
+        return;
+    }
+    // The spans between stations that meet, merged.
+    let mut spans: Vec<[usize; 2]> = Vec::new();
+    let near = (2.0 * flat) * (2.0 * flat);
+    for i in 0..n {
+        let mut last = None;
+        for j in i + 1..n {
+            if s[j].distance - s[i].distance <= 4.0 * flat {
+                continue;
+            }
+            let (dx, dz) = (s[j].at[0] - s[i].at[0], s[j].at[2] - s[i].at[2]);
+            if dx * dx + dz * dz < near {
+                last = Some(j);
+            }
+        }
+        if let Some(j) = last {
+            match spans.last_mut() {
+                Some(sp) if i <= sp[1] => sp[1] = sp[1].max(j),
+                _ => spans.push([i, j]),
+            }
+        }
+    }
+    if spans.is_empty() {
+        return;
+    }
+    let mut held = vec![false; n];
+    for [a, b] in spans {
+        let mean = s[a..=b].iter().map(|st| st.at[1]).sum::<f64>() / (b - a + 1) as f64;
+        for k in a..=b {
+            s[k].at[1] = mean;
+            held[k] = true;
+        }
+    }
+    let grade = grade.max(1e-3);
+    let mut fit = |k: usize, j: usize| {
+        if !held[k] {
+            let run = (s[k].distance - s[j].distance).abs() * grade;
+            s[k].at[1] = s[k].at[1].clamp(s[j].at[1] - run, s[j].at[1] + run);
+        }
+    };
+    for k in 1..n {
+        fit(k, k - 1);
+    }
+    for k in (0..n - 1).rev() {
+        fit(k, k + 1);
+    }
+}
+
 /// Every pair of points, shortest first (ties by index).
 fn pairs(points: &[[f64; 2]]) -> Vec<(usize, usize)> {
     let mut all = vec![];
@@ -874,13 +934,18 @@ impl Roads {
                     .collect()
             };
             let (bridges, fords) = (ranges(&road.bridges), ranges(&road.fords));
-            let line = Line::new(
+            let mut line = Line::new(
                 &curve,
                 &profile,
                 Some(spline::Ground { lattice, height }),
                 step,
                 &bridges,
             )?;
+            level_turns(
+                &mut line,
+                f64::from(self.section.width * 0.5 + self.section.shoulder),
+                f64::from(profile.grade),
+            );
             spline::conform(
                 lattice,
                 height,

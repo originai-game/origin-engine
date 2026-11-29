@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "file.terrain roads",
+      "change": "A road's turn tighter than its width (a hairpin, where two stretches far apart along it come within twice its bed and shoulder of each other) is laid level: every station between them takes their mean height, and the road either side climbs to it no steeper than `cost.grade`. Before, the turn kept grading, its legs' beds overlapped at different heights, and the carriageway draped over the bank between them in a crumpled ridge.",
+      "fix": "Nothing to write; switchbacks' heights and conformed ground change, so recapture frames and reread heights there."
+    }
+  ]
+}
