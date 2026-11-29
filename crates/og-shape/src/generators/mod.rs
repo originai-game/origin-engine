@@ -36,6 +36,7 @@ pub mod paths;
 pub mod plant;
 pub mod polyhedron;
 pub mod shape;
+pub mod skeleton;
 pub mod solids;
 pub mod spline;
 pub mod sweep;
