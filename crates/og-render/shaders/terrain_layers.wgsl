@@ -238,17 +238,27 @@ struct HexTap {
   seed: f32,
 };
 
+// The most a hexagon of a side projection (zy, xy) turns, in radians:
+// 5°, so a layer's horizontal bedding, courses and strata stay level
+// across the face instead of breaking into a pinwheel of patches.
+const HEX_BEDDED_TURN: f32 = 0.08726646;
+
 // One hexagon's tap: `v` its vertex relative to the origin's cell,
 // `base` that cell's ids, `u` the point's uv from the origin, `mf` the
-// origin's offset from its cell's centre and `c` that centre's uv.
-fn hex_tap(v: vec2<f32>, base: vec2<i32>, u: vec2<f32>, mf: vec2<f32>, c: vec2<f32>, strength: f32, gx: vec2<f32>, gy: vec2<f32>) -> HexTap {
+// origin's offset from its cell's centre and `c` that centre's uv. On a
+// side projection (`bedded`, its uv's y the world's up) a hexagon turns
+// by HEX_BEDDED_TURN at most and moves only along the face, so a bed
+// carries on at its own height from one hexagon into the next.
+fn hex_tap(v: vec2<f32>, base: vec2<i32>, u: vec2<f32>, mf: vec2<f32>, c: vec2<f32>, strength: f32, gx: vec2<f32>, gy: vec2<f32>, bedded: bool) -> HexTap {
   let h = hex_hash(vec2<i32>(v) + base);
-  let angle = (h.x * 2.0 - 1.0) * PI * strength;
+  let reach = select(PI, HEX_BEDDED_TURN, bedded);
+  let angle = (h.x * 2.0 - 1.0) * reach * strength;
   let turn = vec2<f32>(cos(angle), sin(angle));
   let back = vec2<f32>(turn.x, -turn.y);
   let cen = hex_centre(v);
+  let shift = select(h.zw, vec2<f32>(h.z, 0.0), bedded);
   var o: HexTap;
-  o.uv = turn2(u + mf - cen, back) + c + cen + h.zw;
+  o.uv = turn2(u + mf - cen, back) + c + cen + shift;
   o.dx = turn2(gx, back);
   o.dy = turn2(gy, back);
   o.turn = turn;
@@ -316,7 +326,7 @@ fn plane_taps(li: u32, plane: u32, p: vec3<f32>, dpx: vec3<f32>, dpy: vec3<f32>)
       t.seed[j] = 0.0;
       continue;
     }
-    let h = hex_tap(id + cells[j], base, u, mf, hf.zw, strength, gx, gy);
+    let h = hex_tap(id + cells[j], base, u, mf, hf.zw, strength, gx, gy, plane != 0u);
     t.uv[j] = h.uv;
     t.dx[j] = h.dx;
     t.dy[j] = h.dy;
