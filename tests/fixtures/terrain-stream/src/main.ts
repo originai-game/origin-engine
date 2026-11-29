@@ -1,4 +1,5 @@
 import { og, defineResource, defineSystem, f32 } from "@origingame/engine";
+import type { Camera, TerrainData, World } from "@origingame/engine";
 
 function must<T>(result: { ok: true; value: T } | { ok: false; reason: string }): T {
   if (!result.ok) throw new Error(result.reason);
@@ -15,14 +16,23 @@ const sample = defineSystem("SampleTerrain", { reads: [og.Terrain], writes: [Sam
   must(world.resource(Sample)).height = ground.height;
 });
 
-// The camera dives from far above into the valley, so finer tiles stream
-// in and fade over their parents as it comes down (the presentation
-// checkpoint's terrain fade: packages/engine/tests/presentation.test.ts).
-const fly = defineSystem("Fly", { writes: [og.Camera] }, (_query, time, world) => {
-  const camera = must(world.resource(og.Camera));
-  const k = Math.max(0, 1 - time.tick / 120);
-  camera.position = { x: 2962, y: 21 + 2400 * k * k, z: 64 + 1200 * k * k };
-  camera.quaternion = og.transform.lookAt(camera.position, { x: 2992, y: 1, z: -16 });
+// The ground's height under world x, z (the valley stands at x = 3000).
+function groundAt(world: World, data: TerrainData, x: number, z: number): number {
+  return must(og.terrain.sample(world, { data, origin: { x: 3000, y: 0, z: 0 }, x, z })).height;
+}
+
+// The camera dives from far above to 4 m over the valley floor, so finer
+// tiles stream in and fade over their parents as it comes down (the
+// presentation checkpoint's terrain fade:
+// packages/engine/tests/web/presentation-fork.ts).
+function aim(world: World, camera: Camera, data: TerrainData, k: number) {
+  camera.position = { x: 2962, y: groundAt(world, data, 2962, 64) + 4 + 2400 * k * k, z: 64 + 1200 * k * k };
+  camera.quaternion = og.transform.lookAt(camera.position, { x: 2992, y: groundAt(world, data, 2992, -16) + 2, z: -16 });
+}
+
+const fly = defineSystem("Fly", { reads: [og.Terrain], writes: [og.Camera] }, (_query, time, world) => {
+  const terrain = must(world.get(world.find("terrain")!, og.Terrain));
+  aim(world, must(world.resource(og.Camera)), terrain.data, Math.max(0, 1 - time.tick / 120));
 });
 
 export default og.game({
@@ -32,8 +42,6 @@ export default og.game({
     const info = must(og.terrain.load(world, "base/terrain/valley"));
     const entity = must(world.spawn({ name: "terrain", position: { x: 3000, y: 0, z: 0 } }));
     world.insert(entity, og.Terrain, { data: info.data });
-    const camera = must(world.resource(og.Camera));
-    camera.position = { x: 2962, y: 21, z: 64 };
-    camera.quaternion = og.transform.lookAt(camera.position, { x: 2992, y: 1, z: -16 });
+    aim(world, must(world.resource(og.Camera)), info.data, 0);
   },
 });

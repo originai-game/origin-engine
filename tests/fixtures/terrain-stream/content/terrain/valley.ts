@@ -1,15 +1,31 @@
 import { file, ref } from "@origingame/engine/author";
 
-// 256 m valley: a northern mountain, lake basin and walkable knoll.
+// A 256 m valley: ridged hills worn by water into valleys and spurs,
+// slumped where steep, a path routed up from the valley floor, and its
+// layers placed by the ground (sand low by the water, rock on the steep,
+// grass elsewhere).
 export default file.terrain({
-  source: { kind: "image", source: "assets/terrain/valley.png", height: [-10, 50] },
-  size: [256, 256],
-  control: ["assets/terrain/valley-control.png"],
+  generate: {
+    size: { x: 256, y: 256 }, columns: 257, rows: 257, seed: 4, sea: 1,
+    noise: { minHeight: -8, maxHeight: 44, octaves: 5, frequency: 1.1, gain: 0.42, warp: 0.2, mask: { kind: "ridge", strength: 0.3 } },
+    stages: [
+      { kind: "erosion", steps: 120, erosion: 0.002 },
+      { kind: "thermal", talus: 40, iterations: 12 },
+      { kind: "shore", width: 1.5 },
+      { kind: "flow" },
+      { kind: "roads", points: [{ x: -40, y: 36 }, { x: 50, y: -60 }], cost: { grade: 0.12 }, smooth: 12, section: { width: 3, reach: 6, cutSlope: 1.5 }, layer: 1 },
+      { kind: "materials", breakup: { wavelength: 24 }, rules: [
+        { layer: 0, bands: [{ input: "height", min: 3.4, fade: 0.8, breakup: 0.5 }, { input: "slope", max: 30, fade: 4, breakup: 3 }] },
+        { layer: 2, bands: [{ input: "slope", min: 32, max: 90, fade: 4, breakup: 3 }] },
+        { layer: 3, bands: [{ input: "height", max: 3.6, fade: 0.8, breakup: 0.5 }, { input: "slope", max: 36, fade: 4 }] },
+      ] },
+    ],
+  },
   heightBlend: 0.15,
   layers: [
-    { albedo: ref("base/textures/terrain-grass"), tile: 5, slope: [0,30], slopeFade: 6, altitude: [3.4,1000], altitudeFade: 0.8 },
-    { albedo: ref("base/textures/terrain-path"), tile: 3, slope: [0,45] },
-    { albedo: ref("base/textures/terrain-rock"), tile: 9, triplanar: true, slope: [32,90], slopeFade: 6 },
-    { albedo: ref("base/textures/terrain-sand"), tile: 4, slope: [0,36], altitude: [-100,3.6], altitudeFade: 0.8 },
+    { albedo: ref("base/textures/terrain-grass"), tile: 5 },
+    { albedo: ref("base/textures/terrain-path"), tile: 3 },
+    { albedo: ref("base/textures/terrain-rock"), tile: 9, triplanar: true },
+    { albedo: ref("base/textures/terrain-sand"), tile: 4 },
   ],
 });
