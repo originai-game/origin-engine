@@ -243,10 +243,11 @@ impl HeightPyramid {
     /// highest elevation of the ground seen from that point in each of
     /// [`HORIZON_AZIMUTHS`] directions (k · 45° from +x towards +z), out to
     /// the terrain's edge: a horizon map (Max, "Horizon mapping", 1988),
-    /// marched at distances growing by 1/32 per step, each read on the
-    /// pyramid's maxima at the level that covers the gap to the next (the
-    /// far-field reads of Timonen and Westerholm, "Scalable Height Field
-    /// Self-Shadowing", 2010, without their sweep's shared hull). Each
+    /// marched at distances growing by 1/32 per step, near the texel on
+    /// its level's surface, past it on the pyramid's maxima at the level
+    /// that covers the gap to the next (the far-field reads of Timonen and
+    /// Westerholm, "Scalable Height Field Self-Shadowing", 2010, without
+    /// their sweep's shared hull). Each
     /// angle is [`HORIZON_BITS`] over -90° to 90° (0 a horizon straight
     /// down, all ones straight up), two to a word from its low bits
     /// ([`HORIZON_WORDS`] words per texel), texel by texel row-major. Seen in the terrain's
@@ -295,18 +296,36 @@ impl HeightPyramid {
                         if q.x < 0.0 || q.y < 0.0 || q.x > quads.x || q.y > quads.y {
                             break;
                         }
-                        // The finest level whose maxima (each a sample's
-                        // spacing either side) cover the gap to the next
-                        // step: a peak is never stepped over, and is seen
-                        // at most an eighth of `d` nearer than it stands
-                        // (below), so the horizon errs a little high.
-                        let lv = ((d / (2.0 * GROWTH)).log2().ceil().max(0.0) as u32)
-                            .min(layout.levels - 1);
-                        let h = self.max_at(&field, layout, lv, q);
-                        // As if at the nearest the read may have found it
-                        // (its four samples' footprint), so a peak is never
-                        // seen lower than it stands.
-                        let near = (d - 2.0 * layout.step(lv) as f32).max(step.min(d));
+                        // Out to GROWTH samples, where the steps are one
+                        // sample of the tile's level, the surface it draws
+                        // (its level's heights) at the read's own point and
+                        // distance. The maxima's footprint reaches a sample
+                        // or two past the read, as far as the read lies from
+                        // the texel there: taken as at the read's distance,
+                        // a slope rising towards the sun read up to four
+                        // times as steep (a level-0 tile's third step found
+                        // the corner two cells on, at one cell), and a 40°
+                        // sun set behind every slope over 12° that faced
+                        // away from it (a 1025² island's west half, black
+                        // from above: 41% of its land texels against the 7%
+                        // a ray march finds in shadow).
+                        let (h, near) = if d <= GROWTH * step {
+                            (self.height_at(&field, layout, k, q), d)
+                        } else {
+                            // Past it, the finest level whose maxima (each a
+                            // sample's spacing either side) cover the gap to
+                            // the next step: a peak is never stepped over,
+                            // and is taken at the nearest its read's
+                            // footprint may have found it, at most a
+                            // sixteenth of `d` nearer than it stands, so the
+                            // horizon errs a little high.
+                            let lv = ((d / (2.0 * GROWTH)).log2().ceil().max(0.0) as u32)
+                                .min(layout.levels - 1);
+                            (
+                                self.max_at(&field, layout, lv, q),
+                                d - 2.0 * layout.step(lv) as f32,
+                            )
+                        };
                         best = best.max((h - h0) / (near * metres));
                         d = (d * (1.0 + 1.0 / GROWTH)).max(d + step);
                     }
