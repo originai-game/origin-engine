@@ -8,6 +8,10 @@ export default file.terrain({
     size: { x: 480, y: 480 }, columns: 241, rows: 241, seed: 7,
     noise: { maxHeight: 34, frequency: 1.4, octaves: 5 },
     stages: [
+      { kind: "materials", rules: [
+        { layer: 0, bands: [{ input: "slope", max: 26, fade: 6, breakup: 4 }] },
+        { layer: 1, bands: [{ input: "slope", min: 26, max: 90, fade: 6, breakup: 4 }] },
+      ] },
       { kind: "roads",
         points: [{ x: -170, y: -120 }, { x: 160, y: 140 }],
         sites: { count: 1, spacing: 200, least: 0.05, flatness: 50,
@@ -18,10 +22,6 @@ export default file.terrain({
       },
       { kind: "plots", seed: 3, radius: 110, minWidth: 11, maxWidth: 16, minDepth: 15,
         maxDepth: 22, setback: 6, gap: 3, slope: 16, level: false, layer: 2 },
-      { kind: "materials", rules: [
-        { layer: 0, bands: [{ input: "slope", max: 26, fade: 6, breakup: 4 }] },
-        { layer: 1, bands: [{ input: "slope", min: 26, max: 90, fade: 6, breakup: 4 }] },
-      ] },
     ],
   },
   tile: 120,
