@@ -1,0 +1,18 @@
+{
+  "breaking": [
+    {
+      "member": "file.model",
+      "change": "A plant of kind pine grows needles: tufts of four thin needles fanned in a cone round each leaf's stem (leaves.shape \"needles\", leaves.width the cone's half-width as a share of their length) instead of long lanceolate blades, and its far levels draw each tuft as one kite. A plant kind's own leaf shape now stays when its leaves set other fields; before, any leaves override fell back to blades.",
+      "fix": "To keep a pine's old blades, set leaves: { shape: \"blade\", width: 0.2 }.",
+      "find": [
+        "kind: \"pine\""
+      ]
+    }
+  ],
+  "added": [
+    {
+      "member": "og.procgen.plant",
+      "summary": "PlantLeavesDesc.shape \"needles\": a conifer's tufts of thin needles."
+    }
+  ]
+}

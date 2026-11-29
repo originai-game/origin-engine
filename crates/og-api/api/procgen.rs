@@ -2490,6 +2490,8 @@ pub enum PlantLeafShape {
     card,
     /// Two crossed UV-mapped quads.
     cross,
+    /// A conifer's tuft: four thin needles fanned in a cone round the leaf's stem, `width` the cone's half-width as a share of their length.
+    needles,
 }
 
 /// Growth parameters for one branch level (level 0 is the trunk).

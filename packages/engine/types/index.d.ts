@@ -6570,8 +6570,9 @@ export type PlantGrowth = "deciduous" | "evergreen";
  * - `"blade"`: Six-vertex cupped pointed leaf blade (no texture required).
  * - `"card"`: Single UV-mapped quad for a leaf alpha card.
  * - `"cross"`: Two crossed UV-mapped quads.
+ * - `"needles"`: A conifer's tuft: four thin needles fanned in a cone round the leaf's stem, `width` the cone's half-width as a share of their length.
  */
-export type PlantLeafShape = "blade" | "card" | "cross";
+export type PlantLeafShape = "blade" | "card" | "cross" | "needles";
 
 /**
  * Growth parameters for one branch level (level 0 is the trunk).

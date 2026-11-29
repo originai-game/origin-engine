@@ -1009,6 +1009,7 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
                 wire::PlantLeafShape::Blade => LeafShape::Blade,
                 wire::PlantLeafShape::Card => LeafShape::Card,
                 wire::PlantLeafShape::Cross => LeafShape::Cross,
+                wire::PlantLeafShape::Needles => LeafShape::Needles,
             },
             count: l.count.min(256),
             start: f64::from(l.start).clamp(0.0, 1.0),

@@ -15,6 +15,7 @@ A string: one of the variants below. The zero value is `"blade"`.
 | `"blade"` | Six-vertex cupped pointed leaf blade (no texture required). |
 | `"card"` | Single UV-mapped quad for a leaf alpha card. |
 | `"cross"` | Two crossed UV-mapped quads. |
+| `"needles"` | A conifer's tuft: four thin needles fanned in a cone round the leaf's stem, `width` the cone's half-width as a share of their length. |
 
 ```rust
 /// Geometry built for each leaf.
@@ -25,6 +26,8 @@ pub enum PlantLeafShape {
     card,
     /// Two crossed UV-mapped quads.
     cross,
+    /// A conifer's tuft: four thin needles fanned in a cone round the leaf's stem, `width` the cone's half-width as a share of their length.
+    needles,
 }
 ```
 

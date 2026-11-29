@@ -122,7 +122,10 @@ pub(super) fn plant(
             shape: match d.shape {
                 Some(input::LeafShape::Card) => LeafShape::Card,
                 Some(input::LeafShape::Cross) => LeafShape::Cross,
-                _ => LeafShape::Blade,
+                Some(input::LeafShape::Needles) => LeafShape::Needles,
+                Some(input::LeafShape::Blade) => LeafShape::Blade,
+                // The kind's own (a pine's needles) unless it says.
+                None => l.shape,
             },
             count: d.count.unwrap_or(l.count),
             start,

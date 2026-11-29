@@ -81,6 +81,10 @@ pub enum LeafShape {
     Card,
     /// Two crossed quads.
     Cross,
+    /// A conifer's tuft: four thin needles fanned in a cone round the
+    /// leaf's stem (the cone's half-width a share of their length,
+    /// `width`), sharing one root vertex: five triangles, no texture.
+    Needles,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -822,6 +826,14 @@ fn grow(p: &Plant, detail: f64, leafing: Leafing) -> Result<PlantMesh, String> {
                     let q = leaf.q * turn(DVec3::Y, 0.5 * double::PI);
                     card(&mut out, leaf.origin, q, len, width, c, wind);
                 }
+                // A far level's tuft is one kite over its cone: its
+                // needles are under a pixel there. At full detail a tuft
+                // stays needles (a kite welds onto no needle's corners, so
+                // that level only added vertices; the chain drops it).
+                LeafShape::Needles if kite && stride > 1 => {
+                    blade(&mut out, leaf.origin, q, len, width, (LEAF, true), c, wind)
+                }
+                LeafShape::Needles => needles(&mut out, leaf.origin, q, len, width, c, wind),
             }
             out.leaf_count += 1;
         }
@@ -1046,6 +1058,43 @@ fn blade(
         false => &[0, 2, 1, 1, 2, 4, 1, 4, 3, 3, 4, 5],
     };
     piece(out, origin, q, &verts, tris, color, wind);
+}
+
+/// How many needles a tuft holds, and each one's width as a share of its
+/// length (a pine needle is about 1.5 mm across and 10 cm long).
+const NEEDLES: u32 = 4;
+const NEEDLE_WIDTH: f64 = 0.04;
+
+/// A tuft of [`NEEDLES`] needles from `origin`, each `length` long, fanned
+/// round the tuft's stem (y) in a cone whose half-width at their tips is
+/// `spread` of their length, the first along the face (z): each a sliver
+/// from the shared root to its tip, widest a little short of it. Normals
+/// lean out of the cone and up the face, as a needle lit from either side.
+#[allow(clippy::too_many_arguments)]
+fn needles(
+    out: &mut PlantMesh,
+    origin: DVec3,
+    q: DQuat,
+    length: f64,
+    spread: f64,
+    color: [f32; 3],
+    wind: [f32; 8],
+) {
+    let mut verts = vec![(DVec3::ZERO, DVec3::Z, [0.5, 1.0], 0.75)];
+    let mut tris = Vec::new();
+    let w = 0.5 * NEEDLE_WIDTH * length;
+    for k in 0..NEEDLES {
+        let (sin, cos) = double::sin_cos(double::TAU * f64::from(k) / f64::from(NEEDLES));
+        let out_dir = DVec3::new(sin, 0.0, cos);
+        let tip = (DVec3::Y + out_dir * spread.clamp(0.0, 2.0)).normalize() * length;
+        let side = DVec3::Y.cross(out_dir);
+        let normal = (out_dir + DVec3::Z * 0.5).normalize();
+        let first = verts.len() as u32;
+        verts.push((tip * 0.85 + side * w, normal, [1.0, 0.15], 1.0));
+        verts.push((tip, normal, [0.5, 0.0], 1.1));
+        tris.extend([0, first, first + 1]);
+    }
+    piece(out, origin, q, &verts, &tris, color, wind);
 }
 
 /// A quad for a leaf texture, its stem at the bottom of the image.

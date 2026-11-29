@@ -12706,13 +12706,14 @@ pub mod procgen {
         Blade,
         Card,
         Cross,
+        Needles,
     }
 
     impl PlantLeafShape {
         /// The variants' IDL names, in index order.
-        pub const NAMES: &'static [&'static str] = &["blade", "card", "cross"];
+        pub const NAMES: &'static [&'static str] = &["blade", "card", "cross", "needles"];
         /// Every variant, in index order.
-        pub const ALL: &'static [Self] = &[Self::Blade, Self::Card, Self::Cross];
+        pub const ALL: &'static [Self] = &[Self::Blade, Self::Card, Self::Cross, Self::Needles];
         /// The IDL name.
         pub fn as_str(self) -> &'static str {
             Self::NAMES[self as usize]
