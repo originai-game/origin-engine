@@ -4,7 +4,8 @@
 //! records by the cook) is loaded with every asset it names, and applying
 //! it writes the resources it names whole, through the same path as
 //! `world.setResource` (so a system that applies one must declare those
-//! writes), then configures the UI with its style.
+//! writes). A look is the scene alone: the UI's pack and seeds are the
+//! project's (og-project.json's `ui`, configured at boot).
 //!
 //! A look is data over existing resources: applying one changes nothing
 //! the world could not change by itself, and rendering reads the resources
@@ -30,8 +31,6 @@ pub(crate) struct LoadedLook {
     pub id: String,
     pub file: LookFile,
     pub values: Vec<(String, Map<String, Value>)>,
-    /// The UI style's load index.
-    pub style: Option<usize>,
     /// False once its streaming group unloaded it (its values are gone
     /// until the group is resident again).
     pub resident: bool,
@@ -145,7 +144,7 @@ fn field_value(
 }
 
 /// What a look's blob holds, read with the assets it names loaded.
-type LookParts = (LookFile, Vec<(String, Map<String, Value>)>, Option<usize>);
+type LookParts = (LookFile, Vec<(String, Map<String, Value>)>);
 
 fn read(eng: &Engine, id: &str) -> Result<LookParts, String> {
     let id = id.to_string();
@@ -179,13 +178,7 @@ fn read(eng: &Engine, id: &str) -> Result<LookParts, String> {
         }
         values.push((block.resource.clone(), map));
     }
-    let style = file
-        .ui
-        .as_deref()
-        .map(|s| crate::bind::modules::load_style(eng, s))
-        .transpose()
-        .map_err(|e| format!("{id}: ui style: {e}"))?;
-    Ok((file, values, style))
+    Ok((file, values))
 }
 
 /// `og.load.look`: the look's load index, the assets it names loaded
@@ -195,14 +188,13 @@ pub(crate) fn load(eng: &Engine, path: &str) -> Result<usize, String> {
     if let Some(&i) = eng.render.borrow().fx.look.by_path.get(&id) {
         return Ok(i);
     }
-    let (file, values, style) = read(eng, &id)?;
+    let (file, values) = read(eng, &id)?;
     let mut rs = eng.render.borrow_mut();
     let state = &mut rs.fx.look;
     state.looks.push(LoadedLook {
         id: id.clone(),
         file,
         values,
-        style,
         resident: true,
     });
     let i = state.looks.len() - 1;
@@ -235,12 +227,11 @@ pub(crate) fn resolve(eng: &Engine) {
         }
     }
     for (i, id) in looks {
-        if let Ok((file, values, style)) = read(eng, &id) {
+        if let Ok((file, values)) = read(eng, &id) {
             let mut rs = eng.render.borrow_mut();
             let look = &mut rs.fx.look.looks[i];
             look.file = file;
             look.values = values;
-            look.style = style;
             look.resident = true;
         }
     }
@@ -248,11 +239,11 @@ pub(crate) fn resolve(eng: &Engine) {
 
 /// `og.render.applyLook`: every resource the look names replaced whole
 /// (its fields from the look, the rest at their defaults, the animated ones
-/// kept), then its style given to the UI with the last UiDesc. Inside a
+/// kept). Inside a
 /// system, an art resource the system did not declare among its writes is
 /// left as it is rather than refused.
 pub(crate) fn apply(eng: &Engine, index: usize) -> Result<(), String> {
-    let (values, style, seeds) = {
+    let values = {
         let rs = eng.render.borrow();
         let look = rs
             .fx
@@ -266,7 +257,7 @@ pub(crate) fn apply(eng: &Engine, index: usize) -> Result<(), String> {
                 look.id
             ));
         }
-        (look.values.clone(), look.style, look.file.ui_seeds.clone())
+        look.values.clone()
     };
     for (resource, fields) in &values {
         let schema = format!("og.{resource}");
@@ -292,7 +283,8 @@ pub(crate) fn apply(eng: &Engine, index: usize) -> Result<(), String> {
             .cloned()
             .ok_or_else(|| format!("{resource} is not registered with this world"))?;
         // A field the look does not name keeps the engine's default for
-        // the world's profile (a UI-only look leaves 3D realistic).
+        // the world's profile (a look naming only its palette leaves 3D
+        // realistic).
         let profile = crate::engine::initial(eng.state.borrow().profile, &schema);
         let mut whole = Map::new();
         for f in layout.fields.iter() {
@@ -312,28 +304,6 @@ pub(crate) fn apply(eng: &Engine, index: usize) -> Result<(), String> {
         // reaches the main camera (crate::present::art::apply_camera).
         if resource == "ArtCamera" {
             crate::present::art::apply_camera(eng, fields)?;
-        }
-    }
-    if let Some(style) = style {
-        // Every other field keeps the last UiDesc's value (og.ui.configure
-        // merges); the look's seeds replace the last ones, none without.
-        let seeds: Map<String, Value> = seeds
-            .iter()
-            .filter_map(|(name, hex)| {
-                let [r, g, b] = og_bundle::look::hex_to_linear(hex)?;
-                Some((name.clone(), json!({ "r": r, "g": g, "b": b, "a": 1.0 })))
-            })
-            .collect();
-        let seeds = if seeds.is_empty() {
-            Value::Null
-        } else {
-            Value::Object(seeds)
-        };
-        let desc = crate::host::wire::encode_value(
-            &json!({ "style": handle_value(style), "seeds": seeds }),
-        );
-        if let Err(reason) = crate::bind::modules::og_ui_configure(eng.id, Some(&desc)) {
-            return Err(format!("the ui style: {reason}"));
         }
     }
     eng.render.borrow_mut().fx.look.applied = Some(index);
@@ -361,14 +331,13 @@ pub(crate) fn info(eng: &Engine, index: usize) -> Result<Value, String> {
         "extends": look.file.extends,
         "mood": look.file.mood,
         "resources": look.file.resources(),
-        "style": look.style.map(handle_value),
         "antialias": look.file.antialias,
     }))
 }
 
 /// GameDesc.look's antialias as the renderer's, when GameDesc.render
 /// leaves it out: read before the host attaches the renderer, from the
-/// look's blob alone. Loading the look itself loads the textures, style and
+/// look's blob alone. Loading the look itself loads the textures and
 /// environment map it names, which the web host can only decode once its
 /// renderer is attached (they go to the renderer's encodings), so a boot
 /// that loaded the look left the web's renderer on the default method:

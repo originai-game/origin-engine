@@ -1,5 +1,5 @@
 //! Ordinary project identity, authored in og-project.json, never generated.
-use super::source_schemas::procedural::LookBase;
+use super::source_schemas::procedural::{LookBase, UiPack};
 use serde::Deserialize;
 use serde_json::Value;
 use std::{fmt, fs, path::Path};
@@ -29,7 +29,41 @@ fn invalid(message: impl Into<String>) -> Error {
 pub struct Metadata {
     pub engine: String,
     pub name: String,
+    /// The scene's look: absent, the engine's realistic rendering.
     pub look: Option<LookBase>,
+    /// The UI's pack and seed colours, independent of the look: absent,
+    /// the default pack in its own colours.
+    pub ui: Option<ProjectUi>,
+}
+
+/// og-project.json's `ui`: `{ "pack"?: "@themes/<slug>" | "@styles/<slug>"
+/// | { "$ogRef": "<pack>" }, "seeds"?: { "<seed>": "#rrggbb" } }`.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectUi {
+    /// The pack: absent, the default pack.
+    pub pack: Option<UiPack>,
+    /// The UI's seed colours ([`og_bundle::look::UI_SEEDS`] names, sRGB
+    /// hex), laid over the pack's own.
+    #[serde(default)]
+    pub seeds: std::collections::BTreeMap<String, String>,
+}
+
+/// `@themes/<slug>` or `@styles/<slug>`, its slug lower-case words joined
+/// by single hyphens.
+fn builtin_pack(id: &str) -> bool {
+    let Some(slug) = id
+        .strip_prefix("@themes/")
+        .or_else(|| id.strip_prefix("@styles/"))
+    else {
+        return false;
+    };
+    !slug.is_empty()
+        && slug.split('-').all(|w| {
+            !w.is_empty()
+                && w.bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
 }
 
 /// Concrete x.y.z project pins only.
@@ -40,6 +74,20 @@ pub fn version(value: &str) -> bool {
 }
 
 impl Metadata {
+    /// The content refs og-project.json makes roots of the game: its
+    /// look and its UI pack, by JSON pointer, ID and the kind they must be.
+    pub fn refs(&self) -> Vec<(&'static str, &str, &'static str)> {
+        let look = match &self.look {
+            Some(LookBase::Asset(r)) => Some(("/look", r.id.as_str(), "look")),
+            _ => None,
+        };
+        let pack = match self.ui.as_ref().and_then(|ui| ui.pack.as_ref()) {
+            Some(UiPack::Asset(r)) => Some(("/ui/pack", r.id.as_str(), "pack")),
+            _ => None,
+        };
+        look.into_iter().chain(pack).collect()
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self, Error> {
         let value: Value = serde_json::from_slice(bytes).map_err(|e| invalid(e.to_string()))?;
         let object = value
@@ -58,9 +106,50 @@ impl Metadata {
         if object.get("look").is_some_and(Value::is_null) {
             return Err(invalid("look cannot be null"));
         }
+        match object.get("ui") {
+            Some(Value::Null) => return Err(invalid("ui cannot be null")),
+            Some(Value::String(pack)) => {
+                return Err(invalid(format!(
+                    "ui is an object: write {{\"ui\": {{\"pack\": \"{pack}\"}}}}, or leave ui out for the default pack"
+                )));
+            }
+            _ => {}
+        }
         let metadata: Self = serde_json::from_value(value).map_err(|e| invalid(e.to_string()))?;
         if metadata.name.is_empty() {
             return Err(invalid("name must not be empty"));
+        }
+        if let Some(ui) = &metadata.ui {
+            if ui.pack.is_none() && ui.seeds.is_empty() {
+                return Err(invalid(
+                    "ui names neither a pack nor seeds: leave it out for the default pack",
+                ));
+            }
+            match &ui.pack {
+                Some(UiPack::Builtin(id)) if !builtin_pack(id) => {
+                    return Err(invalid(format!(
+                        "ui.pack '{id}': expected @themes/<slug>, @styles/<slug> or a {{\"$ogRef\"}} to a pack"
+                    )));
+                }
+                Some(UiPack::Asset(reference)) if reference.id.is_empty() => {
+                    return Err(invalid("ui.pack must not be empty"));
+                }
+                _ => {}
+            }
+            for (name, hex) in &ui.seeds {
+                if !og_bundle::look::UI_SEEDS.contains(&name.as_str()) {
+                    return Err(invalid(format!(
+                        "ui.seeds.{name}: not a seed; one of {}",
+                        og_bundle::look::UI_SEEDS.join(", ")
+                    )));
+                }
+                let digits = hex.strip_prefix('#').unwrap_or("");
+                if digits.len() != 6 || !digits.bytes().all(|c| c.is_ascii_hexdigit()) {
+                    return Err(invalid(format!(
+                        "ui.seeds.{name} '{hex}': expected #rrggbb"
+                    )));
+                }
+            }
         }
         if metadata.look.as_ref().is_some_and(|look| match look {
             LookBase::Preset(s) => s.is_empty(),

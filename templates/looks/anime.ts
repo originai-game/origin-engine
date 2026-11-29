@@ -5,11 +5,6 @@ import { file } from "@origingame/engine/author";
 export default file.look({
   name: "Anime",
   mood: "bright",
-  ui: "@themes/anime",
-  uiSeeds: {
-    primary: "#4f5bd5",
-    neutral: "#2a3060",
-  },
   MaterialStyle: {
     toon: true,
     shadowTint: "#2a3060",

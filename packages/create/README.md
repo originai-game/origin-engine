@@ -15,7 +15,8 @@ and `og create --creation` rather than an independent list here.
 
 Without a look, creation uses realistic rendering and the default UI. Genre
 never chooses a style. A selected look writes a checked `file.look` declaration
-and metadata reference. Run `og cook` before the platform requests its first
+and metadata reference, and its paired UI pack and seed colours as
+og-project.json's `ui`; `--ui` picks another pack, with or without a look. Run `og cook` before the platform requests its first
 look brief. The current catalogue has five looks and no built-in variants.
 
 The package re-exports knowledge's art/audio brief helpers without copying their

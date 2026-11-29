@@ -162,6 +162,12 @@ pub(crate) fn reachable_sources(
             .map(|s| crate::runtime::asset_id(s).to_owned()),
     );
     roots.extend(code.ids.iter().cloned());
+    // og-project.json's built-in UI pack (a project pack is a content root).
+    if let Some(source_schemas::procedural::UiPack::Builtin(id)) =
+        project.metadata.ui.as_ref().and_then(|ui| ui.pack.as_ref())
+    {
+        roots.insert(id.clone());
+    }
     for prefix in &code.prefixes {
         roots.extend(
             known
@@ -194,7 +200,6 @@ pub(crate) fn reachable_sources(
         } else if source.kind == &look::LOOK {
             let look = crate::look::LookFile::from_bytes(&source.bytes).map_err(CookError)?;
             let refs = edges.entry(source.rel.clone()).or_default();
-            refs.extend(look.ui);
             for block in look.blocks {
                 for (_, values, _) in block.fields {
                     refs.extend(
@@ -263,7 +268,12 @@ pub(crate) fn scan_sources(
         &project.source,
     )?;
     let root = assets_dir.parent().expect("project assets directory");
-    let styles = ui_packs::project(root, &project.source, &looks, &mut prepared)?;
+    let styles = ui_packs::project(
+        root,
+        &project.source,
+        &mut prepared,
+        code.ids.iter().map(String::as_str),
+    )?;
     let ui_packs::Sources {
         sources: pack_sources,
         inputs: pack_inputs,

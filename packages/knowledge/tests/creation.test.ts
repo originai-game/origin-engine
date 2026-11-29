@@ -14,7 +14,9 @@ test("creation offers the lookless engine default and only explicit style words 
     expect(resolveCreationChoices("pixel adventure", { form, look: "none" }).look).toBeUndefined();
   }
   expect(() => resolveCreationChoices("", { variant: "paper" })).toThrow("requires a look");
-  expect(() => resolveCreationChoices("", { ui: "pixel" })).toThrow("requires a look");
+  // A UI pack is the project's, independent of the look: realistic rendering with the pixel pack.
+  expect(resolveCreationChoices("", { ui: "pixel" })).toMatchObject({ ui: "pixel" });
+  expect(resolveCreationChoices("", { ui: "pixel" }).look).toBeUndefined();
   const doc = creationDocument();
   expect(doc).not.toHaveProperty("schemaVersion");
   expect(doc.options.look[0]).toMatchObject({ id: "none", label: { en: "Realistic (engine default)", "zh-CN": "写实（引擎默认）" }, preview: { path: "previews/realistic-default.webp" }, variants: [] });

@@ -1,9 +1,11 @@
 # The art contract
 
-A project without a look uses the engine's realistic rendering and default UI
-pack, with no stylised asset constraints. Genre does not select a style.
-A checked `file.look` declaration adds render resources, an optional UI style
-and an asset contract. The IDL's [`art.rs`](../crates/og-api/api/art.rs) owns
+A project without a look uses the engine's realistic rendering, with no
+stylised asset constraints. Genre does not select a style. A checked
+`file.look` declaration adds render resources and an asset contract; it is the
+scene alone. The UI's pack and seed colours are og-project.json's own `ui`
+(absent, the default pack), independent of the look: neither implies the
+other ([UI](ui.md) §3.2). The IDL's [`art.rs`](../crates/og-api/api/art.rs) owns
 fields and defaults; a zero constraint imposes none.
 
 ## 2. Art pipeline
@@ -14,7 +16,8 @@ The seven resources are `ArtPalette`, `ArtPixels`, `ArtTexels`, `ArtShape`,
 `ArtLine`, `ArtMotion` and `ArtCamera`: palette, pixel grid, texel density,
 geometry, outlines, animation sampling and camera defaults. Presets live under
 `templates/looks/`; game looks extend and override them. `og-project.json`
-names the optional look as a preset or canonical content reference.
+names the optional look as a preset or canonical content reference, and the
+optional `ui` beside it.
 
 ### 2.2 Briefs and platform boundary
 
@@ -56,7 +59,9 @@ creation copy, supported views, checks, intended traits, asset specs and
 authored-art requirements. Layers are `frame`, `conform`, `runtime`, `authored`;
 support and missing-content descriptions must match what is available.
 
-Five looks, every one offered to a new game, with the UI theme their `ui`
+Five looks, every one offered to a new game, with the UI pack `og create` pairs
+with each (written as og-project.json's `ui.pack` with the style's `uiSeeds`
+unless `--ui` picks another), as the catalogue's `ui`
 line names: low-poly (candy); cartoon (cartoon); anime (anime); pixel (pixel); neon (neon).
 Realistic is the lookless default, not a sixth preset.
 

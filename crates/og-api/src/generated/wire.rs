@@ -1734,6 +1734,91 @@ pub mod game {
         }
     }
 
+    /// `ProjectStartupUi`: packages/knowledge/wiki/game.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ProjectStartupUi {
+        pub pack: Option<String>,
+        pub seeds: Option<BTreeMap<String, String>>,
+    }
+
+    impl Default for ProjectStartupUi {
+        fn default() -> Self {
+            Self {
+                pack: Default::default(),
+                seeds: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for ProjectStartupUi {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                pack: field(o, "pack", d.pack)?,
+                seeds: field(o, "seeds", d.seeds)?,
+            })
+        }
+    }
+
+    impl FromWire for ProjectStartupUi {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "pack" => out.pack = wire_field_over(r, "pack", out.pack)?,
+                    "seeds" => out.seeds = wire_field_over(r, "seeds", out.seeds)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl ProjectStartupUi {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            if let Some(x) = &self.pack {
+                w.write_key("pack");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.seeds {
+                w.write_key("seeds");
+                x.to_wire(w);
+                n += 1;
+            }
+            n
+        }
+    }
+
+    impl ToWire for ProjectStartupUi {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for ProjectStartupUi {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            if let Some(x) = &self.pack {
+                o.insert("pack".into(), x.to_json());
+            }
+            if let Some(x) = &self.seeds {
+                o.insert("seeds".into(), x.to_json());
+            }
+            Value::Object(o)
+        }
+    }
+
     /// `ProjectStartup`: packages/knowledge/wiki/game.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct ProjectStartup {
@@ -1742,6 +1827,7 @@ pub mod game {
         pub scenes: Option<BTreeMap<String, String>>,
         pub scene: Option<String>,
         pub look: Option<String>,
+        pub ui: Option<ProjectStartupUi>,
         pub save_version: Option<u32>,
         pub loading: Option<LoadingScreen>,
         pub flow: Option<ProjectStartupFlow>,
@@ -1756,6 +1842,7 @@ pub mod game {
                 scenes: Default::default(),
                 scene: Default::default(),
                 look: Default::default(),
+                ui: Default::default(),
                 save_version: Default::default(),
                 loading: Default::default(),
                 flow: Default::default(),
@@ -1776,6 +1863,7 @@ pub mod game {
                 scenes: field(o, "scenes", d.scenes)?,
                 scene: field(o, "scene", d.scene)?,
                 look: field(o, "look", d.look)?,
+                ui: field(o, "ui", d.ui)?,
                 save_version: field(o, "saveVersion", d.save_version)?,
                 loading: field(o, "loading", d.loading)?,
                 flow: field(o, "flow", d.flow)?,
@@ -1797,6 +1885,7 @@ pub mod game {
                     "scenes" => out.scenes = wire_field_over(r, "scenes", out.scenes)?,
                     "scene" => out.scene = wire_field_over(r, "scene", out.scene)?,
                     "look" => out.look = wire_field_over(r, "look", out.look)?,
+                    "ui" => out.ui = wire_field_over(r, "ui", out.ui)?,
                     "saveVersion" => out.save_version = wire_field_over(r, "saveVersion", out.save_version)?,
                     "loading" => out.loading = wire_field_over(r, "loading", out.loading)?,
                     "flow" => out.flow = wire_field_over(r, "flow", out.flow)?,
@@ -1834,6 +1923,11 @@ pub mod game {
             }
             if let Some(x) = &self.look {
                 w.write_key("look");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.ui {
+                w.write_key("ui");
                 x.to_wire(w);
                 n += 1;
             }
@@ -1886,6 +1980,9 @@ pub mod game {
             }
             if let Some(x) = &self.look {
                 o.insert("look".into(), x.to_json());
+            }
+            if let Some(x) = &self.ui {
+                o.insert("ui".into(), x.to_json());
             }
             if let Some(x) = &self.save_version {
                 o.insert("saveVersion".into(), x.to_json());
@@ -23644,7 +23741,6 @@ pub mod render {
         pub extends: Vec<String>,
         pub mood: Option<String>,
         pub resources: Vec<String>,
-        pub style: Option<u64>,
         pub antialias: Option<Antialias>,
     }
 
@@ -23657,7 +23753,6 @@ pub mod render {
                 extends: Default::default(),
                 mood: Default::default(),
                 resources: Default::default(),
-                style: Default::default(),
                 antialias: Default::default(),
             }
         }
@@ -23676,7 +23771,6 @@ pub mod render {
                 extends: field(o, "extends", d.extends)?,
                 mood: field(o, "mood", d.mood)?,
                 resources: field(o, "resources", d.resources)?,
-                style: field(o, "style", d.style)?,
                 antialias: field(o, "antialias", d.antialias)?,
             })
         }
@@ -23696,7 +23790,6 @@ pub mod render {
                     "extends" => out.extends = wire_field_over(r, "extends", out.extends)?,
                     "mood" => out.mood = wire_field_over(r, "mood", out.mood)?,
                     "resources" => out.resources = wire_field_over(r, "resources", out.resources)?,
-                    "style" => out.style = wire_field_over(r, "style", out.style)?,
                     "antialias" => out.antialias = wire_field_over(r, "antialias", out.antialias)?,
                     _ => r.skip_value()?,
                 }
@@ -23727,9 +23820,6 @@ pub mod render {
             w.write_key("resources");
             self.resources.to_wire(w);
             n += 1;
-            w.write_key("style");
-            self.style.to_wire(w);
-            n += 1;
             w.write_key("antialias");
             self.antialias.to_wire(w);
             n += 1;
@@ -23754,7 +23844,6 @@ pub mod render {
             o.insert("extends".into(), self.extends.to_json());
             o.insert("mood".into(), self.mood.to_json());
             o.insert("resources".into(), self.resources.to_json());
-            o.insert("style".into(), self.style.to_json());
             o.insert("antialias".into(), self.antialias.to_json());
             Value::Object(o)
         }

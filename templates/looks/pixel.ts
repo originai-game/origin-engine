@@ -6,14 +6,6 @@ export default file.look({
   // (64 colours in 6-step ramps, ArtPalette) keeps its own colours.
   name: "Pixel",
   mood: "bright",
-  ui: "@themes/pixel",
-  // The UI's seed colours (UiSeeds), so the default style matches the
-  // scene: a sixteen-colour blue and gold over navy.
-  uiSeeds: {
-    primary: "#3b5dc9",
-    accent: "#ffcd75",
-    neutral: "#333c57",
-  },
   antialias: "off",
   // 270 lines: a whole 4x at 1080p, 8x at 2160p, so those outputs fill the
   // frame without a border (224 left one at 1080p).

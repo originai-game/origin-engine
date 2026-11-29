@@ -95,8 +95,9 @@ pub const MOODS: [&str; 6] = ["bright", "dark", "warm", "cold", "soft", "high-co
 /// The longest `extends` chain the cook follows.
 pub const MAX_EXTENDS: usize = 8;
 
-/// The seed colours a look gives the UI (`uiSeeds { primary "#rrggbb" }`):
-/// og-ui's `Seeds` (IDL `UiSeeds`), each an sRGB hex colour.
+/// The UI's seed colours a project names (og-project.json's
+/// `ui.seeds { primary "#rrggbb" }`): og-ui's `Seeds` (IDL `UiSeeds`), each
+/// an sRGB hex colour. Not a look's: a look is the scene alone.
 pub const UI_SEEDS: [&str; 8] = [
     "primary", "accent", "neutral", "danger", "warn", "success", "info", "team",
 ];
@@ -132,11 +133,6 @@ pub struct LookFile {
     /// a game's look asks for; the cooked look carries the variant it was
     /// laid in.
     pub variant: Option<String>,
-    pub ui: Option<String>,
-    /// The UI's seed colours ([`UI_SEEDS`] names, sRGB hex), so the UI's
-    /// palette matches the scene: applying the look gives them to the UI
-    /// with its style.
-    pub ui_seeds: Vec<(String, String)>,
     pub antialias: Option<String>,
     pub blocks: Vec<LookBlock>,
 }
@@ -165,8 +161,8 @@ impl LookFile {
     }
 
     /// This look laid over `base` (the look it extends): the name is this
-    /// look's own (a look is not called after its base), its ui style and
-    /// antialias win where given, its UI seeds win seed by seed, a resource either names takes both
+    /// look's own (a look is not called after its base), its antialias wins
+    /// where given, a resource either names takes both
     /// blocks' fields with this look's winning field by field, the mood
     /// and variant this look's where it names one, and `extends`
     /// becomes `base_id` followed by `base`'s own chain.
@@ -185,13 +181,6 @@ impl LookFile {
                 None => blocks.push(b.clone()),
             }
         }
-        let mut ui_seeds = base.ui_seeds.clone();
-        for (name, hex) in &self.ui_seeds {
-            match ui_seeds.iter_mut().find(|(n, _)| n == name) {
-                Some(slot) => slot.1 = hex.clone(),
-                None => ui_seeds.push((name.clone(), hex.clone())),
-            }
-        }
         let mut extends = vec![base_id.to_string()];
         extends.extend(base.extends.iter().cloned());
         LookFile {
@@ -199,8 +188,6 @@ impl LookFile {
             extends,
             mood: self.mood.clone().or_else(|| base.mood.clone()),
             variant: self.variant.clone().or_else(|| base.variant.clone()),
-            ui: self.ui.clone().or_else(|| base.ui.clone()),
-            ui_seeds,
             antialias: self.antialias.clone().or_else(|| base.antialias.clone()),
             blocks,
         }

@@ -5,7 +5,6 @@ export default file.look({
   // shaded volumes. Comic crease accents survive; gritty hatching does not.
   name: "Cartoon",
   mood: "bright",
-  ui: "@themes/cartoon",
   MaterialStyle: {
     toon: true,
     outlineWidth: 2,

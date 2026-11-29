@@ -2,7 +2,6 @@ import { file } from "@origingame/engine/author";
 export default file.look({
   extends: ["low-poly"],
   mood: "warm",
-  ui: "default",
   // The cover's grade: deeper shadows and shafts through the sea mist.
   // src/climate.ts drives the exposure and the colour temperature.
   RenderSettings: { bloomIntensity: 0.22 },

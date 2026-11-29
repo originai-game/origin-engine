@@ -63,11 +63,6 @@
         },
         "mood": "bright",
         "name": null,
-        "ui": "@themes/candy",
-        "uiSeeds": {
-          "neutral": "#8a8577",
-          "primary": "#2f9c8a"
-        },
         "variant": null
       },
       "mood": null,
@@ -135,11 +130,6 @@
         },
         "mood": "bright",
         "name": null,
-        "ui": "@themes/candy",
-        "uiSeeds": {
-          "neutral": "#8a8577",
-          "primary": "#2f9c8a"
-        },
         "variant": null
       },
       "mood": "bright",
@@ -227,11 +217,6 @@
         },
         "mood": "dark",
         "name": null,
-        "ui": "@themes/candy",
-        "uiSeeds": {
-          "neutral": "#8a8577",
-          "primary": "#2f9c8a"
-        },
         "variant": null
       },
       "mood": "dark",
@@ -316,11 +301,6 @@
         },
         "mood": "warm",
         "name": null,
-        "ui": "@themes/candy",
-        "uiSeeds": {
-          "neutral": "#8a8577",
-          "primary": "#2f9c8a"
-        },
         "variant": null
       },
       "mood": "warm",
@@ -402,11 +382,6 @@
         },
         "mood": "cold",
         "name": null,
-        "ui": "@themes/candy",
-        "uiSeeds": {
-          "neutral": "#8a8577",
-          "primary": "#2f9c8a"
-        },
         "variant": null
       },
       "mood": "cold",
@@ -489,11 +464,6 @@
         },
         "mood": "soft",
         "name": null,
-        "ui": "@themes/candy",
-        "uiSeeds": {
-          "neutral": "#8a8577",
-          "primary": "#2f9c8a"
-        },
         "variant": null
       },
       "mood": "soft",
@@ -573,11 +543,6 @@
         },
         "mood": "high-contrast",
         "name": null,
-        "ui": "@themes/candy",
-        "uiSeeds": {
-          "neutral": "#8a8577",
-          "primary": "#2f9c8a"
-        },
         "variant": null
       },
       "mood": "high-contrast",

@@ -31,6 +31,16 @@ pub struct ProjectStartupFlow {
     pub fit: BackgroundFit,
 }
 
+/// og-project.json's `ui`: the UI's pack and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
+pub struct ProjectStartupUi {
+    /// The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og project; omitted means the default pack.
+    #[og::optional]
+    pub pack: String,
+    /// The UI's seed colours by seed name (UiSeeds' fields), each sRGB `#rrggbb`, over the pack's own.
+    #[og::optional]
+    pub seeds: Map<String>,
+}
+
 /// Checked project.ts startup data for CreateOptions.project on both hosts. Not project source text or the full manifest. Omitted simulation fields retain GameDesc defaults; conflicting explicit values refuse creation.
 pub struct ProjectStartup {
     /// Fixed ticks per second, 1 to 240.
@@ -50,6 +60,9 @@ pub struct ProjectStartup {
     /// The look's physical cooked ID, resolved by og project from its checked project ref.
     #[og::optional]
     pub look: String,
+    /// The UI's pack and seeds; omitted means the default pack in its own colours.
+    #[og::optional]
+    pub ui: ProjectStartupUi,
     /// The game's save version, at least 1.
     #[og::min(1)]
     #[og::optional]

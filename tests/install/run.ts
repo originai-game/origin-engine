@@ -387,7 +387,13 @@ function host(): void {
       };
       const core = scaffold(step, work, "demo-core", "--name", "Demo Core");
       writeFileSync(join(core, "src", "main.ts"), 'import {og} from "@origingame/engine";export default og.game({});\n');
-      writeFileSync(join(core, "content", "looks", "demo-core.ts"), 'import {file} from "@origingame/engine/author";export default file.look({ui:"default"});\n');
+      // The UI is og-project.json's: with no ui, the core default pack.
+      const project = (dir: string, ui?: object) => {
+        const path = join(dir, "og-project.json");
+        const { ui: _, ...metadata } = JSON.parse(readFileSync(path, "utf8"));
+        writeFileSync(path, `${JSON.stringify(ui ? { ...metadata, ui } : metadata, null, 2)}\n`);
+      };
+      project(core);
       const before = stylePacks(core);
       if (before.size) step.fail(`core default cooked style assets: ${[...before].join(", ")}`);
       const styledGame = scaffold(step, work, "demo-style", "--name", "Demo Style");
@@ -406,7 +412,7 @@ export default og.game({
       );
       og(step, styledGame, "style", "init", "install-check");
       if (!existsSync(join(styledGame, "content", "styles", "install-check.ts"))) step.fail("og style init install-check wrote no content/styles/install-check.ts");
-      writeFileSync(join(styledGame, "content", "looks", "demo-style.ts"), 'import {file,ref} from "@origingame/engine/author";export default file.look({ui:ref("base/styles/install-check")});\n');
+      project(styledGame, { pack: { $ogRef: "base/styles/install-check" } });
       const after = stylePacks(styledGame);
       if (!after.has("shared") || !after.has("cjk")) step.fail("a generated theme needs its shared assets and declared CJK fallback");
       const others = [...after].filter((p) => p !== "shared" && p !== "cjk");

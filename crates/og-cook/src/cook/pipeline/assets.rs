@@ -598,11 +598,13 @@ pub(crate) fn build(
             .chain(project.input.flow.iter().map(|f| &f.source))
             .map(|r| r.id.clone())
             .collect();
-        if let Some(crate::cook::source_schemas::procedural::LookBase::Asset(reference)) =
-            &project.metadata.look
-        {
-            values.push(reference.id.clone());
-        }
+        values.extend(
+            project
+                .metadata
+                .refs()
+                .into_iter()
+                .map(|(_, id, _)| id.to_owned()),
+        );
         let bindings = super::author::bindings(root, &project, sources)?;
         for value in &mut values {
             if let Some(output) = bindings.get(value) {

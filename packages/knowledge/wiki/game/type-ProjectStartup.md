@@ -15,6 +15,7 @@ Checked project.ts startup data for CreateOptions.project on both hosts. Not pro
 | `scenes` | `Readonly<Record<string, string>>` | `{}` | — | — | optional | Startup scene names to physical cooked IDs, resolved by og project from checked project refs; no scene contents or pack assembly. |
 | `scene` | `string` | `""` | — | — | optional | Initial scene name. |
 | `look` | `string` | `""` | — | — | optional | The look's physical cooked ID, resolved by og project from its checked project ref. |
+| `ui` | `ProjectStartupUi` | `{}` | — | — | optional | The UI's pack and seeds; omitted means the default pack in its own colours. |
 | `saveVersion` | `number` | `0` | ≥ 1 | — | optional | The game's save version, at least 1. |
 | `loading` | `LoadingScreen` | `"engine"` | — | — | optional | Who draws the loader; omitted means engine. |
 | `flow` | `ProjectStartupFlow` | `{ dialogue: "" }` | — | — | optional | Dialogue to start before GameDesc.start. |
@@ -40,6 +41,9 @@ pub struct ProjectStartup {
     /// The look's physical cooked ID, resolved by og project from its checked project ref.
     #[og::optional]
     pub look: String,
+    /// The UI's pack and seeds; omitted means the default pack in its own colours.
+    #[og::optional]
+    pub ui: ProjectStartupUi,
     /// The game's save version, at least 1.
     #[og::min(1)]
     #[og::optional]
@@ -56,4 +60,4 @@ pub struct ProjectStartup {
 }
 ```
 
-<sub>Module `game` line 34</sub>
+<sub>Module `game` line 44</sub>

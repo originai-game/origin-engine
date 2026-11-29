@@ -983,7 +983,7 @@ fn tools() -> Value {
                 "id": s("Game slug."), "premise": s("One-line premise."),
                 "form": s("Game form choice."), "genre": s("Genre choice."),
                 "view": s("Camera view choice."), "look": s("Catalogue look preset."),
-                "variant": s("Look variant."), "ui": s("UI style."),
+                "variant": s("Look variant."), "ui": s("UI pack choice; with a look, its paired pack by default."),
                 "platform": s("Target platform."), "input": s("Primary input."),
                 "players": s("Player count mode."), "lang": s("Comma-separated locales, e.g. en,zh."),
                 "music": s("Music style."),

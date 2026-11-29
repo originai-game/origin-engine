@@ -688,9 +688,11 @@ fn authored(
         );
         project.boot = None;
         project.flow = None;
-        // Preview assets are not conformed to the game's look. An explicit
-        // preview look is an ordinary selected declaration for the stage.
+        // Preview assets are not conformed to the game's look or dressed in
+        // its UI pack. An explicit preview look is an ordinary selected
+        // declaration for the stage.
         project.source.metadata.look = None;
+        project.source.metadata.ui = None;
     }
     laps.lap("project");
     let threads = if options.threads == 0 {

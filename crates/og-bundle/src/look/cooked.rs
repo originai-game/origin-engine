@@ -38,12 +38,6 @@ impl LookFile {
         }
         write_opt_str(&mut w, self.mood.as_deref());
         write_opt_str(&mut w, self.variant.as_deref());
-        write_opt_str(&mut w, self.ui.as_deref());
-        w.length(self.ui_seeds.len());
-        for (k, v) in &self.ui_seeds {
-            w.str(k);
-            w.str(v);
-        }
         write_opt_str(&mut w, self.antialias.as_deref());
         w.length(self.blocks.len());
         for b in &self.blocks {
@@ -95,14 +89,6 @@ impl LookFile {
         }
         let mood = read_opt_str(&mut r)?;
         let variant = read_opt_str(&mut r)?;
-        let ui = read_opt_str(&mut r)?;
-        let seed_count = r.count(8).map_err(|e| e.to_string())?;
-        let mut ui_seeds = Vec::with_capacity(seed_count);
-        for _ in 0..seed_count {
-            let k = r.str().map_err(|e| e.to_string())?.to_owned();
-            let v = r.str().map_err(|e| e.to_string())?.to_owned();
-            ui_seeds.push((k, v));
-        }
         let antialias = read_opt_str(&mut r)?;
         let block_count = r.count(8).map_err(|e| e.to_string())?;
         let mut blocks = Vec::with_capacity(block_count);
@@ -139,8 +125,6 @@ impl LookFile {
             extends,
             mood,
             variant,
-            ui,
-            ui_seeds,
             antialias,
             blocks,
         };
@@ -161,11 +145,6 @@ impl LookFile {
             && !super::ANTIALIAS.contains(&aa.as_str())
         {
             return Err(format!("native look has unknown antialias '{aa}'"));
-        }
-        for (name, _) in &self.ui_seeds {
-            if !super::UI_SEEDS.contains(&name.as_str()) {
-                return Err(format!("native look has unknown ui seed '{name}'"));
-            }
         }
         for block in &self.blocks {
             if !super::LOOK_RESOURCES.contains(&block.resource.as_str()) {

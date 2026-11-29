@@ -2102,8 +2102,6 @@ readonly "antialias"?: (((Input_lookDefinitions["Antialias"])) | ((null)));
 readonly "extends"?: ((ReadonlyArray<(Input_lookDefinitions["LookBase"])> | (number extends ((Input_lookDefinitions["LookBase"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "mood"?: (((Input_lookDefinitions["Mood"])) | ((null)));
 readonly "name"?: ((string) | (null));
-readonly "ui"?: (((Input_lookDefinitions["UiStyle"])) | ((null)));
-readonly "uiSeeds"?: (((Input_lookDefinitions["UiSeeds"])) | ((null)));
 readonly "variant"?: ((string) | (null));
 });
 export interface Input_lookDefinitions {
@@ -2117,7 +2115,6 @@ for source consumers such as parameterized model programs or theme recipes. */
 readonly "ContentRef": ({
 readonly "$ogRef": (string);
 });
-readonly "HexColor": (string);
 readonly "LookBase": (((string)) | ((Input_lookDefinitions["ContentRef"])));
 readonly "Mood": ("bright" | "dark" | "warm" | "cold" | "soft" | "high-contrast") & (string);
 readonly "Reflected_og_cook::cook::source_schemas::procedural::ArtCamera": ({
@@ -2461,7 +2458,7 @@ readonly "shakeMaxRoll"?: (number);
 readonly "shakeSeed"?: (number);
 /** Contrast-adaptive sharpening (CAS) of the final image, as a three.js CAS pass after the output pass: each pixel pushed away from its four neighbours by a weight that falls where the neighbourhood is already near black or white. 0 is the mildest, 1 the strongest; below 0 is off. */
 readonly "sharpen"?: (number);
-/** Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On initially in no-look 3D; an authored false or a look overrides it. */
+/** Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On by default in 3D; an authored false turns it off, and a look keeps it unless the look names it. */
 readonly "ssr"?: (boolean);
 /** The fraction of the screen's edge over which a reflection fades into the probes' (the last fifth of ssrMaxDistance fades too). */
 readonly "ssrFade"?: (number);
@@ -2752,17 +2749,6 @@ readonly "watercolorTurbulence"?: (number);
 /** The painted frame displaced by the paper's relief, up to this many logical pixels, so every edge wavers with the tooth as a wash's does (MNPR's substrate distortion); 0 is none. */
 readonly "watercolorWobble"?: (number);
 });
-readonly "UiSeeds": ({
-readonly "accent"?: (((Input_lookDefinitions["HexColor"])) | ((null)));
-readonly "danger"?: (((Input_lookDefinitions["HexColor"])) | ((null)));
-readonly "info"?: (((Input_lookDefinitions["HexColor"])) | ((null)));
-readonly "neutral"?: (((Input_lookDefinitions["HexColor"])) | ((null)));
-readonly "primary"?: (((Input_lookDefinitions["HexColor"])) | ((null)));
-readonly "success"?: (((Input_lookDefinitions["HexColor"])) | ((null)));
-readonly "team"?: (((Input_lookDefinitions["HexColor"])) | ((null)));
-readonly "warn"?: (((Input_lookDefinitions["HexColor"])) | ((null)));
-});
-readonly "UiStyle": (((string)) | ((Input_lookDefinitions["ContentRef"])));
 }
 export type Input_materials = ({
 /** Order is stable; duplicate names and generation requirements are checked
@@ -7860,7 +7846,7 @@ readonly "shakeSeed"?: (number);
 readonly "shakeTrauma"?: (number);
 /** Contrast-adaptive sharpening (CAS) of the final image, as a three.js CAS pass after the output pass: each pixel pushed away from its four neighbours by a weight that falls where the neighbourhood is already near black or white. 0 is the mildest, 1 the strongest; below 0 is off. */
 readonly "sharpen"?: (number);
-/** Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On initially in no-look 3D; an authored false or a look overrides it. */
+/** Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On by default in 3D; an authored false turns it off, and a look keeps it unless the look names it. */
 readonly "ssr"?: (boolean);
 /** The fraction of the screen's edge over which a reflection fades into the probes' (the last fifth of ssrMaxDistance fades too). */
 readonly "ssrFade"?: (number);

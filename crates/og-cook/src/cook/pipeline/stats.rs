@@ -676,7 +676,6 @@ fn other_stats(bundle: &Bundle, id: &str, ty: &str) -> Result<Option<(String, Va
                 json!({
                     "blocks": l.blocks.len(),
                     "extends": l.extends,
-                    "ui": l.ui,
                 }),
             )
         }

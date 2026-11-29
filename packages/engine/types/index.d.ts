@@ -2296,6 +2296,20 @@ export interface ProjectStartupFlow {
 }
 
 /**
+ * og-project.json's `ui`: the UI's pack and seed colours, independent of the look, given to og.ui.configure before GameDesc.start (the game's own og.ui.configure calls merge over them).
+ */
+export interface ProjectStartupUi {
+  /**
+   * The pack's physical cooked ID (`@themes/<slug>`, `@styles/<slug>` or a project pack's), resolved by og project; omitted means the default pack.
+   */
+  readonly pack?: string;
+  /**
+   * The UI's seed colours by seed name (UiSeeds' fields), each sRGB `#rrggbb`, over the pack's own.
+   */
+  readonly seeds?: Readonly<Record<string, string>>;
+}
+
+/**
  * Checked project.ts startup data for CreateOptions.project on both hosts. Not project source text or the full manifest. Omitted simulation fields retain GameDesc defaults; conflicting explicit values refuse creation.
  */
 export interface ProjectStartup {
@@ -2315,6 +2329,8 @@ export interface ProjectStartup {
   readonly scene?: string;
   /** The look's physical cooked ID, resolved by og project from its checked project ref. */
   readonly look?: string;
+  /** The UI's pack and seeds; omitted means the default pack in its own colours. */
+  readonly ui?: ProjectStartupUi;
   /**
    * The game's save version, at least 1.
    *
@@ -14748,10 +14764,6 @@ export interface LookInfo {
    * The resources it sets, by IDL name (RenderSettings, PostEffects, Stylise, MaterialStyle, Fog, Sky, Environment, and the art contract's ArtPalette, ArtPixels, ArtTexels, ArtShape, ArtLine, ArtMotion, ArtCamera). Applying it replaces each whole.
    */
   readonly resources: readonly string[];
-  /**
-   * The UI style its `ui` line names (a game's own or a built-in by slug), loaded with it; applying the look configures the UI with it.
-   */
-  readonly style: Style | null;
   /**
    * The antialiasing it asks for. GameDesc.look's is the renderer's when GameDesc.render leaves antialias out; a running renderer keeps its method.
    */
@@ -32327,7 +32339,7 @@ export interface Viewport {
 }
 
 /**
- * How the UI looks: the scheme, its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or a look's style) gave it, null clears it.
+ * How the UI looks: the scheme, its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or og-project.json's `ui`, configured before GameDesc.start) gave it, null clears it.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -43387,7 +43399,7 @@ export declare namespace og {
      */
     function setShaderParam(world: World, material: Material, name: string, value: readonly number[]): Result<void>;
     /**
-     * Apply a look: every resource the look names is replaced whole (the fields it sets take its values, the rest the engine's defaults for the world's profile, so in 3D SSR and GI stay on unless it names them; PostEffects.flash and PostEffects.shakeTrauma keep theirs), and the UI is configured with its style, keeping the rest of the last UiDesc. Resources it does not name are left as they are. Inside a system, the system must declare those resources among its writes, except the art contract's, which are left as they are when undeclared. A look that switches the stylisation starts TAA's history over.
+     * Apply a look: every resource the look names is replaced whole (the fields it sets take its values, the rest the engine's defaults for the world's profile, so in 3D SSR and GI stay on unless it names them; PostEffects.flash and PostEffects.shakeTrauma keep theirs). It never changes the UI: the UI's pack and seeds are og-project.json's `ui`. Resources it does not name are left as they are. Inside a system, the system must declare those resources among its writes, except the art contract's, which are left as they are when undeclared. A look that switches the stylisation starts TAA's history over.
      *
      * @param world The world whose look changes.
      * @param look The look, from og.load.look.
@@ -43895,7 +43907,7 @@ export declare namespace og {
      */
     function style(world: World, path: string): Result<Style>;
     /**
-     * Load a cooked file.look TypeScript declaration by canonical content ID. Its name, extends (preset slugs or typed look refs), ui, antialias and reflected resource patches bind a frame's art direction as data. The cook validates every field and flattens extends into a native binary payload. The textures, LUTs, palettes, environment map and UI style it names are loaded with it. Loaded once per ID.
+     * Load a cooked file.look TypeScript declaration by canonical content ID. Its name, extends (preset slugs or typed look refs), antialias and reflected resource patches bind a frame's art direction as data; it names no UI (that is og-project.json's `ui`). The cook validates every field and flattens extends into a native binary payload. The textures, LUTs, palettes and environment map it names are loaded with it. Loaded once per ID.
      *
      * @param world The world whose renderer owns it.
      * @param path The canonical content id, such as `base/looks/main`.
@@ -46023,7 +46035,7 @@ export declare namespace og {
    */
   namespace ui {
     /**
-     * Set how the UI looks (the scheme, fonts, style, sounds, motion…), typically in GameDesc.start; it takes effect from the next tick. The desc is a partial: a field left out keeps the last UiDesc's value, the one an earlier call or a look's style (og.render.applyLook) gave it, so a settings screen that configures sounds or reducedMotion keeps the style and the fonts; null clears a field to its default (`style: null` goes back to the default style). A UI left with no font at all (no font, no style with fonts, no fallback or locale font) warns: it would draw no text.
+     * Set how the UI looks (the scheme, fonts, style, sounds, motion…), typically in GameDesc.start; it takes effect from the next tick. The desc is a partial: a field left out keeps the last UiDesc's value, the one an earlier call or og-project.json's `ui` gave it, so a settings screen that configures sounds or reducedMotion keeps the style and the fonts; null clears a field to its default (`style: null` goes back to the default style). A UI left with no font at all (no font, no style with fonts, no fallback or locale font) warns: it would draw no text.
      *
      * @param world The world whose UI is configured.
      * @param desc The fields to change; the others keep their values.

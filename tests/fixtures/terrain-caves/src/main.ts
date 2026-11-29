@@ -130,7 +130,6 @@ const Watch = defineSystem("Watch", { reads: [og.Transform, og.Velocity, og.NavA
 export default og.game({
   tick: 60,
   seed: 1,
-  look: "base/looks/caves",
   resources: [Caves],
   systems: [View, Watch],
   start: build,

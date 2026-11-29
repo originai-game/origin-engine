@@ -78,30 +78,21 @@ pub fn resolve_style(name: &str, own: &dyn Fn(&str) -> bool) -> Result<String, S
     }
 }
 
-/// UI checks consume the same checked TS composition as the cook, not a
-/// second author parser. Project bootstrap itself never evaluates content.
+/// The project's UI pack (og-project.json's `ui.pack`) by bundle ID:
+/// `None`, the default pack. A project pack must be a declared pack.
 pub fn project_ui_style(root: &Path) -> Result<Option<String>, String> {
+    use crate::cook::source_schemas::procedural::UiPack;
     let project = crate::cook::source_project::Project::open(root).map_err(|e| e.to_string())?;
-    let Prepared { looks, .. } = prepare(root, &project).map_err(|e| e.to_string())?;
-    let id = match &project.metadata.look {
-        Some(crate::cook::source_schemas::procedural::LookBase::Preset(slug)) => {
-            format!("@looks/{slug}")
-        }
-        Some(crate::cook::source_schemas::procedural::LookBase::Asset(reference)) => {
-            reference.id.clone()
-        }
-        None => return Ok(None),
-    };
-    let ui = match looks.get(&id).and_then(|look| look.ui.as_deref()) {
-        Some(ui) => ui,
-        None => return Ok(None),
-    };
-    if ui == "default" {
+    let Some(pack) = project.metadata.ui.as_ref().and_then(|ui| ui.pack.as_ref()) else {
         return Ok(None);
-    }
+    };
+    let name = match pack {
+        UiPack::Builtin(id) => return resolve_style(id, &|_| false).map(Some),
+        UiPack::Asset(reference) => &reference.id,
+    };
     let index =
         crate::cook::source_index::Index::open(root, &project).map_err(|e| e.to_string())?;
-    resolve_style(ui, &|id| {
+    resolve_style(name, &|id| {
         index.entries.get(id).is_some_and(|e| e.kind == "pack")
     })
     .map(Some)
@@ -383,18 +374,11 @@ fn look_json(look: &LookFile) -> serde_json::Value {
             (b.resource.clone(), fields.into())
         })
         .collect();
-    let seeds: serde_json::Map<String, serde_json::Value> = look
-        .ui_seeds
-        .iter()
-        .map(|(n, h)| (n.clone(), h.clone().into()))
-        .collect();
     serde_json::json!({
         "name": look.name,
         "mood": look.mood,
         "variant": look.variant,
-        "ui": look.ui,
         "antialias": look.antialias,
-        "uiSeeds": seeds,
         "blocks": blocks,
     })
 }
@@ -736,16 +720,6 @@ fn handle_path(at: &str, column: &str, exts: &[&str], values: &[Value]) -> Resul
 /// linear; `known` answers whether the bundle has an asset id.
 fn check(look: &mut LookFile, known: &dyn Fn(&str) -> bool) -> Result<(), String> {
     let mut missing: Vec<String> = Vec::new();
-    if look.ui.as_deref() == Some("default") {
-        look.ui = None;
-    }
-    if let Some(name) = &look.ui {
-        let id = resolve_style(name, known)?;
-        if !known(&id) {
-            missing.push(id.clone());
-        }
-        look.ui = Some(id);
-    }
     for block in &mut look.blocks {
         let schema = format!("og.{}", block.resource);
         let record = og_records::RECORDS
@@ -907,16 +881,16 @@ pub(crate) fn bind(
 ) -> Result<(), CookError> {
     for source in sources.iter_mut().filter(|s| s.kind == &LOOK) {
         let mut look = LookFile::from_bytes(&source.bytes).map_err(CookError)?;
-        for id in look.ui.iter_mut().chain(
-            look.blocks
-                .iter_mut()
-                .flat_map(|b| b.fields.iter_mut())
-                .flat_map(|(_, values, _)| values.iter_mut())
-                .filter_map(|v| match v {
-                    Value::String(s) => Some(s),
-                    _ => None,
-                }),
-        ) {
+        for id in look
+            .blocks
+            .iter_mut()
+            .flat_map(|b| b.fields.iter_mut())
+            .flat_map(|(_, values, _)| values.iter_mut())
+            .filter_map(|v| match v {
+                Value::String(s) => Some(s),
+                _ => None,
+            })
+        {
             if let Some(output) = graph.outputs.get(id.as_str()) {
                 *id = output.asset.clone();
             }
@@ -940,12 +914,7 @@ pub(crate) fn look_dependencies(s: &Source, known: &dyn Fn(&str) -> bool) -> Str
     let mut out = Vec::new();
     match LookFile::from_bytes(&s.bytes) {
         Ok(look) => {
-            let mut refs: Vec<String> = look
-                .ui
-                .iter()
-                .filter(|u| u.as_str() != "default")
-                .map(|u| resolve_style(u, known).unwrap_or_else(|_| u.clone()))
-                .collect();
+            let mut refs: Vec<String> = Vec::new();
             for b in &look.blocks {
                 for (_, v, _) in &b.fields {
                     if let [Value::String(p)] = v.as_slice() {

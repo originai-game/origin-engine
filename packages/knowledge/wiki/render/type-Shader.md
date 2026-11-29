@@ -16,4 +16,4 @@ A generational handle: a number the engine hands out. A dead handle is an error 
 pub struct Shader;
 ```
 
-<sub>Module `render` line 3472</sub>
+<sub>Module `render` line 3470</sub>

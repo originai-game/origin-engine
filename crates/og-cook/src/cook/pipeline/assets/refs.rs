@@ -148,9 +148,6 @@ pub(super) fn retained(
                     }
                 }
             }
-            if let Some(ui) = look.ui {
-                out.insert(ui);
-            }
         }
         "og.Terrain" => {
             let terrain = bundle.terrain(id, &bytes)?;

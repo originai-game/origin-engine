@@ -74,8 +74,6 @@
         },
         "mood": "bright",
         "name": null,
-        "ui": "@themes/cartoon",
-        "uiSeeds": {},
         "variant": null
       },
       "mood": null,
@@ -154,8 +152,6 @@
         },
         "mood": "bright",
         "name": null,
-        "ui": "@themes/cartoon",
-        "uiSeeds": {},
         "variant": null
       },
       "mood": "bright",
@@ -256,8 +252,6 @@
         },
         "mood": "dark",
         "name": null,
-        "ui": "@themes/cartoon",
-        "uiSeeds": {},
         "variant": null
       },
       "mood": "dark",
@@ -355,8 +349,6 @@
         },
         "mood": "warm",
         "name": null,
-        "ui": "@themes/cartoon",
-        "uiSeeds": {},
         "variant": null
       },
       "mood": "warm",
@@ -451,8 +443,6 @@
         },
         "mood": "cold",
         "name": null,
-        "ui": "@themes/cartoon",
-        "uiSeeds": {},
         "variant": null
       },
       "mood": "cold",
@@ -548,8 +538,6 @@
         },
         "mood": "soft",
         "name": null,
-        "ui": "@themes/cartoon",
-        "uiSeeds": {},
         "variant": null
       },
       "mood": "soft",
@@ -642,8 +630,6 @@
         },
         "mood": "high-contrast",
         "name": null,
-        "ui": "@themes/cartoon",
-        "uiSeeds": {},
         "variant": null
       },
       "mood": "high-contrast",

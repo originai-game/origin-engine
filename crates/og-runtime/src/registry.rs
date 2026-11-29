@@ -912,6 +912,22 @@ pub(crate) type StartFn = fn(&Engine) -> Result<(), String>;
 /// Run before GameDesc.start, after GameDesc.look: a failure is the
 /// engine's start failure, in the words returned.
 pub(crate) const BEFORE_START: &[StartFn] = &[
+    // og-project.json's `ui` (ProjectStartup.ui): its pack and seeds, so the
+    // game's own og.ui.configure calls merge over them. A pack that cannot
+    // load is a warning: the UI starts in the default pack.
+    |e| {
+        let ui = e.state.borrow().project.as_ref().and_then(|p| p.ui.clone());
+        if let Some(ui) = ui
+            && let Err(reason) = crate::bind::modules::configure_project(e, &ui)
+        {
+            let text = format!("og-project.json's ui: {reason}; the UI starts in the default pack");
+            let mut st = e.state.borrow_mut();
+            st.log
+                .push(serde_json::json!({ "tick": 0, "warning": true, "text": text }));
+            st.warnings.push(text);
+        }
+        Ok(())
+    },
     // project.ts's `flow`, which start may read (og.flow.current) or
     // pause behind a title screen. Taken here, so a game without one never
     // calls into the story module (wasm-modules.json).

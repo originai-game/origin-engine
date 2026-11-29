@@ -83,7 +83,7 @@ fn init(args: &[&str]) -> Result<(), String> {
         .map_err(|e| format!("{}: {e}", target.display()))?;
     write!(file, "import {{ file{} }} from '@origingame/engine/author';\nexport default file.theme({{\n  extends: {parent}{images}\n}});\n", if parts { ", ref" } else { "" }).map_err(|e| e.to_string())?;
     println!(
-        "og style: wrote {}{}; set look.ui to base/styles/{name}, then og style review",
+        "og style: wrote {}{}; set og-project.json's ui to {{\"pack\": {{\"$ogRef\": \"base/styles/{name}\"}}}}, then og style review",
         target.display(),
         if parts {
             format!(" and its parts under assets/ui/parts/{name}/")

@@ -6,13 +6,6 @@ export default file.look({
   // stays sharp and the low polygon budget is not smoothed away.
   name: "Low-poly",
   mood: "bright",
-  ui: "@themes/candy",
-  // The UI's seed colours (UiSeeds), so the default style matches the
-  // scene: a soft teal over warm stone.
-  uiSeeds: {
-    primary: "#2f9c8a",
-    neutral: "#8a8577",
-  },
   MaterialStyle: {
     flatShading: true,
     surface: "plastic",

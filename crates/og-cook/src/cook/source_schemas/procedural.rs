@@ -1066,8 +1066,6 @@ input! {
         mood: Option<Mood>,
         #[schemars(regex(pattern = "^[a-z0-9]+(-[a-z0-9]+)*$"))]
         variant: Option<String>,
-        ui: Option<UiStyle>,
-        ui_seeds: Option<UiSeeds>,
         antialias: Option<Antialias>,
         #[serde(rename = "RenderSettings")]
         render_settings: Option<Reflected<RenderSettings>>,
@@ -1123,25 +1121,11 @@ pub enum LookBase {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(untagged)]
-pub enum UiStyle {
-    /// `default` explicitly clears an inherited style; project packs use refs.
-    Builtin(
-        #[schemars(regex(pattern = "^(default|@(themes|styles)/[a-z0-9]+(-[a-z0-9]+)*)$"))] String,
-    ),
+pub enum UiPack {
+    /// A built-in pack: `@themes/<slug>` or `@styles/<slug>`.
+    Builtin(#[schemars(regex(pattern = "^@(themes|styles)/[a-z0-9]+(-[a-z0-9]+)*$"))] String),
     Asset(#[schemars(extend("x-og-ref-kinds" = ["pack"]))] ContentRef),
 }
-#[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(transparent)]
-pub struct HexColor(#[schemars(regex(pattern = "^#[0-9a-fA-F]{6}$"))] pub String);
-input! {
-    UiSeeds {
-        primary: Option<HexColor>, accent: Option<HexColor>, neutral: Option<HexColor>,
-        danger: Option<HexColor>, warn: Option<HexColor>, success: Option<HexColor>,
-        info: Option<HexColor>, team: Option<HexColor>,
-    }
-}
-
 pub(super) const KINDS: &[Kind] = &[
     Kind {
         name: "effect-texture",

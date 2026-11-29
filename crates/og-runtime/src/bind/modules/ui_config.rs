@@ -228,6 +228,38 @@ pub fn og_load_style(world: u32, path: String) -> Result<serde_json::Value, Stri
     }
 }
 
+/// og-project.json's `ui` (ProjectStartup.ui), before GameDesc.start: its
+/// pack loaded and given to og.ui.configure with its seeds, so the game's
+/// own configure calls merge over them. Neither field, nothing.
+pub(crate) fn configure_project(
+    eng: &Engine,
+    ui: &og_api::wire::ProjectStartupUi,
+) -> Result<(), String> {
+    let mut desc = serde_json::Map::new();
+    if let Some(pack) = &ui.pack {
+        let i = load_style(eng, pack)?;
+        desc.insert("style".into(), json!(super::assets::handle(i) as f64));
+    }
+    let seeds: serde_json::Map<String, Value> = ui
+        .seeds
+        .iter()
+        .flatten()
+        .map(|(name, hex)| {
+            let [r, g, b] = og_bundle::look::hex_to_linear(hex)
+                .ok_or_else(|| format!("seeds.{name} '{hex}' is not #rrggbb"))?;
+            Ok((name.clone(), json!({ "r": r, "g": g, "b": b, "a": 1.0 })))
+        })
+        .collect::<Result<_, String>>()?;
+    if !seeds.is_empty() {
+        desc.insert("seeds".into(), Value::Object(seeds));
+    }
+    if desc.is_empty() {
+        return Ok(());
+    }
+    let desc = crate::host::wire::encode_value(&Value::Object(desc));
+    og_ui_configure(eng.id, Some(&desc))
+}
+
 /// `og.load.style`: the style's load index, its atlas, fonts, icons and
 /// sounds loaded with it (once per path).
 pub(crate) fn load_style(eng: &Engine, path: &str) -> Result<usize, String> {

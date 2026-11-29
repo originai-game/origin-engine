@@ -54,6 +54,8 @@ export interface Style {
   readonly premise: Readonly<Record<string, string>>;
   readonly look: { readonly presetReady: boolean; readonly support: string; readonly profiles: readonly Profile[]; readonly views: readonly string[]; readonly mood: string; readonly missing: readonly string[] };
   readonly ui: string;
+  /** The seed colours a game created in this style gives its UI (og-project.json's `ui.seeds`). */
+  readonly uiSeeds?: Readonly<Record<string, string>>;
   readonly preview?: string;
   readonly variants?: readonly { readonly name: string; readonly title: string; readonly descriptor: string; readonly mood: string }[];
 }
@@ -190,7 +192,6 @@ export function resolveCreationChoices(premise: string, input: CreationInput = {
   const slug = input.look ?? chosen?.slug;
   if (slug === undefined || slug === "none") {
     if (input.variant !== undefined) throw new Error("a variant requires a look");
-    if (input.ui !== undefined && input.ui !== "default") throw new Error("a UI pack override requires a look; use ui default for realistic engine rendering");
     return inferCreationChoices(premise, { ...input, look: "none", ui: input.ui ?? "default" });
   }
   const style = styles.find(s => s.slug === slug && s.look.presetReady);
@@ -322,13 +323,18 @@ export function create(options: CreateOptions): Created {
   if (choices.look !== undefined) {
     const look = `content/looks/${id}.ts`;
     mkdirSync(join(dir, "content/looks"), { recursive: true });
-    writeFileSync(join(dir, look), `import { file } from "@origingame/engine/author";\nexport default file.look(${JSON.stringify({ extends: [choices.look], ...(choices.variant === undefined ? {} : {variant: choices.variant}), ui: choices.ui === "default" ? "default" : `@themes/${choices.ui}` }, null, 2)});\n`);
+    writeFileSync(join(dir, look), `import { file } from "@origingame/engine/author";\nexport default file.look(${JSON.stringify({ extends: [choices.look], ...(choices.variant === undefined ? {} : {variant: choices.variant}) }, null, 2)});\n`);
     written.push(look);
   }
+  // The UI is the project's, not the look's: the chosen pack (none for the
+  // default) and the look's seed colours, so the pack matches the scene.
+  const seeds = choices.look === undefined ? undefined : readCatalogue(options.catalogue).find(s => s.slug === choices.look)?.uiSeeds;
+  const ui = { ...(choices.ui === "default" ? {} : { pack: `@themes/${choices.ui}` }), ...(seeds ? { seeds } : {}) };
   const manifest = join(dir, "og-project.json");
   const metadata = JSON.parse(readFileSync(manifest, "utf8"));
   delete metadata.look;
-  writeFileSync(manifest, `${JSON.stringify({ ...metadata, name, ...(choices.look === undefined ? {} : { look: { $ogRef: `base/looks/${id}` } }) }, null, 2)}\n`);
+  delete metadata.ui;
+  writeFileSync(manifest, `${JSON.stringify({ ...metadata, name, ...(choices.look === undefined ? {} : { look: { $ogRef: `base/looks/${id}` } }), ...(Object.keys(ui).length ? { ui } : {}) }, null, 2)}\n`);
   writeFileSync(join(dir, "project.ts"), `import { defineProject } from "@origingame/engine/author";\n\nexport default defineProject(${JSON.stringify({
     id, entry: "src/main.ts", tick: 60, seed: 1,
     publish: { probe: "player", out: "dist" }, create: choices,

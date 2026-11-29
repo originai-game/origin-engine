@@ -28,15 +28,11 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
     };
     write(
         "og-project.json",
-        r#"{"name":"Styles","engine":"0.9.0","look":{"$ogRef":"base/look"}}"#,
+        r#"{"name":"Styles","engine":"0.9.0","ui":{"pack":{"$ogRef":"base/styles/child"}}}"#,
     );
     write(
         "project.ts",
         "import {defineProject} from '@origingame/engine/author';export default defineProject({id:'styles',entry:'src/main.ts',dependsOn:['north'],modules:[{id:'north',root:'modules/north'}]});",
-    );
-    write(
-        "content/look.ts",
-        "import {file,ref} from '@origingame/engine/author';export default file.look({ui:ref('base/styles/child')});",
     );
     write(
         "modules/north/content/parent.ts",
@@ -59,13 +55,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         .unwrap();
     let load = || {
         let bundle = Bundle::open(&root.join("cooked")).unwrap();
-        let look = bundle
-            .manifest()
-            .assets
-            .iter()
-            .find(|a| a.outputs.iter().any(|o| o.id == "base/look"))
-            .unwrap();
-        assert_eq!(look.dependencies, ["base/styles/child"]);
+        // og-project.json's ui.pack is a root of the game, as its look is.
         let bytes = bundle.read("base/styles/child").unwrap();
         let data = bundle.pack_data("base/styles/child", &bytes).unwrap();
         let layer = Layer::from_bytes(&data).unwrap();
@@ -193,7 +183,7 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         assert!(bundle.output("base/styles/plain").is_err());
         assert!(
             bundle.output("base/styles/child").is_ok(),
-            "project look is shared"
+            "the project's ui pack is shared"
         );
         let group = &bundle.manifest().streams[0];
         let files: BTreeMap<_, _> = og_cook::runtime::unpack(

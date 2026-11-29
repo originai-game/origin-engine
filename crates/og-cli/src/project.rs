@@ -118,7 +118,7 @@ impl Project {
 /// and nothing is written back to the ordinary JSON project file.
 pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
     use og_api::wire::{ProjectStartup, ToJson};
-    use og_cook::cook::source_schemas::procedural::LookBase;
+    use og_cook::cook::source_schemas::procedural::{LookBase, UiPack};
     use serde_json::json;
 
     let project = source_project::Project::open(root).map_err(|e| e.to_string())?;
@@ -168,6 +168,18 @@ pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
             LookBase::Asset(reference) => asset(&reference.id, "look")?,
             LookBase::Preset(name) => format!("@looks/{name}"),
         });
+    }
+    if let Some(ui) = &project.metadata.ui {
+        let mut value = json!({});
+        match &ui.pack {
+            Some(UiPack::Builtin(id)) => value["pack"] = json!(id),
+            Some(UiPack::Asset(reference)) => value["pack"] = json!(asset(&reference.id, "pack")?),
+            None => {}
+        }
+        if !ui.seeds.is_empty() {
+            value["seeds"] = json!(ui.seeds);
+        }
+        startup["ui"] = value;
     }
     if let Some(value) = input
         .pointer("/publish/loading")

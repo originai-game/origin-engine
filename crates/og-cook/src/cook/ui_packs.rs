@@ -236,11 +236,11 @@ pub fn builtin(id: &str, cache: &Path) -> Result<Style, String> {
     })
 }
 
-pub(crate) fn project(
+pub(crate) fn project<'a>(
     root: &Path,
     project: &source_project::Project,
-    looks: &BTreeMap<String, crate::look::LookFile>,
     prepared: &mut BTreeMap<String, source_content::Content>,
+    named: impl Iterator<Item = &'a str>,
 ) -> Result<BTreeMap<String, Style>, CookError> {
     let index = source_index::Index::open(root, project).map_err(|e| CookError(e.to_string()))?;
     let mut evaluator = source_content::Evaluator::default();
@@ -310,11 +310,19 @@ pub(crate) fn project(
         .map_err(|e| CookError(format!("{}: {e}", prepared[id].entry().file)))?;
         styles.insert(id.clone(), style);
     }
-    for id in looks
-        .values()
-        .filter_map(|look| look.ui.as_deref())
-        .filter(|id| id.starts_with('@'))
+    // A built-in pack cooks when og-project.json's `ui.pack` names it (an
+    // unknown one is its error) or the game's code does (og.load.style); a
+    // project pack is a content root instead.
+    if let Some(crate::cook::source_schemas::procedural::UiPack::Builtin(id)) =
+        project.metadata.ui.as_ref().and_then(|ui| ui.pack.as_ref())
     {
+        look::resolve_style(id, &|_| false)
+            .map_err(|e| CookError(format!("og-project.json's ui.pack: {e}")))?;
+        let style = builtin(id, &cache)
+            .map_err(|e| CookError(format!("og-project.json's ui.pack {id}: {e}")))?;
+        styles.insert(id.clone(), style);
+    }
+    for id in named.filter(|id| look::resolve_style(id, &|_| false).is_ok()) {
         if !styles.contains_key(id) {
             styles.insert(id.into(), builtin(id, &cache).map_err(CookError)?);
         }
@@ -326,9 +334,9 @@ pub(crate) fn project(
 /// its existing bootstrap and retains each evaluated envelope for the graph.
 pub fn project_styles(root: &Path) -> Result<BTreeMap<String, Style>, String> {
     let source = source_project::Project::open(root).map_err(|e| e.to_string())?;
-    let look::Prepared { mut content, looks } =
+    let look::Prepared { mut content, .. } =
         look::prepare(root, &source).map_err(|e| e.to_string())?;
-    project(root, &source, &looks, &mut content).map_err(|e| e.to_string())
+    project(root, &source, &mut content, std::iter::empty()).map_err(|e| e.to_string())
 }
 
 pub(crate) struct Sources {

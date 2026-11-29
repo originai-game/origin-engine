@@ -192,7 +192,7 @@ export function creationSchema(looks: readonly string[]) {
     // A game's view is one of its form's; every genre but interactive-film names one.
     allOf: [
       { if: { properties: { genre: { not: { const: FILM_GENRE } } } }, then: { required: ["view"] } },
-      { if: { properties: { look: { const: "none" } } }, then: { properties: { ui: { const: "default" } }, not: { required: ["variant"] } } },
+      { if: { properties: { look: { const: "none" } } }, then: { not: { required: ["variant"] } } },
       ...(["2d", "2.5d", "3d"] as const).map(form => ({ if: { properties: { form: { const: form } } }, then: { properties: { view: { enum: [...FORM_VIEWS[form]] } } } })),
     ],
   };

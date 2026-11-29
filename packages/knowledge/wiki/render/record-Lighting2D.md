@@ -47,4 +47,4 @@ pub struct Lighting2D {
 }
 ```
 
-<sub>Module `render` line 2371</sub>
+<sub>Module `render` line 2369</sub>

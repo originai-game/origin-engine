@@ -58,21 +58,12 @@ pub(super) fn declaration(
             .collect::<Result<_, String>>()?,
         _ => Vec::new(),
     };
-    let ui_seeds = match value.get("uiSeeds") {
-        Some(Ir::Object(map)) => map
-            .iter()
-            .filter_map(|(key, value)| value.as_str().map(|v| (key.clone(), v.into())))
-            .collect(),
-        _ => Vec::new(),
-    };
     let mut look = LookFile {
         name: text("name"),
         mood: text("mood"),
         variant: text("variant"),
-        ui: value.get("ui").and_then(identity),
         antialias: text("antialias"),
         extends,
-        ui_seeds,
         blocks: Vec::new(),
     };
     for resource in crate::look::LOOK_RESOURCES {

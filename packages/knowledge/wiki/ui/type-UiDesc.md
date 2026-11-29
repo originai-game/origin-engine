@@ -6,7 +6,7 @@ Module [`ui`](../ui.md) · [index](../index.md)
 
 ### `UiDesc` (desc struct)
 
-How the UI looks: the scheme, its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or a look's style) gave it, null clears it.
+How the UI looks: the scheme, its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or og-project.json's `ui`, configured before GameDesc.start) gave it, null clears it.
 
 Also known as: UI scale, text scale, font size, accessibility, high contrast, reduced motion, UI settings
 
@@ -34,7 +34,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `sounds` | `UiSounds \| null` | `null` | — | — | — | Sounds for UI events (they win over the style's). |
 
 ```rust
-/// How the UI looks: the scheme, its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or a look's style) gave it, null clears it.
+/// How the UI looks: the scheme, its fonts, the contrast, the seed colours its palette is derived from, motion, transparency, the icon atlas, the style and the sounds. og.ui.configure takes it in part: a field left out keeps the value the last call (or og-project.json's `ui`, configured before GameDesc.start) gave it, null clears it.
 #[og::aliases(
     "UI scale, text scale, font size, accessibility, high contrast, reduced motion, UI settings"
 )]

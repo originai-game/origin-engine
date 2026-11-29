@@ -24,7 +24,8 @@ pub struct CodeGraph {
     /// read from: its components' string tables, and the emitters they
     /// draw (`@ui/components/hud/fx/sparks.particles.ts`).
     pub tables: BTreeMap<String, PathBuf>,
-    /// Canonical content imports and built-in `@ui/` and `@styles/` IDs.
+    /// Canonical content imports and built-in `@ui/`, `@styles/` and
+    /// `@themes/` IDs.
     pub ids: BTreeSet<String>,
     /// Reached code's text participates in font-demand planning and its cache key.
     #[serde(default)]
@@ -120,12 +121,13 @@ impl CodeGraph {
             graph
                 .prefixes
                 .extend(refs.computed.iter().map(|c| c.prefix.clone()));
-            graph.ids.extend(
-                refs.literals
-                    .into_iter()
-                    .map(|l| l.value)
-                    .filter(|v| v.starts_with(TABLE_PREFIX) || v.starts_with("@styles/")),
-            );
+            graph
+                .ids
+                .extend(refs.literals.into_iter().map(|l| l.value).filter(|v| {
+                    v.starts_with(TABLE_PREFIX)
+                        || v.starts_with("@styles/")
+                        || v.starts_with("@themes/")
+                }));
             graph.files.push(file);
         }
         // Content imports are replaced by IDs by the bundler (notably the

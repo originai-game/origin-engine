@@ -162,7 +162,20 @@ motion retains opacity timing but removes `zoom`'s scaling.
 
 ### 3.2 Packs and schemes
 
-The generated default pack is layered with the look's exact canonical pack ID.
+The project names its pack in og-project.json, independent of its look:
+
+```json
+{ "ui": { "pack": "@themes/candy", "seeds": { "primary": "#2f9c8a" } } }
+```
+
+`pack` is `@themes/<slug>`, `@styles/<slug>` or `{"$ogRef": "<pack>"}` for a
+project pack; `seeds` are UiSeeds' names in sRGB `#rrggbb` over the pack's own.
+Either may be left out; without `ui` the game uses the default pack in its own
+colours. The engine gives both to og.ui.configure before GameDesc.start, so the
+game's own configure calls merge over them; a look never changes the UI. A
+built-in pack is bundled when og-project.json or the game's code
+(`og.load.style("@themes/neon")`) names it. The generated default pack is
+layered with that pack's exact canonical ID.
 Themes resolve `extends`, ordered mixins and local values, then compile to a
 pack and generated art. Runtime configuration can change style, scheme and
 seeds without reparsing a document. `scheme-dark`/`scheme-light` fixes a subtree

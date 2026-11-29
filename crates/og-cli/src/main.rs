@@ -49,7 +49,8 @@ commands:
       [--input I] [--players P] [--lang en,zh] [--music M] [--json]
                       write one empty game project and its creation choices; `og new` is an alias;
                       never prompts with --no-prompt or without a terminal; --look is a catalogue
-                      style with a preset (an unknown one exits 1, listing them);
+                      style with a preset (an unknown one exits 1, listing them), which also picks
+                      its paired --ui pack; --ui alone keeps the realistic look;
                       --genre interactive-film adds a flow (og api show flow)
   create --creation [--previews <json>]
                       list creation options, labels and compatibility rules as JSON, without writing

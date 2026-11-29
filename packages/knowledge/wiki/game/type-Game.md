@@ -15,7 +15,7 @@ pub trait Game {
   // members follow, each quoted below
 ```
 
-<sub>Module `game` line 169</sub>
+<sub>Module `game` line 182</sub>
 
 <a id="member-Game-tick"></a>
 
@@ -35,7 +35,7 @@ Binding symbol `og_game_get_tick` · publish builds: kept
 const tick: u32;
 ```
 
-<sub>Module `game` line 172</sub>
+<sub>Module `game` line 185</sub>
 
 <a id="member-Game-systems"></a>
 
@@ -55,4 +55,4 @@ Binding symbol `og_game_get_systems` · publish builds: kept
 const systems: List<System>;
 ```
 
-<sub>Module `game` line 175</sub>
+<sub>Module `game` line 188</sub>

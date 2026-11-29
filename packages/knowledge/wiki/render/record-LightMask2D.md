@@ -24,4 +24,4 @@ pub struct LightMask2D {
 }
 ```
 
-<sub>Module `render` line 2484</sub>
+<sub>Module `render` line 2482</sub>

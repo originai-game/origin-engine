@@ -20,7 +20,7 @@
 //! audio stream (its resources).
 
 mod ui_config;
-pub(crate) use ui_config::{LoadedStyle, UiSettings, load_style, settings};
+pub(crate) use ui_config::{LoadedStyle, UiSettings, configure_project, settings};
 pub use ui_config::{og_load_style, og_ui_configure};
 mod ui_desc;
 mod ui_frame;

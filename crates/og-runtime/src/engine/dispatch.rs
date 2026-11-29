@@ -155,8 +155,8 @@ pub(crate) struct State {
     /// The game's save version (GameDesc.saveVersion, project.ts's
     /// `saveVersion`): written into every save.
     pub save_version: u32,
-    /// The last UiDesc given to og.ui.configure, which applying a look's
-    /// style keeps.
+    /// The last UiDesc given to og.ui.configure, which a later partial
+    /// configure merges over.
     pub ui_desc: Value,
     /// The text roles' CSS family lists (sans, display, mono, rounded),
     /// as `present::faces::configure` left them: the theme fonts the UI's

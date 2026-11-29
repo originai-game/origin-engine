@@ -162,7 +162,7 @@ function scaffold(roots: Roots, rules: Rules, overlay: string, files: readonly P
       const value = JSON.parse(decoder.decode(metadata.bytes));
       if (typeof value?.name !== "string" || !value.name) problems.push(`${prefix}og-project.json: requires a nonempty name`);
       if (value?.engine !== engineVersion) problems.push(`${prefix}og-project.json: engine ${JSON.stringify(value?.engine)}, packages/engine is ${engineVersion}`);
-      if (value && Object.keys(value).some(key => !["engine", "name", "look"].includes(key))) problems.push(`${prefix}og-project.json: unknown identity field`);
+      if (value && Object.keys(value).some(key => !["engine", "name", "look", "ui"].includes(key))) problems.push(`${prefix}og-project.json: unknown identity field`);
     } catch (e) {
       problems.push(`${prefix}og-project.json: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -252,6 +252,8 @@ interface Style {
     authored?: { kind: string; what: string }[];
   };
   ui: string;
+  /** The seed colours a game created in this style gives its UI (og-project.json's `ui.seeds`), so the pack matches the scene. */
+  uiSeeds?: Record<string, string>;
   palette: { size: string; rules: string };
   assets: Record<string, string>;
   artBible: { direction: string; avoid: string[] };
@@ -353,6 +355,10 @@ function looks(roots: Roots, problems: string[]): void {
     else if (!existsSync(join(roots.pkg, s.preview))) problems.push(`${id}: ${s.preview} does not exist (a 960x540 picture of the style as a game)`);
     if (!categories.includes(s.category)) problems.push(`${id}: category ${s.category} is none of ${categories.join(", ")}`);
     if (!packs.includes(s.ui)) problems.push(`${id}: ui ${s.ui} is none of the built-in styles (${packs.join(", ")})`);
+    for (const [seed, hex] of Object.entries(s.uiSeeds ?? {})) {
+      if (!["primary", "accent", "neutral", "danger", "warn", "success", "info", "team"].includes(seed)) problems.push(`${id}: uiSeeds.${seed} is not a UI seed`);
+      if (!/^#[0-9a-fA-F]{6}$/.test(hex)) problems.push(`${id}: uiSeeds.${seed} ${hex} is not #rrggbb`);
+    }
     if (!Array.isArray(s.checks) || s.checks.length !== 3 || !s.checks.every(text)) problems.push(`${id}: needs exactly three checks a critic can judge on a frame`);
     // What a critic must not hold against the style: said once, the same for every critic, and blind
     // like the checks (a blind critic reads it beside them), so it never names the style.
@@ -400,14 +406,13 @@ function looks(roots: Roots, problems: string[]): void {
     }
     const preset = join(repo, look.preset);
     const checkedPath = join(roots.pkg, "presets", `${s.slug}.json`);
-    const checked = existsSync(checkedPath) ? JSON.parse(readFileSync(checkedPath, "utf8")) as {looks: {variant: string | null; mood: string | null; look: {ui: string | null; mood: string | null}}[]} : undefined;
+    const checked = existsSync(checkedPath) ? JSON.parse(readFileSync(checkedPath, "utf8")) as {looks: {variant: string | null; mood: string | null; look: {mood: string | null}}[]} : undefined;
     if (look.presetReady) {
       if (!LOOK_ZH[s.slug]) problems.push(`${id}: scripts/creation.ts LOOK_ZH lacks Chinese copy for ${s.slug}`);
       if (existsSync(join(repo, "templates")) && !existsSync(preset)) problems.push(`${id}: presetReady, but ${look.preset} does not exist`);
       const base = checked?.looks.find(l => l.variant === null && l.mood === null)?.look;
       if (!base) problems.push(`${id}: missing checked preset; run og api gen`);
       else {
-        if (base.ui !== (s.ui === "default" ? null : `@themes/${s.ui}`)) problems.push(`${id}: checked ui ${base.ui}; catalogue says ${s.ui}`);
         if (base.mood !== look.mood) problems.push(`${id}: checked mood ${base.mood}; catalogue says ${look.mood}`);
       }
     }

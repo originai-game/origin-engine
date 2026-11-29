@@ -87,12 +87,6 @@
         },
         "mood": "bright",
         "name": null,
-        "ui": "@themes/pixel",
-        "uiSeeds": {
-          "accent": "#ffcd75",
-          "neutral": "#333c57",
-          "primary": "#3b5dc9"
-        },
         "variant": null
       },
       "mood": null,
@@ -184,12 +178,6 @@
         },
         "mood": "bright",
         "name": null,
-        "ui": "@themes/pixel",
-        "uiSeeds": {
-          "accent": "#ffcd75",
-          "neutral": "#333c57",
-          "primary": "#3b5dc9"
-        },
         "variant": null
       },
       "mood": "bright",
@@ -307,12 +295,6 @@
         },
         "mood": "dark",
         "name": null,
-        "ui": "@themes/pixel",
-        "uiSeeds": {
-          "accent": "#ffcd75",
-          "neutral": "#333c57",
-          "primary": "#3b5dc9"
-        },
         "variant": null
       },
       "mood": "dark",
@@ -421,12 +403,6 @@
         },
         "mood": "warm",
         "name": null,
-        "ui": "@themes/pixel",
-        "uiSeeds": {
-          "accent": "#ffcd75",
-          "neutral": "#333c57",
-          "primary": "#3b5dc9"
-        },
         "variant": null
       },
       "mood": "warm",
@@ -532,12 +508,6 @@
         },
         "mood": "cold",
         "name": null,
-        "ui": "@themes/pixel",
-        "uiSeeds": {
-          "accent": "#ffcd75",
-          "neutral": "#333c57",
-          "primary": "#3b5dc9"
-        },
         "variant": null
       },
       "mood": "cold",
@@ -644,12 +614,6 @@
         },
         "mood": "soft",
         "name": null,
-        "ui": "@themes/pixel",
-        "uiSeeds": {
-          "accent": "#ffcd75",
-          "neutral": "#333c57",
-          "primary": "#3b5dc9"
-        },
         "variant": null
       },
       "mood": "soft",
@@ -759,12 +723,6 @@
         },
         "mood": "high-contrast",
         "name": null,
-        "ui": "@themes/pixel",
-        "uiSeeds": {
-          "accent": "#ffcd75",
-          "neutral": "#333c57",
-          "primary": "#3b5dc9"
-        },
         "variant": null
       },
       "mood": "high-contrast",

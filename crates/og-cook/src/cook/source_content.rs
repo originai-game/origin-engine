@@ -441,18 +441,19 @@ impl<'a> GraphBuilder<'a> {
             .into_iter()
             .map(|r| resolve("project.ts", None, r))
             .collect::<Result<_, _>>()?;
-        if self.project.selection.is_none()
-            && let Some(super::source_schemas::procedural::LookBase::Asset(look)) =
-                &self.project.metadata.look
-        {
+        let metadata_refs = match self.project.selection {
+            Some(_) => Vec::new(),
+            None => self.project.metadata.refs(),
+        };
+        for (path, id, kind) in metadata_refs {
             roots.push(resolve(
                 super::source_metadata::FILE,
                 None,
                 PendingReference {
                     reference: Reference {
-                        path: "/look".into(),
-                        id: look.id.clone(),
-                        kinds: Some(BTreeSet::from(["look".into()])),
+                        path: path.into(),
+                        id: id.into(),
+                        kinds: Some(BTreeSet::from([kind.into()])),
                         factories: None,
                     },
                     location: Location {

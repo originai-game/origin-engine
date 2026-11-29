@@ -302,24 +302,20 @@ function sourceEdit(ws: Socket, message: Record<string, unknown>): void {
 
 // ── warming: the other style packs, cooked once into the shared cook cache ──
 //
-// Switching a look's `ui` pack cooks the new pack's CSS, art and fonts once.
-// After the cold build, each built-in pack the project does not use is cooked
-// once in the background, at the lowest priority, in a scratch project with
-// the project's own project.ts and look options so a later switch hits the
-// shared cook cache.
+// Switching og-project.json's `ui.pack` cooks the new pack's CSS, art and
+// fonts once. After the cold build, each built-in pack the project does not
+// use is cooked once in the background, at the lowest priority, in a scratch
+// project with the project's own project.ts and that pack as its `ui.pack`,
+// so a later switch hits the shared cook cache.
 
 let warming: Promise<void> | null = null;
 function warmPacks(stylesDir: string | null): Promise<void> {
   if (!stylesDir || warming) return warming ?? Promise.resolve();
   warming = (async () => {
     const checked = readProject(project)!;
-    const metadata = readProjectMetadata(project);
-    const look = metadata.look;
-    if (!look || typeof look === "string" || !look.$ogRef.startsWith("base/")) return;
-    const lookRel = `${look.$ogRef.slice("base/".length)}.ts`;
-    const lookFile = join(project, "content", lookRel);
-    const lookText = stat(lookFile)?.isFile() ? readFileSync(lookFile, "utf8") : "";
-    const current = /ui\s*:\s*["'](?:@themes\/)?([^"']+)["']/.exec(lookText)?.[1] ?? "default";
+    const { look: _look, ui, ...metadata } = readProjectMetadata(project);
+    const pack = ui?.pack;
+    const current = pack === undefined ? "default" : typeof pack === "string" ? pack.replace(/^@(themes|styles)\//, "") : null;
     const packs = readdirSync(stylesDir)
       .filter((d) => d !== "shared" && d !== current && stat(join(stylesDir, d))?.isDirectory() && readdirSync(join(stylesDir, d)).some((f) => f.endsWith(".css")))
       .sort();
@@ -327,14 +323,11 @@ function warmPacks(stylesDir: string | null): Promise<void> {
     for (const pack of packs) {
       const dir = join(project, "og-out", "dev-web-warm", pack);
       rmSync(dir, { recursive: true, force: true });
-      mkdirSync(dirname(join(dir, "content", lookRel)), { recursive: true });
       mkdirSync(dirname(join(dir, entryRel)), { recursive: true });
-      writeFileSync(join(dir, "og-project.json"), JSON.stringify(metadata));
+      writeFileSync(join(dir, "og-project.json"), JSON.stringify(pack === "default" ? metadata : { ...metadata, ui: { pack: `@themes/${pack}` } }));
       const { entry: _entry, modules: _modules, packs: _packs, dependsOn: _dependsOn,
         roots: _roots, scenes: _scenes, scene: _scene, flow: _flow, schemas: _schemas, ...input } = checked.input;
       writeFileSync(join(dir, "project.ts"), `import {defineProject} from '@origingame/engine/author';\nexport default defineProject(${JSON.stringify({ ...input, entry: entryRel })});\n`);
-      const uiValue = pack === "default" ? "default" : `@themes/${pack}`;
-      writeFileSync(join(dir, "content", lookRel), `import {file} from '@origingame/engine/author';\nexport default file.look({ ui: ${JSON.stringify(uiValue)} });\n`);
       writeFileSync(join(dir, entryRel), "export default null;\n");
       const t0 = performance.now();
       const cmd = [og, "cook", dir, "--threads", "2"];
