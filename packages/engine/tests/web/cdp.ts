@@ -16,7 +16,7 @@
 
 import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { testTempDir } from "../support/temp";
+import { testTempDir } from "../support/temp.ts";
 import { webGpuSwitches } from "../../src/node/device.ts";
 
 declare module "node:fs" {

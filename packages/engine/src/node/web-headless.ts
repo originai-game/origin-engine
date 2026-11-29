@@ -18,6 +18,27 @@ export interface WebReplay {
   readonly capture?: { readonly file: string; readonly warmupFrames: number; readonly webgpu: string };
 }
 
+/** Dawn supplies WebGPU itself; neither a canvas nor a DOM is emulated. */
+export async function installDawn(module: string) {
+  const state = { adapter: undefined as { vendor: string; architecture: string; device: string; description: string } | undefined, errors: [] as string[] };
+  const { create, globals } = await import(module);
+  Object.assign(globalThis, globals);
+  const proto = globals.GPUAdapter.prototype;
+  const requestDevice = proto.requestDevice;
+  proto.requestDevice = async function (...args: unknown[]) {
+    const info = this.info;
+    state.adapter = { vendor: info?.vendor, architecture: info?.architecture, device: info?.device, description: info?.description };
+    if (info?.isFallbackAdapter || this.isFallbackAdapter) throw new Error("Dawn selected a software adapter: GPU frame unchecked");
+    const device = await requestDevice.apply(this, args);
+    device.addEventListener("uncapturederror", (event: { error: { message: string } }) => state.errors.push(event.error.message));
+    return device;
+  };
+  Object.defineProperty(globalThis, "navigator", { value: { gpu: create(["backend=vulkan"]) }, configurable: true });
+  // wgpu discovers the worker-capable WebGPU host through this nominal global.
+  Object.defineProperty(globalThis, "WorkerGlobalScope", { value: Object, configurable: true });
+  return state;
+}
+
 /** A scripted replay through the web Worker's public message protocol. */
 export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEngine: "JavaScriptCore" | "V8"; hashes: string[] }> {
   if (!Number.isSafeInteger(replay.ticks) || replay.ticks < 0) throw new Error("ticks must be a nonnegative integer");
@@ -113,33 +134,17 @@ export async function replayWeb(replay: WebReplay): Promise<{ host: "web"; jsEng
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   let rendering = false;
-  const validationErrors: string[] = [];
-  let gpu: unknown;
+  let dawn: Awaited<ReturnType<typeof installDawn>> | undefined;
   try {
     const replay = JSON.parse(readFileSync(process.argv[2]!, "utf8")) as WebReplay;
     if (replay.start.offscreen) {
       rendering = true;
-      // Dawn publishes real WebGPU classes. wgpu discovers a Worker by
-      // this nominal global; no canvas or DOM is emulated.
       if (!replay.capture) throw new Error("offscreen runner needs capture options");
-      const { create, globals } = await import(replay.capture.webgpu);
-      Object.assign(globalThis, globals);
-      const proto = globals.GPUAdapter.prototype;
-      const requestDevice = proto.requestDevice;
-      proto.requestDevice = async function (...args: unknown[]) {
-        const info = this.info;
-        gpu = { vendor: info?.vendor, architecture: info?.architecture, device: info?.device, description: info?.description };
-        if (this.info?.isFallbackAdapter || this.isFallbackAdapter) throw new Error("Dawn selected a software adapter: GPU frame unchecked");
-        const device = await requestDevice.apply(this, args);
-        device.addEventListener("uncapturederror", (event: { error: { message: string } }) => validationErrors.push(event.error.message));
-        return device;
-      };
-      Object.defineProperty(globalThis, "navigator", { value: { gpu: create(["backend=vulkan"]) }, configurable: true });
-      Object.defineProperty(globalThis, "WorkerGlobalScope", { value: Object, configurable: true });
+      dawn = await installDawn(replay.capture.webgpu);
     }
     const result = await replayWeb(replay);
-    if (validationErrors.length) throw new Error(`Dawn validation: ${validationErrors.join("; ")}`);
-    console.log(JSON.stringify({ ...result, ...(rendering ? { renderer: "Dawn", gpu } : {}) }));
+    if (dawn?.errors.length) throw new Error(`Dawn validation: ${dawn.errors.join("; ")}`);
+    console.log(JSON.stringify({ ...result, ...(dawn ? { renderer: "Dawn", gpu: dawn.adapter } : {}) }));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

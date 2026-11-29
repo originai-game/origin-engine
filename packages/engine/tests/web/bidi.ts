@@ -10,7 +10,7 @@
 
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { testTempDir } from "../support/temp";
+import { testTempDir } from "../support/temp.ts";
 
 declare module "node:fs" {
   export function mkdtempSync(prefix: string): string;

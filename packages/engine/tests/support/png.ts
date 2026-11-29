@@ -71,6 +71,24 @@ export function toleranceFor(tier: string, reference: string): Tolerance {
   return reference.split(/[\\/]/).at(-2) === tier ? TOLERANCE : CROSS_TOLERANCE;
 }
 
+/** The native gfx harness's broken-frame rule (compare.rs `broken`), not a quality score. */
+export function frameProblem(actual: Image, reference: Image): string | undefined {
+  if (actual.width !== reference.width || actual.height !== reference.height) return "frame dimensions do not match the reference";
+  const deviation = (image: Image) => {
+    let sum = 0, squares = 0;
+    const n = image.width * image.height;
+    for (let p = 0; p < image.rgba.length; p += 4) {
+      const y = (0.2126 * image.rgba[p]! + 0.7152 * image.rgba[p + 1]! + 0.0722 * image.rgba[p + 2]!) / 255;
+      sum += y;
+      squares += y * y;
+    }
+    return Math.sqrt(Math.max(0, squares / n - (sum / n) ** 2));
+  };
+  // Same 0.004 blank-frame threshold as og_tests::compare::broken.
+  if (deviation(actual) < 0.004 && deviation(reference) >= 0.004) return "frame is effectively blank/one colour where its reference is not";
+  return undefined;
+}
+
 /**
  * Two frames under `limit` (og-tests' default; `toleranceFor` picks it by the reference): the outliers' share (0 to 1), the RGB
  * RMSE, the largest mean signed difference of a channel (bias, 0 to 1), whether they match, and a difference image (raw RGBA, differences

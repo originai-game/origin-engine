@@ -7,8 +7,9 @@ declare module "node:module" {
 }
 
 declare module "node:child_process" {
-  export function spawnSync(command: string, args: string[], options: { encoding: "utf8"; maxBuffer?: number; timeout?: number }): {
+  export function spawnSync(command: string, args: string[], options: { encoding: "utf8"; maxBuffer?: number; timeout?: number; cwd?: string }): {
     status: number | null;
+    signal: string | null;
     error?: Error;
     stdout: string;
     stderr: string;

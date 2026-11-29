@@ -1,0 +1,15 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "test:reference:dawn",
+      "summary": "Runs the existing gfx reference scenes through Node/V8 and Dawn without a browser. L4 WebGPU reference candidates and seven-run timings are kept alongside Vulkan. Dawn checks require their own webgpu-dawn frames; missing, wrong-size, blank and validation-error frames fail, while moved frames are reported for review."
+    }
+  ],
+  "fixed": [
+    {
+      "member": "og test --host web --capture",
+      "summary": "A failed child capture reports its exit status or signal as well as its output, so a successful payload cannot hide a failed process."
+    }
+  ]
+}

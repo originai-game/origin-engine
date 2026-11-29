@@ -95,7 +95,7 @@ try {
   const results = (capture ? ["node"] : ["bun", "node"]).map((runtime) => {
     const result = spawnSync(runtime, [join(scratch!, "runner.mjs"), replayFile], { encoding: "utf8", timeout: 120_000, maxBuffer: 32 * 1024 * 1024 });
     if (result.stderr) process.stderr.write(result.stderr);
-    if (result.status !== 0) throw new Error(`${runtime}: ${result.error?.message ?? result.stdout ?? `exit ${result.status}`}`);
+    if (result.status !== 0) throw new Error(`${runtime} exited with ${result.signal ?? result.status}: ${result.error?.message ?? result.stdout}`);
     return JSON.parse(result.stdout.trim().split("\n").pop()!) as { host: "web"; jsEngine: string; hashes: string[]; gpu?: unknown };
   });
   if (results.some((result) => result.hashes.length !== ticks + 1)) throw new Error("incomplete web replay");

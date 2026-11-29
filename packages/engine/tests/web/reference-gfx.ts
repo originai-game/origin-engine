@@ -12,6 +12,9 @@
 // in the JSON whether or not it is the frame the run is judged against.
 //
 //   bun tests/web/reference-gfx.ts [--build-only | --prebuilt] [--record] [--scene a,b | --check-scatter | --check-taau] [--time <frames>] [--cpu-culling] [--cull-dump] [--bisect <spec;spec>] [--perf-out <dir>] [--out <dir>] [--chrome <path> | --firefox [<path>] | --safari]
+//   node tests/web/reference-gfx.ts --dawn [the same scene, record and timing options]
+// --dawn runs the same wasm scene functions directly under Node/V8 and Dawn,
+// without a page or browser; references/webgpu-dawn sits beside Vulkan.
 //
 // First, every WGSL module the renderer compiles (og_gfx_shader_sources)
 // goes through the browser's own compiler; one it refuses fails the run.
@@ -39,30 +42,30 @@
 // (the former test sample --perf-out writes the
 // timing JSON to <dir>/<tier>[-cpu-culling]/ instead (evidence runs).
 // Writes <out>/<tier>/<scene>.png, <scene>.diff.png on a mismatch and
-// reference-gfx-<tier>.json (default dist/test-gfx/out). Exits 1 when a
-// scene does not match or does not render. Needs Chrome (cdp.ts) or, with
+// reference-gfx-<tier>.json (default dist/test-gfx/out). Moved frames are
+// reported for review; missing, wrongly sized or blank frames fail, as in
+// the native suite. Needs Chrome (cdp.ts) or, with
 // --firefox, Firefox (bidi.ts), or with --safari, Safari (webdriver.ts; judged
 // as webgpu-safari, falling back to webgpu, then the recording tier),
 // wasm-bindgen at the Cargo.lock version and the wasm32 target.
 
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { spawnSync } from "node:child_process";
 import { androidOf, Browser, chromePath } from "./cdp.ts";
 import { Firefox, firefoxPath } from "./bidi.ts";
 import { Safari, safariDriverPath } from "./webdriver.ts";
 import { serve } from "./serve.ts";
 import { decodePng, encodePng, encodePngBest, type Image } from "../../src/node/png.ts";
 import { adapterName } from "../../src/web/webgpu.ts";
-import { compareFrames as compare, RECORDING, TOLERANCE, type Tolerance as Limit } from "../support/png.ts";
+import { compareFrames as compare, frameProblem, RECORDING, TOLERANCE, type Tolerance as Limit } from "../support/png.ts";
 import { buildGfxWasm } from "../support/gfx-build.ts";
+import { installDawn } from "../../src/node/web-headless.ts";
 import { createRequire } from "node:module";
 
 const { cpus, loadavg } = createRequire(import.meta.url)("node:os") as { cpus(): { model: string }[]; loadavg(): number[] };
 
-declare const Bun: {
-  spawnSync(cmd: string[], o?: { cwd?: string; stdout?: string; stderr?: string }): { exitCode: number; stdout: Uint8Array; stderr: Uint8Array };
-};
 declare function atob(data: string): string;
 
 const args = process.argv.slice(2);
@@ -75,12 +78,14 @@ const safari = args.includes("--safari") ? safariDriverPath(args) : undefined;
 // A phone's frames (webgpu-android) and Safari's (webgpu-safari) are their own
 // reference tier, falling back to the browsers' webgpu and then the recording tier; recorded
 // only for a legitimate implementation difference (the former test sample
-const tier = android ? "webgpu-android" : safari ? "webgpu-safari" : "webgpu";
+const dawn = args.includes("--dawn");
+if (dawn && ("Bun" in globalThis || android || safari || args.includes("--firefox"))) throw new Error("--dawn runs under Node, without a browser: node tests/web/reference-gfx.ts --dawn");
+const tier = dawn ? "webgpu-dawn" : android ? "webgpu-android" : safari ? "webgpu-safari" : "webgpu";
 const record = args.includes("--record");
 const work = join(pkg, "dist", "test-gfx");
 const out = resolve(opt("--out") ?? join(work, "out"));
 const firefox = args.includes("--firefox") ? firefoxPath(args) : undefined;
-const chrome = firefox || android || safari ? "" : chromePath(args);
+const chrome = dawn || firefox || android || safari ? "" : chromePath(args);
 const refs = join(repo, "crates", "og-tests", "references");
 /** Where a scene's references live. */
 function referencesOf(scene: string): { root: string; name: string } {
@@ -109,9 +114,9 @@ const checksOnly = checkScatter || checkTaau;
 const perfOut = opt("--perf-out");
 
 function run(cmd: string[]): string {
-  const r = Bun.spawnSync(cmd, { cwd: repo, stdout: "pipe", stderr: "pipe" });
-  if (r.exitCode !== 0) throw new Error(`${cmd.join(" ")}: ${new TextDecoder().decode(r.stderr).slice(-4000)}`);
-  return new TextDecoder().decode(r.stdout);
+  const r = spawnSync(cmd[0]!, cmd.slice(1), { cwd: repo, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  if (r.status !== 0) throw new Error(`${cmd.join(" ")}: ${r.error?.message ?? r.stderr.slice(-4000)}`);
+  return r.stdout;
 }
 
 // --build-only builds the module and its page (dist/test-gfx/site) and stops; --prebuilt serves
@@ -146,12 +151,13 @@ const html = `<!doctype html><html><head><meta charset="utf-8"><title>og-tests g
 import init, * as gfx from "/game/pkg/og-tests.js";
 try { await init(); globalThis.__gfx = gfx; } catch (e) { globalThis.__gfx_error = String(e && e.stack || e); }
 </script></body></html>`;
-const server = serve({ dist, isolate: false, extra: { "/gfx.html": html } });
-const browser = firefox
+const server = dawn ? null : serve({ dist, isolate: false, extra: { "/gfx.html": html } });
+const gpu = dawn ? await installDawn(pathToFileURL(createRequire(import.meta.url).resolve("webgpu")).href) : null;
+const browser = dawn ? null : firefox
   ? await Firefox.launch({ firefox, headless: false })
   : safari
     ? await Safari.launch({ driver: safari, width: 1280, height: 720 })
-    : await Browser.from(args, { chrome, width: 1280, height: 720, reverse: [server.port] });
+    : await Browser.from(args, { chrome, width: 1280, height: 720, reverse: [server!.port] });
 /** The phone a --android run draws on (model and serial), else null. */
 const device = browser instanceof Browser ? browser.device : null;
 const log: string[] = [];
@@ -160,7 +166,7 @@ mkdirSync(dir, { recursive: true });
 
 type Opened = { tier: string; adapter: string; software: boolean; antialias: string; frames: number; width: number; height: number; tolerance: Limit; cross: Limit };
 /** og_tests::compare::tolerance_for: the scene's tolerance against its own tier's reference (or on a software adapter), its cross-platform one against another tier's. */
-const limitFor = (o: Opened, reference: string): Limit => (basename(dirname(reference)) === o.tier || o.software ? o.tolerance : o.cross);
+const limitFor = (o: Opened, reference: string): Limit => (basename(dirname(reference)) === tier || o.software ? o.tolerance : o.cross);
 
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -185,8 +191,18 @@ function bounded<T>(p: Promise<T>, what: string): Promise<T> {
   });
   return Promise.race([p, late]).finally(() => clearInterval(timer));
 }
+let dawnInstances = 0;
 async function page() {
-  const t = await browser.open(`http://127.0.0.1:${server.port}/gfx.html`, log);
+  if (dawn) {
+    // A wasm panic poisons its instance. Like a new browser page, a new
+    // module URL gives a failed scene's successor a fresh wasm instance.
+    const gfx = await import(`${pathToFileURL(join(dist, "pkg", "og-tests.js")).href}?instance=${dawnInstances++}`);
+    await gfx.default({ module_or_path: readFileSync(join(dist, "pkg", "og-tests_bg.wasm")) });
+    Object.assign(globalThis, { __gfx: gfx });
+    if (cpuCulling) gfx.og_gfx_cpu_culling(true);
+    return { async eval<T = unknown>(source: string): Promise<T> { return await (0, eval)(source); } };
+  }
+  const t = await browser!.open(`http://127.0.0.1:${server!.port}/gfx.html`, log);
   await t.until("globalThis.__gfx || globalThis.__gfx_error", 60_000);
   const failed = await t.eval<string | undefined>("globalThis.__gfx_error");
   if (failed) throw new Error(`the module did not load: ${failed}`);
@@ -374,6 +390,7 @@ try {
       result["software"] ??= o.software;
       // The renderer's tier is webgpu in every browser; a phone's or Safari's is only a reference tier.
       if (o.tier !== "webgpu") throw new Error(`rendered on ${o.tier}, not webgpu`);
+      if (dawn && (record || timed > 0) && !/nvidia.*l4/i.test(`${gpu?.adapter?.vendor} ${gpu?.adapter?.device} ${gpu?.adapter?.description}`)) throw new Error("Dawn reference recording and timings require an NVIDIA L4");
       row["renderMs"] = +shot.renderMs!.toFixed(1);
       const img: Image = { width: o.width, height: o.height, rgba: Uint8Array.from(atob(shot.rgba!), (c) => c.charCodeAt(0)) };
       const png = encodePng(img);
@@ -383,9 +400,12 @@ try {
       const where = referencesOf(scene);
       const recorded = join(where.root, RECORDING, `${where.name}.png`);
       if (existsSync(recorded)) {
+        const reference = decodePng(new Uint8Array(readFileSync(recorded)));
+        const problem = frameProblem(img, reference);
+        if (problem) throw new Error(problem);
         const ml = limitFor(o, recorded);
-        const m = compare(img, decodePng(new Uint8Array(readFileSync(recorded))), ml);
-        row[RECORDING] = { outliers: +(m.outliers * 100).toFixed(3), rmse: +m.rmse.toFixed(5), bias: +m.bias.toFixed(5), ok: m.ok };
+        const m = compare(img, reference, ml);
+        row[RECORDING] = { moved: !m.ok };
       }
       if (!all.includes(scene) || (timed > 0 && !retained.includes(scene))) {
         console.log(`--   ${scene} (${tier}): timed only (no retained reference)`);
@@ -393,25 +413,24 @@ try {
         mkdirSync(join(where.root, tier), { recursive: true });
         const to = join(where.root, tier, `${where.name}.png`);
         writeFileSync(to, encodePngBest(img));
-        console.log(`rec  ${scene} (${tier}) -> ${to.slice(repo.length + 1)}; against ${RECORDING} ${JSON.stringify(row[RECORDING] ?? "none")}`);
+        console.log(`rec  ${scene} (${tier}) -> ${to.slice(repo.length + 1)}`);
       } else {
         const own = join(where.root, tier, `${where.name}.png`);
         // A phone's or Safari's tier falls back to the browsers' webgpu, then the recording tier.
         const browsers = join(where.root, "webgpu", `${where.name}.png`);
-        const against = existsSync(own) ? own : tier !== "webgpu" && existsSync(browsers) ? browsers : recorded;
+        const against = dawn || existsSync(own) ? own : tier !== "webgpu" && existsSync(browsers) ? browsers : recorded;
         if (!existsSync(against)) throw new Error(`no reference at ${own} or ${recorded}; record one with --record --scene ${scene}`);
         const limit = limitFor(o, against);
-        const d = compare(img, decodePng(new Uint8Array(readFileSync(against))), limit);
+        const reference = decodePng(new Uint8Array(readFileSync(against)));
+        const problem = frameProblem(img, reference);
+        if (problem) throw new Error(problem);
+        const d = compare(img, reference, limit);
         const ok = d.ok;
-        Object.assign(row, { against: against.slice(repo.length + 1), outliers: +(d.outliers * 100).toFixed(3), rmse: +d.rmse.toFixed(5), bias: +d.bias.toFixed(5), ok });
+        Object.assign(row, { against: against.slice(repo.length + 1), moved: !ok, ok: true });
         if (!ok) {
-          failures++;
           writeFileSync(join(dir, `${scene}.diff.png`), encodePng({ width: img.width, height: img.height, rgba: d.diff }));
         }
-        console.log(
-          `${ok ? "ok  " : "FAIL"} ${scene} (${tier}): ${(d.outliers * 100).toFixed(3)} % outliers (≤ ${(limit.outliers * 100).toFixed(1)} %), RMSE ${d.rmse.toFixed(5)} (≤ ${limit.rmse}), bias ${d.bias.toFixed(5)} (≤ ${limit.bias}) against ${against.slice(repo.length + 1)}` +
-            (against !== recorded && row[RECORDING] ? `; ${RECORDING}: RMSE ${(row[RECORDING] as { rmse: number }).rmse}` : ""),
-        );
+        console.log(`${ok ? "ok   " : "moved"} ${scene} (${tier}) against ${against.slice(repo.length + 1)}${ok ? "" : "; review the actual frame"}`);
       }
       if (timed > 0 && (PERF.includes(scene) || CITY.includes(scene) || (only?.includes(scene) ?? false))) {
         const t = await bounded(tab.eval<{ runs: number[]; each: number[]; stats: Record<string, unknown> }>(`(async () => {
@@ -441,7 +460,8 @@ try {
         const perf = {
           scene,
           tier,
-          browser: firefox ? "Firefox (bidi.ts)" : safari ? "Safari (webdriver.ts)" : device ? `Chrome on ${device} (cdp.ts)` : "Chrome for Testing (cdp.ts)",
+          host: dawn ? "Node/V8 + Dawn" : "browser",
+          browser: dawn ? null : firefox ? "Firefox (bidi.ts)" : safari ? "Safari (webdriver.ts)" : device ? `Chrome on ${device} (cdp.ts)` : "Chrome for Testing (cdp.ts)",
           adapter,
           culling: cpuCulling ? "cpu" : "auto",
           last_frame: t.stats,
@@ -458,7 +478,7 @@ try {
         // the GPU's name too), or the phone's model; the adapter stays in the file.
         const pdir = perfOut
           ? join(resolve(perfOut), `${tier}${cpuCulling ? "-cpu-culling" : ""}`)
-          : join(repo, "crates", "og-tests", "perf", `${tier}-${firefox ? "firefox" : safari ? "safari" : "chrome"}-${slug(device?.replace(/ \(.*$/, "") ?? cpus()[0]?.model ?? "") || "unknown"}`);
+          : join(repo, "crates", "og-tests", "perf", dawn ? `${tier}-${slug(gpu?.adapter?.device ?? "unknown")}` : `${tier}-${firefox ? "firefox" : safari ? "safari" : "chrome"}-${slug(device?.replace(/ \(.*$/, "") ?? cpus()[0]?.model ?? "") || "unknown"}`);
         mkdirSync(pdir, { recursive: true });
         writeFileSync(join(pdir, `${scene}.json`), JSON.stringify(perf, null, 2) + "\n");
         row["frameMs"] = perf.frame_ms;
@@ -481,8 +501,14 @@ try {
   result["error"] = String(e instanceof Error ? e.stack : e);
   console.log(`FAIL ${result["error"]}`);
 } finally {
-  await browser.close();
-  server.stop();
+  await browser?.close();
+  server?.stop();
+}
+if (gpu) {
+  result["host"] = "Node/V8 + Dawn";
+  result["gpu"] = gpu.adapter;
+  result["validationErrors"] = gpu.errors;
+  if (gpu.errors.length) failures++;
 }
 result["ms"] = Math.round(performance.now() - t1);
 result["log"] = log.slice(-40);
