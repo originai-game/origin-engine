@@ -391,6 +391,16 @@ fn solve(mut h: Vec<f32>, cols: usize, rows: usize, at: [f32; 2], sea: f32, p: &
     let mut water = vec![f32::NEG_INFINITY; n];
     let mut lakes = Lakes::new(n);
     let mut pits = Vec::new();
+    let mut surface = vec![0.0f32; n];
+    let mut order = vec![0u64; n];
+    let mut share = [0.0f32; 8];
+    // Quinn's contour lengths (half a cell across, a quarter of the
+    // diagonal) over the distance, the weight per metre of fall.
+    let spread: [f32; 8] = std::array::from_fn(|k| {
+        let (dc, dr) = NEIGHBOURS[k];
+        let across = if dc != 0 && dr != 0 { 0.353_553_4 } else { 0.5 };
+        across * inv[k]
+    });
     for _ in 0..p.steps {
         // Receivers: the steepest descent; a sample with none is a pit.
         pits.clear();
@@ -421,12 +431,52 @@ fn solve(mut h: Vec<f32>, cols: usize, rows: usize, at: [f32; 2], sea: f32, p: &
         }
         d.order();
 
-        // Drainage area, gathered from the top of the forest down.
+        // Drainage area by multiple flow directions (Quinn et al. 1991):
+        // each sample above the water passes its area to every lower
+        // neighbour in proportion to slope times contour length, so flow
+        // on an even slope spreads and gathers only where the ground
+        // converges; a sample under a lake, or with no lower neighbour,
+        // passes it down the drainage tree. Samples go from the highest
+        // water-filled surface down, a tie donor first (later in the
+        // stack), so every sample is done before any it passes area to.
+        for (j, &i) in d.stack.iter().enumerate() {
+            let i = i as usize;
+            surface[i] = h[i].max(water[i]);
+            order[j] = (u64::from(key(surface[i])) << 32) | j as u64;
+        }
+        order.sort_unstable_by(|a, b| b.cmp(a));
         area.fill(cell);
-        for &i in d.stack.iter().rev() {
-            let r = d.rcv[i as usize];
-            if r != i {
-                area[r as usize] += area[i as usize];
+        for &o in &order {
+            let i = d.stack[(o & 0xffff_ffff) as usize] as usize;
+            if outlet[i] {
+                continue;
+            }
+            let (c, r) = ((i % cols) as i32, (i / cols) as i32);
+            let mut total = 0.0f32;
+            if h[i] >= water[i] {
+                for (k, &(dc, dr)) in NEIGHBOURS.iter().enumerate() {
+                    let q = (r + dr) as usize * cols + (c + dc) as usize;
+                    let fall = surface[i] - surface[q];
+                    if fall > 0.0 {
+                        share[k] = fall * spread[k];
+                        total += share[k];
+                    } else {
+                        share[k] = 0.0;
+                    }
+                }
+            }
+            if total > 0.0 {
+                let a = area[i] / total;
+                for (k, &(dc, dr)) in NEIGHBOURS.iter().enumerate() {
+                    if share[k] > 0.0 {
+                        area[(r + dr) as usize * cols + (c + dc) as usize] += a * share[k];
+                    }
+                }
+            } else {
+                let rcv = d.rcv[i] as usize;
+                if rcv != i {
+                    area[rcv] += area[i];
+                }
             }
         }
 

@@ -454,23 +454,27 @@ pub fn process(
     // The flow: routed over the depressions filled (priority flood with ε)
     // to the sea and the edge, gathered from the highest sample down.
     let routed = g.rivers.is_some() || !g.biomes.is_empty();
-    let (downstream, order, gathered) = if routed {
+    let (downstream, order, gathered, filled) = if routed {
         flow(&h, cols, rows, cell, g.sea)
     } else {
-        (Vec::new(), Vec::new(), Vec::new())
+        (Vec::new(), Vec::new(), Vec::new(), Vec::new())
     };
     let mut river_length = 0.0f32;
     if let Some(rv) = &g.rivers {
         let sea = g.sea.unwrap_or(f32::MIN);
         let threshold = rv.threshold.max(1);
         let is_river: Vec<bool> = (0..n)
-            .map(|i| gathered[i] >= threshold && h[i] >= sea && downstream[i] != NONE)
+            .map(|i| {
+                // Water filled deeper than the river's bed over the
+                // ground is a lake: its straight route to the pour point
+                // is not carved.
+                gathered[i] >= threshold as f32
+                    && h[i] >= sea
+                    && downstream[i] != NONE
+                    && filled[i] - h[i] <= rv.depth
+            })
             .collect();
-        let full = |i: usize| {
-            (gathered[i] as f32 / (threshold as f32 * 8.0))
-                .min(1.0)
-                .sqrt()
-        };
+        let full = |i: usize| (gathered[i] / (threshold as f32 * 8.0)).min(1.0).sqrt();
         // Each river sample's bed, then lowered so it falls downstream.
         let mut bed: Vec<f32> = h.clone();
         for &i in &order {
@@ -571,14 +575,17 @@ pub fn process(
 /// The routed flow: each sample's downstream neighbour (steepest descent
 /// over the field with its depressions filled, priority flood with ε from
 /// the edge and the sea), the samples from the highest filled height down,
-/// and the samples gathered through each (itself included).
+/// and the samples gathered through each (itself included), passed to
+/// every lower neighbour in proportion to slope times contour length
+/// (Quinn et al. 1991), so flow on an even slope spreads and gathers only
+/// where the ground converges; and the filled heights.
 fn flow(
     h: &[f32],
     cols: usize,
     rows: usize,
     cell: [f32; 2],
     sea: Option<f32>,
-) -> (Vec<u32>, Vec<u32>, Vec<u32>) {
+) -> (Vec<u32>, Vec<u32>, Vec<f32>, Vec<f32>) {
     let n = h.len();
     let mut z = h.to_vec();
     let mut seen = vec![false; n];
@@ -637,14 +644,37 @@ fn flow(
     }
     let mut order: Vec<u32> = (0..n as u32).collect();
     order.sort_by_key(|&i| (Reverse(key(z[i as usize])), i));
-    let mut gathered = vec![1u32; n];
+    // Quinn's contour lengths (half a cell across, a quarter of the
+    // diagonal) over the distance, the weight per metre of fall.
+    let spread: Vec<f32> = NEIGHBOURS
+        .iter()
+        .zip(&dist)
+        .map(|(&(dc, dr), d)| if dc != 0 && dr != 0 { 0.353_553_4 } else { 0.5 } / d)
+        .collect();
+    let mut gathered = vec![1.0f32; n];
+    let mut share = [0.0f32; 8];
     for &i in &order {
-        let d = downstream[i as usize];
-        if d != NONE {
-            gathered[d as usize] = gathered[d as usize].saturating_add(gathered[i as usize]);
+        let i = i as usize;
+        if outlet[i] {
+            continue;
+        }
+        let (c, r) = ((i % cols) as i32, (i / cols) as i32);
+        let mut total = 0.0f32;
+        for (k, &(dc, dr)) in NEIGHBOURS.iter().enumerate() {
+            let fall = z[i] - z[(r + dr) as usize * cols + (c + dc) as usize];
+            share[k] = if fall > 0.0 { fall * spread[k] } else { 0.0 };
+            total += share[k];
+        }
+        // The fill leaves every sample that is not an outlet a lower
+        // neighbour.
+        let a = gathered[i] / total;
+        for (k, &(dc, dr)) in NEIGHBOURS.iter().enumerate() {
+            if share[k] > 0.0 {
+                gathered[(r + dr) as usize * cols + (c + dc) as usize] += a * share[k];
+            }
         }
     }
-    (downstream, order, gathered)
+    (downstream, order, gathered, z)
 }
 
 /// The biomes' control map: each rule a biome over the height, slope
@@ -654,7 +684,7 @@ fn flow(
 fn biomes(
     g: &Generate,
     h: &[f32],
-    gathered: &[u32],
+    gathered: &[f32],
     cols: usize,
     rows: usize,
     cell: [f32; 2],
@@ -676,7 +706,7 @@ fn biomes(
     };
     let slope = crate::analyse::slope(&lattice, &height);
     let moisture = Field::from_fn(region, |c, r| {
-        let a = gathered[r * cols + c] as f32;
+        let a = gathered[r * cols + c];
         let flow = a / (a + m.scale.max(1e-3));
         let (x, y) = (
             c as f32 * cell[0] / longer * m.frequency,
