@@ -849,7 +849,6 @@ impl Stage for BiomesStage {
             slope_fade,
             moisture,
             moisture_fade,
-            ..
         } in &self.rules
         {
             h.write_u32(layer);

@@ -599,7 +599,6 @@ pub fn terrain_recipe(
                         slope_fade: r.slope_fade,
                         moisture: [r.moisture_min, r.moisture_max],
                         moisture_fade: r.moisture_fade,
-                        line: 0,
                     })
                     .collect(),
             },

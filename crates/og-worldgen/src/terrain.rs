@@ -16,154 +16,11 @@ use og_core::noise::perlin2;
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
 
 use crate::region::{Field, Lattice};
-use crate::simulate::{Fluvial, Thermal};
 
 mod constraints;
 mod recipe;
 pub use constraints::Channel;
 pub use recipe::{Outputs, Recipe, Source, Step};
-
-/// A terrain generation specification (shared by `og-cook`'s `generate {}`
-/// block and `og-runtime`'s `og.procgen.heightmap` API).
-#[derive(Clone, Debug, PartialEq)]
-pub struct Generate {
-    pub columns: u32,
-    pub rows: u32,
-    pub seed: u32,
-    pub octaves: u32,
-    pub frequency: f32,
-    pub lacunarity: f32,
-    pub gain: f32,
-    pub warp: f32,
-    pub mask: Mask,
-    pub erosion: Option<Fluvial>,
-    pub thermal: Option<Thermal>,
-    pub terraces: Option<[f32; 2]>,
-    pub sea: Option<f32>,
-    pub shore: f32,
-    pub rivers: Option<Rivers>,
-    pub channels: Vec<Channel>,
-    pub preserve: Vec<f32>,
-    pub preserve_border: u32,
-    pub moisture: Moisture,
-    pub biomes: Vec<Biome>,
-}
-
-impl Default for Generate {
-    fn default() -> Self {
-        Generate {
-            columns: 257,
-            rows: 257,
-            seed: 1,
-            octaves: 6,
-            frequency: 3.0,
-            lacunarity: 2.0,
-            gain: 0.5,
-            warp: 0.0,
-            mask: Mask::None,
-            erosion: None,
-            thermal: None,
-            terraces: None,
-            sea: None,
-            shore: 2.0,
-            rivers: None,
-            channels: Vec::new(),
-            preserve: Vec::new(),
-            preserve_border: 0,
-            moisture: Moisture::default(),
-            biomes: Vec::new(),
-        }
-    }
-}
-
-impl Generate {
-    /// The same parameter domain for authored assets and runtime calls.
-    /// Reject invalid requests instead of silently clamping one host's copy.
-    pub fn check(&self) -> Result<(), String> {
-        fn number(name: &str, v: f32, lo: f32, hi: f32) -> Result<(), String> {
-            if v.is_finite() && (lo..=hi).contains(&v) {
-                Ok(())
-            } else {
-                Err(format!(
-                    "{name}: expected a finite number in {lo}..={hi}, got {v}"
-                ))
-            }
-        }
-        fn whole(name: &str, v: u32, lo: u32, hi: u32) -> Result<(), String> {
-            if (lo..=hi).contains(&v) {
-                Ok(())
-            } else {
-                Err(format!(
-                    "{name}: expected an integer in {lo}..={hi}, got {v}"
-                ))
-            }
-        }
-        whole("columns", self.columns, 2, 4097)?;
-        whole("rows", self.rows, 2, 4097)?;
-        constraints::check(self)?;
-        whole("noise.octaves", self.octaves, 1, 12)?;
-        for (key, v, lo, hi) in [
-            ("noise.frequency", self.frequency, 1e-3, 1e4),
-            ("noise.lacunarity", self.lacunarity, 1.0, 8.0),
-            ("noise.gain", self.gain, 0.0, 1.0),
-            ("noise.warp", self.warp, 0.0, 100.0),
-            ("shore", self.shore, 0.0, 1e6),
-            ("moisture.flow", self.moisture.flow, 0.0, 1e6),
-            ("moisture.scale", self.moisture.scale, 1e-3, 1e9),
-            ("moisture.noise", self.moisture.noise, 0.0, 1e6),
-            ("moisture.frequency", self.moisture.frequency, 1e-3, 1e4),
-        ] {
-            number(key, v, lo, hi)?;
-        }
-        match self.mask {
-            Mask::None => {}
-            Mask::Island(v) if v > 0.0 => number("mask.island", v, 0.0, 1.0)?,
-            Mask::Island(_) => return Err("mask.island must be above zero".into()),
-            Mask::Ridge(v) => number("mask.ridge", v, 0.0, 1.0)?,
-        }
-        if let Some(e) = self.erosion {
-            e.check()?;
-        }
-        if let Some(t) = self.thermal {
-            whole("thermal.iterations", t.iterations, 0, 10_000)?;
-            number("thermal.talus", t.talus, 0.0, 89.0)?;
-            number("thermal.rate", t.rate, 0.0, 1.0)?;
-        }
-        if let Some([step, blend]) = self.terraces {
-            number("terraces.step", step, 1e-3, 1e6)?;
-            number("terraces.blend", blend, 0.0, 1.0)?;
-        }
-        if self.sea.is_some_and(|s| !s.is_finite()) {
-            return Err("sea must be finite".into());
-        }
-        if let Some(r) = self.rivers {
-            whole("rivers.threshold", r.threshold, 1, u32::MAX)?;
-            number("rivers.depth", r.depth, 0.0, 1e6)?;
-            number("rivers.width", r.width, 0.0, 1e6)?;
-        }
-        for b in &self.biomes {
-            whole("biome.layer", b.layer, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-            for (key, v, hi) in [
-                ("weight", b.weight, 1.0),
-                ("altitudeFade", b.altitude_fade, 1e6),
-                ("slopeFade", b.slope_fade, 90.0),
-                ("moistureFade", b.moisture_fade, 1.0),
-            ] {
-                number(&format!("biome.{key}"), v, 0.0, hi)?;
-            }
-            for (key, [a, z]) in [
-                ("altitude", b.altitude),
-                ("slope", b.slope),
-                ("moisture", b.moisture),
-            ] {
-                if !a.is_finite() || !z.is_finite() || a > z {
-                    return Err(format!("biome.{key}: expected an ascending finite range"));
-                }
-            }
-        }
-        Ok(())
-    }
-}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Mask {
@@ -241,8 +98,6 @@ pub struct Biome {
     pub slope_fade: f32,
     pub moisture: [f32; 2],
     pub moisture_fade: f32,
-    /// Optional source line for OGT cook error diagnostics.
-    pub line: usize,
 }
 
 impl Default for Biome {
@@ -256,7 +111,6 @@ impl Default for Biome {
             slope_fade: 4.0,
             moisture: [0.0, 1.0],
             moisture_fade: 0.1,
-            line: 0,
         }
     }
 }
@@ -517,121 +371,6 @@ fn rivers(
         }
     }
     length
-}
-
-// ── the current entry points ─────────────────────────────────────────────
-
-impl Generate {
-    /// This specification as a recipe: the source, then the steps in the
-    /// order the generator has always run them, with the flow routed where
-    /// rivers and biomes read it and the noise's height range clamped after
-    /// the rivers.
-    pub fn recipe(&self, size: [f32; 2], height: Option<[f32; 2]>, source: Source) -> Recipe {
-        let g = self;
-        let mut steps = Vec::new();
-        if let Some(e) = g.erosion {
-            steps.push(Step::Erosion(e));
-        }
-        if let Some(t) = g.thermal {
-            steps.push(Step::Thermal(t));
-        }
-        if let Some([step, blend]) = g.terraces
-            && step > 0.0
-        {
-            let base = height.map_or(0.0, |h| h[0].min(h[1]));
-            steps.push(Step::Terraces { base, step, blend });
-        }
-        if g.sea.is_some() && g.shore > 0.0 {
-            steps.push(Step::Shore { width: g.shore });
-        }
-        if g.rivers.is_some() || !g.biomes.is_empty() {
-            steps.push(Step::Flow);
-        }
-        if let Some(r) = g.rivers {
-            steps.push(Step::Rivers(r));
-        }
-        if let Some(h) = height {
-            steps.push(Step::Clamp(h));
-        }
-        if !g.channels.is_empty() {
-            steps.push(Step::Channels(g.channels.clone()));
-        }
-        let preserved = !g.preserve.is_empty() || g.preserve_border > 0;
-        if preserved {
-            steps.push(Step::Preserve {
-                weights: g.preserve.as_slice().into(),
-                border: g.preserve_border,
-            });
-        }
-        if !g.biomes.is_empty() {
-            // Biomes see drainage on the constrained surface, not on the
-            // intermediate the automatic rivers carved.
-            if !g.channels.is_empty() || preserved {
-                steps.push(Step::Flow);
-            }
-            steps.push(Step::Biomes {
-                moisture: Moisture {
-                    lacunarity: g.lacunarity,
-                    gain: g.gain,
-                    ..g.moisture
-                },
-                rules: g.biomes.clone(),
-            });
-        }
-        Recipe {
-            columns: g.columns,
-            rows: g.rows,
-            size,
-            seed: g.seed,
-            sea: g.sea,
-            source,
-            steps,
-        }
-    }
-}
-
-/// Makes the field of `g` for a terrain of `size` metres whose samples
-/// stand for `height` (`[low, high]` metres). `stage` sees the heights
-/// after each stage that ran, by its name ([`Recipe::run`]; first `noise`).
-pub fn generate(
-    g: &Generate,
-    size: [f32; 2],
-    height: [f32; 2],
-    stage: &mut dyn FnMut(&str, &[f32]),
-) -> Generated {
-    let source = Source::Noise(NoiseSource {
-        height,
-        octaves: g.octaves,
-        frequency: g.frequency,
-        lacunarity: g.lacunarity,
-        gain: g.gain,
-        warp: g.warp,
-        mask: g.mask,
-    });
-    g.recipe(size, Some(height), source)
-        .run(&mut crate::graph::NoStore, stage)
-        .expect("a checked terrain's graph")
-}
-
-/// Applies the terrain stages to a row-major field in metres. The caller
-/// validates dimensions and finite samples; this never normalises the input.
-/// A noise source supplies a clipping range; an authored field passes None
-/// (terraces then anchor at zero) so erosion can leave its original extrema.
-pub fn process(
-    g: &Generate,
-    size: [f32; 2],
-    height: Option<[f32; 2]>,
-    h: Vec<f32>,
-    stage: &mut dyn FnMut(&str, &[f32]),
-) -> Generated {
-    assert_eq!(
-        h.len(),
-        g.columns as usize * g.rows as usize,
-        "terrain field dimensions"
-    );
-    g.recipe(size, height, Source::Heights(h.into()))
-        .run(&mut crate::graph::NoStore, stage)
-        .expect("a checked terrain's graph")
 }
 
 /// The routed flow: each sample's downstream neighbour (steepest descent

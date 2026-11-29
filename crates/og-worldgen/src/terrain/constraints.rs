@@ -2,8 +2,6 @@
 //! cross-section, projected onto polyline segments rather than flow cells.
 //! Preservation projects the final result back toward the input surface;
 //! it is a shape constraint, not an impermeable erosion simulation.
-use super::Generate;
-
 #[derive(Clone, Debug, PartialEq)]
 pub struct Channel {
     pub points: Vec<[f32; 3]>,
@@ -11,12 +9,6 @@ pub struct Channel {
     pub depth: f32,
     pub river: bool,
 }
-
-pub(super) fn check(g: &Generate) -> Result<(), String> {
-    check_preserve(&g.preserve, g.preserve_border, g.columns, g.rows)?;
-    check_channels(&g.channels)
-}
-
 pub(super) fn check_preserve(
     weights: &[f32],
     border: u32,
@@ -36,7 +28,6 @@ pub(super) fn check_preserve(
     }
     Ok(())
 }
-
 pub(super) fn check_channels(channels: &[Channel]) -> Result<(), String> {
     for c in channels {
         if c.points.len() < 2
@@ -67,7 +58,6 @@ pub(super) fn check_channels(channels: &[Channel]) -> Result<(), String> {
     }
     Ok(())
 }
-
 pub(super) fn carve(
     channels: &[Channel],
     columns: u32,
@@ -126,7 +116,6 @@ pub(super) fn carve(
     }
     river_length
 }
-
 pub(super) fn preserve(
     weights: &[f32],
     band: u32,
