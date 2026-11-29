@@ -33,7 +33,7 @@ export async function installDawn(module: string) {
     device.addEventListener("uncapturederror", (event: { error: { message: string } }) => state.errors.push(event.error.message));
     return device;
   };
-  Object.defineProperty(globalThis, "navigator", { value: { gpu: create(["backend=vulkan"]) }, configurable: true });
+  Object.defineProperty(globalThis, "navigator", { value: { gpu: create(process.platform === "darwin" ? [] : ["backend=vulkan"]) }, configurable: true });
   // wgpu discovers the worker-capable WebGPU host through this nominal global.
   Object.defineProperty(globalThis, "WorkerGlobalScope", { value: Object, configurable: true });
   return state;
