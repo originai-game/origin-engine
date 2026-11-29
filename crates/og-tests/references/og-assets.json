@@ -563,6 +563,450 @@
       "sha256": "9df8f39604623b8d0e72d66a2c9ca1a833655b7a423646fcb662f607a4db1e61",
       "size": 1046443,
       "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/ao-gtao.png",
+      "sha256": "44dc098a5547bcf1d3cbd6b7f471e6aaa8e55867ba64218b577fb9fa37cd43fc",
+      "size": 1109988,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/atmosphere-dusk.png",
+      "sha256": "5997dbb0f81895c34f1b40cb1e07f8f56227514d935b23b6015cb22f5c619419",
+      "size": 635386,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/atmosphere-fog.png",
+      "sha256": "d8d5d5584b9a20d31d4da7f7e9752821cba94e468006ec6b35d4c3f46bef16d4",
+      "size": 803600,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/atmosphere-moon.png",
+      "sha256": "4ddadfdf3622087f7278326959cd37deffad673e388958ae70e1252affd29c3d",
+      "size": 888117,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/atmosphere-night.png",
+      "sha256": "b1f81ebf792242a808be7c50582b36bd9be60a3d73e375d9e2902ab281f6f56e",
+      "size": 912080,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/aurora-arcs.png",
+      "sha256": "e8a376fabdc92f75324ce7b97da253b43867c07f28c6ca79447f746b1a6982f3",
+      "size": 880787,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/aurora-breakup.png",
+      "sha256": "597e215c2bb0693dfbf1e4ec6a0d113aa72b4a27aeb7f6b6906fc83773c92aa4",
+      "size": 940579,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/bloom-unreal.png",
+      "sha256": "43bf3b8971399c4ad74e355fb948e9e4f83063e75e191bd67897bb26a68e9ed8",
+      "size": 1134790,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/clouds-fair.png",
+      "sha256": "c068a9ee723a4859ac3384503e78f9cc8c5132f73fd338a323dacfcae0a175b8",
+      "size": 952131,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/clouds-gradient.png",
+      "sha256": "a4ebfc1f8b3c365675a51e2d0b3f3f8096789f6f4ca125c82e0894477df389a7",
+      "size": 969502,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/clouds-overcast.png",
+      "sha256": "8a5e020ac541064e4292e1d170a83413de9b0c051134e5145f01aeab936a7079",
+      "size": 898566,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/clouds-sunset.png",
+      "sha256": "890c37b1a2e9f9ad083350408feeebb0a116489f6638beefc2dc2987339e9d4f",
+      "size": 872848,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/crowd-lods.png",
+      "sha256": "e06e512b8f05deeb6c641a0df844e3048ffed665606a30a605f18b3dc325e96b",
+      "size": 1363945,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/decals.png",
+      "sha256": "4a00ad04ca25f5432f81a20897a69372256dd8396c271496e89d94dadf9d00c3",
+      "size": 1324498,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/dof-high.png",
+      "sha256": "466bbf2075511a8cc905b63b0165bfcc94577a829d1e711b81c3a166b2582b85",
+      "size": 711793,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/effect-materials.png",
+      "sha256": "7aa309f5668fc2bd896dedfeddbc156f1d1e86aac7fe6544e826711bfb520729",
+      "size": 769937,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/environment-map.png",
+      "sha256": "3ccf2a9b53fae8a1040d80ea2cc31cfd6065554e4f5442fa7bcddd6f13f8f56b",
+      "size": 1229003,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/exposure.png",
+      "sha256": "e74b641d4880e94270cd6583017af5c3e529d69319fa7ffcb7b596af5af7e76f",
+      "size": 1091143,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/fluid-3d.png",
+      "sha256": "98098fa04071fe34012f504efa0b501424cf7604cbc5a7c1cee16d0da04bedbb",
+      "size": 1689221,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/geometry-shapes.png",
+      "sha256": "d3b81d5cedab80ab95b20bf7692f159cfafd41937dc00bcf0b12cae1943b524f",
+      "size": 1836334,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/gi-room.png",
+      "sha256": "9a1cc0f416f6c988a0b2c2c0f95c8cf1d133cb4c2fcbe9cd8a1b41360fbdbb35",
+      "size": 1229116,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/gltf-reference.png",
+      "sha256": "02d92222341dc8c67d22e5c32d0b190a8bd6deaea11a8c5fda422b48311e773b",
+      "size": 930426,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/hooks-planar.png",
+      "sha256": "cc0728095100d85afa5ea48870fd0623cfecb97cadf584d509e361a6725b1d24",
+      "size": 282358,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/lights-256.png",
+      "sha256": "5fca54eea631ef84d7fe63eb22f1c03d07503f9a3a48de438c43d121389dd384",
+      "size": 912206,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/live-sky.png",
+      "sha256": "f6f8f04e70b74f86f6994e547856e81f324b58913b594cd05a66dffbb35121e4",
+      "size": 1085031,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/materials-physical.png",
+      "sha256": "e429f88a222c1d6eb677b0d2b0b2e16b42e5503e6d222855199f1bf5b0a21870",
+      "size": 1791489,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/particles.png",
+      "sha256": "2a7a38042f19bb55bc0b10a0ba5583ee35088ed5e697f4d4dfd493cb69a11f52",
+      "size": 799530,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/point-spot-lights.png",
+      "sha256": "939e00b5c2f5f01b2ab8163fe1764ca98f379368498a61ecffcd62f0c2c52c38",
+      "size": 554190,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/post-agx.png",
+      "sha256": "94fe46bf5954ded59210cd3bd8a6f0fdd9480e7184323d2e5571d58465ef6cd1",
+      "size": 1152207,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/shadows-soft.png",
+      "sha256": "de3057eac36d5c7cdb7c819c438ae4aa096092b5d2731ef624ea7404ecdfcec7",
+      "size": 879718,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/skinning.png",
+      "sha256": "e4f011f92722c50c078df614b469c3fb8537855aaeceb3953a517b64d53b3e4f",
+      "size": 967312,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/sky-physical-hazy.png",
+      "sha256": "ebafc533677093fd185c890526824da48e1a88579769c429d5353076da0f0128",
+      "size": 802861,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/sky-physical-moon-full.png",
+      "sha256": "824f8e7e65e7a477e4f7b9f62c7c065bf94e8afd844da92940d2ac678e9e61f1",
+      "size": 639453,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/sky-physical-moon-half.png",
+      "sha256": "b8e1ffc16239461642b8f35101275fa3a0fc55c54d6a081326c87efb3bbdd625",
+      "size": 557657,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/sky-physical-moon-none.png",
+      "sha256": "9a48bf6b0539a2ef0ce7808a054d9719a3741340bf06cdaa0c0bb343ab0799ba",
+      "size": 280196,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/sky-physical-noon.png",
+      "sha256": "2d0f944d3d11441c787fe97a7a505dd5cd83cd935f3497f7d6ba152fe255e0f1",
+      "size": 1080839,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/sky-physical-sunset.png",
+      "sha256": "464a6c0b248311210eee1380f1b910ff4e38f765f045f647740798171ffb35aa",
+      "size": 882138,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/sky-physical-twilight.png",
+      "sha256": "fa8bb71dc4fa5a4392c9e9342fc3ffd91d9a6f77722e37af4055229e5ee726ed",
+      "size": 792381,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/smaa-t2x-moving.png",
+      "sha256": "f2925d1735fcf475667f4e063a8a34c0a0e19932267354b3e2a572760bda2a9c",
+      "size": 907198,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/sprites-array.png",
+      "sha256": "11fed3bcd24593a13dba18ed3a4e70b104b31175e1a466367fad0427fce81105",
+      "size": 1109948,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/ssr-wet-floor.png",
+      "sha256": "0e5da0abb31fd5eec34a658083346dd6e2e6958a40d5085a93ebdb7207f75d61",
+      "size": 1268065,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/stylise-print.png",
+      "sha256": "ecac1f4a767afed04c009040c378ad449614185908eec611e990556790f4aadf",
+      "size": 946459,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/stylise-toon-physical.png",
+      "sha256": "b517556e34e3041c52cd0147d3296fc6aab2818024fb25402042572e39d6fed9",
+      "size": 1206886,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/taa-sharp.png",
+      "sha256": "a65c41ea4fa00da881046ce7b702f2c054b9c3d6de969c1848e9339e72a2db62",
+      "size": 1374771,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/taau-moving.png",
+      "sha256": "7a42f1d9795f5fbd756e11771631f16a8b83c93e79e579f18608dcc7b53fef86",
+      "size": 1135116,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/terrain-grass.png",
+      "sha256": "0aefe0a14eb8b4f45167399dd35152f37932a63e847af42d430a9a7a890849fd",
+      "size": 1350179,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/terrain-layers.png",
+      "sha256": "4028fa7e8e0edc77c9eb6c98c21327e78e34bcc3781c7bcee9933428eaaa8af2",
+      "size": 1395365,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/terrain-snow-track.png",
+      "sha256": "58f1f3f5950f11150d6cb7688e57fd38809e6782cd5060498b67ed16ac065a2f",
+      "size": 953514,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/text-msdf.png",
+      "sha256": "4acad5d28542ce5105feead22114192c8b477e9af93ef3c60a32cf78d3dee6f4",
+      "size": 98418,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/tilemap-lit.png",
+      "sha256": "0580d6c914fdf057006e859b4aa8cef58d338f6cdb30d95a696b7cb7a9515e44",
+      "size": 862908,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/trails-beams.png",
+      "sha256": "6b4c911aa586b7747fb16b5c4e2f1fd362c80e117d8402dc58f6b55d6f59d17e",
+      "size": 791822,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/ui-glass-bright.png",
+      "sha256": "909b261000afc41e492e14215f682263773570e3e5244e447200616b4152fa67",
+      "size": 234406,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/ui-glass-busy.png",
+      "sha256": "e6aa6f773b56e9200c8e16d9b6c125fe6f0131f5f690dd7f1bf6463003d26f5a",
+      "size": 143964,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/ui-glass-dark.png",
+      "sha256": "b0340953932ed967503784e20f0c7781bab8664480ad25c0aa4db796a18fbfcb",
+      "size": 328042,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/ui-glass-dialog.png",
+      "sha256": "dd919b9a77bd4a9e2e55132b59e859c55167cce179a81bbb875d139b48e7259c",
+      "size": 227867,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/ui-glass-fallback.png",
+      "sha256": "2428ec248255f96eca0987f79fd86e41e48b278649eb7b26af7b28002c433398",
+      "size": 287391,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/ui-ground.png",
+      "sha256": "40f074d2f6b9315fa8de0af1b40a8a891cbadf70fef8f3482e166776b01e9887",
+      "size": 164874,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/ui-paths.png",
+      "sha256": "0fbe84287fe46dc0ddece3bcc6ae1e7dad942d9e889ed5ec514c06faaa0c8a70",
+      "size": 59307,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/ui-shapes.png",
+      "sha256": "725a24739d6b3e119e4934d95cdaf7840e6e80471c7e7d8c6325c9a7503b8964",
+      "size": 55926,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/views-split.png",
+      "sha256": "adf9a9e482f4fa6308b3655a0a4de1d4f7458550c833cc018ccb3f6d3f86007f",
+      "size": 57650,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/volumetric-fog.png",
+      "sha256": "8c239a9c6c7a2de47ac9af9036d8bb38fdfed31edee19fc28654155388e61fa0",
+      "size": 832949,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/water-ocean.png",
+      "sha256": "dc1860f45e3c82f13e48a53e04efd1ffd3df5a8f4ebd1476565636ed3be8d205",
+      "size": 828690,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/water-planar.png",
+      "sha256": "605e31b08efeb0278afb83aa8438847e94c469d2bdf954e6a0ae2f51e10d1c98",
+      "size": 612343,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/water-shadows.png",
+      "sha256": "f86935fa98f217a7c649bfbe69d806ea0c575920a836b1413758e607e74b55af",
+      "size": 793488,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/water-underwater-shafts.png",
+      "sha256": "5e16919f8dae3cf7bb86f02e3d6d741905c77eb92fd805ef25850defd888aa06",
+      "size": 612896,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/water-underwater.png",
+      "sha256": "24e8bd2ff89f0e1a51d78f2a94642c050371238c4108eaeb26f5ed9ee4cabef3",
+      "size": 645873,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/weather-lightning.png",
+      "sha256": "e26ec4d9f09166ebe65d48be951368de704f51e8c61929604d8c3893157b9c49",
+      "size": 1272459,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/weather-rain.png",
+      "sha256": "7aea6c4858bd3fc92f42d0b1dabb8c2d7023c369a2718a724ac55d6bb9a5ccf9",
+      "size": 921649,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/weather-shelter-meshlet.png",
+      "sha256": "e6e2d8c561efb036ae97c9f1af1923832b6bac31e2ad98c3682a966ea541ddf7",
+      "size": 935641,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/weather-shelter-rain.png",
+      "sha256": "b9cfad181f9e4fbe71299bc106433b87e629f898e6b4d0e9b4cc12edc8108d4c",
+      "size": 1141508,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/weather-shelter-snow.png",
+      "sha256": "e6e2d8c561efb036ae97c9f1af1923832b6bac31e2ad98c3682a966ea541ddf7",
+      "size": 935641,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/weather-snow-cover.png",
+      "sha256": "c0d1db361dde285653cfd16aa23330881048f00b133be65e4dd149018c065c38",
+      "size": 831990,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/weather-snow.png",
+      "sha256": "b400bcc093a2aa27d4960392bc86d81cb5183885b94272a6b9652180390fea2d",
+      "size": 943036,
+      "visibility": "public"
+    },
+    {
+      "path": "webgpu-dawn/weather-wet.png",
+      "sha256": "52ca52b4d67de1146343122f357c6e389951805ad46b139c4e81aad881d2de72",
+      "size": 1141551,
+      "visibility": "public"
     }
   ]
 }

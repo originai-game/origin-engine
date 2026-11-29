@@ -1,0 +1,40 @@
+{
+  "scene": "point-spot-lights",
+  "tier": "webgpu-dawn",
+  "host": "Node/V8 + Dawn",
+  "browser": null,
+  "adapter": "nvidia/lovelace",
+  "culling": "auto",
+  "last_frame": {
+    "gpu_culling": true,
+    "draws": 19,
+    "instances": 9,
+    "culled": 0,
+    "occluded": 0,
+    "triangles": 4670,
+    "shadow_casters": 0,
+    "counts_lag": 197,
+    "bundles": 4,
+    "bundles_direct": 0
+  },
+  "width": 1280,
+  "height": 720,
+  "frames_per_run": 100,
+  "runs_ms": [
+    1.013,
+    1.018,
+    1.023,
+    1.032,
+    1.036,
+    1.051,
+    1.069
+  ],
+  "frame_ms": 1.013,
+  "submit_median_ms": 0.968,
+  "load": [
+    1.2,
+    1.2,
+    0.8
+  ],
+  "note": "each run ends in one capture (its readback waits for the GPU to finish the run's frames)"
+}

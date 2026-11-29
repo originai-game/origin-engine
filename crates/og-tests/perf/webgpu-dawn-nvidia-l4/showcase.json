@@ -1,0 +1,40 @@
+{
+  "scene": "showcase",
+  "tier": "webgpu-dawn",
+  "host": "Node/V8 + Dawn",
+  "browser": null,
+  "adapter": "nvidia/lovelace",
+  "culling": "auto",
+  "last_frame": {
+    "gpu_culling": true,
+    "draws": 125,
+    "instances": 92,
+    "culled": 0,
+    "occluded": 0,
+    "triangles": 95045,
+    "shadow_casters": 0,
+    "counts_lag": 197,
+    "bundles": 4,
+    "bundles_direct": 0
+  },
+  "width": 1280,
+  "height": 720,
+  "frames_per_run": 100,
+  "runs_ms": [
+    2.489,
+    2.508,
+    2.513,
+    2.523,
+    2.544,
+    2.678,
+    4.403
+  ],
+  "frame_ms": 2.489,
+  "submit_median_ms": 2.425,
+  "load": [
+    1.4,
+    1.2,
+    0.8
+  ],
+  "note": "each run ends in one capture (its readback waits for the GPU to finish the run's frames)"
+}
