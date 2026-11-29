@@ -1,0 +1,12 @@
+{
+  "breaking": [
+    {
+      "member": "file.scatter",
+      "change": "An instance layer placed after a gpu layer (a lower priority, or the same and listed later) keeps clear, by the larger footprint, of every sample where the gpu layer's density map is above 0, as a gpu layer already kept clear of the instance layers' copies; with a footprint on either, fewer of its copies stand among the gpu layer's.",
+      "fix": "To place the instance layer first and clear the gpu layer around its copies instead, give it the higher priority; to let the two overlap, set footprint 0 on both.",
+      "find": [
+        "gpu: true"
+      ]
+    }
+  ]
+}

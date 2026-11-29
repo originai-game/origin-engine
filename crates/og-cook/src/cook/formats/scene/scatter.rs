@@ -516,22 +516,60 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
                 ));
             }
         }
-        let (layers, made, named) = layers(&ground, rules)?;
-        let fields: Vec<&Field<f32>> = named.into_iter().chain(made.iter()).collect();
+        let (mut layers, made, named) = layers(&ground, rules)?;
+        let mut fields: Vec<&Field<f32>> = named.into_iter().chain(made.iter()).collect();
+        let on_gpu = |i: usize| rules[i].1.gpu == Some(true);
+        // The GPU layers' maps before the instance layers clear them; an
+        // instance layer placed after a GPU layer keeps clear of where it
+        // can place, by the larger footprint.
+        let maps = {
+            let g = Ground {
+                lattice: ground.lattice,
+                region: ground.region,
+                height: Some(&ground.height),
+                fields: &fields,
+            };
+            (0..layers.len())
+                .filter(|&i| on_gpu(i))
+                .map(|i| Ok((i, gpu_map(&g, &ground, &layers[i])?)))
+                .collect::<Result<Vec<_>, String>>()?
+        };
+        let before = |a: usize, b: usize| {
+            (layers[a].priority, std::cmp::Reverse(a)) > (layers[b].priority, std::cmp::Reverse(b))
+        };
+        let mut clear = Vec::new();
+        for i in (0..layers.len()).filter(|&i| !on_gpu(i)) {
+            let near: Vec<(&[u8], f32)> = maps
+                .iter()
+                .filter(|(j, _)| before(*j, i))
+                .map(|(j, m)| (&m.0[..], layers[*j].footprint.max(layers[i].footprint)))
+                .filter(|(_, d)| *d > 0.0)
+                .collect();
+            if !near.is_empty() {
+                clear.push((i, clear_of(&ground, &near)));
+            }
+        }
+        for (i, f) in &clear {
+            layers[*i].exclude.push(Exclusion::Mask {
+                field: fields.len(),
+                threshold: f32::MIN_POSITIVE,
+            });
+            fields.push(f);
+        }
         let g = Ground {
             lattice: ground.lattice,
             region: ground.region,
             height: Some(&ground.height),
             fields: &fields,
         };
-        let on_gpu = |i: usize| rules[i].1.gpu == Some(true);
         let cpu: Vec<Layer> = (0..layers.len())
             .filter(|&i| !on_gpu(i))
             .map(|i| layers[i].clone())
             .collect();
         let placed = place::place(&g, &cpu)?;
-        for (i, l) in layers.iter().enumerate().filter(|(i, _)| on_gpu(*i)) {
-            out.gpu.push(gpu_layer(&g, &ground, i, l, &cpu, &placed)?);
+        for (i, map) in maps {
+            out.gpu
+                .push(gpu_layer(&ground, i, &layers[i], map, &cpu, &placed)?);
         }
         for p in placed {
             if ground.in_hole(p.at[0], p.at[2]) {
@@ -556,19 +594,11 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
     Ok(out)
 }
 
-/// Layer `index`'s density map over `ground`'s samples: at each, the
-/// copies per square metre the CPU would place there (its
-/// [`place::chance`] and [`place::radius_at`] through [`keep`]) as a share
-/// of the most, at a chance of 1 and the least radius; 0 within the larger
-/// footprint of the instance layers' copies (`cpu`, `placed`).
-fn gpu_layer(
-    g: &Ground,
-    ground: &Ground2,
-    index: usize,
-    l: &Layer,
-    cpu: &[Layer],
-    placed: &[place::Placed],
-) -> Result<GpuLayer, String> {
+/// Layer `l`'s density map over `ground`'s samples: at each, the copies
+/// per square metre the CPU would place there (its [`place::chance`] and
+/// [`place::radius_at`] through [`keep`]) as a share of the most (the
+/// second value, at a chance of 1 and the least radius).
+fn gpu_map(g: &Ground, ground: &Ground2, l: &Layer) -> Result<(Vec<u8>, f64), String> {
     let r0 = f64::from(l.radius[0]);
     let spread = if l.radius_field.is_some() {
         l.radius[1] / l.radius[0]
@@ -590,6 +620,54 @@ fn gpu_layer(
             map[r * columns + c] = (share.clamp(0.0, 1.0) * 255.0).round() as u8;
         }
     }
+    Ok((map, most))
+}
+
+/// 1 at `ground`'s samples within distance `d` of a sample where map `m`
+/// is above 0, for each `(m, d)` of `near`; 0 elsewhere. Sampled between
+/// samples as a mask above 0, it keeps a layer clear of the GPU layers'
+/// copies to the lattice's spacing, as a GPU layer clears an instance
+/// layer's copies by its samples ([`gpu_layer`]).
+fn clear_of(ground: &Ground2, near: &[(&[u8], f32)]) -> Field<f32> {
+    let (columns, rows) = (ground.region.columns(), ground.region.rows());
+    let [sx, sz] = ground.lattice.spacing;
+    let mut out = vec![0u8; columns * rows];
+    for (m, d) in near {
+        let d = f64::from(*d);
+        let (wc, wr) = ((d / sx).ceil() as usize, (d / sz).ceil() as usize);
+        for r in 0..rows {
+            for c in 0..columns {
+                if m[r * columns + c] == 0 {
+                    continue;
+                }
+                for rr in r.saturating_sub(wr)..(r + wr + 1).min(rows) {
+                    for cc in c.saturating_sub(wc)..(c + wc + 1).min(columns) {
+                        let (dx, dz) = ((cc as f64 - c as f64) * sx, (rr as f64 - r as f64) * sz);
+                        if dx * dx + dz * dz < d * d {
+                            out[rr * columns + cc] = 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Field::from_fn(ground.region, |c, r| f32::from(out[r * columns + c]))
+}
+
+/// Layer `index`'s GPU layer from its density map `(map, most)`
+/// ([`gpu_map`]): 0 within the larger footprint of the instance layers'
+/// copies (`cpu`, `placed`).
+fn gpu_layer(
+    ground: &Ground2,
+    index: usize,
+    l: &Layer,
+    (mut map, most): (Vec<u8>, f64),
+    cpu: &[Layer],
+    placed: &[place::Placed],
+) -> Result<GpuLayer, String> {
+    let r0 = f64::from(l.radius[0]);
+    let (columns, rows) = (ground.region.columns(), ground.region.rows());
+    let [sx, sz] = ground.lattice.spacing;
     for p in placed {
         let d = cpu
             .iter()

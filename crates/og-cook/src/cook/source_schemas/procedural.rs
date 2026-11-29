@@ -304,9 +304,11 @@ input! {
         /// (grass, flowers, pebbles): a draw kind over `project`. The cook
         /// writes a density map (`<id>#density-<n>`, the layer's n) that
         /// gives this layer's copies per square metre, calibrated to the
-        /// CPU placement, clear of the instance layers' footprints. The
-        /// copies stand on og.TerrainScatter's jittered grid, so they keep
-        /// no radius apart and are not these Poisson points.
+        /// CPU placement, clear of the instance layers' copies by the
+        /// larger footprint; an instance layer placed after it keeps as
+        /// clear of every sample where its map is above 0. The copies
+        /// stand on og.TerrainScatter's jittered grid, so they keep no
+        /// radius apart and are not these Poisson points.
         gpu: Option<bool>,
     }
 }
