@@ -9,7 +9,7 @@
     "generated": {
       "size": { "x": 1024, "y": 768 }, "columns": 129, "rows": 97, "minHeight": -20, "maxHeight": 90,
       "seed": 11, "octaves": 6, "frequency": 2, "gain": 0.45, "warp": 0.6, "mask": "island", "maskStrength": 0.6,
-      "erosion": { "drops": 6000 }, "thermal": { "talus": 38, "iterations": 10 },
+      "erosion": { "steps": 30, "erosion": 0.002, "tile": 64, "overlap": 16 }, "thermal": { "talus": 38, "iterations": 10 },
       "terraceStep": 6, "terraceBlend": 0.4, "seaLevel": 4, "shore": 3,
       "rivers": { "threshold": 60, "depth": 2.5, "width": 16 },
       "moisture": { "noise": 0.3 },
@@ -23,7 +23,7 @@
     },
     "processed": {
       "size": { "x": 1024, "y": 768 }, "columns": 129, "rows": 97, "seed": 3,
-      "erosion": { "drops": 3000 }, "seaLevel": 4, "preserveBorder": 3,
+      "erosion": { "steps": 20, "tile": 48, "overlap": 12 }, "seaLevel": 4, "preserveBorder": 3,
       "channels": [{ "points": [{ "x": -300, "y": 40, "z": -200 }, { "x": 0, "y": 20, "z": 30 }, { "x": 350, "y": 5, "z": 300 }], "width": 24, "depth": 3, "river": true }]
     }
   },

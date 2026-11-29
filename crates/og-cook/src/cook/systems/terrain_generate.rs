@@ -1,6 +1,7 @@
 //! Typed terrain inputs normalize into the runtime's checked generation spec.
 use crate::cook::source_schemas::procedural::terrain::{TerrainMask, TerrainProcess};
-use og_worldgen::terrain::{Biome, Channel, Hydraulic, Moisture, Rivers, Thermal};
+use og_worldgen::simulate::{Fluvial, Thermal};
+use og_worldgen::terrain::{Biome, Channel, Moisture, Rivers};
 pub use og_worldgen::terrain::{Generate, Mask, generate, process};
 
 macro_rules! patch {
@@ -25,20 +26,8 @@ pub(crate) fn processing(
         return Err("process.shore requires process.sea".into());
     }
     g.erosion = input.erosion.map(|v| {
-        let mut out = Hydraulic::default();
-        patch!(
-            out,
-            v,
-            drops,
-            lifetime,
-            radius,
-            inertia,
-            capacity,
-            deposition,
-            erosion,
-            evaporation,
-            gravity
-        );
+        let mut out = Fluvial::default();
+        patch!(out, v, steps, erosion, deposition, uplift, tile, overlap);
         out
     });
     g.thermal = input.thermal.map(|v| {

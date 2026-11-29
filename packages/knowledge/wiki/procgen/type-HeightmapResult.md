@@ -41,4 +41,4 @@ pub struct HeightmapResult {
 }
 ```
 
-<sub>Module `procgen` line 690</sub>
+<sub>Module `procgen` line 675</sub>

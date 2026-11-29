@@ -235,7 +235,7 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
         "source": {"kind": "heightfield", "field": {"columns": 3, "rows": 2, "heights": [-2, 3, 7, 11, -13, 17]}},
         "size": [29, 13], "seed": 16777219, "tile": 16,
         "process": {
-            "erosion": {"drops": 17, "radius": 2},
+            "erosion": {"steps": 17, "tile": 32},
             "thermal": {"talus": 32, "iterations": 3},
             "channels": [{"points": [[-1, 3, 2], [4, 2, 7]], "width": 2.5, "river": true}],
             "preserve": {"$ogRef": "base/field/cliffs"},

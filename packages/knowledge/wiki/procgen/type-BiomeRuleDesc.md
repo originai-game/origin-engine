@@ -84,4 +84,4 @@ pub struct BiomeRuleDesc {
 }
 ```
 
-<sub>Module `procgen` line 516</sub>
+<sub>Module `procgen` line 501</sub>

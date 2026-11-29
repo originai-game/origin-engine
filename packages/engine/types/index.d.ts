@@ -3437,74 +3437,54 @@ export interface WfcResult {
 export type HeightmapMask = "none" | "island" | "ridge";
 
 /**
- * Droplet-based hydraulic erosion pass (deterministic seeded drops).
+ * Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). The terrain's edge and the sea are outlets; heights never fall below the outlet a sample drains to.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
-export interface HydraulicErosionDesc {
+export interface FluvialErosionDesc {
   /**
-   * Number of simulated rain drops.
+   * Time steps.
    *
-   * @default 40000
-   * @range 0..10000000
+   * @default 60
+   * @range 0..10000
    */
-  readonly drops?: number;
+  readonly steps?: number;
   /**
-   * Maximum simulation steps per drop.
+   * Erodibility K·Δt of one step, per √m: a sample with drainage area A (m²) a distance L (m) above its receiver closes F / (1 + F) of the height between them, F = erosion·√A / L.
    *
-   * @default 30
-   * @range 1..1000
-   */
-  readonly lifetime?: number;
-  /**
-   * Erosion brush radius in height samples.
-   *
-   * @default 3
-   * @range 1..16
-   */
-  readonly radius?: number;
-  /**
-   * Directional momentum retained per step.
-   *
-   * @default 0.05
-   * @range 0..1
-   */
-  readonly inertia?: number;
-  /**
-   * Sediment carrying capacity factor.
-   *
-   * @default 4
-   * @range 0..1000
-   */
-  readonly capacity?: number;
-  /**
-   * Excess sediment deposition speed.
-   *
-   * @default 0.3
-   * @range 0..1
-   */
-  readonly deposition?: number;
-  /**
-   * Terrain erosion speed.
-   *
-   * @default 0.3
+   * @default 0.001
    * @range 0..1
    */
   readonly erosion?: number;
   /**
-   * Water evaporation fraction per step.
+   * Deposition coefficient G: a sample keeps G·Qs / A metres of the sediment Qs (m³) arriving from upstream (0: none).
    *
-   * @default 0.01
+   * @default 1
    * @range 0..1
    */
-  readonly evaporation?: number;
+  readonly deposition?: number;
   /**
-   * Downslope acceleration factor.
+   * Uplift per step on every sample that is not an outlet.
    *
-   * @default 4
+   * @default 0
    * @range 0..1000
+   * @unit m (metres)
    */
-  readonly gravity?: number;
+  readonly uplift?: number;
+  /**
+   * Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block.
+   *
+   * @default 256
+   * @range 16..4096
+   */
+  readonly tile?: number;
+  /**
+   * Samples each block reaches past its tile on every side, blending with its neighbour (at most half the tile).
+   *
+   * @default 64
+   * @range 1..2048
+   */
+  readonly overlap?: number;
 }
 
 /**
@@ -3848,11 +3828,11 @@ export interface HeightmapDesc {
    */
   readonly maskStrength?: number;
   /**
-   * Optional hydraulic droplet erosion pass.
+   * Optional fluvial erosion pass.
    *
    * @default null
    */
-  readonly erosion?: HydraulicErosionDesc | null;
+  readonly erosion?: FluvialErosionDesc | null;
   /**
    * Optional thermal talus erosion pass.
    *

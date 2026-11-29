@@ -3798,7 +3798,7 @@
         "WfcDesc",
         "WfcResult",
         "HeightmapMask",
-        "HydraulicErosionDesc",
+        "FluvialErosionDesc",
         "ThermalErosionDesc",
         "RiverCarveDesc",
         "MoistureDesc",
@@ -20711,80 +20711,60 @@
         "ridge": "Ridged mountain shaping blending sharp crests into the base FBM."
       }
     },
-    "HydraulicErosionDesc": {
+    "FluvialErosionDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "Droplet-based hydraulic erosion pass (deterministic seeded drops).",
+      "description": "Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). The terrain's edge and the sea are outlets; heights never fall below the outlet a sample drains to.",
       "type": "object",
       "properties": {
-        "drops": {
+        "steps": {
           "type": "integer",
           "minimum": 0,
           "maximum": 4294967295,
-          "description": "Number of simulated rain drops.",
-          "default": 40000,
+          "description": "Time steps.",
+          "default": 60,
           "minimum": 0,
-          "maximum": 10000000
-        },
-        "lifetime": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "Maximum simulation steps per drop.",
-          "default": 30,
-          "minimum": 1,
-          "maximum": 1000
-        },
-        "radius": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "Erosion brush radius in height samples.",
-          "default": 3,
-          "minimum": 1,
-          "maximum": 16
-        },
-        "inertia": {
-          "type": "number",
-          "description": "Directional momentum retained per step.",
-          "default": 0.05,
-          "minimum": 0,
-          "maximum": 1
-        },
-        "capacity": {
-          "type": "number",
-          "description": "Sediment carrying capacity factor.",
-          "default": 4,
-          "minimum": 0,
-          "maximum": 1000
-        },
-        "deposition": {
-          "type": "number",
-          "description": "Excess sediment deposition speed.",
-          "default": 0.3,
-          "minimum": 0,
-          "maximum": 1
+          "maximum": 10000
         },
         "erosion": {
           "type": "number",
-          "description": "Terrain erosion speed.",
-          "default": 0.3,
+          "description": "Erodibility K·Δt of one step, per √m: a sample with drainage area A (m²) a distance L (m) above its receiver closes F / (1 + F) of the height between them, F = erosion·√A / L.",
+          "default": 0.001,
           "minimum": 0,
           "maximum": 1
         },
-        "evaporation": {
+        "deposition": {
           "type": "number",
-          "description": "Water evaporation fraction per step.",
-          "default": 0.01,
+          "description": "Deposition coefficient G: a sample keeps G·Qs / A metres of the sediment Qs (m³) arriving from upstream (0: none).",
+          "default": 1,
           "minimum": 0,
           "maximum": 1
         },
-        "gravity": {
+        "uplift": {
           "type": "number",
-          "description": "Downslope acceleration factor.",
-          "default": 4,
+          "description": "Uplift per step on every sample that is not an outlet.",
+          "default": 0,
           "minimum": 0,
-          "maximum": 1000
+          "maximum": 1000,
+          "x-og-unit": "m"
+        },
+        "tile": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block.",
+          "default": 256,
+          "minimum": 16,
+          "maximum": 4096
+        },
+        "overlap": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples each block reaches past its tile on every side, blending with its neighbour (at most half the tile).",
+          "default": 64,
+          "minimum": 1,
+          "maximum": 2048
         }
       },
       "additionalProperties": false
@@ -21167,13 +21147,13 @@
         "erosion": {
           "anyOf": [
             {
-              "$ref": "#/$defs/HydraulicErosionDesc"
+              "$ref": "#/$defs/FluvialErosionDesc"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Optional hydraulic droplet erosion pass.",
+          "description": "Optional fluvial erosion pass.",
           "default": null
         },
         "thermal": {

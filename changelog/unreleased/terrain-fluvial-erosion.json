@@ -1,0 +1,28 @@
+{
+  "simulation": "changed",
+  "breaking": [
+    {
+      "member": "og.procgen.heightmap",
+      "change": "Droplet erosion is deleted. HeightmapDesc.erosion is now FluvialErosionDesc: stream-power erosion with lakes and deposition (steps, erosion, deposition, uplift, tile, overlap), solved on blocks in parallel. The drops, lifetime, radius, inertia, capacity, evaporation and gravity fields are gone. Thermal erosion runs in parallel, and the noise is og-core's Perlin, so every generated or processed heightfield differs from before.",
+      "fix": "Write erosion: { steps, erosion } in place of erosion: { drops, ... }. The defaults are a starting point: erosion (K·Δt per √m) sets how deep the rivers cut and steps sets how long they run. Regenerate any saved heights you compare against.",
+      "find": [
+        "drops",
+        "lifetime",
+        "inertia",
+        "evaporation",
+        "HydraulicErosionDesc"
+      ]
+    },
+    {
+      "member": "file.terrain",
+      "change": "process.erosion takes the fluvial parameters (steps, erosion, deposition, uplift, tile, overlap) in place of the droplet parameters, and the cooked heights, rivers and biome weights of every generated or processed terrain change.",
+      "fix": "Replace process.erosion's drops/lifetime/radius/inertia/capacity/evaporation/gravity with steps and erosion, then recook.",
+      "find": [
+        "drops",
+        "lifetime",
+        "inertia",
+        "evaporation"
+      ]
+    }
+  ]
+}

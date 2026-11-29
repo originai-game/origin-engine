@@ -44,7 +44,7 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`WfcResult`](procgen/type-WfcResult.md) | struct |  | What og.procgen.wfc made, row-major from the top, returned as native TypedArrays over binary wire. |
 | [`og.procgen.wfc`](procgen/fn-wfc.md) | function | `(desc?: WfcDesc): Result<WfcResult>` | A grid of tiles whose edges all fit, by wave function collapse. |
 | [`HeightmapMask`](procgen/type-HeightmapMask.md) | enum |  | Macro shaping mask applied to generated terrain heights. |
-| [`HydraulicErosionDesc`](procgen/type-HydraulicErosionDesc.md) | desc struct |  | Droplet-based hydraulic erosion pass (deterministic seeded drops). |
+| [`FluvialErosionDesc`](procgen/type-FluvialErosionDesc.md) | desc struct |  | Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). |
 | [`ThermalErosionDesc`](procgen/type-ThermalErosionDesc.md) | desc struct |  | CFL-stable mass-conserving talus thermal erosion pass. |
 | [`RiverCarveDesc`](procgen/type-RiverCarveDesc.md) | desc struct |  | Drainage-accumulation river carving pass. |
 | [`MoistureDesc`](procgen/type-MoistureDesc.md) | desc struct |  | Moisture field weights for biome painting. |

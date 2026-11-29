@@ -29,7 +29,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `warp` | `number` | `0` | 0 … 100 | — | — | Domain warp strength (0: none). |
 | `mask` | `HeightmapMask` | `"none"` | — | — | — | Macro terrain shaping mask. |
 | `maskStrength` | `number` | `0.4` | 0 … 1 | — | — | Island coast falloff width (0..1) or ridge blend factor (0..1). |
-| `erosion` | `HydraulicErosionDesc \| null` | `null` | — | — | — | Optional hydraulic droplet erosion pass. |
+| `erosion` | `FluvialErosionDesc \| null` | `null` | — | — | — | Optional fluvial erosion pass. |
 | `thermal` | `ThermalErosionDesc \| null` | `null` | — | — | — | Optional thermal talus erosion pass. |
 | `terraceStep` | `number` | `0` | 0 … 1000000 | `m` | — | Terrace step height in metres (0: disabled). |
 | `terraceBlend` | `number` | `0.4` | 0 … 1 | — | — | Smooth fraction of a terrace step, matching terrain.generate.terraces.blend. |
@@ -108,8 +108,8 @@ pub struct HeightmapDesc {
     #[og::min(0)]
     #[og::max(1)]
     pub maskStrength: f32,
-    /// Optional hydraulic droplet erosion pass.
-    pub erosion: Option<HydraulicErosionDesc>,
+    /// Optional fluvial erosion pass.
+    pub erosion: Option<FluvialErosionDesc>,
     /// Optional thermal talus erosion pass.
     pub thermal: Option<ThermalErosionDesc>,
     /// Terrace step height in metres (0: disabled).
@@ -140,4 +140,4 @@ pub struct HeightmapDesc {
 }
 ```
 
-<sub>Module `procgen` line 591</sub>
+<sub>Module `procgen` line 576</sub>

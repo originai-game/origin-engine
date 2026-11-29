@@ -11,7 +11,7 @@ export default file.terrain({
   },
   seed: 11, size: [256, 256],
   process: {
-    erosion: { drops: 20000 },
+    erosion: { steps: 60 },
     thermal: { talus: 35, iterations: 8 },
     sea: 0, shore: 6,
     rivers: { threshold: 400, depth: 1.5, width: 3 },

@@ -25,4 +25,4 @@ pub enum PlantGrowth {
 }
 ```
 
-<sub>Module `procgen` line 722</sub>
+<sub>Module `procgen` line 707</sub>

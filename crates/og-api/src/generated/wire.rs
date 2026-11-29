@@ -3713,57 +3713,48 @@ pub mod procgen {
         }
     }
 
-    /// `HydraulicErosionDesc`: packages/knowledge/wiki/procgen.md.
+    /// `FluvialErosionDesc`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
-    pub struct HydraulicErosionDesc {
-        pub drops: u32,
-        pub lifetime: u32,
-        pub radius: u32,
-        pub inertia: f32,
-        pub capacity: f32,
-        pub deposition: f32,
+    pub struct FluvialErosionDesc {
+        pub steps: u32,
         pub erosion: f32,
-        pub evaporation: f32,
-        pub gravity: f32,
+        pub deposition: f32,
+        pub uplift: f32,
+        pub tile: u32,
+        pub overlap: u32,
     }
 
-    impl Default for HydraulicErosionDesc {
+    impl Default for FluvialErosionDesc {
         fn default() -> Self {
             Self {
-                drops: 40000,
-                lifetime: 30,
-                radius: 3,
-                inertia: 0.05_f32,
-                capacity: 4.0_f32,
-                deposition: 0.3_f32,
-                erosion: 0.3_f32,
-                evaporation: 0.01_f32,
-                gravity: 4.0_f32,
+                steps: 60,
+                erosion: 0.001_f32,
+                deposition: 1.0_f32,
+                uplift: Default::default(),
+                tile: 256,
+                overlap: 64,
             }
         }
     }
 
-    impl FromJson for HydraulicErosionDesc {
+    impl FromJson for FluvialErosionDesc {
         fn from_json(v: &Value) -> Result<Self, String> {
             Self::from_json_over(v, Self::default())
         }
         fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
             let o = object(v)?;
             Ok(Self {
-                drops: field(o, "drops", d.drops)?,
-                lifetime: field(o, "lifetime", d.lifetime)?,
-                radius: field(o, "radius", d.radius)?,
-                inertia: field(o, "inertia", d.inertia)?,
-                capacity: field(o, "capacity", d.capacity)?,
-                deposition: field(o, "deposition", d.deposition)?,
+                steps: field(o, "steps", d.steps)?,
                 erosion: field(o, "erosion", d.erosion)?,
-                evaporation: field(o, "evaporation", d.evaporation)?,
-                gravity: field(o, "gravity", d.gravity)?,
+                deposition: field(o, "deposition", d.deposition)?,
+                uplift: field(o, "uplift", d.uplift)?,
+                tile: field(o, "tile", d.tile)?,
+                overlap: field(o, "overlap", d.overlap)?,
             })
         }
     }
 
-    impl FromWire for HydraulicErosionDesc {
+    impl FromWire for FluvialErosionDesc {
         fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
             Self::from_wire_over(r, Self::default())
         }
@@ -3771,15 +3762,12 @@ pub mod procgen {
             let count = r.read_map_len()?;
             for _ in 0..count {
                 match r.read_key()? {
-                    "drops" => out.drops = wire_field_over(r, "drops", out.drops)?,
-                    "lifetime" => out.lifetime = wire_field_over(r, "lifetime", out.lifetime)?,
-                    "radius" => out.radius = wire_field_over(r, "radius", out.radius)?,
-                    "inertia" => out.inertia = wire_field_over(r, "inertia", out.inertia)?,
-                    "capacity" => out.capacity = wire_field_over(r, "capacity", out.capacity)?,
-                    "deposition" => out.deposition = wire_field_over(r, "deposition", out.deposition)?,
+                    "steps" => out.steps = wire_field_over(r, "steps", out.steps)?,
                     "erosion" => out.erosion = wire_field_over(r, "erosion", out.erosion)?,
-                    "evaporation" => out.evaporation = wire_field_over(r, "evaporation", out.evaporation)?,
-                    "gravity" => out.gravity = wire_field_over(r, "gravity", out.gravity)?,
+                    "deposition" => out.deposition = wire_field_over(r, "deposition", out.deposition)?,
+                    "uplift" => out.uplift = wire_field_over(r, "uplift", out.uplift)?,
+                    "tile" => out.tile = wire_field_over(r, "tile", out.tile)?,
+                    "overlap" => out.overlap = wire_field_over(r, "overlap", out.overlap)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -3787,42 +3775,33 @@ pub mod procgen {
         }
     }
 
-    impl HydraulicErosionDesc {
+    impl FluvialErosionDesc {
         #[doc(hidden)]
         pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
             let mut n = 0u32;
-            w.write_key("drops");
-            self.drops.to_wire(w);
-            n += 1;
-            w.write_key("lifetime");
-            self.lifetime.to_wire(w);
-            n += 1;
-            w.write_key("radius");
-            self.radius.to_wire(w);
-            n += 1;
-            w.write_key("inertia");
-            self.inertia.to_wire(w);
-            n += 1;
-            w.write_key("capacity");
-            self.capacity.to_wire(w);
-            n += 1;
-            w.write_key("deposition");
-            self.deposition.to_wire(w);
+            w.write_key("steps");
+            self.steps.to_wire(w);
             n += 1;
             w.write_key("erosion");
             self.erosion.to_wire(w);
             n += 1;
-            w.write_key("evaporation");
-            self.evaporation.to_wire(w);
+            w.write_key("deposition");
+            self.deposition.to_wire(w);
             n += 1;
-            w.write_key("gravity");
-            self.gravity.to_wire(w);
+            w.write_key("uplift");
+            self.uplift.to_wire(w);
+            n += 1;
+            w.write_key("tile");
+            self.tile.to_wire(w);
+            n += 1;
+            w.write_key("overlap");
+            self.overlap.to_wire(w);
             n += 1;
             n
         }
     }
 
-    impl ToWire for HydraulicErosionDesc {
+    impl ToWire for FluvialErosionDesc {
         fn to_wire(&self, w: &mut WireWriter) {
             let pos = w.begin_map_patch();
             let n = self.write_wire_fields(w);
@@ -3830,18 +3809,15 @@ pub mod procgen {
         }
     }
 
-    impl ToJson for HydraulicErosionDesc {
+    impl ToJson for FluvialErosionDesc {
         fn to_json(&self) -> Value {
             let mut o = Map::new();
-            o.insert("drops".into(), self.drops.to_json());
-            o.insert("lifetime".into(), self.lifetime.to_json());
-            o.insert("radius".into(), self.radius.to_json());
-            o.insert("inertia".into(), self.inertia.to_json());
-            o.insert("capacity".into(), self.capacity.to_json());
-            o.insert("deposition".into(), self.deposition.to_json());
+            o.insert("steps".into(), self.steps.to_json());
             o.insert("erosion".into(), self.erosion.to_json());
-            o.insert("evaporation".into(), self.evaporation.to_json());
-            o.insert("gravity".into(), self.gravity.to_json());
+            o.insert("deposition".into(), self.deposition.to_json());
+            o.insert("uplift".into(), self.uplift.to_json());
+            o.insert("tile".into(), self.tile.to_json());
+            o.insert("overlap".into(), self.overlap.to_json());
             Value::Object(o)
         }
     }
@@ -4371,7 +4347,7 @@ pub mod procgen {
         pub warp: f32,
         pub mask: HeightmapMask,
         pub mask_strength: f32,
-        pub erosion: Option<HydraulicErosionDesc>,
+        pub erosion: Option<FluvialErosionDesc>,
         pub thermal: Option<ThermalErosionDesc>,
         pub terrace_step: f32,
         pub terrace_blend: f32,

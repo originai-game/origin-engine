@@ -6,8 +6,13 @@ World generation on the CPU, deterministic on native and wasm.
   fields over a region (one value per sample).
 - `sample`: sources sampled in the world frame, so adjacent regions and a
   region's halo agree with their neighbours by construction.
-- `terrain`: the terrain generator's stages (noise and mask, hydraulic and
-  thermal erosion, terraces, shore, rivers, channels, preservation and
+- `simulate`: the erosion stages `erode.fluvial` (stream power with lakes
+  and deposition) and `erode.thermal`, parallel on og-lanes. Both are
+  `Reach::Local`: fluvial erosion is solved on blocks that stand on the
+  lattice, so tiles join bit for bit. They write `height`, `wear` and
+  `sediment`, and fluvial also writes `flow` (drainage area in m²).
+- `terrain`: the terrain generator's stages (noise and mask, erosion
+  through `simulate`, terraces, shore, rivers, channels, preservation and
   biome control maps), which `file.terrain` cooks and
   `og.procgen.heightmap` runs.
 

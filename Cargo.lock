@@ -4114,6 +4114,7 @@ name = "og-worldgen"
 version = "0.9.0"
 dependencies = [
  "og-core",
+ "og-lanes",
  "og-render-data",
 ]
 

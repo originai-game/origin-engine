@@ -1,7 +1,8 @@
 //! og-worldgen's contract: a sample's value depends on its lattice index
 //! alone, so adjacent tiles share their edge exactly and a halo computes
 //! the neighbour's samples (the review's reproduction 1, raw noise in the
-//! world frame).
+//! world frame and after erosion), and erosion keeps its books
+//! (reproduction 8).
 
 use og_core::noise::{Fbm, NoiseKind};
 use og_worldgen::sample::{self, Noise};
@@ -224,4 +225,114 @@ mod graph {
             }
         }
     }
+
+    /// Reproduction 1 after erosion: noise, fluvial and thermal erosion
+    /// through the graph on two adjacent tiles share their edges bit for
+    /// bit (the stages' reach is the halo they need), and the erosion's
+    /// blocks give the same bits with lanes on and off.
+    #[test]
+    fn eroded_tiles_share_their_edges_with_lanes_on_and_off() {
+        use og_worldgen::simulate::{Fluvial, Thermal};
+        let (lattice, noise, _) = setup();
+        let mut g = Graph::new();
+        let a = g.add(Source(noise), &[]).unwrap();
+        let fluvial = Fluvial {
+            steps: 20,
+            erosion: 2e-2,
+            tile: 64,
+            overlap: 16,
+            ..Fluvial::default()
+        };
+        let b = g.add(fluvial, &[g.port(a, "height").unwrap()]).unwrap();
+        let thermal = Thermal {
+            iterations: 6,
+            ..Thermal::default()
+        };
+        let c = g.add(thermal, &[g.port(b, "height").unwrap()]).unwrap();
+        let (before, after) = (g.port(a, "height").unwrap(), g.port(c, "height").unwrap());
+        let tile = Region {
+            start: [3_000_000, -1_750_000],
+            size: [129, 129],
+            halo: 0,
+        };
+        let eval = |region: Region| {
+            let mut store = MemoryStore::default();
+            let mut out = g
+                .eval(&lattice, region, 7, &[before, after], &mut store)
+                .unwrap()
+                .layers;
+            let after = out.pop().unwrap().f32().unwrap().clone();
+            (out.pop().unwrap().f32().unwrap().clone(), after)
+        };
+        let (input, fa) = eval(tile);
+        let (_, east) = eval(tile.neighbour([1, 0]));
+        let (_, south) = eval(tile.neighbour([0, 1]));
+        let mut moved = 0.0f32;
+        for k in 0..129 {
+            assert_eq!(
+                fa.at(128, k).to_bits(),
+                east.at(0, k).to_bits(),
+                "east edge, row {k}"
+            );
+            assert_eq!(
+                fa.at(k, 128).to_bits(),
+                south.at(k, 0).to_bits(),
+                "south edge, column {k}"
+            );
+            for c in 0..129 {
+                moved = moved.max((fa.at(c, k) - input.at(c, k)).abs());
+            }
+        }
+        // Erosion did something to the tile.
+        assert!(moved > 1.0, "largest change {moved} m");
+        let (_, serial) = og_lanes::with_enabled(false, || eval(tile));
+        assert_eq!(serial, fa);
+    }
+}
+
+/// Reproduction 8: erosion's books. Fluvial erosion never digs below the
+/// outlet a sample drains to, so the field's minimum is its floor; per
+/// sample the height moves by the sediment it gained less what it wore;
+/// thermal erosion only moves material between samples.
+#[test]
+fn erosion_keeps_its_floor_and_its_volume() {
+    use og_worldgen::simulate::{self, Fluvial, Thermal};
+    let (lattice, noise, _) = setup();
+    let region = Region {
+        start: [0, 0],
+        size: [257, 257],
+        halo: 0,
+    };
+    let input = sample::noise(&lattice, region, &noise);
+    let (eroded, flow) = simulate::fluvial(
+        &input,
+        &lattice,
+        &Fluvial {
+            erosion: 2e-3,
+            tile: 128,
+            overlap: 32,
+            ..Fluvial::default()
+        },
+    );
+    let floor = input.data.iter().copied().fold(f32::MAX, f32::min);
+    for i in 0..region.len() {
+        let h = eroded.height.data[i];
+        assert!(h >= floor, "sample {i}: {h} below the floor {floor}");
+        let books = input.data[i] + eroded.sediment.data[i] - eroded.wear.data[i];
+        assert!((h - books).abs() <= 1e-3, "sample {i}: {h} against {books}");
+        assert!(flow.data[i] >= (0.7 * 1.3) * 0.999);
+    }
+    let sum = |f: &[f32]| f.iter().map(|&x| f64::from(x)).sum::<f64>();
+    let worn = sum(&eroded.wear.data);
+    assert!(worn > 0.0 && sum(&eroded.sediment.data) > 0.0);
+
+    let slumped = simulate::thermal(&eroded.height, &lattice, &Thermal::default());
+    let (before, after) = (sum(&eroded.height.data), sum(&slumped.height.data));
+    assert!(sum(&slumped.wear.data) > 0.0);
+    assert!(
+        (after - before).abs()
+            <= 1e-6 * sum(&input.data.iter().map(|x| x.abs()).collect::<Vec<_>>()),
+        "thermal moved the volume by {} m·samples",
+        after - before
+    );
 }

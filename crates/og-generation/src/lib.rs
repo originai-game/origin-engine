@@ -363,8 +363,9 @@ pub fn og_procgen_wfc(desc: Option<&[u8]>) -> Result<wire::WfcResult, String> {
 }
 
 pub fn og_procgen_heightmap(desc: Option<&[u8]>) -> Result<wire::HeightmapResult, String> {
+    use og_worldgen::simulate::{Fluvial, Thermal};
     use og_worldgen::terrain::{
-        Biome, Channel, Generate, Hydraulic, Mask, Moisture, Rivers, Thermal, generate, process,
+        Biome, Channel, Generate, Mask, Moisture, Rivers, generate, process,
     };
     let d: wire::HeightmapDesc = wire::decode(desc, "desc")?;
     if d.columns < 2 || d.rows < 2 || d.columns > 4097 || d.rows > 4097 {
@@ -397,16 +398,14 @@ pub fn og_procgen_heightmap(desc: Option<&[u8]>) -> Result<wire::HeightmapResult
         wire::HeightmapMask::Island => Mask::Island(d.mask_strength),
         wire::HeightmapMask::Ridge => Mask::Ridge(d.mask_strength),
     };
-    let erosion = d.erosion.map(|e| Hydraulic {
-        drops: e.drops,
-        lifetime: e.lifetime,
-        radius: e.radius,
-        inertia: e.inertia,
-        capacity: e.capacity,
-        deposition: e.deposition,
+    let erosion = d.erosion.map(|e| Fluvial {
+        steps: e.steps,
         erosion: e.erosion,
-        evaporation: e.evaporation,
-        gravity: e.gravity,
+        deposition: e.deposition,
+        uplift: e.uplift,
+        tile: e.tile,
+        overlap: e.overlap,
+        sea: None,
     });
     let thermal = d.thermal.map(|t| Thermal {
         talus: t.talus,

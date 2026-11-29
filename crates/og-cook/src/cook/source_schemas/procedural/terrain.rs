@@ -7,7 +7,7 @@ use serde::Deserialize;
 /// ascending bands, channels, layer indices and projected edits remain domain
 /// validation; this does not run or replace the existing terrain cooker.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, landscape, world generation, Unity Terrain, Gaea, World Machine"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, landscape, world generation, Unity Terrain, Gaea, World Machine"))]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct TerrainInput {
     pub source: TerrainSource,
@@ -106,10 +106,10 @@ pub enum TerrainMask {
     },
 }
 input! {
-    /// Processing runs in domain order: hydraulic, thermal, terraces, shore,
+    /// Processing runs in domain order: fluvial, thermal, terraces, shore,
     /// drainage, authored channels and biome controls. It never evaluates TS.
     TerrainProcess {
-        erosion: Option<HydraulicInput>,
+        erosion: Option<FluvialInput>,
         thermal: Option<ThermalInput>,
         terraces: Option<TerracesInput>,
         #[schemars(extend("x-og-unit" = "m"))]
@@ -127,25 +127,19 @@ input! {
     }
 }
 input! {
-    HydraulicInput {
-        #[schemars(range(max = 10_000_000))]
-        drops: Option<u32>,
-        #[schemars(range(min = 1, max = 1000), extend("x-og-unit" = "steps"))]
-        lifetime: Option<u32>,
-        #[schemars(range(min = 1, max = 16), extend("x-og-unit" = "samples"))]
-        radius: Option<u32>,
-        #[schemars(range(min = 0, max = 1))]
-        inertia: Option<f32>,
-        #[schemars(range(min = 0, max = 1000))]
-        capacity: Option<f32>,
-        #[schemars(range(min = 0, max = 1))]
-        deposition: Option<f32>,
+    FluvialInput {
+        #[schemars(range(max = 10000), extend("x-og-unit" = "steps"))]
+        steps: Option<u32>,
         #[schemars(range(min = 0, max = 1))]
         erosion: Option<f32>,
         #[schemars(range(min = 0, max = 1))]
-        evaporation: Option<f32>,
-        #[schemars(range(min = 0, max = 1000))]
-        gravity: Option<f32>,
+        deposition: Option<f32>,
+        #[schemars(range(min = 0, max = 1000), extend("x-og-unit" = "m"))]
+        uplift: Option<f32>,
+        #[schemars(range(min = 16, max = 4096), extend("x-og-unit" = "samples"))]
+        tile: Option<u32>,
+        #[schemars(range(min = 1, max = 2048), extend("x-og-unit" = "samples"))]
+        overlap: Option<u32>,
     }
 }
 input! {

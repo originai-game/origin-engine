@@ -396,54 +396,39 @@ pub enum HeightmapMask {
     ridge,
 }
 
-/// Droplet-based hydraulic erosion pass (deterministic seeded drops).
+/// Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). The terrain's edge and the sea are outlets; heights never fall below the outlet a sample drains to.
 #[og::desc]
-pub struct HydraulicErosionDesc {
-    /// Number of simulated rain drops.
-    #[og::default(40000)]
+pub struct FluvialErosionDesc {
+    /// Time steps.
+    #[og::default(60)]
     #[og::min(0)]
-    #[og::max(10000000)]
-    pub drops: u32,
-    /// Maximum simulation steps per drop.
-    #[og::default(30)]
-    #[og::min(1)]
-    #[og::max(1000)]
-    pub lifetime: u32,
-    /// Erosion brush radius in height samples.
-    #[og::default(3)]
-    #[og::min(1)]
-    #[og::max(16)]
-    pub radius: u32,
-    /// Directional momentum retained per step.
-    #[og::default(0.05)]
-    #[og::min(0)]
-    #[og::max(1)]
-    pub inertia: f32,
-    /// Sediment carrying capacity factor.
-    #[og::default(4)]
-    #[og::min(0)]
-    #[og::max(1000)]
-    pub capacity: f32,
-    /// Excess sediment deposition speed.
-    #[og::default(0.3)]
-    #[og::min(0)]
-    #[og::max(1)]
-    pub deposition: f32,
-    /// Terrain erosion speed.
-    #[og::default(0.3)]
+    #[og::max(10000)]
+    pub steps: u32,
+    /// Erodibility K·Δt of one step, per √m: a sample with drainage area A (m²) a distance L (m) above its receiver closes F / (1 + F) of the height between them, F = erosion·√A / L.
+    #[og::default(0.001)]
     #[og::min(0)]
     #[og::max(1)]
     pub erosion: f32,
-    /// Water evaporation fraction per step.
-    #[og::default(0.01)]
+    /// Deposition coefficient G: a sample keeps G·Qs / A metres of the sediment Qs (m³) arriving from upstream (0: none).
+    #[og::default(1)]
     #[og::min(0)]
     #[og::max(1)]
-    pub evaporation: f32,
-    /// Downslope acceleration factor.
-    #[og::default(4)]
+    pub deposition: f32,
+    /// Uplift per step on every sample that is not an outlet.
     #[og::min(0)]
     #[og::max(1000)]
-    pub gravity: f32,
+    #[og::unit(m)]
+    pub uplift: f32,
+    /// Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block.
+    #[og::default(256)]
+    #[og::min(16)]
+    #[og::max(4096)]
+    pub tile: u32,
+    /// Samples each block reaches past its tile on every side, blending with its neighbour (at most half the tile).
+    #[og::default(64)]
+    #[og::min(1)]
+    #[og::max(2048)]
+    pub overlap: u32,
 }
 
 /// CFL-stable mass-conserving talus thermal erosion pass.
@@ -656,8 +641,8 @@ pub struct HeightmapDesc {
     #[og::min(0)]
     #[og::max(1)]
     pub maskStrength: f32,
-    /// Optional hydraulic droplet erosion pass.
-    pub erosion: Option<HydraulicErosionDesc>,
+    /// Optional fluvial erosion pass.
+    pub erosion: Option<FluvialErosionDesc>,
     /// Optional thermal talus erosion pass.
     pub thermal: Option<ThermalErosionDesc>,
     /// Terrace step height in metres (0: disabled).
@@ -710,7 +695,7 @@ pub struct HeightmapResult {
 
 /// Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create).
 #[og::aliases(
-    "runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map"
+    "runtime heightmap, terrain generation at run time, fluvial erosion, stream power, hydraulic erosion, thermal erosion, biome map"
 )]
 #[og::returns("Refused for invalid dimensions or non-finite parameters.")]
 pub fn heightmap(

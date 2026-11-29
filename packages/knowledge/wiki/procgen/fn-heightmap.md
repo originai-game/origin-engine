@@ -8,7 +8,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create).
 
-Also known as: runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map
+Also known as: runtime heightmap, terrain generation at run time, fluvial erosion, stream power, hydraulic erosion, thermal erosion, biome map
 
 ```ts
 og.procgen.heightmap(desc?: HeightmapDesc): Result<HeightmapResult>
@@ -25,7 +25,7 @@ Binding symbol `og_procgen_heightmap` · publish builds: kept
 ```rust
 /// Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create).
 #[og::aliases(
-    "runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map"
+    "runtime heightmap, terrain generation at run time, fluvial erosion, stream power, hydraulic erosion, thermal erosion, biome map"
 )]
 #[og::returns("Refused for invalid dimensions or non-finite parameters.")]
 pub fn heightmap(
@@ -35,4 +35,4 @@ pub fn heightmap(
 }
 ```
 
-<sub>Module `procgen` line 711</sub>
+<sub>Module `procgen` line 696</sub>

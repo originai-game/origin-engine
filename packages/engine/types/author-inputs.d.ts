@@ -5386,6 +5386,14 @@ readonly "steps"?: ((number) | (null));
 /** Scale the imported UVs. Unset means [1, 1]. */
 readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 });
+readonly "FluvialInput": ({
+readonly "deposition"?: ((number) | (null));
+readonly "erosion"?: ((number) | (null));
+readonly "overlap"?: ((number) | (null));
+readonly "steps"?: ((number) | (null));
+readonly "tile"?: ((number) | (null));
+readonly "uplift"?: ((number) | (null));
+});
 /** Exactly one geometry, named as the corresponding render mechanism. */
 readonly "Geometry": ((({
 readonly "desc": (Input_terrainDefinitions["ModelGeometry"]);
@@ -5466,17 +5474,6 @@ readonly "columns": (number);
 readonly "heights": (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** Sample rows; 2..4097, ordered from -z to +z. */
 readonly "rows": (number);
-});
-readonly "HydraulicInput": ({
-readonly "capacity"?: ((number) | (null));
-readonly "deposition"?: ((number) | (null));
-readonly "drops"?: ((number) | (null));
-readonly "erosion"?: ((number) | (null));
-readonly "evaporation"?: ((number) | (null));
-readonly "gravity"?: ((number) | (null));
-readonly "inertia"?: ((number) | (null));
-readonly "lifetime"?: ((number) | (null));
-readonly "radius"?: ((number) | (null));
 });
 readonly "LatheGeometry": ({
 /** Runtime descriptor flag; a cooked model is static source data. */
@@ -5748,12 +5745,12 @@ readonly "lacunarity"?: ((number) | (null));
 readonly "octaves"?: ((number) | (null));
 readonly "warp"?: ((number) | (null));
 });
-/** Processing runs in domain order: hydraulic, thermal, terraces, shore,
+/** Processing runs in domain order: fluvial, thermal, terraces, shore,
 drainage, authored channels and biome controls. It never evaluates TS. */
 readonly "TerrainProcess": ({
 readonly "biomes"?: ((ReadonlyArray<(Input_terrainDefinitions["BiomeInput"])> | (number extends ((Input_terrainDefinitions["BiomeInput"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "channels"?: ((ReadonlyArray<(Input_terrainDefinitions["TerrainChannel"])> | (number extends ((Input_terrainDefinitions["TerrainChannel"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-readonly "erosion"?: (((Input_terrainDefinitions["HydraulicInput"])) | ((null)));
+readonly "erosion"?: (((Input_terrainDefinitions["FluvialInput"])) | ((null)));
 readonly "moisture"?: (((Input_terrainDefinitions["MoistureInput"])) | ((null)));
 readonly "preserve"?: (((Input_terrainDefinitions["ContentRef"])) | ((null)));
 readonly "preserveBorder"?: ((number) | (null));

@@ -5,7 +5,7 @@
 
 A terrain's source, processing and material declarations. Sample counts, ascending bands, channels, layer indices and projected edits remain domain validation; this does not run or replace the existing terrain cooker.
 
-Also known as: generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, landscape, world generation, Unity Terrain, Gaea, World Machine
+Also known as: generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, landscape, world generation, Unity Terrain, Gaea, World Machine
 
 #### Example: `content/terrain/island.ts`
 
@@ -25,7 +25,7 @@ export default file.terrain({
   },
   seed: 11, size: [256, 256],
   process: {
-    erosion: { drops: 20000 },
+    erosion: { steps: 60 },
     thermal: { talus: 35, iterations: 8 },
     sea: 0, shore: 6,
     rivers: { threshold: 400, depth: 1.5, width: 3 },
@@ -232,6 +232,14 @@ readonly "steps"?: ((number) | (null));
 /** Scale the imported UVs. Unset means [1, 1]. */
 readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 });
+readonly "FluvialInput": ({
+readonly "deposition"?: ((number) | (null));
+readonly "erosion"?: ((number) | (null));
+readonly "overlap"?: ((number) | (null));
+readonly "steps"?: ((number) | (null));
+readonly "tile"?: ((number) | (null));
+readonly "uplift"?: ((number) | (null));
+});
 /** Exactly one geometry, named as the corresponding render mechanism. */
 readonly "Geometry": ((({
 readonly "desc": (InputDefinitions["ModelGeometry"]);
@@ -312,17 +320,6 @@ readonly "columns": (number);
 readonly "heights": (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** Sample rows; 2..4097, ordered from -z to +z. */
 readonly "rows": (number);
-});
-readonly "HydraulicInput": ({
-readonly "capacity"?: ((number) | (null));
-readonly "deposition"?: ((number) | (null));
-readonly "drops"?: ((number) | (null));
-readonly "erosion"?: ((number) | (null));
-readonly "evaporation"?: ((number) | (null));
-readonly "gravity"?: ((number) | (null));
-readonly "inertia"?: ((number) | (null));
-readonly "lifetime"?: ((number) | (null));
-readonly "radius"?: ((number) | (null));
 });
 readonly "LatheGeometry": ({
 /** Runtime descriptor flag; a cooked model is static source data. */
@@ -594,12 +591,12 @@ readonly "lacunarity"?: ((number) | (null));
 readonly "octaves"?: ((number) | (null));
 readonly "warp"?: ((number) | (null));
 });
-/** Processing runs in domain order: hydraulic, thermal, terraces, shore,
+/** Processing runs in domain order: fluvial, thermal, terraces, shore,
 drainage, authored channels and biome controls. It never evaluates TS. */
 readonly "TerrainProcess": ({
 readonly "biomes"?: ((ReadonlyArray<(InputDefinitions["BiomeInput"])> | (number extends ((InputDefinitions["BiomeInput"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "channels"?: ((ReadonlyArray<(InputDefinitions["TerrainChannel"])> | (number extends ((InputDefinitions["TerrainChannel"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-readonly "erosion"?: (((InputDefinitions["HydraulicInput"])) | ((null)));
+readonly "erosion"?: (((InputDefinitions["FluvialInput"])) | ((null)));
 readonly "moisture"?: (((InputDefinitions["MoistureInput"])) | ((null)));
 readonly "preserve"?: (((InputDefinitions["ContentRef"])) | ((null)));
 readonly "preserveBorder"?: ((number) | (null));

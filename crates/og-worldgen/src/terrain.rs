@@ -1,20 +1,22 @@
 //! Procedural terrain heightfield and biome control-map generator:
-//! fractal gradient noise with domain warp, island or ridge mask,
-//! hydraulic erosion by seeded drops, CFL-stable mass-conserving thermal
-//! erosion, terraces, a sea level with its shore flattened, rivers carved
+//! fractal gradient noise with domain warp, island or ridge mask, fluvial
+//! and thermal erosion ([`crate::simulate`]), terraces, a sea level with its shore flattened, rivers carved
 //! where flow gathers, and biome rules writing the control map.
 //!
 //! **Determinism.** Every step uses only IEEE-exact arithmetic (`+`, `-`,
-//! `*`, `/`, `sqrt`, `floor`, `min`, `max`, comparisons), integer hashes
-//! and PCG32 for drops — no platform `libm` calls, no hash-map iteration
-//! order, no threads. The same inputs make the same heightfield bit for
-//! bit on every host.
+//! `*`, `/`, `sqrt`, `floor`, `min`, `max`, comparisons) and integer
+//! hashes — no platform `libm` calls, no hash-map iteration order, and
+//! threads only where their order cannot show. The same inputs make the
+//! same heightfield bit for bit on every host.
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use og_core::noise::{LATTICE_GRADIENTS, lattice_fbm2};
+use og_core::noise::lattice_fbm2;
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
+
+use crate::region::{Field, Lattice, Region};
+use crate::simulate::{self, Fluvial, Thermal};
 
 mod constraints;
 pub use constraints::Channel;
@@ -32,7 +34,7 @@ pub struct Generate {
     pub gain: f32,
     pub warp: f32,
     pub mask: Mask,
-    pub erosion: Option<Hydraulic>,
+    pub erosion: Option<Fluvial>,
     pub thermal: Option<Thermal>,
     pub terraces: Option<[f32; 2]>,
     pub sea: Option<f32>,
@@ -118,19 +120,7 @@ impl Generate {
             Mask::Ridge(v) => number("mask.ridge", v, 0.0, 1.0)?,
         }
         if let Some(e) = self.erosion {
-            whole("erosion.drops", e.drops, 0, 10_000_000)?;
-            whole("erosion.lifetime", e.lifetime, 1, 1000)?;
-            whole("erosion.radius", e.radius, 1, 16)?;
-            for (key, v, hi) in [
-                ("inertia", e.inertia, 1.0),
-                ("capacity", e.capacity, 1000.0),
-                ("deposition", e.deposition, 1.0),
-                ("erosion", e.erosion, 1.0),
-                ("evaporation", e.evaporation, 1.0),
-                ("gravity", e.gravity, 1000.0),
-            ] {
-                number(&format!("erosion.{key}"), v, 0.0, hi)?;
-            }
+            e.check()?;
         }
         if let Some(t) = self.thermal {
             whole("thermal.iterations", t.iterations, 0, 10_000)?;
@@ -181,52 +171,6 @@ pub enum Mask {
     Island(f32),
     /// How much of the noise is ridged (0 to 1).
     Ridge(f32),
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Hydraulic {
-    pub drops: u32,
-    pub lifetime: u32,
-    pub radius: u32,
-    pub inertia: f32,
-    pub capacity: f32,
-    pub deposition: f32,
-    pub erosion: f32,
-    pub evaporation: f32,
-    pub gravity: f32,
-}
-
-impl Default for Hydraulic {
-    fn default() -> Self {
-        Hydraulic {
-            drops: 40_000,
-            lifetime: 30,
-            radius: 3,
-            inertia: 0.05,
-            capacity: 4.0,
-            deposition: 0.3,
-            erosion: 0.3,
-            evaporation: 0.01,
-            gravity: 4.0,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Thermal {
-    pub talus: f32,
-    pub iterations: u32,
-    pub rate: f32,
-}
-
-impl Default for Thermal {
-    fn default() -> Self {
-        Thermal {
-            talus: 35.0,
-            iterations: 20,
-            rate: 0.5,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -312,40 +256,6 @@ pub const NONE: u32 = u32::MAX;
 
 // ── deterministic arithmetic ─────────────────────────────────────────────
 
-/// PCG32 (O'Neill's pcg32, XSH RR), seeded from the terrain's seed.
-struct Pcg32 {
-    state: u64,
-    inc: u64,
-}
-
-impl Pcg32 {
-    fn new(seed: u64, stream: u64) -> Pcg32 {
-        let mut p = Pcg32 {
-            state: 0,
-            inc: (stream << 1) | 1,
-        };
-        p.next();
-        p.state = p.state.wrapping_add(seed);
-        p.next();
-        p
-    }
-
-    fn next(&mut self) -> u32 {
-        let old = self.state;
-        self.state = old
-            .wrapping_mul(6_364_136_223_846_793_005)
-            .wrapping_add(self.inc);
-        let xorshifted = (((old >> 18) ^ old) >> 27) as u32;
-        let rot = (old >> 59) as u32;
-        xorshifted.rotate_right(rot)
-    }
-
-    /// In 0..1 (24 bits, exact).
-    fn unit(&mut self) -> f32 {
-        (self.next() >> 8) as f32 * (1.0 / 16_777_216.0)
-    }
-}
-
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
@@ -371,22 +281,6 @@ fn atan_degrees(x: f32) -> f32 {
         a
     };
     a * (180.0 / std::f32::consts::PI)
-}
-
-/// tan of `degrees` (0 to 89) by the series of sine and cosine.
-fn tan_degrees(degrees: f32) -> f32 {
-    let x = degrees * (std::f32::consts::PI / 180.0);
-    let x2 = x * x;
-    let (mut sin, mut cos, mut ts, mut tc) = (0.0f32, 0.0f32, x, 1.0f32);
-    for k in 0..9u32 {
-        let (a, b) = ((2 * k + 2) as f32, (2 * k + 3) as f32);
-        let (c, d) = ((2 * k + 1) as f32, (2 * k + 2) as f32);
-        sin += ts;
-        cos += tc;
-        ts = -ts * x2 / (a * b);
-        tc = -tc * x2 / (c * d);
-    }
-    sin / cos
 }
 
 /// Orders f32 as their values (for the flood's queue and sorts).
@@ -519,12 +413,26 @@ pub fn process(
     let lo = height.map_or(0.0, |h| h[0].min(h[1]));
     let original = (!g.preserve.is_empty() || g.preserve_border > 0).then(|| h.clone());
 
+    let field = |data| Field {
+        region: Region {
+            start: [0, 0],
+            size: [cols as u32, rows as u32],
+            halo: 0,
+        },
+        data,
+    };
+    let lattice = Lattice {
+        spacing: [f64::from(cell[0]), f64::from(cell[1])],
+    };
     if let Some(e) = &g.erosion {
-        hydraulic(&mut h, cols, rows, (cell[0] + cell[1]) * 0.5, e, g.seed);
+        h = simulate::fluvial(&field(h), &lattice, &Fluvial { sea: g.sea, ..*e })
+            .0
+            .height
+            .data;
         stage("erosion", &h);
     }
     if let Some(t) = &g.thermal {
-        thermal(&mut h, cols, rows, cell, t);
+        h = simulate::thermal(&field(h), &lattice, t).height.data;
         stage("thermal", &h);
     }
     if let Some([step, blend]) = g.terraces
@@ -678,173 +586,6 @@ pub fn process(
         heights: h,
         control,
         river_length,
-    }
-}
-
-/// Hydraulic erosion (after Beyer 2015 and Lague's drops): each seeded
-/// drop runs down the bilinear gradient with inertia, eroding a brush of
-/// samples around it while it can carry more and depositing where it
-/// carries too much or climbs. Heights are worked in samples (metres over
-/// the cell size) so the parameters do not depend on the terrain's scale.
-fn hydraulic(h: &mut [f32], cols: usize, rows: usize, cell: f32, e: &Hydraulic, seed: u32) {
-    if e.drops == 0 || e.lifetime == 0 || cols < 2 || rows < 2 {
-        return;
-    }
-    // Scale brush radius and drop lifetime gently with grid resolution
-    // relative to a 257-sample baseline so high-resolution terrains still
-    // develop coherent gullies without changing drop count cost.
-    let res_scale = (((cols.max(rows) - 1) as f32) / 256.0).clamp(0.5, 4.0);
-    let r = (((e.radius.max(1) as f32) * res_scale).round() as i32).clamp(1, 24);
-    let lifetime = (((e.lifetime as f32) * res_scale).round() as u32).clamp(1, 2000);
-    for x in h.iter_mut() {
-        *x /= cell;
-    }
-    let mut brush = Vec::new();
-    let mut total = 0.0f32;
-    for dy in -r..=r {
-        for dx in -r..=r {
-            let d = ((dx * dx + dy * dy) as f32).sqrt();
-            if d < r as f32 {
-                let w = r as f32 - d;
-                brush.push((dx, dy, w));
-                total += w;
-            }
-        }
-    }
-    if total <= 0.0 {
-        brush.push((0, 0, 1.0));
-        total = 1.0;
-    }
-    for b in &mut brush {
-        b.2 /= total;
-    }
-    let sample = |h: &[f32], x: f32, y: f32| -> (f32, f32, f32) {
-        let (cx, cy) = (x as usize, y as usize);
-        let (ox, oy) = (x - cx as f32, y - cy as f32);
-        let i = cy * cols + cx;
-        let (nw, ne, sw, se) = (h[i], h[i + 1], h[i + cols], h[i + cols + 1]);
-        let gx = (ne - nw) * (1.0 - oy) + (se - sw) * oy;
-        let gy = (sw - nw) * (1.0 - ox) + (se - ne) * ox;
-        let height = nw * (1.0 - ox) * (1.0 - oy)
-            + ne * ox * (1.0 - oy)
-            + sw * (1.0 - ox) * oy
-            + se * ox * oy;
-        (height, gx, gy)
-    };
-    let (xmax, ymax) = ((cols - 1) as f32, (rows - 1) as f32);
-    let mut rng = Pcg32::new(seed as u64, 0x6f67_7465_7272);
-    for _ in 0..e.drops {
-        let (mut x, mut y) = (rng.unit() * xmax, rng.unit() * ymax);
-        let (mut dx, mut dy) = (0.0f32, 0.0f32);
-        let (mut speed, mut water, mut sediment) = (1.0f32, 1.0f32, 0.0f32);
-        for _ in 0..lifetime {
-            if !(x >= 0.0 && y >= 0.0 && x < xmax && y < ymax) {
-                break;
-            }
-            let (cx, cy) = (x as usize, y as usize);
-            let (ox, oy) = (x - cx as f32, y - cy as f32);
-            let (height, gx, gy) = sample(h, x, y);
-            dx = dx * e.inertia - gx * (1.0 - e.inertia);
-            dy = dy * e.inertia - gy * (1.0 - e.inertia);
-            let len = (dx * dx + dy * dy).sqrt();
-            if len < 1.0e-6 {
-                // On a flat plateau pick a deterministic random direction
-                // instead of terminating on step 0.
-                let g = LATTICE_GRADIENTS[(rng.next() & 7) as usize];
-                dx = g.0;
-                dy = g.1;
-            } else {
-                dx /= len;
-                dy /= len;
-            }
-            x += dx;
-            y += dy;
-            if !(x >= 0.0 && y >= 0.0 && x < xmax && y < ymax) {
-                break;
-            }
-            let dh = sample(h, x, y).0 - height;
-            let capacity = (-dh * speed * water * e.capacity).max(0.01);
-            let i = cy * cols + cx;
-            if sediment > capacity || dh > 0.0 {
-                let amount = if dh > 0.0 {
-                    dh.min(sediment)
-                } else {
-                    (sediment - capacity) * e.deposition
-                };
-                sediment -= amount;
-                h[i] += amount * (1.0 - ox) * (1.0 - oy);
-                h[i + 1] += amount * ox * (1.0 - oy);
-                h[i + cols] += amount * (1.0 - ox) * oy;
-                h[i + cols + 1] += amount * ox * oy;
-            } else {
-                let amount = ((capacity - sediment) * e.erosion).min(-dh);
-                for &(bx, by, w) in &brush {
-                    let (qx, qy) = (cx as i32 + bx, cy as i32 + by);
-                    if qx < 0 || qy < 0 || qx >= cols as i32 || qy >= rows as i32 {
-                        continue;
-                    }
-                    let take = amount * w;
-                    h[qy as usize * cols + qx as usize] -= take;
-                    sediment += take;
-                }
-            }
-            speed = (speed * speed - dh * e.gravity).max(0.0).sqrt();
-            water *= 1.0 - e.evaporation;
-        }
-    }
-    for x in h.iter_mut() {
-        *x *= cell;
-    }
-}
-
-/// CFL-stable, strictly mass-conserving thermal erosion: where a sample
-/// stands above a neighbour by more than the talus slope allows, each
-/// downhill link moves at most `(rate / 9) * excess` per Jacobi iteration
-/// so neither peaks nor pits can ever overshoot or invert into spikes for
-/// any `rate` in `[0, 1]`.
-fn thermal(h: &mut [f32], cols: usize, rows: usize, cell: [f32; 2], t: &Thermal) {
-    let rate = t.rate.clamp(0.0, 1.0);
-    if t.iterations == 0 || rate <= 0.0 {
-        return;
-    }
-    let tan = tan_degrees(t.talus.clamp(0.0, 89.0));
-    let dist: Vec<f32> = NEIGHBOURS
-        .iter()
-        .map(|&(dc, dr)| {
-            let (x, z) = (dc as f32 * cell[0], dr as f32 * cell[1]);
-            (x * x + z * z).sqrt()
-        })
-        .collect();
-    let k_cfl = rate * (1.0 / 9.0);
-    let mut delta = vec![0.0f32; h.len()];
-    for _ in 0..t.iterations {
-        delta.fill(0.0);
-        for r in 0..rows {
-            for c in 0..cols {
-                let i = r * cols + c;
-                let hi = h[i];
-                let mut out_total = 0.0f32;
-                for (k, &(dc, dr)) in NEIGHBOURS.iter().enumerate() {
-                    let (qc, qr) = (c as i32 + dc, r as i32 + dr);
-                    if qc < 0 || qr < 0 || qc >= cols as i32 || qr >= rows as i32 {
-                        continue;
-                    }
-                    let q = qr as usize * cols + qc as usize;
-                    let over = hi - h[q] - tan * dist[k];
-                    if over > 0.0 {
-                        let flux = over * k_cfl;
-                        delta[q] += flux;
-                        out_total += flux;
-                    }
-                }
-                if out_total > 0.0 {
-                    delta[i] -= out_total;
-                }
-            }
-        }
-        for (x, d) in h.iter_mut().zip(&delta) {
-            *x += d;
-        }
     }
 }
 
