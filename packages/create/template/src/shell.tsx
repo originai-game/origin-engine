@@ -3,16 +3,20 @@
 import { og, type World, type Texture } from "@origingame/engine";
 import { View, Text, Show, mount, useStore, t, formatDuration } from "@origingame/engine/ui";
 import { Button } from "@origingame/engine/ui/controls/button.tsx";
+import { MenuEntry } from "@origingame/engine/ui/controls/menu-list.tsx";
 import { ToastStack } from "@origingame/engine/ui/controls/toast.tsx";
 import { TitleScreen } from "@origingame/engine/ui/screens/title.tsx";
 import { MainMenuScreen } from "@origingame/engine/ui/screens/main-menu.tsx";
-import { PauseScreen } from "@origingame/engine/ui/screens/pause.tsx";
+import { PauseScreen, type PauseRow } from "@origingame/engine/ui/screens/pause.tsx";
 import { SettingsScreen } from "@origingame/engine/ui/screens/settings.tsx";
 import { SaveLoadScreen } from "@origingame/engine/ui/screens/save-load.tsx";
 import { LoadingScreen } from "@origingame/engine/ui/screens/loading.tsx";
 import { ControlsScreen } from "@origingame/engine/ui/screens/controls.tsx";
 import { CreditsScreen } from "@origingame/engine/ui/screens/credits.tsx";
 import { Confirm } from "@origingame/engine/ui/screens/confirm.tsx";
+import { FlowChartScreen } from "@origingame/engine/ui/screens/flow-chart.tsx";
+import { FlowChaptersScreen } from "@origingame/engine/ui/screens/flow-chapters.tsx";
+import { FlowGalleryScreen } from "@origingame/engine/ui/screens/flow-gallery.tsx";
 import { shellConfig } from "./shell-config.ts";
 import { shellStores, shellReset, sendShell } from "./shell-state.ts";
 import "./shell-locales.ts";
@@ -24,6 +28,7 @@ export function mountShell(world: World) {
     const view = useStore(stores.view), saved = useStore(stores.saved);
     const settings = useStore(stores.settings);
     const played = useStore(stores.played), slot = useStore(stores.slot);
+    const flow = useStore(stores.flow), flowProgress = useStore(stores.flowProgress);
     // Language tags as their own names (English, 中文); the setting keeps the tag.
     const names = shellConfig.languageNames as Record<string, string>;
     const tagOf = (name: string) => shellConfig.lang.find((l) => names[l] === name) ?? name;
@@ -39,6 +44,87 @@ export function mountShell(world: World) {
     }));
     const keyArt = () => art().keyArt as Texture | 0;
     const identity = () => ({ keyArt: keyArt(), logo: art().logo as Texture | 0, name: shellConfig.name, version: "" });
+    const hasFlow = () => flow().dialogue !== "";
+    const labelFor = (key: string, fallback: string) => {
+      if (key === "") return fallback;
+      const translated = t(key);
+      return translated !== key ? translated : fallback;
+    };
+    const chartData = () => {
+      const dialogue = flow().dialogue;
+      if (dialogue === "") return null;
+      const res = og.flow.chart(world, dialogue);
+      return res.ok ? res.value : null;
+    };
+    const chartNodes = () => {
+      const c = chartData();
+      if (!c) return [];
+      const f = flow(), prog = flowProgress();
+      return c.nodes.map((n) => {
+        const seen = prog.seen.includes(n.node);
+        const current = n.node === f.current;
+        const unlocked = seen || current;
+        return {
+          id: n.node, x: n.x, y: n.y,
+          label: unlocked ? n.title : "???",
+          icon: unlocked ? (n.ending ? "crown" : n.chapter ? "flag" : "play") : "lock",
+          state: current ? "current" : seen ? "done" : "locked",
+          shape: n.ending ? "diamond" : n.chapter ? "square" : "circle",
+          team: "",
+        };
+      });
+    };
+    const chartLinks = () => {
+      const c = chartData();
+      if (!c) return [];
+      const taken = flowProgress().links;
+      return c.links.map((l, i) => ({ id: `${l.from}->${l.to}:${i}`, points: l.points, active: taken.includes(`${l.from}->${l.to}`) }));
+    };
+    const chartView = (): readonly [number, number, number, number] => {
+      const c = chartData();
+      return c ? [0, 0, c.width, c.height] : [0, 0, 720, 360];
+    };
+    const selectedDetail = () => {
+      const c = chartData(), f = flow(), prog = flowProgress();
+      if (!c || f.selectedNode === "") return { detail: "", canPlay: false };
+      const n = c.nodes.find((row) => row.node === f.selectedNode);
+      if (!n) return { detail: "", canPlay: false };
+      const unlocked = prog.seen.includes(n.node) || n.node === f.current;
+      if (!unlocked) return { detail: t("screen.flow-chapters.locked"), canPlay: false };
+      const chapter = n.chapter ? labelFor(n.chapter, n.title) : "";
+      const detail = chapter !== "" && chapter !== n.title ? `${chapter} · ${n.title}` : n.title;
+      return { detail, canPlay: true };
+    };
+    const chapterRows = () => {
+      const c = chartData();
+      if (!c) return [];
+      const unlocked = flowProgress().chapters;
+      return c.nodes.filter((n) => n.chapter !== "").map((n) => ({
+        id: n.chapter,
+        title: labelFor(n.chapter, n.title),
+        thumb: n.poster as Texture | 0,
+        locked: unlocked[n.chapter] === undefined,
+      }));
+    };
+    const endingRows = () => {
+      const c = chartData();
+      if (!c) return [];
+      const unlocked = flowProgress().endings;
+      return c.nodes.filter((n) => n.ending !== "").map((n) => ({
+        id: n.ending,
+        title: labelFor(n.ending, n.title),
+        thumb: n.poster as Texture | 0,
+        locked: unlocked[n.ending] === undefined,
+      }));
+    };
+    const pauseFlowRows = (): PauseRow[] => {
+      const f = flow();
+      if (f.dialogue === "") return [];
+      const rows: PauseRow[] = [{ key: "flowchart", label: t("screen.flow-chart.title"), after: "resume" }];
+      if (f.hasChapters) rows.push({ key: "chapters", label: t("screen.flow-chapters.title"), after: "flowchart" });
+      if (f.hasEndings) rows.push({ key: "gallery", label: t("screen.flow-gallery.title"), after: f.hasChapters ? "chapters" : "flowchart" });
+      return rows;
+    };
     // Only built-in screens and controls: each brings its own ground, motion
     // and focus. TitleScreen and MainMenuScreen set scheme-dark over key art;
     // the rest inherit the game's configured theme scheme.
@@ -52,7 +138,18 @@ export function mountShell(world: World) {
         <View class="absolute inset-0" modal>
           <MainMenuScreen {...identity()} canContinue={saved()} saveLine={t("screen.pause.Played", { played: formatDuration(slot().played) })} news=""
             onNewGame={() => send("new")} onContinue={() => send("load")}
-            onSettings={() => send("settings")} onCredits={() => send("credits")} />
+            onSettings={() => send("settings")} onCredits={() => send("credits")}
+            extra={hasFlow() ? () => (
+              <View class="gap-y-0.5">
+                <Show when={flow().hasChapters}>
+                  <MenuEntry id="chapters" label={t("screen.flow-chapters.title")} onPress={() => send("chapters")} minor />
+                </Show>
+                <MenuEntry id="flowchart" label={t("screen.flow-chart.title")} onPress={() => send("flowchart")} minor />
+                <Show when={flow().hasEndings}>
+                  <MenuEntry id="gallery" label={t("screen.flow-gallery.title")} onPress={() => send("gallery")} minor />
+                </Show>
+              </View>
+            ) : undefined} />
         </View>
       </Show>
       <Show when={view() === "playing"}>
@@ -63,12 +160,39 @@ export function mountShell(world: World) {
       <Show when={view() === "paused"}>
         <View class="absolute inset-0" modal>
           <PauseScreen objective="" played={played()} canSave={og.platform.supports(world, "store.set")}
+            rows={pauseFlowRows()} onRow={(_, key) => send(key)}
             onResume={() => send("resume")} onSettings={() => send("settings")}
             onSave={() => send("save-menu")} onLoad={() => send("load-menu")}
             onControls={() => send("controls")} onQuitToMenu={() => send("ask", "quit-to-menu")} />
           <Confirm open={confirm() === "quit-to-menu"} danger title={t("shell.quitToMenu")} body={t("shell.quitToMenu.about")}
             confirm={t("shell.quitToMenu.confirm")} cancel={t("shell.cancel")}
             onConfirm={() => send("confirm")} onCancel={() => send("cancel")} />
+        </View>
+      </Show>
+      <Show when={view() === "flowchart"}>
+        <View class="absolute inset-0" modal>
+          <FlowChartScreen id="flow-chart"
+            nodes={chartNodes()} links={chartLinks()} view={chartView()}
+            zoom={flow().zoom} panX={flow().panX} panY={flow().panY}
+            selected={flow().selectedNode} detail={selectedDetail().detail} canPlay={selectedDetail().canPlay}
+            onViewportChange={(_, vp) => send("flow-viewport", JSON.stringify(vp))}
+            onPick={(_, id) => send("flow-pick", id)}
+            onPlay={() => send("flow-play")}
+            onBack={() => send("back")} />
+        </View>
+      </Show>
+      <Show when={view() === "chapters"}>
+        <View class="absolute inset-0" modal>
+          <FlowChaptersScreen chapters={chapterRows()} selected={flow().selectedChapter}
+            onSelect={(_, key) => { if (key) send("flow-chapter", key); }}
+            onBack={() => send("back")} />
+        </View>
+      </Show>
+      <Show when={view() === "gallery"}>
+        <View class="absolute inset-0" modal>
+          <FlowGalleryScreen endings={endingRows()} selected={flow().selectedEnding}
+            onSelect={(_, key) => { if (key) send("flow-ending", key); }}
+            onBack={() => send("back")} />
         </View>
       </Show>
       <Show when={view() === "settings"}>

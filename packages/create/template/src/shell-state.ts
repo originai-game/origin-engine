@@ -4,8 +4,16 @@ import { og, defineEvent, defineSystem, str, type World, type Result } from "@or
 import { shellConfig } from "./shell-config.ts";
 
 export const ShellAction = defineEvent("ShellAction", { action: str(32), value: str(256) });
-export const shellStates = [{ name: "session", values: ["title", "menu", "loading", "playing", "paused", "settings", "controls", "save", "load", "credits"], initial: "title" }];
+export const shellStates = [{ name: "session", values: ["title", "menu", "loading", "playing", "paused", "settings", "controls", "save", "load", "credits", "flowchart", "chapters", "gallery"], initial: "title" }];
 const defaults = () => ({ volume: 1, textScale: 1, reducedMotion: false, language: shellConfig.lang[0]!, bindings: "" });
+const emptyFlow = () => ({ dialogue: "", current: "", lastEnded: false, hasChapters: false, hasEndings: false, selectedNode: "", selectedChapter: "", selectedEnding: "", zoom: 1, panX: 0, panY: 0 });
+const emptyFlowProgress = () => ({
+  seen: [] as string[],
+  links: [] as string[],
+  checkpoints: {} as Record<string, string>,
+  chapters: {} as Record<string, string>,
+  endings: {} as Record<string, string>,
+});
 // Seconds the loading screen stays at least, so it reads instead of flashing.
 const LOADING_HOLD = 0.8;
 // The credits' roll, CSS px a second; a Faster press jumps a second ahead.
@@ -37,6 +45,10 @@ export function shellStores(world: World) {
     listening: scope.writable("listening", ""),
     // How far the credits have rolled, CSS px.
     credits: scope.writable("credits", 0),
+    // Active flow UI state (empty dialogue on non-flow games).
+    flow: scope.writable("flow", emptyFlow()),
+    // Persistent flow meta-progress (seen nodes, taken links, branch checkpoints, unlocked chapters/endings).
+    flowProgress: scope.writable("flowProgress", emptyFlowProgress()),
   };
 }
 
@@ -86,6 +98,80 @@ function navigate(world: World, view: string) {
   must(shellStores(world).view.set(view));
 }
 
+function syncFlow(world: World, s: ReturnType<typeof shellStores>) {
+  const get = s.scope.get.bind(s.scope);
+  const flow = og.flow.current(world);
+  if (flow === null) return null;
+  const fv = og.flow.view(world, flow);
+  if (!fv) return null;
+  let meta = get(s.flow);
+  let prog = get(s.flowProgress);
+  let metaDirty = false;
+  let progDirty = false;
+
+  if (fv.dialogue !== "" && meta.dialogue !== fv.dialogue) {
+    const chart = og.flow.chart(world, fv.dialogue);
+    const hasChapters = chart.ok && chart.value.nodes.some((n) => n.chapter !== "");
+    const hasEndings = chart.ok && chart.value.nodes.some((n) => n.ending !== "");
+    meta = { ...meta, dialogue: fv.dialogue, hasChapters, hasEndings };
+    metaDirty = true;
+  }
+
+  if (fv.node !== "" && fv.node !== meta.current) {
+    const prevNode = meta.current;
+    meta = { ...meta, current: fv.node };
+    metaDirty = true;
+
+    const seen = prog.seen.includes(fv.node) ? prog.seen : [...prog.seen, fv.node];
+    const edge = prevNode !== "" ? `${prevNode}->${fv.node}` : "";
+    const links = edge !== "" && !prog.links.includes(edge) ? [...prog.links, edge] : prog.links;
+    let checkpoints = prog.checkpoints;
+    const cp = og.flow.checkpoint(world, flow);
+    if (cp.ok) checkpoints = { ...checkpoints, [fv.node]: JSON.stringify(cp.value.vars ?? null) };
+    let chapters = prog.chapters;
+    if (fv.chapter !== "" && chapters[fv.chapter] === undefined && meta.dialogue !== "") {
+      const chart = og.flow.chart(world, meta.dialogue);
+      const chNode = chart.ok ? chart.value.nodes.find((n) => n.node === fv.node && n.chapter !== "") : undefined;
+      if (chNode) chapters = { ...chapters, [chNode.chapter]: chNode.node };
+    }
+    let endings = prog.endings;
+    if (fv.ending !== "" && endings[fv.ending] === undefined) {
+      endings = { ...endings, [fv.ending]: fv.node };
+    }
+    prog = { seen, links, checkpoints, chapters, endings };
+    progDirty = true;
+  }
+
+  if (fv.ended && fv.ending !== "" && prog.endings[fv.ending] === undefined) {
+    prog = { ...prog, endings: { ...prog.endings, [fv.ending]: fv.node } };
+    progDirty = true;
+  }
+
+  const justEnded = fv.ended && !meta.lastEnded;
+  if (fv.ended !== meta.lastEnded) {
+    meta = { ...meta, lastEnded: fv.ended };
+    metaDirty = true;
+  }
+
+  if (metaDirty) must(s.flow.set(meta));
+  if (progDirty) must(s.flowProgress.set(prog));
+  return { flow, fv, meta, prog, justEnded };
+}
+
+function jumpFlowNode(world: World, s: ReturnType<typeof shellStores>, node: string) {
+  const flow = og.flow.current(world);
+  if (flow === null || node === "") return;
+  const get = s.scope.get.bind(s.scope);
+  const meta = get(s.flow);
+  const savedVars = get(s.flowProgress).checkpoints[node];
+  const vars: unknown = savedVars !== undefined ? JSON.parse(savedVars) : null;
+  // Clear current so syncFlow does not record a synthetic graph link for a jump.
+  must(s.flow.set({ ...meta, current: "" }));
+  const jumped = og.flow.jump(world, flow, { node, vars });
+  if (jumped.ok) navigate(world, "playing");
+  else must(s.notice.set("shell.failed"));
+}
+
 function applySettings(world: World, value: ReturnType<typeof defaults>) {
   if (value.bindings !== "") og.input.loadBindings(world, value.bindings);
   else must(og.input.resetBindings(world));
@@ -107,10 +193,11 @@ export function startShell(world: World) {
   og.i18n.setLocale(world, shellConfig.lang[0]!);
   must(og.input.defineAction(world, { name: "shell.pause", kind: "button", actionMap: "shell", locked: true,
     bindings: shellConfig.input === "gamepad" ? [{ control: "pad.start" }, { control: "Escape" }] : [{ control: "Escape" }, { control: "pad.start" }] }));
-  must(shellStores(world).art.set(shellArt(world)));
+  const s = shellStores(world);
+  must(s.art.set(shellArt(world)));
+  syncFlow(world, s);
   navigate(world, "title");
   shellReset(world, must(world.snapshot()));
-  const s = shellStores(world);
   must(s.preferences.set(og.platform.loadSettings(world)));
   const peek = og.platform.loadSlot(world, { slot: "progress", metaOnly: true });
   if (peek.ok) must(s.peek.set(peek.value));
@@ -134,7 +221,13 @@ export const Shell = defineSystem("Shell", {
     const peek = og.platform.loadSlot(world, { slot: "progress", metaOnly: true });
     if (peek.ok) must(s.peek.set(peek.value));
     applySettings(world, get(s.settings));
+    syncFlow(world, s);
     enterLoading(world);
+  }
+  const flowState = syncFlow(world, s);
+  if (flowState?.justEnded && view() === "playing") {
+    must(s.back.set("menu"));
+    navigate(world, flowState.meta.hasEndings ? "gallery" : "menu");
   }
   const preferences = get(s.preferences);
   const loadedSettings = preferences ? og.platform.result(world, preferences) : null;
@@ -197,8 +290,10 @@ export const Shell = defineSystem("Shell", {
     must(s.notice.set(""));
     if (action === "menu") navigate(world, "menu");
     else if (action === "new") {
-      // Taken after the game's setup: New game resets the world, not the player's settings.
+      // Taken after the game's setup: New game resets the world, not the player's settings or flow unlocks.
+      const keepProgress = get(s.flowProgress);
       must(world.restore(get(shellReset(world))));
+      must(s.flowProgress.set(keepProgress));
       enterLoading(world);
     } else if (action === "pause") navigate(world, "paused");
     else if (action === "ask") must(s.confirm.set(value));
@@ -216,6 +311,39 @@ export const Shell = defineSystem("Shell", {
     else if (action === "controls") {
       must(s.back.set(view()));
       navigate(world, "controls");
+    }
+    else if (action === "flowchart" || action === "chapters" || action === "gallery") {
+      must(s.back.set(view()));
+      const meta = get(s.flow);
+      if (action === "flowchart") must(s.flow.set({ ...meta, selectedNode: meta.current || meta.selectedNode }));
+      navigate(world, action);
+    }
+    else if (action === "flow-pick") {
+      must(s.flow.set({ ...get(s.flow), selectedNode: value }));
+    }
+    else if (action === "flow-viewport") {
+      const vp = JSON.parse(value) as { x: number; y: number; zoom: number };
+      must(s.flow.set({ ...get(s.flow), panX: vp.x, panY: vp.y, zoom: vp.zoom }));
+    }
+    else if (action === "flow-play") {
+      const target = value || get(s.flow).selectedNode;
+      if (target !== "" && (get(s.flowProgress).seen.includes(target) || target === get(s.flow).current)) {
+        jumpFlowNode(world, s, target);
+      }
+    }
+    else if (action === "flow-chapter") {
+      const node = get(s.flowProgress).chapters[value];
+      if (node) {
+        must(s.flow.set({ ...get(s.flow), selectedChapter: value }));
+        jumpFlowNode(world, s, node);
+      }
+    }
+    else if (action === "flow-ending") {
+      const node = get(s.flowProgress).endings[value];
+      if (node) {
+        must(s.flow.set({ ...get(s.flow), selectedEnding: value }));
+        jumpFlowNode(world, s, node);
+      }
     }
     else if (action === "rebind") {
       const [name, device] = value.split(":") as [string, string];

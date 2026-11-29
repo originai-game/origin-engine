@@ -67,8 +67,8 @@ export function FlowPicture(props: FlowPictureProps) {
         />
       </Show>
       <Show when={props.onSkip}>
-        <View class="absolute top-0 right-0 pt-[env(hud-inset-top)] pr-[env(hud-inset-right)] pointer-events-none">
-          <View class={`mt-4 mr-4 min-h-11 px-4 flex-row items-center justify-center pointer-events-auto ${packClass("Button", "plate")}`} role="button" onPress={(e) => props.onSkip?.(e)}>
+        <View class="absolute top-0 left-0 pt-[env(hud-inset-top)] pl-[env(hud-inset-left)] pointer-events-none">
+          <View class={`mt-4 ml-4 min-h-11 px-4 flex-row items-center justify-center pointer-events-auto ${packClass("Button", "plate")}`} role="button" onPress={(e) => props.onSkip?.(e)}>
             <Text class="text-sm font-semibold uppercase tracking-wide">{t("screen.flow-screen.skip")}</Text>
           </View>
         </View>

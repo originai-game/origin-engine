@@ -28,6 +28,9 @@ test("creation offers the lookless engine default and only explicit style words 
   expect(resolveCreationChoices("pixel adventure")).toMatchObject({ form: "2d", look: "pixel" });
   expect(resolveCreationChoices("cartoon platformer", { form: "2d" }).look).toBe("cartoon");
   expect(resolveCreationChoices("", { look: "pixel" })).toMatchObject({ form: "2d", look: "pixel" });
+  expect(resolveCreationChoices("pixel interactive film")).toMatchObject({ genre: "interactive-film", form: "2d", look: "pixel", ui: "pixel" });
+  expect(resolveCreationChoices("", { genre: "interactive-film", look: "anime" })).toMatchObject({ genre: "interactive-film", form: "3d", look: "anime", ui: "anime" });
+  expect(() => resolveCreationChoices("", { genre: "interactive-film", form: "3d", look: "pixel" })).toThrow("does not draw 3d");
 });
 
 test.skipIf(!process.env.OG_BIN)("a fresh scaffold writes no look for any form or interactive film", () => {

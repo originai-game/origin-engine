@@ -2,7 +2,7 @@
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { creationDocument } from "./creation.ts";
+import { creationDocument, lookForms } from "./creation.ts";
 import type { PreviewFile } from "./creation.ts";
 import { CREATION_CHOICES, FILM_GENRE, FORM_VIEWS, formOf, inferCreationChoices, parseCreationInput, profileOf, readStringTables } from "./knowledge.ts";
 import type { CreationChoices, CreationInput, View } from "./knowledge.ts";
@@ -177,9 +177,14 @@ export function resolveCreationChoices(premise: string, input: CreationInput = {
         ? (pickStyle(premise, styles, profileOf(asked.form)) ?? pickStyle(premise, styles, "2d"))
         : null))?.style
     : styles.find(s => s.slug === input.look);
-  if (chosen && input.form === undefined && input.view === undefined && asked.view !== undefined && !chosen.look.views.includes(asked.view)) {
-    const preferred = (chosen.look.views.find(v => formOf(v as View) === asked.form) ?? chosen.look.views[0]) as View;
-    asked = inferCreationChoices(premise, { ...input, form: formOf(preferred), view: preferred });
+  if (chosen && input.form === undefined && input.view === undefined) {
+    if (asked.view !== undefined && !chosen.look.views.includes(asked.view)) {
+      const preferred = (chosen.look.views.find(v => formOf(v as View) === asked.form) ?? chosen.look.views[0]) as View;
+      asked = inferCreationChoices(premise, { ...input, form: formOf(preferred), view: preferred });
+    } else if (asked.view === undefined && !lookForms(chosen).includes(asked.form)) {
+      const preferred = lookForms(chosen)[0];
+      if (preferred !== undefined) asked = inferCreationChoices(premise, { ...input, form: preferred });
+    }
   }
   const view = asked.view;
   const slug = input.look ?? chosen?.slug;
@@ -193,6 +198,11 @@ export function resolveCreationChoices(premise: string, input: CreationInput = {
   if (view !== undefined && !style.look.views.includes(view)) {
     const fits = creationLooks(styles).filter(l => styles.find(s => s.slug === l)!.look.views.includes(view));
     throw new Error(`look ${slug} does not draw ${asked.form} (${view}); it draws ${style.look.views.join(", ")}. For ${view} pick one of ${fits.join(", ")}`);
+  }
+  if (view === undefined && !lookForms(style).includes(asked.form)) {
+    const forms = lookForms(style);
+    const fits = creationLooks(styles).filter(l => lookForms(styles.find(s => s.slug === l)!).includes(asked.form));
+    throw new Error(`look ${slug} does not draw ${asked.form}; it draws ${forms.join(", ")}. For ${asked.form} pick one of ${fits.join(", ")}`);
   }
   const variants = (style.variants ?? []).map(v => v.name);
   if (input.variant !== undefined && !variants.includes(input.variant)) throw new Error(`look ${slug} has no variant '${input.variant}'; ${variants.length ? `pick one of ${variants.join(", ")}` : "it has none"}`);
@@ -291,11 +301,16 @@ export function create(options: CreateOptions): Created {
     };
     read(english.entries);
     const isSimplifiedZh = /^zh(?:$|[-_])/i.test(locale) && !/(?:^|[-_])(hant|tw|hk|mo)(?:$|[-_])/i.test(locale);
-    for (const screen of ["title", "main-menu", "pause", "settings", "save-load", "confirm", "loading", "controls", "credits"]) {
-      const en = builtinTables.find(t => t.path === `screens/${screen}.en.strings.ts`);
-      if (!en) throw new Error(`no built-in ${screen} English table`);
+    for (const table of [
+      "screens/title", "screens/main-menu", "screens/pause", "screens/settings",
+      "screens/save-load", "screens/confirm", "screens/loading", "screens/controls", "screens/credits",
+      "screens/flow-screen", "screens/flow-choices", "screens/flow-chart", "screens/flow-chapters", "screens/flow-gallery",
+      "components/panels/node-graph",
+    ]) {
+      const en = builtinTables.find(t => t.path === `${table}.en.strings.ts`);
+      if (!en) throw new Error(`no built-in ${table} English table`);
       read(en.entries);
-      const translated = builtinTables.find(t => t.path === `screens/${screen}.${isSimplifiedZh ? "zh-CN" : locale}.strings.ts`);
+      const translated = builtinTables.find(t => t.path === `${table}.${isSimplifiedZh ? "zh-CN" : locale}.strings.ts`);
       if (translated) read(translated.entries);
     }
     if (isSimplifiedZh) for (const [key, value] of Object.entries(chinese)) messages.set(key, value);

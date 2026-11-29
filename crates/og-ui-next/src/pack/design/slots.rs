@@ -669,6 +669,36 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "text-fg",
     ),
     (
+        "Flow.hotspot",
+        "a choice hotspot over interactive film footage",
+        "ring-regular ring-gold bg-material-thin hover:bg-material-regular disabled:opacity-dim disabled:ring-rim",
+    ),
+    (
+        "Flow.hotspot.inspect",
+        "a non-cutting inspect hotspot over interactive film footage",
+        "ring-regular ring-accent bg-material-thin hover:bg-material-regular",
+    ),
+    (
+        "Flow.hotspot.inspected",
+        "an already-inspected hotspot over interactive film footage",
+        "ring-regular ring-fg-muted bg-material-thin opacity-dim hover:bg-material-regular",
+    ),
+    (
+        "Flow.timing-track",
+        "the timing QTE bar track in interactive film choices",
+        "rounded-capsule bg-material-regular",
+    ),
+    (
+        "Flow.timing-zone",
+        "the target hit zone inside a timing QTE bar",
+        "bg-gold",
+    ),
+    (
+        "Flow.timing-cursor",
+        "the moving cursor inside a timing QTE bar",
+        "bg-fg",
+    ),
+    (
         "Title.wordmark",
         "a game's name set in type where it has no logo (a title or main menu's wordmark): the pack's display face, size and treatment",
         "font-display text-display-3xl leading-none font-bold tracking-tight text-fg text-shadow-sm text-shadow-bg",
