@@ -9851,6 +9851,8 @@ pub mod procgen {
         pub drape: bool,
         pub lift: f32,
         pub follow: Vec<Vec2>,
+        pub widths: Vec<Vec2>,
+        pub v: Vec<Vec2>,
     }
 
     impl Default for SplineRibbonDesc {
@@ -9865,6 +9867,8 @@ pub mod procgen {
                 drape: true,
                 lift: 0.03_f32,
                 follow: Default::default(),
+                widths: Default::default(),
+                v: Default::default(),
             }
         }
     }
@@ -9885,6 +9889,8 @@ pub mod procgen {
                 drape: field(o, "drape", d.drape)?,
                 lift: field(o, "lift", d.lift)?,
                 follow: field(o, "follow", d.follow)?,
+                widths: field(o, "widths", d.widths)?,
+                v: field(o, "v", d.v)?,
             })
         }
     }
@@ -9906,6 +9912,8 @@ pub mod procgen {
                     "drape" => out.drape = wire_field_over(r, "drape", out.drape)?,
                     "lift" => out.lift = wire_field_over(r, "lift", out.lift)?,
                     "follow" => out.follow = wire_field_over(r, "follow", out.follow)?,
+                    "widths" => out.widths = wire_field_over(r, "widths", out.widths)?,
+                    "v" => out.v = wire_field_over(r, "v", out.v)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -9944,6 +9952,12 @@ pub mod procgen {
             w.write_key("follow");
             self.follow.to_wire(w);
             n += 1;
+            w.write_key("widths");
+            self.widths.to_wire(w);
+            n += 1;
+            w.write_key("v");
+            self.v.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -9968,6 +9982,8 @@ pub mod procgen {
             o.insert("drape".into(), self.drape.to_json());
             o.insert("lift".into(), self.lift.to_json());
             o.insert("follow".into(), self.follow.to_json());
+            o.insert("widths".into(), self.widths.to_json());
+            o.insert("v".into(), self.v.to_json());
             Value::Object(o)
         }
     }

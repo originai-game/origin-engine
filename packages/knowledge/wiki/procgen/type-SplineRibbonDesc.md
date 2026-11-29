@@ -21,6 +21,8 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `drape` | `boolean` | `true` | — | — | — | Lay each point on the ground plus its y and lift (a road on conformed ground); otherwise at the line's height plus its y. |
 | `lift` | `number` | `0.03` | — | `m` | — | Metres a draped point stands above the ground (against z-fighting). |
 | `follow` | `readonly Vector2[]` | `[]` | — | `m` | — | Distance ranges [from, to] that keep the line's heights though draped (a bridge's deck over the river). |
+| `widths` | `readonly Vector2[]` | `[]` | — | — | — | The profile's scale across as [distance, scale] keys in order of distance, linear between them and held past the ends; empty is 1 (a river widening down its course). |
+| `v` | `readonly Vector2[]` | `[]` | — | — | — | Each station's v as [distance, v] keys in order of distance, linear between them; empty is distance over vScale (a flow map's rows where the course needs them). |
 
 ```rust
 /// A cross-section swept along a spline.
@@ -59,6 +61,10 @@ pub struct SplineRibbonDesc {
     /// Distance ranges [from, to] that keep the line's heights though draped (a bridge's deck over the river).
     #[og::unit(m)]
     pub follow: List<Vector2>,
+    /// The profile's scale across as [distance, scale] keys in order of distance, linear between them and held past the ends; empty is 1 (a river widening down its course).
+    pub widths: List<Vector2>,
+    /// Each station's v as [distance, v] keys in order of distance, linear between them; empty is distance over vScale (a flow map's rows where the course needs them).
+    pub v: List<Vector2>,
 }
 ```
 

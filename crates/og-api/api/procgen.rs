@@ -1953,6 +1953,10 @@ pub struct SplineRibbonDesc {
     /// Distance ranges [from, to] that keep the line's heights though draped (a bridge's deck over the river).
     #[og::unit(m)]
     pub follow: List<Vector2>,
+    /// The profile's scale across as [distance, scale] keys in order of distance, linear between them and held past the ends; empty is 1 (a river widening down its course).
+    pub widths: List<Vector2>,
+    /// Each station's v as [distance, v] keys in order of distance, linear between them; empty is distance over vScale (a flow map's rows where the course needs them).
+    pub v: List<Vector2>,
 }
 
 /// A swept mesh, as og.render.bufferGeometry takes it (world metres of the ground's lattice).

@@ -869,6 +869,26 @@ pub struct Ribbon {
     /// Distance ranges that keep the line's heights though draped (a
     /// bridge's deck).
     pub follow: Vec<[f64; 2]>,
+    /// The profile's scale across along the line: [distance, scale] keys
+    /// in order, linear between them and held past the ends (empty: 1). A
+    /// river widening down its course.
+    pub widths: Vec<[f64; 2]>,
+    /// Each station's v as [distance, v] keys in order, linear between
+    /// them (empty: distance over `v_scale`). A flow map's rows laid where
+    /// the course needs them.
+    pub v: Vec<[f64; 2]>,
+}
+
+/// The value `keys` ([distance, value], in order) give at `d`: linear
+/// between them, held past the ends.
+fn keyed(keys: &[[f64; 2]], d: f64) -> f64 {
+    let k = keys.partition_point(|k| k[0] <= d);
+    match (k.checked_sub(1).map(|j| keys[j]), keys.get(k)) {
+        (Some(a), Some(b)) if b[0] > a[0] => a[1] + (b[1] - a[1]) * (d - a[0]) / (b[0] - a[0]),
+        (Some(a), _) => a[1],
+        (None, Some(b)) => b[1],
+        (None, None) => 1.0,
+    }
 }
 
 /// A swept mesh, as og.render.bufferGeometry takes it.
@@ -902,6 +922,15 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
     }
     if !(r.lift.is_finite() && r.from.is_finite() && r.to.is_finite()) {
         return Err("a ribbon's lift, from and to must be finite".into());
+    }
+    for (key, keys) in [("widths", &r.widths), ("v", &r.v)] {
+        if keys.iter().flatten().any(|v| !v.is_finite())
+            || keys.windows(2).any(|w| w[1][0] < w[0][0])
+        {
+            return Err(format!(
+                "a ribbon's {key} must be finite keys in order of distance"
+            ));
+        }
     }
     let length = line.length();
     let to = if r.to > 0.0 {
@@ -941,12 +970,19 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
     for s in &stations {
         let right = s.right();
         let follow = inside(&r.follow, s.distance).is_some();
-        let v = ((s.distance - from) / f64::from(r.v_scale)) as f32;
+        let v = if r.v.is_empty() {
+            ((s.distance - from) / f64::from(r.v_scale)) as f32
+        } else {
+            keyed(&r.v, s.distance) as f32
+        };
+        let scale = if r.widths.is_empty() {
+            1.0
+        } else {
+            keyed(&r.widths, s.distance)
+        };
         for (j, q) in r.profile.iter().enumerate() {
-            let (x, z) = (
-                s.at[0] + right[0] * f64::from(q[0]),
-                s.at[2] + right[1] * f64::from(q[0]),
-            );
+            let across = f64::from(q[0]) * scale;
+            let (x, z) = (s.at[0] + right[0] * across, s.at[2] + right[1] * across);
             let y = match ground
                 .filter(|_| r.drape && !follow)
                 .and_then(|g| g.at(x, z))

@@ -1518,6 +1518,8 @@ pub fn og_procgen_spline_ribbon(
             drape: r.drape,
             lift: r.lift,
             follow: ranges(&r.follow, "follow")?,
+            widths: ranges(&r.widths, "widths")?,
+            v: ranges(&r.v, "v")?,
         },
         ground
             .as_ref()

@@ -5842,6 +5842,18 @@ export interface SplineRibbonDesc {
    * @unit m (metres)
    */
   readonly follow?: readonly Vector2[];
+  /**
+   * The profile's scale across as [distance, scale] keys in order of distance, linear between them and held past the ends; empty is 1 (a river widening down its course).
+   *
+   * @default []
+   */
+  readonly widths?: readonly Vector2[];
+  /**
+   * Each station's v as [distance, v] keys in order of distance, linear between them; empty is distance over vScale (a flow map's rows where the course needs them).
+   *
+   * @default []
+   */
+  readonly v?: readonly Vector2[];
 }
 
 /**

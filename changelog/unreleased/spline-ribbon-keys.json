@@ -1,0 +1,14 @@
+{
+  "breaking": [
+    {
+      "member": "og.SplineRibbonDesc.widths",
+      "change": "New: the profile's scale across as [distance, scale] keys along the line, linear between them and held past the ends (empty: 1).",
+      "fix": "Set widths to taper or widen a ribbon along its line instead of sweeping several ribbons."
+    },
+    {
+      "member": "og.SplineRibbonDesc.v",
+      "change": "New: each station's v as [distance, v] keys along the line (empty: distance over vScale).",
+      "fix": "Set v to lay a texture's rows along the line where they are needed."
+    }
+  ]
+}
