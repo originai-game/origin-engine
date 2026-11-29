@@ -92,8 +92,13 @@ struct El {
     /// An op node's own image props over its classes' box image; `None`
     /// for a node that sets none.
     image: Option<Box<ImageProps>>,
-    /// The serialized material binding and its resolved parameters.
-    material: Option<Box<(String, og_draw::paint::PaintMaterial)>>,
+    /// The IDL material binding and its resolved parameters.
+    material: Option<
+        Box<(
+            og_api::wire::UiMaterialBinding,
+            og_draw::paint::PaintMaterial,
+        )>,
+    >,
     /// An op node's `data-*` props that are on (names without `data-`,
     /// sorted), and its data context's entry ([`ops::Classes::data_id`]):
     /// these and its nearest groups', which its classes' `data-*:` and
@@ -316,7 +321,8 @@ pub use checkpoint::{InputFieldState, TreeCheckpoint, VirtualCursorCheckpoint};
 use count::Count;
 pub(crate) use hit::TOUCH_TARGET;
 pub use input::{Cue, HapticTable, Play, SoundTable};
-pub use ops::{EVENTS, Event as OpEvent, Fired, MAGIC, REFUSED, Resolve};
+use ops::EventBit;
+pub use ops::{Event as OpEvent, Fired, Resolve};
 pub(crate) use paint::{ImageProps, Line};
 pub use vcursor::{Pad as CursorPad, Pointer as CursorPointer, VirtualCursorDesc};
 
@@ -325,8 +331,9 @@ pub use vcursor::{Pad as CursorPad, Pointer as CursorPointer, VirtualCursorDesc}
 /// texels (0 unknown) ([`Tree::set_textures`]).
 pub type Textures = Box<dyn Fn(f64) -> (u32, [f32; 2])>;
 
-/// Resolves a serialized TSX material binding against the host's loaded assets.
-pub type Materials = Box<dyn Fn(&str) -> Result<og_draw::paint::PaintMaterial, String>>;
+/// Resolves an IDL TSX material binding against the host's loaded assets.
+pub type Materials =
+    Box<dyn Fn(&og_api::wire::UiMaterialBinding) -> Result<og_draw::paint::PaintMaterial, String>>;
 
 impl Default for Tree {
     fn default() -> Self {

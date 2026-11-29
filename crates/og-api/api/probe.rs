@@ -1399,6 +1399,7 @@ pub trait EngineProbe: RuntimeProbe {
     #[og::returns("Null when the new bundle fails to load; the old one keeps running.")]
     fn reload() -> Option<ReloadReport>;
     /// Snapshot the whole world in the running process.
+    #[og::custom]
     fn snapshot() -> Option<SnapshotInfo>;
     /// Restore a snapshot taken by this process.
     #[og::custom]

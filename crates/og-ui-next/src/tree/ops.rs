@@ -1,109 +1,22 @@
 //! The TS renderer's ops applied to the arena (CONVENTIONS.md §Ops): a
-//! binary batch read in place, each op patching the element it names. An
+//! decoded IDL batch, each op patching the element it names. An
 //! op node is an element of the tree like a document's, so layout, text,
 //! icons and paint serve it unchanged; its record comes from its class and
 //! style through the resolver, once per distinct pair.
 
 use super::*;
 use crate::a11y;
+use og_api::wire::{UiHostTag, UiOp};
 use rustc_hash::FxHashMap;
 
-/// The first bytes of an op batch, which no store command batch starts
-/// with (the wire codec's first byte is a value tag, 0 to 6).
-pub const MAGIC: &[u8; 4] = b"OGOP";
-/// The first bytes of the reply: the events since the last batch.
-pub const EVENTS: &[u8; 4] = b"OGEV";
-/// The first bytes of the reply to a batch an op refused, then the reason.
-pub const REFUSED: &[u8; 4] = b"OGER";
+pub use og_api::wire::UiEventKind as Event;
 
-/// What an op node may listen to, by its code in `listen`.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event {
-    Press = 0,
-    Tap,
-    PointerDown,
-    PointerMove,
-    PointerUp,
-    Wheel,
-    Focus,
-    Blur,
-    Key,
-    Change,
-    /// An input action its `actions` prop lists (`onAction`), by name in
-    /// the event's `key`.
-    Action,
-    /// A finger held still on it for 0.5 s (`onLongPress`).
-    LongPress,
-    /// A held press on a node with a `hold` duration: its progress, 0 to
-    /// 1, in `value` each frame; "0" when it lets go early (`onHold`).
-    Hold,
-    /// A `draggable` node was picked up: its data in `key`, its box in
-    /// `value` (`onDragStart`).
-    DragStart,
-    /// A carried node moved: its data in `key`, the `dropTarget` under it
-    /// (or focused) in `value`, "" over none (`onDragMove`).
-    DragMove,
-    /// A carried node was put down: its data in `key`, the `dropTarget` it
-    /// went to in `value`, "" when cancelled (`onDragEnd`).
-    DragEnd,
-    /// A carried node was dropped on this `dropTarget`: the node's data in
-    /// `key`, this target's box in `value` (`onDrop`).
-    Drop,
-    /// Two fingers that went down on it pinch: `key` is `start`, `move`
-    /// or `end`, `value` the scale from where they began, x and y their
-    /// midpoint (`onPinch`).
-    Pinch,
-    /// Two fingers that went down on it turn: as `Pinch`, `value` the
-    /// turn in radians, clockwise on screen (`onRotate`).
-    Rotate,
-    /// A pointer that went down on it was let go moving fast: `key` its
-    /// direction (`left`, `right`, `up`, `down`), `value` its velocity
-    /// `"vx vy"` in px/s (`onSwipe`).
-    Swipe,
-    /// A context menu was asked for on it: the secondary button went down
-    /// over it (`x`, `y` the pointer), or Shift+F10 or the Menu key was
-    /// pressed while the focus was in it (`value` `"key"`, `x`, `y` its
-    /// box's bottom start) (`onContextMenu`).
-    ContextMenu,
-    /// Its scroll moved (a `Scroll`, or overflow that scrolls), once a
-    /// frame: `x`, `y` the offset, `value` `"viewportWidth viewportHeight
-    /// contentWidth contentHeight"` (`onScroll`).
-    Scroll,
-    /// An agent called one of the actions its `agentActions` lists
-    /// (`onAgent`): the action in `key`, its argument as text in `value`
-    /// (the probe's semantic actions, `ui_act`).
-    Agent,
+pub(super) trait EventBit {
+    fn bit(self) -> u32;
 }
 
-impl Event {
-    const ALL: [Event; 23] = [
-        Event::Press,
-        Event::Tap,
-        Event::PointerDown,
-        Event::PointerMove,
-        Event::PointerUp,
-        Event::Wheel,
-        Event::Focus,
-        Event::Blur,
-        Event::Key,
-        Event::Change,
-        Event::Action,
-        Event::LongPress,
-        Event::Hold,
-        Event::DragStart,
-        Event::DragMove,
-        Event::DragEnd,
-        Event::Drop,
-        Event::Pinch,
-        Event::Rotate,
-        Event::Swipe,
-        Event::ContextMenu,
-        Event::Scroll,
-        Event::Agent,
-    ];
-
-    pub fn bit(self) -> u32 {
+impl EventBit for Event {
+    fn bit(self) -> u32 {
         1 << self as u32
     }
 }
@@ -152,96 +65,65 @@ mod lifecycle;
 pub use cache::Classes;
 pub(super) use cache::GROUP_STATES;
 
-/// A batch read in place.
-struct Reader<'a> {
-    b: &'a [u8],
-    at: usize,
-}
-
-impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8], String> {
-        let end = self.at.checked_add(n).filter(|&e| e <= self.b.len());
-        let end = end.ok_or("og.ui ops: the batch ends inside an op")?;
-        let s = &self.b[self.at..end];
-        self.at = end;
-        Ok(s)
-    }
-    fn u8(&mut self) -> Result<u8, String> {
-        Ok(self.take(1)?[0])
-    }
-    fn u32(&mut self) -> Result<u32, String> {
-        Ok(u32::from_le_bytes(
-            self.take(4)?.try_into().expect("4 bytes"),
-        ))
-    }
-    fn str(&mut self) -> Result<&'a str, String> {
-        let n = self.u32()? as usize;
-        std::str::from_utf8(self.take(n)?).map_err(|_| "og.ui ops: a string is not UTF-8".into())
-    }
-}
-
 impl Tree {
-    fn apply_ops(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let mut r = Reader { b: bytes, at: 0 };
-        let count = r.u32()?;
-        for _ in 0..count {
-            let code = r.u8()?;
-            match code {
+    fn apply_ops(&mut self, ops: &[UiOp]) -> Result<(), String> {
+        for op in ops {
+            match op {
                 // create
-                1 => {
-                    let id = r.u32()?;
-                    let tag = r.u8()?;
+                UiOp::Create(op) => {
+                    let id = op.id;
+                    let tag = op.tag;
                     let kind = match tag {
-                        1 => Kind::Text,
-                        2 => Kind::Image,
-                        5 => Kind::Icon,
-                        0..=7 => Kind::Box,
-                        t => return Err(format!("og.ui ops: unknown tag {t}")),
+                        UiHostTag::Text => Kind::Text,
+                        UiHostTag::Image => Kind::Image,
+                        UiHostTag::Icon => Kind::Icon,
+                        _ => Kind::Box,
                     };
                     // An `Input` shows its text in a text leaf of its own.
-                    let e = self.create(id, kind, tag == 4)?;
-                    self.input.per[e as usize].scroller = tag == 3;
-                    if tag == 6 {
+                    let e = self.create(id, kind, tag == UiHostTag::Input)?;
+                    self.input.per[e as usize].scroller = tag == UiHostTag::Scroll;
+                    if tag == UiHostTag::Line {
                         self.els[e as usize].line = Some(Box::default());
                     }
-                    if tag == 7 {
+                    if tag == UiHostTag::Particles {
                         self.els[e as usize].particles = Some(Box::default());
                     }
-                    self.input.per[e as usize].input = tag == 4;
+                    self.input.per[e as usize].input = tag == UiHostTag::Input;
                     self.sem
                         .create(self.els[e as usize].node, a11y::Kind::of(tag));
-                    if tag == 4 {
+                    if tag == UiHostTag::Input {
                         self.field_class(e);
                     }
                 }
                 // createText
-                2 => {
-                    let id = r.u32()?;
-                    let text = r.str()?;
+                UiOp::CreateText(op) => {
+                    let id = op.id;
+                    let text = op.text.as_str();
                     let e = self.create(id, Kind::Label, true)?;
                     self.set_text(e, text);
                     self.sem.create(self.els[e as usize].node, a11y::Kind::Text);
                 }
                 // setText
-                3 => {
-                    let e = self.op(r.u32()?)?;
-                    let text = r.str()?;
+                UiOp::SetText(op) => {
+                    let e = self.op(op.id)?;
+                    let text = op.text.as_str();
                     self.set_text(e, text);
                 }
                 // setClass, setStyle
-                4 | 5 => {
-                    let e = self.op(r.u32()?)?;
-                    let text = r.str()?;
+                UiOp::SetClass(value) | UiOp::SetStyle(value) => {
+                    let class = matches!(op, UiOp::SetClass(_));
+                    let e = self.op(value.id)?;
+                    let text = value.text.as_str();
                     // An `Input`'s class keeps its default field slot.
-                    if code == 4 && self.input.per[e as usize].input {
+                    if class && self.input.per[e as usize].input {
                         self.input.per[e as usize].own_class = text.into();
                         self.field_class(e);
                         continue;
                     }
                     let old = self.els[e as usize].class;
-                    let new = self.classes.with(old, code == 4, text);
+                    let new = self.classes.with(old, class, text);
                     self.swap_class(e, new);
-                    if code == 4 {
+                    if class {
                         let slot = text.split_whitespace().find_map(|c| c.strip_prefix('@'));
                         let per = &mut self.input.per[e as usize];
                         if *per.slot != *slot.unwrap_or("") {
@@ -252,9 +134,9 @@ impl Tree {
                     self.restyle(e);
                 }
                 // setProp
-                6 => {
-                    let e = self.op(r.u32()?)?;
-                    let (name, value) = (r.str()?, r.str()?);
+                UiOp::SetProp(op) => {
+                    let e = self.op(op.id)?;
+                    let (name, value) = (op.name.as_str(), op.value.as_str());
                     let node = self.els[e as usize].node;
                     let was = self.sem.get(node).range[2];
                     self.sem.prop(node, name, value);
@@ -671,19 +553,6 @@ impl Tree {
                         // The box image's own props over its classes':
                         // `src` a texture handle, the wipe a number per tick.
                         "src" => self.set_src(e, value),
-                        "material" => {
-                            let binding = if value.is_empty() {
-                                None
-                            } else {
-                                let resolve = self
-                                    .materials
-                                    .as_ref()
-                                    .ok_or("UI materials are unavailable")?;
-                                Some(Box::new((value.to_string(), resolve(value)?)))
-                            };
-                            self.els[e as usize].material = binding;
-                            self.paint = true;
-                        }
                         "wipe" | "wipeStart" | "wipeCcw" => {
                             let props = self.els[e as usize].image.get_or_insert_with(|| {
                                 Box::new(super::ImageProps {
@@ -802,13 +671,10 @@ impl Tree {
                     }
                 }
                 // listen
-                7 => {
-                    let e = self.op(r.u32()?)?;
-                    let event = r.u8()?;
-                    let on = r.u8()? != 0;
-                    let Some(&ev) = Event::ALL.get(event as usize) else {
-                        return Err(format!("og.ui ops: unknown event {event}"));
-                    };
+                UiOp::Listen(op) => {
+                    let e = self.op(op.id)?;
+                    let ev = op.event;
+                    let on = op.on;
                     let el = &mut self.els[e as usize];
                     el.listens = if on {
                         el.listens | ev.bit()
@@ -825,10 +691,10 @@ impl Tree {
                     }
                 }
                 // insert
-                8 => {
-                    let parent = r.u32()?;
-                    let child = self.op(r.u32()?)?;
-                    let before = r.u32()?;
+                UiOp::Insert(op) => {
+                    let parent = op.parent;
+                    let child = self.op(op.child)?;
+                    let before = op.before;
                     let (p, pnode) = match parent {
                         0 => (NONE, 0),
                         id => {
@@ -900,10 +766,23 @@ impl Tree {
                         }
                     }
                 }
+                UiOp::SetMaterial(op) => {
+                    let e = self.op(op.id)?;
+                    self.els[e as usize].material = match &op.material {
+                        Some(binding) => {
+                            let resolve = self
+                                .materials
+                                .as_ref()
+                                .ok_or("UI materials are unavailable")?;
+                            Some(Box::new((binding.clone(), resolve(binding)?)))
+                        }
+                        None => None,
+                    };
+                    self.paint = true;
+                }
                 // remove
-                9 => {
-                    let _parent = r.u32()?;
-                    let child = self.op(r.u32()?)?;
+                UiOp::Remove(op) => {
+                    let child = self.op(op.child)?;
                     self.play_exit_sounds(child);
                     self.para_touch(self.els[child as usize].parent);
                     if self.els[child as usize].record.glide.is_some() {
@@ -926,16 +805,16 @@ impl Tree {
                     self.paint = true;
                 }
                 // release
-                10 => {
-                    let e = self.op(r.u32()?)?;
+                UiOp::Release(op) => {
+                    let e = self.op(op.id)?;
                     self.para_touch(self.els[e as usize].parent);
                     self.release(e);
                     self.ordered = false;
                     self.paint = true;
                 }
                 // placeholder: an anchor that takes no room
-                11 => {
-                    let e = self.create(r.u32()?, Kind::Box, false)?;
+                UiOp::Placeholder(op) => {
+                    let e = self.create(op.id, Kind::Box, false)?;
                     self.sem
                         .create(self.els[e as usize].node, a11y::Kind::Placeholder);
                     self.els[e as usize].hidden = 1;
@@ -943,50 +822,41 @@ impl Tree {
                 }
                 // strings: a string table the bundle's components import,
                 // for the host to register as base strings
-                12 => {
-                    let id = r.str()?;
-                    self.strings.push(id.to_owned());
+                UiOp::Strings(op) => {
+                    self.strings.push(op.id.clone());
                 }
-                c => return Err(format!("og.ui ops: unknown op {c}")),
             }
-        }
-        if r.at != bytes.len() {
-            return Err("og.ui ops: bytes after the last op".into());
         }
         Ok(())
     }
 
-    /// Applies an op batch (after [`MAGIC`]) in order. A refused op stops
+    /// Applies IDL operations in order. A refused op stops
     /// the batch; the ones before it stay applied, and the data contexts
     /// follow them.
-    pub fn apply(&mut self, bytes: &[u8]) -> Result<(), String> {
-        let applied = self.apply_ops(bytes);
+    pub fn apply(&mut self, ops: &[UiOp]) -> Result<(), String> {
+        let applied = self.apply_ops(ops);
         self.refresh_data();
         applied
     }
 
-    /// Writes the events since the last call, after [`EVENTS`]: a u32
-    /// count, then each one's id (u32), event (u8), x and y (f32), key and
-    /// value (u32 length and UTF-8).
-    /// The string tables the batches since the last call named (op 12), by
+    /// The string tables the batches since the last call named, by
     /// bundle id: the host registers each as base strings.
     pub fn take_strings(&mut self) -> Vec<String> {
         std::mem::take(&mut self.strings)
     }
 
-    pub fn take_events(&mut self, out: &mut Vec<u8>) {
+    pub fn take_events(&mut self) -> Vec<og_api::wire::UiFiredEvent> {
         self.fire_scrolled();
-        out.extend_from_slice(EVENTS);
-        out.extend_from_slice(&(self.events.len() as u32).to_le_bytes());
-        for f in self.events.drain(..) {
-            out.extend_from_slice(&f.id.to_le_bytes());
-            out.push(f.event as u8);
-            out.extend_from_slice(&f.x.to_le_bytes());
-            out.extend_from_slice(&f.y.to_le_bytes());
-            for s in [&f.key, &f.value] {
-                out.extend_from_slice(&(s.len() as u32).to_le_bytes());
-                out.extend_from_slice(s.as_bytes());
-            }
-        }
+        self.events
+            .drain(..)
+            .map(|f| og_api::wire::UiFiredEvent {
+                id: f.id,
+                event: f.event,
+                x: f.x,
+                y: f.y,
+                key: f.key.into(),
+                value: f.value.into(),
+            })
+            .collect()
     }
 }

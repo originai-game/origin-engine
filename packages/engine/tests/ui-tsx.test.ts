@@ -1,10 +1,11 @@
 // The TSX path's contracts end to end (crates/og-ui-next/CONVENTIONS.md §JSX
 // compile, §Ops): nsh-jsx compiles a component to the renderer's calls, the
-// renderer writes the OGOP batch the tree applies, a changed signal sends only
-// what changed, and an OGEV reply calls the node's handler with the world.
+// renderer writes IDL OGWire ops, a changed signal sends only what changed,
+// and a generated event reply calls the node's handler with the world.
 
 import { expect, test } from "bun:test";
-import type { World } from "@origingame/engine";
+import type { UiOp, UiEventKind, World } from "@origingame/engine";
+import { decodeUiPatch, encodeUiPatchReply } from "../src/generated/ui-wire.ts";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +14,7 @@ import { compileJsx } from "../src/node/build.ts";
 import { mount, renderers } from "../src/ui/index.ts";
 import { Renderer } from "../src/ui/rt.ts";
 import { createSignal } from "../src/ui/signals.ts";
+import { UiReactor } from "../src/ui/reactive.ts";
 
 const SOURCE = `import { View, Text, Show, Switch, Match, packClass } from "@origingame/engine/ui";
 export function Hud(props: { hp: number; on: boolean; press: (e: unknown) => void }) {
@@ -27,48 +29,50 @@ export function Hud(props: { hp: number; on: boolean; press: (e: unknown) => voi
   );
 }`;
 
-type Op = (string | number)[];
-
-/** The ops of an OGOP batch, read independently of the renderer. */
-function decode(bytes: Uint8Array): Op[] {
-  const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  expect(new TextDecoder().decode(bytes.subarray(0, 4))).toBe("OGOP");
-  let at = 4;
-  const u8 = () => v.getUint8(at++);
-  const u32 = () => { const n = v.getUint32(at, true); at += 4; return n; };
-  const str = () => { const n = u32(); const s = new TextDecoder().decode(bytes.subarray(at, at + n)); at += n; return s; };
-  const names = ["", "create", "createText", "setText", "setClass", "setStyle", "setProp", "listen", "insert", "remove", "release", "placeholder", "strings"];
-  const ops: Op[] = [];
-  for (let i = u32(); i > 0; i--) {
-    const code = u8();
-    const name = names[code]!;
-    if (code === 1) ops.push([name, u32(), u8()]);
-    else if (code === 2 || code === 3 || code === 4 || code === 5) ops.push([name, u32(), str()]);
-    else if (code === 6) ops.push([name, u32(), str(), str()]);
-    else if (code === 7) ops.push([name, u32(), u8(), u8()]);
-    else if (code === 8) { const p = u32(), c = u32(), b = u32(); ops.push([name, p, c, b === 0xffffffff ? -1 : b]); }
-    else if (code === 9) ops.push([name, u32(), u32()]);
-    else if (code === 12) ops.push([name, str()]);
-    else ops.push([name, u32()]);
-  }
-  expect(at).toBe(bytes.length);
-  return ops;
+function reply(events: [id: number, event: UiEventKind][]): Uint8Array {
+  return encodeUiPatchReply({ events: events.map(([id, event]) => ({ id, event, x: 12, y: 34, key: "", value: "" })), refusal: "", checkpoint: null });
 }
 
-function reply(events: [id: number, code: number][]): Uint8Array {
-  const out = new Uint8Array(8 + events.length * 21);
-  const v = new DataView(out.buffer);
-  out.set([0x4f, 0x47, 0x45, 0x56]);
-  v.setUint32(4, events.length, true);
-  events.forEach(([id, code], i) => {
-    const at = 8 + i * 21;
-    v.setUint32(at, id, true);
-    v.setUint8(at + 4, code);
-    v.setFloat32(at + 5, 12, true);
-    v.setFloat32(at + 9, 34, true);
-  });
-  return out;
-}
+test("named presentation stores settle a diamond, reload callbacks and stop shared sources", () => {
+  const scope = new UiReactor(() => { throw new Error("a store operation crossed into Rust"); }).scope("hud");
+  let starts = 0, stops = 0;
+  const source = scope.writable("source", 2);
+  const external = scope.readable("external", 3, set => { starts++; set(5); return () => { stops++; }; });
+  const left = scope.derived("left", [source, external] as const, ([a, b]) => a + b);
+  const right = scope.derived("right", source, value => value * 10);
+  const total = scope.derived("total", [left, right] as const, ([a, b]) => a + b);
+  const values: number[] = [];
+  const stop = total.subscribe(value => values.push(value));
+  expect(values).toEqual([27]);
+  expect(source.set(4).ok).toBe(true);
+  expect(values).toEqual([27, 49]);
+  scope.derived("right", source, value => value * 100);
+  expect(values).toEqual([27, 49, 409]);
+  scope.writable("source", 99);
+  expect(scope.get(source)).toBe(4);
+  stop(); stop();
+  expect([starts, stops]).toEqual([1, 1]);
+  expect(scope.get(total)).toBe(409);
+  expect([starts, stops]).toEqual([2, 2]);
+  const guarded = scope.derived("guarded", source, value => { scope.get(external); return value; }, -1);
+  expect(scope.get(guarded)).toBe(-1);
+  expect(scope.takeErrors().join("\n")).toContain("undeclared derived input");
+  const refused = scope.derived("refused", source, value => { source.set(value + 1); return 42; }, -2);
+  expect(scope.get(refused)).toBe(-2);
+  expect(scope.get(source)).toBe(4);
+  expect(scope.takeErrors().join("\n")).toContain("reentrant store writes");
+  const rows = scope.collection("rows", [{ id: "b", n: 3 }, { id: "a", n: 7 }]);
+  const orders: string[][] = [];
+  const unsubscribe = rows.subscribe(value => orders.push(value.map(row => `${row.id}:${row.n}`)));
+  expect(rows.patchAll([{ key: "b", fields: { n: 8 } }, { key: "a", fields: { n: 9 } }]).ok).toBe(true);
+  expect(orders).toEqual([["b:3", "a:7"], ["b:8", "a:9"]]);
+  expect(rows.patch("a", { id: "c" }).ok).toBe(false);
+  expect(rows.move("a", "b").ok).toBe(true);
+  expect(rows.keys()).toEqual(["a", "b"]);
+  unsubscribe();
+  expect(scope.dispose().ok).toBe(true);
+  expect(source.set(5).ok).toBe(false);
+});
 
 test("a TSX component's ops, its updates and its events", async () => {
   const compiled = compileJsx("Hud.tsx", SOURCE);
@@ -81,11 +85,11 @@ test("a TSX component's ops, its updates and its events", async () => {
     writeFileSync(join(dir, "Hud.js"), code);
     const { Hud } = await import(join(dir, "Hud.js"));
 
-    const batches: Op[][] = [];
+    const batches: (readonly UiOp[])[] = [];
     let next: Uint8Array = reply([]);
     // The runtime's worlds carry their id; the public World does not name it.
     const world = { id: 9001 } as unknown as World;
-    renderers.set(9001, new Renderer((bytes) => { batches.push(decode(bytes)); const r = next; next = reply([]); return r; }, world));
+    renderers.set(9001, new Renderer((bytes) => { batches.push(decodeUiPatch(bytes).ops); const r = next; next = reply([]); return r; }, world));
     const hp = createSignal(3), on = createSignal(false);
     const pressed: unknown[] = [];
     mount(world, Hud, { get hp() { return hp(); }, get on() { return on(); }, press: (e: unknown) => pressed.push(e) }, { layer: "hud" });
@@ -93,39 +97,39 @@ test("a TSX component's ops, its updates and its events", async () => {
     // The mount's one batch builds the whole tree and puts its root in 0. A
     // string table another test's component registered in this process goes
     // first, alone, so t() reads it as the tree builds.
-    while (batches[0]?.every((op) => op[0] === "strings")) batches.shift();
+    while (batches[0]?.every((op) => op.op === "strings")) batches.shift();
     expect(batches).toHaveLength(1);
     const first = batches[0]!;
-    expect(first).toContainEqual(["create", 2, 0]);
-    expect(first).toContainEqual(["setClass", 2, "p-4 bg-surface"]);
-    expect(first).toContainEqual(["listen", 2, 0, 1]);
-    expect(first).toContainEqual(["createText", 4, "HP "]);
-    expect(first).toContainEqual(["createText", 5, "3"]);
-    expect(first.at(-1)).toEqual(["insert", 0, 1, -1]);
+    expect(first).toContainEqual({ op: "create", id: 2, tag: "view" });
+    expect(first).toContainEqual({ op: "setClass", id: 2, text: "p-4 bg-surface" });
+    expect(first).toContainEqual({ op: "listen", id: 2, event: "press", on: true });
+    expect(first).toContainEqual({ op: "createText", id: 4, text: "HP " });
+    expect(first).toContainEqual({ op: "createText", id: 5, text: "3" });
+    expect(first.at(-1)).toEqual({ op: "insert", parent: 0, child: 1, before: 0xffffffff });
     // The mount is one grid cell over the surface: a component's root is stretched to it.
-    expect(first).toContainEqual(["setClass", 1, "absolute inset-0 grid grid-cols-1 grid-rows-1"]);
-    expect(first.some((op) => op[0] === "createText" && op[2] === "on")).toBe(false);
-    expect(first.filter((op) => op[0] === "createText" && (op[2] === "low" || op[2] === "high")).map((op) => op[2])).toEqual(["low"]);
+    expect(first).toContainEqual({ op: "setClass", id: 1, text: "absolute inset-0 grid grid-cols-1 grid-rows-1" });
+    expect(first.some((op) => op.op === "createText" && op.text === "on")).toBe(false);
+    expect(first.filter(op => op.op === "createText").map(op => op.text).filter(text => text === "low" || text === "high")).toEqual(["low"]);
 
     // A changed signal sends only its text; the branch shows when `on` does.
     hp.set(4);
     on.set(true);
     renderers.get(9001)!.flush();
     const second = batches[1]!;
-    expect(second).toContainEqual(["setText", 5, "4"]);
+    expect(second).toContainEqual({ op: "setText", id: 5, text: "4" });
     // The Switch's case changes with hp: "high" is made, with its pack token, and "low" goes.
-    expect(second.filter((op) => op[0] === "createText").map((op) => op[2]).sort()).toEqual(["high", "on"]);
-    expect(second).toContainEqual(["setClass", expect.any(Number), "@Hud.hp.high"]);
-    const made = (text: string) => second.find((op) => op[0] === "createText" && op[2] === text)!;
-    const holder = (text: string) => second.find((op) => op[0] === "insert" && op[2] === made(text)[1])![1];
-    expect(second).toContainEqual(["insert", 2, holder("high"), -1]);
-    expect(second).toContainEqual(["insert", 2, holder("on"), -1]);
-    expect(second.filter((op) => op[0] === "remove" && op[1] === 2)).toHaveLength(1);
-    expect(second.filter((op) => op[0] === "release")).toHaveLength(1);
-    expect(second.some((op) => op[0] === "create" && op[2] === 0)).toBe(false);
+    expect(second.filter(op => op.op === "createText").map(op => op.text).sort()).toEqual(["high", "on"]);
+    expect(second).toContainEqual({ op: "setClass", id: expect.any(Number), text: "@Hud.hp.high" });
+    const made = (text: string) => second.filter(op => op.op === "createText").find(op => op.text === text)!;
+    const holder = (text: string) => second.filter(op => op.op === "insert").find(op => op.child === made(text).id)!.parent;
+    expect(second).toContainEqual({ op: "insert", parent: 2, child: holder("high"), before: 0xffffffff });
+    expect(second).toContainEqual({ op: "insert", parent: 2, child: holder("on"), before: 0xffffffff });
+    expect(second.filter(op => op.op === "remove" && op.parent === 2)).toHaveLength(1);
+    expect(second.filter(op => op.op === "release")).toHaveLength(1);
+    expect(second.some(op => op.op === "create" && op.tag === "view")).toBe(false);
 
     // A press on the view (id 2) calls its handler with the world.
-    next = reply([[2, 0]]);
+    next = reply([[2, "press"]]);
     renderers.get(9001)!.flush();
     expect(pressed).toEqual([expect.objectContaining({ world, type: "press", x: 12, y: 34 })]);
   } finally {

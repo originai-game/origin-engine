@@ -50,59 +50,48 @@ struct Checkpoint {
 }
 
 /// Portable UI presentation state, carried beside the simulation snapshot:
-/// the new core's stores, deterministic tree state (focus, scroll, text inputs,
-/// sound RNG, virtual cursor), and feedback cue PRNG. A save of an older engine
-/// also carries og-ui's `state` and `world`, which nothing reads now.
+/// TS source values as opaque OGWire, deterministic tree state (focus, scroll,
+/// text inputs, sound RNG, virtual cursor), and feedback cue PRNG.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub(crate) struct UiCheckpoint {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    store: Option<serde_json::Value>,
+    store: Option<Vec<u8>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tree: Option<og_ui_next::tree::TreeCheckpoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     feedback_rng: Option<u64>,
 }
 
-/// The new core's stores in render state `rs`, when the game runs on it.
-pub(crate) fn next_store(rs: &RenderState) -> Option<&og_reactive::reactive::session::Session> {
-    rs.ui_next.as_deref().map(|n| &n.store)
-}
-
 impl UiCheckpoint {
     pub(crate) fn save(next: Option<&crate::present::ui_next::Next>) -> Self {
         Self {
-            store: next.map(|n| n.store.save()),
+            store: next
+                .filter(|n| !n.store.is_empty())
+                .map(|n| n.store.clone()),
             tree: next.and_then(|n| n.tree_checkpoint()),
             feedback_rng: next.map(|n| n.feedback_rng()),
         }
     }
 
-    /// Whether the stores would restore into `store`, the current ones
-    /// (into fresh ones without).
-    pub(crate) fn validate(
-        &self,
-        store: Option<&og_reactive::reactive::session::Session>,
-    ) -> Result<(), String> {
-        match (&self.store, store) {
-            (Some(saved), Some(store)) => store.clone().restore(saved),
-            (Some(saved), None) => {
-                og_reactive::reactive::session::Session::default().restore(saved)
-            }
-            (None, _) => Ok(()),
+    /// Validate the IDL checkpoint without retaining a second value store.
+    pub(crate) fn validate(&self) -> Result<(), String> {
+        if let Some(bytes) = &self.store {
+            og_api::wire::decode::<og_api::wire::UiStoreCheckpoint>(Some(bytes), "UI checkpoint")?;
         }
+        Ok(())
     }
 
     pub(crate) fn restore(
         &self,
-        next: Option<&mut crate::present::ui_next::Next>,
+        next: &mut Option<Box<crate::present::ui_next::Next>>,
     ) -> Result<(), String> {
-        self.validate(next.as_deref().map(|n| &n.store))?;
-        if let Some(next) = next {
-            if let Some(saved) = &self.store {
-                next.store.restore(saved)?;
-            }
-            next.restore_checkpoint(self.tree.as_ref(), self.feedback_rng);
-        }
+        self.validate()?;
+        let next = next.get_or_insert_with(|| Box::new(crate::present::ui_next::Next::new()));
+        next.store = self.store.clone().unwrap_or_else(|| {
+            og_api::wire::encode_value(&og_api::wire::UiStoreCheckpoint::default())
+        });
+        next.store_restored = true;
+        next.restore_checkpoint(self.tree.as_ref(), self.feedback_rng);
         Ok(())
     }
 }
@@ -145,7 +134,7 @@ pub(crate) fn validate_restore(rs: &RenderState, id: u64) -> Result<(), String> 
     if let Some((_, checkpoint)) = rs.checkpoints.kept.iter().find(|(k, _)| *k == id)
         && let Some(saved) = &checkpoint.ui
     {
-        saved.validate(next_store(rs))?;
+        saved.validate()?;
     }
     Ok(())
 }
@@ -167,7 +156,7 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
             }
             if let Some(saved) = &c.ui {
                 saved
-                    .restore(rs.ui_next.as_deref_mut())
+                    .restore(&mut rs.ui_next)
                     .expect("presentation checkpoint preflight passed");
             }
             rs.interp.restore(&c.interp);
@@ -217,7 +206,7 @@ pub(crate) fn hash(rs: &RenderState) -> u64 {
         }
     }
     if let Some(next) = rs.ui_next.as_deref() {
-        put(next.store.save().to_string().as_bytes());
+        put(&next.store);
         put(&next.feedback_rng().to_le_bytes());
         if let Some(tree) = next.tree_checkpoint()
             && let Ok(bytes) = serde_json::to_vec(&tree)

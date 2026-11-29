@@ -47,18 +47,18 @@ pub enum Kind {
 }
 
 impl Kind {
-    /// A `create` op's tag code (CONVENTIONS.md §Ops: 0 View, 1 Text,
-    /// 2 Image, 3 Scroll, 4 Input, 5 Icon, 6 Line, 7 Particles).
-    pub fn of(tag: u8) -> Kind {
+    /// A `create` operation's IDL host element kind.
+    pub fn of(tag: og_api::wire::UiHostTag) -> Kind {
+        use og_api::wire::UiHostTag;
         match tag {
-            1 => Kind::Text,
-            2 => Kind::Image,
-            3 => Kind::Scroll,
-            4 => Kind::Input,
-            5 => Kind::Icon,
-            6 => Kind::Line,
-            7.. => Kind::Particles,
-            0 => Kind::View,
+            UiHostTag::Text => Kind::Text,
+            UiHostTag::Image => Kind::Image,
+            UiHostTag::Scroll => Kind::Scroll,
+            UiHostTag::Input => Kind::Input,
+            UiHostTag::Icon => Kind::Icon,
+            UiHostTag::Line => Kind::Line,
+            UiHostTag::Particles => Kind::Particles,
+            UiHostTag::View => Kind::View,
         }
     }
 }

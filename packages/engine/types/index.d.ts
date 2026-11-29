@@ -29316,6 +29316,214 @@ export interface UiScope {
 }
 
 
+/**
+ * A retained UI node kind.
+ * - `"view"`: A layout box.
+ * - `"text"`: A paragraph.
+ * - `"image"`: An image.
+ * - `"scroll"`: A scroll container.
+ * - `"input"`: A text field.
+ * - `"icon"`: An icon.
+ * - `"line"`: A line.
+ * - `"particles"`: A particle surface.
+ */
+export type UiHostTag = "view" | "text" | "image" | "scroll" | "input" | "icon" | "line" | "particles";
+
+/**
+ * Events dispatched by the retained UI to TSX handlers.
+ * - `"press"`: Activation.
+ * - `"tap"`: Pointer tap.
+ * - `"pointerDown"`: Pointer down.
+ * - `"pointerMove"`: Pointer movement.
+ * - `"pointerUp"`: Pointer up.
+ * - `"wheel"`: Wheel movement.
+ * - `"focus"`: Focus gained.
+ * - `"blur"`: Focus lost.
+ * - `"key"`: A key, named in key.
+ * - `"change"`: A text change, in value.
+ * - `"action"`: A named input action, in key.
+ * - `"longPress"`: A pointer held still for 0.5 seconds.
+ * - `"hold"`: Hold progress in value, from zero to one.
+ * - `"dragStart"`: Picked up; key is data, value is its box.
+ * - `"dragMove"`: Carried; key is data, value is the target or empty.
+ * - `"dragEnd"`: Released; key is data, value is the target or empty on cancellation.
+ * - `"drop"`: Dropped; key is data, value is the target box.
+ * - `"pinch"`: Pinch; key is start/move/end, value is scale, x/y the midpoint.
+ * - `"rotate"`: Rotation; key is start/move/end, value is clockwise radians.
+ * - `"swipe"`: Swipe; key is direction, value is velocity in px/s.
+ * - `"contextMenu"`: Context menu; x/y its origin, value is key for keyboard requests.
+ * - `"scroll"`: Scroll offsets in x/y; viewport and content extents in value.
+ * - `"agent"`: Semantic agent action in key, argument in value.
+ */
+export type UiEventKind = "press" | "tap" | "pointerDown" | "pointerMove" | "pointerUp" | "wheel" | "focus" | "blur" | "key" | "change" | "action" | "longPress" | "hold" | "dragStart" | "dragMove" | "dragEnd" | "drop" | "pinch" | "rotate" | "swipe" | "contextMenu" | "scroll" | "agent";
+
+/** A node creation. */
+export interface UiCreateOp {
+  /** Renderer node ID. */
+  readonly id: number;
+  /** Host element kind. */
+  readonly tag: UiHostTag;
+}
+
+/** Text, class or inline style on a node. */
+export interface UiTextOp {
+  /** Renderer node ID. */
+  readonly id: number;
+  /** Text or style declaration. */
+  readonly text: string;
+}
+
+/** A node property. */
+export interface UiPropOp {
+  /** Renderer node ID. */
+  readonly id: number;
+  /** Property name. */
+  readonly name: string;
+  /** Property value. */
+  readonly value: string;
+}
+
+/** A loaded custom UI material and its explicit parameter overrides. */
+export interface UiMaterialBinding {
+  /** A loaded UiMaterial handle. */
+  readonly shader: UiMaterial;
+  /** Named finite scalars or vectors; omitted parameters use tuned defaults. */
+  readonly params?: Readonly<Record<string, number | readonly number[]>>;
+}
+
+/** Set or clear a node's custom material. */
+export interface UiMaterialOp {
+  /** Renderer node ID. */
+  readonly id: number;
+  /** The material, or null to clear it. */
+  readonly material: UiMaterialBinding | null;
+}
+
+/** An event subscription. */
+export interface UiListenOp {
+  /** Renderer node ID. */
+  readonly id: number;
+  /** Event to observe. */
+  readonly event: UiEventKind;
+  /** Subscribe or unsubscribe. */
+  readonly on: boolean;
+}
+
+/** Attach a child; before 4294967295 appends it. */
+export interface UiInsertOp {
+  /** Parent node; zero is the surface. */
+  readonly parent: number;
+  /** Child node. */
+  readonly child: number;
+  /** Sibling to precede, or 4294967295 to append. */
+  readonly before: number;
+}
+
+/** Detach a child. */
+export interface UiRemoveOp {
+  /** Parent node. */
+  readonly parent: number;
+  /** Child node. */
+  readonly child: number;
+}
+
+/** A node identity. */
+export interface UiNodeOp {
+  /** Renderer node ID. */
+  readonly id: number;
+}
+
+/** A component string table. */
+export interface UiStringsOp {
+  /** String table bundle ID. */
+  readonly id: string;
+}
+
+/**
+ * An ordered mutation of the retained tree. A refusal stops application after the preceding mutations.
+ */
+export type UiOp =
+  /** Create a host element. */
+  | ({ readonly op: "create" } & UiCreateOp)
+  /** Create a text leaf. */
+  | ({ readonly op: "createText" } & UiTextOp)
+  /** Set a text leaf. */
+  | ({ readonly op: "setText" } & UiTextOp)
+  /** Set utility classes. */
+  | ({ readonly op: "setClass" } & UiTextOp)
+  /** Set inline style. */
+  | ({ readonly op: "setStyle" } & UiTextOp)
+  /** Set a property. */
+  | ({ readonly op: "setProp" } & UiPropOp)
+  /** Set a custom material without a nested value encoding. */
+  | ({ readonly op: "setMaterial" } & UiMaterialOp)
+  /** Change an event subscription. */
+  | ({ readonly op: "listen" } & UiListenOp)
+  /** Attach a child. */
+  | ({ readonly op: "insert" } & UiInsertOp)
+  /** Detach a child. */
+  | ({ readonly op: "remove" } & UiRemoveOp)
+  /** Free a node. */
+  | ({ readonly op: "release" } & UiNodeOp)
+  /** Create a zero-size anchor. */
+  | ({ readonly op: "placeholder" } & UiNodeOp)
+  /** Register component strings. */
+  | ({ readonly op: "strings" } & UiStringsOp);
+
+/** A UI input event, dispatched by node identity. */
+export interface UiFiredEvent {
+  /** Renderer node ID. */
+  readonly id: number;
+  /** Event kind. */
+  readonly event: UiEventKind;
+  /** Surface pointer x in CSS px. */
+  readonly x: number;
+  /** Surface pointer y in CSS px. */
+  readonly y: number;
+  /** Event key or action name. */
+  readonly key: string;
+  /** Event value. */
+  readonly value: string;
+}
+
+/**
+ * The renderer's OGWire request. Checkpoints are opaque OGWire bytes in Rust, owned and evaluated by TypeScript.
+ */
+export interface UiPatch {
+  /** Mutations in application order. */
+  readonly ops: readonly UiOp[];
+  /** Updated checkpoint, when TS source values changed. */
+  readonly checkpoint: Uint8Array | null;
+  /** A store-only exchange must not instantiate the retained tree or drain its events. */
+  readonly stores: boolean;
+}
+
+/** The OGWire reply, including an operation refusal or a restored presentation checkpoint. */
+export interface UiPatchReply {
+  /** Pending retained-tree events. */
+  readonly events: readonly UiFiredEvent[];
+  /** Empty on success; otherwise the refused operation's reason. */
+  readonly refusal: string;
+  /** A restored checkpoint for TS to apply atomically. */
+  readonly checkpoint: Uint8Array | null;
+}
+
+/** One named source value; derived values are recomputed, not checkpointed. */
+export interface UiStoreValue {
+  /** Stable scope ID. */
+  readonly scope: string;
+  /** Stable store ID. */
+  readonly id: string;
+  /** Serializable source data. */
+  readonly value: unknown;
+}
+
+/** Presentation source values, encoded and restored by the TS signals graph. */
+export interface UiStoreCheckpoint {
+  /** Named source values in stable identity order. */
+  readonly values: readonly UiStoreValue[];
+}
+
 // ── systems ─────────────────────────────────────────────────────
 // Systems the engine ships as TypeScript: game-level code, listed explicitly in GameDesc.systems like the game's own, so the schedule (and dump_world) shows them and nothing runs that the game did not ask for.
 
@@ -41897,7 +42105,7 @@ export declare namespace og {
      */
     function formatNumber(value: number, format?: NumberFormatDesc): string;
     /**
-     * The entry to named svelte/store-compatible presentation data. Rust owns the values and the dependency graph. See docs/ui.md for a worked example.
+     * Named svelte/store-compatible presentation data, owned by TypeScript on the same signals graph as TSX. Only source-value OGWire checkpoints enter Rust; derived callbacks and subscriptions stay in TypeScript.
      *
      * @param world The world that owns the presentation checkpoint.
      * @param id An explicit, nonempty stable scope name.

@@ -233,7 +233,7 @@ fn decode_save(save: &str) -> Result<Save, String> {
         serde_json::from_slice(&body[end..])
             .map_err(|e| format!("invalid UI presentation checkpoint: {e}"))?;
     if let Some(ui) = &ui {
-        ui.validate(None)?;
+        ui.validate()?;
     }
     Ok(Save {
         snapshot: snapshot.to_vec(),

@@ -65,7 +65,6 @@ const LAYERS: &[(&str, &[&str])] = &[
             "og-physics",
             "og-play",
             "og-probe",
-            "og-reactive",
             "og-render",
             "og-rive",
             "og-shared",
@@ -95,7 +94,7 @@ const LAYERS: &[(&str, &[&str])] = &[
 /// The domains made of more than one crate; every other domain crate is
 /// a domain of its own.
 const DOMAINS: &[&[&str]] = &[
-    &["og-reactive", "og-rive", "og-text", "og-ui-next"],
+    &["og-rive", "og-text", "og-ui-next"],
     &["og-video", "og-video-wasm"],
 ];
 

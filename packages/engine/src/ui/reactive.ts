@@ -1,92 +1,83 @@
-import type { UiCollection, UiCollectionDesc, UiReadable, UiScope, UiSource, UiStart, UiStores, UiStoreValues, UiWritable } from "@origingame/engine";
+import type { UiCollection, UiCollectionDesc, UiReadable, UiScope, UiSource, UiStart, UiStores, UiStoreValues, UiWritable, UiStoreCheckpoint } from "@origingame/engine";
 import type { Result } from "../runtime.ts";
-import { decodeUiPatch, encodeUiPatch } from "./reactive-wire.ts";
+import { decodeUiPatchReply, decodeUiStoreCheckpoint, encodeUiPatch, encodeUiStoreCheckpoint } from "../generated/ui-wire.ts";
+import { batch, createMemo, createRenderEffect, createRoot, createSignal, untrack, type Accessor, type Signal } from "./signals.ts";
 
-type Transport = (bytes: Uint8Array) => Uint8Array;
 type Kind = "writable" | "readable" | "derived" | "collection";
-type Callback = { source: UiSource; run: () => unknown };
 type Registration = Map<Scope, Set<string>>;
+const ok = (): Result<void> => ({ ok: true, value: undefined });
 
-function isSource(value: unknown): value is UiSource {
-  return typeof value === "object" && value !== null && "scope" in value && typeof value.scope === "string"
-    && "id" in value && typeof value.id === "string";
-}
-
-function reply(value: unknown): Result<unknown> {
-  if (typeof value === "object" && value !== null && "ok" in value) {
-    if (value.ok === true && "value" in value) return { ok: true, value: value.value };
-    if (value.ok === false && "reason" in value && typeof value.reason === "string") return { ok: false, reason: value.reason };
+/** Copy serializable source data, never a callback, getter or mutable author object. */
+function valueCopy(value: unknown, ancestors = new Set<object>()): unknown {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return value;
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value !== "object" || value === null) throw new Error("store values must be serializable data");
+  if (ancestors.has(value)) throw new Error("cyclic store value");
+  if (!Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null) {
+    throw new Error("store values must be plain objects or arrays");
   }
-  return { ok: false, reason: "invalid UI patch reply" };
+  ancestors.add(value);
+  try {
+    if (Array.isArray(value) && Object.keys(value).length !== value.length) throw new Error("store arrays must be dense");
+    const copy: Record<string, unknown> | unknown[] = Array.isArray(value) ? [] : {};
+    for (const key of Object.keys(value).sort()) {
+      const field = Object.getOwnPropertyDescriptor(value, key)!;
+      if (!("value" in field)) throw new Error("accessors are not store values");
+      Object.defineProperty(copy, key, { value: valueCopy(field.value, ancestors), enumerable: true });
+    }
+    return Object.freeze(copy);
+  } finally { ancestors.delete(value); }
 }
 
-function freezeValue<T>(value: T): T {
-  if (typeof value === "object" && value !== null) {
-    for (const item of Object.values(value)) freezeValue(item);
-    Object.freeze(value);
-  }
-  return value;
-}
+function valueType(value: unknown): string { return value === null ? "null" : Array.isArray(value) ? "array" : typeof value; }
 
-/** Rust owns values and graph edges; this registry owns executable callbacks. */
+/** Named stores and TSX share signals.ts. Rust retains only an opaque checkpoint. */
 export class UiReactor {
   readonly scopes = new Map<string, Scope>();
   readonly handles = new WeakMap<object, Store>();
-  private readonly callbacks = new Map<string, Map<string, Callback>>();
-  private readonly transport: Transport;
-  private draining = false;
-  private evaluating = 0;
-  private subscription = 0;
   private registration: Registration | undefined;
   private managed: Registration = new Map();
   private registrationErrors: string[] | undefined;
-  private readonly subscriptions = new Map<Store, Set<() => void>>();
+  private computing: Set<Store> | undefined;
+  private computationFailed = false;
+  private notifying = false;
+  private dirty = false;
+  private saved = new Map<string, Map<string, unknown>>();
+  private readonly transport: (bytes: Uint8Array) => Uint8Array;
 
-  constructor(transport: Transport) { this.transport = transport; }
+  constructor(transport: (bytes: Uint8Array) => Uint8Array) { this.transport = transport; }
 
   registerPresentation(run: () => void): Result<void> {
     if (this.registration) return { ok: false, reason: "UI registration is already running" };
+    this.flush();
     const current: Registration = new Map();
     this.registration = current;
     this.registrationErrors = [];
-    try { run(); }
-    catch (error) { this.registrationErrors.push(String(error)); }
+    try { run(); } catch (error) { this.registrationErrors.push(String(error)); }
     this.registration = undefined;
-    if (this.registrationErrors.length === 0) {
+    if (!this.registrationErrors.length) {
       for (const [scope, previous] of this.managed) {
-        const next = current.get(scope);
         for (const name of previous) {
-          const store = scope.stores.get(name);
-          if (store && !next?.has(name)) {
-            for (const stop of [...this.subscriptions.get(store) ?? []]) stop();
-            store.stop();
-            this.operation(store.source, { op: "removeSource", source: store.source });
-            this.callbacks.get(scope.id)?.delete(name);
+          if (!current.get(scope)?.has(name)) {
+            scope.stores.get(name)?.dispose();
             scope.stores.delete(name);
           }
         }
       }
       this.managed = current;
-      this.operation({ scope: "registration", id: "complete" }, {
-        op: "registered",
-        sources: [...current].flatMap(([scope, ids]) => [...ids].map(id => ({ scope: scope.id, id }))),
-        mounts: [],
-      });
+      this.changed();
     }
     const errors = this.registrationErrors;
     this.registrationErrors = undefined;
     this.flush();
-    return errors.length ? { ok: false, reason: errors.join("\n") } : { ok: true, value: undefined };
+    return errors.length ? { ok: false, reason: errors.join("\n") } : ok();
   }
 
   note(scope: Scope, id: string): boolean {
     if (!this.registration) return true;
     let seen = this.registration.get(scope);
     if (!seen) this.registration.set(scope, seen = new Set());
-    if (seen.has(id)) {
-      this.error({ scope: scope.id, id }, "duplicate ID within GameDesc.ui registration");
-      return false;
-    }
+    if (seen.has(id)) { this.error({ scope: scope.id, id }, "duplicate ID within GameDesc.ui registration"); return false; }
     seen.add(id);
     return true;
   }
@@ -97,172 +88,129 @@ export class UiReactor {
     return scope;
   }
 
-  send(command: object): Result<unknown> {
-    return this.sendBatch([command])[0]!;
-  }
-
-  private sendBatch(commands: readonly object[]): Result<unknown>[] {
-    const encoded = encodeUiPatch(commands);
-    if (!encoded.ok) {
-      this.send({ op: "fail", reason: encoded.reason });
-      return commands.map(() => encoded);
-    }
-    return this.exchange(encoded.value, commands.length);
-  }
-
-  private exchange(bytes: Uint8Array, count: number): Result<unknown>[] {
-    try {
-      const decoded = decodeUiPatch(this.transport(bytes));
-      if (!decoded.ok) return Array.from({ length: count }, () => decoded);
-      if (Array.isArray(decoded.value) && decoded.value.length === count) return decoded.value.map(reply);
-      const refused = reply(decoded.value);
-      const error: Result<never> = refused.ok ? { ok: false, reason: "invalid UI patch reply count" } : refused;
-      return Array.from({ length: count }, () => error);
-    } catch (error) {
-      return Array.from({ length: count }, () => ({ ok: false, reason: `UI host operation failed: ${String(error)}` }));
-    }
-  }
-
   error<T>(source: UiSource, reason: string): Result<T> {
     const message = `og.ui scope '${source.scope}' store '${source.id}': ${reason}`;
+    if (this.computing) this.computationFailed = true;
     this.scopes.get(source.scope)?.errors.push(message);
     this.registrationErrors?.push(message);
-    this.send({ op: "fail", reason: message });
     return { ok: false, reason: message };
   }
 
-  operation(source: UiSource, command: object): Result<unknown> {
-    const result = this.send(command);
-    return result.ok ? result : this.error(source, result.reason);
+  changed(): void { this.dirty = true; }
+
+  /** Checkpoint exchanges occur at host boundaries, not in store reads, writes or derivations. */
+  flush(): void {
+    const reply = decodeUiPatchReply(this.transport(encodeUiPatch({ ops: [], checkpoint: null, stores: true })));
+    if (reply.refusal) throw new Error(reply.refusal);
+    if (reply.checkpoint) this.restore(decodeUiStoreCheckpoint(reply.checkpoint));
+    if (!this.dirty) return;
+    const values = [...this.scopes.values()].sort((a, b) => a.id < b.id ? -1 : a.id > b.id ? 1 : 0).flatMap(scope =>
+      [...scope.stores.values()].filter(store => store.kind !== "derived").sort((a, b) => a.source.id < b.source.id ? -1 : a.source.id > b.source.id ? 1 : 0)
+        .map(store => ({ ...store.source, value: untrack(store.read) })));
+    const written = decodeUiPatchReply(this.transport(encodeUiPatch({ ops: [], checkpoint: encodeUiStoreCheckpoint({ values }), stores: true })));
+    if (written.refusal) throw new Error(written.refusal);
+    this.dirty = false;
   }
 
-  write(source: UiSource, command: object): Result<void> {
-    // Reentrant subscription writes leave draining to the outer flush.
-    if (this.draining) {
-      const result = this.operation(source, command);
-      return result.ok ? { ok: true, value: undefined } : result;
+  private restore(checkpoint: UiStoreCheckpoint): void {
+    const saved = new Map<string, Map<string, unknown>>();
+    // Validate all values before notifying anyone.
+    for (const entry of checkpoint.values) {
+      let scope = saved.get(entry.scope);
+      if (!scope) saved.set(entry.scope, scope = new Map());
+      if (scope.has(entry.id)) throw new Error("duplicate UI checkpoint identity");
+      scope.set(entry.id, valueCopy(entry.value));
     }
-    const [result, next] = this.sendBatch([command, { op: "next" }]);
-    if (!result!.ok) return this.error(source, result!.reason);
-    this.flush(next);
-    return { ok: true, value: undefined };
-  }
-
-  /** Several writes in one exchange, drained once: the first refusal is the answer, and the other writes still apply. */
-  writeAll(source: UiSource, commands: readonly object[]): Result<void> {
-    let answer: Result<void> = { ok: true, value: undefined };
-    if (commands.length === 0) return answer;
-    if (this.draining) {
-      for (const command of commands) {
-        const result = this.operation(source, command);
-        if (!result.ok && answer.ok) answer = result;
+    for (const scope of this.scopes.values()) {
+      for (const store of scope.stores.values()) {
+        const values = saved.get(scope.id);
+        if (store.kind !== "derived" && values?.has(store.source.id)) store.validate(values.get(store.source.id));
       }
-      return answer;
     }
-    const results = this.sendBatch([...commands, { op: "next" }]);
-    const next = results.pop()!;
-    const refused = results.find(result => !result.ok);
-    if (refused && !refused.ok) answer = this.error(source, refused.reason);
-    this.flush(next);
-    return answer;
-  }
-
-  register(source: UiSource, run: () => unknown): void {
-    let scope = this.callbacks.get(source.scope);
-    if (!scope) this.callbacks.set(source.scope, scope = new Map());
-    scope.set(source.id, { source, run });
-  }
-
-  evaluate(source: UiSource): void {
-    const begin = this.operation(source, { op: "begin", source });
-    if (!begin.ok) return;
-    const callback = this.callbacks.get(source.scope)?.get(source.id);
-    let value: unknown = null;
-    let error: string | null = null;
-    this.evaluating++;
-    try {
-      if (!callback) error = "store callback has not re-registered";
-      else value = callback.run();
-    } catch (caught) { error = String(caught); value = null; }
-    finally { this.evaluating--; }
-    const encoded = encodeUiPatch([{ op: "finish", source, value, error }]);
-    if (!encoded.ok) {
-      this.operation(source, { op: "finish", source, value: null, error: encoded.reason });
-    } else {
-      const result = this.exchange(encoded.value, 1)[0]!;
-      if (!result.ok) this.error(source, result.reason);
-    }
-  }
-
-  flush(first?: Result<unknown>): void {
-    if (this.draining) return;
-    this.draining = true;
-    try {
-      let next = first ?? this.send({ op: "next" });
-      for (;;) {
-        if (!next.ok || next.value === null || !isSource(next.value)) break;
-        this.evaluate(next.value);
-        next = this.send({ op: "next" });
+    this.saved = saved;
+    batch(() => {
+      for (const scope of this.scopes.values()) {
+        for (const store of scope.stores.values()) {
+          if (store.kind === "derived") continue;
+          const value = saved.get(scope.id);
+          store.value.set(value?.has(store.source.id) ? value.get(store.source.id) : store.initial);
+        }
       }
-    } finally { this.draining = false; }
-  }
-
-  read(source: UiSource, fallback: unknown): unknown {
-    for (;;) {
-      const result = this.operation(source, { op: "read", source });
-      if (!result.ok) return fallback;
-      const answer = result.value;
-      if (typeof answer !== "object" || answer === null) {
-        this.error(source, "invalid store reply");
-        return fallback;
-      }
-      if ("evaluate" in answer && isSource(answer.evaluate)) {
-        this.evaluate(answer.evaluate);
-        continue;
-      }
-      if ("value" in answer) return freezeValue(answer.value);
-      this.error(source, "store reply has neither value nor computation");
-      return fallback;
-    }
-  }
-
-  subscribe(store: Store, run: (value: unknown) => void, invalidate: () => void): () => void {
-    store.retain();
-    const source = { scope: store.source.scope, id: `$subscription:${++this.subscription}` };
-    let initial = true;
-    const registered = this.operation(source, { op: "effect", source });
-    if (!registered.ok) { store.release(); return () => {}; }
-    this.register(source, () => {
-      const value = store.read();
-      if (!initial) invalidate();
-      initial = false;
-      run(value);
-      return null;
     });
-    this.evaluate(source);
-    this.flush();
-    let subscribed = true;
-    const unsubscribe = () => {
-      if (!subscribed) return;
-      const result = this.operation(source, { op: "forget", source });
-      if (!result.ok) return;
-      subscribed = false;
-      this.subscriptions.get(store)?.delete(unsubscribe);
-      this.callbacks.get(source.scope)?.delete(source.id);
-      store.release();
-    };
-    let subscriptions = this.subscriptions.get(store);
-    if (!subscriptions) this.subscriptions.set(store, subscriptions = new Set());
-    subscriptions.add(unsubscribe);
-    return unsubscribe;
+    this.dirty = false;
+  }
+
+  initial(source: UiSource, fallback: unknown): unknown {
+    const scope = this.saved.get(source.scope);
+    return scope?.has(source.id) ? scope.get(source.id) : fallback;
+  }
+
+  read(store: Store): unknown {
+    if (this.computing && !this.computing.has(store)) {
+      throw new Error(`undeclared derived input '${store.source.scope}/${store.source.id}'`);
+    }
+    return store.read();
+  }
+
+  compute(store: Store, inputs: readonly Store[], run: () => unknown): unknown {
+    const previous = this.computing;
+    const previousFailed = this.computationFailed;
+    this.computing = new Set(inputs);
+    this.computationFailed = false;
+    try {
+      // Upstream memos enter their own explicit input set when refreshed.
+      for (const input of inputs) input.read();
+      const value = valueCopy(untrack(run));
+      return this.computationFailed ? store.last : value;
+    } catch (error) {
+      this.error(store.source, String(error));
+      return store.last;
+    } finally {
+      this.computing = previous;
+      this.computationFailed = !!previous && (previousFailed || this.computationFailed);
+    }
+  }
+
+  write(store: Store, value: unknown): Result<void> {
+    if (store.disposed) return this.error(store.source, "store has been disposed");
+    if (this.computing || this.notifying) return this.error(store.source, "reentrant store writes are not allowed");
+    try {
+      store.validate(value);
+      const next = valueCopy(value);
+      this.changed();
+      store.value.set(next);
+      return ok();
+    } catch (error) { return this.error(store.source, String(error)); }
   }
 
   readable<T>(store: Store): UiReadable<T> {
     const handle: UiReadable<T> = {
       source: store.source,
-      // T is the declaration's type. The core stores only binary-validated values
-      // written through that declaration; returned objects are immutable copies.
-      subscribe: (run, invalidate = () => {}) => this.subscribe(store, value => run(value as T), invalidate),
+      subscribe: (run, invalidate = () => {}) => {
+        store.retain();
+        let first = true;
+        const dispose = createRoot(stop => {
+          createRenderEffect(() => {
+            const value = this.read(store);
+            untrack(() => {
+              const previous = this.notifying;
+              this.notifying = true;
+              try { if (!first) invalidate(); first = false; run(value as T); }
+              catch (error) { this.error(store.source, String(error)); }
+              finally { this.notifying = previous; }
+            });
+          });
+          return stop;
+        });
+        let active = true;
+        const stop = () => {
+          if (!active) return;
+          active = false;
+          dispose(); store.subscriptions.delete(stop); store.release();
+        };
+        store.subscriptions.add(stop);
+        return stop;
+      },
     };
     this.handles.set(handle, store);
     return handle;
@@ -270,68 +218,64 @@ export class UiReactor {
 
   get<T>(store: UiReadable<T>): T {
     const own = this.handles.get(store);
-    if (own && (this.evaluating || own.kind === "writable" || own.kind === "collection")) return own.read() as T;
-    // A svelte/store subscription synchronously supplies its initial value.
+    if (own && (this.computing || own.kind === "writable" || own.kind === "collection")) return this.read(own) as T;
     let value!: T;
-    const unsubscribe = store.subscribe(next => { value = next; });
-    unsubscribe();
+    const stop = store.subscribe(next => { value = next; });
+    stop();
     return value;
   }
 
   dispose(scope: Scope): Result<void> {
-    const source = { scope: scope.id, id: "dispose" };
-    const idle = this.operation(source, { op: "checkIdle", source });
-    if (!idle.ok) return idle;
-    for (const store of scope.stores.values()) {
-      for (const stop of [...this.subscriptions.get(store) ?? []]) stop();
-      this.subscriptions.delete(store);
-      store.stop();
-    }
-    const result = this.operation(source, { op: "dispose", scope: scope.id });
-    if (!result.ok) return result;
-    this.callbacks.delete(scope.id);
+    if (this.computing || this.notifying) return this.error({ scope: scope.id, id: "dispose" }, "cannot dispose during a store callback");
+    for (const store of scope.stores.values()) store.dispose();
     this.scopes.delete(scope.id);
+    this.saved.delete(scope.id);
     this.managed.delete(scope);
-    this.flush();
-    return { ok: true, value: undefined };
+    this.changed();
+    return ok();
   }
 }
 
 class Store {
+  readonly value: Signal<unknown>;
+  private reader: Accessor<unknown>;
+  private readonly revision = createSignal(0);
+  readonly read = () => { this.revision(); return this.reader(); };
+  last: unknown;
+  inputs: readonly Store[] = [];
+  key: string | undefined;
+  validate: (value: unknown) => void;
+  start: () => void | (() => void) = () => {};
+  readonly subscriptions = new Set<() => void>();
+  private references = 0;
+  private stopCallback: (() => void) | undefined;
+  disposed = false;
+  readonly reactor: UiReactor;
   readonly source: UiSource;
   readonly kind: Kind;
-  readonly reactor: UiReactor;
   readonly initial: unknown;
-  start: () => void | (() => void) = () => {};
-  private stopCallback: (() => void) | undefined;
-  private references = 0;
-
   constructor(reactor: UiReactor, source: UiSource, kind: Kind, initial: unknown) {
     this.reactor = reactor; this.source = source; this.kind = kind; this.initial = initial;
+    this.value = createSignal(reactor.initial(source, initial), { equals: (a, b) => typeof b !== "object" && Object.is(a, b) });
+    this.reader = this.value;
+    this.validate = value => { if (valueType(value) !== valueType(initial)) throw new Error("value has a different store type"); };
+    this.last = initial;
   }
-  read(): unknown { return this.reactor.read(this.source, this.initial); }
-  set(value: unknown): Result<void> {
-    return this.reactor.write(this.source, { op: "set", source: this.source, value, force: typeof value === "object" && value !== null });
-  }
-  retain(): void {
-    if (this.references++ === 0) {
-      try { this.stopCallback = this.start() ?? undefined; }
-      catch (error) { this.reactor.error(this.source, String(error)); }
-    }
-  }
+  setReader(read: Accessor<unknown>): void { this.reader = read; this.revision.update(n => n + 1); }
+  retain(): void { if (this.references++ === 0) this.begin(); }
   release(): void { if (--this.references === 0) this.stop(); }
+  private begin(): void {
+    if (this.disposed) return;
+    try { this.stopCallback = this.start() ?? undefined; }
+    catch (error) { this.reactor.error(this.source, String(error)); }
+  }
   stop(): void {
     const stop = this.stopCallback;
     this.stopCallback = undefined;
     try { stop?.(); } catch (error) { this.reactor.error(this.source, String(error)); }
   }
-  restart(): void {
-    if (this.references > 0) {
-      this.stop();
-      try { this.stopCallback = this.start() ?? undefined; }
-      catch (error) { this.reactor.error(this.source, String(error)); }
-    }
-  }
+  restart(): void { if (this.references > 0) batch(() => { this.stop(); this.begin(); }); }
+  dispose(): void { this.disposed = true; for (const stop of [...this.subscriptions]) stop(); this.stop(); }
 }
 
 class Scope implements UiScope {
@@ -340,32 +284,32 @@ class Scope implements UiScope {
   private readonly reactor: UiReactor;
   readonly id: string;
   constructor(reactor: UiReactor, id: string) { this.reactor = reactor; this.id = id; }
-  private source(id: string): UiSource { return Object.freeze({ scope: this.id, id }); }
 
-  private declare(id: string, kind: Kind, initial: unknown, command: object): Store {
-    const source = this.source(id);
+  private declare(id: string, kind: Kind, initial: unknown): Store {
+    const source = Object.freeze({ scope: this.id, id });
     const existing = this.stores.get(id);
     if (!this.reactor.note(this, id)) return existing ?? new Store(this.reactor, source, kind, initial);
-    if (existing && existing.kind !== kind) {
-      this.reactor.error(source, "store was already declared with a different kind");
+    if (!id || !this.id || id.startsWith("$")) this.reactor.error(source, "scope and store IDs must be nonempty; $ is reserved");
+    if (existing) {
+      if (existing.kind !== kind || valueType(existing.initial) !== valueType(initial)) this.reactor.error(source, "store was already declared with a different kind or value type");
       return existing;
     }
-    if (id.startsWith("$")) this.reactor.error(source, "store IDs beginning with $ are reserved");
-    else this.reactor.operation(source, command);
-    const store = existing ?? new Store(this.reactor, source, kind, initial);
+    let value: unknown = initial;
+    try { if (initial !== undefined) value = valueCopy(initial); } catch (error) { this.reactor.error(source, String(error)); value = null; }
+    const store = new Store(this.reactor, source, kind, value);
     this.stores.set(id, store);
+    this.reactor.changed();
     return store;
   }
 
   writable<T>(id: string, initial: T): UiWritable<T> {
-    const source = this.source(id);
-    const store = this.declare(id, "writable", initial, { op: "signal", source, initial });
+    const store = this.declare(id, "writable", initial);
     const handle: UiWritable<T> = {
       ...this.reactor.readable<T>(store),
-      set: value => store.set(value),
+      set: value => this.reactor.write(store, value),
       update: updater => {
-        try { return store.set(updater(store.read() as T)); }
-        catch (error) { return this.reactor.error(source, String(error)); }
+        try { return this.reactor.write(store, updater(this.reactor.read(store) as T)); }
+        catch (error) { return this.reactor.error(store.source, String(error)); }
       },
     };
     this.reactor.handles.set(handle, store);
@@ -373,35 +317,42 @@ class Scope implements UiScope {
   }
 
   readable<T>(id: string, initial: T, start: UiStart<T> = () => {}): UiReadable<T> {
-    const source = this.source(id);
-    const store = this.declare(id, "readable", initial, { op: "signal", source, initial, readable: true });
-    store.start = () => start(value => { store.set(value); }, update => { store.set(update(store.read() as T)); });
+    const store = this.declare(id, "readable", initial);
+    store.start = () => start(value => { this.reactor.write(store, value); }, update => { this.reactor.write(store, update(this.reactor.read(store) as T)); });
     store.restart();
     return this.reactor.readable<T>(store);
   }
 
   derived<S extends UiStores, T>(id: string, stores: S, compute: (values: UiStoreValues<S>) => T, initial?: T): UiReadable<T> {
-    const source = this.source(id);
-    const inputs: readonly UiReadable<unknown>[] = "subscribe" in stores ? [stores] : stores;
-    const owned = inputs.map(input => this.reactor.handles.get(input));
-    const declaration = { op: "memo", source, inputs: inputs.map(input => input.source), ...(initial === undefined ? {} : { initial }) };
-    const store = this.declare(id, "derived", initial, { ...declaration, inactive: true });
-    this.reactor.register(source, () => {
-      const values = owned.map(input => input?.read());
-      return compute(("subscribe" in stores ? values[0] : values) as UiStoreValues<S>);
-    });
+    const store = this.declare(id, "derived", initial);
+    const sources: readonly UiReadable<unknown>[] = "subscribe" in stores ? [stores] : stores;
+    const inputs = sources.map(input => this.reactor.handles.get(input));
+    const reaches = (input: Store, seen = new Set<Store>()): boolean => {
+      if (input === store) return true;
+      if (seen.has(input)) return false;
+      seen.add(input);
+      return input.inputs.some(next => reaches(next, seen));
+    };
+    if (inputs.some(input => !input || reaches(input))) {
+      this.reactor.error(store.source, "derived inputs must be acyclic named stores from this world");
+      return this.reactor.readable<T>(store);
+    }
+    store.inputs = inputs as Store[];
     store.start = () => {
-      if (owned.some(input => !input)) {
-        this.reactor.error(source, "derived inputs must be named stores from this world");
-        return;
-      }
-      for (const input of owned) input?.retain();
-      this.reactor.operation(source, declaration);
-      this.reactor.flush();
-      return () => {
-        this.reactor.operation(source, { op: "suspend", source });
-        for (const input of owned) input?.release();
-      };
+      const owned = inputs as Store[];
+      for (const input of owned) input.retain();
+      const dispose = createRoot(stop => {
+        store.setReader(createMemo(() => {
+          const next = this.reactor.compute(store, owned, () => {
+            const values = owned.map(input => this.reactor.read(input));
+            return compute(("subscribe" in stores ? values[0] : values) as UiStoreValues<S>);
+          });
+          store.last = next;
+          return next;
+        }, store.last));
+        return stop;
+      });
+      return () => { dispose(); store.setReader(() => store.last); for (const input of owned) input.release(); };
     };
     store.restart();
     return this.reactor.readable<T>(store);
@@ -410,26 +361,59 @@ class Scope implements UiScope {
   get<T>(store: UiReadable<T>): T { return this.reactor.get(store); }
 
   collection<T>(id: string, items: readonly T[], desc?: UiCollectionDesc): UiCollection<T> {
-    const source = this.source(id);
-    const store = this.declare(id, "collection", items, { op: "collection", source, items, key: desc?.key ?? "id" });
-    const reactor = this.reactor;
-    const handle: UiCollection<T> = {
-      ...reactor.readable<readonly T[]>(store),
-      keys: () => {
-        const result = reactor.operation(source, { op: "keys", source });
-        return result.ok && Array.isArray(result.value) && result.value.every(k => typeof k === "string") ? Object.freeze(result.value) : [];
-      },
-      row: key => {
-        const result = reactor.operation(source, { op: "row", source, key });
-        return result.ok ? { ok: true, value: freezeValue(result.value as T) } : result;
-      },
-      insert: (row, before) => reactor.write(source, { op: "insert", source, row, before: before ?? null }),
-      remove: key => reactor.write(source, { op: "remove", source, key }),
-      move: (key, before) => reactor.write(source, { op: "move", source, key, before: before ?? null }),
-      patch: (key, fields) => reactor.write(source, { op: "patch", source, key, fields }),
-      patchAll: rows => reactor.writeAll(source, rows.map(({ key, fields }) => ({ op: "patch", source, key, fields }))),
+    const store = this.declare(id, "collection", items);
+    const requested = desc?.key || "id";
+    const field = store.key ??= requested;
+    if (field !== requested) this.reactor.error(store.source, "collection was already declared with a different key field");
+    const rows = () => this.reactor.read(store) as readonly T[];
+    const keyOf = (row: T): string => {
+      const key = (row as Record<string, unknown> | null)?.[field];
+      if (typeof key !== "string" || !key) throw new Error(`collection rows need a nonempty '${field}' key`);
+      return key;
     };
-    reactor.handles.set(handle, store);
+    const validate = (values: readonly T[]) => {
+      const keys = values.map(keyOf);
+      if (new Set(keys).size !== keys.length) throw new Error("duplicate collection key");
+    };
+    store.validate = value => { if (!Array.isArray(value)) throw new Error("collection values must be arrays"); validate(value as T[]); };
+    try { validate(rows()); } catch (error) { this.reactor.error(store.source, String(error)); }
+    const index = (values: readonly T[], key: string): number => {
+      const at = values.findIndex(row => keyOf(row) === key);
+      if (at < 0) throw new Error(`unknown collection key '${key}'`);
+      return at;
+    };
+    const edit = (run: (values: T[]) => void): Result<void> => {
+      try { const values = [...rows()]; run(values); validate(values); return this.reactor.write(store, values); }
+      catch (error) { return this.reactor.error(store.source, String(error)); }
+    };
+    const handle: UiCollection<T> = {
+      ...this.reactor.readable<readonly T[]>(store),
+      keys: () => Object.freeze(rows().map(keyOf)),
+      row: key => { try { const values = rows(); return { ok: true, value: values[index(values, key)]! }; } catch (error) { return this.reactor.error(store.source, String(error)); } },
+      insert: (row, before) => edit(values => { values.splice(before === undefined ? values.length : index(values, before), 0, row); }),
+      remove: key => edit(values => { values.splice(index(values, key), 1); }),
+      move: (key, before) => edit(values => {
+        if (key === before) { index(values, key); return; }
+        const [row] = values.splice(index(values, key), 1);
+        values.splice(before === undefined ? values.length : index(values, before), 0, row!);
+      }),
+      patch: (key, fields) => edit(values => {
+        const at = index(values, key);
+        const row = values[at]!;
+        const next = { ...row, ...fields };
+        if (keyOf(next) !== key) throw new Error("a patch cannot change a collection key");
+        for (const [name, value] of Object.entries(fields as object)) {
+          if (name in (row as object) && valueType((row as Record<string, unknown>)[name]) !== valueType(value)) throw new Error(`field '${name}' has a different type`);
+        }
+        values[at] = next;
+      }),
+      patchAll: patches => batch(() => {
+        let answer = ok();
+        for (const { key, fields } of patches) { const result = handle.patch(key, fields); if (!result.ok && answer.ok) answer = result; }
+        return answer;
+      }),
+    };
+    this.reactor.handles.set(handle, store);
     return handle;
   }
 

@@ -49,6 +49,7 @@ pub const PARTS: &[&str] = &[
     "ui_feedback.rs",
     "ui_core_draw.rs",
     "ui_reactive.rs",
+    "ui_wire.rs",
     "systems.rs",
     "commands.rs",
     "probe.rs",

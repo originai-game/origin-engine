@@ -3,11 +3,12 @@
 // The renderer compiled TSX calls (crates/og-ui-next/CONVENTIONS.md §JSX
 // compile, §Ops): nsh-jsx turns a host element into `element` + `prop` +
 // `insert` calls on this module, the way NSH's renderer (nsh:rt) takes them.
-// Each call writes ops into one reused buffer per world; `flush` sends the
+// Each call appends IDL ops per world; `flush` sends the OGWire
 // batch through og_engine_ui_patch and dispatches the events of its reply to
 // the handlers by node id. Nodes are plain handles: their state lives in Rust.
 
-import type { World } from "@origingame/engine";
+import type { World, UiOp, UiHostTag, UiEventKind, UiMaterialBinding } from "@origingame/engine";
+import { decodeUiPatchReply, encodeUiPatch } from "../generated/ui-wire.ts";
 import {
   type Accessor,
   createMemo,
@@ -23,10 +24,10 @@ import {
   batch,
 } from "./signals.ts";
 
-const TAGS: Record<string, number> = { view: 0, text: 1, image: 2, scroll: 3, input: 4, icon: 5, line: 6, particles: 7 };
-/** Event codes (§Ops) and the handler props they call. */
+const TAGS: readonly UiHostTag[] = ["view", "text", "image", "scroll", "input", "icon", "line", "particles"];
+/** IDL event names and their handler props. */
 const EVENTS = ["onPress", "onTap", "onPointerDown", "onPointerMove", "onPointerUp", "onWheel", "onFocus", "onBlur", "onKey", "onChange", "onAction", "onLongPress", "onHold", "onDragStart", "onDragMove", "onDragEnd", "onDrop", "onPinch", "onRotate", "onSwipe", "onContextMenu", "onScroll", "onAgent"] as const;
-const EVENT_CODE = new Map<string, number>(EVENTS.map((name, code) => [name, code]));
+const EVENT_KIND = new Map<string, UiEventKind>(EVENTS.map(name => [name, (name[2]!.toLowerCase() + name.slice(3)) as UiEventKind]));
 const APPEND = 0xffff_ffff;
 
 /** A node the renderer made: a handle on the Rust tree's node `id`. */
@@ -54,13 +55,10 @@ export interface UiEvent {
 
 type Transport = (bytes: Uint8Array) => Uint8Array;
 
-const encoder = new TextEncoder();
-const decoder = new TextDecoder();
-
 /**
  * The string tables the bundle's components import (`import "./x.en.strings.ts"`,
  * which the build turns into a call of this), by bundle id: each world's
- * renderer sends them once (op 12), and the host registers them.
+ * renderer sends them once, and the host registers them.
  */
 const tables: string[] = [];
 export function strings(id: string): void {
@@ -69,11 +67,7 @@ export function strings(id: string): void {
 
 /** One world's UI: its op buffer, its ids and its handlers. */
 export class Renderer {
-  private buf = new ArrayBuffer(4096);
-  private view = new DataView(this.buf);
-  private bytes = new Uint8Array(this.buf);
-  private at = 8;
-  private count = 0;
+  private ops: UiOp[] = [];
   private nextId = 1;
   private readonly free: number[] = [];
   private readonly handlers = new Map<number, Map<string, (e: UiEvent) => void>>();
@@ -110,29 +104,8 @@ export class Renderer {
   readonly world: World;
   constructor(transport: Transport, world: World) { this.transport = transport; this.world = world; }
 
-  private room(n: number): void {
-    if (this.at + n <= this.buf.byteLength) return;
-    let size = this.buf.byteLength * 2;
-    while (size < this.at + n) size *= 2;
-    const next = new ArrayBuffer(size);
-    new Uint8Array(next).set(this.bytes.subarray(0, this.at));
-    this.buf = next;
-    this.view = new DataView(next);
-    this.bytes = new Uint8Array(next);
-  }
-  private u8(v: number): void { this.room(1); this.view.setUint8(this.at, v); this.at += 1; }
-  private u32(v: number): void { this.room(4); this.view.setUint32(this.at, v, true); this.at += 4; }
-  private str(s: string): void {
-    // UTF-8 is at most three bytes per UTF-16 unit.
-    this.room(4 + s.length * 3);
-    const { written } = encoder.encodeInto(s, this.bytes.subarray(this.at + 4));
-    this.view.setUint32(this.at, written, true);
-    this.at += 4 + written;
-  }
-  private op(code: number): void { this.count++; this.u8(code); }
-
   /** Whether ops were written since the last flush. */
-  get pending(): boolean { return this.count > 0 || this.orphans.size > 0; }
+  get pending(): boolean { return this.ops.length > 0 || this.orphans.size > 0; }
 
   /** Sends the string tables recorded since the last flush, so a component's `t()` reads them as it is built. */
   sendTables(): void {
@@ -142,11 +115,10 @@ export class Renderer {
   private alloc(): UiNode { return new UiNode(this.free.pop() ?? this.nextId++, this); }
 
   element(tag: string): UiNode {
-    const code = TAGS[tag];
-    if (code === undefined) throw new Error(`og.ui: no host element <${tag}>`);
+    if (!TAGS.includes(tag as UiHostTag)) throw new Error(`og.ui: no host element <${tag}>`);
     const node = this.alloc();
     this.tags.set(node.id, tag);
-    this.op(1); this.u32(node.id); this.u8(code);
+    this.ops.push({ op: "create", id: node.id, tag: tag as UiHostTag });
     if (tag === "scroll") this.scrollbar(node);
     return node;
   }
@@ -160,15 +132,17 @@ export class Renderer {
     const track = this.alloc();
     const thumb = this.alloc();
     this.bars.set(scroll.id, track.id);
-    this.op(1); this.u32(track.id); this.u8(TAGS.view!);
-    this.op(4); this.u32(track.id); this.str("@Scrollbar.track");
-    this.op(6); this.u32(track.id); this.str("pinned"); this.str("true");
-    this.op(6); this.u32(track.id); this.str("role"); this.str("scrollbar");
-    this.op(1); this.u32(thumb.id); this.u8(TAGS.view!);
-    this.op(4); this.u32(thumb.id); this.str("@Scrollbar.thumb");
-    this.op(6); this.u32(thumb.id); this.str("thumb"); this.str(".");
-    this.op(8); this.u32(track.id); this.u32(thumb.id); this.u32(APPEND);
-    this.op(8); this.u32(scroll.id); this.u32(track.id); this.u32(APPEND);
+    this.ops.push(
+      { op: "create", id: track.id, tag: "view" },
+      { op: "setClass", id: track.id, text: "@Scrollbar.track" },
+      { op: "setProp", id: track.id, name: "pinned", value: "true" },
+      { op: "setProp", id: track.id, name: "role", value: "scrollbar" },
+      { op: "create", id: thumb.id, tag: "view" },
+      { op: "setClass", id: thumb.id, text: "@Scrollbar.thumb" },
+      { op: "setProp", id: thumb.id, name: "thumb", value: "." },
+      { op: "insert", parent: track.id, child: thumb.id, before: APPEND },
+      { op: "insert", parent: scroll.id, child: track.id, before: APPEND },
+    );
     this.parents.set(thumb.id, track.id);
     this.parents.set(track.id, scroll.id);
     this.kids.set(track.id, new Set([thumb.id]));
@@ -177,20 +151,20 @@ export class Renderer {
   text(value: string): UiNode {
     const node = this.alloc();
     this.tags.set(node.id, "#text");
-    this.op(2); this.u32(node.id); this.str(value);
+    this.ops.push({ op: "createText", id: node.id, text: value });
     return node;
   }
   placeholder(): UiNode {
     const node = this.alloc();
-    this.op(11); this.u32(node.id);
+    this.ops.push({ op: "placeholder", id: node.id });
     return node;
   }
-  setText(node: UiNode, value: string): void { this.op(3); this.u32(node.id); this.str(value); }
+  setText(node: UiNode, value: string): void { this.ops.push({ op: "setText", id: node.id, text: value }); }
   private emitClass(node: UiNode): void {
     const base = this.baseClass.get(node.id) ?? "";
     const extra = this.listClass.get(node.id) ?? "";
     const combined = base && extra ? `${base} ${extra}` : base || extra;
-    this.op(4); this.u32(node.id); this.str(combined);
+    this.ops.push({ op: "setClass", id: node.id, text: combined });
   }
   setClass(node: UiNode, value: string): void {
     if (value) this.baseClass.set(node.id, value);
@@ -202,17 +176,20 @@ export class Renderer {
     else this.listClass.delete(node.id);
     this.emitClass(node);
   }
-  setStyle(node: UiNode, value: string): void { this.op(5); this.u32(node.id); this.str(value); }
+  setStyle(node: UiNode, value: string): void { this.ops.push({ op: "setStyle", id: node.id, text: value }); }
+  setMaterial(node: UiNode, material: UiMaterialBinding | undefined): void {
+    this.ops.push({ op: "setMaterial", id: node.id, material: material ?? null });
+  }
   setProp(node: UiNode, name: string, value: string): void {
     const bar = name === "scrollbar" ? this.bars.get(node.id) : undefined;
     if (bar !== undefined) {
-      this.op(4); this.u32(bar); this.str(value === "false" ? "@Scrollbar.track hidden" : "@Scrollbar.track");
+      this.ops.push({ op: "setClass", id: bar, text: value === "false" ? "@Scrollbar.track hidden" : "@Scrollbar.track" });
       return;
     }
-    this.op(6); this.u32(node.id); this.str(name); this.str(value);
+    this.ops.push({ op: "setProp", id: node.id, name, value });
   }
   listen(node: UiNode, name: string, handler: ((e: UiEvent) => void) | undefined): void {
-    const code = EVENT_CODE.get(name)!;
+    const event = EVENT_KIND.get(name)!;
     let map = this.handlers.get(node.id);
     if (!map) this.handlers.set(node.id, (map = new Map()));
     let omap = this.owners.get(node.id);
@@ -220,7 +197,7 @@ export class Renderer {
     const had = map.has(name);
     if (handler) { map.set(name, handler); omap.set(name, getOwner()); }
     else { map.delete(name); omap.delete(name); }
-    if (had !== Boolean(handler)) { this.op(7); this.u32(node.id); this.u8(code); this.u8(handler ? 1 : 0); }
+    if (had !== Boolean(handler)) this.ops.push({ op: "listen", id: node.id, event, on: Boolean(handler) });
   }
   insert(parent: number, child: UiNode, before: UiNode | null): void {
     // Text draws only in a <Text>: a bare string child of a View, an Image… is an error, never wrapped.
@@ -228,7 +205,7 @@ export class Renderer {
     if (into !== undefined && into !== "text" && this.tags.get(child.id) === "#text") {
       throw new Error(`og.ui: the text "${child.text ?? ""}" is a bare child of <${into}>: put it in a <Text>`);
     }
-    this.op(8); this.u32(parent); this.u32(child.id); this.u32(before ? before.id : APPEND);
+    this.ops.push({ op: "insert", parent, child: child.id, before: before ? before.id : APPEND });
     const old = this.parents.get(child.id);
     if (old !== undefined) this.kids.get(old)?.delete(child.id);
     this.parents.set(child.id, parent);
@@ -238,7 +215,7 @@ export class Renderer {
     this.orphans.delete(child.id);
   }
   remove(parent: number, child: UiNode): void {
-    this.op(9); this.u32(parent); this.u32(child.id);
+    this.ops.push({ op: "remove", parent, child: child.id });
     this.kids.get(parent)?.delete(child.id);
     this.parents.delete(child.id);
     this.orphans.add(child.id);
@@ -256,8 +233,7 @@ export class Renderer {
     this.orphans.clear();
     this.free.length = 0;
     this.errors.length = 0;
-    this.at = 8;
-    this.count = 0;
+    this.ops.length = 0;
   }
   private forget(id: number): void {
     for (const kid of this.kids.get(id) ?? []) this.forget(kid);
@@ -281,19 +257,16 @@ export class Renderer {
     if (this.flushing) return;
     this.flushing = true;
     try {
-      for (; this.tablesSent < tables.length; this.tablesSent++) { this.op(12); this.str(tables[this.tablesSent]!); }
+      for (; this.tablesSent < tables.length; this.tablesSent++) this.ops.push({ op: "strings", id: tables[this.tablesSent]! });
       for (let round = 0; round < 16; round++) {
-        for (const id of this.orphans) { this.op(10); this.u32(id); this.forget(id); }
+        for (const id of this.orphans) { this.ops.push({ op: "release", id }); this.forget(id); }
         this.orphans.clear();
-        this.bytes.set([0x4f, 0x47, 0x4f, 0x50]); // OGOP
-        this.view.setUint32(4, this.count, true);
-        const reply = this.transport(this.bytes.subarray(0, this.at));
-        this.at = 8;
-        this.count = 0;
+        const reply = this.transport(encodeUiPatch({ ops: this.ops, checkpoint: null, stores: false }));
+        this.ops.length = 0;
         const dispatched = this.events(reply);
-        if (!dispatched || this.count === 0) return;
+        if (!dispatched || this.ops.length === 0) return;
       }
-      if (this.count > 0) {
+      if (this.ops.length > 0) {
         this.errors.push("og.ui: UI event dispatch exceeded 16 flush rounds with pending ops");
       }
     } finally {
@@ -303,26 +276,14 @@ export class Renderer {
 
   /** Runs the reply's handlers; whether there were any. */
   private events(reply: Uint8Array): boolean {
-    const v = new DataView(reply.buffer, reply.byteOffset, reply.byteLength);
-    const magic = decoder.decode(reply.subarray(0, 4));
-    if (magic === "OGER") {
-      this.errors.push(decoder.decode(reply.subarray(4)));
+    const decoded = decodeUiPatchReply(reply);
+    if (decoded.refusal) {
+      this.errors.push(decoded.refusal);
       return false;
     }
-    if (magic !== "OGEV") {
-      this.errors.push("og.ui: the host's reply to an op batch is not OGEV or OGER");
-      return false;
-    }
-    let at = 4;
-    const n = v.getUint32(at, true); at += 4;
-    const str = () => { const len = v.getUint32(at, true); at += 4; const s = decoder.decode(reply.subarray(at, at + len)); at += len; return s; };
     const due: [(e: UiEvent) => void, unknown, UiEvent][] = [];
-    for (let i = 0; i < n; i++) {
-      const id = v.getUint32(at, true); at += 4;
-      const code = v.getUint8(at); at += 1;
-      const x = v.getFloat32(at, true), y = v.getFloat32(at + 4, true); at += 8;
-      const key = str(), value = str();
-      const name = EVENTS[code];
+    for (const { id, event, x, y, key, value } of decoded.events) {
+      const name = `on${event[0]!.toUpperCase()}${event.slice(1)}`;
       const handler = name && this.handlers.get(id)?.get(name);
       if (handler) due.push([handler, this.owners.get(id)?.get(name), { world: this.world, type: name.slice(2).toLowerCase(), x, y, key, value }]);
     }
@@ -374,7 +335,7 @@ export function prop(node: UiNode, name: string, value: unknown): void {
     return;
   }
   if (name === "style") { ui.setStyle(node, styleText(value)); return; }
-  if (name === "material") { ui.setProp(node, name, value == null ? "" : JSON.stringify(value)); return; }
+  if (name === "material") { ui.setMaterial(node, value as UiMaterialBinding | undefined); return; }
   if (name === "onAction") {
     // Input actions where focus is: their names as one prop, one listener.
     const actions = (value ?? {}) as Record<string, ((e: UiEvent) => void) | undefined>;
@@ -383,7 +344,7 @@ export function prop(node: UiNode, name: string, value: unknown): void {
     ui.listen(node, "onAction", names.length ? (e) => actions[e.key]?.(e) : undefined);
     return;
   }
-  if (EVENT_CODE.has(name)) { ui.listen(node, name, typeof value === "function" ? (value as (e: UiEvent) => void) : undefined); return; }
+  if (EVENT_KIND.has(name)) { ui.listen(node, name, typeof value === "function" ? (value as (e: UiEvent) => void) : undefined); return; }
   ui.setProp(node, name, scalar(value));
 }
 

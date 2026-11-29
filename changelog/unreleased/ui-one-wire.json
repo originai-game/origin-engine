@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "og_engine_ui_patch",
+      "change": "UI mutations, events, refusals, checkpoints and custom material bindings use IDL-generated OGWire. The OGOP, OGEV, OGER and reactive-wire protocols are removed.",
+      "fix": "Rebuild TSX games against this engine. Host integrations must send UiPatch and read UiPatchReply through the generated OGWire endpoints; send material as setMaterial with a UiMaterialBinding, not a JSON property string."
+    }
+  ]
+}

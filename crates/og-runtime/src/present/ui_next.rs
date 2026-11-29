@@ -1,13 +1,11 @@
 //! og-ui's new core behind the runtime's UI entry points: the TSX
 //! renderer's op batches build its tree (`og.ui` ops), and the game's
-//! store operations (`og.ui.scope`) go to the store here, a reactive
-//! session that keeps the values, answers the reads and goes into
-//! checkpoints. At the end of the UI's tick the tree takes the frame's
+//! presentation sources stay in TypeScript; this host retains only their
+//! opaque OGWire checkpoint. At the end of the UI's tick the tree takes the frame's
 //! input, lays out and paints into its arena, which the render scene's
 //! paint pass draws at the UI's layer (`widgets::emit`).
 
 use crate::host::wire;
-use og_reactive::reactive::session::Session;
 use og_ui_next::pack::{Pack, Scheme};
 use og_ui_next::tree::{Resolve, Tree};
 use serde_json::{Map, Value, json};
@@ -71,8 +69,9 @@ pub(crate) struct Next {
     haptics_table: Rc<og_ui_next::tree::HapticTable>,
     /// Warnings of a build an op batch made, for the tick's end.
     held: Vec<String>,
-    /// The game's stores: their values, reads and checkpoints.
-    pub(crate) store: Session,
+    /// Opaque OGWire presentation checkpoint; values and graph live in TS.
+    pub(crate) store: Vec<u8>,
+    pub(crate) store_restored: bool,
     /// What the tree last painted (og-draw's arena), swapped into the
     /// render scene when it is newer (`widgets::emit`); its generation is
     /// counted here, across trees.
@@ -171,7 +170,8 @@ impl Next {
             sounds: Rc::default(),
             haptics_table: Rc::default(),
             held: Vec::new(),
-            store: Session::default(),
+            store: Vec::new(),
+            store_restored: false,
             paint: og_render::paint::Paint::default(),
             spans: Spans::default(),
             font: false,
@@ -191,12 +191,6 @@ impl Next {
             zones: Vec::new(),
             unit: 1.0,
         }
-    }
-
-    /// The UI patch batch `bytes`, applied to the store: the replies in
-    /// order.
-    pub(crate) fn patch(&mut self, bytes: &[u8]) -> Vec<u8> {
-        self.store.apply(bytes)
     }
 
     /// Makes the tree when there is none: its documents' mounts
@@ -243,19 +237,24 @@ impl Next {
     /// build while the game loads and the first frame only lays out and
     /// paints. The reply is the events since the last batch, or the
     /// refusal of an op.
-    pub(crate) fn ops(&mut self, engine: u32, bytes: &[u8]) -> Vec<u8> {
+    pub(crate) fn ops(
+        &mut self,
+        engine: u32,
+        ops: &[og_api::wire::UiOp],
+    ) -> og_api::wire::UiPatchReply {
         self.dark = settings_of(engine).dark;
         self.build(engine, &crate::author::probe::now_ms);
         let tree = self.tree.as_mut().expect("built above");
-        let mut out = Vec::new();
-        match tree.apply(bytes) {
-            Ok(()) => tree.take_events(&mut out),
-            Err(e) => {
-                out.extend_from_slice(og_ui_next::tree::REFUSED);
-                out.extend_from_slice(e.as_bytes());
-            }
+        match tree.apply(ops) {
+            Ok(()) => og_api::wire::UiPatchReply {
+                events: tree.take_events(),
+                ..Default::default()
+            },
+            Err(refusal) => og_api::wire::UiPatchReply {
+                refusal,
+                ..Default::default()
+            },
         }
-        out
     }
 
     /// The characters the tree's texts drew that no face has, so an
@@ -704,11 +703,19 @@ impl Next {
 
 /// The binary, host-neutral retained UI protocol.
 pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
+    let patch = match og_api::wire::decode::<og_api::wire::UiPatch>(Some(bytes), "UI patch") {
+        Ok(patch) => patch,
+        Err(refusal) => {
+            return og_api::wire::encode_value(&og_api::wire::UiPatchReply {
+                refusal,
+                ..Default::default()
+            });
+        }
+    };
     match crate::engine::engine(world) {
         // A world: the TS renderer's ops and the game's stores.
         Ok(eng) => {
-            let ops = bytes.strip_prefix(og_ui_next::tree::MAGIC);
-            if ops.is_some() {
+            if !patch.stores {
                 eng.render
                     .borrow_mut()
                     .ui_next
@@ -726,24 +733,37 @@ pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
                 } = &mut *rs;
                 let next = ui_next.get_or_insert_with(|| Box::new(Next::new()));
                 next.sync_materials(ui_draw, scene);
-                // The TS renderer's op batches, beside the store's commands.
-                match ops {
-                    Some(ops) => {
-                        let reply = next.ops(world, ops);
-                        (reply, next.take_strings())
-                    }
-                    None => (next.patch(bytes), Vec::new()),
+                if patch.stores {
+                    let checkpoint = if next.store_restored {
+                        next.store_restored = false;
+                        Some(next.store.clone())
+                    } else {
+                        if let Some(checkpoint) = patch.checkpoint {
+                            next.store = checkpoint;
+                        }
+                        None
+                    };
+                    (
+                        og_api::wire::UiPatchReply {
+                            checkpoint,
+                            ..Default::default()
+                        },
+                        Vec::new(),
+                    )
+                } else {
+                    let reply = next.ops(world, &patch.ops);
+                    (reply, next.take_strings())
                 }
             };
             // Its components' string tables, registered once the render
             // state is free (a table's locale may load its fonts).
             crate::bind::i18n::component_tables(&eng, tables);
-            reply
+            og_api::wire::encode_value(&reply)
         }
-        Err(reason) => og_reactive::reactive::wire::encode(&serde_json::json!({
-            "ok": false, "reason": reason
-        }))
-        .expect("bounded error reply"),
+        Err(refusal) => og_api::wire::encode_value(&og_api::wire::UiPatchReply {
+            refusal,
+            ..Default::default()
+        }),
     }
 }
 

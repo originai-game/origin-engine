@@ -69,7 +69,25 @@ Lengths are CSS pixels of the play surface (origin top left, y down), the unit o
 | [`UiSource`](ui/type-UiSource.md) | interface |  | A store's stable checkpoint identity. |
 | [`UiCollectionDesc`](ui/type-UiCollectionDesc.md) | struct |  | A keyed collection's identity rule. |
 | [`UiScope`](ui/type-UiScope.md) | interface |  | Named presentation stores for one world, following the svelte/store contract: the TSX UI reads them. |
-| [`og.ui.scope`](ui/fn-scope.md) | function | `(world: World, id: string): UiScope` | The entry to named svelte/store-compatible presentation data. |
+| [`og.ui.scope`](ui/fn-scope.md) | function | `(world: World, id: string): UiScope` | Named svelte/store-compatible presentation data, owned by TypeScript on the same signals graph as TSX. |
+| [`UiHostTag`](ui/type-UiHostTag.md) | enum |  | A retained UI node kind. |
+| [`UiEventKind`](ui/type-UiEventKind.md) | enum |  | Events dispatched by the retained UI to TSX handlers. |
+| [`UiCreateOp`](ui/type-UiCreateOp.md) | struct |  | A node creation. |
+| [`UiTextOp`](ui/type-UiTextOp.md) | struct |  | Text, class or inline style on a node. |
+| [`UiPropOp`](ui/type-UiPropOp.md) | struct |  | A node property. |
+| [`UiMaterialBinding`](ui/type-UiMaterialBinding.md) | struct |  | A loaded custom UI material and its explicit parameter overrides. |
+| [`UiMaterialOp`](ui/type-UiMaterialOp.md) | struct |  | Set or clear a node's custom material. |
+| [`UiListenOp`](ui/type-UiListenOp.md) | struct |  | An event subscription. |
+| [`UiInsertOp`](ui/type-UiInsertOp.md) | struct |  | Attach a child; before 4294967295 appends it. |
+| [`UiRemoveOp`](ui/type-UiRemoveOp.md) | struct |  | Detach a child. |
+| [`UiNodeOp`](ui/type-UiNodeOp.md) | struct |  | A node identity. |
+| [`UiStringsOp`](ui/type-UiStringsOp.md) | struct |  | A component string table. |
+| [`UiOp`](ui/type-UiOp.md) | union |  | An ordered mutation of the retained tree. |
+| [`UiFiredEvent`](ui/type-UiFiredEvent.md) | struct |  | A UI input event, dispatched by node identity. |
+| [`UiPatch`](ui/type-UiPatch.md) | struct |  | The renderer's OGWire request. |
+| [`UiPatchReply`](ui/type-UiPatchReply.md) | struct |  | The OGWire reply, including an operation refusal or a restored presentation checkpoint. |
+| [`UiStoreValue`](ui/type-UiStoreValue.md) | struct |  | One named source value; derived values are recomputed, not checkpointed. |
+| [`UiStoreCheckpoint`](ui/type-UiStoreCheckpoint.md) | struct |  | Presentation source values, encoded and restored by the TS signals graph. |
 
 ## Column kinds
 

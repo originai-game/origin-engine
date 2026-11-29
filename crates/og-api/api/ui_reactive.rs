@@ -82,7 +82,7 @@ pub trait UiScope {
     fn dispose() -> Result<Void>;
 }
 
-/// The entry to named svelte/store-compatible presentation data. Rust owns the values and the dependency graph. See docs/ui.md for a worked example.
+/// Named svelte/store-compatible presentation data, owned by TypeScript on the same signals graph as TSX. Only source-value OGWire checkpoints enter Rust; derived callbacks and subscriptions stay in TypeScript.
 #[og::host(false)]
 pub fn scope(
     /// The world that owns the presentation checkpoint.

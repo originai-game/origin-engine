@@ -298,6 +298,7 @@ Binding symbol `og_engine_probe_snapshot` · publish builds: dropped
 
 ```rust
 /// Snapshot the whole world in the running process.
+#[og::custom]
 fn snapshot() -> Option<SnapshotInfo>;
 ```
 
@@ -331,7 +332,7 @@ fn restore(
 ) -> bool;
 ```
 
-<sub>Module `probe` line 1403</sub>
+<sub>Module `probe` line 1404</sub>
 
 <a id="member-EngineProbe-dump"></a>
 
@@ -363,7 +364,7 @@ fn dump(
 ) -> Option<DumpResult>;
 ```
 
-<sub>Module `probe` line 1410</sub>
+<sub>Module `probe` line 1411</sub>
 
 <a id="member-EngineProbe-commands"></a>
 
@@ -392,7 +393,7 @@ fn commands(
 ) -> Option<CommandsReport>;
 ```
 
-<sub>Module `probe` line 1419</sub>
+<sub>Module `probe` line 1420</sub>
 
 <a id="member-EngineProbe-listen"></a>
 
@@ -422,7 +423,7 @@ fn listen(
 ) -> Option<Heard>;
 ```
 
-<sub>Module `probe` line 1425</sub>
+<sub>Module `probe` line 1426</sub>
 
 <a id="member-EngineProbe-memory"></a>
 
@@ -444,7 +445,7 @@ Binding symbol `og_engine_probe_memory` · publish builds: dropped
 fn memory() -> Option<ProbeMemory>;
 ```
 
-<sub>Module `probe` line 1432</sub>
+<sub>Module `probe` line 1433</sub>
 
 <a id="member-EngineProbe-describe"></a>
 
@@ -473,7 +474,7 @@ fn describe(
 ) -> Description;
 ```
 
-<sub>Module `probe` line 1435</sub>
+<sub>Module `probe` line 1436</sub>
 
 <a id="member-EngineProbe-expect"></a>
 
@@ -502,7 +503,7 @@ fn expect(
 ) -> ExpectResult;
 ```
 
-<sub>Module `probe` line 1441</sub>
+<sub>Module `probe` line 1442</sub>
 
 <a id="member-EngineProbe-expectations"></a>
 
@@ -523,7 +524,7 @@ Binding symbol `og_engine_probe_expectations` · publish builds: dropped
 fn expectations() -> ExpectReport;
 ```
 
-<sub>Module `probe` line 1447</sub>
+<sub>Module `probe` line 1448</sub>
 
 <a id="member-EngineProbe-assertions"></a>
 
@@ -552,7 +553,7 @@ fn assertions(
 ) -> AssertReport;
 ```
 
-<sub>Module `probe` line 1449</sub>
+<sub>Module `probe` line 1450</sub>
 
 <a id="member-EngineProbe-assertionEvents"></a>
 
@@ -573,7 +574,7 @@ Binding symbol `og_engine_probe_assertion_events` · publish builds: dropped
 fn assertionEvents() -> AssertEvents;
 ```
 
-<sub>Module `probe` line 1455</sub>
+<sub>Module `probe` line 1456</sub>
 
 <a id="member-EngineProbe-observe"></a>
 
@@ -606,7 +607,7 @@ fn observe(
 ) -> Json;
 ```
 
-<sub>Module `probe` line 1457</sub>
+<sub>Module `probe` line 1458</sub>
 
 <a id="member-EngineProbe-pickUi"></a>
 
@@ -640,7 +641,7 @@ fn pickUi(
 ) -> Option<UiPickElement>;
 ```
 
-<sub>Module `probe` line 1466</sub>
+<sub>Module `probe` line 1467</sub>
 
 <a id="member-EngineProbe-ui"></a>
 
@@ -673,7 +674,7 @@ fn ui(
 ) -> UiTreeResult;
 ```
 
-<sub>Module `probe` line 1476</sub>
+<sub>Module `probe` line 1477</sub>
 
 <a id="member-EngineProbe-uiAct"></a>
 
@@ -704,7 +705,7 @@ fn uiAct(
 ) -> UiActResult;
 ```
 
-<sub>Module `probe` line 1484</sub>
+<sub>Module `probe` line 1485</sub>
 
 <a id="member-EngineProbe-logs"></a>
 
@@ -733,7 +734,7 @@ fn logs(
 ) -> ProbeLogs;
 ```
 
-<sub>Module `probe` line 1490</sub>
+<sub>Module `probe` line 1491</sub>
 
 <a id="member-EngineProbe-set"></a>
 
@@ -764,7 +765,7 @@ fn set(
 ) -> ProbeSetResult;
 ```
 
-<sub>Module `probe` line 1496</sub>
+<sub>Module `probe` line 1497</sub>
 
 <a id="member-EngineProbe-get"></a>
 
@@ -792,4 +793,4 @@ fn get(
 ) -> ProbeGetResult;
 ```
 
-<sub>Module `probe` line 1503</sub>
+<sub>Module `probe` line 1504</sub>

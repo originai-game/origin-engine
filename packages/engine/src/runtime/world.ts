@@ -89,6 +89,7 @@ export const worldCustom: Custom["World"] = {
     return { ok: true, value: r ? recordHandle(world, r) : jsonResource(world, resource as Token, answer.value) };
   },
   snapshot(world, desc) {
+    uiReactors.get(world.id)?.flush();
     const d = desc as { with?: readonly Token[]; resources?: readonly Token[] } | undefined;
     const wire = d && { with: (d.with ?? []).map((t) => t.name), resources: (d.resources ?? []).map((t) => t.name) };
     return decodeWire(abi().og_world_snapshot(world.id, encodeWireOpt(wire)));
@@ -225,6 +226,7 @@ export function uiReactor(world: { readonly id: number }): UiReactor {
   if (!reactor) {
     reactor = new UiReactor(bytes => abi().og_engine_ui_patch(world.id, bytes));
     uiReactors.set(world.id, reactor);
+    reactor.flush();
   }
   return reactor;
 }

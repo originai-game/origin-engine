@@ -10,6 +10,10 @@ import { fileURLToPath } from "node:url";
 import { cookProject, ogBin } from "./support/og-bin.ts";
 import { probeRequest } from "../shell/page.ts";
 import { createWire, WireError } from "../shell/wire.ts";
+import { og } from "@origingame/engine";
+import type { World } from "@origingame/engine";
+import { loadNativeHost } from "../src/node/index.ts";
+import { createEngine, type GameToken } from "../src/runtime.ts";
 
 declare const Bun: {
   spawn(cmd: string[], o: { cwd: string; env: Record<string, string | undefined>; stdout: "pipe"; stderr: "pipe" }): { stdout: ReadableStream<Uint8Array>; stderr: ReadableStream<Uint8Array>; kill(): void; exited: Promise<number> };
@@ -23,6 +27,46 @@ const env = { ...process.env, OG_BIN: ogBin(), OG_ENGINE_PACKAGE: pkg, OG_RENDER
 
 interface UiNode { ref: string; role: string; name: string; states: string[]; actions: string[]; id?: string; agent?: string[]; rect: { x: number; y: number; width: number; height: number } }
 interface UiTree { ok: boolean; focus: string; nodes: UiNode[] }
+
+test("named source checkpoints restore atomically and hydrate a fresh world's TS stores", () => {
+  loadNativeHost();
+  const token = og.game({});
+  const start = () => {
+    const made = createEngine(token as unknown as GameToken);
+    if (!made.ok) throw new Error(made.reason);
+    return made.value;
+  };
+  const engine = start();
+  const fresh = start();
+  try {
+    const scope = og.ui.scope(engine.world as unknown as World, "hud");
+    const a = scope.writable("a", 2), b = scope.writable("b", 7);
+    const total = scope.derived("total", [a, b] as const, ([x, y]) => x * 100 + y);
+    const rows = scope.collection("rows", [{ id: "b" }, { id: "a" }]);
+    const seen: number[] = [];
+    const stop = total.subscribe(value => seen.push(value));
+    a.set(4); b.set(9);
+    const saved = engine.world.snapshot();
+    if (!saved.ok) throw new Error(saved.reason);
+    a.set(6); b.set(1);
+    const snap = engine.probe.snapshot();
+    if (!snap) throw new Error("no probe snapshot");
+    a.set(8); b.set(3); rows.move("a", "b");
+    seen.length = 0;
+    expect(engine.world.restore(saved.value).ok).toBe(true);
+    expect(seen).toEqual([409]);
+    expect(rows.keys()).toEqual(["b", "a"]);
+    a.set(8); b.set(3);
+    expect(scope.get(total)).toBe(803);
+    expect(engine.probe.restore(snap.id)).toBe(true);
+    expect(scope.get(total)).toBe(601);
+    expect(fresh.world.restore(saved.value).ok).toBe(true);
+    const hydrated = og.ui.scope(fresh.world as unknown as World, "hud");
+    expect(hydrated.get(hydrated.writable("a", 0))).toBe(4);
+    expect(hydrated.collection<{ id: string }>("rows", []).keys()).toEqual(["b", "a"]);
+    stop();
+  } finally { fresh.destroy(); engine.destroy(); }
+});
 
 test("a composed primitive answers keys, pad, pointer and role/name through the probe, and its UI state restores", async () => {
   cookProject(game, repo);

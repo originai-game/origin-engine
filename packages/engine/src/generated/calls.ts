@@ -375,7 +375,7 @@ export class EngineProbe extends RuntimeProbe {
     return decodeWire(abi().og_engine_probe_reload(this.#handle));
   }
   snapshot(): unknown {
-    return decodeWire(abi().og_engine_probe_snapshot(this.#handle));
+    return custom.EngineProbe.snapshot(this);
   }
   restore(id: string): unknown {
     return custom.EngineProbe.restore(this, id);
@@ -1062,6 +1062,7 @@ export const og = Object.freeze({
 /** The members the IDL marks `custom`, by module or owner: src/runtime/custom.ts implements each. */
 export interface Custom {
   readonly EngineProbe: {
+    snapshot(self: EngineProbe): unknown;
     restore(self: EngineProbe, id: string): unknown;
   };
   readonly Rng: {

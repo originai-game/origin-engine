@@ -26,8 +26,6 @@ zmij = "1"
 og-physics = { path = "../og-physics" }
 og-play = { path = "../og-play" }
 og-audio = { path = "../og-audio" }
-# The reactive session and its wire format, which the new core's stores use.
-og-reactive = { path = "../og-reactive" }
 # og-ui's new core: every document runs on it.
 og-ui-model = { path = "../og-ui-model" }
 og-ui-next = { path = "../og-ui-next" }

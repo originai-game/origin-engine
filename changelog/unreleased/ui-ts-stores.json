@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "og.ui.scope",
+      "change": "Named presentation stores run on the TypeScript signals graph. Presentation checkpoints contain source values as OGWire; Rust reactive stores and expression bindings are removed. Saves and presentation checkpoints from other engine builds are not supported.",
+      "fix": "Keep using scope.writable, readable, derived and collection with stable IDs and synchronous callbacks. Rebuild the game and take fresh saves with this engine; do not access Rust store internals or expression bindings."
+    }
+  ]
+}

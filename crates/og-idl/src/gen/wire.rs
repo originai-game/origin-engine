@@ -830,6 +830,9 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
         ix,
         wanted: BTreeSet::new(),
     };
+    for name in UI_WIRE_ROOTS {
+        g.want(None, &TypeRef::named(name));
+    }
     // The lifecycle create call transports JSON rather than a game binding's
     // parameter. Its startup payload still has one IDL type for both hosts.
     g.want(None, &TypeRef::named("ProjectStartup"));
@@ -927,5 +930,26 @@ pub fn wire_rs(ix: &Index<'_>) -> String {
         let _ = writeln!(out, "    }}\n    pub use self::{mod_name}::*;\n");
     }
     let _ = writeln!(out, "}}");
+    out
+}
+
+/// Lifecycle batches not reached through a public game binding.
+const UI_WIRE_ROOTS: &[&str] = &["UiPatch", "UiPatchReply", "UiStoreCheckpoint"];
+
+/// Typed TS entry points use the same OGWire codec as generated game calls.
+pub fn wire_ts(_: &Index<'_>) -> String {
+    let mut out = format!(
+        "// {GENERATED_BY}\nimport type * as Api from \"@origingame/engine\";\nimport {{ encodeWire, decodeWire }} from \"../runtime/wire.ts\";\n"
+    );
+    for name in UI_WIRE_ROOTS {
+        let _ = writeln!(
+            out,
+            "export const encode{name} = (value: Api.{name}): Uint8Array => encodeWire(value);"
+        );
+        let _ = writeln!(
+            out,
+            "export const decode{name} = (bytes: Uint8Array): Api.{name} => decodeWire<Api.{name}>(bytes);"
+        );
+    }
     out
 }

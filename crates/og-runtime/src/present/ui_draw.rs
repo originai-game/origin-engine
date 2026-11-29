@@ -54,34 +54,19 @@ impl UiDrawState {
 /// Resolve the public binding once on a prop change, or after tuning/reload.
 pub(super) fn resolve_material(
     assets: &MaterialAssets,
-    text: &str,
+    binding: &og_api::wire::UiMaterialBinding,
 ) -> Result<og_render::paint::PaintMaterial, String> {
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Binding {
-        shader: f64,
-        #[serde(default)]
-        params: BTreeMap<String, Value>,
-    }
-    let binding: Binding =
-        serde_json::from_str(text).map_err(|e| format!("UI material binding: {e}"))?;
-    let (handle, shader, defaults) = crate::world::assets::index_of(binding.shader)
+    let (handle, shader, defaults) = crate::world::assets::index_of(binding.shader as f64)
         .and_then(|i| assets.get(i))
         .ok_or("UI material binding: shader is not a loaded UiMaterial")?;
     let mut params = *defaults;
-    for (name, value) in binding.params {
+    for (name, value) in binding.params.iter().flatten() {
         let (slot, kind) = shader
-            .param(&name)
+            .param(name)
             .ok_or_else(|| format!("UI material '{}': unknown parameter '{name}'", shader.name))?;
         let values = match value {
-            Value::Number(_) if kind.count() == 1 => vec![value],
-            Value::Array(values) => values,
-            _ => {
-                return Err(format!(
-                    "UI material '{name}' takes {} finite numbers",
-                    kind.count()
-                ));
-            }
+            og_api::wire::OneOf::A(value) => std::slice::from_ref(value),
+            og_api::wire::OneOf::B(values) => values.as_slice(),
         };
         if values.len() != kind.count() {
             return Err(format!(
@@ -90,9 +75,7 @@ pub(super) fn resolve_material(
             ));
         }
         for (dest, value) in params[slot].iter_mut().zip(values) {
-            *dest = value
-                .as_f64()
-                .map(|v| v as f32)
+            *dest = Some(*value as f32)
                 .filter(|n| n.is_finite())
                 .ok_or_else(|| format!("UI material '{name}' takes finite numbers"))?;
         }

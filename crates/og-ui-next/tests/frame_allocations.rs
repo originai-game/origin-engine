@@ -6,41 +6,15 @@
 //! back for a new one to reuse (1420 a frame: every new number shaped and
 //! painted into empty vectors).
 
+use og_api::wire::UiHostTag;
 use og_ui_next::icons::IconAtlas;
 use og_ui_next::tree::{AnchorTarget, Sighting, Tree};
+mod support;
+use support::Batch;
 
 #[global_allocator]
 static HEAP: og_core::alloc::Counting<std::alloc::System> =
     og_core::alloc::Counting(std::alloc::System);
-
-#[derive(Default)]
-struct Batch(Vec<u8>, u32);
-
-impl Batch {
-    fn op(&mut self, code: u8) -> &mut Self {
-        self.1 += 1;
-        self.0.push(code);
-        self
-    }
-    fn u32(&mut self, v: u32) -> &mut Self {
-        self.0.extend_from_slice(&v.to_le_bytes());
-        self
-    }
-    fn u8(&mut self, v: u8) -> &mut Self {
-        self.0.push(v);
-        self
-    }
-    fn str(&mut self, s: &str) -> &mut Self {
-        self.u32(s.len() as u32);
-        self.0.extend_from_slice(s.as_bytes());
-        self
-    }
-    fn bytes(&self) -> Vec<u8> {
-        let mut out = self.1.to_le_bytes().to_vec();
-        out.extend_from_slice(&self.0);
-        out
-    }
-}
 
 /// DamageNumbers' class, as hud/damage-numbers.tsx gives each number.
 const DAMAGE: &str = "-translate-x-1/2 animate-float text-[1.286rem] font-bold tabular-nums whitespace-nowrap text-fg text-shadow-tag";
@@ -49,26 +23,23 @@ const DAMAGE: &str = "-translate-x-1/2 animate-float text-[1.286rem] font-bold t
 /// the root.
 fn spawn(b: &mut Batch, k: u32) {
     let (p, l) = (100_000 + k * 2, 100_001 + k * 2);
-    b.op(1).u32(p).u8(1);
-    b.op(4).u32(p).str(DAMAGE);
-    b.op(6)
-        .u32(p)
-        .str("anchor")
-        .str(&(k % 5000 + 1).to_string());
+    b.create(p, UiHostTag::Text);
+    b.class(p, DAMAGE);
+    b.prop(p, "anchor", &(k % 5000 + 1).to_string());
     if k % 3 == 0 {
-        b.op(5).u32(p).str("color: #ffc93c");
+        b.style(p, "color: #ffc93c");
     }
-    b.op(2).u32(l).str(&format!("{}", 100 + k % 9000));
-    b.op(8).u32(p).u32(l).u32(u32::MAX);
-    b.op(8).u32(0).u32(p).u32(u32::MAX);
+    b.text(l, &format!("{}", 100 + k % 9000));
+    b.insert(p, l);
+    b.insert(0, p);
 }
 
 /// Hit `k` expired: out of the root and released.
 fn expire(b: &mut Batch, k: u32) {
     let (p, l) = (100_000 + k * 2, 100_001 + k * 2);
-    b.op(9).u32(0).u32(p);
-    b.op(10).u32(l);
-    b.op(10).u32(p);
+    b.remove(0, p);
+    b.release(l);
+    b.release(p);
 }
 
 /// The default pack's classes, dark, at 1280x720.
@@ -121,7 +92,7 @@ fn a_thousand_damage_numbers_stay_in_their_budget_and_an_unchanged_frame_allocat
     for k in 0..1000 {
         spawn(&mut b, k);
     }
-    t.apply(&b.bytes()).unwrap();
+    t.apply(b.ops()).unwrap();
     t.frame(&mut fonts, &mut atlas, &icons);
     let mut next = 1000u32;
     let mut worst = 0;
@@ -132,10 +103,10 @@ fn a_thousand_damage_numbers_stay_in_their_budget_and_an_unchanged_frame_allocat
             expire(&mut b, next - 1000);
             next += 1;
         }
-        let bytes = b.bytes();
+        let bytes = b.ops();
         t.set_time(f64::from(f) / 60.0, false);
         let before = og_core::alloc::thread_allocations();
-        t.apply(&bytes).unwrap();
+        t.apply(bytes).unwrap();
         t.place_anchors(|target, _, _| {
             let AnchorTarget::Entity(e) = target else {
                 return None;

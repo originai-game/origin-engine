@@ -42,6 +42,7 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
         ui.clock.set({ tick, dt });
         readLocale(ui, engine);
         ui.flush();
+        uiReactors.get(engine)?.flush();
         const errors = ui.errors.splice(0);
         if (errors.length > 0) return errors.join("\n");
       }
@@ -147,13 +148,17 @@ export const dispatch: Dispatcher = (kind, engine, id, query, tick, dt, elapsed,
         ui.errors.push(message(e));
       }
     }
-    rt.inGame--;
-    rt.running = outer;
-    rt.calling = outerCall;
-    rt.epoch++;
-    rt.engineCalls++;
-    // A system's archetypes in the shared buffer are retired with its views.
-    rt.sharedStamp++;
+    try {
+      uiReactors.get(engine)?.flush();
+    } finally {
+      rt.inGame--;
+      rt.running = outer;
+      rt.calling = outerCall;
+      rt.epoch++;
+      rt.engineCalls++;
+      // A system's archetypes in the shared buffer are retired with its views.
+      rt.sharedStamp++;
+    }
   }
 };
 
@@ -489,6 +494,11 @@ export const runtimeProbeCustom: Custom["RuntimeProbe"] = {
 };
 
 export const engineProbeCustom: Custom["EngineProbe"] = {
+  snapshot(probe) {
+    const id = EngineProbe.handleOf(probe);
+    uiReactors.get(id)?.flush();
+    return decodeWire(abi().og_engine_probe_snapshot(id));
+  },
   restore(probe, sid) {
     rt.epoch++;
     const id = EngineProbe.handleOf(probe);

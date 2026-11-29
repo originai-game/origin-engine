@@ -6,6 +6,7 @@
 //! 2. World anchors honour `maxDistance` depth culling, `scaleAt` / `scaleMin`
 //!    / `scaleMax` distance scaling, and `lod` (`data-lod-{near,mid,far}`).
 
+use og_api::wire::{UiEventKind, UiHostTag};
 use og_draw::glyphs::Atlas;
 use og_ui_next::icons::IconAtlas;
 use og_ui_next::tree::{
@@ -13,35 +14,8 @@ use og_ui_next::tree::{
 };
 use std::collections::BTreeMap;
 use std::rc::Rc;
-
-#[derive(Default)]
-struct Batch(Vec<u8>, u32);
-
-impl Batch {
-    fn op(&mut self, code: u8) -> &mut Self {
-        self.1 += 1;
-        self.0.push(code);
-        self
-    }
-    fn u32(&mut self, v: u32) -> &mut Self {
-        self.0.extend_from_slice(&v.to_le_bytes());
-        self
-    }
-    fn u8(&mut self, v: u8) -> &mut Self {
-        self.0.push(v);
-        self
-    }
-    fn str(&mut self, s: &str) -> &mut Self {
-        self.u32(s.len() as u32);
-        self.0.extend_from_slice(s.as_bytes());
-        self
-    }
-    fn bytes(&self) -> Vec<u8> {
-        let mut out = self.1.to_le_bytes().to_vec();
-        out.extend_from_slice(&self.0);
-        out
-    }
-}
+mod support;
+use support::Batch;
 
 fn pack_tree() -> Tree {
     let mut t = Tree::new();
@@ -101,30 +75,29 @@ fn tree_checkpoint_restores_focus_scroll_input_sound_rng_and_vcursor() {
     sounds.insert(String::new(), root_sounds);
     tree.set_sounds(Rc::new(sounds));
 
-    // Tags: 0=View, 1=Text, 3=Scroll, 4=Input.
     let mut b = Batch::default();
     // Root column (id 1)
-    b.op(1).u32(1).u8(0);
-    b.op(4).u32(1).str("flex-col size-full");
+    b.create(1, UiHostTag::View);
+    b.class(1, "flex-col size-full");
     // Button 1 (id 2)
-    b.op(1).u32(2).u8(0);
-    b.op(4).u32(2).str("w-32 h-12 bg-surface");
-    b.op(7).u32(2).u8(0).u8(1); // listen Press
-    b.op(8).u32(1).u32(2).u32(u32::MAX);
+    b.create(2, UiHostTag::View);
+    b.class(2, "w-32 h-12 bg-surface");
+    b.listen(2, UiEventKind::Press);
+    b.insert(1, 2);
     // Input (id 3)
-    b.op(1).u32(3).u8(4);
-    b.op(4).u32(3).str("w-48 h-12");
-    b.op(7).u32(3).u8(9).u8(1); // listen Change
-    b.op(8).u32(1).u32(3).u32(u32::MAX);
+    b.create(3, UiHostTag::Input);
+    b.class(3, "w-48 h-12");
+    b.listen(3, UiEventKind::Change);
+    b.insert(1, 3);
     // Scroll (id 4) with tall child (id 5)
-    b.op(1).u32(4).u8(3);
-    b.op(4).u32(4).str("flex-col w-64 h-32 overflow-y-auto");
-    b.op(1).u32(5).u8(0);
-    b.op(4).u32(5).str("shrink-0 w-64 h-96 bg-tile");
-    b.op(8).u32(4).u32(5).u32(u32::MAX);
-    b.op(8).u32(1).u32(4).u32(u32::MAX);
-    b.op(8).u32(0).u32(1).u32(u32::MAX);
-    assert!(tree.apply(&b.bytes()).is_ok());
+    b.create(4, UiHostTag::Scroll);
+    b.class(4, "flex-col w-64 h-32 overflow-y-auto");
+    b.create(5, UiHostTag::View);
+    b.class(5, "shrink-0 w-64 h-96 bg-tile");
+    b.insert(4, 5);
+    b.insert(1, 4);
+    b.insert(0, 1);
+    assert!(tree.apply(b.ops()).is_ok());
 
     tree.set_time(0.1, false);
     tree.present(&mut fonts, &mut atlas, &icons);
@@ -212,18 +185,19 @@ fn world_anchor_honours_max_distance_scale_at_and_lod() {
     let icons = IconAtlas::default();
 
     let mut b = Batch::default();
-    b.op(1).u32(1).u8(0);
-    b.op(4)
-        .u32(1)
-        .str("w-20 h-10 bg-surface data-lod-near:w-24 data-lod-mid:w-16 data-lod-far:w-8");
-    b.op(6).u32(1).str("anchor").str("1 2 3");
-    b.op(6).u32(1).str("maxDistance").str("50");
-    b.op(6).u32(1).str("scaleAt").str("10");
-    b.op(6).u32(1).str("scaleMin").str("0.5");
-    b.op(6).u32(1).str("scaleMax").str("2");
-    b.op(6).u32(1).str("lod").str("10,30");
-    b.op(8).u32(0).u32(1).u32(u32::MAX);
-    assert!(tree.apply(&b.bytes()).is_ok());
+    b.create(1, UiHostTag::View);
+    b.class(
+        1,
+        "w-20 h-10 bg-surface data-lod-near:w-24 data-lod-mid:w-16 data-lod-far:w-8",
+    );
+    b.prop(1, "anchor", "1 2 3");
+    b.prop(1, "maxDistance", "50");
+    b.prop(1, "scaleAt", "10");
+    b.prop(1, "scaleMin", "0.5");
+    b.prop(1, "scaleMax", "2");
+    b.prop(1, "lod", "10,30");
+    b.insert(0, 1);
+    assert!(tree.apply(b.ops()).is_ok());
 
     let mut place_at_depth = |tree: &mut Tree, depth: f32, time: f64| {
         tree.set_time(time, false);
@@ -283,31 +257,38 @@ fn world_anchor_honours_max_distance_scale_at_and_lod() {
 
 #[test]
 fn subtree_materials_keep_nested_parameters_filters_and_can_be_removed() {
+    use og_api::wire::{OneOf, UiMaterialBinding, UiMaterialOp, UiOp};
     use og_draw::paint::{PaintEffect, PaintMaterial};
     let mut tree = pack_tree();
-    tree.set_materials(Box::new(|text| {
+    tree.set_materials(Box::new(|binding| {
+        let Some(OneOf::A(strength)) = binding.params.as_ref().and_then(|p| p.get("strength"))
+        else {
+            return Err("missing scalar strength".into());
+        };
         Ok(PaintMaterial {
             shader: og_draw::ui::UiMaterialHandle(0),
-            params: [[
-                text.parse::<f32>().map_err(|e| e.to_string())?,
-                0.0,
-                0.0,
-                0.0,
-            ]; 4],
+            params: [[*strength as f32, 0.0, 0.0, 0.0]; 4],
         })
     }));
+    let material = |id, strength| {
+        UiOp::SetMaterial(UiMaterialOp {
+            id,
+            material: Some(UiMaterialBinding {
+                shader: 0,
+                params: Some(BTreeMap::from([("strength".into(), OneOf::A(strength))])),
+            }),
+        })
+    };
     let mut b = Batch::default();
-    b.op(1).u32(1).u8(0);
-    b.op(4)
-        .u32(1)
-        .str("w-64 h-32 bg-surface opacity-50 blur-sm");
-    b.op(6).u32(1).str("material").str("0.2");
-    b.op(1).u32(2).u8(0);
-    b.op(4).u32(2).str("w-16 h-8 bg-tile");
-    b.op(6).u32(2).str("material").str("0.8");
-    b.op(8).u32(1).u32(2).u32(u32::MAX);
-    b.op(8).u32(0).u32(1).u32(u32::MAX);
-    tree.apply(&b.bytes()).unwrap();
+    b.create(1, UiHostTag::View);
+    b.class(1, "w-64 h-32 bg-surface opacity-50 blur-sm");
+    b.0.push(material(1, 0.2));
+    b.create(2, UiHostTag::View);
+    b.class(2, "w-16 h-8 bg-tile");
+    b.0.push(material(2, 0.8));
+    b.insert(1, 2);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
     let mut fonts = face();
     let mut atlas = Atlas::default();
     let icons = IconAtlas::default();
@@ -327,9 +308,15 @@ fn subtree_materials_keep_nested_parameters_filters_and_can_be_removed() {
     assert!((tree.drawn.quads[outer.quad as usize].color[3] - 0.5).abs() < 0.001);
 
     let mut clear = Batch::default();
-    clear.op(6).u32(1).str("material").str("");
-    clear.op(6).u32(2).str("material").str("");
-    tree.apply(&clear.bytes()).unwrap();
+    clear.0.push(UiOp::SetMaterial(UiMaterialOp {
+        id: 1,
+        material: None,
+    }));
+    clear.0.push(UiOp::SetMaterial(UiMaterialOp {
+        id: 2,
+        material: None,
+    }));
+    tree.apply(clear.ops()).unwrap();
     tree.present(&mut fonts, &mut atlas, &icons);
     assert!(tree.drawn.groups.iter().all(|g| g.material.is_none()));
     assert!(

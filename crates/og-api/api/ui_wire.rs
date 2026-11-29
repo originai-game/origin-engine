@@ -1,0 +1,228 @@
+#![og::part(ui)]
+
+/// A retained UI node kind.
+pub enum UiHostTag {
+    /// A layout box.
+    view,
+    /// A paragraph.
+    text,
+    /// An image.
+    image,
+    /// A scroll container.
+    scroll,
+    /// A text field.
+    input,
+    /// An icon.
+    icon,
+    /// A line.
+    line,
+    /// A particle surface.
+    particles,
+}
+
+/// Events dispatched by the retained UI to TSX handlers.
+pub enum UiEventKind {
+    /// Activation.
+    press,
+    /// Pointer tap.
+    tap,
+    /// Pointer down.
+    pointerDown,
+    /// Pointer movement.
+    pointerMove,
+    /// Pointer up.
+    pointerUp,
+    /// Wheel movement.
+    wheel,
+    /// Focus gained.
+    focus,
+    /// Focus lost.
+    blur,
+    /// A key, named in key.
+    key,
+    /// A text change, in value.
+    change,
+    /// A named input action, in key.
+    action,
+    /// A pointer held still for 0.5 seconds.
+    longPress,
+    /// Hold progress in value, from zero to one.
+    hold,
+    /// Picked up; key is data, value is its box.
+    dragStart,
+    /// Carried; key is data, value is the target or empty.
+    dragMove,
+    /// Released; key is data, value is the target or empty on cancellation.
+    dragEnd,
+    /// Dropped; key is data, value is the target box.
+    drop,
+    /// Pinch; key is start/move/end, value is scale, x/y the midpoint.
+    pinch,
+    /// Rotation; key is start/move/end, value is clockwise radians.
+    rotate,
+    /// Swipe; key is direction, value is velocity in px/s.
+    swipe,
+    /// Context menu; x/y its origin, value is key for keyboard requests.
+    contextMenu,
+    /// Scroll offsets in x/y; viewport and content extents in value.
+    scroll,
+    /// Semantic agent action in key, argument in value.
+    agent,
+}
+
+/// A node creation.
+pub struct UiCreateOp {
+    /// Renderer node ID.
+    pub id: u32,
+    /// Host element kind.
+    pub tag: UiHostTag,
+}
+/// Text, class or inline style on a node.
+pub struct UiTextOp {
+    /// Renderer node ID.
+    pub id: u32,
+    /// Text or style declaration.
+    pub text: String,
+}
+/// A node property.
+pub struct UiPropOp {
+    /// Renderer node ID.
+    pub id: u32,
+    /// Property name.
+    pub name: String,
+    /// Property value.
+    pub value: String,
+}
+/// A loaded custom UI material and its explicit parameter overrides.
+pub struct UiMaterialBinding {
+    /// A loaded UiMaterial handle.
+    pub shader: UiMaterial,
+    /// Named finite scalars or vectors; omitted parameters use tuned defaults.
+    #[og::optional]
+    pub params: Map<OneOf<f64, List<f64>>>,
+}
+/// Set or clear a node's custom material.
+pub struct UiMaterialOp {
+    /// Renderer node ID.
+    pub id: u32,
+    /// The material, or null to clear it.
+    pub material: Option<UiMaterialBinding>,
+}
+/// An event subscription.
+pub struct UiListenOp {
+    /// Renderer node ID.
+    pub id: u32,
+    /// Event to observe.
+    pub event: UiEventKind,
+    /// Subscribe or unsubscribe.
+    pub on: bool,
+}
+/// Attach a child; before 4294967295 appends it.
+pub struct UiInsertOp {
+    /// Parent node; zero is the surface.
+    pub parent: u32,
+    /// Child node.
+    pub child: u32,
+    /// Sibling to precede, or 4294967295 to append.
+    pub before: u32,
+}
+/// Detach a child.
+pub struct UiRemoveOp {
+    /// Parent node.
+    pub parent: u32,
+    /// Child node.
+    pub child: u32,
+}
+/// A node identity.
+pub struct UiNodeOp {
+    /// Renderer node ID.
+    pub id: u32,
+}
+/// A component string table.
+pub struct UiStringsOp {
+    /// String table bundle ID.
+    pub id: String,
+}
+
+/// An ordered mutation of the retained tree. A refusal stops application after the preceding mutations.
+#[og::union(tag = "op")]
+pub enum UiOp {
+    /// Create a host element.
+    create(UiCreateOp),
+    /// Create a text leaf.
+    createText(UiTextOp),
+    /// Set a text leaf.
+    setText(UiTextOp),
+    /// Set utility classes.
+    setClass(UiTextOp),
+    /// Set inline style.
+    setStyle(UiTextOp),
+    /// Set a property.
+    setProp(UiPropOp),
+    /// Set a custom material without a nested value encoding.
+    setMaterial(UiMaterialOp),
+    /// Change an event subscription.
+    listen(UiListenOp),
+    /// Attach a child.
+    insert(UiInsertOp),
+    /// Detach a child.
+    remove(UiRemoveOp),
+    /// Free a node.
+    release(UiNodeOp),
+    /// Create a zero-size anchor.
+    placeholder(UiNodeOp),
+    /// Register component strings.
+    strings(UiStringsOp),
+}
+
+/// A UI input event, dispatched by node identity.
+pub struct UiFiredEvent {
+    /// Renderer node ID.
+    pub id: u32,
+    /// Event kind.
+    pub event: UiEventKind,
+    /// Surface pointer x in CSS px.
+    pub x: f32,
+    /// Surface pointer y in CSS px.
+    pub y: f32,
+    /// Event key or action name.
+    pub key: String,
+    /// Event value.
+    pub value: String,
+}
+
+/// The renderer's OGWire request. Checkpoints are opaque OGWire bytes in Rust, owned and evaluated by TypeScript.
+pub struct UiPatch {
+    /// Mutations in application order.
+    pub ops: List<UiOp>,
+    /// Updated checkpoint, when TS source values changed.
+    pub checkpoint: Option<Uint8Array>,
+    /// A store-only exchange must not instantiate the retained tree or drain its events.
+    pub stores: bool,
+}
+
+/// The OGWire reply, including an operation refusal or a restored presentation checkpoint.
+pub struct UiPatchReply {
+    /// Pending retained-tree events.
+    pub events: List<UiFiredEvent>,
+    /// Empty on success; otherwise the refused operation's reason.
+    pub refusal: String,
+    /// A restored checkpoint for TS to apply atomically.
+    pub checkpoint: Option<Uint8Array>,
+}
+
+/// One named source value; derived values are recomputed, not checkpointed.
+pub struct UiStoreValue {
+    /// Stable scope ID.
+    pub scope: String,
+    /// Stable store ID.
+    pub id: String,
+    /// Serializable source data.
+    pub value: Json,
+}
+
+/// Presentation source values, encoded and restored by the TS signals graph.
+pub struct UiStoreCheckpoint {
+    /// Named source values in stable identity order.
+    pub values: List<UiStoreValue>,
+}

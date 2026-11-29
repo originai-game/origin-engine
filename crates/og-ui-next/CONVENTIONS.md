@@ -10,14 +10,22 @@ through the native addon. Compiled components call the renderer in
 `packages/engine/src/ui/rt.ts`. Component functions run once; reactive reads
 are followed in expressions, accessors and memos.
 
-The TS renderer sends ordered binary `OGOP` batches through
-`og_engine_ui_patch`. `OGEV` carries events back; `OGER` carries a refusal.
+The TS renderer sends ordered OGWire `UiPatch` batches through
+`og_engine_ui_patch`. `UiPatchReply` carries events and refusals back.
 A refused operation stops its batch after already-applied operations.
-The codec implementations, not a duplicated opcode table, own exact layouts:
-[`rt.ts`](../../packages/engine/src/ui/rt.ts) and
-[`tree/`](src/tree/) (Rust application and input).
+[`ui_wire.rs`](../og-api/api/ui_wire.rs) declares operations, events, material
+bindings and checkpoints. `og-idl` generates both wire endpoints; there is no
+UI-specific byte codec or nested JSON payload. [`rt.ts`](../../packages/engine/src/ui/rt.ts)
+records typed operations; [`tree/`](src/tree/) applies them and handles input.
 Mount builds the tree before its first painted frame. Strings are registered
 before the first translated read.
+
+Named presentation stores and TSX share [`signals.ts`](../../packages/engine/src/ui/signals.ts).
+Values, memos and subscriber lifetimes stay in TypeScript. At host boundaries,
+source values enter Rust only as an opaque IDL OGWire checkpoint beside world
+snapshots. Restore updates sources in one signals batch and recomputes derived
+values before subscribers run. Rust owns the retained tree, not a binding-expression
+evaluator or a second store graph.
 
 ## Core owners
 

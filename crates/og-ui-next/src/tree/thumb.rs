@@ -5,7 +5,7 @@
 //! no round trip through the game; a press on the track drags it, and the
 //! scroller follows (CONVENTIONS.md §Scroll bars).
 
-use super::ops::{Event as OpEvent, Fired};
+use super::ops::{Event as OpEvent, EventBit, Fired};
 use super::{NONE, Tree};
 use crate::classes::state::PRESSED;
 

@@ -11,10 +11,14 @@
 //!
 //!     cargo run --release -p og-ui-next --example op_costs [N]
 
+use og_api::wire::{UiEventKind, UiHostTag};
 use og_ui_next::icons::IconAtlas;
 use og_ui_next::record::Record;
-use og_ui_next::tree::{MAGIC, Tree};
+use og_ui_next::tree::Tree;
+#[path = "../tests/support/mod.rs"]
+mod support;
 use std::time::Instant;
+use support::Batch;
 
 #[global_allocator]
 static HEAP: og_core::alloc::Counting<std::alloc::System> =
@@ -24,56 +28,25 @@ fn allocations() -> usize {
     og_core::alloc::heap().map_or(0, |h| h.allocations)
 }
 
-#[derive(Default)]
-struct Batch(Vec<u8>, u32);
-
-impl Batch {
-    fn op(&mut self, code: u8) -> &mut Self {
-        self.1 += 1;
-        self.0.push(code);
-        self
-    }
-    fn u32(&mut self, v: u32) -> &mut Self {
-        self.0.extend_from_slice(&v.to_le_bytes());
-        self
-    }
-    fn u8(&mut self, v: u8) -> &mut Self {
-        self.0.push(v);
-        self
-    }
-    fn str(&mut self, s: &str) -> &mut Self {
-        self.u32(s.len() as u32);
-        self.0.extend_from_slice(s.as_bytes());
-        self
-    }
-    fn bytes(&self) -> Vec<u8> {
-        let mut out = self.1.to_le_bytes().to_vec();
-        out.extend_from_slice(&self.0);
-        out
-    }
-}
-
 /// 30 panels of a label, a value and an icon under one root: 121 nodes.
 fn hud() -> Batch {
     let mut b = Batch::default();
-    b.op(1).u32(1).u8(0);
-    b.op(4).u32(1).str("col p-4 gap-2");
-    b.op(8).u32(0).u32(1).u32(u32::MAX);
+    b.create(1, UiHostTag::View);
+    b.class(1, "col p-4 gap-2");
+    b.insert(0, 1);
     for k in 0..30u32 {
         let (p, l, v, i) = (10 + k * 4, 11 + k * 4, 12 + k * 4, 13 + k * 4);
-        b.op(1).u32(p).u8(0);
-        b.op(4)
-            .u32(p)
-            .str("row gap-1 rounded-lg bg-surface hover:bg-accent");
-        b.op(2).u32(l).str("Gold");
-        b.op(2).u32(v).str("06:54");
-        b.op(1).u32(i).u8(5);
-        b.op(6).u32(i).str("name").str("clock");
-        b.op(7).u32(p).u8(0).u8(1);
+        b.create(p, UiHostTag::View);
+        b.class(p, "row gap-1 rounded-lg bg-surface hover:bg-accent");
+        b.text(l, "Gold");
+        b.text(v, "06:54");
+        b.create(i, UiHostTag::Icon);
+        b.prop(i, "name", "clock");
+        b.listen(p, UiEventKind::Press);
         for c in [l, v, i] {
-            b.op(8).u32(p).u32(c).u32(u32::MAX);
+            b.insert(p, c);
         }
-        b.op(8).u32(1).u32(p).u32(u32::MAX);
+        b.insert(1, p);
     }
     b
 }
@@ -83,13 +56,13 @@ fn nameplates() -> Batch {
     let mut b = Batch::default();
     for k in 0..200u32 {
         let (p, l) = (1000 + k * 2, 1001 + k * 2);
-        b.op(1).u32(p).u8(0);
-        b.op(4).u32(p).str("row rounded-lg bg-surface");
-        b.op(6).u32(p).str("anchor").str(&(k + 1).to_string());
-        b.op(6).u32(p).str("lift").str("0 2 0");
-        b.op(2).u32(l).str("Goblin");
-        b.op(8).u32(p).u32(l).u32(u32::MAX);
-        b.op(8).u32(0).u32(p).u32(u32::MAX);
+        b.create(p, UiHostTag::View);
+        b.class(p, "row rounded-lg bg-surface");
+        b.prop(p, "anchor", &(k + 1).to_string());
+        b.prop(p, "lift", "0 2 0");
+        b.text(l, "Goblin");
+        b.insert(p, l);
+        b.insert(0, p);
     }
     b
 }
@@ -148,26 +121,23 @@ const DAMAGE: &str = "-translate-x-1/2 animate-float text-[1.286rem] font-bold t
 /// the root.
 fn spawn(b: &mut Batch, k: u32) {
     let (p, l) = (100_000 + k * 2, 100_001 + k * 2);
-    b.op(1).u32(p).u8(1);
-    b.op(4).u32(p).str(DAMAGE);
-    b.op(6)
-        .u32(p)
-        .str("anchor")
-        .str(&(k % 5000 + 1).to_string());
+    b.create(p, UiHostTag::Text);
+    b.class(p, DAMAGE);
+    b.prop(p, "anchor", &(k % 5000 + 1).to_string());
     if k % 3 == 0 {
-        b.op(5).u32(p).str("color: #ffc93c");
+        b.style(p, "color: #ffc93c");
     }
-    b.op(2).u32(l).str(&format!("{}", 100 + k % 9000));
-    b.op(8).u32(p).u32(l).u32(u32::MAX);
-    b.op(8).u32(0).u32(p).u32(u32::MAX);
+    b.text(l, &format!("{}", 100 + k % 9000));
+    b.insert(p, l);
+    b.insert(0, p);
 }
 
 /// Hit `k` expired: out of the root and released.
 fn expire(b: &mut Batch, k: u32) {
     let (p, l) = (100_000 + k * 2, 100_001 + k * 2);
-    b.op(9).u32(0).u32(p);
-    b.op(10).u32(l);
-    b.op(10).u32(p);
+    b.remove(0, p);
+    b.release(l);
+    b.release(p);
 }
 
 /// The default Latin face as the sans: every glyph laid out and painted.
@@ -199,7 +169,7 @@ fn main() {
     let mut fonts = face();
     let mut atlas = og_draw::glyphs::Atlas::default();
     let icons = IconAtlas::default();
-    let build = hud().bytes();
+    let build = hud().0;
     let (mut builds, mut idle, mut changed) = (Vec::new(), Vec::new(), Vec::new());
     let mut hovered = Vec::new();
     let mut moved = Vec::new();
@@ -216,11 +186,11 @@ fn main() {
         idle.push((s.elapsed().as_secs_f64() * 1e3, allocations() - a));
         for minute in 0..3u32 {
             let mut b = Batch::default();
-            b.op(3).u32(12).str(&format!("06:{:02}", 55 + minute));
-            let bytes = b.bytes();
+            b.set_text(12, &format!("06:{:02}", 55 + minute));
+            let bytes = b.ops();
             let a = allocations();
             let s = Instant::now();
-            t.apply(&bytes).unwrap();
+            t.apply(bytes).unwrap();
             t.frame(&mut fonts, &mut atlas, &icons);
             changed.push((s.elapsed().as_secs_f64() * 1e3, allocations() - a));
         }
@@ -255,7 +225,7 @@ fn main() {
         }
     }
     let (mut placed, mut anchored) = (Vec::new(), Vec::new());
-    let plates = nameplates().bytes();
+    let plates = nameplates().0;
     for _ in 0..n {
         let mut t = tree();
         t.apply(&build).unwrap();
@@ -300,7 +270,7 @@ fn main() {
         for k in 0..1000 {
             spawn(&mut b, k);
         }
-        t.apply(&b.bytes()).unwrap();
+        t.apply(b.ops()).unwrap();
         t.frame(&mut face, &mut atlas, &icons);
         let mut next = 1000u32;
         for f in 0..180u32 {
@@ -327,11 +297,11 @@ fn main() {
                     next += 1;
                 }
             }
-            let bytes = b.bytes();
+            let bytes = b.ops();
             let a = allocations();
             let s = Instant::now();
             if !moving_only {
-                t.apply(&bytes).unwrap();
+                t.apply(bytes).unwrap();
             }
             t.place_anchors(project);
             t.frame(&mut face, &mut atlas, &icons);
@@ -369,10 +339,10 @@ fn main() {
     for _ in 0..n {
         let mut t = tree();
         let mut b = Batch::default();
-        b.op(1).u32(1).u8(7);
-        b.op(6).u32(1).str("emitter").str("1");
-        b.op(8).u32(0).u32(1).u32(u32::MAX);
-        t.apply(&b.bytes()).unwrap();
+        b.create(1, UiHostTag::Particles);
+        b.prop(1, "emitter", "1");
+        b.insert(0, 1);
+        t.apply(b.ops()).unwrap();
         assert!(t.wants_emitters());
         t.resolve_emitters(&|_| Some(&emitter));
         for f in 0..180u64 {
@@ -388,7 +358,6 @@ fn main() {
     }
     println!("1000 damage numbers: {paint_quads} quads painted a frame");
     println!("particles: {rain_quads} quads painted a frame");
-    assert_eq!(&MAGIC[..], b"OGOP");
     for (what, v) in [
         ("build", builds),
         ("unchanged", idle),

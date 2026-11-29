@@ -229,6 +229,10 @@ pub fn generate(api: &Api) -> Vec<Generated> {
             contents: r#gen::wire::wire_rs(&ix),
         },
         Generated {
+            path: "packages/engine/src/generated/ui-wire.ts".to_string(),
+            contents: r#gen::wire::wire_ts(&ix),
+        },
+        Generated {
             path: "crates/og-generation/src/generated/dispatch.rs".to_string(),
             contents: r#gen::generation::rust(&ix),
         },

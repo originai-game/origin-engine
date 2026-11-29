@@ -2798,10 +2798,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "nsh-reactive"
-version = "0.0.0"
-
-[[package]]
 name = "nsh-tailwind"
 version = "0.0.0"
 dependencies = [
@@ -3787,17 +3783,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "og-reactive"
-version = "0.9.0"
-dependencies = [
- "og-core",
- "og-draw",
- "og-i18n",
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "og-records"
 version = "0.9.0"
 
@@ -3896,7 +3881,6 @@ dependencies = [
  "og-physics",
  "og-play",
  "og-probe",
- "og-reactive",
  "og-render",
  "og-rive",
  "og-shape",
@@ -4091,15 +4075,14 @@ dependencies = [
  "bincode",
  "bytemuck",
  "nsh-input",
- "nsh-reactive",
  "nsh-tailwind",
+ "og-api",
  "og-core",
  "og-css",
  "og-draw",
  "og-env",
  "og-i18n",
  "og-input",
- "og-reactive",
  "og-render-data",
  "og-text",
  "og-ui-model",

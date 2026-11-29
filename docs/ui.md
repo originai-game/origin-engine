@@ -36,6 +36,11 @@ Register UI in `og.game`'s `ui(world)`, after gameplay `start`, not per tick.
 Named `og.ui.scope` stores follow writable/readable/derived subscription
 semantics; `useStore` bridges them to component signal accessors. Stable store
 IDs support re-registration after reload. Local signals belong to the mount.
+Named stores and TSX run entirely on the same TypeScript signals graph.
+World and probe checkpoints preserve named source values as generated OGWire;
+restore batches their updates and recomputes derived values before notifying
+subscribers. Local mount signals are not checkpointed. The retained tree's
+operations, events, refusals and material bindings also use IDL-generated OGWire.
 
 `onPress`, pointer, focus, key, change and gesture handlers use `UiEvent`, not
 DOM events. Controlled inputs use `value` and `onChange`; `onAction` receives

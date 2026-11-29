@@ -15,7 +15,6 @@ pub mod icons;
 pub mod motion;
 pub mod nav;
 pub mod pack;
-pub mod queue;
 pub mod record;
 pub mod sheet;
 pub mod svg;

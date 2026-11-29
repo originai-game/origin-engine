@@ -13137,7 +13137,25 @@
         "UiMaterial",
         "VectorArt",
         "UiMaterial",
-        "UiCollectionDesc"
+        "UiCollectionDesc",
+        "UiHostTag",
+        "UiEventKind",
+        "UiCreateOp",
+        "UiTextOp",
+        "UiPropOp",
+        "UiMaterialBinding",
+        "UiMaterialOp",
+        "UiListenOp",
+        "UiInsertOp",
+        "UiRemoveOp",
+        "UiNodeOp",
+        "UiStringsOp",
+        "UiOp",
+        "UiFiredEvent",
+        "UiPatch",
+        "UiPatchReply",
+        "UiStoreValue",
+        "UiStoreCheckpoint"
       ],
       "consts": [],
       "functions": [
@@ -13351,7 +13369,7 @@
         },
         {
           "name": "scope",
-          "doc": "The entry to named svelte/store-compatible presentation data. Rust owns the values and the dependency graph. See docs/ui.md for a worked example.",
+          "doc": "Named svelte/store-compatible presentation data, owned by TypeScript on the same signals graph as TSX. Only source-value OGWire checkpoints enter Rust; derived callbacks and subscriptions stay in TypeScript.",
           "params": [
             {
               "name": "world",
@@ -52506,6 +52524,866 @@
           "description": "The row field containing a nonempty string key; empty means id."
         }
       },
+      "additionalProperties": false
+    },
+    "UiHostTag": {
+      "x-og-kind": "enum",
+      "x-og-module": "ui",
+      "description": "A retained UI node kind.",
+      "type": "string",
+      "enum": [
+        "view",
+        "text",
+        "image",
+        "scroll",
+        "input",
+        "icon",
+        "line",
+        "particles"
+      ],
+      "x-og-variants": {
+        "view": "A layout box.",
+        "text": "A paragraph.",
+        "image": "An image.",
+        "scroll": "A scroll container.",
+        "input": "A text field.",
+        "icon": "An icon.",
+        "line": "A line.",
+        "particles": "A particle surface."
+      }
+    },
+    "UiEventKind": {
+      "x-og-kind": "enum",
+      "x-og-module": "ui",
+      "description": "Events dispatched by the retained UI to TSX handlers.",
+      "type": "string",
+      "enum": [
+        "press",
+        "tap",
+        "pointerDown",
+        "pointerMove",
+        "pointerUp",
+        "wheel",
+        "focus",
+        "blur",
+        "key",
+        "change",
+        "action",
+        "longPress",
+        "hold",
+        "dragStart",
+        "dragMove",
+        "dragEnd",
+        "drop",
+        "pinch",
+        "rotate",
+        "swipe",
+        "contextMenu",
+        "scroll",
+        "agent"
+      ],
+      "x-og-variants": {
+        "press": "Activation.",
+        "tap": "Pointer tap.",
+        "pointerDown": "Pointer down.",
+        "pointerMove": "Pointer movement.",
+        "pointerUp": "Pointer up.",
+        "wheel": "Wheel movement.",
+        "focus": "Focus gained.",
+        "blur": "Focus lost.",
+        "key": "A key, named in key.",
+        "change": "A text change, in value.",
+        "action": "A named input action, in key.",
+        "longPress": "A pointer held still for 0.5 seconds.",
+        "hold": "Hold progress in value, from zero to one.",
+        "dragStart": "Picked up; key is data, value is its box.",
+        "dragMove": "Carried; key is data, value is the target or empty.",
+        "dragEnd": "Released; key is data, value is the target or empty on cancellation.",
+        "drop": "Dropped; key is data, value is the target box.",
+        "pinch": "Pinch; key is start/move/end, value is scale, x/y the midpoint.",
+        "rotate": "Rotation; key is start/move/end, value is clockwise radians.",
+        "swipe": "Swipe; key is direction, value is velocity in px/s.",
+        "contextMenu": "Context menu; x/y its origin, value is key for keyboard requests.",
+        "scroll": "Scroll offsets in x/y; viewport and content extents in value.",
+        "agent": "Semantic agent action in key, argument in value."
+      }
+    },
+    "UiCreateOp": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "A node creation.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Renderer node ID."
+        },
+        "tag": {
+          "$ref": "#/$defs/UiHostTag",
+          "description": "Host element kind."
+        }
+      },
+      "required": [
+        "id",
+        "tag"
+      ],
+      "additionalProperties": false
+    },
+    "UiTextOp": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "Text, class or inline style on a node.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Renderer node ID."
+        },
+        "text": {
+          "type": "string",
+          "description": "Text or style declaration."
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "additionalProperties": false
+    },
+    "UiPropOp": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "A node property.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Renderer node ID."
+        },
+        "name": {
+          "type": "string",
+          "description": "Property name."
+        },
+        "value": {
+          "type": "string",
+          "description": "Property value."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "UiMaterialBinding": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "A loaded custom UI material and its explicit parameter overrides.",
+      "type": "object",
+      "properties": {
+        "shader": {
+          "$ref": "#/$defs/UiMaterial",
+          "description": "A loaded UiMaterial handle."
+        },
+        "params": {
+          "type": "object",
+          "additionalProperties": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              }
+            ]
+          },
+          "description": "Named finite scalars or vectors; omitted parameters use tuned defaults."
+        }
+      },
+      "required": [
+        "shader"
+      ],
+      "additionalProperties": false
+    },
+    "UiMaterialOp": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "Set or clear a node's custom material.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Renderer node ID."
+        },
+        "material": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UiMaterialBinding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The material, or null to clear it."
+        }
+      },
+      "required": [
+        "id",
+        "material"
+      ],
+      "additionalProperties": false
+    },
+    "UiListenOp": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "An event subscription.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Renderer node ID."
+        },
+        "event": {
+          "$ref": "#/$defs/UiEventKind",
+          "description": "Event to observe."
+        },
+        "on": {
+          "type": "boolean",
+          "description": "Subscribe or unsubscribe."
+        }
+      },
+      "required": [
+        "id",
+        "event",
+        "on"
+      ],
+      "additionalProperties": false
+    },
+    "UiInsertOp": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "Attach a child; before 4294967295 appends it.",
+      "type": "object",
+      "properties": {
+        "parent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Parent node; zero is the surface."
+        },
+        "child": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Child node."
+        },
+        "before": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Sibling to precede, or 4294967295 to append."
+        }
+      },
+      "required": [
+        "parent",
+        "child",
+        "before"
+      ],
+      "additionalProperties": false
+    },
+    "UiRemoveOp": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "Detach a child.",
+      "type": "object",
+      "properties": {
+        "parent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Parent node."
+        },
+        "child": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Child node."
+        }
+      },
+      "required": [
+        "parent",
+        "child"
+      ],
+      "additionalProperties": false
+    },
+    "UiNodeOp": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "A node identity.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Renderer node ID."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "UiStringsOp": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "A component string table.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "String table bundle ID."
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false
+    },
+    "UiOp": {
+      "x-og-kind": "union",
+      "x-og-module": "ui",
+      "description": "An ordered mutation of the retained tree. A refusal stops application after the preceding mutations.",
+      "x-og-tag": "op",
+      "oneOf": [
+        {
+          "description": "Create a host element.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "create"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Renderer node ID."
+            },
+            "tag": {
+              "$ref": "#/$defs/UiHostTag",
+              "description": "Host element kind."
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "tag"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiCreateOp"
+        },
+        {
+          "description": "Create a text leaf.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "createText"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Renderer node ID."
+            },
+            "text": {
+              "type": "string",
+              "description": "Text or style declaration."
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "text"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiTextOp"
+        },
+        {
+          "description": "Set a text leaf.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "setText"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Renderer node ID."
+            },
+            "text": {
+              "type": "string",
+              "description": "Text or style declaration."
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "text"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiTextOp"
+        },
+        {
+          "description": "Set utility classes.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "setClass"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Renderer node ID."
+            },
+            "text": {
+              "type": "string",
+              "description": "Text or style declaration."
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "text"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiTextOp"
+        },
+        {
+          "description": "Set inline style.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "setStyle"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Renderer node ID."
+            },
+            "text": {
+              "type": "string",
+              "description": "Text or style declaration."
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "text"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiTextOp"
+        },
+        {
+          "description": "Set a property.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "setProp"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Renderer node ID."
+            },
+            "name": {
+              "type": "string",
+              "description": "Property name."
+            },
+            "value": {
+              "type": "string",
+              "description": "Property value."
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "name",
+            "value"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiPropOp"
+        },
+        {
+          "description": "Set a custom material without a nested value encoding.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "setMaterial"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Renderer node ID."
+            },
+            "material": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/UiMaterialBinding"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The material, or null to clear it."
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "material"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiMaterialOp"
+        },
+        {
+          "description": "Change an event subscription.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "listen"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Renderer node ID."
+            },
+            "event": {
+              "$ref": "#/$defs/UiEventKind",
+              "description": "Event to observe."
+            },
+            "on": {
+              "type": "boolean",
+              "description": "Subscribe or unsubscribe."
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "event",
+            "on"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiListenOp"
+        },
+        {
+          "description": "Attach a child.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "insert"
+            },
+            "parent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Parent node; zero is the surface."
+            },
+            "child": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Child node."
+            },
+            "before": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Sibling to precede, or 4294967295 to append."
+            }
+          },
+          "required": [
+            "op",
+            "parent",
+            "child",
+            "before"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiInsertOp"
+        },
+        {
+          "description": "Detach a child.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "remove"
+            },
+            "parent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Parent node."
+            },
+            "child": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Child node."
+            }
+          },
+          "required": [
+            "op",
+            "parent",
+            "child"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiRemoveOp"
+        },
+        {
+          "description": "Free a node.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "release"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Renderer node ID."
+            }
+          },
+          "required": [
+            "op",
+            "id"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiNodeOp"
+        },
+        {
+          "description": "Create a zero-size anchor.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "placeholder"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Renderer node ID."
+            }
+          },
+          "required": [
+            "op",
+            "id"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiNodeOp"
+        },
+        {
+          "description": "Register component strings.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "strings"
+            },
+            "id": {
+              "type": "string",
+              "description": "String table bundle ID."
+            }
+          },
+          "required": [
+            "op",
+            "id"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiStringsOp"
+        }
+      ]
+    },
+    "UiFiredEvent": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "A UI input event, dispatched by node identity.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Renderer node ID."
+        },
+        "event": {
+          "$ref": "#/$defs/UiEventKind",
+          "description": "Event kind."
+        },
+        "x": {
+          "type": "number",
+          "description": "Surface pointer x in CSS px."
+        },
+        "y": {
+          "type": "number",
+          "description": "Surface pointer y in CSS px."
+        },
+        "key": {
+          "type": "string",
+          "description": "Event key or action name."
+        },
+        "value": {
+          "type": "string",
+          "description": "Event value."
+        }
+      },
+      "required": [
+        "id",
+        "event",
+        "x",
+        "y",
+        "key",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "UiPatch": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "The renderer's OGWire request. Checkpoints are opaque OGWire bytes in Rust, owned and evaluated by TypeScript.",
+      "type": "object",
+      "properties": {
+        "ops": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UiOp"
+          },
+          "description": "Mutations in application order."
+        },
+        "checkpoint": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Updated checkpoint, when TS source values changed."
+        },
+        "stores": {
+          "type": "boolean",
+          "description": "A store-only exchange must not instantiate the retained tree or drain its events."
+        }
+      },
+      "required": [
+        "ops",
+        "checkpoint",
+        "stores"
+      ],
+      "additionalProperties": false
+    },
+    "UiPatchReply": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "The OGWire reply, including an operation refusal or a restored presentation checkpoint.",
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UiFiredEvent"
+          },
+          "description": "Pending retained-tree events."
+        },
+        "refusal": {
+          "type": "string",
+          "description": "Empty on success; otherwise the refused operation's reason."
+        },
+        "checkpoint": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "number"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A restored checkpoint for TS to apply atomically."
+        }
+      },
+      "required": [
+        "events",
+        "refusal",
+        "checkpoint"
+      ],
+      "additionalProperties": false
+    },
+    "UiStoreValue": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "One named source value; derived values are recomputed, not checkpointed.",
+      "type": "object",
+      "properties": {
+        "scope": {
+          "type": "string",
+          "description": "Stable scope ID."
+        },
+        "id": {
+          "type": "string",
+          "description": "Stable store ID."
+        },
+        "value": {
+          "description": "Serializable source data."
+        }
+      },
+      "required": [
+        "scope",
+        "id",
+        "value"
+      ],
+      "additionalProperties": false
+    },
+    "UiStoreCheckpoint": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "Presentation source values, encoded and restored by the TS signals graph.",
+      "type": "object",
+      "properties": {
+        "values": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/UiStoreValue"
+          },
+          "description": "Named source values in stable identity order."
+        }
+      },
+      "required": [
+        "values"
+      ],
       "additionalProperties": false
     },
     "CoreAction": {

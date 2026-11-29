@@ -220,8 +220,7 @@ pub(super) fn apply_keeping(
         return apply_selection(eng, world, pending);
     }
     if let Some(saved) = &pending.ui {
-        let rs = eng.render.borrow();
-        saved.validate(crate::present::presentation::next_store(&rs))?;
+        saved.validate()?;
     }
     let from = world.time().tick;
     // Nothing for a frame to blend from until the next tick.
@@ -256,7 +255,7 @@ pub(super) fn apply_keeping(
     refresh(eng, world, from, to);
     if let Some(saved) = &pending.ui {
         let mut rs = eng.render.borrow_mut();
-        saved.restore(rs.ui_next.as_deref_mut())?;
+        saved.restore(&mut rs.ui_next)?;
     }
     Ok(())
 }
