@@ -2,7 +2,7 @@
 // and props of the host elements (crates/og-ui-next/CONVENTIONS.md §Ops).
 // og api gen emits types/ui.d.ts from src/ui/index.ts, which re-exports these.
 
-import type { Entity, Texture, UiMaterialBinding, World } from "@origingame/engine";
+import type { Entity, Texture, UiMaterialBinding, UiRect, World } from "@origingame/engine";
 export type { UiMaterialBinding } from "@origingame/engine";
 
 declare global {
@@ -36,6 +36,8 @@ export interface UiEvent {
    * double press's second `onPress`.
    */
   readonly value: string;
+  /** Parent-relative border box before transforms for a layout event; null otherwise. */
+  readonly bounds: UiRect | null;
 }
 
 type Handler = ((e: UiEvent) => void) | undefined;
@@ -104,6 +106,8 @@ export interface HostProps {
    * `value` `"viewportWidth viewportHeight contentWidth contentHeight"`.
    */
   onScroll?: Handler;
+  /** First layout, then changes to its parent-relative border box in bounds. Before transforms; not a pointer event. Hidden nodes report again when shown. */
+  onLayout?: Handler;
   /** The actions an agent may call on it (the probe's `ui_act`), space separated; a definePrimitive root publishes its `agent.actions` here. */
   agentActions?: string | undefined;
   /** The stable id the probe's `#id` selector names it by; a definePrimitive root carries its instance id. */

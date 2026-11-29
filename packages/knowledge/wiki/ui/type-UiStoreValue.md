@@ -26,4 +26,4 @@ pub struct UiStoreValue {
 }
 ```
 
-<sub>Module `ui` line 922</sub>
+<sub>Module `ui` line 926</sub>

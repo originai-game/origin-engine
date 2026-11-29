@@ -141,6 +141,30 @@ fn frame_of(engine: u32) -> crate::bind::modules::UiFrame {
     )
 }
 
+/// Op-batch measurement and the painted frame use the same layout inputs.
+fn layout_settings(
+    tree: &mut Tree,
+    engine: u32,
+    frame: &crate::bind::modules::UiFrame,
+    text_scale: f32,
+) {
+    let v = frame.viewport();
+    tree.resize(v.width, v.height);
+    let hud = v.hud_insets(og_ui_model::HUD_MAX_ASPECT);
+    tree.set_insets([hud.top, hud.right, hud.bottom, hud.left]);
+    let dpr = if frame.css.dpr > 0.0 {
+        frame.css.dpr
+    } else {
+        1.0
+    };
+    tree.set_scale(dpr * frame.unit.max(1.0));
+    tree.set_text_scale(text_scale);
+    tree.set_writing(
+        crate::bind::i18n::direction(engine),
+        &crate::bind::i18n::language(engine),
+    );
+}
+
 /// Engine `engine`'s UI settings under the frame's viewport; the default
 /// desc's when the engine is gone.
 fn settings_of(engine: u32) -> crate::bind::modules::UiSettings {
@@ -241,22 +265,32 @@ impl Next {
 
     /// An op batch of the TS renderer (CONVENTIONS.md §Ops), applied to
     /// the tree now: the first one makes the tree, so a mount pays for its
-    /// build while the game loads and the first frame only lays out and
-    /// paints. The reply is the events since the last batch, or the
-    /// refusal of an op.
+    /// build while the game loads. Layout subscribers measure here so their
+    /// resulting ops settle in the TS flush loop before painting. The reply
+    /// is the events since the last batch, or the refusal of an op.
     pub(crate) fn ops(
         &mut self,
         engine: u32,
         ops: &[og_api::wire::UiOp],
+        faces: &mut super::faces::Faces,
     ) -> og_api::wire::UiPatchReply {
-        self.dark = settings_of(engine).dark;
+        let settings = settings_of(engine);
+        self.dark = settings.dark;
+        self.pack = style_id(engine);
         self.build(engine, &crate::author::probe::now_ms);
+        self.resolve(engine);
         let tree = self.tree.as_mut().expect("built above");
         match tree.apply(ops) {
-            Ok(()) => og_api::wire::UiPatchReply {
-                events: tree.take_events(),
-                ..Default::default()
-            },
+            Ok(()) => {
+                if tree.has_layout_listeners() {
+                    layout_settings(tree, engine, &frame_of(engine), settings.text_scale);
+                    tree.measure(&mut faces.collection);
+                }
+                og_api::wire::UiPatchReply {
+                    events: tree.take_events(),
+                    ..Default::default()
+                }
+            }
             Err(refusal) => og_api::wire::UiPatchReply {
                 refusal,
                 ..Default::default()
@@ -449,9 +483,7 @@ impl Next {
             tree.repaint_images();
         }
         let v = frame.viewport();
-        tree.resize(v.width, v.height);
-        let hud = v.hud_insets(og_ui_model::HUD_MAX_ASPECT);
-        tree.set_insets([hud.top, hud.right, hud.bottom, hud.left]);
+        layout_settings(tree, engine, &frame, settings.text_scale);
         tree.set_time(time, settings.reduced_motion);
         // The `<Particles>` nodes step to the tick's number, and one that
         // waits for its emitter reads it from the loaded ones
@@ -465,20 +497,6 @@ impl Next {
             }
         }
         tree.set_cover(cover, settings.reduced_motion);
-        // Glyphs raster at the size they are drawn: the surface's device
-        // pixels to one of the tree's units. Texts take the player's text
-        // size, and the locale's direction and forms.
-        let dpr = if frame.css.dpr > 0.0 {
-            frame.css.dpr
-        } else {
-            1.0
-        };
-        tree.set_scale(dpr * self.unit);
-        tree.set_text_scale(settings.text_scale);
-        tree.set_writing(
-            crate::bind::i18n::direction(engine),
-            &crate::bind::i18n::language(engine),
-        );
         // Anchored nodes where the tick's camera sees their entity or point
         // (CONVENTIONS.md §World), and whether drawn geometry stands in
         // front of the ones that ask; none without a camera or a world.
@@ -736,6 +754,7 @@ pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
                 let super::extract::RenderState {
                     ui_next,
                     ui_draw,
+                    ui_faces,
                     scene,
                     ..
                 } = &mut *rs;
@@ -759,7 +778,7 @@ pub fn og_engine_ui_patch(world: u32, bytes: &[u8]) -> Vec<u8> {
                         Vec::new(),
                     )
                 } else {
-                    let reply = next.ops(world, &patch.ops);
+                    let reply = next.ops(world, &patch.ops, ui_faces);
                     (reply, next.take_strings())
                 }
             };

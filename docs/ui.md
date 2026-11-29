@@ -77,6 +77,22 @@ and markers. `minZoom`/`maxZoom` default to 0.25/4; `panStep` defaults to 48 UI
 pixels. Zoom is about the graph's centre or map's start corner, except a pinch
 uses its focal point. Pan offsets are physical UI axes, not RTL text direction.
 
+`NodeGraph` fits each logical axis around measured node and caption boxes;
+captions reserve their word-minimum width and links use the same piecewise mapping
+as node centres. It never compresses those boxes to fit: oversized graphs
+remain pannable at readable type size. `NodeGraph.caption` owns the caption's
+opaque well and ink, including locked labels; `FlowChart.heading` owns the
+chart heading ink. Back retains the button pack's paired ground and ink.
+
+`onLayout` reports the first layout and changes to a node's parent-relative
+border box in `event.bounds`, before transforms. Op replies measure with the
+frame's layout settings, so the existing bounded TS flush loop settles handler
+updates before painting. Display-none/invisible subtrees report again when
+shown; opacity does not suppress measurement. Other events have null bounds.
+These measurements use the IDL-generated `UiRect`, not a string codec; pan/zoom
+does not feed back into layout sizing. `nodeRect` remains the separate
+last-painted surface query.
+
 Text is shaped and laid out by `og-text`. Nested Text spans and inline icons or
 images form paragraphs. Text editing and accessibility use the host bridge:
 the web shell supplies browser text input and an accessibility mirror; native

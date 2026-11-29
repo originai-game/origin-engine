@@ -17,6 +17,65 @@ use std::rc::Rc;
 mod support;
 use support::Batch;
 
+#[test]
+fn layout_events_report_local_boxes_not_camera_transforms() {
+    let mut tree = pack_tree();
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "absolute inset-0");
+    b.create(2, UiHostTag::View);
+    b.style(
+        2,
+        "position:absolute;left:11px;top:17px;width:123px;height:47px",
+    );
+    b.listen(2, UiEventKind::Layout);
+    b.insert(1, 2);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    // A mount settles its layout handlers before anything is painted.
+    tree.measure(&mut fonts);
+    let events = tree.take_events();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].event, UiEventKind::Layout);
+    let bounds = events[0].bounds.as_ref().unwrap();
+    assert_eq!(
+        [bounds.x, bounds.y, bounds.width, bounds.height],
+        [11.0, 17.0, 123.0, 47.0]
+    );
+    assert!(tree.take_events().is_empty());
+
+    let mut b = Batch::default();
+    b.style(1, "position:absolute;inset:0;scale:2;translate:37px 19px");
+    tree.apply(b.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert!(
+        tree.take_events().is_empty(),
+        "pan/zoom must not change measured local boxes"
+    );
+
+    let mut b = Batch::default();
+    b.style(
+        2,
+        "position:absolute;left:11px;top:17px;width:207px;height:61px;opacity:0",
+    );
+    tree.apply(b.ops()).unwrap();
+    tree.measure(&mut fonts);
+    let events = tree.take_events();
+    assert_eq!(events.len(), 1);
+    let bounds = events[0].bounds.as_ref().unwrap();
+    assert_eq!([bounds.width, bounds.height], [207.0, 61.0]);
+    for (class, expected) in [("hidden", 0), ("", 1)] {
+        let mut b = Batch::default();
+        b.class(1, class);
+        tree.apply(b.ops()).unwrap();
+        tree.measure(&mut fonts);
+        assert_eq!(tree.take_events().len(), expected);
+    }
+}
+
 fn pack_tree() -> Tree {
     let mut t = Tree::new();
     t.resize(800.0, 600.0);

@@ -32,6 +32,7 @@ pub struct Fired {
     /// A key's name (`key`) and a control's new value (`change`).
     pub key: Box<str>,
     pub value: Box<str>,
+    pub bounds: Option<og_api::wire::UiRect>,
 }
 
 impl Fired {
@@ -43,6 +44,7 @@ impl Fired {
             y,
             key: Box::default(),
             value: Box::default(),
+            bounds: None,
         }
     }
 }
@@ -675,6 +677,9 @@ impl Tree {
                     let e = self.op(op.id)?;
                     let ev = op.event;
                     let on = op.on;
+                    if ev == Event::Layout {
+                        self.input.per[e as usize].layout = None;
+                    }
                     let el = &mut self.els[e as usize];
                     el.listens = if on {
                         el.listens | ev.bit()
@@ -847,6 +852,7 @@ impl Tree {
 
     pub fn take_events(&mut self) -> Vec<og_api::wire::UiFiredEvent> {
         self.fire_scrolled();
+        self.fire_layout();
         self.events
             .drain(..)
             .map(|f| og_api::wire::UiFiredEvent {
@@ -856,7 +862,51 @@ impl Tree {
                 y: f.y,
                 key: f.key.into(),
                 value: f.value.into(),
+                bounds: f.bounds,
             })
             .collect()
+    }
+
+    /// Whether a host needs to measure before replying to an op batch.
+    pub fn has_layout_listeners(&self) -> bool {
+        self.els
+            .iter()
+            .any(|el| !el.dead && el.listens & Event::Layout.bit() != 0)
+    }
+
+    /// Report layout, not painted transforms or opacity: a component can
+    /// measure before its first paint, including during an opacity entrance.
+    fn fire_layout(&mut self) {
+        for (e, el) in self.els.iter().enumerate() {
+            if el.dead || el.listens & Event::Layout.bit() == 0 {
+                continue;
+            }
+            let mut ancestor = e as u32;
+            let mut visible = true;
+            while ancestor != NONE {
+                let el = &self.els[ancestor as usize];
+                visible &=
+                    !el.dead && el.hidden == 0 && !el.record.hidden && self.arena.shown(el.node);
+                ancestor = el.parent;
+            }
+            if !visible {
+                self.input.per[e].layout = None;
+                continue;
+            }
+            let b = self.arena.box_of(el.node);
+            let bounds = [b.x, b.y, b.w, b.h];
+            if self.input.per[e].layout == Some(bounds) {
+                continue;
+            }
+            self.input.per[e].layout = Some(bounds);
+            let mut event = Fired::at(el.js, Event::Layout, 0.0, 0.0);
+            event.bounds = Some(og_api::wire::UiRect {
+                x: b.x,
+                y: b.y,
+                width: b.w,
+                height: b.h,
+            });
+            self.events.push(event);
+        }
     }
 }

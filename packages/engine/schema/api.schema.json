@@ -59211,7 +59211,8 @@
         "swipe",
         "contextMenu",
         "scroll",
-        "agent"
+        "agent",
+        "layout"
       ],
       "x-og-variants": {
         "press": "Activation.",
@@ -59236,7 +59237,8 @@
         "swipe": "Swipe; key is direction, value is velocity in px/s.",
         "contextMenu": "Context menu; x/y its origin, value is key for keyboard requests.",
         "scroll": "Scroll offsets in x/y; viewport and content extents in value.",
-        "agent": "Semantic agent action in key, argument in value."
+        "agent": "Semantic agent action in key, argument in value.",
+        "layout": "First layout and changed parent-relative border box, before transforms, in bounds."
       }
     },
     "UiCreateOp": {
@@ -59883,6 +59885,17 @@
         "value": {
           "type": "string",
           "description": "Event value."
+        },
+        "bounds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/UiRect"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Parent-relative border box before transforms for layout events; null otherwise."
         }
       },
       "required": [
@@ -59891,7 +59904,8 @@
         "x",
         "y",
         "key",
-        "value"
+        "value",
+        "bounds"
       ],
       "additionalProperties": false
     },

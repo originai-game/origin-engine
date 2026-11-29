@@ -24,4 +24,4 @@ pub struct UiMaterialBinding {
 }
 ```
 
-<sub>Module `ui` line 804</sub>
+<sub>Module `ui` line 806</sub>

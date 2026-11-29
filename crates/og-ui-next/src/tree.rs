@@ -589,23 +589,10 @@ impl Tree {
         self.particles.reduced = reduced_motion;
     }
 
-    /// Samples motion at the tick's time, lays out what is dirty and paints
-    /// again when anything changed or moves: whether it laid out, and
-    /// whether it painted.
-    pub fn present(
-        &mut self,
-        fonts: &mut Collection,
-        atlas: &mut Atlas,
-        icons: &IconAtlas,
-    ) -> (bool, bool) {
-        for e in self.entering.drain(..) {
-            self.els[e as usize].entering = None;
-        }
-        // Input since the last batch may have changed a group's states.
+    /// Resolve dirty layout without painting or advancing motion. A host can
+    /// deliver layout events and settle their resulting ops before a frame.
+    pub fn measure(&mut self, fonts: &mut Collection) -> bool {
         self.refresh_data();
-        let moving = self.motion.tick_at(self.time) | !self.counts.is_empty();
-        self.roll();
-        self.settle_exits();
         let (w, h) = self.size;
         if self.faces != Some(fonts.revision()) {
             self.faces = Some(fonts.revision());
@@ -632,6 +619,29 @@ impl Tree {
         } else {
             laid_out
         };
+        self.paint |= laid_out;
+        laid_out
+    }
+
+    /// Samples motion at the tick's time, lays out what is dirty and paints
+    /// again when anything changed or moves: whether it laid out, and
+    /// whether it painted.
+    pub fn present(
+        &mut self,
+        fonts: &mut Collection,
+        atlas: &mut Atlas,
+        icons: &IconAtlas,
+    ) -> (bool, bool) {
+        for e in self.entering.drain(..) {
+            self.els[e as usize].entering = None;
+        }
+        // Input since the last batch may have changed a group's states.
+        self.refresh_data();
+        let moving = self.motion.tick_at(self.time) | !self.counts.is_empty();
+        self.roll();
+        self.settle_exits();
+        let laid_out = self.measure(fonts);
+        let (w, h) = self.size;
         // A box that moved slides there when it transitions its layout.
         let arena = &self.arena;
         self.motion.relayout(|n| arena.box_of(n));

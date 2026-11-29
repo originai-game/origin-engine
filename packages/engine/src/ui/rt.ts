@@ -7,7 +7,7 @@
 // batch through og_engine_ui_patch and dispatches the events of its reply to
 // the handlers by node id. Nodes are plain handles: their state lives in Rust.
 
-import type { World, UiOp, UiHostTag, UiEventKind, UiMaterialBinding } from "@origingame/engine";
+import type { World, UiOp, UiHostTag, UiEventKind, UiMaterialBinding, UiRect } from "@origingame/engine";
 import { decodeUiPatchReply, encodeUiPatch } from "../generated/ui-wire.ts";
 import {
   type Accessor,
@@ -26,7 +26,7 @@ import {
 
 const TAGS: readonly UiHostTag[] = ["view", "text", "image", "scroll", "input", "icon", "line", "particles"];
 /** IDL event names and their handler props. */
-const EVENTS = ["onPress", "onTap", "onPointerDown", "onPointerMove", "onPointerUp", "onWheel", "onFocus", "onBlur", "onKey", "onChange", "onAction", "onLongPress", "onHold", "onDragStart", "onDragMove", "onDragEnd", "onDrop", "onPinch", "onRotate", "onSwipe", "onContextMenu", "onScroll", "onAgent"] as const;
+const EVENTS = ["onPress", "onTap", "onPointerDown", "onPointerMove", "onPointerUp", "onWheel", "onFocus", "onBlur", "onKey", "onChange", "onAction", "onLongPress", "onHold", "onDragStart", "onDragMove", "onDragEnd", "onDrop", "onPinch", "onRotate", "onSwipe", "onContextMenu", "onScroll", "onAgent", "onLayout"] as const;
 const EVENT_KIND = new Map<string, UiEventKind>(EVENTS.map(name => [name, (name[2]!.toLowerCase() + name.slice(3)) as UiEventKind]));
 const APPEND = 0xffff_ffff;
 
@@ -51,6 +51,7 @@ export interface UiEvent {
   readonly key: string;
   /** A control's new value (`onChange`). */
   readonly value: string;
+  readonly bounds: UiRect | null;
 }
 
 type Transport = (bytes: Uint8Array) => Uint8Array;
@@ -282,10 +283,10 @@ export class Renderer {
       return false;
     }
     const due: [(e: UiEvent) => void, unknown, UiEvent][] = [];
-    for (const { id, event, x, y, key, value } of decoded.events) {
+    for (const { id, event, x, y, key, value, bounds } of decoded.events) {
       const name = `on${event[0]!.toUpperCase()}${event.slice(1)}`;
       const handler = name && this.handlers.get(id)?.get(name);
-      if (handler) due.push([handler, this.owners.get(id)?.get(name), { world: this.world, type: name.slice(2).toLowerCase(), x, y, key, value }]);
+      if (handler) due.push([handler, this.owners.get(id)?.get(name), { world: this.world, type: name.slice(2).toLowerCase(), x, y, key, value, bounds }]);
     }
     for (const [handler, owner, event] of due) {
       try { batch(() => runWithOwner(owner, () => untrack(() => handler(event)))); }

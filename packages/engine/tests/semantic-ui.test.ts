@@ -195,6 +195,11 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     const show = (page: string) => act("#catalogue", "act", "show", page);
     const intent = () => ui().nodes.find((n) => n.name === "Last intent")?.value;
 
+    // Layout handlers update the first painted frame, even under opacity 0.
+    expect(probe("ui_act", { target: "#catalogue", action: "act", name: "show", value: "layout" })).toMatchObject({ ok: true });
+    probe("advance", { steps: 1 });
+    expect(intent()).toBe("layout:11,17,123,47");
+
     // Plain primitive roots have stable IDs even without a custom agent API.
     show("buttons");
     act("#plain-button", "activate");

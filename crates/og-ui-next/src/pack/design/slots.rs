@@ -644,6 +644,16 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "focus-visible:ring-regular focus-visible:ring-focus",
     ),
     (
+        "NodeGraph.caption",
+        "readable node captions, including locked nodes, on their own opaque well",
+        "bg-well text-fg rounded-control px-1 py-0.5",
+    ),
+    (
+        "FlowChart.heading",
+        "the chart heading in the screen ground's ink, not accent hover ink",
+        "text-fg",
+    ),
+    (
         "Title.wordmark",
         "a game's name set in type where it has no logo (a title or main menu's wordmark): the pack's display face, size and treatment",
         "font-display text-display-3xl leading-none font-bold tracking-tight text-fg text-shadow-sm text-shadow-bg",

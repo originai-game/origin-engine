@@ -68,6 +68,8 @@ pub enum UiEventKind {
     scroll,
     /// Semantic agent action in key, argument in value.
     agent,
+    /// First layout and changed parent-relative border box, before transforms, in bounds.
+    layout,
 }
 
 /// A node creation.
@@ -190,6 +192,8 @@ pub struct UiFiredEvent {
     pub key: String,
     /// Event value.
     pub value: String,
+    /// Parent-relative border box before transforms for layout events; null otherwise.
+    pub bounds: Option<UiRect>,
 }
 
 /// The renderer's OGWire request. Checkpoints are opaque OGWire bytes in Rust, owned and evaluated by TypeScript.

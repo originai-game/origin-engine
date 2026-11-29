@@ -36,6 +36,12 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
       }}>
       <View class="grow shrink min-h-0">
         <Switch fallback={props.children()}>
+          <Match when={page() === "layout"}>
+            <View class="absolute opacity-0" style={{ left: "11px", top: "17px", width: "123px", height: "47px" }} onLayout={(e) => {
+              const b = e.bounds;
+              if (b) intent.set(`layout:${b.x},${b.y},${b.width},${b.height}`);
+            }} />
+          </Match>
           <Match when={page() === "buttons"}>
             <Button id="plain-button" onPress={() => intent.set("button")}><Text>Continue</Text></Button>
             <IconButton id="icon-button" label="Mute" icon="sound" onPress={() => intent.set("icon")} />

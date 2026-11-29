@@ -63,6 +63,8 @@ pub(super) const NO_TAB: i32 = i32::MIN;
 /// What an op element brings to input, by element index.
 #[derive(Clone, Default)]
 pub(super) struct Per {
+    /// Last reported parent-relative layout box, before transforms.
+    pub layout: Option<[f32; 4]>,
     /// Its `tabIndex` ([`NO_TAB`] when unset): positive goes first, 0 in
     /// tree order, negative is focused only by a press.
     pub tab: i32,

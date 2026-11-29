@@ -49560,13 +49560,14 @@ pub mod ui {
         ContextMenu,
         Scroll,
         Agent,
+        Layout,
     }
 
     impl UiEventKind {
         /// The variants' IDL names, in index order.
-        pub const NAMES: &'static [&'static str] = &["press", "tap", "pointerDown", "pointerMove", "pointerUp", "wheel", "focus", "blur", "key", "change", "action", "longPress", "hold", "dragStart", "dragMove", "dragEnd", "drop", "pinch", "rotate", "swipe", "contextMenu", "scroll", "agent"];
+        pub const NAMES: &'static [&'static str] = &["press", "tap", "pointerDown", "pointerMove", "pointerUp", "wheel", "focus", "blur", "key", "change", "action", "longPress", "hold", "dragStart", "dragMove", "dragEnd", "drop", "pinch", "rotate", "swipe", "contextMenu", "scroll", "agent", "layout"];
         /// Every variant, in index order.
-        pub const ALL: &'static [Self] = &[Self::Press, Self::Tap, Self::PointerDown, Self::PointerMove, Self::PointerUp, Self::Wheel, Self::Focus, Self::Blur, Self::Key, Self::Change, Self::Action, Self::LongPress, Self::Hold, Self::DragStart, Self::DragMove, Self::DragEnd, Self::Drop, Self::Pinch, Self::Rotate, Self::Swipe, Self::ContextMenu, Self::Scroll, Self::Agent];
+        pub const ALL: &'static [Self] = &[Self::Press, Self::Tap, Self::PointerDown, Self::PointerMove, Self::PointerUp, Self::Wheel, Self::Focus, Self::Blur, Self::Key, Self::Change, Self::Action, Self::LongPress, Self::Hold, Self::DragStart, Self::DragMove, Self::DragEnd, Self::Drop, Self::Pinch, Self::Rotate, Self::Swipe, Self::ContextMenu, Self::Scroll, Self::Agent, Self::Layout];
         /// The IDL name.
         pub fn as_str(self) -> &'static str {
             Self::NAMES[self as usize]
@@ -50539,6 +50540,7 @@ pub mod ui {
         pub y: f32,
         pub key: String,
         pub value: String,
+        pub bounds: Option<UiRect>,
     }
 
     impl Default for UiFiredEvent {
@@ -50550,6 +50552,7 @@ pub mod ui {
                 y: Default::default(),
                 key: Default::default(),
                 value: Default::default(),
+                bounds: Default::default(),
             }
         }
     }
@@ -50567,6 +50570,7 @@ pub mod ui {
                 y: field(o, "y", d.y)?,
                 key: field(o, "key", d.key)?,
                 value: field(o, "value", d.value)?,
+                bounds: field(o, "bounds", d.bounds)?,
             })
         }
     }
@@ -50585,6 +50589,7 @@ pub mod ui {
                     "y" => out.y = wire_field_over(r, "y", out.y)?,
                     "key" => out.key = wire_field_over(r, "key", out.key)?,
                     "value" => out.value = wire_field_over(r, "value", out.value)?,
+                    "bounds" => out.bounds = wire_field_over(r, "bounds", out.bounds)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -50614,6 +50619,9 @@ pub mod ui {
             w.write_key("value");
             self.value.to_wire(w);
             n += 1;
+            w.write_key("bounds");
+            self.bounds.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -50635,6 +50643,7 @@ pub mod ui {
             o.insert("y".into(), self.y.to_json());
             o.insert("key".into(), self.key.to_json());
             o.insert("value".into(), self.value.to_json());
+            o.insert("bounds".into(), self.bounds.to_json());
             Value::Object(o)
         }
     }

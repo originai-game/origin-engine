@@ -1,0 +1,14 @@
+{
+  "breaking": [
+    {
+      "member": "NodeGraph.view, FlowChartScreen",
+      "change": "Graph axes now fit around measured node and wrapped-caption boxes instead of uniformly compressing centre distances while leaving captions fixed. Captions reserve their word-minimum width. Nodes and sampled links use the same piecewise mapping. Locked captions retain readable foreground ink; chart headings no longer use accent-hover ink and Back retains its button pack's paired ink.",
+      "fix": "Keep supplying logical node/link coordinates and the containing view extent; do not pre-compensate coordinates for screen aspect. Graphs larger than the readable footprint remain pannable through onViewportChange rather than shrinking text. Restyle NodeGraph.caption and FlowChart.heading in packs, preserving their ground/ink contrast."
+    },
+    {
+      "member": "HostProps.onLayout, UiEvent.bounds, UiFiredEvent",
+      "change": "Retained nodes publish their first and changed parent-relative border box before transforms through an IDL-generated layout event with typed bounds. Op replies measure and settle layout-handler updates before paint, including opacity entrances. The UI event wire shape changes on every host.",
+      "fix": "Use onLayout(event) and event.bounds for reactive measurements, not per-tick nodeRect polling or packed numeric strings. bounds is null for other events. Use apiEvent when synthesizing a UI intent; rebuild all hosts together. Camera transforms do not resize the measured box."
+    }
+  ]
+}

@@ -35,6 +35,7 @@ A string: one of the variants below. The zero value is `"press"`.
 | `"contextMenu"` | Context menu; x/y its origin, value is key for keyboard requests. |
 | `"scroll"` | Scroll offsets in x/y; viewport and content extents in value. |
 | `"agent"` | Semantic agent action in key, argument in value. |
+| `"layout"` | First layout and changed parent-relative border box, before transforms, in bounds. |
 
 ```rust
 /// Events dispatched by the retained UI to TSX handlers.
@@ -85,6 +86,8 @@ pub enum UiEventKind {
     scroll,
     /// Semantic agent action in key, argument in value.
     agent,
+    /// First layout and changed parent-relative border box, before transforms, in bounds.
+    layout,
 }
 ```
 

@@ -19,7 +19,7 @@ import { UiReactor } from "../src/ui/reactive.ts";
 const SOURCE = `import { View, Text, Show, Switch, Match, packClass } from "@origingame/engine/ui";
 export function Hud(props: { hp: number; on: boolean; press: (e: unknown) => void }) {
   return (
-    <View class="p-4 bg-surface" onPress={props.press}>
+    <View class="p-4 bg-surface" onPress={props.press} onLayout={props.press}>
       <Text class="text-fg">HP {props.hp}</Text>
       <Show when={props.on}><Text>on</Text></Show>
       <Switch fallback={<Text>low</Text>}>
@@ -30,7 +30,7 @@ export function Hud(props: { hp: number; on: boolean; press: (e: unknown) => voi
 }`;
 
 function reply(events: [id: number, event: UiEventKind][]): Uint8Array {
-  return encodeUiPatchReply({ events: events.map(([id, event]) => ({ id, event, x: 12, y: 34, key: "", value: "" })), refusal: "", checkpoint: null });
+  return encodeUiPatchReply({ events: events.map(([id, event]) => ({ id, event, x: 12, y: 34, key: "", value: "", bounds: null })), refusal: "", checkpoint: null });
 }
 
 test("named presentation stores settle a diamond, reload callbacks and stop shared sources", () => {
@@ -131,7 +131,12 @@ test("a TSX component's ops, its updates and its events", async () => {
     // A press on the view (id 2) calls its handler with the world.
     next = reply([[2, "press"]]);
     renderers.get(9001)!.flush();
-    expect(pressed).toEqual([expect.objectContaining({ world, type: "press", x: 12, y: 34 })]);
+    expect(pressed).toEqual([expect.objectContaining({ world, type: "press", x: 12, y: 34, bounds: null })]);
+    // Layout keeps its typed, asymmetric box through the generated wire.
+    const bounds = { x: 11, y: 17, width: 123, height: 47 };
+    next = encodeUiPatchReply({ events: [{ id: 2, event: "layout", x: 0, y: 0, key: "", value: "", bounds }], refusal: "", checkpoint: null });
+    renderers.get(9001)!.flush();
+    expect(pressed.at(-1)).toEqual({ world, type: "layout", x: 0, y: 0, key: "", value: "", bounds });
   } finally {
     rmSync(dir, { recursive: true, force: true });
     renderers.delete(9001);

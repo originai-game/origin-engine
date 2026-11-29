@@ -48,16 +48,16 @@ export interface FlowChartScreenProps {
  */
 export function FlowChartScreen(props: FlowChartScreenProps) {
   return (
-    <View class={`absolute inset-0 pt-8 pb-6 px-12 gap-y-4 text-accent-hover overflow-hidden compact:pt-4 compact:px-4 compact:gap-y-3 ${packClass("Screen", "frame")} ${props.class ?? ""}`}>
+    <View class={`absolute inset-0 pt-8 pb-6 px-12 gap-y-4 text-fg overflow-hidden compact:pt-4 compact:px-4 compact:gap-y-3 ${packClass("Screen", "frame")} ${props.class ?? ""}`}>
       <View class="absolute bg-glass inset-0" />
       <View class="flex-row items-baseline gap-x-4 p-0 compact:flex-wrap compact:gap-y-1">
-        <Button class="text-accent-hover compact:-ml-2" onPress={(e) => props.onBack?.(e)}>
+        <Button class="compact:-ml-2" onPress={(e) => props.onBack?.(e)}>
           <View class="flex-row items-center gap-x-1">
             <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100 shrink" name="chevronLeft" />
             <Text class="shrink">{t("screen.common.back")}</Text>
           </View>
         </Button>
-        <Text class="font-display text-display-lg font-bold leading-tight tracking-xs text-accent-hover text-shadow-xs text-shadow-bg grow shrink m-0 compact:text-3xl compact:basis-full">
+        <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs grow shrink m-0 compact:text-3xl compact:basis-full ${packClass("FlowChart", "heading")}`}>
           {t("screen.flow-chart.title")}
         </Text>
       </View>

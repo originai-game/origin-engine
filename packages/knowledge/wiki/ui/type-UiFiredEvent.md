@@ -16,6 +16,7 @@ A UI input event, dispatched by node identity.
 | `y` | `number` | `0` | — | — | — | Surface pointer y in CSS px. |
 | `key` | `string` | `""` | — | — | — | Event key or action name. |
 | `value` | `string` | `""` | — | — | — | Event value. |
+| `bounds` | `UiRect \| null` | `null` | — | — | — | Parent-relative border box before transforms for layout events; null otherwise. |
 
 ```rust
 /// A UI input event, dispatched by node identity.
@@ -32,7 +33,9 @@ pub struct UiFiredEvent {
     pub key: String,
     /// Event value.
     pub value: String,
+    /// Parent-relative border box before transforms for layout events; null otherwise.
+    pub bounds: Option<UiRect>,
 }
 ```
 
-<sub>Module `ui` line 886</sub>
+<sub>Module `ui` line 888</sub>

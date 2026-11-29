@@ -32985,8 +32985,9 @@ export type UiHostTag = "view" | "text" | "image" | "scroll" | "input" | "icon" 
  * - `"contextMenu"`: Context menu; x/y its origin, value is key for keyboard requests.
  * - `"scroll"`: Scroll offsets in x/y; viewport and content extents in value.
  * - `"agent"`: Semantic agent action in key, argument in value.
+ * - `"layout"`: First layout and changed parent-relative border box, before transforms, in bounds.
  */
-export type UiEventKind = "press" | "tap" | "pointerDown" | "pointerMove" | "pointerUp" | "wheel" | "focus" | "blur" | "key" | "change" | "action" | "longPress" | "hold" | "dragStart" | "dragMove" | "dragEnd" | "drop" | "pinch" | "rotate" | "swipe" | "contextMenu" | "scroll" | "agent";
+export type UiEventKind = "press" | "tap" | "pointerDown" | "pointerMove" | "pointerUp" | "wheel" | "focus" | "blur" | "key" | "change" | "action" | "longPress" | "hold" | "dragStart" | "dragMove" | "dragEnd" | "drop" | "pinch" | "rotate" | "swipe" | "contextMenu" | "scroll" | "agent" | "layout";
 
 /** A node creation. */
 export interface UiCreateOp {
@@ -33118,6 +33119,8 @@ export interface UiFiredEvent {
   readonly key: string;
   /** Event value. */
   readonly value: string;
+  /** Parent-relative border box before transforms for layout events; null otherwise. */
+  readonly bounds: UiRect | null;
 }
 
 /**

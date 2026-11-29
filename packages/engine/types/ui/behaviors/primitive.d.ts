@@ -71,6 +71,7 @@ export interface SlotEvents<S extends object, A, P> {
     swipe?: SlotHandler<S, A, P>;
     contextMenu?: SlotHandler<S, A, P>;
     scroll?: SlotHandler<S, A, P>;
+    layout?: SlotHandler<S, A, P>;
     /** Input actions where focus is (`confirm`, `back`, `details`, a game's own), by name. */
     action?: Record<string, SlotHandler<S, A, P>>;
 }
