@@ -86,7 +86,7 @@ mod graph {
     use og_worldgen::sample::{self, Noise};
     use og_worldgen::{Field, Region};
 
-    struct Source(Noise);
+    pub(super) struct Source(pub(super) Noise);
     impl Stage for Source {
         fn kind(&self) -> &'static str {
             "noise"
@@ -339,6 +339,223 @@ fn erosion_keeps_its_floor_and_its_volume() {
         "thermal moved the volume by {} m·samples",
         after - before
     );
+}
+
+/// The classify stages over tiles with a halo: two neighbours agree bit for
+/// bit on their shared edge (slope and rainfall read neighbours, so each
+/// tile computes a halo that covers them), and two biomes meeting over an
+/// altitude fade cross over with no step between samples.
+#[test]
+fn biomes_blend_without_steps_and_agree_across_tiles() {
+    use og_worldgen::classify::{self, Band, Paint, Rule};
+    use og_worldgen::graph::{Graph, Layer, MemoryStore};
+    use og_worldgen::{analyse, climate};
+    let (lattice, noise, a) = setup();
+    let a = Region {
+        size: [65, 65],
+        ..a
+    };
+    let rain = climate::Rainfall {
+        base: 1.0,
+        wind: [1.0, 0.25],
+        reach: 8,
+        windward: 8.0,
+        shadow: 0.05,
+    };
+    let halo = 8;
+    // Biome 0 below the tile's middle height, biome 1 above, crossing over
+    // a quarter of its range; biome 1 splits into material 1 where dry and
+    // material 2 where wet.
+    let ground = sample::noise(&lattice, a, &noise);
+    let (lo, hi) = ground
+        .data
+        .iter()
+        .fold((f32::MAX, f32::MIN), |(l, h), &v| (l.min(v), h.max(v)));
+    let (mid, fade) = ((lo + hi) * 0.5, (hi - lo) * 0.25);
+    let table = [
+        Rule {
+            weight: 1.0,
+            bands: vec![Band {
+                input: 0,
+                range: [-1e6, mid],
+                fade,
+            }],
+        },
+        Rule {
+            weight: 1.0,
+            bands: vec![Band {
+                input: 0,
+                range: [mid, 1e6],
+                fade,
+            }],
+        },
+    ];
+    let mut rains = climate::rainfall(
+        &lattice,
+        &sample::noise(&lattice, a.with_halo(halo), &noise),
+        &rain,
+    )
+    .interior()
+    .data;
+    rains.sort_by(f32::total_cmp);
+    let (wet, spread) = (
+        rains[rains.len() / 2],
+        (rains[rains.len() * 9 / 10] - rains[rains.len() / 10]) * 0.25,
+    );
+    let palettes = [
+        vec![Paint {
+            material: 0,
+            rule: Rule {
+                weight: 1.0,
+                bands: Vec::new(),
+            },
+        }],
+        vec![
+            Paint {
+                material: 1,
+                rule: Rule {
+                    weight: 1.0,
+                    bands: vec![Band {
+                        input: 2,
+                        range: [0.0, wet],
+                        fade: spread,
+                    }],
+                },
+            },
+            Paint {
+                material: 2,
+                rule: Rule {
+                    weight: 1.0,
+                    bands: vec![Band {
+                        input: 2,
+                        range: [wet, 1e6],
+                        fade: spread,
+                    }],
+                },
+            },
+        ],
+    ];
+    // The kernels over a haloed tile, cut to its interior.
+    let kernels = |region: Region| {
+        let h = sample::noise(&lattice, region.with_halo(halo), &noise);
+        let slope = analyse::slope(&lattice, &h);
+        let wet = climate::rainfall(&lattice, &h, &rain);
+        let inputs = [&h, &slope, &wet];
+        let biomes = classify::biomes(&inputs, &table).unwrap();
+        let (ids, weights) = classify::blend_map(&biomes).unwrap();
+        let materials = classify::materials(&ids, &weights, &palettes, &inputs).unwrap();
+        let (ids, weights) = classify::blend_map(&materials).unwrap();
+        (
+            biomes[0].interior(),
+            wet.interior(),
+            (ids.interior(), weights.interior()),
+        )
+    };
+    // The same recipe as stages: the graph works out each one's halo.
+    let mut g = Graph::new();
+    let src = g.add(graph::Source(noise), &[]).unwrap();
+    let height = g.port(src, "height").unwrap();
+    let slope = g.add(analyse::Slope, &[height]).unwrap();
+    let wet = g.add(rain, &[height]).unwrap();
+    let inputs = [
+        height,
+        g.port(slope, "slope").unwrap(),
+        g.port(wet, "rainfall").unwrap(),
+    ];
+    let biomes = g
+        .add(
+            classify::Biomes {
+                inputs: 3,
+                table: table.to_vec(),
+            },
+            &inputs,
+        )
+        .unwrap();
+    let mut read = vec![
+        g.port(biomes, "biome").unwrap(),
+        g.port(biomes, "biomeWeight").unwrap(),
+    ];
+    read.extend(inputs);
+    let mats = g
+        .add(
+            classify::Materials {
+                inputs: 3,
+                palettes: palettes.to_vec(),
+            },
+            &read,
+        )
+        .unwrap();
+    let wanted = [
+        inputs[2],
+        g.port(mats, "material").unwrap(),
+        g.port(mats, "materialWeight").unwrap(),
+    ];
+    let staged = |region: Region| {
+        let mut l = g
+            .eval(&lattice, region, 7, &wanted, &mut MemoryStore::default())
+            .unwrap()
+            .layers;
+        let (Layer::Rgba8(w), Layer::U32(ids), Layer::F32(wet)) =
+            (l.remove(2), l.remove(1), l.remove(0))
+        else {
+            panic!("rainfall, material and materialWeight layers");
+        };
+        (wet, (ids, w))
+    };
+    let (b0, kwet, kmap) = kernels(a);
+    let (eb0, _, _) = kernels(a.neighbour([1, 0]));
+    let (wet, map) = staged(a);
+    let (ewet, emap) = staged(a.neighbour([1, 0]));
+    assert_eq!(wet, kwet);
+    assert_eq!(map, kmap);
+    for k in 0..65 {
+        assert_eq!(
+            b0.at(64, k).to_bits(),
+            eb0.at(0, k).to_bits(),
+            "biome, row {k}"
+        );
+        assert_eq!(
+            wet.at(64, k).to_bits(),
+            ewet.at(0, k).to_bits(),
+            "rainfall, row {k}"
+        );
+        assert_eq!(map.0.at(64, k), emap.0.at(0, k), "material ids, row {k}");
+        assert_eq!(
+            map.1.at(64, k),
+            emap.1.at(0, k),
+            "material weights, row {k}"
+        );
+    }
+    // The tile spans the crossover: both biomes hold samples outright and
+    // the samples between take every share in between, without a step
+    // larger than the height's own change over the fade allows.
+    let shares = &b0.data;
+    assert!(shares.contains(&1.0) && shares.contains(&0.0));
+    assert!(shares.iter().filter(|&&w| w > 0.05 && w < 0.95).count() > 100);
+    let h = ground;
+    for r in 0..65 {
+        for c in 1..65 {
+            let dw = (b0.at(c, r) - b0.at(c - 1, r)).abs();
+            let dh = (h.at(c, r) - h.at(c - 1, r)).abs();
+            // smoothstep's steepest slope is 1.5 per fade.
+            assert!(
+                dw <= 1.5 * dh / fade + 1e-5,
+                "step {dw} over {dh} m at {c}, {r}"
+            );
+        }
+    }
+    // Every sample is painted, strongest first; the dry and wet halves of
+    // biome 1 both appear.
+    for w in &map.1.data {
+        assert_eq!(w.iter().map(|&w| u32::from(w)).sum::<u32>(), 255);
+        assert!(w.windows(2).all(|w| w[0] >= w[1]));
+    }
+    for m in 0..3u8 {
+        assert!(
+            map.0.data.iter().any(|ids| ids.to_le_bytes()[0] == m),
+            "material {m} leads somewhere"
+        );
+    }
 }
 
 mod volume;

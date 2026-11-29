@@ -1,12 +1,17 @@
 //! World generation: fields over regions of the world's sample lattice,
-//! sources sampled in the world frame, the terrain generator's stages and
-//! the 2D generators over integer grids.
+//! sources sampled in the world frame, analysis (slope, curvature, wetness,
+//! exposure), climate (temperature, rainfall), classification (biomes,
+//! materials, blend maps), the stage graph, the terrain generator's stages
+//! and the 2D generators over integer grids.
 //!
 //! Everything here is a pure function of its inputs and the seed, with no
 //! platform `libm`, no hash-map order and threads (og-lanes) only where
 //! their order cannot show, so the same inputs give the same samples bit for
 //! bit on native and wasm.
 
+pub mod analyse;
+pub mod classify;
+pub mod climate;
 pub mod graph;
 pub mod grid;
 pub mod place;

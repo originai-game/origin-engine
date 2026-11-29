@@ -15,6 +15,14 @@ World generation on the CPU, deterministic on native and wasm.
   `Reach::Local`: fluvial erosion is solved on blocks that stand on the
   lattice, so tiles join bit for bit. They write `height`, `wear` and
   `sediment`, and fluvial also writes `flow` (drainage area in m²).
+- `analyse`: slope, curvature, wetness (from a `flow` field in m², such
+  as `erode.fluvial` writes) and exposure, each a field over the height's
+  region.
+- `climate`: temperature from latitude and altitude, and rainfall with
+  windward uplift and a rain shadow up to a reach upwind (in samples).
+- `classify`: biome weights from an authored table of smooth bands over
+  any fields, material weights from each biome's palette, and blend maps
+  (the four strongest ids packed in a `u32` and their weights in 255ths).
 - `terrain`: the terrain generator's stages (noise and mask, erosion
   through `simulate`, terraces, shore, rivers, channels, preservation and
   biome control maps), which `file.terrain` cooks and
@@ -24,6 +32,12 @@ World generation on the CPU, deterministic on native and wasm.
   prefab rooms with lock-and-key data, and the overlapping WFC model;
   `og.procgen.caves`, `roomGraph` and `wfcOverlap` run them. The simple
   tiled model and chunked solving are `og-core`'s (`og_core::procgen`).
+
+The analyse, climate and classify kernels each have a stage (`slope`,
+`curvature`, `wetness`, `exposure`, `temperature`, `rainfall`, `biomes`,
+`materials`). Slope, curvature, wetness and exposure reach one sample;
+rainfall reaches its `reach` (at least one); temperature, biomes and
+materials read only the sample itself.
 
 Noise itself is `og-core`'s (`og_core::noise`).
 
