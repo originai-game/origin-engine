@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "og.TerrainScatter",
+      "summary": "A plant's impostor cards take the light around them under their tree's own crown, as the mesh's leaves do, so the far forest no longer draws as a pale, milky band beside the meshes it hands off from."
+    }
+  ]
+}

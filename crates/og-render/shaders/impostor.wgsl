@@ -269,6 +269,18 @@ fn imp_facing(mu: f32, w: f32) -> f32 {
   return t * t / max(4.0 * w, 1e-5);
 }
 
+// How much of the light around the card's point `world` (normal `n`,
+// towards the sun `l`) its tree's own crown hides (foliage.wgsl
+// meshlet_crown's x): the point and directions taken into the model's
+// space, where the crown (scatter.card_crown) is; 0 without one.
+fn imp_crown(in: ImpostorOut, world: vec3<f32>, n: vec3<f32>, l: vec3<f32>) -> f32 {
+  if (scatter.card_crown[1].w <= 0.0) { return 0.0; }
+  let m3 = mat3x3<f32>(in.m0, in.m1, in.m2);
+  let unscale = scatter.impostor.w / max(in.root_extent.w, 1e-6);
+  let p = scatter.impostor.xyz + transpose(m3) * (world - (in.world - in.rest) - in.centre) * unscale;
+  return meshlet_crown(p, transpose(m3) * n, transpose(m3) * l, scatter.card_crown[0], scatter.card_crown[1]).x;
+}
+
 // The surface's depth in the view (written, so the card stands where the
 // model's surface does).
 fn imp_depth(world: vec3<f32>) -> f32 {
@@ -377,7 +389,13 @@ fn imp_shade(in: ImpostorOut, surface: ImpSurface, alpha: f32) -> vec4<f32> {
   // model's it stands for (surface_shade.wgsl); the screen-space
   // reflections unless blended.
   let at = ShadeAt(surface.world, n, v, in.clip.xy, true, (mode & 4u) == 0u, styled);
-  let lit = surface_shade(s, at, sun, n_dot_l * shadow, emissive + decaled.emissive, material.flags.z, 1.0);
+  // The light around it under its own crown, as its mesh's leaves take
+  // it (scatter.wgsl crown_ambient): a card lit by the open sky stood a
+  // pale band beside the meshes it hands off from.
+  let crown = imp_crown(in, surface.world, n, l);
+  let direct = surface_direct(s, at, sun.direct, n_dot_l * shadow);
+  let around = crown_ambient(surface_ambient(s, at, n), s, clamp(dot(n, v), 1e-4, 1.0), crown);
+  let lit = surface_sum(s, direct, around, emissive + decaled.emissive, material.flags.z, sun.keep);
   if (dbg > 0u) {
     return vec4<f32>(shaded_debug(lit, s.albedo, dbg), alpha);
   }

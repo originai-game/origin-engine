@@ -28,6 +28,10 @@ struct ScatterUniform {
   // then that part's own colour before its texture (rgb); zero for a
   // card as baked.
   card_leaves: array<vec4<f32>, 4>,
+  // The crown the card's texels stand in: the foliage header's rows 0 and
+  // 4 (its centre; its half-extents and extinction) of the plant's first
+  // part with one (impostor.wgsl imp_crown); zero without.
+  card_crown: array<vec4<f32>, 2>,
   // xyz: where the terrain stands in the frame; a copy is placed about it
   // (scatter.rs) and drawn moved to it (scatter_placed). Zero for a model
   // impostor's, whose instances are in the frame.

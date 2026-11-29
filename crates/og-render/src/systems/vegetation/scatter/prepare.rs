@@ -88,6 +88,7 @@ impl ScatterRenderer {
             let mut gpu = base;
             gpu.impostor(imp, 0.0, light, self.samples > 1);
             gpu.card_leaves = super::card_leaves_gpu(scene, *foliage);
+            gpu.card_crown = super::card_crown_gpu(scene, *foliage);
             if sway > 0.0 && lean_cap > 0.0 {
                 gpu.wind = [wind_dir.x, wind_dir.y, sway, 0.0];
                 gpu.wind_shape[1] = top;
@@ -228,6 +229,7 @@ impl ScatterRenderer {
             foliage: [[0.0; 4]; 5],
             leaf_year: crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves),
             card_leaves: [[0.0; 4]; 4],
+            card_crown: [[0.0; 4]; 2],
             terrain: [0.0; 4],
             moved: [0.0; 4],
         };
@@ -756,6 +758,14 @@ impl ScatterRenderer {
             } else {
                 ([0.0; 4], 0.0)
             };
+            // Its card's leaves: of it and the further parts drawn with it.
+            let parts = || {
+                let all = &scene.world.scatters;
+                all.iter()
+                    .enumerate()
+                    .filter(|(k, e)| *k == si || e.with == Some(si))
+                    .map(|(_, e)| (e.mesh, e.material))
+            };
             let mut gpu = ScatterGpu {
                 camera: camera.extend(s.distance).to_array(),
                 fade: [s.fade_from(), 0.0, 0.0, 0.0],
@@ -779,16 +789,8 @@ impl ScatterRenderer {
                 foliage: super::foliage_gpu(scene.mesh_foliage(d.mesh)),
                 leaf_year: crate::foliage::LeafCalendar::gpu(scene.atmosphere.leaves),
                 // Its card's leaves: of it and the further parts drawn with it.
-                card_leaves: super::card_leaves_gpu(
-                    scene,
-                    scene
-                        .world
-                        .scatters
-                        .iter()
-                        .enumerate()
-                        .filter(|(k, e)| *k == si || e.with == Some(si))
-                        .map(|(_, e)| (e.mesh, e.material)),
-                ),
+                card_leaves: super::card_leaves_gpu(scene, parts()),
+                card_crown: super::card_crown_gpu(scene, parts()),
             };
             // Multi-part children (`d.with.is_some()`) inherit their first part's
             // impostor distance so distant canopies fade out and cull instead of

@@ -473,6 +473,12 @@ struct ScatterGpu {
     /// which is rarely the part that draws the card (a tree's wood), then
     /// that part's own colour before its texture; zero for a card as baked.
     card_leaves: [[f32; 4]; 4],
+    /// The crown the impostor card's leaf texels stand in
+    /// ([`card_crown_gpu`]): rows 0 and 4 of the header of the plant's
+    /// first part with a crown (its centre, its half-extents and
+    /// extinction), so a card hides the sky and the sun from its leaves as
+    /// its mesh's crown does (impostor.wgsl imp_crown); zero without.
+    card_crown: [[f32; 4]; 2],
     /// xyz: where the terrain's copies stand in the frame: its place, which
     /// a copy (placed about it, `prepare.rs`) is drawn moved by; zero for a
     /// model impostor's, whose instances are in the frame.
@@ -510,6 +516,21 @@ fn card_leaves_gpu(
         return [rows[1], rows[2], rows[3], own.extend(1.0).to_array()];
     }
     [[0.0; 4]; 4]
+}
+
+/// [`ScatterGpu::card_crown`] of a plant of `parts` (mesh, material): the
+/// crown of its first part that has one (foliage.wgsl `meshlet_crown`'s
+/// `h0` and `h4`).
+fn card_crown_gpu(
+    scene: &crate::RenderScene,
+    parts: impl IntoIterator<Item = (crate::MeshHandle, crate::MaterialHandle)>,
+) -> [[f32; 4]; 2] {
+    parts
+        .into_iter()
+        .filter_map(|(mesh, _)| scene.mesh_foliage(mesh))
+        .map(|f| f.pool_rows())
+        .find(|rows| rows[4][3] > 0.0)
+        .map_or([[0.0; 4]; 2], |rows| [rows[0], rows[4]])
 }
 
 /// [`ScatterGpu::foliage`] of a mesh's foliage.
