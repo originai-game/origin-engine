@@ -553,7 +553,7 @@ impl Tree {
                 Some(props) => props.over(&s.image, self.textures.as_ref()),
                 None => s.image,
             };
-            let image = og_draw::TextureHandle::from_slot(im.texture).filter(|_| im.wipe > 0.0);
+            let image = og_draw::TextureHandle::from_slot(im.texture);
             // CSS `border-image`: a nine-sliced frame is the box's edge.
             let framed = image.is_some() && im.slice != [0.0; 4];
             // Outer shadows under the box, the last listed lowest.

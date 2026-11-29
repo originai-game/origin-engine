@@ -1,0 +1,10 @@
+{
+  "breaking": [
+    {
+      "member": "ui QtePrompt, Qte pack slots and image wipe",
+      "change": "The countdown follows the input cap's stadium outline instead of a fixed circle behind a narrow label pill. Cap and stroke grow together for multiword hints without crowding the response button. Qte.key owns the cap ground and paired ink; Qte.key-track and Qte.key-fill own the countdown strokes through the capsule-ring nine-slice image. A fill-tinted image wiped to zero stays transparent instead of exposing its solid tint.",
+      "fix": "Restyle Qte.key, Qte.key-track and Qte.key-fill through the pack. Keep the two strokes inset to the shared cap bounds, and preserve capsule-ring's round end caps when replacing its artwork. Do not put a second label plate over the countdown. Allow the cap's intrinsic width beside the response button. A zero wipe no longer turns a fill-tinted image into a solid box; put any persistent ground on a separate node.",
+      "find": ["QtePrompt", "Qte.key", "capsule-ring", "wipe"]
+    }
+  ]
+}

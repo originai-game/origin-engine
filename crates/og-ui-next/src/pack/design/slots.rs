@@ -1089,6 +1089,21 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "h-full rounded-capsule bg-accent",
     ),
     (
+        "Qte.key",
+        "the input cap and countdown's shared stadium, growing with its key label",
+        "relative shrink-0 min-w-10 h-10 px-3 items-center justify-center rounded-full bg-linear-to-b from-key-hi to-key-lo text-key-fg shadow-key",
+    ),
+    (
+        "Qte.key-track",
+        "the countdown's empty stroke around the input cap",
+        "absolute inset-0 nine-capsule-ring bg-key-fg opacity-muted pointer-events-none",
+    ),
+    (
+        "Qte.key-fill",
+        "the remaining countdown stroke following the input cap's outline",
+        "absolute inset-0 nine-capsule-ring bg-key-fg transition-layout duration-fast ease-out pointer-events-none",
+    ),
+    (
         "Ability.chip.charges",
         "the charges or items an ability holds, on a tag at its corner",
         "py-0 px-1.25 text-xs font-bold tabular-nums text-fg rounded-control bg-layer-3 inset-ring-hairline inset-ring-border",

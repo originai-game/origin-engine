@@ -3,7 +3,7 @@
 <a id="component-QtePrompt"></a>
 ### `QtePrompt`
 
-A keyed prompt over the scene: what to attempt, a big trigger (press, hold or mash — the hold runs holdMs with its fill, and confirms when it completes), its state in words, and the game-supplied time left (and, for a mash, the response progress) as thin bars. Only the active state accepts input; the game owns resolution and expiry. Read only beyond the respond.
+A keyed prompt over the scene: what to attempt, a big trigger (press, hold or mash — the hold runs holdMs with its fill, and confirms when it completes), its state in words, and the game-supplied time left around its input cap. A mash also shows its response progress. Only the active state accepts input; the game owns resolution and expiry. Read only beyond the respond.
 
 `import { QtePrompt } from "@origingame/engine/ui/components"` (kit `hud`, `packages/engine/src/ui/components/hud/qte-prompt.tsx`).
 
@@ -20,6 +20,6 @@ A keyed prompt over the scene: what to attempt, a big trigger (press, hold or ma
 | `disabled?` | `boolean` | Temporarily unavailable even while active. |
 | `onRespond?` | `(e: UiEvent) => void` | Respond; the game owns resolution. |
 
-Pack slots: `Hold.button`, `Hold.fill`, `Hold.track`, `Plate.frame`.
+Pack slots: `Hold.button`, `Hold.fill`, `Hold.track`, `Plate.frame`, `Qte.key`, `Qte.key-fill`, `Qte.key-track`.
 
 Fixtures: `default`, `hold`, `mash`, `success`, `failure`, `expired`, `waiting`, `disabled`, `overflow`.

@@ -27,8 +27,8 @@ export interface QtePromptProps {
 /**
  * A keyed prompt over the scene: what to attempt, a big trigger (press,
  * hold or mash — the hold runs holdMs with its fill, and confirms when it
- * completes), its state in words, and the game-supplied time left (and,
- * for a mash, the response progress) as thin bars. Only the active state
+ * completes), its state in words, and the game-supplied time left around
+ * its input cap. A mash also shows its response progress. Only the active state
  * accepts input; the game owns resolution and expiry. Read only beyond
  * the respond.
  */
@@ -50,21 +50,21 @@ export function QtePrompt(props: QtePromptProps) {
     >
       <Text class="text-caption font-semibold text-shadow-xs">{(props.label ?? "") !== "" ? props.label : t("hud.qte-prompt.respond")}</Text>
       <View class="relative flex-row items-center justify-center gap-x-2 max-w-full">
-        <View class="relative shrink-0 min-w-10 h-10 items-center justify-center">
-          <View class="absolute size-10 rounded-full nine-ring bg-track" />
+        <View class={packClass("Qte", "key")}>
+          <View class={packClass("Qte", "key-track")} />
           <View
-            class="absolute size-10 rounded-full nine-ring bg-accent transition-layout duration-fast ease-out"
+            class={packClass("Qte", "key-fill")}
             wipe={remaining()}
           />
           <Show
             when={(props.keyLabel ?? "") !== ""}
             fallback={
               <Show when={action() !== ""}>
-                <Text class="text-caption font-bold text-fg whitespace-nowrap" glyph={action()} />
+                <Text class="text-caption font-bold whitespace-nowrap" glyph={action()} />
               </Show>
             }
           >
-            <Text class="text-caption leading-none font-bold text-center text-key-fg bg-linear-to-b from-key-hi to-key-lo rounded-control shadow-key whitespace-nowrap text-shadow-none px-1">{props.keyLabel}</Text>
+            <Text class="text-caption leading-none font-bold text-center whitespace-nowrap text-shadow-none">{props.keyLabel}</Text>
           </Show>
         </View>
         <View

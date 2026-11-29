@@ -33,6 +33,12 @@ pub(super) fn shapes() -> Value {
         }
         out.insert(name.to_owned(), image);
     }
+    // Keep the circle's ends round while a key cap grows into a stadium.
+    // Leave two source pixels between opposing slices for filtering.
+    out.insert(
+        "capsule-ring".into(),
+        json!({ "src": "@styles/shared/shapes/ring.svg", "slice": 63, "width": 20, "fill": false, "tint": true }),
+    );
     out.extend(art());
     Value::Object(out)
 }
