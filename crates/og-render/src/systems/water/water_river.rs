@@ -90,25 +90,57 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
     // Where each course point lies between the river's own points: the
     // segment and how far along it, for its width, speed and whiteness.
     let mut station: Vec<(usize, f32)> = vec![(0, 0.0)];
-    for (seg, w) in points.windows(2).enumerate() {
-        let (a, b) = (w[0], w[1]);
-        let run = a.xz().distance(b.xz());
-        let drop = a.y - b.y;
-        if drop > FALL_SLOPE * run {
-            let pieces = (run.max(drop) / NAPPE_ROW).ceil().max(1.0) as usize;
-            for k in 1..=pieces {
-                let s = k as f32 / pieces as f32;
-                let mut p = a.lerp(b, s);
-                p.y = a.y - drop * s * s;
-                course.push(p);
-                fallen.push(s * s);
-                station.push((seg, s));
+    let is_fall = |w: &[Vec3]| w[0].y - w[1].y > FALL_SLOPE * w[0].xz().distance(w[1].xz());
+    let segments: Vec<&[Vec3]> = points.windows(2).collect();
+    let mut seg = 0;
+    while seg < segments.len() {
+        if is_fall(segments[seg]) {
+            // A cliff the course crosses in several steep segments is one
+            // fall: one arc from its first lip to its last foot, over their
+            // runs together. Arced segment by segment, each restarted level
+            // at its own lip and its air again from glass: the sheet drew
+            // as a stack of falls, banded across.
+            let last = (seg..segments.len())
+                .take_while(|&i| is_fall(segments[i]))
+                .last()
+                .unwrap_or(seg);
+            let runs: Vec<f32> = (seg..=last)
+                .map(|i| segments[i][0].xz().distance(segments[i][1].xz()))
+                .collect();
+            let total_run: f32 = runs.iter().sum();
+            let n = (last - seg + 1) as f32;
+            let top = segments[seg][0].y;
+            let total_drop = top - segments[last][1].y;
+            let mut before = 0.0f32;
+            for (j, i) in (seg..=last).enumerate() {
+                let (a, b) = (segments[i][0], segments[i][1]);
+                let pieces = (runs[j].max(a.y - b.y) / NAPPE_ROW).ceil().max(1.0) as usize;
+                for k in 1..=pieces {
+                    let s = k as f32 / pieces as f32;
+                    // How far across the whole fall: by its run, or by its
+                    // segments where it runs none.
+                    let u = if total_run > 1e-4 {
+                        (before + runs[j] * s) / total_run
+                    } else {
+                        (j as f32 + s) / n
+                    };
+                    let mut p = a.lerp(b, s);
+                    p.y = top - total_drop * u * u;
+                    course.push(p);
+                    fallen.push(u * u);
+                    station.push((i, s));
+                }
+                before += runs[j];
             }
+            seg = last + 1;
         } else {
+            let (a, b) = (segments[seg][0], segments[seg][1]);
+            let run = a.xz().distance(b.xz());
             let pieces = (run / step).ceil().max(1.0) as usize;
             course.extend((1..=pieces).map(|k| a.lerp(b, k as f32 / pieces as f32)));
             fallen.extend((1..=pieces).map(|_| 0.0));
             station.extend((1..=pieces).map(|k| (seg, k as f32 / pieces as f32)));
+            seg += 1;
         }
     }
     course.truncate(MAX_ROWS);
