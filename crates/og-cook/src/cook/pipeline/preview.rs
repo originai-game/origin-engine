@@ -585,11 +585,60 @@ struct Scatter {
     points: Vec<[f32; 2]>,
     outside: usize,
     holes: usize,
+    /// Its GPU layers, placed at run time: the copies they are expected to
+    /// place by their density maps.
+    gpu: Vec<crate::cook::formats::scene::GpuLayer>,
+}
+
+/// GPU layer `l`'s expected copies at each of its map's samples over a
+/// terrain of `size` metres: map / 255 · density · the sample's area.
+fn expected(
+    l: &crate::cook::formats::scene::GpuLayer,
+    size: [f32; 2],
+) -> impl Iterator<Item = ([f32; 2], f64)> + '_ {
+    let (c, r) = (l.columns as usize, l.rows as usize);
+    let cell = [
+        f64::from(size[0]) / (c - 1).max(1) as f64,
+        f64::from(size[1]) / (r - 1).max(1) as f64,
+    ];
+    // Edge samples own half a cell, corners a quarter.
+    let w = |i: usize, n: usize| if i == 0 || i + 1 == n { 0.5 } else { 1.0 };
+    l.map
+        .iter()
+        .enumerate()
+        .filter(|(_, m)| **m > 0)
+        .map(move |(i, m)| {
+            let (x, z) = (i % c, i / c);
+            let at = [
+                x as f32 / (c - 1).max(1) as f32,
+                z as f32 / (r - 1).max(1) as f32,
+            ];
+            let n = f64::from(*m) / 255.0
+                * f64::from(l.density)
+                * cell[0]
+                * cell[1]
+                * w(x, c)
+                * w(z, r);
+            (at, n)
+        })
 }
 
 impl Scatter {
     fn report(&self, g: &Grid) -> Value {
         let area = (g.size[0] * g.size[1]) as f64 / 10_000.0;
+        let gpu: Vec<Value> = self
+            .gpu
+            .iter()
+            .map(|l| {
+                let copies: f64 = expected(l, g.size).map(|(_, n)| n).sum();
+                json!({
+                    "layer": l.index,
+                    "kind": l.kind,
+                    "copies": copies.round(),
+                    "perHectare": milli(copies / area.max(1e-9)),
+                })
+            })
+            .collect();
         json!({
             "scatter": self.id,
             "target": self.target,
@@ -597,6 +646,7 @@ impl Scatter {
             "outside": self.outside,
             "inHoles": self.holes,
             "perHectare": milli(self.points.len() as f64 / area.max(1e-9)),
+            "gpu": gpu,
         })
     }
 }
@@ -646,26 +696,35 @@ fn scatters(made: &crate::cook::Authored, terrain: &str) -> Result<Vec<Scatter>,
                 .collect(),
             outside: placed.outside.len(),
             holes: placed.holes.len(),
+            gpu: placed.gpu,
         };
         out.push(scatter);
     }
     Ok(out)
 }
 
-/// The scatters' points per square metre in bins of about 1/64 of the
-/// terrain's longer side, heat over the hillshade in grey; its ramp runs
-/// to the densest bin.
+/// The scatters' copies per square metre (their points and their GPU
+/// layers' expected copies) in bins of about 1/64 of the terrain's longer
+/// side, heat over the hillshade in grey; its ramp runs to the densest bin.
 fn scatter_image(g: &Grid, field: &Field, scatters: &[Scatter]) -> RgbaImage {
     let bin = (g.columns.max(g.rows) / 64).max(1);
     let (bx, bz) = (g.columns.div_ceil(bin), g.rows.div_ceil(bin));
-    let mut counts = vec![0u32; bx * bz];
-    for p in scatters.iter().flat_map(|s| &s.points) {
-        let c = ((p[0] / g.size[0] + 0.5) * (g.columns - 1) as f32).round() as usize;
-        let r = ((p[1] / g.size[1] + 0.5) * (g.rows - 1) as f32).round() as usize;
+    let mut counts = vec![0f64; bx * bz];
+    let mut add = |u: f32, v: f32, n: f64| {
+        let c = (u * (g.columns - 1) as f32).round() as usize;
+        let r = (v * (g.rows - 1) as f32).round() as usize;
         let (c, r) = (c.min(g.columns - 1) / bin, r.min(g.rows - 1) / bin);
-        counts[r * bx + c] += 1;
+        counts[r * bx + c] += n;
+    };
+    for s in scatters {
+        for p in &s.points {
+            add(p[0] / g.size[0] + 0.5, p[1] / g.size[1] + 0.5, 1.0);
+        }
+        for (at, n) in s.gpu.iter().flat_map(|l| expected(l, g.size)) {
+            add(at[0], at[1], n);
+        }
     }
-    let most = counts.iter().copied().max().unwrap_or(0).max(1) as f32;
+    let most = counts.iter().copied().fold(0.0, f64::max).max(1.0) as f32;
     let heat = [
         (0.0, [255, 255, 255]),
         (0.33, [250, 220, 60]),

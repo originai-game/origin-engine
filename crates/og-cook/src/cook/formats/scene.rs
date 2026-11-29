@@ -13,7 +13,7 @@ use std::sync::Arc;
 mod input;
 mod scatter;
 pub use input::{Document, SourceSite};
-pub(crate) use scatter::{INSTANCES, density_output, expand, placement};
+pub(crate) use scatter::{GpuLayer, INSTANCES, density_output, expand, placement};
 
 /// Direct placements plus those inherited from every reached prefab.
 pub fn subscenes(doc: &Document, documents: &BTreeMap<String, Arc<Document>>) -> Vec<String> {
