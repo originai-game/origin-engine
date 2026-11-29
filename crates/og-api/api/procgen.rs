@@ -2039,6 +2039,65 @@ pub struct BuildingStorey {
     pub slab: f64,
 }
 
+/// A block standing out of a wall over or under an opening: a sill, a lintel, a canopy.
+pub struct BuildingTrim {
+    /// Its thickness, up the wall.
+    #[og::default(0.1)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub height: f64,
+    /// Metres it stands out of the wall's outer face.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub projection: f64,
+    /// Metres it reaches past the opening on each side.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub overhang: f64,
+}
+
+/// What fills an opening inside its frame.
+pub enum BuildingFill {
+    /// Nothing: an open doorway or arch.
+    none,
+    /// A pane (`glass`), solid.
+    glass,
+    /// A door leaf (`leaf`), drawn but not collided: the game opens it.
+    leaf,
+}
+
+/// An opening's dressing, built as parts: `frame` (its frame and glazing bars), `glass` or `leaf`, `sill`, `lintel`, `canopy`.
+pub struct BuildingDressing {
+    /// The frame's width across its face (0: none).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub frame: f64,
+    /// The frame's depth into the wall.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub frameDepth: f64,
+    /// Metres the frame sits in from the wall's outer face (the reveal showing in front of it).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub inset: f64,
+    /// What fills it.
+    pub fill: BuildingFill,
+    /// Vertical glazing bars.
+    pub mullions: u32,
+    /// Horizontal glazing bars.
+    pub transoms: u32,
+    /// A glazing bar's width.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub bar: f64,
+    /// A sill under a window; absent, none (a door never has one).
+    pub sill: Option<BuildingTrim>,
+    /// A lintel over it; absent, none.
+    pub lintel: Option<BuildingTrim>,
+    /// A canopy over the lintel (or the head); absent, none.
+    pub canopy: Option<BuildingTrim>,
+}
+
 /// An opening cut through a wall, with its reveals, and the piece placed in it.
 pub struct BuildingOpening {
     /// Its width.
@@ -2059,6 +2118,59 @@ pub struct BuildingOpening {
     #[og::min(0)]
     #[og::unit(m)]
     pub depth: f64,
+    /// Its frame, fill, sill, lintel and canopy, built as parts; absent, a bare hole for the piece.
+    pub dressing: Option<BuildingDressing>,
+}
+
+/// A band round a storey's outer walls, cut where an opening crosses it: a plinth, a string course, a cornice.
+pub struct BuildingCourse {
+    /// Its part's label.
+    pub label: String,
+    /// The first storey, from 0.
+    pub from: u32,
+    /// The last storey.
+    #[og::default(4294967295)]
+    pub to: u32,
+    /// Its bottom above the storey's floor (below 0: down the plinth).
+    #[og::unit(m)]
+    pub bottom: f64,
+    /// Its height.
+    #[og::default(0.2)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub height: f64,
+    /// Metres it stands out of the walls.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub projection: f64,
+}
+
+/// Blocks (`quoin`) stacked up every storey's convex corners, alternately long and short along each side.
+pub struct BuildingQuoins {
+    /// A long block's length along a wall.
+    #[og::default(0.6)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub long: f64,
+    /// A short block's.
+    #[og::default(0.35)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub short: f64,
+    /// A block's height.
+    #[og::default(0.3)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub height: f64,
+    /// Metres between two blocks, up the corner.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub gap: f64,
+    /// Metres they stand out of the walls.
+    #[og::default(0.03)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub projection: f64,
 }
 
 /// How a facade part takes its length along a wall.
@@ -2154,10 +2266,18 @@ pub struct BuildingRoof {
     #[og::min(0)]
     #[og::unit(m)]
     pub overhang: f64,
+    /// Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub thickness: f64,
     /// Flat: metres the walls go on up past the roof.
     #[og::min(0)]
     #[og::unit(m)]
     pub parapet: f64,
+    /// Flat with a parapet: metres its coping (`coping`) stands out past both faces (0: the wall's own cap).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub coping: f64,
 }
 
 /// A straight flight of stairs from each storey up to the next.
@@ -2249,11 +2369,15 @@ pub struct BuildingDesc {
     pub interior: Option<BuildingInterior>,
     /// Steps down from its ground-floor doors.
     pub steps: BuildingSteps,
-    /// A piece's kind placed at every outer corner of every storey (quoins, pilasters, drainpipes).
+    /// A piece's kind placed at every outer corner of every storey (pilasters, drainpipes).
     pub corner: Option<u32>,
+    /// Bands round the outer walls.
+    pub courses: List<BuildingCourse>,
+    /// Blocks up the corners; absent, none.
+    pub quoins: Option<BuildingQuoins>,
 }
 
-/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, stairs or steps.
+/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, steps, frame, glass, leaf, sill, lintel, canopy, quoin, or a course's own label.
 pub struct BuildingPart {
     /// The label.
     pub label: String,

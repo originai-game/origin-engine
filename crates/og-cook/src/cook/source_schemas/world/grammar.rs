@@ -65,8 +65,14 @@ pub enum Operation {
         slope: String,
         gable: Option<String>,
         eave: Option<String>,
+        /// The fascia and barge boards' rule (default: `eave`, else `slope`).
+        fascia: Option<String>,
         #[schemars(extend("x-og-unit" = "m"))]
         overhang: Option<Number>,
+        /// The roof's build-up: soffits this far under the slopes, fascia and
+        /// barge boards this deep. Omitted: 0, none.
+        #[schemars(extend("x-og-unit" = "m"))]
+        thickness: Option<Number>,
     },
     Insert {
         #[schemars(extend("x-og-ref-kinds" = ["model"]))]

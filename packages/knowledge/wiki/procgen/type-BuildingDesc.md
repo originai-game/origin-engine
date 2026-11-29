@@ -21,10 +21,12 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `openings` | `readonly BuildingOpening[]` | `[]` | — | — | — | The openings its facades and doors cut. |
 | `facades` | `readonly BuildingFacade[]` | `[]` | — | — | — | The facades its walls may take. |
 | `uses` | `readonly BuildingFacadeUse[]` | `[]` | — | — | — | Which facade each wall takes. |
-| `roof` | `BuildingRoof` | `{ kind: "flat", angle: 35, upper: 0, rise: 0, overhang: 0, parapet: 0 }` | — | — | — | Its roof. |
+| `roof` | `BuildingRoof` | `{ kind: "flat", angle: 35, upper: 0, rise: 0, overhang: 0, thickness: 0, parapet: 0, coping: 0 }` | — | — | — | Its roof. |
 | `interior` | `BuildingInterior \| null` | `null` | — | — | — | Its rooms, doors and stairs; absent, its storeys are open. |
 | `steps` | `BuildingSteps` | `{ riser: 0, tread: 0.3, margin: 0 }` | — | — | — | Steps down from its ground-floor doors. |
-| `corner` | `number \| null` | `null` | — | — | — | A piece's kind placed at every outer corner of every storey (quoins, pilasters, drainpipes). |
+| `corner` | `number \| null` | `null` | — | — | — | A piece's kind placed at every outer corner of every storey (pilasters, drainpipes). |
+| `courses` | `readonly BuildingCourse[]` | `[]` | — | — | — | Bands round the outer walls. |
+| `quoins` | `BuildingQuoins \| null` | `null` | — | — | — | Blocks up the corners; absent, none. |
 
 ```rust
 /// A building from a footprint (a plot): foundation on the ground, storeys, facades split into parts with openings, a roof, rooms, doors and stairs. The engine lays out what the game states; every number and every piece is the game's.
@@ -58,9 +60,13 @@ pub struct BuildingDesc {
     pub interior: Option<BuildingInterior>,
     /// Steps down from its ground-floor doors.
     pub steps: BuildingSteps,
-    /// A piece's kind placed at every outer corner of every storey (quoins, pilasters, drainpipes).
+    /// A piece's kind placed at every outer corner of every storey (pilasters, drainpipes).
     pub corner: Option<u32>,
+    /// Bands round the outer walls.
+    pub courses: List<BuildingCourse>,
+    /// Blocks up the corners; absent, none.
+    pub quoins: Option<BuildingQuoins>,
 }
 ```
 
-<sub>Module `procgen` line 2221</sub>
+<sub>Module `procgen` line 2341</sub>

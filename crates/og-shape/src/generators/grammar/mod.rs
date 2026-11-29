@@ -178,10 +178,15 @@ pub enum Op {
         rise: Num,
         /// How far the eaves stand out past the face's edges.
         overhang: Num,
+        /// The roof's build-up: soffits this far under the slopes, fascia
+        /// and barge boards this deep (0: none).
+        thickness: Num,
         slope: String,
         gable: Option<String>,
         /// The slopes' undersides where they overhang (default: `slope`).
         eave: Option<String>,
+        /// The fascia and barge boards (default: `eave`, else `slope`).
+        fascia: Option<String>,
     },
     /// A model fitted to the face.
     Insert(String),

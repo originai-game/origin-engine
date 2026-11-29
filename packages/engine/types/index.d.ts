@@ -5943,6 +5943,86 @@ export interface BuildingStorey {
   readonly slab: number;
 }
 
+/** A block standing out of a wall over or under an opening: a sill, a lintel, a canopy. */
+export interface BuildingTrim {
+  /**
+   * Its thickness, up the wall.
+   *
+   * @default 0.1
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly height: number;
+  /**
+   * Metres it stands out of the wall's outer face.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly projection: number;
+  /**
+   * Metres it reaches past the opening on each side.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly overhang: number;
+}
+
+/**
+ * What fills an opening inside its frame.
+ * - `"none"`: Nothing: an open doorway or arch.
+ * - `"glass"`: A pane (`glass`), solid.
+ * - `"leaf"`: A door leaf (`leaf`), drawn but not collided: the game opens it.
+ */
+export type BuildingFill = "none" | "glass" | "leaf";
+
+/**
+ * An opening's dressing, built as parts: `frame` (its frame and glazing bars), `glass` or `leaf`, `sill`, `lintel`, `canopy`.
+ */
+export interface BuildingDressing {
+  /**
+   * The frame's width across its face (0: none).
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly frame: number;
+  /**
+   * The frame's depth into the wall.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly frameDepth: number;
+  /**
+   * Metres the frame sits in from the wall's outer face (the reveal showing in front of it).
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly inset: number;
+  /** What fills it. */
+  readonly fill: BuildingFill;
+  /** Vertical glazing bars. */
+  readonly mullions: number;
+  /** Horizontal glazing bars. */
+  readonly transoms: number;
+  /**
+   * A glazing bar's width.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly bar: number;
+  /** A sill under a window; absent, none (a door never has one). */
+  readonly sill: BuildingTrim | null;
+  /** A lintel over it; absent, none. */
+  readonly lintel: BuildingTrim | null;
+  /** A canopy over the lintel (or the head); absent, none. */
+  readonly canopy: BuildingTrim | null;
+}
+
 /** An opening cut through a wall, with its reveals, and the piece placed in it. */
 export interface BuildingOpening {
   /**
@@ -5977,6 +6057,92 @@ export interface BuildingOpening {
    * @unit m (metres)
    */
   readonly depth: number;
+  /**
+   * Its frame, fill, sill, lintel and canopy, built as parts; absent, a bare hole for the piece.
+   */
+  readonly dressing: BuildingDressing | null;
+}
+
+/**
+ * A band round a storey's outer walls, cut where an opening crosses it: a plinth, a string course, a cornice.
+ */
+export interface BuildingCourse {
+  /** Its part's label. */
+  readonly label: string;
+  /** The first storey, from 0. */
+  readonly from: number;
+  /**
+   * The last storey.
+   *
+   * @default 4294967295
+   */
+  readonly to: number;
+  /**
+   * Its bottom above the storey's floor (below 0: down the plinth).
+   *
+   * @unit m (metres)
+   */
+  readonly bottom: number;
+  /**
+   * Its height.
+   *
+   * @default 0.2
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly height: number;
+  /**
+   * Metres it stands out of the walls.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly projection: number;
+}
+
+/**
+ * Blocks (`quoin`) stacked up every storey's convex corners, alternately long and short along each side.
+ */
+export interface BuildingQuoins {
+  /**
+   * A long block's length along a wall.
+   *
+   * @default 0.6
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly long: number;
+  /**
+   * A short block's.
+   *
+   * @default 0.35
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly short: number;
+  /**
+   * A block's height.
+   *
+   * @default 0.3
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly height: number;
+  /**
+   * Metres between two blocks, up the corner.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly gap: number;
+  /**
+   * Metres they stand out of the walls.
+   *
+   * @default 0.03
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly projection: number;
 }
 
 /**
@@ -6079,12 +6245,26 @@ export interface BuildingRoof {
    */
   readonly overhang: number;
   /**
+   * Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only).
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly thickness: number;
+  /**
    * Flat: metres the walls go on up past the roof.
    *
    * @range 0..
    * @unit m (metres)
    */
   readonly parapet: number;
+  /**
+   * Flat with a parapet: metres its coping (`coping`) stands out past both faces (0: the wall's own cap).
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly coping: number;
 }
 
 /** A straight flight of stairs from each storey up to the next. */
@@ -6236,7 +6416,7 @@ export interface BuildingDesc {
   /**
    * Its roof.
    *
-   * @default { kind: "flat", angle: 35, upper: 0, rise: 0, overhang: 0, parapet: 0 }
+   * @default { kind: "flat", angle: 35, upper: 0, rise: 0, overhang: 0, thickness: 0, parapet: 0, coping: 0 }
    */
   readonly roof?: BuildingRoof;
   /**
@@ -6252,15 +6432,27 @@ export interface BuildingDesc {
    */
   readonly steps?: BuildingSteps;
   /**
-   * A piece's kind placed at every outer corner of every storey (quoins, pilasters, drainpipes).
+   * A piece's kind placed at every outer corner of every storey (pilasters, drainpipes).
    *
    * @default null
    */
   readonly corner?: number | null;
+  /**
+   * Bands round the outer walls.
+   *
+   * @default []
+   */
+  readonly courses?: readonly BuildingCourse[];
+  /**
+   * Blocks up the corners; absent, none.
+   *
+   * @default null
+   */
+  readonly quoins?: BuildingQuoins | null;
 }
 
 /**
- * One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, stairs or steps.
+ * One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, steps, frame, glass, leaf, sill, lintel, canopy, quoin, or a course's own label.
  */
 export interface BuildingPart {
   /** The label. */

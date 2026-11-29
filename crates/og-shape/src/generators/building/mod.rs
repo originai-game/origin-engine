@@ -24,8 +24,10 @@
 //!   it.
 //!
 //! It makes meshes by label (`wall`, `interior`, `reveal`, `floor`,
-//! `ceiling`, `terrace`, `foundation`, `roof`, `gable`, `eave`, `stairs`,
-//! `steps`), one collision mesh of every solid surface, one walkable mesh
+//! `ceiling`, `terrace`, `foundation`, `roof`, `gable`, `eave`, `fascia`,
+//! `coping`, `stairs`, `steps`, an opening's `frame`, `glass`, `leaf`,
+//! `sill`, `lintel` and `canopy` (`trim.rs`), `quoin`, and each course's
+//! own label), one collision mesh of every solid surface, one walkable mesh
 //! of every floor, tread and threshold (a navmesh bake's input), the
 //! pieces placed, the rooms and the doors. f64 throughout, basic
 //! arithmetic and `og_core::math::double`, so every host makes the same
@@ -33,11 +35,13 @@
 
 mod acc;
 mod rooms;
+mod trim;
 
 use glam::{DVec2, DVec3};
 use og_core::math::double;
 
 use self::acc::{Acc, FLOOR, SOLID, at, dir};
+pub use self::trim::{Course, Dressing, Fill, Quoins, Trim};
 use super::Mesh;
 use super::grammar::face::{self, EPS, Face, Uv};
 use super::grammar::roof::{self, Pitch, Role};
@@ -116,6 +120,8 @@ pub struct Opening {
     pub kind: u32,
     /// Metres the piece sits in from the wall's outer face.
     pub depth: f64,
+    /// Its frame, fill, sill, lintel and canopy, built as parts.
+    pub dressing: Option<Dressing>,
 }
 
 /// One part of a facade's split along a wall.
@@ -155,8 +161,14 @@ pub struct Roof {
     pub upper: f64,
     pub rise: f64,
     pub overhang: f64,
+    /// Its build-up: soffits this far under the slopes, fascia and barge
+    /// boards this deep.
+    pub thickness: f64,
     /// A flat roof's parapet: its walls go on up this far.
     pub parapet: f64,
+    /// The parapet's coping: metres it stands out past both faces (0:
+    /// the wall's own cap).
+    pub coping: f64,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -208,8 +220,12 @@ pub struct Building {
     pub roof: Roof,
     pub interior: Option<Interior>,
     pub steps: Steps,
-    /// A piece at every corner of every storey (quoins, pilasters).
+    /// A piece at every corner of every storey (pilasters, drainpipes).
     pub corner: Option<u32>,
+    /// Bands round the walls (a plinth, string courses, a cornice).
+    pub courses: Vec<Course>,
+    /// Blocks up every storey's convex corners.
+    pub quoins: Option<Quoins>,
 }
 
 /// A piece placed: a kind at a position, turned `yaw` radians about +y
@@ -616,6 +632,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
         let u = perimeter(&l.outer);
         let front_out = -(l.outer[1] - l.outer[0]).normalize().perp();
         let wall_top = l.floor + l.height + if last { parapet } else { 0.0 };
+        let mut wall_holes: Vec<Vec<[f64; 4]>> = Vec::with_capacity(n);
         for i in 0..n {
             let (a, bq) = (l.outer[i], l.outer[(i + 1) % n]);
             let len = a.distance(bq);
@@ -678,6 +695,10 @@ pub fn build(b: &Building) -> Result<Built, String> {
                         storey: k as u32,
                     });
                     reveals(&mut acc, a, e, wall, h, o.sill == 0.0);
+                    if let Some(dr) = &o.dressing {
+                        trim::dress(&mut acc, a, e, wall, h, o.sill == 0.0, dr)
+                            .map_err(|e| format!("storey {k} wall {i}: opening {oi}: {e}"))?;
+                    }
                     if o.sill == 0.0 {
                         let room = plans.get(k).map_or(OUTSIDE, |p| {
                             let inside = foot - out_n * (wall + 0.05);
@@ -735,18 +756,71 @@ pub fn build(b: &Building) -> Result<Built, String> {
                     storey: k as u32,
                 });
             }
+            wall_holes.push(holes);
+        }
+        for c in &b.courses {
+            if (c.from as usize..=c.to as usize).contains(&k) {
+                let y0 = l.floor + c.bottom;
+                trim::course(
+                    &mut acc,
+                    &c.label,
+                    &l.outer,
+                    [y0, y0 + c.height],
+                    c.projection,
+                    &wall_holes,
+                )
+                .map_err(|e| format!("storey {k}: {e}"))?;
+            }
+        }
+        if let Some(q) = &b.quoins {
+            trim::quoins(&mut acc, &l.outer, [l.floor, l.floor + l.height], q);
         }
         if last && parapet > 0.0 {
-            // The parapet's cap.
-            let ring: Vec<DVec3> = l.inner.iter().rev().map(|q| at(*q, wall_top)).collect();
+            // The parapet's cap, or a coping standing out past both faces.
+            let c = at_least_0(b.roof.coping, "the parapet's coping")?;
+            let (o, i) = if c > 0.0 {
+                (
+                    face::offset(&l.outer, -c).ok_or("the coping turns the walls inside out")?,
+                    face::offset(&l.inner, c).ok_or("the coping closes over the roof")?,
+                )
+            } else {
+                (l.outer.clone(), l.inner.clone())
+            };
+            let ring: Vec<DVec3> = i.iter().rev().map(|q| at(*q, wall_top)).collect();
             acc.poly(
-                "wall",
-                &level(&l.outer, wall_top),
+                if c > 0.0 { "coping" } else { "wall" },
+                &level(&o, wall_top),
                 &[ring],
                 DVec3::Y,
                 &floor_uv,
                 SOLID,
             );
+            if c > 0.0 {
+                let h = c.min(0.5 * parapet);
+                let ring: Vec<DVec3> = i.iter().map(|q| at(*q, wall_top - h)).collect();
+                let under: Vec<DVec3> = o.iter().rev().map(|q| at(*q, wall_top - h)).collect();
+                acc.poly("coping", &under, &[ring], -DVec3::Y, &floor_uv, SOLID);
+                for (poly, sign) in [(&o, 1.0), (&i, -1.0)] {
+                    let m = poly.len();
+                    let uu = perimeter(poly);
+                    for j in 0..m {
+                        let (p, q) = (poly[j], poly[(j + 1) % m]);
+                        let len = p.distance(q);
+                        let e = (q - p) / len;
+                        acc.panel(
+                            "coping",
+                            at(p, 0.0),
+                            dir(e),
+                            dir(-e.perp() * sign),
+                            [0.0, len],
+                            [wall_top - h, wall_top],
+                            &[],
+                            [uu[j], 0.0],
+                            SOLID,
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -791,12 +865,14 @@ pub fn build(b: &Building) -> Result<Built, String> {
             upper: b.roof.upper,
             rise: b.roof.rise,
             overhang: b.roof.overhang,
+            thickness: b.roof.thickness,
         };
         for (role, piece) in roof::roof(&f, b.roof.kind, &pitch, base)? {
             let label = match role {
                 Role::Slope => "roof",
                 Role::Gable => "gable",
                 Role::Eave => "eave",
+                Role::Fascia => "fascia",
             };
             let pts: Vec<DVec3> = piece.poly.iter().map(|p| piece.world(*p)).collect();
             let map = |p: DVec3| {

@@ -10482,6 +10482,283 @@ pub mod procgen {
         }
     }
 
+    /// `BuildingTrim`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingTrim {
+        pub height: f64,
+        pub projection: f64,
+        pub overhang: f64,
+    }
+
+    impl Default for BuildingTrim {
+        fn default() -> Self {
+            Self {
+                height: 0.1_f64,
+                projection: Default::default(),
+                overhang: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingTrim {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                height: field(o, "height", d.height)?,
+                projection: field(o, "projection", d.projection)?,
+                overhang: field(o, "overhang", d.overhang)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingTrim {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "projection" => out.projection = wire_field_over(r, "projection", out.projection)?,
+                    "overhang" => out.overhang = wire_field_over(r, "overhang", out.overhang)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingTrim {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("projection");
+            self.projection.to_wire(w);
+            n += 1;
+            w.write_key("overhang");
+            self.overhang.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingTrim {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingTrim {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("height".into(), self.height.to_json());
+            o.insert("projection".into(), self.projection.to_json());
+            o.insert("overhang".into(), self.overhang.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingFill`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum BuildingFill {
+        #[default]
+        None,
+        Glass,
+        Leaf,
+    }
+
+    impl BuildingFill {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["none", "glass", "leaf"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::None, Self::Glass, Self::Leaf];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("BuildingFill", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for BuildingFill {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "BuildingFill", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for BuildingFill {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "BuildingFill", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for BuildingFill {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for BuildingFill {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `BuildingDressing`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingDressing {
+        pub frame: f64,
+        pub frame_depth: f64,
+        pub inset: f64,
+        pub fill: BuildingFill,
+        pub mullions: u32,
+        pub transoms: u32,
+        pub bar: f64,
+        pub sill: Option<BuildingTrim>,
+        pub lintel: Option<BuildingTrim>,
+        pub canopy: Option<BuildingTrim>,
+    }
+
+    impl Default for BuildingDressing {
+        fn default() -> Self {
+            Self {
+                frame: Default::default(),
+                frame_depth: Default::default(),
+                inset: Default::default(),
+                fill: Default::default(),
+                mullions: Default::default(),
+                transoms: Default::default(),
+                bar: Default::default(),
+                sill: Default::default(),
+                lintel: Default::default(),
+                canopy: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingDressing {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                frame: field(o, "frame", d.frame)?,
+                frame_depth: field(o, "frameDepth", d.frame_depth)?,
+                inset: field(o, "inset", d.inset)?,
+                fill: field(o, "fill", d.fill)?,
+                mullions: field(o, "mullions", d.mullions)?,
+                transoms: field(o, "transoms", d.transoms)?,
+                bar: field(o, "bar", d.bar)?,
+                sill: field(o, "sill", d.sill)?,
+                lintel: field(o, "lintel", d.lintel)?,
+                canopy: field(o, "canopy", d.canopy)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingDressing {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "frame" => out.frame = wire_field_over(r, "frame", out.frame)?,
+                    "frameDepth" => out.frame_depth = wire_field_over(r, "frameDepth", out.frame_depth)?,
+                    "inset" => out.inset = wire_field_over(r, "inset", out.inset)?,
+                    "fill" => out.fill = wire_field_over(r, "fill", out.fill)?,
+                    "mullions" => out.mullions = wire_field_over(r, "mullions", out.mullions)?,
+                    "transoms" => out.transoms = wire_field_over(r, "transoms", out.transoms)?,
+                    "bar" => out.bar = wire_field_over(r, "bar", out.bar)?,
+                    "sill" => out.sill = wire_field_over(r, "sill", out.sill)?,
+                    "lintel" => out.lintel = wire_field_over(r, "lintel", out.lintel)?,
+                    "canopy" => out.canopy = wire_field_over(r, "canopy", out.canopy)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingDressing {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("frame");
+            self.frame.to_wire(w);
+            n += 1;
+            w.write_key("frameDepth");
+            self.frame_depth.to_wire(w);
+            n += 1;
+            w.write_key("inset");
+            self.inset.to_wire(w);
+            n += 1;
+            w.write_key("fill");
+            self.fill.to_wire(w);
+            n += 1;
+            w.write_key("mullions");
+            self.mullions.to_wire(w);
+            n += 1;
+            w.write_key("transoms");
+            self.transoms.to_wire(w);
+            n += 1;
+            w.write_key("bar");
+            self.bar.to_wire(w);
+            n += 1;
+            w.write_key("sill");
+            self.sill.to_wire(w);
+            n += 1;
+            w.write_key("lintel");
+            self.lintel.to_wire(w);
+            n += 1;
+            w.write_key("canopy");
+            self.canopy.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingDressing {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingDressing {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("frame".into(), self.frame.to_json());
+            o.insert("frameDepth".into(), self.frame_depth.to_json());
+            o.insert("inset".into(), self.inset.to_json());
+            o.insert("fill".into(), self.fill.to_json());
+            o.insert("mullions".into(), self.mullions.to_json());
+            o.insert("transoms".into(), self.transoms.to_json());
+            o.insert("bar".into(), self.bar.to_json());
+            o.insert("sill".into(), self.sill.to_json());
+            o.insert("lintel".into(), self.lintel.to_json());
+            o.insert("canopy".into(), self.canopy.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `BuildingOpening`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct BuildingOpening {
@@ -10490,6 +10767,7 @@ pub mod procgen {
         pub sill: f64,
         pub kind: u32,
         pub depth: f64,
+        pub dressing: Option<BuildingDressing>,
     }
 
     impl Default for BuildingOpening {
@@ -10500,6 +10778,7 @@ pub mod procgen {
                 sill: Default::default(),
                 kind: Default::default(),
                 depth: Default::default(),
+                dressing: Default::default(),
             }
         }
     }
@@ -10516,6 +10795,7 @@ pub mod procgen {
                 sill: field(o, "sill", d.sill)?,
                 kind: field(o, "kind", d.kind)?,
                 depth: field(o, "depth", d.depth)?,
+                dressing: field(o, "dressing", d.dressing)?,
             })
         }
     }
@@ -10533,6 +10813,7 @@ pub mod procgen {
                     "sill" => out.sill = wire_field_over(r, "sill", out.sill)?,
                     "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
                     "depth" => out.depth = wire_field_over(r, "depth", out.depth)?,
+                    "dressing" => out.dressing = wire_field_over(r, "dressing", out.dressing)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -10559,6 +10840,9 @@ pub mod procgen {
             w.write_key("depth");
             self.depth.to_wire(w);
             n += 1;
+            w.write_key("dressing");
+            self.dressing.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -10579,6 +10863,217 @@ pub mod procgen {
             o.insert("sill".into(), self.sill.to_json());
             o.insert("kind".into(), self.kind.to_json());
             o.insert("depth".into(), self.depth.to_json());
+            o.insert("dressing".into(), self.dressing.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingCourse`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingCourse {
+        pub label: String,
+        pub from: u32,
+        pub to: u32,
+        pub bottom: f64,
+        pub height: f64,
+        pub projection: f64,
+    }
+
+    impl Default for BuildingCourse {
+        fn default() -> Self {
+            Self {
+                label: Default::default(),
+                from: Default::default(),
+                to: 4294967295,
+                bottom: Default::default(),
+                height: 0.2_f64,
+                projection: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BuildingCourse {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                label: field(o, "label", d.label)?,
+                from: field(o, "from", d.from)?,
+                to: field(o, "to", d.to)?,
+                bottom: field(o, "bottom", d.bottom)?,
+                height: field(o, "height", d.height)?,
+                projection: field(o, "projection", d.projection)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingCourse {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "label" => out.label = wire_field_over(r, "label", out.label)?,
+                    "from" => out.from = wire_field_over(r, "from", out.from)?,
+                    "to" => out.to = wire_field_over(r, "to", out.to)?,
+                    "bottom" => out.bottom = wire_field_over(r, "bottom", out.bottom)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "projection" => out.projection = wire_field_over(r, "projection", out.projection)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingCourse {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("label");
+            self.label.to_wire(w);
+            n += 1;
+            w.write_key("from");
+            self.from.to_wire(w);
+            n += 1;
+            w.write_key("to");
+            self.to.to_wire(w);
+            n += 1;
+            w.write_key("bottom");
+            self.bottom.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("projection");
+            self.projection.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingCourse {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingCourse {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("label".into(), self.label.to_json());
+            o.insert("from".into(), self.from.to_json());
+            o.insert("to".into(), self.to.to_json());
+            o.insert("bottom".into(), self.bottom.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("projection".into(), self.projection.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingQuoins`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingQuoins {
+        pub long: f64,
+        pub short: f64,
+        pub height: f64,
+        pub gap: f64,
+        pub projection: f64,
+    }
+
+    impl Default for BuildingQuoins {
+        fn default() -> Self {
+            Self {
+                long: 0.6_f64,
+                short: 0.35_f64,
+                height: 0.3_f64,
+                gap: Default::default(),
+                projection: 0.03_f64,
+            }
+        }
+    }
+
+    impl FromJson for BuildingQuoins {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                long: field(o, "long", d.long)?,
+                short: field(o, "short", d.short)?,
+                height: field(o, "height", d.height)?,
+                gap: field(o, "gap", d.gap)?,
+                projection: field(o, "projection", d.projection)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingQuoins {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "long" => out.long = wire_field_over(r, "long", out.long)?,
+                    "short" => out.short = wire_field_over(r, "short", out.short)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "gap" => out.gap = wire_field_over(r, "gap", out.gap)?,
+                    "projection" => out.projection = wire_field_over(r, "projection", out.projection)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingQuoins {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("long");
+            self.long.to_wire(w);
+            n += 1;
+            w.write_key("short");
+            self.short.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("gap");
+            self.gap.to_wire(w);
+            n += 1;
+            w.write_key("projection");
+            self.projection.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingQuoins {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingQuoins {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("long".into(), self.long.to_json());
+            o.insert("short".into(), self.short.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("gap".into(), self.gap.to_json());
+            o.insert("projection".into(), self.projection.to_json());
             Value::Object(o)
         }
     }
@@ -10995,7 +11490,9 @@ pub mod procgen {
         pub upper: f64,
         pub rise: f64,
         pub overhang: f64,
+        pub thickness: f64,
         pub parapet: f64,
+        pub coping: f64,
     }
 
     impl Default for BuildingRoof {
@@ -11006,7 +11503,9 @@ pub mod procgen {
                 upper: Default::default(),
                 rise: Default::default(),
                 overhang: Default::default(),
+                thickness: Default::default(),
                 parapet: Default::default(),
+                coping: Default::default(),
             }
         }
     }
@@ -11023,7 +11522,9 @@ pub mod procgen {
                 upper: field(o, "upper", d.upper)?,
                 rise: field(o, "rise", d.rise)?,
                 overhang: field(o, "overhang", d.overhang)?,
+                thickness: field(o, "thickness", d.thickness)?,
                 parapet: field(o, "parapet", d.parapet)?,
+                coping: field(o, "coping", d.coping)?,
             })
         }
     }
@@ -11041,7 +11542,9 @@ pub mod procgen {
                     "upper" => out.upper = wire_field_over(r, "upper", out.upper)?,
                     "rise" => out.rise = wire_field_over(r, "rise", out.rise)?,
                     "overhang" => out.overhang = wire_field_over(r, "overhang", out.overhang)?,
+                    "thickness" => out.thickness = wire_field_over(r, "thickness", out.thickness)?,
                     "parapet" => out.parapet = wire_field_over(r, "parapet", out.parapet)?,
+                    "coping" => out.coping = wire_field_over(r, "coping", out.coping)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -11068,8 +11571,14 @@ pub mod procgen {
             w.write_key("overhang");
             self.overhang.to_wire(w);
             n += 1;
+            w.write_key("thickness");
+            self.thickness.to_wire(w);
+            n += 1;
             w.write_key("parapet");
             self.parapet.to_wire(w);
+            n += 1;
+            w.write_key("coping");
+            self.coping.to_wire(w);
             n += 1;
             n
         }
@@ -11091,7 +11600,9 @@ pub mod procgen {
             o.insert("upper".into(), self.upper.to_json());
             o.insert("rise".into(), self.rise.to_json());
             o.insert("overhang".into(), self.overhang.to_json());
+            o.insert("thickness".into(), self.thickness.to_json());
             o.insert("parapet".into(), self.parapet.to_json());
+            o.insert("coping".into(), self.coping.to_json());
             Value::Object(o)
         }
     }
@@ -11391,6 +11902,8 @@ pub mod procgen {
         pub interior: Option<BuildingInterior>,
         pub steps: BuildingSteps,
         pub corner: Option<u32>,
+        pub courses: Vec<BuildingCourse>,
+        pub quoins: Option<BuildingQuoins>,
     }
 
     impl Default for BuildingDesc {
@@ -11409,6 +11922,8 @@ pub mod procgen {
                 interior: Default::default(),
                 steps: Default::default(),
                 corner: Default::default(),
+                courses: Default::default(),
+                quoins: Default::default(),
             }
         }
     }
@@ -11433,6 +11948,8 @@ pub mod procgen {
                 interior: field(o, "interior", d.interior)?,
                 steps: field(o, "steps", d.steps)?,
                 corner: field(o, "corner", d.corner)?,
+                courses: field(o, "courses", d.courses)?,
+                quoins: field(o, "quoins", d.quoins)?,
             })
         }
     }
@@ -11458,6 +11975,8 @@ pub mod procgen {
                     "interior" => out.interior = wire_field_over(r, "interior", out.interior)?,
                     "steps" => out.steps = wire_field_over(r, "steps", out.steps)?,
                     "corner" => out.corner = wire_field_over(r, "corner", out.corner)?,
+                    "courses" => out.courses = wire_field_over(r, "courses", out.courses)?,
+                    "quoins" => out.quoins = wire_field_over(r, "quoins", out.quoins)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -11508,6 +12027,12 @@ pub mod procgen {
             w.write_key("corner");
             self.corner.to_wire(w);
             n += 1;
+            w.write_key("courses");
+            self.courses.to_wire(w);
+            n += 1;
+            w.write_key("quoins");
+            self.quoins.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -11536,6 +12061,8 @@ pub mod procgen {
             o.insert("interior".into(), self.interior.to_json());
             o.insert("steps".into(), self.steps.to_json());
             o.insert("corner".into(), self.corner.to_json());
+            o.insert("courses".into(), self.courses.to_json());
+            o.insert("quoins".into(), self.quoins.to_json());
             Value::Object(o)
         }
     }

@@ -15,7 +15,9 @@ A building's roof over its top storey.
 | `upper` | `number` | `0` | 0 … 89 | `deg` | — | Gambrel and mansard: degrees from level above the break. |
 | `rise` | `number` | `0` | ≥ 0 | `m` | — | Gambrel and mansard: metres from the eaves up to the break. |
 | `overhang` | `number` | `0` | ≥ 0 | `m` | — | How far the eaves stand out past the walls. |
+| `thickness` | `number` | `0` | ≥ 0 | `m` | — | Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only). |
 | `parapet` | `number` | `0` | ≥ 0 | `m` | — | Flat: metres the walls go on up past the roof. |
+| `coping` | `number` | `0` | ≥ 0 | `m` | — | Flat with a parapet: metres its coping (`coping`) stands out past both faces (0: the wall's own cap). |
 
 ```rust
 /// A building's roof over its top storey.
@@ -41,11 +43,19 @@ pub struct BuildingRoof {
     #[og::min(0)]
     #[og::unit(m)]
     pub overhang: f64,
+    /// Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub thickness: f64,
     /// Flat: metres the walls go on up past the roof.
     #[og::min(0)]
     #[og::unit(m)]
     pub parapet: f64,
+    /// Flat with a parapet: metres its coping (`coping`) stands out past both faces (0: the wall's own cap).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub coping: f64,
 }
 ```
 
-<sub>Module `procgen` line 2134</sub>
+<sub>Module `procgen` line 2246</sub>

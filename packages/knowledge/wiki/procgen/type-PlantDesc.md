@@ -66,4 +66,4 @@ pub struct PlantDesc {
 }
 ```
 
-<sub>Module `procgen` line 2560</sub>
+<sub>Module `procgen` line 2684</sub>

@@ -3865,7 +3865,12 @@
         "BuildingLevel",
         "BuildingFoundation",
         "BuildingStorey",
+        "BuildingTrim",
+        "BuildingFill",
+        "BuildingDressing",
         "BuildingOpening",
+        "BuildingCourse",
+        "BuildingQuoins",
         "BuildingSize",
         "BuildingFacadePart",
         "BuildingFacade",
@@ -24802,6 +24807,149 @@
       ],
       "additionalProperties": false
     },
+    "BuildingTrim": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A block standing out of a wall over or under an opening: a sill, a lintel, a canopy.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "type": "number",
+          "description": "Its thickness, up the wall.",
+          "default": 0.1,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "projection": {
+          "type": "number",
+          "description": "Metres it stands out of the wall's outer face.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "overhang": {
+          "type": "number",
+          "description": "Metres it reaches past the opening on each side.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "height",
+        "projection",
+        "overhang"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingFill": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "What fills an opening inside its frame.",
+      "type": "string",
+      "enum": [
+        "none",
+        "glass",
+        "leaf"
+      ],
+      "x-og-variants": {
+        "none": "Nothing: an open doorway or arch.",
+        "glass": "A pane (`glass`), solid.",
+        "leaf": "A door leaf (`leaf`), drawn but not collided: the game opens it."
+      }
+    },
+    "BuildingDressing": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "An opening's dressing, built as parts: `frame` (its frame and glazing bars), `glass` or `leaf`, `sill`, `lintel`, `canopy`.",
+      "type": "object",
+      "properties": {
+        "frame": {
+          "type": "number",
+          "description": "The frame's width across its face (0: none).",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "frameDepth": {
+          "type": "number",
+          "description": "The frame's depth into the wall.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "inset": {
+          "type": "number",
+          "description": "Metres the frame sits in from the wall's outer face (the reveal showing in front of it).",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "fill": {
+          "$ref": "#/$defs/BuildingFill",
+          "description": "What fills it."
+        },
+        "mullions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Vertical glazing bars."
+        },
+        "transoms": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Horizontal glazing bars."
+        },
+        "bar": {
+          "type": "number",
+          "description": "A glazing bar's width.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "sill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuildingTrim"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A sill under a window; absent, none (a door never has one)."
+        },
+        "lintel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuildingTrim"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A lintel over it; absent, none."
+        },
+        "canopy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuildingTrim"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A canopy over the lintel (or the head); absent, none."
+        }
+      },
+      "required": [
+        "frame",
+        "frameDepth",
+        "inset",
+        "fill",
+        "mullions",
+        "transoms",
+        "bar",
+        "sill",
+        "lintel",
+        "canopy"
+      ],
+      "additionalProperties": false
+    },
     "BuildingOpening": {
       "x-og-kind": "struct",
       "x-og-module": "procgen",
@@ -24837,6 +24985,17 @@
           "description": "Metres the piece sits in from the wall's outer face.",
           "minimum": 0,
           "x-og-unit": "m"
+        },
+        "dressing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuildingDressing"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its frame, fill, sill, lintel and canopy, built as parts; absent, a bare hole for the piece."
         }
       },
       "required": [
@@ -24844,7 +25003,110 @@
         "height",
         "sill",
         "kind",
-        "depth"
+        "depth",
+        "dressing"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingCourse": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A band round a storey's outer walls, cut where an opening crosses it: a plinth, a string course, a cornice.",
+      "type": "object",
+      "properties": {
+        "label": {
+          "type": "string",
+          "description": "Its part's label."
+        },
+        "from": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The first storey, from 0."
+        },
+        "to": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The last storey.",
+          "default": 4294967295
+        },
+        "bottom": {
+          "type": "number",
+          "description": "Its bottom above the storey's floor (below 0: down the plinth).",
+          "x-og-unit": "m"
+        },
+        "height": {
+          "type": "number",
+          "description": "Its height.",
+          "default": 0.2,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "projection": {
+          "type": "number",
+          "description": "Metres it stands out of the walls.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "label",
+        "from",
+        "to",
+        "bottom",
+        "height",
+        "projection"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingQuoins": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "Blocks (`quoin`) stacked up every storey's convex corners, alternately long and short along each side.",
+      "type": "object",
+      "properties": {
+        "long": {
+          "type": "number",
+          "description": "A long block's length along a wall.",
+          "default": 0.6,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "short": {
+          "type": "number",
+          "description": "A short block's.",
+          "default": 0.35,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "height": {
+          "type": "number",
+          "description": "A block's height.",
+          "default": 0.3,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "gap": {
+          "type": "number",
+          "description": "Metres between two blocks, up the corner.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "projection": {
+          "type": "number",
+          "description": "Metres they stand out of the walls.",
+          "default": 0.03,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "long",
+        "short",
+        "height",
+        "gap",
+        "projection"
       ],
       "additionalProperties": false
     },
@@ -25036,9 +25298,21 @@
           "minimum": 0,
           "x-og-unit": "m"
         },
+        "thickness": {
+          "type": "number",
+          "description": "Pitched: the roof's build-up. Soffits (`eave`) hang this far under the slopes, closing them onto the walls; fascia and barge boards (`fascia`) this deep run along every free edge (0: soffits only).",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
         "parapet": {
           "type": "number",
           "description": "Flat: metres the walls go on up past the roof.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "coping": {
+          "type": "number",
+          "description": "Flat with a parapet: metres its coping (`coping`) stands out past both faces (0: the wall's own cap).",
           "minimum": 0,
           "x-og-unit": "m"
         }
@@ -25049,7 +25323,9 @@
         "upper",
         "rise",
         "overhang",
-        "parapet"
+        "thickness",
+        "parapet",
+        "coping"
       ],
       "additionalProperties": false
     },
@@ -25274,7 +25550,9 @@
             "upper": 0,
             "rise": 0,
             "overhang": 0,
-            "parapet": 0
+            "thickness": 0,
+            "parapet": 0,
+            "coping": 0
           }
         },
         "interior": {
@@ -25309,7 +25587,27 @@
               "type": "null"
             }
           ],
-          "description": "A piece's kind placed at every outer corner of every storey (quoins, pilasters, drainpipes).",
+          "description": "A piece's kind placed at every outer corner of every storey (pilasters, drainpipes).",
+          "default": null
+        },
+        "courses": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingCourse"
+          },
+          "description": "Bands round the outer walls.",
+          "default": []
+        },
+        "quoins": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BuildingQuoins"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Blocks up the corners; absent, none.",
           "default": null
         }
       },
@@ -25318,7 +25616,7 @@
     "BuildingPart": {
       "x-og-kind": "struct",
       "x-og-module": "procgen",
-      "description": "One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, stairs or steps.",
+      "description": "One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, steps, frame, glass, leaf, sill, lintel, canopy, quoin, or a course's own label.",
       "type": "object",
       "properties": {
         "label": {

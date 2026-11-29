@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `BuildingPart` (struct)
 
-One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, stairs or steps.
+One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, steps, frame, glass, leaf, sill, lintel, canopy, quoin, or a course's own label.
 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
@@ -14,7 +14,7 @@ One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundati
 | `mesh` | `SplineMesh` | — | — | — | — | Its triangles, uvs in metres. |
 
 ```rust
-/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, stairs or steps.
+/// One label's triangles: wall, interior, reveal, floor, ceiling, terrace, foundation, roof, gable, eave, fascia, coping, stairs, steps, frame, glass, leaf, sill, lintel, canopy, quoin, or a course's own label.
 pub struct BuildingPart {
     /// The label.
     pub label: String,
@@ -23,4 +23,4 @@ pub struct BuildingPart {
 }
 ```
 
-<sub>Module `procgen` line 2256</sub>
+<sub>Module `procgen` line 2380</sub>

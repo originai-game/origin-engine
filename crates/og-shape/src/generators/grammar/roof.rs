@@ -25,7 +25,11 @@ const TAG: u64 = 4;
 pub(crate) enum Role {
     Slope,
     Gable,
+    /// A slope's underside where it overhangs the walls (a soffit).
     Eave,
+    /// The boards along the roof's free edges: fascia at the eaves, barge
+    /// boards up the verges.
+    Fascia,
 }
 
 /// A roof's numbers: its pitch, a mansard's or gambrel's upper pitch and
@@ -38,6 +42,9 @@ pub(crate) struct Pitch {
     /// Metres from the eaves' line up to the break.
     pub rise: f64,
     pub overhang: f64,
+    /// Metres of the roof's build-up: its soffits hang this far under the
+    /// slopes, its fascia and barge boards are this deep (0: none).
+    pub thickness: f64,
 }
 
 /// The roof on `f` (a face facing up or out); `base` is the lot's height,
@@ -92,7 +99,6 @@ pub(crate) fn roof(
     let mut out = Vec::new();
     if kind == RoofKind::Shed {
         shed(f, &r, pitch, base, &mut out);
-        eaves(f, ov, 0, &mut out);
     } else {
         let ends = if matches!(kind, RoofKind::Gable | RoofKind::Gambrel) {
             gable_ends(o)
@@ -106,7 +112,6 @@ pub(crate) fn roof(
         let sk = skeleton::skeleton(&r, &speed, stop)?;
         let lift = move |t: f64| (t - ov) * pitch;
         faces(f, &sk, &r, &ends, ov, &lift, base, &mut out);
-        eaves(f, ov, 0, &mut out);
         if two {
             let upper = double::tan(double::to_radians(p.upper));
             for rem in &sk.remnants {
@@ -114,22 +119,96 @@ pub(crate) fn roof(
             }
         }
     }
+    if !(p.thickness >= 0.0 && p.thickness.is_finite()) {
+        return Err(format!(
+            "a roof's thickness is 0 or more, not {}",
+            p.thickness
+        ));
+    }
+    trim(f, p.thickness, &mut out);
     Ok(out)
 }
 
-/// The undersides of the slopes made from `from` on, where they overhang.
-fn eaves(f: &Face, ov: f64, from: usize, out: &mut Vec<(Role, Face)>) {
-    if ov <= 0.0 {
-        return;
+/// The points of `pts` ordered so their Newell normal points along `want`.
+fn facing(mut pts: Vec<DVec3>, want: DVec3) -> Vec<DVec3> {
+    let n = (0..pts.len())
+        .map(|i| pts[i].cross(pts[(i + 1) % pts.len()]))
+        .fold(DVec3::ZERO, |a, b| a + b);
+    if n.dot(want) < 0.0 {
+        pts.reverse();
     }
-    let slopes: Vec<Face> = out[from..]
+    pts
+}
+
+/// The slopes' undersides where they stand out past the face (each slope's
+/// plan less the face, `thickness` under the slope), and a board
+/// `thickness` deep under every edge of a slope no other slope shares (the
+/// eaves and the verges).
+fn trim(f: &Face, thickness: f64, out: &mut Vec<(Role, Face)>) {
+    use i_overlay::core::fill_rule::FillRule;
+    use i_overlay::core::overlay_rule::OverlayRule;
+    use i_overlay::float::single::SingleFloatOverlay;
+    let slopes: Vec<Vec<DVec3>> = out
         .iter()
         .filter(|(r, _)| matches!(r, Role::Slope))
-        .map(|(_, s)| s.clone())
+        .map(|(_, s)| s.poly.iter().map(|q| s.world(*q)).collect())
         .collect();
-    for s in slopes {
-        let id = f.child(TAG, out.len() as u64);
-        out.push((Role::Eave, s.flipped(id)));
+    let plan = |p: DVec3| DVec2::new((p - f.origin).dot(f.x), (p - f.origin).dot(f.y));
+    let wall: Vec<Vec<Vec<[f64; 2]>>> = vec![vec![f.poly.iter().map(|q| [q.x, q.y]).collect()]];
+    let key = |p: DVec3| (p * 1e5).round().as_i64vec3().to_array();
+    let mut edges: std::collections::BTreeMap<([i64; 3], [i64; 3]), usize> = Default::default();
+    for s in &slopes {
+        for i in 0..s.len() {
+            let (a, b) = (key(s[i]), key(s[(i + 1) % s.len()]));
+            *edges.entry((a.min(b), a.max(b))).or_default() += 1;
+        }
+    }
+    let down = -f.n * thickness;
+    for s in &slopes {
+        let n_s = (0..s.len())
+            .map(|i| s[i].cross(s[(i + 1) % s.len()]))
+            .fold(DVec3::ZERO, |a, b| a + b)
+            .normalize_or_zero();
+        if n_s.dot(f.n).abs() < 1e-9 {
+            continue;
+        }
+        // The slope's height over a point of the face's plane.
+        let on = |q: DVec2| {
+            let w = f.world(q);
+            w + f.n * (n_s.dot(s[0] - w) / n_s.dot(f.n)) + down
+        };
+        let shape: Vec<Vec<Vec<[f64; 2]>>> =
+            vec![vec![s.iter().map(|p| plan(*p).to_array()).collect()]];
+        for piece in shape.overlay(&wall, OverlayRule::Difference, FillRule::NonZero) {
+            let Some(outer) = piece.first() else { continue };
+            let pts: Vec<DVec3> = outer.iter().map(|q| on(DVec2::new(q[0], q[1]))).collect();
+            let pts = facing(pts, -n_s);
+            let id = f.child(TAG, out.len() as u64);
+            if let Some(e) = planar(&pts, f.x, f.uv, id, f.detail) {
+                out.push((Role::Eave, e));
+            }
+        }
+        if thickness <= 0.0 {
+            continue;
+        }
+        let mid = s.iter().copied().sum::<DVec3>() / s.len() as f64;
+        for i in 0..s.len() {
+            let (a, b) = (s[i], s[(i + 1) % s.len()]);
+            let (ka, kb) = (key(a), key(b));
+            if edges[&(ka.min(kb), ka.max(kb))] > 1 || a.distance(b) <= EPS {
+                continue;
+            }
+            let mut m = (b - a).cross(f.n).normalize_or_zero();
+            if m.dot((a + b) / 2.0 - mid) < 0.0 {
+                m = -m;
+            }
+            let pts = facing(vec![a, b, b + down, a + down], m);
+            let id = f.child(TAG, out.len() as u64);
+            if let Some(board) = planar(&pts, (b - a).normalize(), Uv::wall(0.0, 0.0), id, f.detail)
+            {
+                out.push((Role::Fascia, board));
+            }
+        }
     }
 }
 

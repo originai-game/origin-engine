@@ -9,7 +9,7 @@ Also known as: procedural city, town generation, village, street grid, city bloc
 
 #### Example: `content/districts/village.ts`
 
-A worked example `og api gen` cooks: `base/districts/village` (scene, 8 cooked outputs).
+A worked example `og api gen` cooks: `base/districts/village` (scene, 5 cooked outputs).
 
 ```ts
 import { file, ref } from "@origingame/engine/author";

@@ -15,6 +15,7 @@ An opening cut through a wall, with its reveals, and the piece placed in it.
 | `sill` | `number` | `0` | ≥ 0 | `m` | — | Its bottom above the storey's floor; 0 makes it a door (a walkable threshold, steps down outside the ground floor). |
 | `kind` | `number` | `0` | — | — | — | The piece's kind (the game's window or door model), placed at the opening's bottom middle facing out. |
 | `depth` | `number` | `0` | ≥ 0 | `m` | — | Metres the piece sits in from the wall's outer face. |
+| `dressing` | `BuildingDressing \| null` | `null` | — | — | — | Its frame, fill, sill, lintel and canopy, built as parts; absent, a bare hole for the piece. |
 
 ```rust
 /// An opening cut through a wall, with its reveals, and the piece placed in it.
@@ -37,7 +38,9 @@ pub struct BuildingOpening {
     #[og::min(0)]
     #[og::unit(m)]
     pub depth: f64,
+    /// Its frame, fill, sill, lintel and canopy, built as parts; absent, a bare hole for the piece.
+    pub dressing: Option<BuildingDressing>,
 }
 ```
 
-<sub>Module `procgen` line 2042</sub>
+<sub>Module `procgen` line 2101</sub>

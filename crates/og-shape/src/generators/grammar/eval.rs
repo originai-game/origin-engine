@@ -277,21 +277,25 @@ impl Run {
                     upper,
                     rise,
                     overhang,
+                    thickness,
                     slope,
                     gable,
                     eave,
+                    fascia,
                 } => {
                     let pitch = roof::Pitch {
                         angle: self.num(angle)?,
                         upper: self.num(upper)?,
                         rise: self.num(rise)?,
                         overhang: self.num(overhang)?,
+                        thickness: self.num(thickness)?,
                     };
                     for (role, piece) in roof::roof(&f, *kind, &pitch, self.base)? {
                         let r = match role {
                             Role::Slope => slope,
                             Role::Gable => gable.as_ref().unwrap_or(slope),
                             Role::Eave => eave.as_ref().unwrap_or(slope),
+                            Role::Fascia => fascia.as_ref().or(eave.as_ref()).unwrap_or(slope),
                         };
                         children.push((piece, r.clone()));
                     }

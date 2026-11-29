@@ -1608,10 +1608,13 @@ pub fn settlement(
     }
 }
 
-pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, String> {
+/// The generator's building from its IDL desc (`og.procgen.building`'s and a
+/// cooked `file.buildings`' shared reading).
+pub fn building_of(
+    d: &wire::BuildingDesc,
+) -> Result<og_shape::generators::building::Building, String> {
     use og_core::glam::DVec2;
     use og_shape::generators::building as b;
-    let d: wire::BuildingDesc = wire::decode(desc, "desc")?;
     let index = |v: u32, n: usize, what: &str| {
         ((v as usize) < n)
             .then_some(v as usize)
@@ -1658,7 +1661,7 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
             }),
         }),
     };
-    let built = b::build(&b::Building {
+    Ok(b::Building {
         footprint: d
             .footprint
             .iter()
@@ -1696,6 +1699,30 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
                 sill: o.sill,
                 kind: o.kind,
                 depth: o.depth,
+                dressing: o.dressing.as_ref().map(|d| {
+                    let t = |t: &Option<wire::BuildingTrim>| {
+                        t.as_ref().map(|t| b::Trim {
+                            height: t.height,
+                            projection: t.projection,
+                            overhang: t.overhang,
+                        })
+                    };
+                    b::Dressing {
+                        frame: d.frame,
+                        frame_depth: d.frame_depth,
+                        inset: d.inset,
+                        fill: match d.fill {
+                            wire::BuildingFill::None => b::Fill::None,
+                            wire::BuildingFill::Glass => b::Fill::Glass,
+                            wire::BuildingFill::Leaf => b::Fill::Leaf,
+                        },
+                        bars: [d.mullions, d.transoms],
+                        bar: d.bar,
+                        sill: t(&d.sill),
+                        lintel: t(&d.lintel),
+                        canopy: t(&d.canopy),
+                    }
+                }),
             })
             .collect(),
         facades,
@@ -1727,7 +1754,9 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
             upper: d.roof.upper,
             rise: d.roof.rise,
             overhang: d.roof.overhang,
+            thickness: d.roof.thickness,
             parapet: d.roof.parapet,
+            coping: d.roof.coping,
         },
         interior,
         steps: b::Steps {
@@ -1736,7 +1765,32 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
             margin: d.steps.margin,
         },
         corner: d.corner,
-    })?;
+        courses: d
+            .courses
+            .iter()
+            .map(|c| b::Course {
+                label: c.label.clone(),
+                from: c.from,
+                to: c.to,
+                bottom: c.bottom,
+                height: c.height,
+                projection: c.projection,
+            })
+            .collect(),
+        quoins: d.quoins.as_ref().map(|q| b::Quoins {
+            long: q.long,
+            short: q.short,
+            height: q.height,
+            gap: q.gap,
+            projection: q.projection,
+        }),
+    })
+}
+
+pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, String> {
+    use og_shape::generators::building as b;
+    let d: wire::BuildingDesc = wire::decode(desc, "desc")?;
+    let built = b::build(&building_of(&d)?)?;
     let flat3 = |v: &[[f32; 3]]| v.iter().flatten().copied().collect::<Vec<f32>>();
     let shape = |m: &og_shape::generators::Mesh| wire::BuildingShape {
         positions: flat3(&m.positions),

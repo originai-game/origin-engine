@@ -88,7 +88,9 @@ fn operation(op: input::Operation) -> native::Op {
             slope,
             gable,
             eave,
+            fascia,
             overhang,
+            thickness,
         } => {
             let zero = || native::Num::Lit(0.0);
             let (kind, angle, upper, rise) = match roof {
@@ -118,6 +120,8 @@ fn operation(op: input::Operation) -> native::Op {
                 gable,
                 eave,
                 overhang: overhang.map_or(native::Num::Lit(0.0), number),
+                thickness: thickness.map_or(native::Num::Lit(0.0), number),
+                fascia,
             }
         }
         I::Pick { options } => Op::Pick(options.into_iter().map(|o| (o.weight, o.rule)).collect()),

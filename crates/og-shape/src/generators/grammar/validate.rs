@@ -107,15 +107,18 @@ fn names(op: &Op) -> (Vec<&str>, Vec<&Num>, Vec<&str>) {
             upper,
             rise,
             overhang,
+            thickness,
             slope,
             gable,
             eave,
+            fascia,
             ..
         } => {
-            nums.extend([angle, upper, rise, overhang]);
+            nums.extend([angle, upper, rise, overhang, thickness]);
             rules.push(slope);
             rules.extend(gable.as_deref());
             rules.extend(eave.as_deref());
+            rules.extend(fascia.as_deref());
         }
         Op::Pick(options) => rules.extend(options.iter().map(|o| o.1.as_str())),
         Op::Case { arms, otherwise } => {
