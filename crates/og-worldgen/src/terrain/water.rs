@@ -204,14 +204,17 @@ const STEP_REACH: f32 = 3.0;
 /// Wolman 1990: 1 to 4 widths; Chin 1999: L ∝ S^-1.2), jittered ±30 %, each
 /// as high as `1.5 S L` (Abrahams, Li & Atkinson 1995: H/L between S and
 /// 2S at the most resistant arrangement). Below each the plunging water is
-/// white over `1.5 H` plus a quarter width of roil. The white rises over a
-/// fifth of a width above the lip, where the water quickens over the crest
-/// and starts to break, and eases out as a smoothstep: rising at the lip
-/// itself and easing out as (1-t)², each step drew a hard line across the
-/// river trailing a long thin tail, a row of white teeth up a hillside
-/// stream. It reaches 0.85 at the most, the plunge's own boil, a tall
-/// step's; a step under some 0.3 m only flecks. Between them the pool runs
-/// clear.
+/// white over `1.5 H` plus a quarter width of roil, but never past two
+/// fifths of the way to the next step: the pool's lower half runs clear
+/// (run on for its whole `1.5 H`, a steep reach's tall steps overlapped and
+/// left some 8 % of it clear, one even white crust). The white rises over a
+/// fifth of a width above the lip (a tenth of the way to the next step at
+/// most), where the water quickens over the crest and starts to break, and
+/// eases out as a smoothstep: rising at the lip itself and easing out as
+/// (1-t)², each step drew a hard line across the river trailing a long thin
+/// tail, a row of white teeth up a hillside stream. A tall step's white
+/// reaches 0.65 to 0.85, each its own, so the steps differ; a step under
+/// some 0.3 m only flecks.
 fn steps(points: &mut [RiverPoint], along: &[f32], river: u64) {
     let m = points.len();
     let mut slope = vec![0.0f32; m];
@@ -244,16 +247,17 @@ fn steps(points: &mut [RiverPoint], along: &[f32], river: u64) {
         while along[j] >= next {
             let l = spacing(j, k);
             k += 1;
+            let gap = spacing(j, k);
             if slope[j] > STEP_SLOPE {
                 let h = 1.5 * slope[j] * l;
                 at.push([
                     next,
-                    0.2 * widths[j],
-                    1.5 * h + 0.25 * widths[j],
-                    0.85 * (h / 0.3).min(1.0),
+                    (0.2 * widths[j]).min(0.1 * gap),
+                    (1.5 * h + 0.25 * widths[j]).min(0.4 * gap),
+                    (0.65 + 0.2 * jitter(k ^ 0x5eed) / 1.3) * (h / 0.3).min(1.0),
                 ]);
             }
-            next += spacing(j, k);
+            next += gap;
         }
     }
     let ease = |t: f32| {

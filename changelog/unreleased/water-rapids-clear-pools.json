@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "TerrainWaterDesc",
+      "change": "A generated river's white water at a step runs at most two fifths of the way to the next step, so a steep reach keeps clear water in each pool's lower half (about half the reach) instead of one even white cover; each step's white peaks between 0.65 and 0.85, and a river's rapids are whitest along its middle, thinning to a third at its banks.",
+      "fix": "Nothing to change; regenerate the terrain to see it."
+    }
+  ]
+}

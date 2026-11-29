@@ -220,11 +220,18 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
     }
     // Rapids and a steep stream's steps churn as their course says (the
     // water stage's white: at each step, clearing over the pool below).
-    for (i, c) in churn.iter_mut().enumerate() {
-        if fallen[i] == 0.0 || fallen[i] >= 1.0 {
-            *c = c.max(at(river.white(), i));
-        }
-    }
+    // Their white breaks along the thread of fastest water and thins to
+    // the banks (each texel across as 1 - x², a third at the banks):
+    // even across, it reached both banks as one hard-edged crust.
+    let rapids: Vec<f32> = (0..n)
+        .map(|i| {
+            if fallen[i] == 0.0 || fallen[i] >= 1.0 {
+                at(river.white(), i)
+            } else {
+                0.0
+            }
+        })
+        .collect();
     let mut flow = vec![[128u8, 128, 0, 255]; ACROSS as usize * n];
     for (i, st) in line.stations.iter().enumerate() {
         let t = Vec2::new(st.forward[0] as f32, st.forward[1] as f32);
@@ -234,7 +241,8 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
             let across = -1.0 + 2.0 * (k as f32 + 0.5) / ACROSS as f32;
             let f = t * (share * bank_profile(across));
             let byte = |x: f32| ((x * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
-            let white = (churn[i] * 255.0).round() as u8;
+            let thread = 0.3 + 0.7 * (1.0 - across * across);
+            let white = (churn[i].max(rapids[i] * thread) * 255.0).round() as u8;
             let down = (fallen[i] * 255.0).round() as u8;
             flow[row * ACROSS as usize + k as usize] = [byte(f.x), byte(f.y), white, down];
         }
