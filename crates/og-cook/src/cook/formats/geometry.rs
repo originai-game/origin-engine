@@ -219,6 +219,7 @@ pub(crate) fn build_at(
         ExtrudeGeometry,
         LatheGeometry,
         PolyhedronGeometry,
+        RockGeometry,
         IcosahedronGeometry,
         DodecahedronGeometry,
         OctahedronGeometry,
@@ -397,6 +398,7 @@ pub(crate) fn build_at(
                 detail: subdivisions(d.detail.min(64)),
             })?
         }
+        RockGeometry(Desc(d, ())) => shape::rock(&og_generation::rock(d))?,
         IcosahedronGeometry(Desc(d, ())) => {
             shape::icosahedron(f64::from(d.radius), subdivisions(d.detail.min(64)))
         }

@@ -358,6 +358,7 @@ made!(
     ExtrudeGeometryDesc,
     LatheGeometryDesc,
     PolyhedronGeometryDesc,
+    RockGeometryDesc,
     SolidGeometryDesc,
     SweepGeometryDesc,
     CsgGeometryDesc,
@@ -565,6 +566,15 @@ pub fn og_render_polyhedron_geometry(
             radius: fsize(d.radius, "radius")?,
             detail: d.detail.min(64),
         })
+    })
+}
+
+pub fn og_render_rock_geometry(
+    world: u32,
+    desc: Option<&[u8]>,
+) -> Result<serde_json::Value, String> {
+    generated(world, desc, |d: &wire::RockGeometryDesc| {
+        og_shape::generators::rock(&og_generation::rock(d))
     })
 }
 

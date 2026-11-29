@@ -27898,6 +27898,195 @@ pub mod render {
         }
     }
 
+    /// `RockGeometryDesc`: packages/knowledge/wiki/render.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RockGeometryDesc {
+        pub size: Vec3,
+        pub seed: u32,
+        pub facets: u32,
+        pub anisotropy: f32,
+        pub dip: f32,
+        pub strike: f32,
+        pub ledges: u32,
+        pub ledge_depth: f32,
+        pub chips: u32,
+        pub chip_size: f32,
+        pub relief: f32,
+        pub detail: u32,
+        pub crease: f32,
+        pub uv_repeat: Vec2,
+        pub physics: bool,
+        pub dynamic: bool,
+    }
+
+    impl Default for RockGeometryDesc {
+        fn default() -> Self {
+            Self {
+                size: Vec3::new(1.0_f32, 0.7_f32, 0.9_f32),
+                seed: 1,
+                facets: 14,
+                anisotropy: 0.5_f32,
+                dip: 0.15_f32,
+                strike: Default::default(),
+                ledges: 2,
+                ledge_depth: 0.3_f32,
+                chips: 10,
+                chip_size: 0.18_f32,
+                relief: 0.025_f32,
+                detail: 3,
+                crease: 0.6_f32,
+                uv_repeat: Vec2::new(1.0_f32, 1.0_f32),
+                physics: true,
+                dynamic: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for RockGeometryDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                size: field(o, "size", d.size)?,
+                seed: field(o, "seed", d.seed)?,
+                facets: field(o, "facets", d.facets)?,
+                anisotropy: field(o, "anisotropy", d.anisotropy)?,
+                dip: field(o, "dip", d.dip)?,
+                strike: field(o, "strike", d.strike)?,
+                ledges: field(o, "ledges", d.ledges)?,
+                ledge_depth: field(o, "ledgeDepth", d.ledge_depth)?,
+                chips: field(o, "chips", d.chips)?,
+                chip_size: field(o, "chipSize", d.chip_size)?,
+                relief: field(o, "relief", d.relief)?,
+                detail: field(o, "detail", d.detail)?,
+                crease: field(o, "crease", d.crease)?,
+                uv_repeat: field(o, "uvRepeat", d.uv_repeat)?,
+                physics: field(o, "physics", d.physics)?,
+                dynamic: field(o, "dynamic", d.dynamic)?,
+            })
+        }
+    }
+
+    impl FromWire for RockGeometryDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "size" => out.size = wire_field_over(r, "size", out.size)?,
+                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
+                    "facets" => out.facets = wire_field_over(r, "facets", out.facets)?,
+                    "anisotropy" => out.anisotropy = wire_field_over(r, "anisotropy", out.anisotropy)?,
+                    "dip" => out.dip = wire_field_over(r, "dip", out.dip)?,
+                    "strike" => out.strike = wire_field_over(r, "strike", out.strike)?,
+                    "ledges" => out.ledges = wire_field_over(r, "ledges", out.ledges)?,
+                    "ledgeDepth" => out.ledge_depth = wire_field_over(r, "ledgeDepth", out.ledge_depth)?,
+                    "chips" => out.chips = wire_field_over(r, "chips", out.chips)?,
+                    "chipSize" => out.chip_size = wire_field_over(r, "chipSize", out.chip_size)?,
+                    "relief" => out.relief = wire_field_over(r, "relief", out.relief)?,
+                    "detail" => out.detail = wire_field_over(r, "detail", out.detail)?,
+                    "crease" => out.crease = wire_field_over(r, "crease", out.crease)?,
+                    "uvRepeat" => out.uv_repeat = wire_field_over(r, "uvRepeat", out.uv_repeat)?,
+                    "physics" => out.physics = wire_field_over(r, "physics", out.physics)?,
+                    "dynamic" => out.dynamic = wire_field_over(r, "dynamic", out.dynamic)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RockGeometryDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("size");
+            self.size.to_wire(w);
+            n += 1;
+            w.write_key("seed");
+            self.seed.to_wire(w);
+            n += 1;
+            w.write_key("facets");
+            self.facets.to_wire(w);
+            n += 1;
+            w.write_key("anisotropy");
+            self.anisotropy.to_wire(w);
+            n += 1;
+            w.write_key("dip");
+            self.dip.to_wire(w);
+            n += 1;
+            w.write_key("strike");
+            self.strike.to_wire(w);
+            n += 1;
+            w.write_key("ledges");
+            self.ledges.to_wire(w);
+            n += 1;
+            w.write_key("ledgeDepth");
+            self.ledge_depth.to_wire(w);
+            n += 1;
+            w.write_key("chips");
+            self.chips.to_wire(w);
+            n += 1;
+            w.write_key("chipSize");
+            self.chip_size.to_wire(w);
+            n += 1;
+            w.write_key("relief");
+            self.relief.to_wire(w);
+            n += 1;
+            w.write_key("detail");
+            self.detail.to_wire(w);
+            n += 1;
+            w.write_key("crease");
+            self.crease.to_wire(w);
+            n += 1;
+            w.write_key("uvRepeat");
+            self.uv_repeat.to_wire(w);
+            n += 1;
+            w.write_key("physics");
+            self.physics.to_wire(w);
+            n += 1;
+            w.write_key("dynamic");
+            self.dynamic.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RockGeometryDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RockGeometryDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("size".into(), self.size.to_json());
+            o.insert("seed".into(), self.seed.to_json());
+            o.insert("facets".into(), self.facets.to_json());
+            o.insert("anisotropy".into(), self.anisotropy.to_json());
+            o.insert("dip".into(), self.dip.to_json());
+            o.insert("strike".into(), self.strike.to_json());
+            o.insert("ledges".into(), self.ledges.to_json());
+            o.insert("ledgeDepth".into(), self.ledge_depth.to_json());
+            o.insert("chips".into(), self.chips.to_json());
+            o.insert("chipSize".into(), self.chip_size.to_json());
+            o.insert("relief".into(), self.relief.to_json());
+            o.insert("detail".into(), self.detail.to_json());
+            o.insert("crease".into(), self.crease.to_json());
+            o.insert("uvRepeat".into(), self.uv_repeat.to_json());
+            o.insert("physics".into(), self.physics.to_json());
+            o.insert("dynamic".into(), self.dynamic.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `SolidGeometryDesc`: packages/knowledge/wiki/render.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct SolidGeometryDesc {

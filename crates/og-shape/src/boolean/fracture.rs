@@ -178,6 +178,21 @@ impl Cell {
     }
 }
 
+/// The convex solid the half-spaces `planes` keep within the box `lo`..`hi`,
+/// as a closed flat-shaded mesh (the cells [`cut`] intersects a mesh with),
+/// or `None` when they keep nothing.
+pub fn convex(planes: &[Plane], lo: DVec3, hi: DVec3, uv_scale: f64) -> Option<Mesh> {
+    let eps = (hi - lo).max_element().max(1e-6) * 1e-9;
+    let mut cell = Cell::boxed(lo, hi);
+    for p in planes {
+        cell.clip(p.normal, p.d, p.tag, eps);
+        if cell.is_empty() {
+            return None;
+        }
+    }
+    Some(cell.mesh(eps, uv_scale).0)
+}
+
 /// The uv of a cut face at `p`: `p` projected along the axis its normal
 /// leans on most, times `scale`.
 pub fn box_uv(p: DVec3, n: DVec3, scale: f64) -> [f32; 2] {

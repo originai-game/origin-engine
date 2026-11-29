@@ -1605,6 +1605,12 @@ pub fn og_render_tetrahedron_geometry(env: Env, world: u32, desc: Option<crate::
     <Host as RenderApi>::og_render_tetrahedron_geometry(&Host, world, desc)
 }
 
+#[napi(js_name = "og_render_rock_geometry")]
+pub fn og_render_rock_geometry(env: Env, world: u32, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as RenderApi>::og_render_rock_geometry(&Host, world, desc)
+}
+
 #[napi(js_name = "og_render_sweep_geometry")]
 pub fn og_render_sweep_geometry(env: Env, world: u32, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);

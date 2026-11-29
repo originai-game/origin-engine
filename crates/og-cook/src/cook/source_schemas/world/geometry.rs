@@ -34,6 +34,7 @@ pub enum Geometry {
     ExtrudeGeometry(Desc<wire::ExtrudeGeometryDesc, ExtrudeGeometry>),
     LatheGeometry(Desc<wire::LatheGeometryDesc>),
     PolyhedronGeometry(Desc<wire::PolyhedronGeometryDesc>),
+    RockGeometry(Desc<wire::RockGeometryDesc>),
     IcosahedronGeometry(Desc<wire::SolidGeometryDesc>),
     DodecahedronGeometry(Desc<wire::SolidGeometryDesc>),
     OctahedronGeometry(Desc<wire::SolidGeometryDesc>),

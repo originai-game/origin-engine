@@ -3513,7 +3513,7 @@ Missing normals are computed, as three.js computeVertexNormals (area-weighted: s
 readonly "og.BufferGeometryDesc": ({
 /** Linear vertex colours, r g b or r g b a per vertex, multiplied into the material's colour (three.js `color` with vertexColors); null is white. */
 readonly "colors"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
-/** With normals null, the angle past which faces sharing a vertex shade apart, as three.js toCreasedNormals: the vertex is copied once per side, so a rock's facets and a cut's edge read sharp while curved patches stay smooth. 0 smooths every shared vertex (computeVertexNormals). Creasing changes the vertex count and order. */
+/** With normals null, the angle past which faces sharing a vertex shade apart (three.js toCreasedNormals): the vertex is copied once per side, so facets and cut edges read sharp. 0 smooths every shared vertex (computeVertexNormals). Creasing changes the vertex count and order. */
 readonly "crease"?: (number);
 /** Whether og.render.updateGeometry may rewrite it (a mesh made each tick: water, a deforming terrain, a trail of geometry). A static geometry is refused there. */
 readonly "dynamic"?: (boolean);
@@ -3754,7 +3754,7 @@ readonly "thetaStart"?: (number);
 /** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
 readonly "uvRepeat"?: (Input_modelDefinitions["og.Vector2"]);
 });
-/** A rock as stone breaks, built by exact plane cuts (the fracture kernel's): a faceted ellipsoid blank cut to the anisotropic Voronoi cell of its centre (joints long across the bedding, short through it), flat beds top and bottom, stepped ledges notched out of its upper layers, chips of varied size off its edges, then tessellated linearly and roughened by noise squeezed across the bedding. Its facets shade flat and sharp (normals split at `crease`), never as a lumpy sphere. Its base sits at y 0, centred in x and z; uvs are a box projection in metres. The same desc gives the same bytes on every host. */
+/** A rock as stone breaks, built by exact plane cuts (the fracture kernel's): a faceted ellipsoid blank cut to the anisotropic Voronoi cell of its centre (joints long across the bedding, short through it), flat beds top and bottom, stepped ledges notched out of its upper layers, chips of varied size off its edges, then tessellated linearly and roughened by noise squeezed across the bedding. Its facets shade sharp (normals split at `crease`). It rests at y 0 on its bottom bed, centred in x and z; uvs are a box projection in metres. The same desc gives the same bytes on every host. */
 readonly "og.RockGeometryDesc": ({
 /** How much shorter the Voronoi cells are through the bedding than across it: 0 isotropic, 0.8 slabby. */
 readonly "anisotropy"?: (number);
@@ -3766,7 +3766,7 @@ readonly "chips"?: (number);
 readonly "crease"?: (number);
 /** Linear tessellation levels under the noise, four times the triangles each. */
 readonly "detail"?: (number);
-/** The bedding planes' tilt from level. */
+/** How far the bedding tilts against the blank's own axes: the rock rests on its bottom bed, so this leans its shape, joints and ledges against the level layers. */
 readonly "dip"?: (number);
 /** Whether og.render.updateGeometry may rewrite it later. */
 readonly "dynamic"?: (boolean);

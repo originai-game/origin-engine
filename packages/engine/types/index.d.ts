@@ -17454,6 +17454,123 @@ export interface PolyhedronGeometryDesc {
 }
 
 /**
+ * A rock as stone breaks, built by exact plane cuts (the fracture kernel's): a faceted ellipsoid blank cut to the anisotropic Voronoi cell of its centre (joints long across the bedding, short through it), flat beds top and bottom, stepped ledges notched out of its upper layers, chips of varied size off its edges, then tessellated linearly and roughened by noise squeezed across the bedding. Its facets shade sharp (normals split at `crease`). It rests at y 0 on its bottom bed, centred in x and z; uvs are a box projection in metres. The same desc gives the same bytes on every host.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface RockGeometryDesc {
+  /**
+   * The ellipsoid it is cut from: width, height and depth.
+   *
+   * @default { x: 1, y: 0.7, z: 0.9 }
+   * @unit m (metres)
+   */
+  readonly size?: Vector3;
+  /**
+   * Picks another rock of the same desc.
+   *
+   * @default 1
+   */
+  readonly seed?: number;
+  /**
+   * Voronoi neighbours round its centre: the joint faces it may have.
+   *
+   * @default 14
+   * @range ..64
+   */
+  readonly facets?: number;
+  /**
+   * How much shorter the Voronoi cells are through the bedding than across it: 0 isotropic, 0.8 slabby.
+   *
+   * @default 0.5
+   * @range 0..1
+   */
+  readonly anisotropy?: number;
+  /**
+   * How far the bedding tilts against the blank's own axes: the rock rests on its bottom bed, so this leans its shape, joints and ledges against the level layers.
+   *
+   * @default 0.15
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   */
+  readonly dip?: number;
+  /**
+   * The azimuth the bedding dips toward.
+   *
+   * @default 0
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   */
+  readonly strike?: number;
+  /**
+   * Stepped ledges notched out of its upper layers.
+   *
+   * @default 2
+   * @range ..8
+   */
+  readonly ledges?: number;
+  /**
+   * How far the deepest ledge cuts in, as a share of its width.
+   *
+   * @default 0.3
+   * @range 0..1
+   */
+  readonly ledgeDepth?: number;
+  /**
+   * Chips taken off its edges and corners, their sizes over a power law.
+   *
+   * @default 10
+   * @range ..64
+   */
+  readonly chips?: number;
+  /**
+   * The largest chip, as a share of its least size.
+   *
+   * @default 0.18
+   * @range 0..1
+   */
+  readonly chipSize?: number;
+  /**
+   * The bedding noise's height, as a share of its least size.
+   *
+   * @default 0.025
+   * @range 0..1
+   */
+  readonly relief?: number;
+  /**
+   * Linear tessellation levels under the noise, four times the triangles each.
+   *
+   * @default 3
+   * @range ..5
+   */
+  readonly detail?: number;
+  /**
+   * Faces meeting at more than this shade apart.
+   *
+   * @default 0.6
+   * @range 0..3.1416
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   */
+  readonly crease?: number;
+  /**
+   * How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping).
+   *
+   * @default { x: 1, y: 1 }
+   */
+  readonly uvRepeat?: Vector2;
+  /**
+   * Register it as a physics mesh too.
+   *
+   * @default true
+   */
+  readonly physics?: boolean;
+  /**
+   * Whether og.render.updateGeometry may rewrite it later.
+   *
+   * @default false
+   */
+  readonly dynamic?: boolean;
+}
+
+/**
  * A regular solid, as three.js IcosahedronGeometry, DodecahedronGeometry, OctahedronGeometry and TetrahedronGeometry(radius, detail): PolyhedronGeometryDesc with the solid's own vertices and faces. An icosahedron at detail 2 or more is a sphere with even triangles.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
@@ -17709,6 +17826,7 @@ export interface MergeGeometriesDesc {
    */
   readonly dynamic?: boolean;
 }
+
 
 
 
@@ -43648,6 +43766,14 @@ export declare namespace og {
      * @param desc Its radius and detail.
      */
     function tetrahedronGeometry(world: World, desc?: SolidGeometryDesc): Result<Geometry>;
+    /**
+     * Make a rock for og.Mesh: planar joints, bedding ledges and chipped edges, never a sphere.
+     *
+     * @param world The world whose renderer owns the geometry.
+     * @param desc Its size, joints, ledges, chips and relief.
+     * @returns Refused for a size that is not positive or planes that keep nothing.
+     */
+    function rockGeometry(world: World, desc?: RockGeometryDesc): Result<Geometry>;
     /**
      * Make a section swept along a path for og.Mesh, tapered and twisted by keys.
      *

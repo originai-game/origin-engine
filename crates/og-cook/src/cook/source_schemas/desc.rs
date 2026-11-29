@@ -43,6 +43,7 @@ idl_types!(
     ExtrudeGeometryDesc,
     LatheGeometryDesc,
     PolyhedronGeometryDesc,
+    RockGeometryDesc,
     SolidGeometryDesc,
     SweepGeometryDesc,
     CsgGeometryDesc,

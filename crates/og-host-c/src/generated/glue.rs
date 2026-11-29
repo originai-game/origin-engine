@@ -1339,6 +1339,11 @@ unsafe extern "C" fn og_render_tetrahedron_geometry(args: *const crate::OgValue,
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_render_rock_geometry(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as RenderApi>::og_render_rock_geometry(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_render_sweep_geometry(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as RenderApi>::og_render_sweep_geometry(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -3859,6 +3864,7 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_render_dodecahedron_geometry", arity: 2, call: og_render_dodecahedron_geometry },
     crate::Symbol { name: c"og_render_octahedron_geometry", arity: 2, call: og_render_octahedron_geometry },
     crate::Symbol { name: c"og_render_tetrahedron_geometry", arity: 2, call: og_render_tetrahedron_geometry },
+    crate::Symbol { name: c"og_render_rock_geometry", arity: 2, call: og_render_rock_geometry },
     crate::Symbol { name: c"og_render_sweep_geometry", arity: 2, call: og_render_sweep_geometry },
     crate::Symbol { name: c"og_render_csg_geometry", arity: 2, call: og_render_csg_geometry },
     crate::Symbol { name: c"og_render_merge_geometries", arity: 2, call: og_render_merge_geometries },

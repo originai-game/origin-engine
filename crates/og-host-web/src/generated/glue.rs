@@ -1339,6 +1339,11 @@ pub fn og_render_tetrahedron_geometry(world: u32, desc: Option<Vec<u8>>) -> Vec<
 }
 
 #[wasm_bindgen]
+pub fn og_render_rock_geometry(world: u32, desc: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as RenderApi>::og_render_rock_geometry(&Host, world, desc)
+}
+
+#[wasm_bindgen]
 pub fn og_render_sweep_geometry(world: u32, desc: Option<Vec<u8>>) -> Vec<u8> {
     <Host as RenderApi>::og_render_sweep_geometry(&Host, world, desc)
 }

@@ -559,6 +559,8 @@ export interface HostAbi<A, V> {
   og_render_octahedron_geometry(world: number, desc: Uint8Array | undefined): Uint8Array;
   /** `og.render.tetrahedronGeometry` */
   og_render_tetrahedron_geometry(world: number, desc: Uint8Array | undefined): Uint8Array;
+  /** `og.render.rockGeometry` */
+  og_render_rock_geometry(world: number, desc: Uint8Array | undefined): Uint8Array;
   /** `og.render.sweepGeometry` */
   og_render_sweep_geometry(world: number, desc: Uint8Array | undefined): Uint8Array;
   /** `og.render.csgGeometry` */
@@ -1667,6 +1669,7 @@ export const SYMBOLS: readonly string[] = [
   "og_render_dodecahedron_geometry",
   "og_render_octahedron_geometry",
   "og_render_tetrahedron_geometry",
+  "og_render_rock_geometry",
   "og_render_sweep_geometry",
   "og_render_csg_geometry",
   "og_render_merge_geometries",

@@ -1,0 +1,389 @@
+//! A rock as stone breaks: [`rock`] cuts a block out of bedrock with the
+//! exact plane cuts of [`crate::boolean::fracture`], then roughens it along
+//! its bedding, so its faces are planes and its edges stay edges.
+//!
+//! 1. Base polyhedron: an ellipsoid of `size`, as the half-spaces tangent
+//!    to it in fifty evenly spread directions (a faceted, convex blank).
+//! 2. Anisotropic Voronoi: the blank cut to the Voronoi cell of its centre
+//!    among `facets` seeds spread round it, under a metric that stretches
+//!    the cells across the bedding, so joints run long across the layers
+//!    and short through them (as rock splits along its bedding planes).
+//! 3. Cleavage and ledges: the top and bottom cut along bedding planes,
+//!    then `ledges` notches taken out of the upper layers, each a bedding
+//!    plane and a joint face, each retreating further than the one below:
+//!    stepped ledges.
+//! 4. Edge chipping: `chips` small convex chips, their sizes spread over a
+//!    power law, subtracted at corners and along edges.
+//! 5. Bedding noise: the block tessellated linearly (its facets stay put)
+//!    and each point moved along its normal by gradient noise squeezed
+//!    across the bedding, so the faces carry fine layering, not lumps.
+//!
+//! Normals split at creases (`crease`, three.js `toCreasedNormals`): the
+//! facets shade flat and sharp, the noise's undulation within one smooth.
+//! uvs are a box projection along each face's dominant axis, metres.
+//!
+//! Every step is f64 `+ - * /` and `sqrt`, Shewchuk's predicates in the
+//! cuts, og-core's noise and its `double` trigonometry: the same bytes on
+//! every host.
+
+use std::collections::BTreeMap;
+
+use glam::DVec3;
+use og_core::Rng;
+use og_core::math::crease::{crease_cos, crease_groups};
+use og_core::math::double;
+
+use crate::boolean::csg::{CsgOp, csg};
+use crate::boolean::fracture::{self, BOUNDS, Plane, box_uv};
+use crate::edit::tessellate_mesh;
+use crate::generators::{Mesh, Placement};
+
+/// What [`rock`] makes. Sizes are metres; shares are of the rock's size.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Rock {
+    /// The ellipsoid the blank is cut from: full width, height and depth.
+    pub size: DVec3,
+    pub seed: u32,
+    /// Voronoi neighbours round the centre (each a candidate joint face).
+    pub facets: u32,
+    /// How much shorter the cells are through the bedding than across it,
+    /// 0..1: 0 is isotropic, 0.8 slabby.
+    pub anisotropy: f64,
+    /// The bedding's tilt against the blank's axes, radians, and its
+    /// azimuth (the rock rests on its bottom bed, the bedding level).
+    pub dip: f64,
+    pub strike: f64,
+    /// Stepped ledges in the upper layers.
+    pub ledges: u32,
+    /// How far the deepest ledge cuts in, as a share of the rock's width.
+    pub ledge_depth: f64,
+    /// Chips taken off its edges and corners.
+    pub chips: u32,
+    /// The largest chip's size, as a share of the rock's least size.
+    pub chip_size: f64,
+    /// The bedding noise's height, as a share of the rock's least size.
+    pub relief: f64,
+    /// Linear tessellation levels before the noise (four times the
+    /// triangles each).
+    pub detail: u32,
+    /// Normals split where faces meet at more than this, radians.
+    pub crease: f64,
+}
+
+impl Default for Rock {
+    fn default() -> Self {
+        Rock {
+            size: DVec3::new(1.0, 0.7, 0.9),
+            seed: 1,
+            facets: 14,
+            anisotropy: 0.5,
+            dip: 0.15,
+            strike: 0.0,
+            ledges: 2,
+            ledge_depth: 0.3,
+            chips: 10,
+            chip_size: 0.18,
+            relief: 0.025,
+            detail: 3,
+            crease: 0.6,
+        }
+    }
+}
+
+/// The most of each count [`rock`] takes.
+pub const MAX_FACETS: u32 = 64;
+pub const MAX_LEDGES: u32 = 8;
+pub const MAX_CHIPS: u32 = 64;
+pub const MAX_DETAIL: u32 = 5;
+
+/// A rock as [`Rock`] says, centred on the origin, resting at y 0 on its
+/// bottom bed (the bedding level; `dip` and `strike` turn the blank, its
+/// joints and its ledges against it). Refused for a size that is not positive, a count
+/// past its limit or shares outside 0..1.
+pub fn rock(r: &Rock) -> Result<Mesh, String> {
+    if !(r.size.is_finite() && r.size.min_element() > 0.0) {
+        return Err(format!("size must be positive, got {}", r.size));
+    }
+    let share = |v: f64, what: &str| {
+        if (0.0..=1.0).contains(&v) {
+            Ok(())
+        } else {
+            Err(format!("{what} is a share, 0..1; got {v}"))
+        }
+    };
+    share(r.anisotropy, "anisotropy")?;
+    share(r.ledge_depth, "ledgeDepth")?;
+    share(r.chip_size, "chipSize")?;
+    share(r.relief, "relief")?;
+    if r.facets > MAX_FACETS
+        || r.ledges > MAX_LEDGES
+        || r.chips > MAX_CHIPS
+        || r.detail > MAX_DETAIL
+    {
+        return Err(format!(
+            "a rock takes at most {MAX_FACETS} facets, {MAX_LEDGES} ledges, {MAX_CHIPS} chips and detail {MAX_DETAIL}"
+        ));
+    }
+    if !(r.dip.is_finite() && r.strike.is_finite() && r.crease.is_finite() && r.crease >= 0.0) {
+        return Err("dip, strike and crease must be finite (crease 0 or more)".into());
+    }
+    let mut rng = Rng::new(r.seed);
+    let mut f = move || rng.next_f64();
+    let half = r.size * 0.5;
+    let least = r.size.min_element();
+    // The bedding frame: `up` through the layers, `along` and `across` in them.
+    let (ds, dc) = double::sin_cos(r.dip);
+    let (ss, sc) = double::sin_cos(r.strike);
+    let up = DVec3::new(ds * sc, dc, ds * ss).normalize();
+    let along = DVec3::new(-ss, 0.0, sc).cross(up).normalize();
+    let across = up.cross(along);
+    let (lo, hi) = (-r.size * 1.5, r.size * 1.5);
+
+    // 1. The blank: planes tangent to the ellipsoid, in a Fibonacci spread
+    // of directions, each pushed in by up to a tenth for irregular facets.
+    let mut planes: Vec<Plane> = Vec::new();
+    const BLANK: u32 = 50;
+    for k in 0..BLANK {
+        let y = 1.0 - 2.0 * (f64::from(k) + 0.5) / f64::from(BLANK);
+        let ring = (1.0 - y * y).max(0.0).sqrt();
+        let (s, c) = double::sin_cos(f64::from(k) * 2.399_963_229_728_653);
+        let d = DVec3::new(c * ring, y, s * ring);
+        // The tangent plane of the ellipsoid where its normal is d.
+        let n = (d * half).normalize();
+        let reach = (n * half).length();
+        planes.push(Plane {
+            normal: n,
+            d: reach * (0.9 + 0.1 * f()),
+            tag: BOUNDS,
+        });
+    }
+    // 2. The centre's anisotropic Voronoi cell: neighbours on a shell, the
+    // metric short through the bedding.
+    let metric_up = 1.0 + 2.0 * r.anisotropy;
+    for _ in 0..r.facets {
+        let d = loop {
+            let v = DVec3::new(f() * 2.0 - 1.0, f() * 2.0 - 1.0, f() * 2.0 - 1.0);
+            let l = v.length_squared();
+            if l > 1e-3 && l <= 1.0 {
+                break v / l.sqrt();
+            }
+        };
+        let seed = d * half * (1.3 + 0.7 * f());
+        // Bisector of 0 and seed under M = diag(across, up · metric, along)
+        // in the bedding frame: x · M²s <= |Ms|² / 2.
+        let w = |v: DVec3| {
+            across * v.dot(across) + up * (v.dot(up) * metric_up * metric_up) + along * v.dot(along)
+        };
+        let n = w(seed);
+        planes.push(Plane {
+            normal: n.normalize(),
+            d: 0.5 * seed.dot(n) / n.length(),
+            tag: BOUNDS,
+        });
+    }
+    // 3. Cleavage: flat beds top and bottom.
+    let extent = |n: DVec3| (n * half).length();
+    let top = extent(up) * (0.72 + 0.12 * f());
+    let bottom = extent(up) * (0.8 + 0.12 * f());
+    planes.push(Plane::through(up * top, up, BOUNDS));
+    planes.push(Plane::through(-up * bottom, -up, BOUNDS));
+    let mut m = fracture::convex(&planes, lo, hi, 1.0)
+        .ok_or("the rock's planes keep nothing: give it a larger size or fewer facets")?;
+    // Ledges: each a bedding plane higher than the last and a joint face
+    // retreating further, the notch above and outside both removed.
+    let face = {
+        let (s, c) = double::sin_cos(f() * core::f64::consts::TAU);
+        (across * c + along * s).normalize()
+    };
+    let width = extent(face);
+    for k in 0..r.ledges {
+        let t = (f64::from(k) + 0.5 + 0.4 * (f() - 0.5)) / f64::from(r.ledges);
+        let level = -bottom + (top + bottom) * (0.35 + 0.55 * t);
+        let back = width * (1.0 - r.ledge_depth * (f64::from(k) + 1.0) / f64::from(r.ledges));
+        // The joint face leans a little from the face direction.
+        let n = (face + up * (0.3 * (f() - 0.5)) + across.cross(face) * (0.3 * (f() - 0.5)))
+            .normalize();
+        let notch = [
+            Plane::through(up * level, -up, BOUNDS),
+            Plane::through(n * back, -n, BOUNDS),
+        ];
+        if let Some(cut) = fracture::convex(&notch, lo, hi, 1.0) {
+            m = subtract(&m, &cut)?;
+        }
+    }
+    // 4. Chips at corners of what is left: small random convex blocks.
+    let corners = corners(&m);
+    for _ in 0..r.chips {
+        if corners.is_empty() {
+            break;
+        }
+        let at = corners[((f() * corners.len() as f64) as usize).min(corners.len() - 1)];
+        // Sizes over a power law: most chips small, a few large.
+        let size = least * r.chip_size * (0.25 + 0.75 * f() * f() * f());
+        let mut chip = Vec::new();
+        for _ in 0..6 {
+            let d =
+                DVec3::new(f() * 2.0 - 1.0, f() * 2.0 - 1.0, f() * 2.0 - 1.0).normalize_or_zero();
+            if d == DVec3::ZERO {
+                continue;
+            }
+            chip.push(Plane {
+                normal: d,
+                d: d.dot(at) + size * (0.3 + 0.7 * f()),
+                tag: BOUNDS,
+            });
+        }
+        if let Some(cut) = fracture::convex(&chip, lo, hi, 1.0) {
+            // A chip that misses or would split the rock is skipped.
+            if let Ok(next) = subtract(&m, &cut)
+                && !next.indices.is_empty()
+            {
+                m = next;
+            }
+        }
+    }
+    // 5. Bedding noise over the tessellated block, along welded normals.
+    let welded = weld(&m);
+    let mut fine = tessellate_mesh(&welded, r.detail);
+    let normals = smooth_normals(&fine);
+    let amount = least * r.relief;
+    let squeeze = DVec3::new(2.5, 9.0, 2.5) / least;
+    for (p, n) in fine.positions.iter_mut().zip(&normals) {
+        let q = DVec3::from(p.map(f64::from));
+        let b = DVec3::new(q.dot(across), q.dot(up), q.dot(along)) * squeeze;
+        let mut h = 0.0;
+        let mut w = 1.0;
+        let mut freq = 1.0;
+        for o in 0..4u32 {
+            let s = r.seed.wrapping_mul(0x9e37_79b9).wrapping_add(o);
+            h += w * f64::from(og_core::noise::perlin3(
+                s,
+                (b.x * freq) as f32,
+                (b.y * freq) as f32,
+                (b.z * freq) as f32,
+            ));
+            w *= 0.5;
+            freq *= 2.07;
+        }
+        *p = (q + *n * (amount * h)).as_vec3().to_array();
+    }
+    // Rest it on its bottom bed, the broadest flat face it has: turned so
+    // the bed faces straight down, then stood on it. Stood on its lowest
+    // point instead, a dipped bed left the rest of the base in the air
+    // (the cliff-block slab hovered a hand's width off the meadow at its
+    // up-dip end).
+    let turn = glam::DQuat::from_rotation_arc(up, DVec3::Y);
+    for p in &mut fine.positions {
+        *p = (turn * DVec3::from(p.map(f64::from))).as_vec3().to_array();
+    }
+    let base = fine
+        .positions
+        .iter()
+        .map(|p| p[1])
+        .fold(f32::INFINITY, f32::min);
+    for p in &mut fine.positions {
+        p[1] -= base;
+    }
+    Ok(shade(&fine, r.crease))
+}
+
+fn subtract(a: &Mesh, b: &Mesh) -> Result<Mesh, String> {
+    csg(
+        a,
+        Placement::default(),
+        b,
+        Placement::default(),
+        CsgOp::Subtract,
+    )
+}
+
+/// The mesh's distinct positions, in order of first use.
+fn corners(m: &Mesh) -> Vec<DVec3> {
+    let mut seen: BTreeMap<[u32; 3], ()> = BTreeMap::new();
+    let mut out = Vec::new();
+    for p in &m.positions {
+        if seen.insert(p.map(f32::to_bits), ()).is_none() {
+            out.push(DVec3::from(p.map(f64::from)));
+        }
+    }
+    out
+}
+
+/// One vertex per distinct position (the cuts leave one per face).
+fn weld(m: &Mesh) -> Mesh {
+    let mut ids: BTreeMap<[u32; 3], u32> = BTreeMap::new();
+    let mut out = Mesh::default();
+    for &i in &m.indices {
+        let p = m.positions[i as usize];
+        let next = out.positions.len() as u32;
+        let id = *ids.entry(p.map(f32::to_bits)).or_insert_with(|| {
+            out.positions.push(p);
+            next
+        });
+        out.indices.push(id);
+    }
+    out
+}
+
+/// Each vertex's area-weighted normal.
+fn smooth_normals(m: &Mesh) -> Vec<DVec3> {
+    let at = |i: u32| DVec3::from(m.positions[i as usize].map(f64::from));
+    let mut sum = vec![DVec3::ZERO; m.positions.len()];
+    for t in m.indices.as_chunks::<3>().0 {
+        let n = (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0]));
+        for &v in t {
+            sum[v as usize] += n;
+        }
+    }
+    sum.into_iter().map(|n| n.normalize_or_zero()).collect()
+}
+
+/// The welded mesh split at creases and box-projection seams: per corner
+/// its crease group's normal and its face's projected uv.
+fn shade(m: &Mesh, crease: f64) -> Mesh {
+    let tris: Vec<[u32; 3]> = m.indices.as_chunks::<3>().0.to_vec();
+    let at = |i: u32| DVec3::from(m.positions[i as usize].map(f64::from));
+    let face: Vec<DVec3> = tris
+        .iter()
+        .map(|t| (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0])))
+        .collect();
+    // Corners projecting along different axes never share a vertex.
+    let axis = |n: DVec3| {
+        let a = n.abs();
+        if a.x >= a.y && a.x >= a.z {
+            0
+        } else if a.y >= a.z {
+            1
+        } else {
+            2
+        }
+    };
+    let keys: Vec<[u32; 3]> = face.iter().map(|&n| [axis(n); 3]).collect();
+    let groups = crease_groups(&tris, &face, &keys, m.positions.len(), crease_cos(crease));
+    let count = groups
+        .iter()
+        .flatten()
+        .map(|&g| g as usize + 1)
+        .max()
+        .unwrap_or(0);
+    let mut sum = vec![DVec3::ZERO; count];
+    let mut source = vec![0u32; count];
+    let mut dir = vec![DVec3::Y; count];
+    for ((t, g), n) in tris.iter().zip(&groups).zip(&face) {
+        for k in 0..3 {
+            sum[g[k] as usize] += *n;
+            source[g[k] as usize] = t[k];
+            dir[g[k] as usize] = *n;
+        }
+    }
+    let mut out = Mesh::default();
+    for g in 0..count {
+        let p = at(source[g]);
+        out.positions.push(p.as_vec3().to_array());
+        let n = sum[g].normalize_or(DVec3::Y);
+        out.normals.push(n.as_vec3().to_array());
+        out.uvs.push(box_uv(p, dir[g], 1.0));
+    }
+    out.indices = groups.iter().flatten().copied().collect();
+    out
+}

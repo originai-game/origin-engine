@@ -5497,6 +5497,7 @@
         "ExtrudeGeometryDesc",
         "LatheGeometryDesc",
         "PolyhedronGeometryDesc",
+        "RockGeometryDesc",
         "SolidGeometryDesc",
         "SweepKey",
         "SweepGeometryDesc",
@@ -6431,6 +6432,27 @@
             }
           ],
           "returns": "Result<Geometry>",
+          "publish": true
+        },
+        {
+          "name": "rockGeometry",
+          "doc": "Make a rock for og.Mesh: planar joints, bedding ledges and chipped edges, never a sphere.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world whose renderer owns the geometry."
+            },
+            {
+              "name": "desc",
+              "type": "RockGeometryDesc",
+              "optional": true,
+              "doc": "Its size, joints, ledges, chips and relief."
+            }
+          ],
+          "returns": "Result<Geometry>",
+          "returnsDoc": "Refused for a size that is not positive or planes that keep nothing.",
           "publish": true
         },
         {
@@ -40080,6 +40102,130 @@
           "description": "Subdivisions of each face: (detail + 1)² triangles a face.",
           "default": 0,
           "maximum": 64
+        },
+        "uvRepeat": {
+          "$ref": "#/$defs/Vector2",
+          "description": "How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping).",
+          "default": {
+            "x": 1,
+            "y": 1
+          }
+        },
+        "physics": {
+          "type": "boolean",
+          "description": "Register it as a physics mesh too.",
+          "default": true
+        },
+        "dynamic": {
+          "type": "boolean",
+          "description": "Whether og.render.updateGeometry may rewrite it later.",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "RockGeometryDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "render",
+      "description": "A rock as stone breaks, built by exact plane cuts (the fracture kernel's): a faceted ellipsoid blank cut to the anisotropic Voronoi cell of its centre (joints long across the bedding, short through it), flat beds top and bottom, stepped ledges notched out of its upper layers, chips of varied size off its edges, then tessellated linearly and roughened by noise squeezed across the bedding. Its facets shade sharp (normals split at `crease`). It rests at y 0 on its bottom bed, centred in x and z; uvs are a box projection in metres. The same desc gives the same bytes on every host.",
+      "type": "object",
+      "properties": {
+        "size": {
+          "$ref": "#/$defs/Vector3",
+          "description": "The ellipsoid it is cut from: width, height and depth.",
+          "default": {
+            "x": 1,
+            "y": 0.7,
+            "z": 0.9
+          },
+          "x-og-unit": "m"
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Picks another rock of the same desc.",
+          "default": 1
+        },
+        "facets": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Voronoi neighbours round its centre: the joint faces it may have.",
+          "default": 14,
+          "maximum": 64
+        },
+        "anisotropy": {
+          "type": "number",
+          "description": "How much shorter the Voronoi cells are through the bedding than across it: 0 isotropic, 0.8 slabby.",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "dip": {
+          "type": "number",
+          "description": "How far the bedding tilts against the blank's own axes: the rock rests on its bottom bed, so this leans its shape, joints and ledges against the level layers.",
+          "default": 0.15,
+          "x-og-unit": "rad"
+        },
+        "strike": {
+          "type": "number",
+          "description": "The azimuth the bedding dips toward.",
+          "default": 0,
+          "x-og-unit": "rad"
+        },
+        "ledges": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Stepped ledges notched out of its upper layers.",
+          "default": 2,
+          "maximum": 8
+        },
+        "ledgeDepth": {
+          "type": "number",
+          "description": "How far the deepest ledge cuts in, as a share of its width.",
+          "default": 0.3,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "chips": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Chips taken off its edges and corners, their sizes over a power law.",
+          "default": 10,
+          "maximum": 64
+        },
+        "chipSize": {
+          "type": "number",
+          "description": "The largest chip, as a share of its least size.",
+          "default": 0.18,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "relief": {
+          "type": "number",
+          "description": "The bedding noise's height, as a share of its least size.",
+          "default": 0.025,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "detail": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Linear tessellation levels under the noise, four times the triangles each.",
+          "default": 3,
+          "maximum": 5
+        },
+        "crease": {
+          "type": "number",
+          "description": "Faces meeting at more than this shade apart.",
+          "default": 0.6,
+          "minimum": 0,
+          "maximum": 3.1416,
+          "x-og-unit": "rad"
         },
         "uvRepeat": {
           "$ref": "#/$defs/Vector2",

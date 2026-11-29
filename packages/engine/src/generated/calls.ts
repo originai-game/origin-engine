@@ -624,6 +624,7 @@ export const og = Object.freeze({
     dodecahedronGeometry: (world: { readonly id: number }, desc?: unknown): unknown => decodeWire(abi().og_render_dodecahedron_geometry(world.id, encodeWireOpt(desc))),
     octahedronGeometry: (world: { readonly id: number }, desc?: unknown): unknown => decodeWire(abi().og_render_octahedron_geometry(world.id, encodeWireOpt(desc))),
     tetrahedronGeometry: (world: { readonly id: number }, desc?: unknown): unknown => decodeWire(abi().og_render_tetrahedron_geometry(world.id, encodeWireOpt(desc))),
+    rockGeometry: (world: { readonly id: number }, desc?: unknown): unknown => decodeWire(abi().og_render_rock_geometry(world.id, encodeWireOpt(desc))),
     sweepGeometry: (world: { readonly id: number }, desc?: unknown): unknown => custom.render.sweepGeometry(world, desc),
     csgGeometry: (world: { readonly id: number }, desc?: unknown): unknown => decodeWire(abi().og_render_csg_geometry(world.id, encodeWireOpt(desc))),
     mergeGeometries: (world: { readonly id: number }, desc?: unknown): unknown => decodeWire(abi().og_render_merge_geometries(world.id, encodeWireOpt(desc))),

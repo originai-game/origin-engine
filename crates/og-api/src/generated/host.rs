@@ -607,6 +607,8 @@ pub trait RenderApi: Wire {
     fn og_render_octahedron_geometry(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.render.tetrahedronGeometry`
     fn og_render_tetrahedron_geometry(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.render.rockGeometry`
+    fn og_render_rock_geometry(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.render.sweepGeometry`
     fn og_render_sweep_geometry(&self, world: u32, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.render.csgGeometry`
@@ -1852,6 +1854,7 @@ pub const SYMBOLS: &[&str] = &[
     "og_render_dodecahedron_geometry",
     "og_render_octahedron_geometry",
     "og_render_tetrahedron_geometry",
+    "og_render_rock_geometry",
     "og_render_sweep_geometry",
     "og_render_csg_geometry",
     "og_render_merge_geometries",
