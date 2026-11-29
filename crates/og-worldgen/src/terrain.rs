@@ -265,24 +265,6 @@ fn smoothstep(t: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// arctan(x) in degrees, x ≥ 0: two half-angle reductions to |x| ≤
-/// tan(π/16), then its series (error under 1e-9 rad).
-fn atan_degrees(x: f32) -> f32 {
-    let (x, flip) = if x > 1.0 { (1.0 / x, true) } else { (x, false) };
-    let x1 = x / (1.0 + (1.0 + x * x).sqrt());
-    let x2 = x1 / (1.0 + (1.0 + x1 * x1).sqrt());
-    let s = x2 * x2;
-    let series = x2
-        * (1.0 - s * (1.0 / 3.0 - s * (1.0 / 5.0 - s * (1.0 / 7.0 - s * (1.0 / 9.0 - s / 11.0)))));
-    let a = 4.0 * series;
-    let a = if flip {
-        std::f32::consts::FRAC_PI_2 - a
-    } else {
-        a
-    };
-    a * (180.0 / std::f32::consts::PI)
-}
-
 /// og-core's Perlin fractal sum (`Fbm::at` at frequency 1, its octaves'
 /// seeds and normalisation) in -1..1, and the ridged sum of the same
 /// octaves, `(1 - |n|)²`, in 0..1.
@@ -308,15 +290,6 @@ fn fbm(seed: u32, x: f32, y: f32, octaves: u32, g: &Generate) -> (f32, f32) {
 fn key(f: f32) -> u32 {
     let b = f.to_bits();
     if b >> 31 == 1 { !b } else { b | 0x8000_0000 }
-}
-
-/// A band with soft edges, as og-render's layer rules: 1 inside `[a, b]`,
-/// fading to 0 over `fade` outside it.
-fn band(v: f32, [a, b]: [f32; 2], fade: f32) -> f32 {
-    if fade <= 0.0 {
-        return if v >= a && v <= b { 1.0 } else { 0.0 };
-    }
-    smoothstep((v - (a - fade)) / fade) * (1.0 - smoothstep((v - b) / fade))
 }
 
 /// The eight neighbours, in a fixed order.
@@ -674,9 +647,10 @@ fn flow(
     (downstream, order, gathered)
 }
 
-/// The biomes' control map: each layer's channel the most any of its
-/// biomes gives a sample (its weight times its altitude, slope and
-/// moisture bands).
+/// The biomes' control map: each rule a biome over the height, slope
+/// (degrees) and moisture fields ([`crate::classify::biomes`]), so a
+/// layer's channel is the share of the rules that paint it (the shares sum
+/// to 1 where any rule reaches; all 0 where none does).
 fn biomes(
     g: &Generate,
     h: &[f32],
@@ -686,49 +660,82 @@ fn biomes(
     cell: [f32; 2],
     longer: f32,
 ) -> Vec<u8> {
+    use crate::classify::{self, Band, Rule};
     let m = &g.moisture;
-    let channels = 4 * g
+    let region = Region {
+        start: [0, 0],
+        size: [cols as u32, rows as u32],
+        halo: 0,
+    };
+    let lattice = Lattice {
+        spacing: [f64::from(cell[0]), f64::from(cell[1])],
+    };
+    let height = Field {
+        region,
+        data: h.to_vec(),
+    };
+    let slope = crate::analyse::slope(&lattice, &height);
+    let moisture = Field::from_fn(region, |c, r| {
+        let a = gathered[r * cols + c] as f32;
+        let flow = a / (a + m.scale.max(1e-3));
+        let (x, y) = (
+            c as f32 * cell[0] / longer * m.frequency,
+            r as f32 * cell[1] / longer * m.frequency,
+        );
+        let noise = 0.5 + 0.5 * fbm(g.seed ^ 0x6d6f_6973, x, y, 4, g).0;
+        let weights = m.flow + m.noise;
+        if weights > 0.0 {
+            ((m.flow * flow + m.noise * noise) / weights).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    });
+    let inputs = [&height, &slope, &moisture];
+    let table: Vec<Rule> = g
         .biomes
         .iter()
-        .map(|b| (b.layer as usize).min(MAX_TERRAIN_LAYERS - 1) / 4 + 1)
+        .map(|b| Rule {
+            weight: b.weight,
+            bands: vec![
+                Band {
+                    input: 0,
+                    range: b.altitude,
+                    fade: b.altitude_fade,
+                },
+                Band {
+                    input: 1,
+                    range: b.slope,
+                    fade: b.slope_fade,
+                },
+                Band {
+                    input: 2,
+                    range: b.moisture,
+                    fade: b.moisture_fade,
+                },
+            ],
+        })
+        .collect();
+    // `Generate::check` validated every rule's numbers.
+    let shares = classify::biomes(&inputs, &table).expect("checked biome rules");
+    let layers = g
+        .biomes
+        .iter()
+        .map(|b| (b.layer as usize).min(MAX_TERRAIN_LAYERS - 1) + 1)
         .max()
         .unwrap_or(1);
+    let mut weights = vec![vec![0.0f32; cols * rows]; layers];
+    for (b, share) in g.biomes.iter().zip(&shares) {
+        let layer = &mut weights[(b.layer as usize).min(MAX_TERRAIN_LAYERS - 1)];
+        for (w, s) in layer.iter_mut().zip(&share.data) {
+            *w += s;
+        }
+    }
+    let channels = 4 * weights.len().div_ceil(4).max(1);
     let page = cols * rows * 4;
     let mut out = vec![0u8; page * channels / 4];
-    for r in 0..rows {
-        for c in 0..cols {
-            let i = r * cols + c;
-            let (c0, c1) = (c.saturating_sub(1), (c + 1).min(cols - 1));
-            let (r0, r1) = (r.saturating_sub(1), (r + 1).min(rows - 1));
-            let gx = (h[r * cols + c1] - h[r * cols + c0]) / ((c1 - c0) as f32 * cell[0]);
-            let gz = (h[r1 * cols + c] - h[r0 * cols + c]) / ((r1 - r0) as f32 * cell[1]);
-            let slope = atan_degrees((gx * gx + gz * gz).sqrt());
-            let a = gathered[i] as f32;
-            let flow = a / (a + m.scale.max(1e-3));
-            let (x, y) = (
-                c as f32 * cell[0] / longer * m.frequency,
-                r as f32 * cell[1] / longer * m.frequency,
-            );
-            let noise = 0.5 + 0.5 * fbm(g.seed ^ 0x6d6f_6973, x, y, 4, g).0;
-            let weights = m.flow + m.noise;
-            let moisture = if weights > 0.0 {
-                ((m.flow * flow + m.noise * noise) / weights).clamp(0.0, 1.0)
-            } else {
-                0.0
-            };
-            let mut ch = [0.0f32; MAX_TERRAIN_LAYERS];
-            for b in &g.biomes {
-                let w = b.weight
-                    * band(h[i], b.altitude, b.altitude_fade)
-                    * band(slope, b.slope, b.slope_fade)
-                    * band(moisture, b.moisture, b.moisture_fade);
-                let k = (b.layer as usize).min(MAX_TERRAIN_LAYERS - 1);
-                ch[k] = ch[k].max(w);
-            }
-            for (k, v) in ch.iter().enumerate().take(channels) {
-                out[(k / 4) * page + i * 4 + k % 4] =
-                    (v * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8;
-            }
+    for (k, layer) in weights.iter().enumerate() {
+        for (i, v) in layer.iter().enumerate() {
+            out[(k / 4) * page + i * 4 + k % 4] = (v * 255.0 + 0.5).floor().clamp(0.0, 255.0) as u8;
         }
     }
     out

@@ -25,8 +25,8 @@ World generation on the CPU, deterministic on native and wasm.
   (the four strongest ids packed in a `u32` and their weights in 255ths).
 - `terrain`: the terrain generator's stages (noise and mask, erosion
   through `simulate`, terraces, shore, rivers, channels, preservation and
-  biome control maps), which `file.terrain` cooks and
-  `og.procgen.heightmap` runs.
+  biome control maps painted through `classify`), which `file.terrain`
+  cooks and `og.procgen.heightmap` runs.
 - `grid`: 2D generators over integer grids, each a plain function and a
   stage: cellular caves (chunks join by cell index), room graphs of
   prefab rooms with lock-and-key data, and the overlapping WFC model;

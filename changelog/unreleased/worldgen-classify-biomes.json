@@ -1,0 +1,17 @@
+{
+  "simulation": "changed",
+  "breaking": [
+    {
+      "member": "file.terrain",
+      "change": "process.biomes paints each layer's channel with that layer's share of the rules that reach a sample, normalised over every rule so the shares sum to 1, instead of the most any one rule gives it. A rule's weight is now its share against the other rules that reach the same sample, not a cap on its channel. Where two rules' fades overlap, the layers cross over smoothly. Cooked control maps change for every terrain with biomes.",
+      "fix": "Set each rule's weight relative to the rules it meets. Weights of 1 for every rule give an even blend in their overlap. A rule that should only tint a layer takes a weight below the others there.",
+      "find": ["biomes"]
+    },
+    {
+      "member": "og.procgen.heightmap",
+      "change": "HeightmapResult.control holds the same normalised biome shares as file.terrain's process.biomes. Where any rule reaches a sample, its channels sum to 255 (to within rounding); a lone rule's weight no longer scales its channel.",
+      "fix": "Read a channel as the layer's share. To keep a partial tint, add a second rule that paints the other layer at the remaining weight.",
+      "find": ["heightmap", "BiomeRuleDesc"]
+    }
+  ]
+}
