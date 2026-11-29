@@ -499,6 +499,11 @@ pub fn cook(
                             stream_offset: foliage.len() as u32,
                             stream_size: stream.len() as u32,
                             flags: leaves as u32,
+                            coverage: if leaves {
+                                leaf_coverage(src, &prim)
+                            } else {
+                                1.0
+                            },
                         });
                         foliage.extend_from_slice(&stream);
                     }
@@ -1026,4 +1031,39 @@ pub fn impostor_ids(id: &str) -> [String; 3] {
         format!("{id}#impostor-normal"),
         format!("{id}#impostor-material"),
     ]
+}
+
+/// The share of a leaf primitive's cards its material covers: of a
+/// cut-out (`alphaMode` MASK) base colour texture, the texels whose alpha
+/// times the factor's reaches the cut; 1 without one, or where the image
+/// does not decode (the cook reports that where it encodes it). The crown
+/// a needle card fills is that much thinner than its quads' area
+/// (og-bundle `CookedModel::mesh_foliage`).
+fn leaf_coverage(src: &GltfSource, prim: &gltf::Primitive) -> f32 {
+    let m = prim.material();
+    if m.alpha_mode() != gltf::material::AlphaMode::Mask {
+        return 1.0;
+    }
+    let pbr = m.pbr_metallic_roughness();
+    let Some(t) = pbr.base_color_texture() else {
+        return 1.0;
+    };
+    let Some(img) = src
+        .images
+        .get(t.texture().source().index())
+        .and_then(|b| crate::cook::formats::texture::decode(b).ok())
+    else {
+        return 1.0;
+    };
+    let cut = m.alpha_cutoff().unwrap_or(0.5);
+    let factor = pbr.base_color_factor()[3];
+    let texels = img.rgba.as_chunks::<4>().0;
+    if texels.is_empty() {
+        return 1.0;
+    }
+    let covered = texels
+        .iter()
+        .filter(|p| f32::from(p[3]) / 255.0 * factor >= cut)
+        .count();
+    covered as f32 / texels.len() as f32
 }

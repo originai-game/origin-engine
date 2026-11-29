@@ -412,7 +412,7 @@ pub fn to_glb(
                 let c: Vec<f32> = m.vertices.iter().flat_map(|v| v.color).collect();
                 attributes["COLOR_0"] = floats(&mut bin, &c, "VEC4", n, Some(ARRAY_BUFFER)).into();
             }
-            if let Some((f, _)) = &p.foliage {
+            if let Some((f, _, _)) = &p.foliage {
                 let at = |s: u32| f.get(s as usize).copied().unwrap_or_default();
                 let pivot: Vec<f32> = sources.iter().flat_map(|&s| at(s).branch).collect();
                 let anchor: Vec<f32> = sources.iter().flat_map(|&s| at(s).leaf).collect();
@@ -483,7 +483,7 @@ pub fn to_glb(
                 }
                 prim["targets"] = list.into();
             }
-            if p.foliage.as_ref().is_some_and(|(_, leaves)| *leaves) {
+            if p.foliage.as_ref().is_some_and(|(_, leaves, _)| *leaves) {
                 prim["extras"] = json!({ "ogFoliage": { "leaves": true } });
             }
             prims.push(prim);

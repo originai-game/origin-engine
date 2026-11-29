@@ -561,6 +561,10 @@ row!(
         stream_size: u32,
         /// Bit 0: its triangles are leaf cards (`extras.ogFoliage.leaves`).
         flags: u32,
+        /// The share of its leaf cards' area its material covers (its
+        /// cut-out base colour texture's texels at or past the cut; 1
+        /// without one): a needle card's crown is that much thinner.
+        coverage: f32,
     }
 );
 

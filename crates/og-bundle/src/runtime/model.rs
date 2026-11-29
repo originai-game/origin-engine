@@ -62,10 +62,11 @@ pub struct CookedPrimitive {
     /// `PhysicsSystem::set_baked_collider`. `None`: none was baked.
     pub collider: Option<Vec<u8>>,
     /// Its vertices' foliage (glTF `_OG_PIVOT`, `_OG_ANCHOR`), one per
-    /// vertex in [`Self::vertices`]' order, and whether its triangles are
-    /// leaf cards; `None` without. [`CookedModel::mesh_foliage`] makes it
-    /// og-render's.
-    pub foliage: Option<(Vec<og_render_data::foliage::FoliageVertex>, bool)>,
+    /// vertex in [`Self::vertices`]' order, whether its triangles are
+    /// leaf cards and the share of their area its material covers
+    /// (`og.ModelFoliage` coverage); `None` without.
+    /// [`CookedModel::mesh_foliage`] makes it og-render's.
+    pub foliage: Option<(Vec<og_render_data::foliage::FoliageVertex>, bool, f32)>,
 }
 
 impl CookedPrimitive {
@@ -131,7 +132,7 @@ impl CookedPrimitive {
             .foliage
             .as_ref()
             .filter(|_| l.leaf_scale != 1.0)
-            .map(|(f, _)| f);
+            .map(|(f, _, _)| f);
         let indices = self.indices[l.first..l.first + l.count]
             .iter()
             .map(|&i| {
@@ -675,7 +676,7 @@ impl CookedModel {
                             leaf: [v[4], v[5], v[6], v[7]],
                         })
                         .collect();
-                    Some((vertices, f.flags & 1 != 0))
+                    Some((vertices, f.flags & 1 != 0, f.coverage))
                 }
             };
             primitives.push(CookedPrimitive {
@@ -1128,7 +1129,7 @@ impl CookedModel {
     /// crown its leaf cards fill, and the year its material's leaves
     /// follow.
     pub fn mesh_foliage(&self, i: usize) -> Option<og_render_data::meshlet::MeshFoliage> {
-        let (vertices, leaves) = self.primitives.get(i)?.foliage.as_ref()?;
+        let (vertices, leaves, _) = self.primitives.get(i)?.foliage.as_ref()?;
         let foliage = || {
             self.primitives
                 .iter()
@@ -1155,10 +1156,13 @@ impl CookedModel {
             );
         let center = (lo + hi) * 0.5;
         // The crown: the box of the leaf cards' full meshes about the
-        // canopy centre, as an ellipsoid, and their one-sided area in it.
+        // canopy centre, as an ellipsoid, and their one-sided area in it,
+        // each card's as much as its material covers (a needle texture's
+        // card is mostly gaps the sky shows through).
         let mut crown = Vec3::ZERO;
         let mut area = 0.0f32;
-        for (p, _) in foliage().filter(|(_, f)| f.1) {
+        for (p, f) in foliage().filter(|(_, f)| f.1) {
+            let covered = f.2.clamp(0.0, 1.0);
             let full = p.lods[0];
             let at = |i: u32| Vec3::from_array(p.vertices[i as usize].position);
             for [i, j, k] in p.indices[full.first..full.first + full.count]
@@ -1166,7 +1170,7 @@ impl CookedModel {
                 .0
             {
                 let (a, b, c) = (at(*i), at(*j), at(*k));
-                area += 0.5 * (b - a).cross(c - a).length();
+                area += 0.5 * (b - a).cross(c - a).length() * covered;
                 for v in [a, b, c] {
                     crown = crown.max((v - center).abs());
                 }
