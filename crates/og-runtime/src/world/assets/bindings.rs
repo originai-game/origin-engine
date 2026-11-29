@@ -123,6 +123,22 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
             crate::engine::lazy::ensure(eng, world, bind::vfx::COMPONENT)?;
             json!(bind::vfx::handle(index))
         }
+        // A record's plain Asset (og.TerrainScatter.model, og.Model.asset,
+        // og.StreamCell.scene): what its cooked output is.
+        "Asset" => {
+            use og_bundle::format::{BlobKind, Model, Scene};
+            let ty = {
+                let id = og_bundle::runtime::asset_id(&path);
+                let assets = eng.assets.borrow();
+                let (bundle, _) = assets.bundle_for(id)?;
+                bundle.output(id).map_err(|e| e.to_string())?.ty.clone()
+            };
+            match ty.as_str() {
+                Model::NAME => api::og_load_gltf(engine, path, None)?,
+                Scene::NAME => api::og_load_scene(engine, path)?,
+                other => return Err(format!("{path} is an {other}, not a glTF or scene")),
+            }
+        }
         "TerrainData" => json!(bind::terrain::load(eng, &path)?.data),
         "InstanceSet" => json!(bind::terrain::instances::load(eng, &path)? as f64),
         "Video" => json!(bind::video::og_load_video(engine, path)?.video),

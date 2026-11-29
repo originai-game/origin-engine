@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "og.TerrainScatter.model",
+      "summary": "A scene record's plain Asset field given as a content reference (og.TerrainScatter.model and impostor, og.Model.asset, og.StreamCell.scene) loads the glTF or scene it names. Before, the entity was refused with \"Asset is not a loadable content column\", so a cooked file.scatter's drawn and colliding kinds never spawned."
+    }
+  ]
+}
