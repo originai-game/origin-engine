@@ -10,15 +10,18 @@ use og_worldgen::graph::{Layer, Mesh, Store, Table};
 use og_worldgen::{Field, Region};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 
 /// The stage store's directory under the project.
 pub(crate) const STAGE_DIR: &str = ".og/cook/terrain-stages";
 const TYPE_HASH: u64 = 0x5465_7272_5374_6167; // "TerrStag"
 
+/// Forks share the directory and the set of stages used.
+#[derive(Clone)]
 pub(crate) struct DiskStore {
     dir: PathBuf,
     stamp: u64,
-    used: BTreeSet<u64>,
+    used: Arc<Mutex<BTreeSet<u64>>>,
 }
 
 impl DiskStore {
@@ -27,7 +30,7 @@ impl DiskStore {
         DiskStore {
             dir,
             stamp: crate::format::identities(&[crate::format::Area::Terrain]),
-            used: BTreeSet::new(),
+            used: Default::default(),
         }
     }
 
@@ -40,13 +43,14 @@ impl DiskStore {
         let Ok(entries) = std::fs::read_dir(&self.dir) else {
             return;
         };
+        let used = self.used.lock().expect("the used stages");
         for e in entries.flatten() {
             let name = e.file_name();
             let kept = name
                 .to_str()
                 .and_then(|n| n.strip_suffix(".ogb"))
                 .and_then(|k| u64::from_str_radix(k, 16).ok())
-                .is_some_and(|k| self.used.contains(&k));
+                .is_some_and(|k| used.contains(&k));
             if !kept {
                 // A cache: a file left behind only costs disk.
                 let _ = std::fs::remove_file(e.path());
@@ -64,12 +68,16 @@ impl Store for DiskStore {
         };
         let blob = og_blob::Blob::open(&bytes, "terrain stage", &expect).ok()?;
         let layers = read(blob.raw("layers").ok()?).ok()?;
-        self.used.insert(key);
+        self.used.lock().expect("the used stages").insert(key);
         Some(layers)
     }
 
+    fn fork(&self) -> Box<dyn Store + Send> {
+        Box::new(self.clone())
+    }
+
     fn put(&mut self, key: u64, outputs: &[Layer]) {
-        self.used.insert(key);
+        self.used.lock().expect("the used stages").insert(key);
         // No terrain stage places copies; a graph that does runs them each cook.
         if outputs.iter().any(|l| matches!(l, Layer::Instances(_))) {
             return;

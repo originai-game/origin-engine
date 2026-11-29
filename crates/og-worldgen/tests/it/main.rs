@@ -671,4 +671,407 @@ fn a_material_edit_reruns_only_the_materials() {
     assert_ne!(layers, run(&recipe(30.0), &mut store).1);
 }
 
+/// A tiled terrain: drainage on the macro map, detail on each tile with
+/// the halo its steps reach. Neighbouring tiles made on their own share
+/// their edge samples and control texels bit for bit, and the joined
+/// world is those tiles. A river and a levelled plot that cross a tile
+/// line keep their channel and their pad through the detail on both sides.
+#[test]
+fn tiles_agree_at_their_edges() {
+    use og_core::noise::{Fbm, NoiseKind};
+    use og_worldgen::graph::MemoryStore;
+    use og_worldgen::place::Band;
+    use og_worldgen::road::{Cost, Network, Roads};
+    use og_worldgen::settle::{Plots, Sites};
+    use og_worldgen::simulate::{Fluvial, Thermal};
+    use og_worldgen::spline::Section;
+    use og_worldgen::terrain::{
+        Band as MaterialBand, Breakup, Detail, DetailBreakup, DetailNoise, DetailStep, Input, Mask,
+        MaterialRule, Materials, Moisture, NoiseSource, Plot, Recipe, Source, Step, Tiled, Water,
+    };
+    // Materials over every input a tile reads past its edge: slope and
+    // convexity (its box half), wetness and flow from the macro flow, the
+    // macro distance to water, each with breakup noise.
+    let mband = |input, range: [f32; 2]| MaterialBand {
+        input,
+        range,
+        fade: 2.0,
+        breakup: 1.0,
+    };
+    let materials = |rules: Vec<MaterialRule>| {
+        DetailStep::Materials(Materials {
+            moisture: Moisture::default(),
+            convexity: 12.0,
+            exposure: [0.0, 1.0, 0.0],
+            breakup: Breakup {
+                wavelength: 24.0,
+                octaves: 3,
+            },
+            rules,
+        })
+    };
+    let rule = |layer, bands| MaterialRule {
+        layer,
+        weight: 1.0,
+        bands,
+    };
+    let world = Tiled {
+        macro_level: Recipe {
+            columns: 33,
+            rows: 25,
+            size: [960.0, 640.0],
+            seed: 5,
+            sea: Some(2.0),
+            source: Source::Noise(NoiseSource {
+                height: [-10.0, 120.0],
+                octaves: 5,
+                frequency: 2.0,
+                lacunarity: 2.0,
+                gain: 0.5,
+                warp: 0.3,
+                mask: Mask::Island(0.5),
+            }),
+            steps: vec![
+                Step::Erosion(Fluvial {
+                    steps: 10,
+                    tile: 16,
+                    overlap: 4,
+                    ..Default::default()
+                }),
+                Step::Flow,
+                Step::Water(Water {
+                    source: 15_000.0,
+                    width: 6.0,
+                    ..Default::default()
+                }),
+            ],
+        },
+        detail: Detail {
+            tiles: [3, 2],
+            samples: 41,
+            noise: Some(DetailNoise {
+                fbm: Fbm {
+                    seed: 3,
+                    kind: NoiseKind::Ridged,
+                    octaves: 4,
+                    frequency: 1.0 / 90.0,
+                    lacunarity: 2.0,
+                    gain: 0.5,
+                },
+                amplitude: 6.0,
+                warp: 20.0,
+                altitude: [5.0, 60.0],
+                floor: 0.3,
+            }),
+            steps: vec![
+                DetailStep::Erosion(Fluvial {
+                    steps: 8,
+                    tile: 16,
+                    overlap: 4,
+                    ..Default::default()
+                }),
+                DetailStep::Thermal(Thermal {
+                    iterations: 4,
+                    ..Default::default()
+                }),
+                materials(vec![
+                    rule(0, vec![]),
+                    rule(1, vec![mband(Input::Slope, [20.0, 90.0])]),
+                    rule(2, vec![mband(Input::Convexity, [1.0, 100.0])]),
+                    rule(3, vec![mband(Input::Wetness, [6.0, 100.0])]),
+                    rule(5, vec![mband(Input::Water, [0.0, 3.0])]),
+                ]),
+            ],
+            breakup: Some(DetailBreakup {
+                fbm: Fbm {
+                    seed: 6,
+                    kind: NoiseKind::Ridged,
+                    octaves: 3,
+                    frequency: 1.0 / 20.0,
+                    lacunarity: 2.0,
+                    gain: 0.5,
+                },
+                amplitude: 1.5,
+                soil: 0.3,
+                slope: [15.0, 40.0],
+                scour: 0.5,
+            }),
+        },
+    };
+    world.check().unwrap();
+    let m = world.run_macro(&mut MemoryStore::default()).unwrap();
+    assert!(m.river_length > 0.0, "the macro map carves rivers");
+    agree(&world, &m, [0, 0]);
+    agree(&world, &m, [1, 0]);
+    // A river across a tile line (x = 320 or 640, z = 320 lattice metres):
+    // its channel holds its water on both sides, under the detail.
+    let joined = world
+        .run(&mut MemoryStore::default(), &mut |_, _| {})
+        .unwrap();
+    assert_eq!(joined.water, m.water);
+    let water = m.water.as_ref().expect("the macro water");
+    // Each tile line: whether it is an x line, and where it stands.
+    let lines = [(true, 320.0f32), (true, 640.0), (false, 320.0)];
+    let (river, along_x, line) = water
+        .rivers
+        .iter()
+        .find_map(|r| {
+            r.windows(2).find_map(|p| {
+                lines.iter().find_map(|&(x, l)| {
+                    let (va, vb) = if x {
+                        (p[0].x, p[1].x)
+                    } else {
+                        (p[0].z, p[1].z)
+                    };
+                    ((va - l) * (vb - l) < 0.0).then_some((r, x, l))
+                })
+            })
+        })
+        .expect("a river across a tile line");
+    let (cols, spacing) = (world.columns() as usize, world.lattice().spacing[0] as f32);
+    let mut sides = [false; 2];
+    for (k, &h) in joined.heights.iter().enumerate() {
+        let q = [(k % cols) as f32 * spacing, (k / cols) as f32 * spacing];
+        let c = if along_x { q[0] } else { q[1] };
+        if (c - line).abs() > 40.0 {
+            continue;
+        }
+        // The nearest centreline over every river: its water's level.
+        let (d, level, ours) = water
+            .rivers
+            .iter()
+            .flat_map(|r| r.windows(2).map(move |p| (r, p)))
+            .map(|(r, p)| {
+                let (a, b) = (p[0], p[1]);
+                let (dx, dz) = (b.x - a.x, b.z - a.z);
+                let t = (((q[0] - a.x) * dx + (q[1] - a.z) * dz) / (dx * dx + dz * dz).max(1e-9))
+                    .clamp(0.0, 1.0);
+                let (px, pz) = (a.x + dx * t - q[0], a.z + dz * t - q[1]);
+                let level = a.level + (b.level - a.level) * t;
+                ((px * px + pz * pz).sqrt(), level, std::ptr::eq(r, river))
+            })
+            .fold((f32::MAX, 0.0, false), |m, v| if v.0 < m.0 { v } else { m });
+        if d <= 0.5 * spacing {
+            assert!(h <= level, "{h} above the river's water at {level}");
+            if ours {
+                sides[usize::from(c > line)] = true;
+            }
+        }
+    }
+    assert_eq!(sides, [true; 2], "the channel on both sides of the line");
+
+    let band = |min, max, fade| Band { min, max, fade };
+    let plots = Plots {
+        seed: 2,
+        radius: 400.0,
+        width: [8.0, 12.0],
+        depth: [10.0, 14.0],
+        setback: 5.0,
+        gap: 1.0,
+        slope: 25.0,
+        level: true,
+        bank: 4.0,
+    };
+    let town = Tiled {
+        macro_level: Recipe {
+            columns: 81,
+            rows: 81,
+            size: [320.0, 320.0],
+            seed: 9,
+            sea: None,
+            source: Source::Noise(NoiseSource {
+                height: [0.0, 30.0],
+                octaves: 4,
+                frequency: 2.0,
+                lacunarity: 2.0,
+                gain: 0.5,
+                warp: 0.0,
+                mask: Mask::None,
+            }),
+            steps: vec![
+                Step::Roads {
+                    roads: Roads {
+                        points: vec![[-140.0, -140.0], [140.0, 130.0]],
+                        sites: Some(Sites {
+                            count: 2,
+                            spacing: 120.0,
+                            least: 0.1,
+                            slope: band(0.0, 8.0, 8.0),
+                            flatness: 30.0,
+                            height: band(-1e6, 1e6, 0.0),
+                            water: band(-1e10, 1e10, 0.0),
+                        }),
+                        paths: vec![],
+                        network: Network {
+                            cost: Cost {
+                                step: 2,
+                                reach: 3,
+                                grade: 0.12,
+                                slope: 4.0,
+                                turn: 6.0,
+                                hairpin: 30.0,
+                                reuse: 0.3,
+                                ford: 3.0,
+                                bridge: 0.0,
+                                bridge_cost: 8.0,
+                            },
+                            loops: 0.0,
+                            simplify: 1.0,
+                        },
+                        ford_at: 0.0,
+                        deep_at: 0.0,
+                        sea: None,
+                        section: Section {
+                            width: 5.0,
+                            shoulder: 1.0,
+                            depth: 0.0,
+                            bowl: false,
+                            cut: 1.0,
+                            fill: 0.6,
+                            reach: 12.0,
+                            round: 1.5,
+                            lower: true,
+                            raise: true,
+                        },
+                        smooth: 20.0,
+                    },
+                    layer: None,
+                },
+                Step::Plots {
+                    plots,
+                    layer: Some(1),
+                },
+            ],
+        },
+        detail: Detail {
+            tiles: [2, 2],
+            samples: 81,
+            noise: Some(DetailNoise {
+                fbm: Fbm {
+                    seed: 4,
+                    kind: NoiseKind::Perlin,
+                    octaves: 4,
+                    frequency: 1.0 / 60.0,
+                    lacunarity: 2.0,
+                    gain: 0.5,
+                },
+                amplitude: 4.0,
+                warp: 0.0,
+                altitude: [0.0, 0.0],
+                floor: 1.0,
+            }),
+            breakup: None,
+            steps: vec![
+                DetailStep::Erosion(Fluvial {
+                    steps: 8,
+                    tile: 32,
+                    overlap: 8,
+                    ..Default::default()
+                }),
+                DetailStep::Thermal(Thermal {
+                    iterations: 4,
+                    ..Default::default()
+                }),
+                materials(vec![rule(0, vec![mband(Input::Height, [-1e3, 1e3])])]),
+            ],
+        },
+    };
+    town.check().unwrap();
+    let m = town.run_macro(&mut MemoryStore::default()).unwrap();
+    agree(&town, &m, [0, 0]);
+    // A plot across the x = 0 or z = 0 tile line.
+    let crosses = |p: &Plot, k: usize| {
+        let (lo, hi) = p
+            .footprint
+            .iter()
+            .fold((f32::MAX, f32::MIN), |(lo, hi), q| {
+                (lo.min(q[k]), hi.max(q[k]))
+            });
+        lo < -2.0 && hi > 2.0
+    };
+    let plot = *m
+        .plots
+        .iter()
+        .find(|p| crosses(p, 0) || crosses(p, 1))
+        .expect("a plot across a tile line");
+    let line = if crosses(&plot, 0) { 0 } else { 1 };
+    let owners: Vec<_> = [[0, 0], [1, 0], [0, 1], [1, 1]]
+        .into_iter()
+        .filter(|&at| town.owned(&m, at).1.contains(&plot))
+        .collect();
+    assert_eq!(owners.len(), 1, "one tile owns each plot");
+    let inside = |q: [f32; 2]| {
+        (0..4).all(|i| {
+            let (a, b) = (plot.footprint[i], plot.footprint[(i + 1) % 4]);
+            (b[0] - a[0]) * (q[1] - a[1]) - (b[1] - a[1]) * (q[0] - a[0]) >= 0.0
+        })
+    };
+    let joined = town
+        .run(&mut MemoryStore::default(), &mut |_, _| {})
+        .unwrap();
+    let (cols, spacing) = (town.columns() as usize, town.lattice().spacing[0] as f32);
+    let mut sides = [false; 2];
+    for (k, &h) in joined.heights.iter().enumerate() {
+        let q = [
+            (k % cols) as f32 * spacing - 160.0,
+            (k / cols) as f32 * spacing - 160.0,
+        ];
+        if inside(q) {
+            assert!(
+                (h - plot.height).abs() < 1e-3,
+                "{h} on a pad at {}",
+                plot.height
+            );
+            sides[usize::from(q[line] > 0.0)] = true;
+        }
+    }
+    assert_eq!(joined.plots, m.plots);
+    assert_eq!(
+        sides, [true; 2],
+        "the pad's samples on both sides of the line"
+    );
+}
+
+/// Tile `at` and its +x and +z neighbours, each made on its own, share
+/// their edge samples and control texels bit for bit, and the joined
+/// world holds tile `at` as made.
+fn agree(world: &og_worldgen::terrain::Tiled, m: &og_worldgen::terrain::Macro, at: [u32; 2]) {
+    use og_worldgen::graph::MemoryStore;
+    let tile = |at| world.tile(m, at, &mut MemoryStore::default()).unwrap();
+    let side = world.detail.samples as usize;
+    let (a, right, below) = (tile(at), tile([at[0] + 1, at[1]]), tile([at[0], at[1] + 1]));
+    fn control(t: &og_worldgen::terrain::Tile, i: usize) -> &[u8] {
+        &t.control.as_ref().unwrap()[i * 4..][..4]
+    }
+    for k in 0..side {
+        let (e, w) = (k * side + side - 1, k * side);
+        assert_eq!(
+            a.heights[e].to_bits(),
+            right.heights[w].to_bits(),
+            "column at row {k}"
+        );
+        assert_eq!(control(&a, e), control(&right, w));
+        let (s, n) = ((side - 1) * side + k, k);
+        assert_eq!(
+            a.heights[s].to_bits(),
+            below.heights[n].to_bits(),
+            "row at column {k}"
+        );
+        assert_eq!(control(&a, s), control(&below, n));
+    }
+    let joined = world
+        .run(&mut MemoryStore::default(), &mut |_, _| {})
+        .unwrap();
+    let cols = world.columns() as usize;
+    let [c0, r0] = [at[0] as usize * (side - 1), at[1] as usize * (side - 1)];
+    for j in 0..side {
+        for i in 0..side {
+            assert_eq!(
+                joined.heights[(r0 + j) * cols + c0 + i].to_bits(),
+                a.heights[j * side + i].to_bits()
+            );
+        }
+    }
+}
+
 mod volume;

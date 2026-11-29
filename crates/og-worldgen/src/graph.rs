@@ -14,7 +14,7 @@ use crate::region::{Field, Lattice, Region};
 use og_core::hash::StableHasher;
 use std::borrow::Cow;
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 /// One output of a stage.
 #[derive(Clone, Debug, PartialEq)]
@@ -183,18 +183,29 @@ pub struct Graph {
 pub trait Store {
     fn get(&mut self, key: u64) -> Option<Vec<Layer>>;
     fn put(&mut self, key: u64, outputs: &[Layer]);
+    /// A store over the same contents for another thread: what either
+    /// keeps the other finds (a tiled terrain evaluates its tiles in
+    /// parallel, one fork each).
+    fn fork(&self) -> Box<dyn Store + Send>;
 }
 
-/// A store in memory, for one process (Tune, tests, the runtime).
-#[derive(Default)]
-pub struct MemoryStore(HashMap<u64, Vec<Layer>>);
+/// A store in memory, for one process (Tune, tests, the runtime); its
+/// forks share it.
+#[derive(Clone, Default)]
+pub struct MemoryStore(Arc<Mutex<HashMap<u64, Vec<Layer>>>>);
 
 impl Store for MemoryStore {
     fn get(&mut self, key: u64) -> Option<Vec<Layer>> {
-        self.0.get(&key).cloned()
+        self.0.lock().expect("a store").get(&key).cloned()
     }
     fn put(&mut self, key: u64, outputs: &[Layer]) {
-        self.0.insert(key, outputs.to_vec());
+        self.0
+            .lock()
+            .expect("a store")
+            .insert(key, outputs.to_vec());
+    }
+    fn fork(&self) -> Box<dyn Store + Send> {
+        Box::new(self.clone())
     }
 }
 
@@ -206,6 +217,9 @@ impl Store for NoStore {
         None
     }
     fn put(&mut self, _: u64, _: &[Layer]) {}
+    fn fork(&self) -> Box<dyn Store + Send> {
+        Box::new(NoStore)
+    }
 }
 
 /// What one evaluation computed.

@@ -21,8 +21,10 @@ mod constraints;
 mod recipe;
 mod water;
 pub use crate::road::Roads;
+mod tiled;
 pub use constraints::Channel;
 pub use recipe::{Outputs, Recipe, Source, Step};
+pub use tiled::{Detail, DetailBreakup, DetailNoise, DetailStep, Macro, Tile, Tiled};
 pub use water::{Lake, RiverPoint, Water, Waters};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]

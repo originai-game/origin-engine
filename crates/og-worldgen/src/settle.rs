@@ -329,7 +329,7 @@ fn inside(q: &[[f64; 2]; 4], p: [f64; 2]) -> bool {
 }
 
 /// Distance from `p` to the convex quad `q` (0 inside).
-fn outside(q: &[[f64; 2]; 4], p: [f64; 2]) -> f64 {
+pub(crate) fn outside(q: &[[f64; 2]; 4], p: [f64; 2]) -> f64 {
     if inside(q, p) {
         return 0.0;
     }

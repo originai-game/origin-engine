@@ -129,6 +129,10 @@ pub struct Outputs {
     pub plots: Vec<(Port, Port, Option<u32>)>,
     /// The water step's rivers, lakes and lake map.
     pub water: Option<[Port; 3]>,
+    /// The water step's metres to the nearest water (0 in it).
+    pub shore: Option<Port>,
+    /// The latest flow step's samples gathered through each sample.
+    pub gathered: Option<Port>,
 }
 
 impl Recipe {
@@ -160,6 +164,12 @@ impl Recipe {
     /// a step whose sea or flow is missing, and sample arrays of the wrong
     /// size, instead of clamping one host's copy.
     pub fn check(&self) -> Result<(), String> {
+        self.check_painted(false)
+    }
+
+    /// [`Recipe::check`], where `detail_materials` says a tiled terrain's
+    /// detail level makes the control map its road layers paint.
+    pub fn check_painted(&self, detail_materials: bool) -> Result<(), String> {
         fn number(name: &str, v: f32, lo: f32, hi: f32) -> Result<(), String> {
             if v.is_finite() && (lo..=hi).contains(&v) {
                 Ok(())
@@ -292,7 +302,9 @@ impl Recipe {
                     roads.check().map_err(|e| format!("stages[{i}]: {e}"))?;
                     if let Some(l) = layer {
                         whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-                        if !self.steps.iter().any(|s| matches!(s, Step::Materials(_))) {
+                        if !detail_materials
+                            && !self.steps.iter().any(|s| matches!(s, Step::Materials(_)))
+                        {
                             return Err(format!(
                                 "stages[{i}]: a road layer paints the materials' control map; list a materials stage"
                             ));
@@ -316,7 +328,9 @@ impl Recipe {
                     }
                     if let Some(l) = layer {
                         whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
-                        if !self.steps.iter().any(|s| matches!(s, Step::Materials(_))) {
+                        if !detail_materials
+                            && !self.steps.iter().any(|s| matches!(s, Step::Materials(_)))
+                        {
                             return Err(format!(
                                 "stages[{i}]: a plot layer paints the materials' control map; list a materials stage"
                             ));
@@ -563,6 +577,8 @@ impl Recipe {
                 sites,
                 plots,
                 water,
+                shore,
+                gathered: flowed.map(|f| f[2]),
             },
         ))
     }
@@ -688,7 +704,7 @@ impl Recipe {
 
 /// Paints `weight` onto layer `layer` of the control pages: each sample's
 /// weights scaled by 1 − w, then w added to the layer's channel.
-fn paint(control: &mut [u8], weight: &[f32], layer: usize) {
+pub(super) fn paint(control: &mut [u8], weight: &[f32], layer: usize) {
     let n = weight.len();
     let pages = control.len() / (n * 4);
     if layer / 4 >= pages {
@@ -714,7 +730,7 @@ fn paint(control: &mut [u8], weight: &[f32], layer: usize) {
 
 // ── stages ───────────────────────────────────────────────────────────────
 
-fn float(h: &mut StableHasher, values: &[f32]) {
+pub(super) fn float(h: &mut StableHasher, values: &[f32]) {
     for v in values {
         h.write_u32(v.to_bits());
     }
@@ -869,10 +885,10 @@ impl Stage for ThermalStage {
     }
 }
 
-struct TerracesStage {
-    base: f32,
-    step: f32,
-    blend: f32,
+pub(super) struct TerracesStage {
+    pub(super) base: f32,
+    pub(super) step: f32,
+    pub(super) blend: f32,
 }
 
 impl Stage for TerracesStage {
@@ -887,9 +903,9 @@ impl Stage for TerracesStage {
     }
 }
 
-struct ShoreStage {
-    sea: f32,
-    width: f32,
+pub(super) struct ShoreStage {
+    pub(super) sea: f32,
+    pub(super) width: f32,
 }
 
 impl Stage for ShoreStage {
@@ -952,7 +968,7 @@ fn table(columns: &[&str], data: Vec<u32>) -> Layer {
 }
 
 /// The water stage's tables back as its rivers and lakes.
-fn decode_waters(
+pub(super) fn decode_waters(
     rivers: &Table,
     lakes: &Table,
     lake_map: Vec<u32>,
@@ -1078,7 +1094,7 @@ impl Stage for DryStage {
     }
 }
 
-struct ClampStage([f32; 2]);
+pub(super) struct ClampStage(pub(super) [f32; 2]);
 
 impl Stage for ClampStage {
     slots!("clamp", ["heights"], ["heights"], Reach::Local(0));
@@ -1164,24 +1180,25 @@ impl Stage for PreserveStage {
     }
 }
 
-const PAGES: [&str; MAX_TERRAIN_LAYERS / 4] = ["control0", "control1", "control2", "control3"];
+pub(super) const PAGES: [&str; MAX_TERRAIN_LAYERS / 4] =
+    ["control0", "control1", "control2", "control3"];
 
 /// The materials over the heights (and the latest flow's gathered samples,
 /// when a band reads it): every control page in one node, so the fields the
 /// bands read are made once.
-struct MaterialsStage {
-    materials: Materials,
-    pages: usize,
-    flow: bool,
+pub(super) struct MaterialsStage {
+    pub(super) materials: Materials,
+    pub(super) pages: usize,
+    pub(super) flow: bool,
     /// Whether a band reads the distance to water (the water stage's
     /// `shore`, or everywhere far without one).
-    water: bool,
+    pub(super) water: bool,
     /// The terrain's longer extent in metres: moisture's noise scale.
-    longer: f32,
+    pub(super) longer: f32,
     /// Samples the local inputs read around each one: the gradients' 1,
     /// or convexity's half box. Flow and the distance to water come in as
     /// fields, so a tile with this halo paints its edge exactly.
-    reach: u32,
+    pub(super) reach: u32,
 }
 
 impl Stage for MaterialsStage {
@@ -1253,13 +1270,19 @@ impl Stage for MaterialsStage {
             self.longer,
             cx.seed,
         )?;
+        // The pages are painted over the inputs' region, `reach` samples
+        // past this stage's own on every side; that margin is cut off.
+        let over = i[0].f32()?.region;
+        let skip = (over.halo - cx.region.halo) as usize;
         (0..self.pages)
             .map(|page| {
-                let data = material_page(&self.materials, page, &inputs, cx.lattice, cx.seed)?;
-                Ok(Layer::Rgba8(Field {
-                    region: cx.region,
-                    data,
-                }))
+                let page = Field {
+                    region: over,
+                    data: material_page(&self.materials, page, &inputs, cx.lattice, cx.seed)?,
+                };
+                Ok(Layer::Rgba8(Field::from_fn(cx.region, |c, r| {
+                    page.at(c + skip, r + skip)
+                })))
             })
             .collect()
     }
