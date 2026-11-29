@@ -46,6 +46,34 @@ pub(crate) fn churn_length(drop: f32, width: f32) -> f32 {
     (3.0 * drop).max(width)
 }
 
+/// How far a step's crest or a fall's foot wanders up and down the course
+/// across the river, in its widths either way. Boulder steps and the toe of
+/// a plunge's jump lie oblique and bowed across a channel, not square to it
+/// (Montgomery & Buffington 1997, step-pool morphology).
+const CREST: f32 = 0.3;
+
+/// A smooth noise in [-1, 1] over `across` the river (-1 to 1 bank to bank)
+/// and `down` it (in widths): value noise, two octaves, so each step down
+/// the course bends its own way.
+fn crest(across: f32, down: f32) -> f32 {
+    let octave = |x: f32, y: f32, salt: u64| {
+        let (x0, y0) = (x.floor(), y.floor());
+        let (fx, fy) = (x - x0, y - y0);
+        let (sx, sy) = (fx * fx * (3.0 - 2.0 * fx), fy * fy * (3.0 - 2.0 * fy));
+        let lattice = |i: f32, j: f32| {
+            let h = og_core::hash::mix64(
+                ((i as i64 as u64) << 32 ^ (j as i64 as u64 & 0xffff_ffff)) ^ salt,
+            );
+            og_core::hash::unit24_of64(h) * 2.0 - 1.0
+        };
+        let a = lattice(x0, y0) + (lattice(x0 + 1.0, y0) - lattice(x0, y0)) * sx;
+        let b = lattice(x0, y0 + 1.0) + (lattice(x0 + 1.0, y0 + 1.0) - lattice(x0, y0 + 1.0)) * sx;
+        a + (b - a) * sy
+    };
+    let (x, y) = (across + 1.0, down * 0.6);
+    (octave(x * 1.2, y, 0x51) * 0.7 + octave(x * 2.9, y * 2.1, 0xa3) * 0.3).clamp(-1.0, 1.0)
+}
+
 /// A ribbon's geometry and flow map ([`ribbon`]).
 #[derive(Debug, PartialEq)]
 pub(crate) struct Ribbon {
@@ -232,17 +260,40 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
             }
         })
         .collect();
+    // A field's value a distance `s` (m) down the course, between its points.
+    let course_at = |v: &[f32], s: f64| {
+        if n < 2 {
+            return v[0];
+        }
+        let j = along.partition_point(|&a| a <= s).clamp(1, n - 1);
+        let span = (along[j] - along[j - 1]).max(1e-6);
+        let t = ((s - along[j - 1]) / span).clamp(0.0, 1.0) as f32;
+        v[j - 1] + (v[j] - v[j - 1]) * t
+    };
     let mut flow = vec![[128u8, 128, 0, 255]; ACROSS as usize * n];
     for (i, st) in line.stations.iter().enumerate() {
         let t = Vec2::new(st.forward[0] as f32, st.forward[1] as f32);
         let share = at(river.speeds(), i) / top;
+        let width = at(river.widths(), i).max(0.1);
         let row = n - 1 - i;
         for k in 0..ACROSS {
             let across = -1.0 + 2.0 * (k as f32 + 0.5) / ACROSS as f32;
             let f = t * (share * bank_profile(across));
             let byte = |x: f32| ((x * 0.5 + 0.5).clamp(0.0, 1.0) * 255.0).round() as u8;
             let thread = 0.3 + 0.7 * (1.0 - across * across);
-            let white = (churn[i].max(rapids[i] * thread) * 255.0).round() as u8;
+            // The white read a little up or down the course across the
+            // river: a step's crest and a fall's foot wander, so the white
+            // begins along a ragged line (read straight across, every step
+            // cut the rapids into tiles with a ruled edge). The sheet keeps
+            // its own: it churns at its foot alone.
+            let churned = if fallen[i] > 0.0 && fallen[i] < 1.0 {
+                0.0
+            } else {
+                let s =
+                    along[i] + f64::from(crest(across, along[i] as f32 / width) * CREST * width);
+                course_at(&churn, s).max(course_at(&rapids, s) * thread)
+            };
+            let white = (churned * 255.0).round() as u8;
             let down = (fallen[i] * 255.0).round() as u8;
             flow[row * ACROSS as usize + k as usize] = [byte(f.x), byte(f.y), white, down];
         }
