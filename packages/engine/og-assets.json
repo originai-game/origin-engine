@@ -1101,12 +1101,6 @@
       "visibility": "public"
     },
     {
-      "path": "tests/fixtures/terrain/assets/terrain/hill.png",
-      "sha256": "9d1629a7d90edb0a2eeaeaaebd217f96f86bd9e063571180e7c41006b1ae71ff",
-      "size": 20598,
-      "visibility": "public"
-    },
-    {
       "path": "tests/fixtures/terrain/assets/textures/grass.png",
       "sha256": "ab259a74d3a7d0d40503fadbded126a2bd6573e906ddaec53d77f8a78e7e1552",
       "size": 97,
