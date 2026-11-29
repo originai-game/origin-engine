@@ -44,6 +44,10 @@ pub(crate) struct PointWorld<'a> {
     pub world: &'a rp::PhysicsWorld,
     pub forces: &'a og_env::force::Forces,
     pub air: &'a og_env::air::Air,
+    pub surfaces: &'a [(Entity, Vec3, WaterSurface)],
+    pub lines: &'a [(Entity, Vec3, WaterLine)],
+    pub waters: &'a [crate::WaterBody],
+    pub seconds: f64,
     pub reactions: &'a Reactions,
 }
 pub(crate) struct Near<'a> {
@@ -166,6 +170,28 @@ impl Solids for Near<'_> {
     }
     fn air(&self, p: Vec3) -> Vec3 {
         flat(self.world.air.at(p))
+    }
+    fn water(&self, p: Vec3) -> Option<(f32, Vec3, Vec3)> {
+        if self.world.surfaces.is_empty()
+            && self.world.lines.is_empty()
+            && self.world.waters.is_empty()
+        {
+            return None;
+        }
+        let vol = crate::water::level(
+            self.world.surfaces,
+            self.world.lines,
+            self.world.waters,
+            p,
+            0.0,
+            self.world.seconds,
+        )?;
+        let depth = vol.surface.height - p.y;
+        (depth > 0.0 && p.y >= vol.bottom).then_some((
+            depth,
+            flat(vol.surface.velocity),
+            flat(vol.surface.acceleration),
+        ))
     }
     fn inverse_mass(&self, entity: u64) -> f32 {
         self.world

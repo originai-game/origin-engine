@@ -72,7 +72,7 @@ fn floaters(
             centre: (min + max) * 0.5,
             velocity: flat(velocity),
             dynamic,
-            hull: floats,
+            hull: moving && floats,
             triangles,
             volume,
         });

@@ -710,7 +710,7 @@ fn pre_step_controllers(
         .collect();
     out.moved.resize(scene.bodies.len(), None);
     ext::characters(scene, settings, dt, shared, sim, handles, out)?;
-    super::platformers(scene, settings, dt, sim, handles, out)?;
+    super::platformers(scene, settings, dt, shared, sim, handles, out)?;
     Ok(starts
         .into_iter()
         .map(|(h, start)| (h, start, *sim.world.bodies[h].position()))

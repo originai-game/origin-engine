@@ -199,9 +199,8 @@ pub(crate) fn at(
     point: Vec3,
     seconds: f64,
 ) -> Option<WaterAt> {
-    let read = |cand: Candidate, x: f32, z: f32| {
-        drawn(waters, surfaces, lines, cand, (x, z), seconds)
-    };
+    let read =
+        |cand: Candidate, x: f32, z: f32| drawn(waters, surfaces, lines, cand, (x, z), seconds);
     let fields = places
         .iter()
         .filter(|p| surfaces.contains_key(&p.0) || lines.contains_key(&p.0))

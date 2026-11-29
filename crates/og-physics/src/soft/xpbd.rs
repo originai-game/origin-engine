@@ -18,6 +18,10 @@ pub(crate) trait Solids: Sync {
     fn air(&self, _p: Vec3) -> Vec3 {
         Vec3::ZERO
     }
+    /// Water enclosing `p`: `(depth_below_surface, water_velocity, water_acceleration)`.
+    fn water(&self, _p: Vec3) -> Option<(f32, Vec3, Vec3)> {
+        None
+    }
     fn reaction(&self, _entity: u64, _point: Vec3, _impulse: Vec3, _displacement: Vec3) {}
     fn inverse_mass(&self, _entity: u64) -> f32 {
         0.0
@@ -38,6 +42,26 @@ pub(crate) trait Solids: Sync {
         }
     }
     fn push_out(&self, p: Vec3, radius: f32) -> Option<(Vec3, Vec3)>;
+}
+
+/// Applies buoyant lift and deterministic exponential water drag to one XPBD point.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn apply_water(
+    v: &mut Vec3,
+    gravity: Vec3,
+    h: f32,
+    depth: f32,
+    thickness: f32,
+    water_vel: Vec3,
+    water_acc: Vec3,
+    buoyancy_ratio: f32,
+    water_drag: f32,
+) {
+    let sub = (depth / thickness.max(0.05)).clamp(0.0, 1.0);
+    let lift = (-gravity + water_acc) * (buoyancy_ratio * sub);
+    *v += lift * h;
+    let keep = og_core::math::exp(-(water_drag * sub * h));
+    *v = water_vel + (*v - water_vel) * keep;
 }
 
 fn planar(p: Vec3, flat: bool, z: f32) -> Vec3 {
@@ -271,6 +295,20 @@ impl RopeState {
                     + solids.acceleration(self.points[i])
                     + solids.air(self.points[i]))
                     * h;
+                if let Some((depth, wvel, wacc)) = solids.water(self.points[i]) {
+                    let ratio = (0.5 / rope.mass.max(0.25)).min(0.85);
+                    apply_water(
+                        &mut self.velocities[i],
+                        gravity * rope.gravity_scale,
+                        h,
+                        depth,
+                        rope.radius.max(0.05),
+                        wvel,
+                        wacc,
+                        ratio,
+                        5.0,
+                    );
+                }
                 self.points[i] = planar(self.points[i] + self.velocities[i] * h, flat, start.z);
             }
             let mut lambda = vec![0.0; last];
@@ -482,6 +520,20 @@ impl ClothState {
                 self.velocities[i] = self.velocities[i]
                     * keep_per_substep(cloth.damping, dt, steps)
                     + acceleration * h;
+                if let Some((depth, wvel, wacc)) = solids.water(p) {
+                    let ratio = (0.5 / cloth.density.max(0.25)).min(0.85);
+                    apply_water(
+                        &mut self.velocities[i],
+                        gravity * cloth.gravity_scale,
+                        h,
+                        depth,
+                        cloth.spacing.max(0.05),
+                        wvel,
+                        wacc,
+                        ratio,
+                        5.0,
+                    );
+                }
                 self.points[i] = planar(p + self.velocities[i] * h, flat, origin.z);
             }
             let mut lambda = vec![0.0; edges.len()];

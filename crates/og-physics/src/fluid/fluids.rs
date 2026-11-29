@@ -65,6 +65,10 @@ pub(super) fn fluids3(
         world: &sim.world,
         forces,
         air,
+        surfaces: &[],
+        lines: &[],
+        waters: &[],
+        seconds: 0.0,
         reactions,
     };
     let colliders = &point_world;

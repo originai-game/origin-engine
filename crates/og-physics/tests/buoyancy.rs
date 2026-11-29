@@ -545,4 +545,124 @@ fn a_swimmer_and_a_floating_ragdoll_run_the_same_twice_and_through_a_restore() {
         assert_eq!(heights(&p), expected);
         assert_eq!(w.world_hash(), hash);
     }
+
+    // Swimming 3D CharacterController with Buoyancy must emit WaterCut wakes.
+    {
+        let (mut w, p) = world(31);
+        let pool = lake();
+        let pool_entity = Entity::from_bits(pool.entity);
+        p.set_waters(vec![pool]);
+        let c = swimmer(&mut w, 0.0, 0.2, Some(Buoyancy::default()));
+        let mut cc = w.get::<CharacterController>(c).unwrap();
+        cc.movement = Vec3::new(3.0, 0.0, 0.0);
+        w.insert(c, cc).unwrap();
+        run(&mut w, 20);
+        let wakes = p.water_wakes(pool_entity).expect("swimming wakes recorded");
+        assert!(
+            wakes
+                .ticks
+                .iter()
+                .any(|(_, cuts)| cuts.iter().any(|cut| cut.entity == c.to_bits())),
+            "swimming CharacterController emitted no WaterCut wake"
+        );
+    }
+
+    // 2D PlatformerController with Buoyancy floats and swims in WaterLine deterministically.
+    {
+        let build = || {
+            let (mut w, p) = support::world(
+                Physics {
+                    profile: PROFILE_2D,
+                    ..Physics::default()
+                },
+                37,
+            );
+            support::enable_lazy(&mut w);
+            w.spawn((
+                at(0.0, 0.0, 0.0),
+                WaterLine {
+                    width: 40.0,
+                    depth: 10.0,
+                    ..WaterLine::default()
+                },
+            ))
+            .unwrap();
+            let hero = w
+                .spawn((
+                    at(0.0, 0.5, 0.0),
+                    Collider::cuboid(Vec3::new(0.6, 1.0, 0.6)),
+                    PlatformerController {
+                        run: 1.0,
+                        ..PlatformerController::default()
+                    },
+                    Buoyancy::default(),
+                ))
+                .unwrap();
+            (w, p, hero)
+        };
+        let (mut w, _p, hero) = build();
+        run(&mut w, 60);
+        let saved = w.snapshot();
+        run(&mut w, 60);
+        let pos = transform(&w, hero).position;
+        let sub = w.get::<Buoyancy>(hero).unwrap().submerged;
+        let hash = w.world_hash();
+        assert!(
+            pos.x > 2.0 && pos.x < 15.0,
+            "2D swimmer slowed by waterSpeed: {pos}"
+        );
+        assert!(
+            pos.y > -2.0 && pos.y < 1.5,
+            "2D platformer should float near surface: {pos}"
+        );
+        assert!(sub > 0.1 && sub < 1.0, "2D platformer submerged: {sub}");
+        let (mut w2, _p2, hero2) = build();
+        w2.restore(&saved).unwrap();
+        run(&mut w2, 60);
+        assert_eq!(
+            transform(&w2, hero2).position.to_array().map(f32::to_bits),
+            pos.to_array().map(f32::to_bits)
+        );
+        assert_eq!(w2.world_hash(), hash);
+    }
+
+    // SoftBody inside WaterBody floats with hydrodynamic buoyancy and restores deterministically.
+    {
+        let build = || {
+            let (mut w, p) = world(41);
+            p.set_waters(vec![lake()]);
+            let ball = w
+                .spawn((
+                    at(0.0, 0.6, 0.0),
+                    SoftBody {
+                        detail: 1,
+                        ..SoftBody::default()
+                    },
+                ))
+                .unwrap();
+            (w, p, ball)
+        };
+        let (mut w, _p, ball) = build();
+        run(&mut w, 60);
+        let saved = w.snapshot();
+        run(&mut w, 60);
+        let center = w.get::<SoftBody>(ball).unwrap().center;
+        let hash = w.world_hash();
+        assert!(
+            center.y > -1.5 && center.y < 1.5,
+            "inflated SoftBody should float near water surface: {center}"
+        );
+        let (mut w2, _p2, ball2) = build();
+        w2.restore(&saved).unwrap();
+        run(&mut w2, 60);
+        assert_eq!(
+            w2.get::<SoftBody>(ball2)
+                .unwrap()
+                .center
+                .to_array()
+                .map(f32::to_bits),
+            center.to_array().map(f32::to_bits)
+        );
+        assert_eq!(w2.world_hash(), hash);
+    }
 }

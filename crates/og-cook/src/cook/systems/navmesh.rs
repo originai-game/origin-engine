@@ -120,6 +120,8 @@ pub(crate) fn bind(sources: &mut [Source], graph: &Graph) -> Result<(), CookErro
             }
             for terrain in &input.terrains {
                 hash.write_u64(super::terrain::get(source, &terrain.terrain.id)?.hash);
+                hash.write_u32(u32::from(terrain.water_area.unwrap_or(0)));
+                hash.write_u32(terrain.water_depth.unwrap_or(0.3).to_bits());
             }
             prepared.triangles = triangles;
             prepared.notes = notes;
@@ -305,6 +307,115 @@ fn terrain_triangles(
     Ok(out.len() - before)
 }
 
+/// Emits NavMesh area shapes for a terrain's cooked sea, rivers and lakes
+/// whose water depth reaches `terrain.water_depth` (default 0.3 m).
+fn terrain_water_areas(
+    source: &Source,
+    terrain: &input::NavTerrain,
+    out: &mut Vec<(og_ai::nav::Shape, u8)>,
+) -> Result<usize, String> {
+    let Some(area_id) = terrain.water_area.filter(|&id| (1..=63).contains(&id)) else {
+        return Ok(0);
+    };
+    let field = super::terrain::get(source, &terrain.terrain.id)?.surface()?;
+    let position = vector(terrain.position, Vec3::ZERO);
+    let min_depth = terrain.water_depth.unwrap_or(0.3).max(0.0);
+    let before = out.len();
+    let min_h = field.heights.iter().copied().fold(f32::INFINITY, f32::min);
+    let base_bottom = position.y + if min_h.is_finite() { min_h } else { 0.0 } - 1.0;
+
+    if let Some((Some(sea), _)) = field.generated {
+        let top = position.y + sea - min_depth;
+        if top > base_bottom {
+            let hx = field.size[0] * 0.5;
+            let hz = field.size[1] * 0.5;
+            out.push((
+                og_ai::nav::Shape::Box {
+                    min: Vec3::new(position.x - hx, base_bottom, position.z - hz),
+                    max: Vec3::new(position.x + hx, top, position.z + hz),
+                },
+                area_id,
+            ));
+        }
+    }
+
+    if let Some(water) = &field.water {
+        let mut rivers: BTreeMap<u32, Vec<&format::TerrainRiverRow>> = BTreeMap::new();
+        for row in &water.rivers {
+            rivers.entry(row.river).or_default().push(row);
+        }
+        for pts in rivers.values() {
+            for seg in pts.windows(2) {
+                let (a, b) = (seg[0], seg[1]);
+                if a.depth.max(b.depth) < min_depth {
+                    continue;
+                }
+                let dx = b.x - a.x;
+                let dz = b.z - a.z;
+                let len = (dx * dx + dz * dz).sqrt();
+                if len < 1e-4 {
+                    continue;
+                }
+                let width = a.width.max(b.width).max(0.5);
+                let top = position.y + a.level.max(b.level) - min_depth;
+                let bottom = position.y + (a.level - a.depth).min(b.level - b.depth) - 1.0;
+                if top <= bottom {
+                    continue;
+                }
+                // Shape::Oriented local +x maps to (cos yaw, 0, -sin yaw).
+                let yaw = og_core::math::atan2(-dz, dx);
+                out.push((
+                    og_ai::nav::Shape::Oriented {
+                        center: Vec3::new(
+                            position.x + (a.x + b.x) * 0.5,
+                            (bottom + top) * 0.5,
+                            position.z + (a.z + b.z) * 0.5,
+                        ),
+                        half: Vec3::new(
+                            len * 0.5 + width * 0.25,
+                            (top - bottom) * 0.5,
+                            width * 0.5,
+                        ),
+                        yaw,
+                    },
+                    area_id,
+                ));
+            }
+        }
+        for lake in &water.lakes {
+            if lake.depth < min_depth || lake.vertex_count == 0 {
+                continue;
+            }
+            let start = lake.vertex_start as usize;
+            let end = start.saturating_add(lake.vertex_count as usize);
+            let Some(verts) = water.vertices.get(start..end) else {
+                continue;
+            };
+            let (mut min_x, mut max_x) = (f32::INFINITY, f32::NEG_INFINITY);
+            let (mut min_z, mut max_z) = (f32::INFINITY, f32::NEG_INFINITY);
+            for v in verts {
+                min_x = min_x.min(v.x);
+                max_x = max_x.max(v.x);
+                min_z = min_z.min(v.z);
+                max_z = max_z.max(v.z);
+            }
+            let top = position.y + lake.level - min_depth;
+            let bottom = position.y + lake.level - lake.depth - 1.0;
+            if min_x < max_x && min_z < max_z && top > bottom {
+                out.push((
+                    og_ai::nav::Shape::Box {
+                        min: Vec3::new(position.x + min_x, bottom, position.z + min_z),
+                        max: Vec3::new(position.x + max_x, top, position.z + max_z),
+                    },
+                    area_id,
+                ));
+            }
+        }
+    }
+
+    Ok(out.len() - before)
+}
+
 fn areas(input: &[input::Area]) -> Vec<(og_ai::nav::Shape, u8)> {
     input
         .iter()
@@ -384,7 +495,19 @@ fn links(input: &[input::Link]) -> Result<Vec<(u32, og_ai::nav::Link)>, CookErro
 pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<String>), CookError> {
     let prepared = s.navmesh.as_ref().expect("bound typed navigation");
     let input = &prepared.input;
-    let areas = areas(&input.areas);
+    let mut areas_list = Vec::new();
+    let mut notes = prepared.notes.clone();
+    for terrain in &input.terrains {
+        let added = terrain_water_areas(s, terrain, &mut areas_list).map_err(CookError)?;
+        if added > 0 {
+            notes.push(format!(
+                "terrain '{}': {added} water area shapes",
+                terrain.terrain.id
+            ));
+        }
+    }
+    areas_list.extend(areas(&input.areas));
+    let areas = areas_list;
     let links = links(&input.links)?;
     let mut profiles = Vec::new();
     let mut names = BTreeSet::new();
@@ -409,7 +532,6 @@ pub(crate) fn cook_navmesh(s: &Source, stamp: u64) -> Result<(Vec<u8>, Vec<Strin
         )
     });
     let mut tris = prepared.triangles.clone();
-    let mut notes = prepared.notes.clone();
     for terrain in &input.terrains {
         let n = terrain_triangles(s, terrain, bounds, &mut tris).map_err(CookError)?;
         notes.push(format!("terrain '{}': {n} triangles", terrain.terrain.id));

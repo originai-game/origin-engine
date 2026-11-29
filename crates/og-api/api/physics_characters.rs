@@ -330,6 +330,13 @@ pub struct PlatformerController {
     #[og::unit(newton)]
     #[og::tunable]
     pub pushStrength: f32,
+    /// The share of `maxSpeed` it reaches fully under water, with og.Buoyancy beside it: wading and swimming slow it by how much of it is under.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub waterSpeed: f32,
     /// Written: standing on ground after the step.
     #[og::readonly]
     pub grounded: bool,

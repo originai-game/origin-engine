@@ -499,7 +499,7 @@ fn bake_and_localization_author_contracts() {
         "cellSize":0.25,"cellHeight":0.1,"tileSize":32.5,
         "boxes":[{"center":[1,2,3],"size":[4,1,2]}],
         "models":[{"model":{"$ogRef":"base/model/gate"},"transform":{"position":[1,2,3]}}],
-        "terrains":[{"terrain":{"$ogRef":"base/terrain/north"},"step":2}],
+        "terrains":[{"terrain":{"$ogRef":"base/terrain/north"},"step":2,"waterArea":4,"waterDepth":0.4}],
         "bounds":{"min":[-10,-1,-20],"max":[15,5,25]},
         "areas":[{"id":1,"shape":{"kind":"box","yaw":0.3}},
             {"id":2,"shape":{"kind":"cylinder","radius":2}},
@@ -534,6 +534,14 @@ fn bake_and_localization_author_contracts() {
         (
             "navmesh",
             json!({"models":[{"model":{"$ogRef":"base/model/a"},"transform":{"typo":3}}]}),
+        ),
+        (
+            "navmesh",
+            json!({"terrains":[{"terrain":{"$ogRef":"base/terrain/north"},"waterArea":0}]}),
+        ),
+        (
+            "navmesh",
+            json!({"terrains":[{"terrain":{"$ogRef":"base/terrain/north"},"waterDepth":-0.5}]}),
         ),
         (
             "navmesh",

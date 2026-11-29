@@ -214,6 +214,20 @@ impl GarmentState {
                 self.velocities[i] = self.velocities[i]
                     * xpbd::keep_per_substep(g.damping, dt, steps)
                     + acceleration * h;
+                if let Some((depth, wvel, wacc)) = solids.water(p) {
+                    let ratio = (0.5 / g.density.max(0.25)).min(0.85);
+                    xpbd::apply_water(
+                        &mut self.velocities[i],
+                        gravity * g.gravity_scale,
+                        h,
+                        depth,
+                        0.08,
+                        wvel,
+                        wacc,
+                        ratio,
+                        5.0,
+                    );
+                }
                 self.points[i] += self.velocities[i] * h;
             }
             let mut lambda = vec![0.0; self.edges.len()];

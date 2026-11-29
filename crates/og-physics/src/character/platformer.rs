@@ -3,7 +3,7 @@
 //! coyote, buffered, air, wall), the move against the world with one-way
 //! platforms, corner correction, then ground and wall probes.
 
-use super::ext::{carried, push};
+use super::ext::{carried, push, swim_stroke, swims};
 use super::mover::{Mover, collider_body, collider_entity};
 use super::sim::{Handles, Sim, controller_teleported, support_pose, write_controller_pose};
 use super::{pose, rp, unpose, unv, v};
@@ -27,6 +27,7 @@ pub(crate) fn platformers(
     scene: &Scene,
     settings: &Physics,
     dt: f32,
+    shared: &crate::Shared,
     sim: &mut Sim,
     handles: &Handles<'_>,
     out: &mut StepOut,
@@ -154,12 +155,15 @@ pub(crate) fn platformers(
             p.coyote = 0.0;
         }
 
+        let swim = swims(scene, &shared.waters, sim, handle, b.entity.to_bits());
+        let pace = swim.map_or(1.0, |s| 1.0 - (1.0 - p.water_speed.clamp(0.0, 1.0)) * s.1);
+
         // Run.
         let mut vx = p.velocity.x;
         let mut vy = p.velocity.y;
         let input = p.run.clamp(-1.0, 1.0);
         if p.wall_lock <= 0.0 {
-            let target = input * p.max_speed;
+            let target = input * p.max_speed * pace;
             let (accel, decel) = if p.grounded {
                 (p.acceleration, p.deceleration)
             } else {
@@ -184,11 +188,12 @@ pub(crate) fn platformers(
         let base_g = 2.0 * p.jump_height.max(0.0) / (apex * apex);
         let world_scale = (-settings.gravity.y / 9.81).max(0.0);
         let jump_speed = base_g * apex * world_scale.sqrt();
-        let mut g = if p.jump_height > 0.0 {
+        let plain_g = if p.jump_height > 0.0 {
             base_g * world_scale
         } else {
             -settings.gravity.y
         };
+        let mut g = plain_g;
         if !p.grounded && p.jump && vy.abs() < p.apex_threshold {
             g *= p.apex_gravity.clamp(0.0, 1.0);
         } else if vy < 0.0 {
@@ -196,15 +201,20 @@ pub(crate) fn platformers(
         } else if p.jumping && !p.jump {
             g *= p.jump_cut.max(1.0);
         }
+        if let Some((_, under, _)) = swim.filter(|s| s.1 > 0.0) {
+            g += (plain_g - g) * under;
+        }
 
-        // Jumps: ground (or coyote), wall, air.
+        // Jumps: ground (or coyote), wall, air, or surface breach out of water.
         let mut event = None;
+        let mut jumped = false;
         if (pressed || p.buffer > 0.0) && (p.grounded || p.coyote > 0.0) {
             vy = jump_speed;
             p.buffer = 0.0;
             p.coyote = 0.0;
             p.jumping = true;
             p.grounded = false;
+            jumped = true;
             event = Some(CHARACTER_JUMPED);
         } else if (pressed || p.buffer > 0.0)
             && p.wall_jumps
@@ -223,15 +233,37 @@ pub(crate) fn platformers(
             p.buffer = 0.0;
             p.wall_lock = p.wall_jump_lock;
             p.jumping = true;
+            jumped = true;
             event = Some(CHARACTER_WALL_JUMPED);
         } else if pressed && !p.grounded && p.coyote <= 0.0 && p.air_jumps_left > 0 {
             vy = jump_speed;
             p.air_jumps_left -= 1;
             p.buffer = 0.0;
             p.jumping = true;
+            jumped = true;
             event = Some(CHARACTER_AIR_JUMPED);
+        } else if let Some((_, under, _)) = swim
+            && pressed
+            && !p.grounded
+            && under > 0.0
+            && under <= 0.65
+            && vy >= -1.0
+        {
+            vy = vy.max(jump_speed * 0.85);
+            p.buffer = 0.0;
+            p.jumping = true;
+            jumped = true;
+            event = Some(CHARACTER_JUMPED);
         } else {
             vy -= g * dt;
+        }
+        if !jumped && let Some((buoy, under, water)) = swim.filter(|s| s.1 > 0.0) {
+            vy += buoy.water_density * under * (plain_g + water.acceleration.y).max(0.0) * dt;
+            vy -= (vy - water.velocity.y) * (buoy.drag.max(0.0) * dt).min(1.0) * under;
+            let wanted = (if p.jump { 1.0 } else { 0.0 } - if p.down { 1.0 } else { 0.0 })
+                * p.max_speed
+                * pace;
+            vy = swim_stroke(vy, wanted, &buoy, under, water.velocity.y, dt);
         }
         if vy <= 0.0 {
             p.jumping = false;
@@ -249,7 +281,10 @@ pub(crate) fn platformers(
             vx += ride.x / dt * p.platform_inherit.clamp(0.0, 1.0);
             vy += ride.y / dt * p.platform_inherit.clamp(0.0, 1.0);
         }
-        let desired = Vec3::new(vx * dt, vy * dt, 0.0);
+        let flow_x = swim.map_or(0.0, |(_, under, water)| {
+            water.velocity.x * under.clamp(0.0, 1.0)
+        });
+        let desired = Vec3::new((vx + flow_x) * dt, vy * dt, 0.0);
         let snap = if p.grounded && vy <= 0.0 && !p.jumping {
             p.snap_distance
         } else {
@@ -385,6 +420,13 @@ pub(crate) fn platformers(
             });
         }
         out.controls.push((b.entity, ControlOut::Platformer(p)));
+        let limp = sim
+            .ragdolls
+            .get(&b.entity.to_bits())
+            .is_some_and(|r| r.dynamic);
+        if let Some((float, submerged, _)) = swim.filter(|_| !limp) {
+            out.floats.push((b.entity, Buoyancy { submerged, ..float }));
+        }
     }
     Ok(())
 }

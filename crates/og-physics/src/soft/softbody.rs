@@ -473,6 +473,24 @@ impl SoftState {
                 }
                 self.velocities[i] = self.velocities[i] * keep
                     + (g + solids.acceleration(self.points[i]) + solids.air(self.points[i])) * ds;
+                if let Some((depth, wvel, wacc)) = solids.water(self.points[i]) {
+                    let ratio = if soft.pressure > 0.0 {
+                        (1.8 / soft.density.max(0.25)).min(2.5)
+                    } else {
+                        (0.65 / soft.density.max(0.25)).min(0.9)
+                    };
+                    crate::xpbd::apply_water(
+                        &mut self.velocities[i],
+                        g,
+                        ds,
+                        depth,
+                        thickness.max(0.08),
+                        wvel,
+                        wacc,
+                        ratio,
+                        4.0,
+                    );
+                }
                 self.points[i] = planar(self.points[i] + self.velocities[i] * ds);
             }
             for _ in 0..soft.iterations.min(64) {

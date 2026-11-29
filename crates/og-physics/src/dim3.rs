@@ -497,6 +497,7 @@ pub(crate) fn platformers(
     scene: &crate::gather::Scene,
     _settings: &Physics,
     _dt: f32,
+    _shared: &crate::Shared,
     _sim: &mut Sim,
     _handles: &sim::Handles<'_>,
     _out: &mut crate::StepOut,

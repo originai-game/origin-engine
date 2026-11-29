@@ -124,7 +124,7 @@ pub(crate) fn characters(
                 vertical +=
                     b.water_density * under * (-g + water.acceleration).dot(up).max(0.0) * dt;
                 vertical -= (vertical - water.velocity.dot(up)) * (b.drag * dt).min(1.0) * under;
-                vertical = stroke(
+                vertical = swim_stroke(
                     vertical,
                     c.movement.dot(up) * pace,
                     &b,
@@ -261,21 +261,4 @@ pub(crate) fn characters(
         }
     }
     Ok(())
-}
-
-/// Stroke approaches a water-relative target over time. Entering water at
-/// speed retains momentum; a held upward input is never an instant brake.
-fn stroke(vertical: f32, wanted: f32, b: &Buoyancy, under: f32, water: f32, dt: f32) -> f32 {
-    let floats = (1.0 / b.water_density.max(1e-3)).min(0.9);
-    let reach = if wanted > 0.0 {
-        ((under - floats) / (1.0 - floats)).clamp(0.0, 1.0)
-    } else {
-        1.0
-    };
-    let target = water + wanted * reach;
-    if (wanted > 0.0 && target > vertical) || (wanted < 0.0 && target < vertical) {
-        vertical + (target - vertical) * (b.drag.max(0.0) * under * dt).min(1.0)
-    } else {
-        vertical
-    }
 }

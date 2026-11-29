@@ -58,11 +58,17 @@ pub(crate) fn soft(
     // The force fields accelerate each as gravity does, where it is.
     let forces = shared.forces.clone();
     let forces = &forces;
+    let waters = shared.waters.clone();
+    let waters = &waters;
     let reactions = Reactions::default();
     let point_world = PointWorld {
         world: &sim.world,
         forces,
         air,
+        surfaces: &scene.surfaces,
+        lines: &scene.lines,
+        waters,
+        seconds: scene.seconds,
         reactions: &reactions,
     };
     let colliders = &point_world;

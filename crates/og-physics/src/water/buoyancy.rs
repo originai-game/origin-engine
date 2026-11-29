@@ -453,20 +453,16 @@ fn float(
     Some(under)
 }
 
-/// The water an og.CharacterController with og.Buoyancy is in (3D): its
-/// og.Buoyancy, how much of its colliders' box is under the level at its
-/// centre, and the water there. `None` without og.Buoyancy or over no
-/// water.
-pub(super) fn swims(
+/// The water a character or platformer controller with og.Buoyancy is in
+/// (2D or 3D): its og.Buoyancy, how much of its colliders' box is under the
+/// level at its centre, and the water there. `None` without og.Buoyancy.
+pub(crate) fn swims(
     scene: &Scene,
     waters: &[crate::WaterBody],
     sim: &Sim,
     h: rp::RigidBodyHandle,
     entity: u64,
 ) -> Option<(Buoyancy, f32, og_env::ocean::SurfacePoint)> {
-    if DIM != 3 {
-        return None;
-    }
     let i = scene
         .floats
         .binary_search_by_key(&entity, |f| f.0.to_bits())
@@ -487,4 +483,28 @@ pub(super) fn swims(
             .clamp(0.0, 1.0)
     });
     Some((b, under, water.map(|w| w.surface).unwrap_or_default()))
+}
+
+/// Stroke approaches a water-relative target over time. Entering water at
+/// speed retains momentum; a held upward input is never an instant brake.
+pub(crate) fn swim_stroke(
+    vertical: f32,
+    wanted: f32,
+    b: &Buoyancy,
+    under: f32,
+    water: f32,
+    dt: f32,
+) -> f32 {
+    let floats = (1.0 / b.water_density.max(1e-3)).min(0.9);
+    let reach = if wanted > 0.0 {
+        ((under - floats) / (1.0 - floats)).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let target = water + wanted * reach;
+    if (wanted > 0.0 && target > vertical) || (wanted < 0.0 && target < vertical) {
+        vertical + (target - vertical) * (b.drag.max(0.0) * under * dt).min(1.0)
+    } else {
+        vertical
+    }
 }

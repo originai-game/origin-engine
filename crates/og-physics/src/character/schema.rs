@@ -330,6 +330,10 @@ pub struct PlatformerController {
     /// whose friction holds more (a heavy crate) does not move.
     #[reflect(name = "pushStrength", min = 0, unit = "N", default = 1000, tunable)]
     pub push_strength: f32,
+    /// The share of `maxSpeed` it reaches fully under water, with og.Buoyancy
+    /// beside it: wading and swimming slow it by how much of it is under.
+    #[reflect(name = "waterSpeed", min = 0, max = 1, default = 0.5, tunable)]
+    pub water_speed: f32,
     /// Written: standing on ground after the step.
     pub grounded: bool,
     /// Written: -1 sliding on a wall to its left, 1 to its right, 0 none.
@@ -403,6 +407,7 @@ impl Default for PlatformerController {
             skin: 0.01,
             push_bodies: true,
             push_strength: DEFAULT_PUSH_STRENGTH,
+            water_speed: 0.5,
             grounded: false,
             on_wall: 0,
             facing: 1,

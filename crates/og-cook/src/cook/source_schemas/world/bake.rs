@@ -81,7 +81,7 @@ pub struct NavModel {
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NavTerrain {
     #[schemars(extend("x-og-ref-kinds" = ["terrain"]))]
     pub terrain: ContentRef,
@@ -89,6 +89,13 @@ pub struct NavTerrain {
     pub position: Option<[f32; 3]>,
     /// Sampling stride; normalization clamps to >=1 and truncates; omitted: 1.
     pub step: Option<f32>,
+    /// Area id (1..63) automatically painted over this terrain's cooked rivers,
+    /// lakes and sea where water depth reaches `waterDepth`.
+    #[schemars(range(min = 1, max = 63))]
+    pub water_area: Option<u8>,
+    /// Minimum water depth (m) before a terrain water body marks `waterArea` (omitted: 0.3 m).
+    #[schemars(extend("minimum" = 0, "x-og-unit" = "m"))]
+    pub water_depth: Option<f32>,
 }
 
 #[derive(Deserialize, JsonSchema)]
