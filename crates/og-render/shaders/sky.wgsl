@@ -1127,7 +1127,8 @@ struct CloudsTemporal {
   // xy: the cloud target's size, zw: which texel of each two by two the march takes this frame.
   size: vec4<f32>,
   // x: 1 when the march takes one texel of each two by two (into the quarter target), 0 every texel; y: the
-  // march's dither's turn this frame (0 without a history, which would not average them).
+  // march's dither's turn this frame (0 without a history, which would not average them); z: how many frames in a
+  // row have reprojected the history before this one.
   mode: vec4<f32>,
   // xyz: frame-space displacement to previous frame (`origin_delta - wind_delta`); w: 1 when valid.
   shift: vec4<f32>,
@@ -1268,13 +1269,52 @@ fn fs_clouds_resolve(in: SkyOut) -> @location(0) vec4<f32> {
   let uv = vec2<f32>(0.5, -0.5) * prev.xy / max(prev.w, 1e-6) + 0.5;
   var out = fallback;
   if (prev.w > 0.0 && all(uv >= vec2<f32>(0.0)) && all(uv <= vec2<f32>(1.0))) {
-    let seen = clamp(textureSampleLevel(clouds_history, ibl_sampler, uv, 0.0), clamp_lo, clamp_hi);
+    let seen = clamp(clouds_history_at(uv), clamp_lo, clamp_hi);
     let marched = all((at & vec2<i32>(1)) == vec2<i32>(clouds_temporal.size.zw));
-    // Stabilize freshly marched samples lightly against their 3x3 mean to suppress 2x2 stipple.
-    let stabilized = mix(fresh, mean, 0.12);
-    out = select(seen, mix(seen, stabilized, 1.0 / 3.0), marched);
+    // A texel is marched one frame in four, its march's dither turned each time: its history is the mean of its
+    // last marches, CLOUDS_FRESH the share of a new one (an exponential mean of some 1 / CLOUDS_FRESH marches).
+    // (At a third, a texel averaged three marches; with the march's grain and a spatial blur of the fresh sample
+    // to hide it, the clouds drew a two-by-two stipple and smeared as the wind carried them.)
+    // From a history that has just started (a cut, a new scene) the marches are averaged evenly until there are
+    // enough of them: the frame without a history marched every texel once, each four frames since one more.
+    let marches = 1.0 + floor(clouds_temporal.mode.z / 4.0);
+    out = select(seen, mix(seen, fresh, max(1.0 / (marches + 1.0), CLOUDS_FRESH)), marched);
   }
   return out;
+}
+
+// The share of a texel's new march in its history (fs_clouds_resolve).
+const CLOUDS_FRESH: f32 = 0.125;
+
+// The cloud history at `uv` through a 5-tap Catmull-Rom of its texels (Jimenez, "Filmic SMAA", SIGGRAPH 2016, as
+// taa.wgsl's history_catmull_rom): read every frame where the clouds move, a bilinear read blurs them a little more
+// each time, and a texel marched one frame in four kept almost none of its detail.
+fn clouds_history_at(uv: vec2<f32>) -> vec4<f32> {
+  let size = vec2<f32>(textureDimensions(clouds_history));
+  let p = uv * size;
+  let t1 = floor(p - 0.5) + 0.5;
+  let f = p - t1;
+  let f2 = f * f;
+  let w0 = f * (-0.5 + f * (1.0 - 0.5 * f));
+  let w1 = 1.0 + f2 * (-2.5 + 1.5 * f);
+  let w2 = f * (0.5 + f * (2.0 - 1.5 * f));
+  let w3 = f2 * (-0.5 + 0.5 * f);
+  let w12 = w1 + w2;
+  let t0 = (t1 - 1.0) / size;
+  let t3 = (t1 + 2.0) / size;
+  let t12 = (t1 + w2 / w12) / size;
+  let wt = w12.x * w0.y;
+  let wl = w0.x * w12.y;
+  let wc = w12.x * w12.y;
+  let wr = w3.x * w12.y;
+  let wb = w12.x * w3.y;
+  var c = textureSampleLevel(clouds_history, ibl_sampler, vec2<f32>(t12.x, t0.y), 0.0) * wt;
+  c += textureSampleLevel(clouds_history, ibl_sampler, vec2<f32>(t0.x, t12.y), 0.0) * wl;
+  c += textureSampleLevel(clouds_history, ibl_sampler, t12, 0.0) * wc;
+  c += textureSampleLevel(clouds_history, ibl_sampler, vec2<f32>(t3.x, t12.y), 0.0) * wr;
+  c += textureSampleLevel(clouds_history, ibl_sampler, vec2<f32>(t12.x, t3.y), 0.0) * wb;
+  c /= wt + wl + wc + wr + wb;
+  return vec4<f32>(max(c.rgb, vec3<f32>(0.0)), clamp(c.a, 0.0, 1.0));
 }
 
 @fragment

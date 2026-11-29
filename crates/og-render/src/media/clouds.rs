@@ -585,6 +585,8 @@ impl CloudTemporalKey {
 #[derive(Clone, Copy)]
 struct DrawnTemporal {
     phase: u64,
+    /// How many frames in a row have reprojected the history before this one.
+    reprojected: u32,
     view_proj: glam::Mat4,
     origin: Vec3,
     seconds: f64,
@@ -709,6 +711,7 @@ impl CloudsTemporal {
             .drawn
             .filter(|prev| prev.phase + 1 == phase && !cut && key.continuous(&prev.key));
         self.reproject = previous.is_some();
+        let reprojected = previous.map_or(0, |prev| prev.reprojected.saturating_add(1));
         let [x, y] = block_offset(phase);
         let shift = match previous {
             Some(prev) => {
@@ -731,7 +734,7 @@ impl CloudsTemporal {
                 } else {
                     0.0
                 },
-                0.0,
+                reprojected as f32,
                 0.0,
             ],
             shift,
@@ -739,6 +742,7 @@ impl CloudsTemporal {
         crate::traffic::write_buffer(queue, &self.uniform, 0, bytemuck::bytes_of(&u));
         self.drawn = Some(DrawnTemporal {
             phase,
+            reprojected,
             view_proj,
             origin,
             seconds,
