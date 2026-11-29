@@ -13,6 +13,9 @@ export default file.theme({
   "params": { "prompt-ink": "text-part-night", "chip": "bg-part-fg text-part-on", "row-art": "nine-button-primary" },
   "pack": {
     "images": images,
+    "variants": {
+      "Plate.frame": "nine-plate scheme-light px-4 py-3 text-part-fg"
+    },
     "theme": {
       "colors": {
         "stage-hi": "#3b2a5e", "stage-lo": "#120c1e", "stage-glow": "#e89a44",

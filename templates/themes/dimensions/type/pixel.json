@@ -1,5 +1,5 @@
 {
-  "about": "Fusion Pixel throughout, tracked in (its advances are wide).",
+  "about": "Fusion Pixel throughout; body and display tracked in for their wide advances, labels uncompressed to keep small capitals separate.",
   "fonts": [
     "@styles/cjk/FusionPixel12-zhHans.ttf"
   ],
@@ -24,7 +24,7 @@
     "xl": -0.04,
     "2xl": -0.04,
     "3xl": -0.04,
-    "label": -0.04,
+    "label": 0,
     "kicker": -0.04,
     "display-sm": -0.04,
     "display-md": -0.04,

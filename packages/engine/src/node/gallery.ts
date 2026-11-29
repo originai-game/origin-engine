@@ -233,7 +233,7 @@ function page(world: World, n: number): void {
             ) : Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}
           </View>
         )}
-        <Text class="absolute left-2 bottom-1 text-xs text-white/70 font-mono">{\`\${name} · \${fixture}\`}</Text>
+        <Text class="absolute left-2 bottom-1 px-2 py-1 rounded-sm bg-surface text-fg text-xs font-mono">{\`\${name} · \${fixture}\`}</Text>
       </View>
     ), {}, { layer: "hud" });
   } catch (e) {

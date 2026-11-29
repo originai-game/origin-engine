@@ -15,6 +15,9 @@ export default file.theme({
   },
   "pack": {
     "images": images,
+    "variants": {
+      "Plate.frame": "nine-plate scheme-dark px-4 py-3 text-part-fg"
+    },
     "theme": {
       "colors": {
         "stage-hi": "#2a0b3d", "stage-lo": "#04040a", "stage-glow": "#ff2bd6",
