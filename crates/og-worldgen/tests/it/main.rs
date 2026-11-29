@@ -566,7 +566,7 @@ fn biomes_blend_without_steps_and_agree_across_tiles() {
 fn a_biome_edit_reruns_only_the_biomes() {
     use og_worldgen::graph::MemoryStore;
     use og_worldgen::simulate::{Fluvial, Thermal};
-    use og_worldgen::terrain::{Biome, Mask, Moisture, NoiseSource, Recipe, Rivers, Source, Step};
+    use og_worldgen::terrain::{Biome, Mask, Moisture, NoiseSource, Recipe, Source, Step, Water};
     let recipe = |slope: f32| Recipe {
         columns: 65,
         rows: 49,
@@ -591,12 +591,12 @@ fn a_biome_edit_reruns_only_the_biomes() {
             }),
             Step::Thermal(Thermal::default()),
             Step::Shore { width: 2.0 },
+            Step::Clamp([-6.0, 40.0]),
             Step::Flow,
-            Step::Rivers(Rivers {
-                threshold: 40,
+            Step::Water(Water {
+                source: 40.0 * 16.0,
                 ..Default::default()
             }),
-            Step::Clamp([-6.0, 40.0]),
             Step::Biomes {
                 moisture: Moisture::default(),
                 rules: vec![
@@ -625,8 +625,8 @@ fn a_biome_edit_reruns_only_the_biomes() {
     assert_eq!(
         first,
         [
-            "noise", "erosion", "thermal", "shore", "flow", "rivers", "clamp", "moisture",
-            "biomes", "biomes"
+            "noise", "erosion", "thermal", "shore", "clamp", "flow", "water", "moisture", "biomes",
+            "biomes"
         ]
     );
     let (edited, layers) = run(&recipe(25.0), &mut store);

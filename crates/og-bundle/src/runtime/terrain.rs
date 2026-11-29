@@ -38,12 +38,35 @@ pub struct CookedTerrain {
     pub cast_shadows: bool,
     /// Whether the game gets a height-field collider for it.
     pub collision: bool,
-    /// A generated terrain's sea level (`generate { sea <m> }`), metres
-    /// above its origin.
+    /// A generated terrain's sea level (`generate.sea`), metres above its
+    /// origin.
     pub sea_level: Option<f32>,
+    /// A generated terrain's rivers and lakes (its water stage), about its
+    /// centre.
+    pub water: std::sync::Arc<TerrainWater>,
     /// The range the tiles' 16-bit heights span (TerrainMeta's `steps_*`).
     steps: (f32, f32),
     tiles: std::sync::Arc<TerrainTiles>,
+}
+
+/// A generated terrain's rivers and lakes, in metres about its centre
+/// (its entity's frame).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TerrainWater {
+    /// Each river's points from its source down.
+    pub rivers: Vec<Vec<format::TerrainRiverRow>>,
+    /// Each lake's level, area and depth and its surface's triangles.
+    pub lakes: Vec<TerrainLake>,
+}
+
+/// One generated lake.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct TerrainLake {
+    pub level: f32,
+    pub area: f32,
+    pub depth: f32,
+    pub positions: Vec<[f32; 3]>,
+    pub indices: Vec<u32>,
 }
 
 #[derive(Debug)]
@@ -320,6 +343,55 @@ impl CookedTerrain {
     }
 }
 
+/// A terrain blob's rivers and lakes, each checked to lie inside it.
+fn terrain_water(blob: &Blob, m: &format::TerrainMeta) -> Result<TerrainWater, LoadError> {
+    let points = table::<format::TerrainRiverRow>(blob, "rivers")?;
+    let lakes = table::<format::TerrainLakeRow>(blob, "lakes")?;
+    let vertices = table::<format::TerrainLakeVertexRow>(blob, "lake_vertices")?;
+    let indices: Vec<u32> = blob
+        .raw("lake_indices")?
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|b| u32::from_le_bytes(*b))
+        .collect();
+    let mut rivers: Vec<Vec<format::TerrainRiverRow>> = Vec::new();
+    for p in points {
+        if p.river as usize > rivers.len() || p.river >= m.rivers {
+            return Err(invalid(blob, "a river point is out of order"));
+        }
+        if p.river as usize == rivers.len() {
+            rivers.push(Vec::new());
+        }
+        rivers[p.river as usize].push(p);
+    }
+    if rivers.len() != m.rivers as usize || lakes.len() != m.lakes as usize {
+        return Err(invalid(blob, "the rivers and lakes are not the meta's"));
+    }
+    let lakes = lakes
+        .iter()
+        .map(|l| {
+            let v = vertices
+                .get(l.vertex_start as usize..(l.vertex_start + l.vertex_count) as usize)
+                .ok_or_else(|| invalid(blob, "a lake's vertices are out of range"))?;
+            let i = indices
+                .get(l.index_start as usize..(l.index_start + l.index_count) as usize)
+                .ok_or_else(|| invalid(blob, "a lake's indices are out of range"))?;
+            if i.iter().any(|&k| k >= l.vertex_count) {
+                return Err(invalid(blob, "a lake's index is out of range"));
+            }
+            Ok(TerrainLake {
+                level: l.level,
+                area: l.area,
+                depth: l.depth,
+                positions: v.iter().map(|p| [p.x, p.y, p.z]).collect(),
+                indices: i.to_vec(),
+            })
+        })
+        .collect::<Result<_, LoadError>>()?;
+    Ok(TerrainWater { rivers, lakes })
+}
+
 impl Bundle {
     /// Reads a terrain blob: its layout, layers and settings, and its tiles
     /// still compressed (each checked to lie inside the blob).
@@ -345,6 +417,7 @@ impl Bundle {
         let tiles = table::<format::TerrainTileRow>(&blob, "tiles")?;
         let layers = table::<format::TerrainLayerRow>(&blob, "layers")?;
         let strings = blob.raw("strings")?;
+        let water = terrain_water(&blob, &m)?;
         let heights = blob.raw("heights")?.to_vec();
         let control = blob.raw("control")?.to_vec();
         let control_size = (m.control_width > 0).then_some((m.control_width, m.control_height));
@@ -426,6 +499,7 @@ impl Bundle {
             cast_shadows: m.cast_shadows != 0,
             collision: m.collision != 0,
             sea_level: (m.sea != 0).then_some(m.sea_level),
+            water: std::sync::Arc::new(water),
             steps: (m.steps_min, m.steps_max),
             tiles: std::sync::Arc::new(TerrainTiles {
                 rows: tiles,

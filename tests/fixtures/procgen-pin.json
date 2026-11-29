@@ -26,9 +26,9 @@
         { "kind": "thermal", "talus": 38, "iterations": 10 },
         { "kind": "terraces", "base": -20, "step": 6, "blend": 0.4 },
         { "kind": "shore", "width": 3 },
-        { "kind": "flow" },
-        { "kind": "rivers", "threshold": 60, "depth": 2.5, "width": 16 },
         { "kind": "clamp", "minHeight": -20, "maxHeight": 90 },
+        { "kind": "flow" },
+        { "kind": "water", "source": 20000, "width": 8, "maxWidth": 30, "depth": 1.5, "bank": 6 },
         {
           "kind": "biomes", "moisture": { "noise": 0.3, "gain": 0.45 },
           "rules": [
@@ -36,7 +36,8 @@
             { "layer": 1, "slopeMin": 28, "slopeMax": 90 },
             { "layer": 2, "altitudeMin": -1000, "altitudeMax": 7 },
             { "layer": 2, "moistureMin": 0.7, "moistureMax": 1, "slopeMin": 0, "slopeMax": 40 },
-            { "layer": 4, "altitudeMin": 70, "altitudeMax": 1000, "slopeMin": 0, "slopeMax": 35 }
+            { "layer": 4, "altitudeMin": 70, "altitudeMax": 1000, "slopeMin": 0, "slopeMax": 35 },
+            { "layer": 3, "waterMax": 4, "waterFade": 4, "slopeMax": 30 }
           ]
         }
       ]

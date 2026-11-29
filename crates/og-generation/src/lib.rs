@@ -499,7 +499,7 @@ pub fn terrain_recipe(
 ) -> Result<og_worldgen::terrain::Recipe, String> {
     use og_worldgen::simulate::{Fluvial, Thermal};
     use og_worldgen::terrain::{
-        Biome, Channel, Mask, Moisture, NoiseSource, Recipe, Rivers, Source, Step,
+        Biome, Channel, Mask, Moisture, NoiseSource, Recipe, Source, Step, Water,
     };
     let source = match (&d.noise, heights) {
         (Some(n), None) => Source::Noise(NoiseSource {
@@ -557,10 +557,18 @@ pub fn terrain_recipe(
             },
             wire::TerrainStage::Shore(s) => Step::Shore { width: s.width },
             wire::TerrainStage::Flow => Step::Flow,
-            wire::TerrainStage::Rivers(r) => Step::Rivers(Rivers {
-                threshold: r.threshold,
-                depth: r.depth,
-                width: r.width,
+            wire::TerrainStage::Water(w) => Step::Water(Water {
+                source: w.source,
+                width: w.width,
+                max_width: w.max_width,
+                depth: w.depth,
+                max_depth: w.max_depth,
+                bank: w.bank,
+                freeboard: w.freeboard,
+                roughness: w.roughness,
+                min_length: w.min_length,
+                lake_depth: w.lake_depth,
+                lake_area: w.lake_area,
             }),
             wire::TerrainStage::Clamp(c) => Step::Clamp([c.min_height, c.max_height]),
             wire::TerrainStage::Channels(c) => Step::Channels(
@@ -666,6 +674,8 @@ pub fn terrain_recipe(
                         slope_fade: r.slope_fade,
                         moisture: [r.moisture_min, r.moisture_max],
                         moisture_fade: r.moisture_fade,
+                        water: [r.water_min, r.water_max],
+                        water_fade: r.water_fade,
                     })
                     .collect(),
             },

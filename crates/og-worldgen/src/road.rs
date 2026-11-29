@@ -751,10 +751,17 @@ impl Roads {
     }
 
     /// The water class of each sample: deep below the sea and where the
-    /// flow gathers `deep_at`, fordable from `ford_at`.
-    pub fn water(&self, height: &Field<f32>, gathered: Option<&Field<f32>>) -> Option<Field<u8>> {
+    /// flow gathers `deep_at`, fordable from `ford_at`, and at least the
+    /// class `standing` gives (a water stage's lakes deep, its river beds
+    /// fordable).
+    pub fn water(
+        &self,
+        height: &Field<f32>,
+        gathered: Option<&Field<f32>>,
+        standing: Option<&Field<u8>>,
+    ) -> Option<Field<u8>> {
         let rivers = gathered.filter(|_| self.ford_at > 0.0 || self.deep_at > 0.0);
-        if rivers.is_none() && self.sea.is_none() {
+        if rivers.is_none() && self.sea.is_none() && standing.is_none() {
             return None;
         }
         let mut w = Field {
@@ -772,21 +779,26 @@ impl Roads {
                     *v = FORD;
                 }
             }
+            if let Some(s) = standing {
+                *v = (*v).max(s.data[i]);
+            }
         }
         Some(w)
     }
 
     /// Routes the roads over `height`, conforms them into it and answers
     /// the roads and the weight under them (1 on the road, fading across
-    /// its shoulder).
+    /// its shoulder). `standing` is the water a water stage laid, by class
+    /// ([`Roads::water`]).
     pub fn run(
         &self,
         lattice: &Lattice,
         height: &mut Field<f32>,
         gathered: Option<&Field<f32>>,
+        standing: Option<&Field<u8>>,
     ) -> Result<Done, String> {
         self.check()?;
-        let water = self.water(height, gathered);
+        let water = self.water(height, gathered, standing);
         let sites = match &self.sites {
             Some(s) => {
                 let wet = water.as_ref().map(|w| Field {

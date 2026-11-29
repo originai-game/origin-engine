@@ -6086,39 +6086,63 @@ pub mod procgen {
         }
     }
 
-    /// `RiverCarveDesc`: packages/knowledge/wiki/procgen.md.
+    /// `TerrainWaterDesc`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
-    pub struct RiverCarveDesc {
-        pub threshold: u32,
-        pub depth: f32,
+    pub struct TerrainWaterDesc {
+        pub source: f32,
         pub width: f32,
+        pub max_width: f32,
+        pub depth: f32,
+        pub max_depth: f32,
+        pub bank: f32,
+        pub freeboard: f32,
+        pub roughness: f32,
+        pub min_length: f32,
+        pub lake_depth: f32,
+        pub lake_area: f32,
     }
 
-    impl Default for RiverCarveDesc {
+    impl Default for TerrainWaterDesc {
         fn default() -> Self {
             Self {
-                threshold: 400,
-                depth: 2.0_f32,
-                width: 6.0_f32,
+                source: 20000.0_f32,
+                width: 2.5_f32,
+                max_width: 40.0_f32,
+                depth: 0.5_f32,
+                max_depth: 4.0_f32,
+                bank: 3.0_f32,
+                freeboard: 0.35_f32,
+                roughness: 0.035_f32,
+                min_length: 40.0_f32,
+                lake_depth: 1.0_f32,
+                lake_area: 600.0_f32,
             }
         }
     }
 
-    impl FromJson for RiverCarveDesc {
+    impl FromJson for TerrainWaterDesc {
         fn from_json(v: &Value) -> Result<Self, String> {
             Self::from_json_over(v, Self::default())
         }
         fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
             let o = object(v)?;
             Ok(Self {
-                threshold: field(o, "threshold", d.threshold)?,
-                depth: field(o, "depth", d.depth)?,
+                source: field(o, "source", d.source)?,
                 width: field(o, "width", d.width)?,
+                max_width: field(o, "maxWidth", d.max_width)?,
+                depth: field(o, "depth", d.depth)?,
+                max_depth: field(o, "maxDepth", d.max_depth)?,
+                bank: field(o, "bank", d.bank)?,
+                freeboard: field(o, "freeboard", d.freeboard)?,
+                roughness: field(o, "roughness", d.roughness)?,
+                min_length: field(o, "minLength", d.min_length)?,
+                lake_depth: field(o, "lakeDepth", d.lake_depth)?,
+                lake_area: field(o, "lakeArea", d.lake_area)?,
             })
         }
     }
 
-    impl FromWire for RiverCarveDesc {
+    impl FromWire for TerrainWaterDesc {
         fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
             Self::from_wire_over(r, Self::default())
         }
@@ -6126,9 +6150,17 @@ pub mod procgen {
             let count = r.read_map_len()?;
             for _ in 0..count {
                 match r.read_key()? {
-                    "threshold" => out.threshold = wire_field_over(r, "threshold", out.threshold)?,
-                    "depth" => out.depth = wire_field_over(r, "depth", out.depth)?,
+                    "source" => out.source = wire_field_over(r, "source", out.source)?,
                     "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "maxWidth" => out.max_width = wire_field_over(r, "maxWidth", out.max_width)?,
+                    "depth" => out.depth = wire_field_over(r, "depth", out.depth)?,
+                    "maxDepth" => out.max_depth = wire_field_over(r, "maxDepth", out.max_depth)?,
+                    "bank" => out.bank = wire_field_over(r, "bank", out.bank)?,
+                    "freeboard" => out.freeboard = wire_field_over(r, "freeboard", out.freeboard)?,
+                    "roughness" => out.roughness = wire_field_over(r, "roughness", out.roughness)?,
+                    "minLength" => out.min_length = wire_field_over(r, "minLength", out.min_length)?,
+                    "lakeDepth" => out.lake_depth = wire_field_over(r, "lakeDepth", out.lake_depth)?,
+                    "lakeArea" => out.lake_area = wire_field_over(r, "lakeArea", out.lake_area)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -6136,24 +6168,48 @@ pub mod procgen {
         }
     }
 
-    impl RiverCarveDesc {
+    impl TerrainWaterDesc {
         #[doc(hidden)]
         pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
             let mut n = 0u32;
-            w.write_key("threshold");
-            self.threshold.to_wire(w);
+            w.write_key("source");
+            self.source.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("maxWidth");
+            self.max_width.to_wire(w);
             n += 1;
             w.write_key("depth");
             self.depth.to_wire(w);
             n += 1;
-            w.write_key("width");
-            self.width.to_wire(w);
+            w.write_key("maxDepth");
+            self.max_depth.to_wire(w);
+            n += 1;
+            w.write_key("bank");
+            self.bank.to_wire(w);
+            n += 1;
+            w.write_key("freeboard");
+            self.freeboard.to_wire(w);
+            n += 1;
+            w.write_key("roughness");
+            self.roughness.to_wire(w);
+            n += 1;
+            w.write_key("minLength");
+            self.min_length.to_wire(w);
+            n += 1;
+            w.write_key("lakeDepth");
+            self.lake_depth.to_wire(w);
+            n += 1;
+            w.write_key("lakeArea");
+            self.lake_area.to_wire(w);
             n += 1;
             n
         }
     }
 
-    impl ToWire for RiverCarveDesc {
+    impl ToWire for TerrainWaterDesc {
         fn to_wire(&self, w: &mut WireWriter) {
             let pos = w.begin_map_patch();
             let n = self.write_wire_fields(w);
@@ -6161,12 +6217,20 @@ pub mod procgen {
         }
     }
 
-    impl ToJson for RiverCarveDesc {
+    impl ToJson for TerrainWaterDesc {
         fn to_json(&self) -> Value {
             let mut o = Map::new();
-            o.insert("threshold".into(), self.threshold.to_json());
-            o.insert("depth".into(), self.depth.to_json());
+            o.insert("source".into(), self.source.to_json());
             o.insert("width".into(), self.width.to_json());
+            o.insert("maxWidth".into(), self.max_width.to_json());
+            o.insert("depth".into(), self.depth.to_json());
+            o.insert("maxDepth".into(), self.max_depth.to_json());
+            o.insert("bank".into(), self.bank.to_json());
+            o.insert("freeboard".into(), self.freeboard.to_json());
+            o.insert("roughness".into(), self.roughness.to_json());
+            o.insert("minLength".into(), self.min_length.to_json());
+            o.insert("lakeDepth".into(), self.lake_depth.to_json());
+            o.insert("lakeArea".into(), self.lake_area.to_json());
             Value::Object(o)
         }
     }
@@ -6294,6 +6358,9 @@ pub mod procgen {
         pub moisture_min: f32,
         pub moisture_max: f32,
         pub moisture_fade: f32,
+        pub water_min: f32,
+        pub water_max: f32,
+        pub water_fade: f32,
     }
 
     impl Default for BiomeRuleDesc {
@@ -6310,6 +6377,9 @@ pub mod procgen {
                 moisture_min: Default::default(),
                 moisture_max: 1.0_f32,
                 moisture_fade: 0.1_f32,
+                water_min: Default::default(),
+                water_max: 1000000.0_f32,
+                water_fade: 1.0_f32,
             }
         }
     }
@@ -6332,6 +6402,9 @@ pub mod procgen {
                 moisture_min: field(o, "moistureMin", d.moisture_min)?,
                 moisture_max: field(o, "moistureMax", d.moisture_max)?,
                 moisture_fade: field(o, "moistureFade", d.moisture_fade)?,
+                water_min: field(o, "waterMin", d.water_min)?,
+                water_max: field(o, "waterMax", d.water_max)?,
+                water_fade: field(o, "waterFade", d.water_fade)?,
             })
         }
     }
@@ -6355,6 +6428,9 @@ pub mod procgen {
                     "moistureMin" => out.moisture_min = wire_field_over(r, "moistureMin", out.moisture_min)?,
                     "moistureMax" => out.moisture_max = wire_field_over(r, "moistureMax", out.moisture_max)?,
                     "moistureFade" => out.moisture_fade = wire_field_over(r, "moistureFade", out.moisture_fade)?,
+                    "waterMin" => out.water_min = wire_field_over(r, "waterMin", out.water_min)?,
+                    "waterMax" => out.water_max = wire_field_over(r, "waterMax", out.water_max)?,
+                    "waterFade" => out.water_fade = wire_field_over(r, "waterFade", out.water_fade)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -6399,6 +6475,15 @@ pub mod procgen {
             w.write_key("moistureFade");
             self.moisture_fade.to_wire(w);
             n += 1;
+            w.write_key("waterMin");
+            self.water_min.to_wire(w);
+            n += 1;
+            w.write_key("waterMax");
+            self.water_max.to_wire(w);
+            n += 1;
+            w.write_key("waterFade");
+            self.water_fade.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -6425,6 +6510,9 @@ pub mod procgen {
             o.insert("moistureMin".into(), self.moisture_min.to_json());
             o.insert("moistureMax".into(), self.moisture_max.to_json());
             o.insert("moistureFade".into(), self.moisture_fade.to_json());
+            o.insert("waterMin".into(), self.water_min.to_json());
+            o.insert("waterMax".into(), self.water_max.to_json());
+            o.insert("waterFade".into(), self.water_fade.to_json());
             Value::Object(o)
         }
     }
@@ -7750,7 +7838,7 @@ pub mod procgen {
         Terraces(TerracesDesc),
         Shore(ShoreDesc),
         Flow,
-        Rivers(RiverCarveDesc),
+        Water(TerrainWaterDesc),
         Clamp(ClampDesc),
         Channels(ChannelsDesc),
         Preserve(PreserveDesc),
@@ -7768,7 +7856,7 @@ pub mod procgen {
     impl TerrainStage {
         /// The tag key and the cases' tags, in order.
         pub const TAG: &'static str = "kind";
-        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "rivers", "clamp", "channels", "preserve", "biomes", "roads", "plots"];
+        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "water", "clamp", "channels", "preserve", "biomes", "roads", "plots"];
         /// This case's tag.
         pub fn tag(&self) -> &'static str {
             match self {
@@ -7777,7 +7865,7 @@ pub mod procgen {
                 Self::Terraces(_) => "terraces",
                 Self::Shore(_) => "shore",
                 Self::Flow => "flow",
-                Self::Rivers(_) => "rivers",
+                Self::Water(_) => "water",
                 Self::Clamp(_) => "clamp",
                 Self::Channels(_) => "channels",
                 Self::Preserve(_) => "preserve",
@@ -7801,7 +7889,7 @@ pub mod procgen {
                 "terraces" => Self::Terraces(TerracesDesc::from_json(v)?),
                 "shore" => Self::Shore(ShoreDesc::from_json(v)?),
                 "flow" => Self::Flow,
-                "rivers" => Self::Rivers(RiverCarveDesc::from_json(v)?),
+                "water" => Self::Water(TerrainWaterDesc::from_json(v)?),
                 "clamp" => Self::Clamp(ClampDesc::from_json(v)?),
                 "channels" => Self::Channels(ChannelsDesc::from_json(v)?),
                 "preserve" => Self::Preserve(PreserveDesc::from_json(v)?),
@@ -7825,7 +7913,7 @@ pub mod procgen {
                     r.skip_value()?;
                     Self::Flow
                 }
-                "rivers" => Self::Rivers(RiverCarveDesc::from_wire(r)?),
+                "water" => Self::Water(TerrainWaterDesc::from_wire(r)?),
                 "clamp" => Self::Clamp(ClampDesc::from_wire(r)?),
                 "channels" => Self::Channels(ChannelsDesc::from_wire(r)?),
                 "preserve" => Self::Preserve(PreserveDesc::from_wire(r)?),
@@ -7846,7 +7934,7 @@ pub mod procgen {
                 Self::Terraces(p) => p.write_wire_fields(w),
                 Self::Shore(p) => p.write_wire_fields(w),
                 Self::Flow => 0,
-                Self::Rivers(p) => p.write_wire_fields(w),
+                Self::Water(p) => p.write_wire_fields(w),
                 Self::Clamp(p) => p.write_wire_fields(w),
                 Self::Channels(p) => p.write_wire_fields(w),
                 Self::Preserve(p) => p.write_wire_fields(w),
@@ -7868,7 +7956,7 @@ pub mod procgen {
                 Self::Terraces(p) => p.to_json(),
                 Self::Shore(p) => p.to_json(),
                 Self::Flow => Value::Object(Map::new()),
-                Self::Rivers(p) => p.to_json(),
+                Self::Water(p) => p.to_json(),
                 Self::Clamp(p) => p.to_json(),
                 Self::Channels(p) => p.to_json(),
                 Self::Preserve(p) => p.to_json(),

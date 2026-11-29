@@ -16,7 +16,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `columns` | `number` | `257` | 2 … 4097 | — | — | Samples along x. |
 | `rows` | `number` | `257` | 2 … 4097 | — | — | Samples along z. |
 | `seed` | `number` | `1` | — | — | — | Seeds the noise, the erosion's drops and the moisture noise. |
-| `sea` | `number \| null` | `null` | — | `m` | — | The sea level: shore flattens around it, flow drains into it, rivers stop at it. |
+| `sea` | `number \| null` | `null` | — | `m` | — | The sea level: shore flattens around it, flow drains into it, rivers run into it. |
 | `noise` | `TerrainNoiseDesc \| null` | `null` | — | — | — | The noise source; absent, the heights given beside the desc are the source. |
 | `stages` | `readonly TerrainStage[]` | `[]` | — | — | — | The steps, in order. |
 
@@ -41,7 +41,7 @@ pub struct TerrainDesc {
     /// Seeds the noise, the erosion's drops and the moisture noise.
     #[og::default(1)]
     pub seed: u32,
-    /// The sea level: shore flattens around it, flow drains into it, rivers stop at it.
+    /// The sea level: shore flattens around it, flow drains into it, rivers run into it.
     #[og::unit(m)]
     pub sea: Option<f32>,
     /// The noise source; absent, the heights given beside the desc are the source.
@@ -51,4 +51,4 @@ pub struct TerrainDesc {
 }
 ```
 
-<sub>Module `procgen` line 1376</sub>
+<sub>Module `procgen` line 1440</sub>

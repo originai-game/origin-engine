@@ -4229,34 +4229,98 @@ export interface ThermalErosionDesc {
 }
 
 /**
- * Drainage-accumulation river carving pass.
+ * The terrain's water on the latest flow: lakes where the ground holds water, rivers down the drainage from where enough ground drains to them, their channels carved with banks, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
-export interface RiverCarveDesc {
+export interface TerrainWaterDesc {
   /**
-   * Upstream sample count required before carving a channel.
+   * The ground draining to a point before a river starts there.
    *
-   * @default 400
-   * @range 1..
+   * @default 20000
+   * @range 0.001..1000000000000
+   * @unit m2 (square metres)
    */
-  readonly threshold?: number;
+  readonly source?: number;
   /**
-   * Maximum carved channel depth.
+   * A river's width at its source; it widens as the square root of the ground draining to it (Leopold & Maddock 1953).
    *
-   * @default 2
-   * @range 0..1000000
+   * @default 2.5
+   * @range 0.001..10000
+   * @unit m (metres)
+   */
+  readonly width?: number;
+  /**
+   * The widest a river grows (at least width).
+   *
+   * @default 40
+   * @range 0.001..10000
+   * @unit m (metres)
+   */
+  readonly maxWidth?: number;
+  /**
+   * A river's depth at its source; it deepens as the ground draining to it to the power 0.4.
+   *
+   * @default 0.5
+   * @range 0.001..1000
    * @unit m (metres)
    */
   readonly depth?: number;
   /**
-   * Half-width of carved river channels.
+   * The deepest a river grows (at least depth).
    *
-   * @default 6
-   * @range 0..1000000
+   * @default 4
+   * @range 0.001..1000
    * @unit m (metres)
    */
-  readonly width?: number;
+  readonly maxDepth?: number;
+  /**
+   * The bank's run from the water's edge up to the ground at a river's source, growing with its width; a river cut deep gets a longer bank, never steeper than about 35 degrees.
+   *
+   * @default 3
+   * @range 0..10000
+   * @unit m (metres)
+   */
+  readonly bank?: number;
+  /**
+   * How far the water stands below the lower ground across the river.
+   *
+   * @default 0.35
+   * @range 0..1000
+   * @unit m (metres)
+   */
+  readonly freeboard?: number;
+  /**
+   * Manning's roughness of the channel (s/m^1/3; 0.03 a clean natural channel, 0.05 a weedy, stony one); steep reaches roughen by Jarrett's law. The current follows from it.
+   *
+   * @default 0.035
+   * @range 0.001..1
+   */
+  readonly roughness?: number;
+  /**
+   * Headwater streams shorter than this are left out.
+   *
+   * @default 40
+   * @range 0..10000000
+   * @unit m (metres)
+   */
+  readonly minLength?: number;
+  /**
+   * The shallowest basin kept as a lake, at its deepest; shallower ones the rivers cut through.
+   *
+   * @default 1
+   * @range 0..10000
+   * @unit m (metres)
+   */
+  readonly lakeDepth?: number;
+  /**
+   * The smallest basin kept as a lake.
+   *
+   * @default 600
+   * @range 0..1000000000000
+   * @unit m2 (square metres)
+   */
+  readonly lakeArea?: number;
 }
 
 /**
@@ -4396,6 +4460,30 @@ export interface BiomeRuleDesc {
    * @range 0..1
    */
   readonly moistureFade?: number;
+  /**
+   * The nearest distance to water (a river, a lake or the sea of the water stage before the biomes; with none, everywhere is 1000000 m away): 0 to 2 paints a wet bank.
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly waterMin?: number;
+  /**
+   * The farthest distance to water.
+   *
+   * @default 1000000
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly waterMax?: number;
+  /**
+   * Fade band outside the water distance range.
+   *
+   * @default 1
+   * @range 0..1000000
+   * @unit m (metres)
+   */
+  readonly waterFade?: number;
 }
 
 /**
@@ -4961,10 +5049,10 @@ export type TerrainStage =
   | ({ readonly kind: "terraces" } & TerracesDesc)
   /** The shore around the sea level. */
   | ({ readonly kind: "shore" } & ShoreDesc)
-  /** Routes the heights as they stand (depressions filled) to the edge and the sea. Rivers and biomes read the latest flow; list it again after a step whose drainage they should see. */
+  /** Routes the heights as they stand (depressions filled) to the edge and the sea. Water and biomes read the latest flow; list it again after a step whose drainage they should see. */
   | { readonly kind: "flow" }
-  /** Rivers carved along the latest flow where it gathers enough samples. */
-  | ({ readonly kind: "rivers" } & RiverCarveDesc)
+  /** Lakes and rivers on the latest flow, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it. */
+  | ({ readonly kind: "water" } & TerrainWaterDesc)
   /** The heights limited to a range. */
   | ({ readonly kind: "clamp" } & ClampDesc)
   /** Authored channels. */
@@ -5012,7 +5100,7 @@ export interface TerrainDesc {
    */
   readonly seed?: number;
   /**
-   * The sea level: shore flattens around it, flow drains into it, rivers stop at it.
+   * The sea level: shore flattens around it, flow drains into it, rivers run into it.
    *
    * @default null
    * @unit m (metres)

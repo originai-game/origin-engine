@@ -456,6 +456,119 @@ pub(crate) struct Field {
     /// `terrain::get(s, id)?.surface()?.settled` (the cooked surface, so its
     /// edits never regenerate the terrain).
     pub settled: Option<og_api::wire::TerrainSettlement>,
+    /// Its water stage's rivers and lakes, about the terrain's centre.
+    pub water: Option<Water>,
+}
+
+/// A generated terrain's rivers and lakes as the terrain blob holds them.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Water {
+    pub rivers: Vec<format::TerrainRiverRow>,
+    pub lakes: Vec<format::TerrainLakeRow>,
+    pub vertices: Vec<format::TerrainLakeVertexRow>,
+    pub indices: Vec<u32>,
+}
+
+impl Water {
+    /// The water stage's rivers and lakes, moved from the lattice's frame
+    /// (sample 0 at 0) to the terrain's, centred on its entity.
+    fn of(w: &og_worldgen::terrain::Waters, size: [f32; 2]) -> Water {
+        let [ox, oz] = [size[0] * 0.5, size[1] * 0.5];
+        let mut out = Water::default();
+        for (k, line) in w.rivers.iter().enumerate() {
+            for p in line {
+                out.rivers.push(format::TerrainRiverRow {
+                    river: k as u32,
+                    x: p.x - ox,
+                    z: p.z - oz,
+                    level: p.level,
+                    width: p.width,
+                    depth: p.depth,
+                    speed: p.speed,
+                    white: p.white,
+                });
+            }
+        }
+        for (k, l) in w.lakes.iter().enumerate() {
+            let (positions, indices) = w.lake_mesh(k);
+            out.lakes.push(format::TerrainLakeRow {
+                level: l.level,
+                area: l.area,
+                depth: l.depth,
+                vertex_start: out.vertices.len() as u32,
+                vertex_count: positions.len() as u32,
+                index_start: out.indices.len() as u32,
+                index_count: indices.len() as u32,
+            });
+            out.vertices
+                .extend(positions.iter().map(|p| format::TerrainLakeVertexRow {
+                    x: p[0] - ox,
+                    y: p[1],
+                    z: p[2] - oz,
+                }));
+            out.indices.extend(indices);
+        }
+        out
+    }
+
+    /// The river count.
+    pub fn river_count(&self) -> u32 {
+        self.rivers.last().map_or(0, |r| r.river + 1)
+    }
+
+    fn write(&self, blob: &mut BlobWriter) {
+        blob.table(
+            "rivers",
+            &self.rivers,
+            format::row_hash::<format::TerrainRiverRow>(),
+        )
+        .table(
+            "lakes",
+            &self.lakes,
+            format::row_hash::<format::TerrainLakeRow>(),
+        )
+        .table(
+            "lake_vertices",
+            &self.vertices,
+            format::row_hash::<format::TerrainLakeVertexRow>(),
+        )
+        .raw(
+            "lake_indices",
+            self.indices
+                .iter()
+                .flat_map(|i| i.to_le_bytes())
+                .collect::<Vec<u8>>(),
+            16,
+        );
+    }
+
+    fn read(blob: &og_blob::Blob) -> Option<Water> {
+        Some(Water {
+            rivers: blob
+                .table("rivers", format::row_hash::<format::TerrainRiverRow>())
+                .ok()?
+                .into_owned(),
+            lakes: blob
+                .table("lakes", format::row_hash::<format::TerrainLakeRow>())
+                .ok()?
+                .into_owned(),
+            vertices: blob
+                .table(
+                    "lake_vertices",
+                    format::row_hash::<format::TerrainLakeVertexRow>(),
+                )
+                .ok()?
+                .into_owned(),
+            indices: blob
+                .raw("lake_indices")
+                .ok()?
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| u32::from_le_bytes(*b))
+                .collect(),
+        })
+    }
 }
 
 impl Field {
@@ -483,10 +596,15 @@ impl Field {
             } else {
                 None
             };
+            let water = r.bool()?;
             r.finish()?;
-            Ok((columns, rows, size, exr, generated, control))
+            Ok((columns, rows, size, exr, generated, control, water))
         };
-        let (columns, rows, size, exr, generated, control) = meta().ok()?;
+        let (columns, rows, size, exr, generated, control, water) = meta().ok()?;
+        let water = match water {
+            true => Some(Water::read(&blob)?),
+            false => None,
+        };
         let heights: Vec<f32> = blob
             .raw("heights")
             .ok()?
@@ -518,6 +636,7 @@ impl Field {
             size,
             exr,
             generated,
+            water,
         })
     }
 
@@ -543,6 +662,7 @@ impl Field {
             w.u32(c.width);
             w.u32(c.height);
         }
+        w.bool(self.water.is_some());
         let mut blob = BlobWriter::new(SURFACE_TYPE_HASH, hash);
         blob.raw("meta", meta, 16).raw(
             "heights",
@@ -560,6 +680,9 @@ impl Field {
         }
         if let Some(t) = &self.settled {
             blob.raw("settled", og_api::wire::encode_value(t), 16);
+        }
+        if let Some(w) = &self.water {
+            w.write(&mut blob);
         }
         let dir = path.parent().expect("under SURFACE_DIR");
         std::fs::create_dir_all(dir)?;
@@ -702,6 +825,7 @@ pub(crate) fn field(
                 exr: false,
                 generated: Some((d.sea, made.river_length)),
                 settled,
+                water: made.water.as_ref().map(|w| Water::of(w, size)),
             },
             &doc.edits,
             stage,
@@ -720,6 +844,7 @@ pub(crate) fn field(
             exr: map.exr,
             generated: None,
             settled: None,
+            water: None,
         },
         &doc.edits,
         stage,
@@ -924,6 +1049,7 @@ pub(crate) fn cook_terrain(
         .collect();
     let (albedo_array_at, albedo_array_len) = put(&doc.albedo_array);
     let (normal_array_at, normal_array_len) = put(&doc.normal_array);
+    let water = source.water.unwrap_or_default();
     let meta = format::TerrainMeta {
         size_x: size[0],
         size_z: size[1],
@@ -954,6 +1080,8 @@ pub(crate) fn cook_terrain(
         river_length,
         holes: hole_cells,
         control_pages: layout.pages,
+        rivers: water.river_count(),
+        lakes: water.lakes.len() as u32,
     };
     let mut w = BlobWriter::new(format::Terrain::type_hash(), stamp);
     w.table("meta", &[meta], format::row_hash::<format::TerrainMeta>())
@@ -970,6 +1098,7 @@ pub(crate) fn cook_terrain(
         .raw("strings", strings.into_bytes(), 16)
         .raw("heights", packed, 16)
         .raw("control", control_packed, 16);
+    water.write(&mut w);
     let mut notes = vec![format!(
         "terrain: {columns} × {rows} samples over {} × {} m, heights {lo_all:.2} to {hi_all:.2} m, {} tiles of {} quads in {} levels, {} layer(s){}",
         size[0],
@@ -995,11 +1124,13 @@ pub(crate) fn cook_terrain(
     }
     if let Some(g) = &doc.generate {
         notes.push(format!(
-            "generated: seed {}, {} stage(s), {}{} m of rivers",
+            "generated: seed {}, {} stage(s), {}{} river(s) over {} m, {} lake(s)",
             g.seed,
             g.stages.len(),
             sea.map_or(String::new(), |s| format!("sea at {s} m, ")),
-            river_length.round()
+            water.river_count(),
+            river_length.round(),
+            water.lakes.len()
         ));
     }
     if let Some(t) = &source.settled {

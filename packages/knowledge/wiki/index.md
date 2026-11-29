@@ -93,6 +93,7 @@ Field units the docs and Tune use.
 | `rpm` | revolutions per minute |
 | `perSecond` | a rate per second: the fraction of a value that decays in one second |
 | `kgPerM3` | kilograms per cubic metre (per square metre in the 2D profile) |
+| `m2` | square metres |
 | `m3` | cubic metres |
 | `pascal` | pascals: newtons per square metre, a stress |
 | `newtonSecondPerM2` | newton-seconds per square metre: an impulse spread over an area |

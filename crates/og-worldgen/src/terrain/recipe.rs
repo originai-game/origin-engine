@@ -2,11 +2,12 @@
 //! lists them, each a node of the stage graph, so a cache skips every step
 //! before the first one that changed.
 
+use super::water::{self, Lake, RiverPoint, Water, Waters};
 use super::{
-    Biome, Generated, Mask, Moisture, NoiseSource, Rivers, biome_page, constraints, flow, moisture,
-    noise, rivers, shore, terraces,
+    Biome, Generated, Mask, Moisture, NoiseSource, biome_page, constraints, flow, moisture, noise,
+    shore, terraces,
 };
-use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store};
+use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store, Table};
 use crate::region::{Field, Lattice, Region};
 use crate::simulate::{self, Fluvial, Thermal};
 use og_core::hash::StableHasher;
@@ -38,7 +39,8 @@ pub enum Source {
 }
 
 /// One step of a recipe. Each reads the heights the step before it wrote;
-/// `Rivers` and `Biomes` also read the flow of the latest `Flow` step.
+/// `Water` and `Biomes` also read the flow of the latest `Flow` step, and
+/// `Biomes` the distance to the water of the `Water` step before it.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     /// Fluvial erosion over the whole terrain (its edge and the sea are
@@ -58,7 +60,11 @@ pub enum Step {
     },
     /// Routes the heights as they stand to the edge and the sea.
     Flow,
-    Rivers(Rivers),
+    /// Lakes and rivers on the latest flow, their channels carved
+    /// ([`water`]). At most one, and no step after it changes the ground
+    /// but roads, which bridge its rivers or ford them in their beds, and
+    /// plots, which keep clear of its water.
+    Water(Water),
     /// Limits the heights to `[low, high]` metres.
     Clamp([f32; 2]),
     Channels(Vec<constraints::Channel>),
@@ -97,7 +103,7 @@ impl Step {
             Step::Terraces { .. } => "terraces",
             Step::Shore { .. } => "shore",
             Step::Flow => "flow",
-            Step::Rivers(_) => "rivers",
+            Step::Water(_) => "water",
             Step::Clamp(_) => "clamp",
             Step::Channels(_) => "channels",
             Step::Preserve { .. } => "preserve",
@@ -123,6 +129,8 @@ pub struct Outputs {
     pub sites: Vec<Port>,
     /// Each plots step's mask, its plots (a table) and the layer it paints.
     pub plots: Vec<(Port, Port, Option<u32>)>,
+    /// The water step's rivers, lakes and lake map.
+    pub water: Option<[Port; 3]>,
 }
 
 impl Recipe {
@@ -212,8 +220,23 @@ impl Recipe {
             }
         }
         let mut flowed = false;
+        let mut watered = false;
         for (i, step) in self.steps.iter().enumerate() {
             let at = |key: &str| format!("stages[{i}].{key}");
+            let ground = !matches!(
+                step,
+                Step::Flow
+                    | Step::Water(_)
+                    | Step::Biomes { .. }
+                    | Step::Roads { .. }
+                    | Step::Plots { .. }
+            );
+            if watered && ground {
+                return Err(format!(
+                    "stages[{i}]: {} changes the ground under the water; list it before the water stage",
+                    step.kind()
+                ));
+            }
             match step {
                 Step::Erosion(e) => e.check().map_err(|e| format!("stages[{i}]: {e}"))?,
                 Step::Thermal(t) => {
@@ -233,15 +256,31 @@ impl Recipe {
                     number(&at("width"), *width, 0.0, 1e6)?;
                 }
                 Step::Flow => flowed = true,
-                Step::Rivers(r) => {
+                Step::Water(w) => {
                     if !flowed {
                         return Err(format!(
-                            "stages[{i}]: rivers read flow; list a flow stage before them"
+                            "stages[{i}]: water reads flow; list a flow stage before it"
                         ));
                     }
-                    whole(&at("threshold"), r.threshold, 1, u32::MAX)?;
-                    number(&at("depth"), r.depth, 0.0, 1e6)?;
-                    number(&at("width"), r.width, 0.0, 1e6)?;
+                    if watered {
+                        return Err(format!("stages[{i}]: a terrain has one water stage"));
+                    }
+                    watered = true;
+                    for (key, v, lo, hi) in [
+                        ("source", w.source, 1e-3, 1e12),
+                        ("width", w.width, 1e-3, 1e4),
+                        ("maxWidth", w.max_width, w.width, 1e4),
+                        ("depth", w.depth, 1e-3, 1e3),
+                        ("maxDepth", w.max_depth, w.depth, 1e3),
+                        ("bank", w.bank, 0.0, 1e4),
+                        ("freeboard", w.freeboard, 0.0, 1e3),
+                        ("roughness", w.roughness, 1e-3, 1.0),
+                        ("minLength", w.min_length, 0.0, 1e7),
+                        ("lakeDepth", w.lake_depth, 0.0, 1e4),
+                        ("lakeArea", w.lake_area, 0.0, 1e12),
+                    ] {
+                        number(&at(key), v, lo, hi)?;
+                    }
                 }
                 Step::Clamp(r) => range(&at("minHeight..maxHeight"), *r)?,
                 Step::Channels(c) => {
@@ -310,12 +349,14 @@ impl Recipe {
                             ("altitudeFade", b.altitude_fade, 1e6),
                             ("slopeFade", b.slope_fade, 90.0),
                             ("moistureFade", b.moisture_fade, 1.0),
+                            ("waterFade", b.water_fade, 1e6),
                         ] {
                             number(&at(key), v, 0.0, hi)?;
                         }
                         range(&at("altitude"), b.altitude)?;
                         range(&at("slope"), b.slope)?;
                         range(&at("moisture"), b.moisture)?;
+                        range(&at("water"), b.water)?;
                     }
                 }
             }
@@ -340,6 +381,8 @@ impl Recipe {
         let original = g.port(source, "heights")?;
         let mut heights = original;
         let mut flowed: Option<[Port; 4]> = None;
+        let mut water = None;
+        let mut shore = None;
         let mut control = Vec::new();
         let mut lengths = Vec::new();
         let mut roads = Vec::new();
@@ -379,10 +422,16 @@ impl Recipe {
                     ]);
                     continue;
                 }
-                Step::Rivers(r) => {
-                    let [d, o, a, f] = needs_flow()?;
-                    let at = g.add(RiversStage { sea, rivers: *r }, &[heights, d, o, a, f])?;
+                Step::Water(w) => {
+                    let [d, o, a, _] = needs_flow()?;
+                    let at = g.add(WaterStage { sea, water: *w }, &[heights, d, o, a])?;
                     lengths.push(g.port(at, "length")?);
+                    water = Some([
+                        g.port(at, "rivers")?,
+                        g.port(at, "lakes")?,
+                        g.port(at, "lakemap")?,
+                    ]);
+                    shore = Some(g.port(at, "shore")?);
                     at
                 }
                 Step::Clamp(range) => g.add(ClampStage(*range), &[heights])?,
@@ -416,24 +465,20 @@ impl Recipe {
                         .collect();
                     r.sea = sea;
                     let wet = r.ford_at > 0.0 || r.deep_at > 0.0;
-                    let at = match flowed.filter(|_| wet) {
-                        Some([_, _, a, _]) => g.add(
-                            RoadsStage {
-                                roads: r,
-                                half,
-                                rivers: true,
-                            },
-                            &[heights, a],
-                        )?,
-                        None => g.add(
-                            RoadsStage {
-                                roads: r,
-                                half,
-                                rivers: false,
-                            },
-                            &[heights],
-                        )?,
-                    };
+                    let gathered = flowed.filter(|_| wet).map(|[_, _, a, _]| a);
+                    let standing = water.zip(shore).map(|([_, _, m], s)| [m, s]);
+                    let mut inputs = vec![heights];
+                    inputs.extend(gathered);
+                    inputs.extend(standing.iter().flatten());
+                    let at = g.add(
+                        RoadsStage {
+                            roads: r,
+                            half,
+                            rivers: gathered.is_some(),
+                            standing: standing.is_some(),
+                        },
+                        &inputs,
+                    )?;
                     roads.push((g.port(at, "weight")?, g.port(at, "lines")?, *layer));
                     sites.push(g.port(at, "sites")?);
                     laid = Some([
@@ -460,6 +505,13 @@ impl Recipe {
                         &[a],
                     )?;
                     let m = g.port(m, "moisture")?;
+                    let w = match shore {
+                        Some(p) => p,
+                        None => {
+                            let at = g.add(DryStage, &[])?;
+                            g.port(at, "shore")?
+                        }
+                    };
                     let pages = rules
                         .iter()
                         .map(|b| (b.layer as usize).min(MAX_TERRAIN_LAYERS - 1) / 4 + 1)
@@ -471,7 +523,7 @@ impl Recipe {
                                 page: page as u32,
                                 rules: rules.clone(),
                             },
-                            &[heights, m],
+                            &[heights, m, w],
                         )?;
                         control.push(g.port(at, "control")?);
                     }
@@ -489,6 +541,7 @@ impl Recipe {
                 roads,
                 sites,
                 plots,
+                water,
             },
         ))
     }
@@ -514,6 +567,7 @@ impl Recipe {
         for (m, p, _) in &out.plots {
             wanted.extend([*m, *p]);
         }
+        wanted.extend(out.water.iter().flatten());
         let eval = g.eval_observed(
             &self.lattice(),
             self.region(),
@@ -584,6 +638,18 @@ impl Recipe {
             }
             plots.extend(super::Plot::from_table(&table));
         }
+        let water = match out.water {
+            Some(_) => {
+                let (r, l, m) = (layers.next(), layers.next(), layers.next());
+                match (r, l, m) {
+                    (Some(Layer::Table(r)), Some(Layer::Table(l)), Some(Layer::U32(m))) => Some(
+                        decode_waters(&r, &l, m.data, &self.lattice(), self.region())?,
+                    ),
+                    _ => return Err("the water stage's outputs are not its tables".into()),
+                }
+            }
+            None => None,
+        };
         if control.is_some() {
             stage("biomes", &heights);
         }
@@ -594,6 +660,7 @@ impl Recipe {
             roads,
             sites,
             plots,
+            water,
         })
     }
 }
@@ -846,39 +913,147 @@ impl Stage for FlowStage {
     }
 }
 
-struct RiversStage {
+struct WaterStage {
     sea: Option<f32>,
-    rivers: Rivers,
+    water: Water,
 }
 
-impl Stage for RiversStage {
+const RIVER_COLUMNS: [&str; 8] = [
+    "river", "x", "z", "level", "width", "depth", "speed", "white",
+];
+const LAKE_COLUMNS: [&str; 3] = ["level", "area", "depth"];
+
+fn table(columns: &[&str], data: Vec<u32>) -> Layer {
+    Layer::Table(Table {
+        columns: columns.iter().map(|c| (*c).to_string()).collect(),
+        data,
+    })
+}
+
+/// The water stage's tables back as its rivers and lakes.
+fn decode_waters(
+    rivers: &Table,
+    lakes: &Table,
+    lake_map: Vec<u32>,
+    lattice: &Lattice,
+    region: Region,
+) -> Result<Waters, String> {
+    if rivers.columns.len() != RIVER_COLUMNS.len() || lakes.columns.len() != LAKE_COLUMNS.len() {
+        return Err("the water stage's tables have the wrong columns".into());
+    }
+    let f = f32::from_bits;
+    let mut out: Vec<Vec<RiverPoint>> = Vec::new();
+    for row in rivers.data.as_chunks::<{ RIVER_COLUMNS.len() }>().0 {
+        let k = row[0] as usize;
+        if k >= out.len() {
+            out.resize_with(k + 1, Vec::new);
+        }
+        out[k].push(RiverPoint {
+            x: f(row[1]),
+            z: f(row[2]),
+            level: f(row[3]),
+            width: f(row[4]),
+            depth: f(row[5]),
+            speed: f(row[6]),
+            white: f(row[7]),
+        });
+    }
+    Ok(Waters {
+        rivers: out,
+        lakes: lakes
+            .data
+            .as_chunks::<{ LAKE_COLUMNS.len() }>()
+            .0
+            .iter()
+            .map(|r| Lake {
+                level: f(r[0]),
+                area: f(r[1]),
+                depth: f(r[2]),
+            })
+            .collect(),
+        lake_map,
+        columns: region.columns(),
+        rows: region.rows(),
+        cell: [lattice.spacing[0] as f32, lattice.spacing[1] as f32],
+    })
+}
+
+impl Stage for WaterStage {
     slots!(
-        "rivers",
-        ["heights", "downstream", "order", "gathered", "filled"],
-        ["heights", "length"],
+        "water",
+        ["heights", "downstream", "order", "gathered"],
+        ["heights", "rivers", "lakes", "lakemap", "shore", "length"],
         Reach::Global
     );
     fn params(&self, h: &mut StableHasher) {
         option(h, self.sea);
-        let Rivers {
-            threshold,
-            depth,
+        let Water {
+            source,
             width,
-        } = self.rivers;
-        h.write_u32(threshold);
-        float(h, &[depth, width]);
+            max_width,
+            depth,
+            max_depth,
+            bank,
+            freeboard,
+            roughness,
+            min_length,
+            lake_depth,
+            lake_area,
+        } = self.water;
+        float(
+            h,
+            &[
+                source, width, max_width, depth, max_depth, bank, freeboard, roughness, min_length,
+                lake_depth, lake_area,
+            ],
+        );
     }
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
-        let mut v = i[0].f32()?.data.clone();
+        let v = &i[0].f32()?.data;
         let (cols, rows) = (cx.region.columns(), cx.region.rows());
         let routed = (
             u32s(i[1], "downstream")?,
             u32s(i[2], "order")?,
             i[3].f32()?.data.as_slice(),
-            i[4].f32()?.data.as_slice(),
         );
-        let length = rivers(&mut v, cols, rows, cell(cx), self.sea, &self.rivers, routed);
-        Ok(vec![heights(cx, v), Layer::Number(f64::from(length))])
+        let made = water::water(v, cols, rows, cell(cx), self.sea, &self.water, routed);
+        let mut rivers = Vec::new();
+        for (k, line) in made.waters.rivers.iter().enumerate() {
+            for p in line {
+                rivers.push(k as u32);
+                rivers.extend(
+                    [p.x, p.z, p.level, p.width, p.depth, p.speed, p.white].map(f32::to_bits),
+                );
+            }
+        }
+        let lakes = made
+            .waters
+            .lakes
+            .iter()
+            .flat_map(|l| [l.level, l.area, l.depth].map(f32::to_bits))
+            .collect();
+        Ok(vec![
+            heights(cx, made.heights),
+            table(&RIVER_COLUMNS, rivers),
+            table(&LAKE_COLUMNS, lakes),
+            Layer::U32(Field {
+                region: cx.region,
+                data: made.waters.lake_map,
+            }),
+            heights(cx, made.shore),
+            Layer::Number(f64::from(made.length)),
+        ])
+    }
+}
+
+/// The distance to water where no water stage ran: everywhere far.
+struct DryStage;
+
+impl Stage for DryStage {
+    slots!("dry", [], ["shore"], Reach::Local(0));
+    fn params(&self, _: &mut StableHasher) {}
+    fn run(&self, cx: &Context, _: &[&Layer]) -> Result<Vec<Layer>, String> {
+        Ok(vec![heights(cx, vec![1.0e6; cx.region.len()])])
     }
 }
 
@@ -1018,7 +1193,7 @@ impl Stage for BiomesStage {
     // Slopes clamp at the region's edge, so global.
     slots!(
         "biomes",
-        ["heights", "moisture"],
+        ["heights", "moisture", "shore"],
         ["control"],
         Reach::Global
     );
@@ -1034,6 +1209,8 @@ impl Stage for BiomesStage {
             slope_fade,
             moisture,
             moisture_fade,
+            water,
+            water_fade,
         } in &self.rules
         {
             h.write_u32(layer);
@@ -1050,6 +1227,9 @@ impl Stage for BiomesStage {
                     moisture[0],
                     moisture[1],
                     moisture_fade,
+                    water[0],
+                    water[1],
+                    water_fade,
                 ],
             );
         }
@@ -1060,6 +1240,7 @@ impl Stage for BiomesStage {
             self.page as usize,
             i[0].f32()?,
             i[1].f32()?,
+            i[2].f32()?,
             cell(cx),
         );
         Ok(vec![Layer::Rgba8(Field {
@@ -1076,6 +1257,10 @@ struct RoadsStage {
     half: [f64; 2],
     /// It reads the latest flow's gathered samples.
     rivers: bool,
+    /// It reads the water stage's lake map and distance to water: lakes
+    /// are deep, river beds at least fordable, and no site or plot stands
+    /// in them.
+    standing: bool,
 }
 
 impl Stage for RoadsStage {
@@ -1083,10 +1268,11 @@ impl Stage for RoadsStage {
         "roads"
     }
     fn reads(&self) -> &'static [&'static str] {
-        if self.rivers {
-            &["heights", "gathered"]
-        } else {
-            &["heights"]
+        match (self.rivers, self.standing) {
+            (true, true) => &["heights", "gathered", "lakemap", "shore"],
+            (true, false) => &["heights", "gathered"],
+            (false, true) => &["heights", "lakemap", "shore"],
+            (false, false) => &["heights"],
         }
     }
     fn writes(&self) -> &'static [&'static str] {
@@ -1107,7 +1293,7 @@ impl Stage for RoadsStage {
             section,
             smooth,
         } = &self.roads;
-        h.write_u32(u32::from(self.rivers));
+        h.write_u32(u32::from(self.rivers) | u32::from(self.standing) << 1);
         h.write_u64(points.len() as u64);
         for p in points {
             h.write_u64(p[0].to_bits());
@@ -1198,7 +1384,32 @@ impl Stage for RoadsStage {
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
         let mut heights = i[0].f32()?.clone();
         let gathered = if self.rivers { Some(i[1].f32()?) } else { None };
-        let done = self.roads.run(cx.lattice, &mut heights, gathered)?;
+        let standing = if self.standing {
+            let k = 1 + usize::from(self.rivers);
+            let lakes = u32s(i[k], "lakemap")?;
+            let shore = i[k + 1].f32()?;
+            Some(Field {
+                region: shore.region,
+                data: lakes
+                    .iter()
+                    .zip(&shore.data)
+                    .map(|(&l, &d)| {
+                        if l != 0 {
+                            crate::road::DEEP
+                        } else if d <= 0.0 {
+                            crate::road::FORD
+                        } else {
+                            crate::road::DRY
+                        }
+                    })
+                    .collect(),
+            })
+        } else {
+            None
+        };
+        let done = self
+            .roads
+            .run(cx.lattice, &mut heights, gathered, standing.as_ref())?;
         let blocked = Field {
             region: done.blocked.region,
             data: done.blocked.data.iter().map(|&b| u8::from(b)).collect(),

@@ -1,7 +1,7 @@
 //! Procedural terrain heightfield and biome control-map generator:
 //! fractal Perlin noise with domain warp, island or ridge mask, fluvial
-//! and thermal erosion ([`crate::simulate`]), terraces, a sea level with its shore flattened, rivers carved
-//! where flow gathers, and biome rules writing the control map.
+//! and thermal erosion ([`crate::simulate`]), terraces, a sea level with its shore flattened, lakes
+//! and rivers where the water gathers ([`water`]), and biome rules writing the control map.
 //!
 //! **Determinism.** Every step uses only IEEE-exact arithmetic (`+`, `-`,
 //! `*`, `/`, `sqrt`, `floor`, `min`, `max`, comparisons) and integer
@@ -19,9 +19,11 @@ use crate::region::{Field, Lattice};
 
 mod constraints;
 mod recipe;
+mod water;
 pub use crate::road::Roads;
 pub use constraints::Channel;
 pub use recipe::{Outputs, Recipe, Source, Step};
+pub use water::{Lake, RiverPoint, Water, Waters};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Mask {
@@ -46,23 +48,6 @@ pub struct NoiseSource {
     pub gain: f32,
     pub warp: f32,
     pub mask: Mask,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Rivers {
-    pub threshold: u32,
-    pub depth: f32,
-    pub width: f32,
-}
-
-impl Default for Rivers {
-    fn default() -> Self {
-        Rivers {
-            threshold: 400,
-            depth: 2.0,
-            width: 6.0,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -99,6 +84,10 @@ pub struct Biome {
     pub slope_fade: f32,
     pub moisture: [f32; 2],
     pub moisture_fade: f32,
+    /// Metres from the nearest water (the latest water stage's rivers,
+    /// lakes and sea; 1e6 without one).
+    pub water: [f32; 2],
+    pub water_fade: f32,
 }
 
 impl Default for Biome {
@@ -112,6 +101,8 @@ impl Default for Biome {
             slope_fade: 4.0,
             moisture: [0.0, 1.0],
             moisture_fade: 0.1,
+            water: [0.0, 1.0e6],
+            water_fade: 1.0,
         }
     }
 }
@@ -125,8 +116,10 @@ pub struct Generated {
     /// layers, enough pages for the highest layer a biome writes), with
     /// biomes.
     pub control: Option<Vec<u8>>,
-    /// The rivers' length in metres (sample to downstream sample).
+    /// The rivers' length in metres along their centrelines.
     pub river_length: f32,
+    /// The latest water stage's rivers and lakes.
+    pub water: Option<Waters>,
     /// The roads its roads stages laid.
     pub roads: Vec<Road>,
     /// The sites its roads stages chose: terrain-centred x, z and score.
@@ -462,94 +455,6 @@ fn shore(h: &mut [f32], sea: f32, width: f32) {
     }
 }
 
-/// Rivers carved where the flow gathers at least `threshold` samples above
-/// the sea; answers their length in metres (sample to downstream sample).
-#[allow(clippy::too_many_arguments)]
-fn rivers(
-    h: &mut [f32],
-    cols: usize,
-    rows: usize,
-    cell: [f32; 2],
-    sea: Option<f32>,
-    rv: &Rivers,
-    (downstream, order, gathered, filled): (&[u32], &[u32], &[f32], &[f32]),
-) -> f32 {
-    let n = h.len();
-    let sea = sea.unwrap_or(f32::MIN);
-    let threshold = rv.threshold.max(1);
-    let is_river: Vec<bool> = (0..n)
-        .map(|i| {
-            // Water filled deeper than the river's bed over the ground is
-            // a lake: its straight route to the pour point is not carved.
-            gathered[i] >= threshold as f32
-                && h[i] >= sea
-                && downstream[i] != NONE
-                && filled[i] - h[i] <= rv.depth
-        })
-        .collect();
-    let full = |i: usize| (gathered[i] / (threshold as f32 * 8.0)).min(1.0).sqrt();
-    // Each river sample's bed, then lowered so it falls downstream.
-    let mut bed: Vec<f32> = h.to_vec();
-    for &i in order {
-        let i = i as usize;
-        if is_river[i] {
-            bed[i] = bed[i].min(h[i] - rv.depth * full(i));
-            let d = downstream[i] as usize;
-            bed[d] = bed[d].min((bed[i] - RIVER_EPS).min(bed[i].next_down()));
-        }
-    }
-    // Carved across: a parabola from the bed to the ground at half the width.
-    let ground = h.to_vec();
-    for &i in order {
-        let i = i as usize;
-        if !is_river[i] {
-            continue;
-        }
-        let half = (rv.width * 0.5 * full(i)).max(cell[0].min(cell[1]) * 0.5);
-        let (rc, rr) = (
-            (half / cell[0]).floor() as i32,
-            (half / cell[1]).floor() as i32,
-        );
-        let (c0, r0) = ((i % cols) as i32, (i / cols) as i32);
-        for dr in -rr..=rr {
-            for dc in -rc..=rc {
-                let (c, r) = (c0 + dc, r0 + dr);
-                if c < 0 || r < 0 || c >= cols as i32 || r >= rows as i32 {
-                    continue;
-                }
-                let (x, z) = (dc as f32 * cell[0], dr as f32 * cell[1]);
-                let t = (x * x + z * z) / (half * half);
-                if t > 1.0 {
-                    continue;
-                }
-                let q = r as usize * cols + c as usize;
-                let carved = bed[i] + (ground[q] - bed[i]).max(0.0) * t;
-                h[q] = h[q].min(carved);
-            }
-        }
-    }
-    // Every river sample above the next one down, to the sea.
-    for &i in order {
-        let i = i as usize;
-        if is_river[i] {
-            let d = downstream[i] as usize;
-            h[d] = h[d].min((h[i] - RIVER_EPS).min(h[i].next_down()));
-        }
-    }
-    let mut length = 0.0f32;
-    for i in 0..n {
-        if is_river[i] {
-            let d = downstream[i] as usize;
-            let (dc, dr) = (
-                (d % cols) as f32 - (i % cols) as f32,
-                (d / cols) as f32 - (i / cols) as f32,
-            );
-            length += (dc * dc * cell[0] * cell[0] + dr * dr * cell[1] * cell[1]).sqrt();
-        }
-    }
-    length
-}
-
 /// The routed flow: each sample's downstream neighbour (steepest descent
 /// over the field with its depressions filled, priority flood with ε from
 /// the edge and the sea), the samples from the highest filled height down,
@@ -691,8 +596,8 @@ fn moisture(
 }
 
 /// One page of the biomes' control map (layers `4 · page` to `4 · page +
-/// 3`): each rule a biome over the height, slope (degrees) and moisture
-/// fields ([`crate::classify::biomes`]), so a layer's channel is the share
+/// 3`): each rule a biome over the height, slope (degrees), moisture and
+/// distance-to-water fields ([`crate::classify::biomes`]), so a layer's channel is the share
 /// of all the rules that paint it (the shares sum to 1 where any rule
 /// reaches; all 0 where none does).
 fn biome_page(
@@ -700,6 +605,7 @@ fn biome_page(
     page: usize,
     height: &Field<f32>,
     moisture: &Field<f32>,
+    water: &Field<f32>,
     cell: [f32; 2],
 ) -> Vec<[u8; 4]> {
     use crate::classify::{self, Band, Rule};
@@ -727,12 +633,17 @@ fn biome_page(
                     range: b.moisture,
                     fade: b.moisture_fade,
                 },
+                Band {
+                    input: 3,
+                    range: b.water,
+                    fade: b.water_fade,
+                },
             ],
         })
         .collect();
     // The recipe's check validated every rule's numbers.
     let shares =
-        classify::biomes(&[height, &slope, moisture], &table).expect("checked biome rules");
+        classify::biomes(&[height, &slope, moisture, water], &table).expect("checked biome rules");
     let mut weights = vec![[0.0f32; 4]; height.data.len()];
     for (b, share) in rules.iter().zip(&shares) {
         let k = (b.layer as usize).min(MAX_TERRAIN_LAYERS - 1);

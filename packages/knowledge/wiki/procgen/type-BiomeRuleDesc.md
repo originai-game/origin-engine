@@ -23,6 +23,9 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `moistureMin` | `number` | `0` | 0 … 1 | — | — | Minimum moisture (0 to 1). |
 | `moistureMax` | `number` | `1` | 0 … 1 | — | — | Maximum moisture (0 to 1). |
 | `moistureFade` | `number` | `0.1` | 0 … 1 | — | — | Fade band outside moisture range. |
+| `waterMin` | `number` | `0` | ≥ 0 | `m` | — | The nearest distance to water (a river, a lake or the sea of the water stage before the biomes; with none, everywhere is 1000000 m away): 0 to 2 paints a wet bank. |
+| `waterMax` | `number` | `1000000` | ≥ 0 | `m` | — | The farthest distance to water. |
+| `waterFade` | `number` | `1` | 0 … 1000000 | `m` | — | Fade band outside the water distance range. |
 
 ```rust
 /// One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index.
@@ -81,7 +84,22 @@ pub struct BiomeRuleDesc {
     #[og::min(0)]
     #[og::max(1)]
     pub moistureFade: f32,
+    /// The nearest distance to water (a river, a lake or the sea of the water stage before the biomes; with none, everywhere is 1000000 m away): 0 to 2 paints a wet bank.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub waterMin: f32,
+    /// The farthest distance to water.
+    #[og::default(1000000)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub waterMax: f32,
+    /// Fade band outside the water distance range.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub waterFade: f32,
 }
 ```
 
-<sub>Module `procgen` line 976</sub>
+<sub>Module `procgen` line 1025</sub>

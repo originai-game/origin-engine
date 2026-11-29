@@ -777,6 +777,10 @@ row!(
         /// layers; each tile's control texels hold them one after the
         /// other).
         control_pages: u32,
+        /// A generated terrain's rivers and lakes (its `rivers` and
+        /// `lakes` sections).
+        rivers: u32,
+        lakes: u32,
     }
 );
 
@@ -863,9 +867,52 @@ impl BlobKind for InstanceSet {
     }
 }
 
+row!(
+    /// One point of a generated river's centreline (the water stage's), in
+    /// metres about the terrain's centre: the river it belongs to (rivers
+    /// numbered from 0, each's points in order from its source down), the
+    /// water's level, width as drawn, depth mid-stream, current mid-stream
+    /// (m/s) and how white it breaks (0 to 1).
+    TerrainRiverRow, "og.Terrain.river" {
+        river: u32,
+        x: f32,
+        z: f32,
+        level: f32,
+        width: f32,
+        depth: f32,
+        speed: f32,
+        white: f32,
+    }
+);
+
+row!(
+    /// One generated lake: its level, surface (m²) and deepest point below
+    /// the level, and its surface's triangles: `lake_vertices` rows from
+    /// `vertex_start` and `lake_indices` u32s from `index_start`.
+    TerrainLakeRow, "og.Terrain.lake" {
+        level: f32,
+        area: f32,
+        depth: f32,
+        vertex_start: u32,
+        vertex_count: u32,
+        index_start: u32,
+        index_count: u32,
+    }
+);
+
+row!(
+    /// One vertex of a lake's surface, in metres about the terrain's centre.
+    TerrainLakeVertexRow, "og.Terrain.lakeVertex" {
+        x: f32,
+        y: f32,
+        z: f32,
+    }
+);
+
 /// The terrain blob: `meta`, `tiles` with their zlib'd heights in
 /// `heights` and control texels in `control`, `layers` naming textures in
-/// `strings`.
+/// `strings`, and a generated terrain's water: `rivers`, `lakes`,
+/// `lake_vertices` and `lake_indices` (raw little-endian u32s).
 pub struct Terrain;
 impl BlobKind for Terrain {
     const NAME: &'static str = "og.Terrain";
@@ -874,6 +921,9 @@ impl BlobKind for Terrain {
             TerrainMeta::schema(),
             TerrainTileRow::schema(),
             TerrainLayerRow::schema(),
+            TerrainRiverRow::schema(),
+            TerrainLakeRow::schema(),
+            TerrainLakeVertexRow::schema(),
         ]
     }
 }

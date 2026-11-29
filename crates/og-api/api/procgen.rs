@@ -917,25 +917,74 @@ pub struct ThermalErosionDesc {
     pub rate: f32,
 }
 
-/// Drainage-accumulation river carving pass.
+/// The terrain's water on the latest flow: lakes where the ground holds water, rivers down the drainage from where enough ground drains to them, their channels carved with banks, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.
 #[og::desc]
-pub struct RiverCarveDesc {
-    /// Upstream sample count required before carving a channel.
-    #[og::default(400)]
-    #[og::min(1)]
-    pub threshold: u32,
-    /// Maximum carved channel depth.
-    #[og::default(2)]
-    #[og::min(0)]
-    #[og::max(1000000)]
-    #[og::unit(m)]
-    pub depth: f32,
-    /// Half-width of carved river channels.
-    #[og::default(6)]
-    #[og::min(0)]
-    #[og::max(1000000)]
+pub struct TerrainWaterDesc {
+    /// The ground draining to a point before a river starts there.
+    #[og::default(20000)]
+    #[og::min(0.001)]
+    #[og::max(1000000000000)]
+    #[og::unit(m2)]
+    pub source: f32,
+    /// A river's width at its source; it widens as the square root of the ground draining to it (Leopold & Maddock 1953).
+    #[og::default(2.5)]
+    #[og::min(0.001)]
+    #[og::max(10000)]
     #[og::unit(m)]
     pub width: f32,
+    /// The widest a river grows (at least width).
+    #[og::default(40)]
+    #[og::min(0.001)]
+    #[og::max(10000)]
+    #[og::unit(m)]
+    pub maxWidth: f32,
+    /// A river's depth at its source; it deepens as the ground draining to it to the power 0.4.
+    #[og::default(0.5)]
+    #[og::min(0.001)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub depth: f32,
+    /// The deepest a river grows (at least depth).
+    #[og::default(4)]
+    #[og::min(0.001)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub maxDepth: f32,
+    /// The bank's run from the water's edge up to the ground at a river's source, growing with its width; a river cut deep gets a longer bank, never steeper than about 35 degrees.
+    #[og::default(3)]
+    #[og::min(0)]
+    #[og::max(10000)]
+    #[og::unit(m)]
+    pub bank: f32,
+    /// How far the water stands below the lower ground across the river.
+    #[og::default(0.35)]
+    #[og::min(0)]
+    #[og::max(1000)]
+    #[og::unit(m)]
+    pub freeboard: f32,
+    /// Manning's roughness of the channel (s/m^1/3; 0.03 a clean natural channel, 0.05 a weedy, stony one); steep reaches roughen by Jarrett's law. The current follows from it.
+    #[og::default(0.035)]
+    #[og::min(0.001)]
+    #[og::max(1)]
+    pub roughness: f32,
+    /// Headwater streams shorter than this are left out.
+    #[og::default(40)]
+    #[og::min(0)]
+    #[og::max(10000000)]
+    #[og::unit(m)]
+    pub minLength: f32,
+    /// The shallowest basin kept as a lake, at its deepest; shallower ones the rivers cut through.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(10000)]
+    #[og::unit(m)]
+    pub lakeDepth: f32,
+    /// The smallest basin kept as a lake.
+    #[og::default(600)]
+    #[og::min(0)]
+    #[og::max(1000000000000)]
+    #[og::unit(m2)]
+    pub lakeArea: f32,
 }
 
 /// Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1.
@@ -1029,6 +1078,21 @@ pub struct BiomeRuleDesc {
     #[og::min(0)]
     #[og::max(1)]
     pub moistureFade: f32,
+    /// The nearest distance to water (a river, a lake or the sea of the water stage before the biomes; with none, everywhere is 1000000 m away): 0 to 2 paints a wet bank.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub waterMin: f32,
+    /// The farthest distance to water.
+    #[og::default(1000000)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub waterMax: f32,
+    /// Fade band outside the water distance range.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub waterFade: f32,
 }
 
 /// An authored valley or river centre line in terrain-local xyz metres. The river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch.
@@ -1355,10 +1419,10 @@ pub enum TerrainStage {
     terraces(TerracesDesc),
     /// The shore around the sea level.
     shore(ShoreDesc),
-    /// Routes the heights as they stand (depressions filled) to the edge and the sea. Rivers and biomes read the latest flow; list it again after a step whose drainage they should see.
+    /// Routes the heights as they stand (depressions filled) to the edge and the sea. Water and biomes read the latest flow; list it again after a step whose drainage they should see.
     flow,
-    /// Rivers carved along the latest flow where it gathers enough samples.
-    rivers(RiverCarveDesc),
+    /// Lakes and rivers on the latest flow, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it.
+    water(TerrainWaterDesc),
     /// The heights limited to a range.
     clamp(ClampDesc),
     /// Authored channels.
@@ -1393,7 +1457,7 @@ pub struct TerrainDesc {
     /// Seeds the noise, the erosion's drops and the moisture noise.
     #[og::default(1)]
     pub seed: u32,
-    /// The sea level: shore flattens around it, flow drains into it, rivers stop at it.
+    /// The sea level: shore flattens around it, flow drains into it, rivers run into it.
     #[og::unit(m)]
     pub sea: Option<f32>,
     /// The noise source; absent, the heights given beside the desc are the source.

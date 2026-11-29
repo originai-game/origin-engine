@@ -90,6 +90,10 @@ pub struct perSecond;
 #[og::unit]
 pub struct kgPerM3;
 
+/// square metres
+#[og::unit]
+pub struct m2;
+
 /// cubic metres
 #[og::unit]
 pub struct m3;

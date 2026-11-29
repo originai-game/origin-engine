@@ -27,6 +27,7 @@
     "rpm": "revolutions per minute",
     "perSecond": "a rate per second: the fraction of a value that decays in one second",
     "kgPerM3": "kilograms per cubic metre (per square metre in the 2D profile)",
+    "m2": "square metres",
     "m3": "cubic metres",
     "pascal": "pascals: newtons per square metre, a stress",
     "newtonSecondPerM2": "newton-seconds per square metre: an impulse spread over an area",
@@ -3821,7 +3822,7 @@
         "RidgeMaskDesc",
         "FluvialErosionDesc",
         "ThermalErosionDesc",
-        "RiverCarveDesc",
+        "TerrainWaterDesc",
         "MoistureDesc",
         "BiomeRuleDesc",
         "TerrainChannelDesc",
@@ -22113,35 +22114,98 @@
       },
       "additionalProperties": false
     },
-    "RiverCarveDesc": {
+    "TerrainWaterDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "Drainage-accumulation river carving pass.",
+      "description": "The terrain's water on the latest flow: lakes where the ground holds water, rivers down the drainage from where enough ground drains to them, their channels carved with banks, and each sample's distance to water for the biome rules. The cooked terrain carries the rivers and lakes; an og.Water whose `terrain` is the og.Terrain's entity draws them and floats bodies on them.",
       "type": "object",
       "properties": {
-        "threshold": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "Upstream sample count required before carving a channel.",
-          "default": 400,
-          "minimum": 1
-        },
-        "depth": {
+        "source": {
           "type": "number",
-          "description": "Maximum carved channel depth.",
-          "default": 2,
-          "minimum": 0,
-          "maximum": 1000000,
-          "x-og-unit": "m"
+          "description": "The ground draining to a point before a river starts there.",
+          "default": 20000,
+          "minimum": 0.001,
+          "maximum": 1000000000000,
+          "x-og-unit": "m2"
         },
         "width": {
           "type": "number",
-          "description": "Half-width of carved river channels.",
-          "default": 6,
-          "minimum": 0,
-          "maximum": 1000000,
+          "description": "A river's width at its source; it widens as the square root of the ground draining to it (Leopold & Maddock 1953).",
+          "default": 2.5,
+          "minimum": 0.001,
+          "maximum": 10000,
           "x-og-unit": "m"
+        },
+        "maxWidth": {
+          "type": "number",
+          "description": "The widest a river grows (at least width).",
+          "default": 40,
+          "minimum": 0.001,
+          "maximum": 10000,
+          "x-og-unit": "m"
+        },
+        "depth": {
+          "type": "number",
+          "description": "A river's depth at its source; it deepens as the ground draining to it to the power 0.4.",
+          "default": 0.5,
+          "minimum": 0.001,
+          "maximum": 1000,
+          "x-og-unit": "m"
+        },
+        "maxDepth": {
+          "type": "number",
+          "description": "The deepest a river grows (at least depth).",
+          "default": 4,
+          "minimum": 0.001,
+          "maximum": 1000,
+          "x-og-unit": "m"
+        },
+        "bank": {
+          "type": "number",
+          "description": "The bank's run from the water's edge up to the ground at a river's source, growing with its width; a river cut deep gets a longer bank, never steeper than about 35 degrees.",
+          "default": 3,
+          "minimum": 0,
+          "maximum": 10000,
+          "x-og-unit": "m"
+        },
+        "freeboard": {
+          "type": "number",
+          "description": "How far the water stands below the lower ground across the river.",
+          "default": 0.35,
+          "minimum": 0,
+          "maximum": 1000,
+          "x-og-unit": "m"
+        },
+        "roughness": {
+          "type": "number",
+          "description": "Manning's roughness of the channel (s/m^1/3; 0.03 a clean natural channel, 0.05 a weedy, stony one); steep reaches roughen by Jarrett's law. The current follows from it.",
+          "default": 0.035,
+          "minimum": 0.001,
+          "maximum": 1
+        },
+        "minLength": {
+          "type": "number",
+          "description": "Headwater streams shorter than this are left out.",
+          "default": 40,
+          "minimum": 0,
+          "maximum": 10000000,
+          "x-og-unit": "m"
+        },
+        "lakeDepth": {
+          "type": "number",
+          "description": "The shallowest basin kept as a lake, at its deepest; shallower ones the rivers cut through.",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 10000,
+          "x-og-unit": "m"
+        },
+        "lakeArea": {
+          "type": "number",
+          "description": "The smallest basin kept as a lake.",
+          "default": 600,
+          "minimum": 0,
+          "maximum": 1000000000000,
+          "x-og-unit": "m2"
         }
       },
       "additionalProperties": false
@@ -22282,6 +22346,28 @@
           "default": 0.1,
           "minimum": 0,
           "maximum": 1
+        },
+        "waterMin": {
+          "type": "number",
+          "description": "The nearest distance to water (a river, a lake or the sea of the water stage before the biomes; with none, everywhere is 1000000 m away): 0 to 2 paints a wet bank.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "waterMax": {
+          "type": "number",
+          "description": "The farthest distance to water.",
+          "default": 1000000,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "waterFade": {
+          "type": "number",
+          "description": "Fade band outside the water distance range.",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 1000000,
+          "x-og-unit": "m"
         }
       },
       "additionalProperties": false
@@ -23061,7 +23147,7 @@
           "x-og-payload": "ShoreDesc"
         },
         {
-          "description": "Routes the heights as they stand (depressions filled) to the edge and the sea. Rivers and biomes read the latest flow; list it again after a step whose drainage they should see.",
+          "description": "Routes the heights as they stand (depressions filled) to the edge and the sea. Water and biomes read the latest flow; list it again after a step whose drainage they should see.",
           "type": "object",
           "properties": {
             "kind": {
@@ -23074,42 +23160,105 @@
           "additionalProperties": false
         },
         {
-          "description": "Rivers carved along the latest flow where it gathers enough samples.",
+          "description": "Lakes and rivers on the latest flow, their channels carved. At most one, after every stage that changes the ground but roads and plots, which may follow it: roads bridge or ford its rivers and treat its lakes as deep water, and plots keep clear of it.",
           "type": "object",
           "properties": {
             "kind": {
-              "const": "rivers"
+              "const": "water"
             },
-            "threshold": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 4294967295,
-              "description": "Upstream sample count required before carving a channel.",
-              "default": 400,
-              "minimum": 1
-            },
-            "depth": {
+            "source": {
               "type": "number",
-              "description": "Maximum carved channel depth.",
-              "default": 2,
-              "minimum": 0,
-              "maximum": 1000000,
-              "x-og-unit": "m"
+              "description": "The ground draining to a point before a river starts there.",
+              "default": 20000,
+              "minimum": 0.001,
+              "maximum": 1000000000000,
+              "x-og-unit": "m2"
             },
             "width": {
               "type": "number",
-              "description": "Half-width of carved river channels.",
-              "default": 6,
-              "minimum": 0,
-              "maximum": 1000000,
+              "description": "A river's width at its source; it widens as the square root of the ground draining to it (Leopold & Maddock 1953).",
+              "default": 2.5,
+              "minimum": 0.001,
+              "maximum": 10000,
               "x-og-unit": "m"
+            },
+            "maxWidth": {
+              "type": "number",
+              "description": "The widest a river grows (at least width).",
+              "default": 40,
+              "minimum": 0.001,
+              "maximum": 10000,
+              "x-og-unit": "m"
+            },
+            "depth": {
+              "type": "number",
+              "description": "A river's depth at its source; it deepens as the ground draining to it to the power 0.4.",
+              "default": 0.5,
+              "minimum": 0.001,
+              "maximum": 1000,
+              "x-og-unit": "m"
+            },
+            "maxDepth": {
+              "type": "number",
+              "description": "The deepest a river grows (at least depth).",
+              "default": 4,
+              "minimum": 0.001,
+              "maximum": 1000,
+              "x-og-unit": "m"
+            },
+            "bank": {
+              "type": "number",
+              "description": "The bank's run from the water's edge up to the ground at a river's source, growing with its width; a river cut deep gets a longer bank, never steeper than about 35 degrees.",
+              "default": 3,
+              "minimum": 0,
+              "maximum": 10000,
+              "x-og-unit": "m"
+            },
+            "freeboard": {
+              "type": "number",
+              "description": "How far the water stands below the lower ground across the river.",
+              "default": 0.35,
+              "minimum": 0,
+              "maximum": 1000,
+              "x-og-unit": "m"
+            },
+            "roughness": {
+              "type": "number",
+              "description": "Manning's roughness of the channel (s/m^1/3; 0.03 a clean natural channel, 0.05 a weedy, stony one); steep reaches roughen by Jarrett's law. The current follows from it.",
+              "default": 0.035,
+              "minimum": 0.001,
+              "maximum": 1
+            },
+            "minLength": {
+              "type": "number",
+              "description": "Headwater streams shorter than this are left out.",
+              "default": 40,
+              "minimum": 0,
+              "maximum": 10000000,
+              "x-og-unit": "m"
+            },
+            "lakeDepth": {
+              "type": "number",
+              "description": "The shallowest basin kept as a lake, at its deepest; shallower ones the rivers cut through.",
+              "default": 1,
+              "minimum": 0,
+              "maximum": 10000,
+              "x-og-unit": "m"
+            },
+            "lakeArea": {
+              "type": "number",
+              "description": "The smallest basin kept as a lake.",
+              "default": 600,
+              "minimum": 0,
+              "maximum": 1000000000000,
+              "x-og-unit": "m2"
             }
           },
           "required": [
             "kind"
           ],
           "additionalProperties": false,
-          "x-og-payload": "RiverCarveDesc"
+          "x-og-payload": "TerrainWaterDesc"
         },
         {
           "description": "The heights limited to a range.",
@@ -23468,7 +23617,7 @@
               "type": "null"
             }
           ],
-          "description": "The sea level: shore flattens around it, flow drains into it, rivers stop at it.",
+          "description": "The sea level: shore flattens around it, flow drains into it, rivers run into it.",
           "default": null,
           "x-og-unit": "m"
         },
