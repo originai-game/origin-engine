@@ -286,8 +286,13 @@ fn map(@builtin(global_invocation_id) id: vec3<u32>) {
   let tall_var = 0.60 * perlin2(pw, 6, 100u) + 0.40 * perlin2(pw, 12, 101u);
   let tall = clamp(0.45 * field + 0.55 * smooth_cdf(tall_var + 0.35 * region, 2.2), 0.0, 1.0);
 
-  // Stratocumulus sheet field: tighter warped rolls and patches with clear gaps.
-  let pw_sc = fract(p + warp_hi * 0.05);
+  // Stratocumulus sheet field: closed cells and rolls with clear gaps
+  // between them, bent by the synoptic curl a quarter of a cell (0.0125 of
+  // the map, its cells 0.05 across) so their edges curve. (Moved by a
+  // cell's whole width, the cells were dragged into long swirls: the deck
+  // seen from over it parted by winding channels, and from under it by
+  // narrow slits. Unbent, a gap was a polygon with straight sides.)
+  let pw_sc = fract(p + warp_hi * 0.0125);
   let sc_cells = 0.55 * cell2_inv(pw_sc, 20.0, 104u) + 0.45 * cell2_inv(pw_sc, 40.0, 106u);
   let sc_rolls = 0.55 * perlin2(pw_sc, 10, 108u) + 0.45 * perlin2(pw_sc, 20, 109u);
   let cells = smooth_cdf((sc_cells - 0.46) * 1.6 + 0.45 * sc_rolls + 0.35 * region, 2.3);
