@@ -895,10 +895,12 @@ if (flowing) {
     let current = (ft.rg * 2.0 - 1.0) * length(water.normals.yz);
     let ph0 = fract(water.spray.w / 8.0);
     let ph1 = fract(water.spray.w / 8.0 + 0.5);
-    // The patches drawn out along the current as the churn thins (to five times their length at its end): the
-    // tail's flecks are streaks drifting downstream, not blots.
+    // The patches drawn out along the current, at least two of the coarse octave's cells (about three times as long
+    // as wide) where the churn is thickest and more as it thins (to five times their length at its end): white water
+    // is torn into streaks down the current all through it, and the tail's flecks drift downstream as streaks. (Drawn
+    // out only as it thinned, the thickest churn under a fall and down a rapid was round blots, a cow's hide.)
     let along = normalize(current + vec2<f32>(1e-5, 0.0));
-    let len = (1.0 / mix(0.2, 1.0, ft.b) - 1.0) * 1.1;
+    let len = max((1.0 / mix(0.2, 1.0, ft.b) - 1.0) * 1.1, 2.2);
     let q = in.local * 1.7;
     let pa = churn_streaked(q - current * (ph0 * 8.0), along, len);
     let pb = churn_streaked(q - current * (ph1 * 8.0) + vec2<f32>(5.3, 11.7), along, len);
