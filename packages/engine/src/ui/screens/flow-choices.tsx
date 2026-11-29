@@ -1,6 +1,5 @@
 import { For, Show, Text, View, createMemo, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import type { CheckView, FlowView, QteView, TextSpan } from "@origingame/engine";
-import { InputGlyph } from "../controls/input-glyph";
 import { Progress } from "../controls/progress";
 import "./flow-choices.en.strings.ts";
 
@@ -74,6 +73,15 @@ function qtePromptKey(kind: string): string {
   }
 }
 
+function qteKeyVariant(c: Row, locked: boolean): string | undefined {
+  const q = c.qte;
+  if (!q) return undefined;
+  if (q.grade === "perfect" || q.grade === "good" || q.done) return "success";
+  if (q.grade === "miss") return "failure";
+  if (!c.enabled || locked) return "disabled";
+  return undefined;
+}
+
 function buildState(view: FlowView | null, box?: VideoBox) {
   const win = view?.window ?? null;
   const vb = box ?? { left: 0, top: 0, width: 1, height: 1 };
@@ -117,12 +125,13 @@ function buildState(view: FlowView | null, box?: VideoBox) {
 
 /**
  * An interactive film's choice window, hotspots, and rich QTE prompts over its
- * footage (flow guide §4):
+ * footage:
  * - Choice & non-cutting inspect hotspots align to `videoBox` (landscape or 9:16 portrait),
  *   supporting both `rect` and `circle` shapes.
  * - The countdown bar hides automatically when `window.held` (held or looping segments).
  * - Choice plates surface `reason`, `visited`, `check`, `defaultChoice`, and all QTE
- *   types (`press`, `hold`, `mash`, `timing` zone bar, `sequence`, `swipe`, `drag`).
+ *   types (`press`, `hold`, `mash`, `timing` zone bar, `sequence`, `swipe`, `drag`),
+ *   styled through the active UI pack's Button, Chip, Plate, Qte, Hold and Flow slots.
  */
 export function FlowChoices(props: FlowChoicesProps) {
   const now = createMemo(() => buildState(props.view, props.videoBox));
@@ -134,14 +143,12 @@ export function FlowChoices(props: FlowChoicesProps) {
             <For each={now().spots} key={(s) => s.key}>
               {(s) => (
                 <View
-                  class={`flex-row items-center justify-center gap-1 absolute min-w-11 min-h-11 pointer-events-auto ring-regular ${
+                  class={`flex-row items-center justify-center gap-1 absolute min-w-11 min-h-11 pointer-events-auto ${
                     s().shape === "circle" ? "rounded-full" : "rounded-control"
-                  } ${
+                  } ${packClass("Flow", "hotspot")} ${
                     s().kind === "inspect"
-                      ? s().inspected
-                        ? "ring-fg-muted bg-material-thin opacity-dim hover:bg-material-regular"
-                        : "ring-accent bg-material-thin hover:bg-material-regular"
-                      : "ring-gold bg-material-thin hover:bg-material-regular disabled:opacity-dim disabled:ring-rim"
+                      ? packClass("Flow", "hotspot", s().inspected ? "inspected" : "inspect")
+                      : ""
                   }`}
                   role="button"
                   label={s().label}
@@ -162,7 +169,7 @@ export function FlowChoices(props: FlowChoicesProps) {
                   }}
                 >
                   <Show when={s().kind === "inspect" && s().label}>
-                    <Text class="px-2 py-0.5 text-xs font-semibold uppercase tracking-wide text-fg bg-surface rounded-control">
+                    <Text class={`px-2 py-0.5 text-xs font-semibold uppercase tracking-wide ${packClass("Plate", "frame")}`}>
                       {s().label}
                     </Text>
                   </Show>
@@ -182,9 +189,9 @@ export function FlowChoices(props: FlowChoicesProps) {
                   <For each={now().choices} key={(c) => c.index}>
                     {(c) => (
                       <View
-                        class={`grow shrink basis-42 min-h-14 items-center justify-center gap-1 py-2 px-3 rounded-card pointer-events-auto inset-ring-hairline bg-plate-lo shadow-plate text-fg hover:bg-plate-hi data-chosen:ring-regular data-chosen:ring-accent data-chosen:bg-accent data-chosen:text-accent-fg disabled:opacity-dim compact:basis-auto ${
-                          c().isDefault ? "inset-ring-gold" : "inset-ring-border"
-                        }`}
+                        class={`grow shrink basis-42 min-h-14 items-center justify-center gap-1 py-2 px-3 pointer-events-auto transition-transform duration-control active:scale-press disabled:opacity-dim compact:basis-auto ${packClass("Button", "plate")} ${
+                          c().chosen ? packClass("Button", "plate", "primary") : ""
+                        } ${c().isDefault ? "ring-regular ring-gold" : ""}`}
                         role="button"
                         current={c().chosen}
                         data-chosen={c().chosen}
@@ -196,7 +203,13 @@ export function FlowChoices(props: FlowChoicesProps) {
                       >
                         <View class="flex-row items-center justify-center gap-2">
                           <Show when={c().qte && c().qte!.action}>
-                            <InputGlyph action={c().qte!.action} size="sm" disabled={!c().enabled || now().locked} />
+                            <View class={`${packClass("Qte", "key")} ${packClass("Qte", "key", qteKeyVariant(c(), now().locked))}`}>
+                              <Show when={c().enabled && !now().locked && !now().held && !c().qte!.done && c().qte!.grade === ""}>
+                                <View class={packClass("Qte", "key-track")} />
+                                <View class={packClass("Qte", "key-fill")} wipe={now().left} />
+                              </Show>
+                              <Text class="text-caption font-bold whitespace-nowrap" glyph={c().qte!.action} />
+                            </View>
                           </Show>
                           <Show when={c().qte && (c().qte!.kind === "swipe" || c().qte!.kind === "drag")}>
                             <Text class="text-sm font-bold uppercase tracking-wide text-gold">
@@ -205,42 +218,51 @@ export function FlowChoices(props: FlowChoicesProps) {
                           </Show>
                           <Text class="text-lg font-semibold leading-snug text-center">{c().text}</Text>
                           <Show when={c().check}>
-                            <Text class="px-1.5 py-0.5 text-xs font-bold uppercase rounded-control bg-raised-lo text-gold">
+                            <Text class={`px-1.5 py-0.5 text-xs font-bold uppercase ${packClass("Chip", "frame")}`}>
                               {`${c().check!.stat} ${Math.round(c().check!.chance * 100)}%`}
                             </Text>
                           </Show>
                           <Show when={c().visited}>
-                            <Text class="text-xs font-semibold uppercase tracking-wide text-fg-muted">
+                            <Text class={`px-1.5 py-0.5 text-xs font-semibold uppercase tracking-wide ${packClass("Chip", "frame")}`}>
                               {t("screen.flow-choices.visited")}
                             </Text>
                           </Show>
                         </View>
                         <Show when={!c().enabled && c().reason}>
-                          <Text class="text-xs leading-snug text-center text-fg-muted">{c().reason}</Text>
+                          <Text class="text-xs leading-snug text-center opacity-dim">{c().reason}</Text>
                         </Show>
                         <Show when={c().qte !== null}>
                           <Show
                             when={c().qte!.kind === "timing"}
                             fallback={
-                              <View class="w-full gap-0.5">
-                                <Progress
-                                  value={c().qte!.progress * 100}
-                                  label={t(qtePromptKey(c().qte!.kind))}
-                                  class="w-full h-1.5 rounded-none"
-                                />
-                              </View>
+                              <Show
+                                when={c().qte!.kind === "hold"}
+                                fallback={
+                                  <View class="w-full gap-0.5">
+                                    <Progress
+                                      value={c().qte!.progress * 100}
+                                      label={t(qtePromptKey(c().qte!.kind))}
+                                      class="w-full h-1.5 rounded-none"
+                                    />
+                                  </View>
+                                }
+                              >
+                                <View class={packClass("Hold", "track")}>
+                                  <View class={packClass("Hold", "fill")} style={{ width: `${c().qte!.progress * 100}%` }} />
+                                </View>
+                              </Show>
                             }
                           >
-                            <View class="relative w-full h-2 rounded-none bg-material-regular overflow-hidden">
+                            <View class={`relative w-full h-2 overflow-hidden ${packClass("Flow", "timing-track")}`}>
                               <View
-                                class="absolute inset-y-0 bg-gold"
+                                class={`absolute inset-y-0 ${packClass("Flow", "timing-zone")}`}
                                 style={{
                                   left: `${c().qte!.zoneStart * 100}%`,
                                   width: `${Math.max(0.04, c().qte!.zoneEnd - c().qte!.zoneStart) * 100}%`,
                                 }}
                               />
                               <View
-                                class="absolute inset-y-0 w-1 bg-fg"
+                                class={`absolute inset-y-0 w-1 ${packClass("Flow", "timing-cursor")}`}
                                 style={{ left: `${c().qte!.progress * 100}%` }}
                               />
                             </View>
@@ -265,7 +287,7 @@ export function FlowChoices(props: FlowChoicesProps) {
 }
 
 const view = (pending: number | null, locked = false) => ({
-  flow: 1, node: "Kitchen", segment: "base/segments/kitchen", texture: 0, time: 9, cut: 14,
+  flow: 1, dialogue: "film", node: "Kitchen", segment: "base/segments/kitchen", texture: 0, time: 9, cut: 14,
   speed: 1, videoWidth: 1920, videoHeight: 1080,
   choices: [
     { index: 0, text: "Take the knife", enabled: true, reason: "", visited: false, spans: [] },
@@ -279,7 +301,7 @@ const view = (pending: number | null, locked = false) => ({
     { choice: -1, id: "note", kind: "inspect", shape: "circle", x: 0.25, y: 0.45, width: 0.1, height: 0.1, label: "Read note", inspected: false },
   ],
   qtes: [{ choice: 2, kind: "hold", action: "confirm", direction: "", progress: 0.45, zoneStart: 0, zoneEnd: 0, grade: "", done: false }],
-  previous: 0, mix: 1, paused: false, held: false, looping: false, buffering: false, bufferProgress: 1, chapter: "", ending: "", ended: false,
+  previous: 0, mix: 1, paused: false, held: false, looping: false, buffering: false, bufferProgress: 1, fit: "cover", chapter: "", ending: "", ended: false,
 }) as unknown as FlowView;
 
 export const fixtures: Record<string, Partial<FlowChoicesProps>> = {

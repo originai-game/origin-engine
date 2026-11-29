@@ -15,7 +15,7 @@ An endings gallery: the endings reached and locked, with their thumbnails, the s
 | `onBack?` | `(e: UiEvent, key?: string) => void` | The back event, with the row's key where it comes from a row. |
 | `onSelect?` | `(e: UiEvent, key?: string) => void` | The select event, with the row's key where it comes from a row. |
 
-Pack slots: `Screen.frame`.
+Pack slots: `Plate.frame`, `Screen.frame`, `Screen.heading`.
 
 Fixtures: `default`.
 

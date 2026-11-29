@@ -26,14 +26,14 @@ export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
   return (
     <View class={`absolute inset-0 pt-8 pb-6 text-fg gap-y-4 px-12 overflow-hidden compact:pt-4 compact:gap-y-3 ${packClass("Screen", "frame")} ${props.class ?? ""}`}>
       <View class={`absolute bg-glass inset-0`} />
-      <View class={`flex-row items-baseline gap-x-4 p-0 compact:flex-wrap compact:gap-y-1`}>
-        <Button class={`text-fg-muted compact:-ml-2`} onPress={(e) => props.onBack?.(e)}>
+      <View class="flex-row items-baseline gap-x-4 p-0 compact:flex-wrap compact:gap-y-1">
+        <Button class="compact:-ml-2" onPress={(e) => props.onBack?.(e)}>
           <View class="flex-row items-center gap-x-1">
             <Icon class="size-4 rtl:-scale-x-100 rtl:scale-y-100 shrink" name="chevronLeft" />
             <Text class="shrink">{t("screen.common.back")}</Text>
           </View>
         </Button>
-        <Text class={`font-display text-display-lg font-bold leading-tight tracking-xs text-fg text-shadow-xs text-shadow-bg grow shrink m-0 compact:text-3xl compact:grow compact:shrink-0 compact:basis-full`}>
+        <Text class={`grow shrink m-0 ${packClass("Screen", "heading")} compact:text-3xl compact:grow compact:shrink-0 compact:basis-full`}>
           {t("screen.flow-gallery.title")}
         </Text>
       </View>
@@ -41,12 +41,12 @@ export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
         <View class="grid grid-cols-fill-47.5 items-start gap-4 compact:grid-cols-fill-37.5 compact:gap-3" focusGroup="stop">
           <For each={props.endings} key={(c) => c.id}>
             {(c) => (
-            <View class={`group/card transition duration-control gap-y-2 p-0 data-selected:inset-ring-regular data-selected:inset-ring-accent`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} tabIndex={0} data-locked={c().locked} data-selected={c().id === props.selected}>
-              <View class={`aspect-16/9 rounded-card bg-layer-2 overflow-hidden`}>
+            <View class={`group/card transition duration-control gap-y-2 p-2 ${packClass("Plate", "frame")} data-selected:ring-regular data-selected:ring-accent data-down:opacity-dim`} onPress={(e) => props.onSelect?.(e, c().id)} disabled={c().locked} tabIndex={0} data-locked={c().locked} data-selected={c().id === props.selected}>
+              <View class="aspect-16/9 rounded-card bg-layer-2 overflow-hidden">
                 <Show when={c().locked} fallback={
-                    <Art class={`absolute object-cover inset-0 size-full`} kind="keyArt" src={c().thumb} />
+                    <Art class="absolute object-cover inset-0 size-full" kind="keyArt" src={c().thumb} />
                 }>
-                  <View class={`absolute items-center justify-center bg-shade-deep inset-0 size-full`}>
+                  <View class="absolute items-center justify-center bg-shade-deep inset-0 size-full">
                     <Icon class="text-warn size-6 shrink" name="lock" />
                   </View>
                 </Show>
@@ -54,9 +54,9 @@ export function FlowGalleryScreen(props: FlowGalleryScreenProps) {
               </View>
               <View class="flex-row items-baseline gap-x-2 px-0.5">
                 <Show when={!c().locked}>
-                  <View class={`self-center rotate-45 bg-gold shadow-glow-sm shadow-gold size-2 shrink-0`} />
+                  <View class="self-center rotate-45 bg-gold shadow-glow-sm shadow-gold size-2 shrink-0" />
                 </Show>
-                <Text class={`text-fg-muted grow shrink basis-0 text-base leading-snug font-semibold m-0 group-data-selected/card:text-fg group-data-locked/card:text-fg-muted compact:text-reading`}>
+                <Text class="grow shrink basis-0 text-base leading-snug font-semibold m-0 group-data-locked/card:opacity-dim compact:text-reading">
                   {c().locked ? t("screen.flow-gallery.locked") : c().title}
                 </Text>
               </View>

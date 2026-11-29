@@ -3,7 +3,7 @@
 <a id="component-FlowChoices"></a>
 ### `FlowChoices`
 
-An interactive film's choice window, hotspots, and rich QTE prompts over its footage (flow guide §4): - Choice & non-cutting inspect hotspots align to `videoBox` (landscape or 9:16 portrait), supporting both `rect` and `circle` shapes. - The countdown bar hides automatically when `window.held` (held or looping segments). - Choice plates surface `reason`, `visited`, `check`, `defaultChoice`, and all QTE types (`press`, `hold`, `mash`, `timing` zone bar, `sequence`, `swipe`, `drag`).
+An interactive film's choice window, hotspots, and rich QTE prompts over its footage: - Choice & non-cutting inspect hotspots align to `videoBox` (landscape or 9:16 portrait), supporting both `rect` and `circle` shapes. - The countdown bar hides automatically when `window.held` (held or looping segments). - Choice plates surface `reason`, `visited`, `check`, `defaultChoice`, and all QTE types (`press`, `hold`, `mash`, `timing` zone bar, `sequence`, `swipe`, `drag`), styled through the active UI pack's Button, Chip, Plate, Qte, Hold and Flow slots.
 
 `import { FlowChoices } from "@origingame/engine/ui/components"` (kit `screens`, `packages/engine/src/ui/screens/flow-choices.tsx`).
 
@@ -23,6 +23,6 @@ Each `VideoBox`:
 | `width` | `number` | Width of the rendered video in surface width fractions. |
 | `height` | `number` | Height of the rendered video in surface height fractions. |
 
-Pack slots: `Screen.frame`.
+Pack slots: `Button.plate`, `Button.plate.primary`, `Chip.frame`, `Flow.hotspot`, `Flow.hotspot.…`, `Flow.timing-cursor`, `Flow.timing-track`, `Flow.timing-zone`, `Hold.fill`, `Hold.track`, `Plate.frame`, `Qte.key`, `Qte.key-fill`, `Qte.key-track`, `Qte.key.…`, `Screen.frame`.
 
 Fixtures: `default`, `locked`, `closed`.

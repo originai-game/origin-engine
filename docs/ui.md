@@ -87,7 +87,9 @@ captions reserve their word-minimum width and links use the same piecewise mappi
 as node centres. It never compresses those boxes to fit: oversized graphs
 remain pannable at readable type size. `NodeGraph.caption` owns the caption's
 opaque well and ink, including locked labels; `FlowChart.heading` owns the
-chart heading ink. Back retains the button pack's paired ground and ink.
+chart heading ink, `Flow.hotspot` (`inspect`, `inspected`) owns film hotspots,
+and `Flow.timing-track`, `Flow.timing-zone` and `Flow.timing-cursor` own timing
+QTE bars. Back retains the button pack's paired ground and ink.
 
 `onLayout` reports the first layout and changes to a node's parent-relative
 border box in `event.bounds`, before transforms. Op replies measure with the

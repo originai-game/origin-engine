@@ -76,10 +76,10 @@ export function FlowChartScreen(props: FlowChartScreenProps) {
         onViewportChange={props.onViewportChange}
       />
       <Show when={props.detail !== ""}>
-        <View class="flex-row flex-wrap items-center gap-x-4 gap-y-2 py-3 px-4 rounded-panel bg-plate-lo inset-ring-hairline inset-ring-accent shrink-0">
+        <View class={`flex-row flex-wrap items-center gap-x-4 gap-y-2 py-3 px-4 shrink-0 ${packClass("Plate", "frame")}`}>
           <View class="grow shrink basis-50 min-w-0 gap-y-0.5">
             <Text class="text-sm font-bold uppercase tracking-wide text-accent-ink">{t("screen.flow-chart.selected")}</Text>
-            <Text class="text-xl font-semibold leading-snug text-fg">{props.detail}</Text>
+            <Text class="text-xl font-semibold leading-snug">{props.detail}</Text>
           </View>
           <Button variant="primary" class="ml-auto min-w-45 compact:basis-full" disabled={!props.canPlay} onPress={(e) => { if (props.canPlay) props.onPlay?.(e); }}>
             <Text>{t("screen.flow-chart.play")}</Text>

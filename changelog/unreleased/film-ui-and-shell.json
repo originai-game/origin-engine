@@ -1,0 +1,13 @@
+{
+  "simulation": "unchanged",
+  "added": [
+    {
+      "member": "FlowChoices",
+      "summary": "Flow UI screens (`FlowChoices`, `FlowChartScreen`, `FlowChaptersScreen`, `FlowGalleryScreen`) now skin through style-pack slots (`Button.plate`, `Chip.frame`, `Plate.frame`, `Screen.heading`, `Qte.key*`, `Hold.*`, and new `Flow.hotspot*` / `Flow.timing-*` slots), and `FlowPicture`'s Skip button sits at the top-left clear of the shell's Pause button."
+    },
+    {
+      "member": "og create",
+      "summary": "The unified project shell (`shell.tsx` / `shell-state.ts`) now mounts Flowchart, Chapters, and Endings Gallery screens with branch-rewind checkpoints and automatic end-of-story navigation whenever a flow is active, seeds all Flow and NodeGraph locale tables on create, and validates/adapts look/form compatibility for `interactive-film`."
+    }
+  ]
+}
