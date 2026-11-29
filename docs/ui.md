@@ -79,6 +79,10 @@ requests `onRegionChange`; the game must pass the updated region back.
 Without that callback, regions remain selectable but publish no position
 operation. Their semantic value is the current normalized centre, not a pending
 request. With screen `id="layout"`, a region target is `layout-region-<id>`.
+The HUD inspector stays within its dock; narrow layouts stack the selected
+region's controls and let sliders fill their rows. Its empty-selection hint
+wraps within the panel. Short layouts give the heading and footer their own
+rows. Pack slots still own all inspector treatment.
 `AmmoCounter`'s active reload bar is a named progressbar with range 0..1,
 matching its clamped fill; negative or absent reload progress removes the bar.
 Neither semantic surface changes the existing pack art.
