@@ -25,5 +25,5 @@ export {
   createSpans, createSwipeActions, createTransfer, snap, stepKey,
 } from "./manipulation.ts";
 export type { DragDrop, DragFacts, DropMode, DropPlace, HoldConfirm, Radial, Range, RangeOptions, Reorder, Repeat, Scrub } from "./manipulation.ts";
-export { createConnect, createInputHistory, createShortcuts, createStickToBottom, createViewport, createVirtualizer } from "./canvas.ts";
-export type { Edge, Shortcut, Viewport, ViewportValue, Virtualizer } from "./canvas.ts";
+export { createConnect, createInputHistory, createShortcuts, createStickToBottom, createViewport, createVirtualizer, ViewportPrimitive } from "./canvas.ts";
+export type { Edge, Shortcut, Viewport, ViewportOptions, ViewportValue, Virtualizer } from "./canvas.ts";

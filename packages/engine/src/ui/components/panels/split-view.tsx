@@ -99,12 +99,12 @@ export function SplitView(props: SplitViewProps) {
         </View>
         <Divider.Root
           id={props.id} ratio={props.ratio} column={props.column} onResize={props.onResize} container={() => container}
-          class={`bg-rim-soft hover:bg-rim disabled:opacity-dim justify-center items-center shrink-0 w-2 gap-0 group-data-column/splitview:w-full group-data-column/splitview:h-2`}
+          class={`justify-center items-center shrink-0 w-2 gap-0 group-data-column/splitview:w-full group-data-column/splitview:h-2 ${packClass("SplitView", "divider")}`}
           label={props.label || t("component.split-view.name")}
           valueText={t(props.column ? "component.split-view.column" : "component.split-view.row", { ratio: Math.round(share(props.ratio) * 100) })}
           disabled={!props.onResize}
         >
-          <View class={`bg-hud-accent w-0.5 h-3 shadow-glow-sm rounded-capsule group-data-column/splitview:w-3 group-data-column/splitview:h-0.5`} />
+          <View class={`w-0.5 h-3 group-data-column/splitview:w-3 group-data-column/splitview:h-0.5 ${packClass("SplitView", "grip")}`} data-dim={!props.onResize} />
         </Divider.Root>
         <View class={`shrink basis-0 min-w-0 min-h-0 overflow-auto`} style={{ "flex-grow": 1 - share(props.ratio) }}>{props.end?.()}</View>
       </View>

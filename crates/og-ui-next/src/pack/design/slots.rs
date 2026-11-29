@@ -629,6 +629,21 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-panel bg-linear-to-b from-glass-hi to-glass-lo backdrop-blur-regular text-fg shadow-panel inset-ring-hairline inset-ring-border",
     ),
     (
+        "SplitView.divider",
+        "the divider's own opaque well, paired with SplitView.grip; independent of the surrounding panel artwork",
+        "bg-surface text-fg hover:bg-surface-hover",
+    ),
+    (
+        "SplitView.grip",
+        "the grip's contrasting ink on SplitView.divider, dimmed but retained while read-only",
+        "rounded-capsule bg-fg data-dim:opacity-70",
+    ),
+    (
+        "Viewport.frame",
+        "a graph or map viewport's focus rim outside the content edge, where map imagery cannot cover it",
+        "focus-visible:ring-regular focus-visible:ring-focus",
+    ),
+    (
         "Title.wordmark",
         "a game's name set in type where it has no logo (a title or main menu's wordmark): the pack's display face, size and treatment",
         "font-display text-display-3xl leading-none font-bold tracking-tight text-fg text-shadow-sm text-shadow-bg",

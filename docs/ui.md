@@ -60,9 +60,22 @@ Its separator range is 0..1 of the pane room excluding the divider, with
 0.01 steps. No callback disables resizing and withdraws its agent actions.
 Both panes and the divider share one clipped interior, inset by `Panel.body`
 inside `Panel.frame`; neither pane paints an independent card.
+`SplitView.divider` owns an opaque well paired with `SplitView.grip` ink;
+read-only dims only the grip, not its contrasting ground.
 `og.ui.nodeRect(world, ref.id)` reads last-painted retained-node bounds in
 UI input units, or null before layout/while hidden/after removal. It does
 not force layout or flush operations, and is presentation-only.
+
+`NodeGraph`, `RpgWorldMap` and `FlowChartScreen` use `ViewportPrimitive`,
+composed with `createViewport`. Their named, focusable viewport group exposes
+current zoom and pan, with `pan` (absolute `"x y"` UI-pixel offsets) and `zoom`
+(absolute scale) only when `onViewportChange(event, {x, y, zoom})` exists.
+The game passes that value back as `panX`, `panY` and `zoom`; there are no raw
+grab/release or delta callbacks. Drag, wheel, pinch and arrows/plus/minus use
+the same callback. Read-only viewport groups retain their interactive nodes
+and markers. `minZoom`/`maxZoom` default to 0.25/4; `panStep` defaults to 48 UI
+pixels. Zoom is about the graph's centre or map's start corner, except a pinch
+uses its focal point. Pan offsets are physical UI axes, not RTL text direction.
 
 Text is shaped and laid out by `og-text`. Nested Text spans and inline icons or
 images form paragraphs. Text editing and accessibility use the host bridge:

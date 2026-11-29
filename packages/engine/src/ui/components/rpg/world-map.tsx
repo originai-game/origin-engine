@@ -1,32 +1,32 @@
-import type { Texture } from "@origingame/engine";
-import { For, Image, Line, Match, packClass, Show, Switch, t, Text, View, type UiEvent } from "@origingame/engine/ui";
+import { og, type Texture } from "@origingame/engine";
+import { For, Image, Line, Match, packClass, Show, Switch, t, Text, View, ViewportPrimitive, type UiEvent, type UiNode, type ViewportValue } from "@origingame/engine/ui";
 import "./rpg.en.strings.ts";
 
 export interface RpgWorldMapProps {
+  /** Stable probe target for the viewport group. */
+  id?: string | undefined;
+  /** Game-owned scale about the start corner; default 1. */
+  zoom?: number | undefined;
+  /** Game-owned absolute offsets in UI pixels; default 0. */
+  panX?: number | undefined;
+  panY?: number | undefined;
+  /** Zoom bounds; defaults 0.25 and 4. */
+  minZoom?: number | undefined;
+  maxZoom?: number | undefined;
+  /** One arrow pans this many UI pixels; default 48. */
+  panStep?: number | undefined;
+  /** Drag, wheel, pinch, keys and semantic pan/zoom request this value. Pass it back as panX/panY/zoom. No callback makes the viewport read-only, not its markers. */
+  onViewportChange?: ((event: UiEvent, value: ViewportValue) => void) | undefined;
   /** The map's texture (og.load.texture); markers sit on it in fractions of its size. */
   map: Texture | 0;
   /** Keyed rows of { id, kind, x, y, label }: kind is quest, waypoint, danger or player; x and y 0 to 1 across and down the map. */
   markers?: ReadonlyArray<{ id: string; kind: string; x: number; y: number; label: string }>;
   /** The marker selected; empty is none. */
   selected: string;
-  /** How far the map is zoomed in: 1 (and 0, and when left out) fits it to the box, 2 shows it twice the size. The game keeps it, from the zoom and pinch events, within its own limits. */
-  zoom?: number;
-  /** How far the zoomed map is moved across, CSS px (0, and when left out, pins its start corner). The game keeps it, from grab, pan and release. */
-  panX?: number;
-  /** How far the zoomed map is moved down, CSS px; 0 when left out. */
-  panY?: number;
   /** The legend, keyed rows of { id, kind, label }, one line along the map's foot; empty hides it. */
   legend?: ReadonlyArray<{ id: string; kind: string; label: string }>;
   /** A caption pinned to the map's top corner (Current location); empty hides it. */
   here: string;
-  /** The wheel zooms: the game reads the wheel's delta and keeps the zoom within its limits. */
-  onZoom?: (e: UiEvent) => void;
-  /** A press on the map begins a grab. */
-  onGrab?: (e: UiEvent) => void;
-  /** A grabbed map's moves pan it, each with x and y in the map's box. */
-  onPan?: (e: UiEvent) => void;
-  /** The grab's end releases it. */
-  onRelease?: (e: UiEvent) => void;
   /** Choose a marker; the marker's key. The player's marker is not a button target. */
   onChoose?: (e: UiEvent, id: string) => void;
 }
@@ -62,30 +62,26 @@ function LegendMark(props: { kind: string }) {
  * The map is drawn to cover the box it is given, times zoom and moved by
  * panX and panY; markers sit at fractions of it, keep their size at any
  * zoom and report choose (a marker's key). The player's marker is not a
- * button target. The game owns the zoom and the pan: the map reports zoom
- * (the wheel, with deltaY), pinch (two touches, with scale), and grab,
- * pan and release (a press, its moves and its end, each with x and y in
- * the map's box), and draws what the game sets.
+ * button target. Drag, wheel, pinch, keys and semantic pan/zoom request
+ * one onViewportChange value. The game owns that value; zoom is about
+ * the map's start corner, or the focal point during a pinch.
  */
 export function RpgWorldMap(props: RpgWorldMapProps) {
-  let grabbing = false;
+  let node: UiNode | undefined;
   return (
-    <View class={`relative flex-col size-full text-fg`} label={t("rpg.map.name")}>
-      <View
+    <View class={`relative flex-col size-full text-fg`}>
+      <ViewportPrimitive.Root
+        id={props.id} panX={props.panX} panY={props.panY} zoom={props.zoom}
+        minZoom={props.minZoom} maxZoom={props.maxZoom} panStep={props.panStep}
+        onViewportChange={props.onViewportChange}
+        ref={(value) => { node = value; }}
+        origin={(world) => {
+          const rect = node && og.ui.nodeRect(world, node.id);
+          return rect ? [rect.x, rect.y] : [0, 0];
+        }}
         class={`relative grow min-h-0 w-full overflow-hidden`}
-        onWheel={(e) => props.onZoom?.(e)}
-        onPointerDown={(e) => {
-          grabbing = true;
-          props.onGrab?.(e);
-        }}
-        onPointerMove={(e) => {
-          if (grabbing) props.onPan?.(e);
-        }}
-        onPointerUp={(e) => {
-          if (!grabbing) return;
-          grabbing = false;
-          props.onRelease?.(e);
-        }}
+        label={t("rpg.map.name")}
+        valueText={t("rpg.map.viewport", { zoom: props.zoom || 1, x: props.panX ?? 0, y: props.panY ?? 0 })}
       >
         <View class="absolute left-0 top-0" style={{ width: `${((props.zoom ?? 1) || 1) * 100}%`, height: `${((props.zoom ?? 1) || 1) * 100}%`, translate: `${props.panX ?? 0}px ${props.panY ?? 0}px` }}>
           <Image class={`absolute inset-0 size-full`} src={props.map} />
@@ -140,7 +136,7 @@ export function RpgWorldMap(props: RpgWorldMapProps) {
             </For>
           </View>
         </View>
-      </View>
+      </ViewportPrimitive.Root>
       <Show when={props.here}>
         <View class={`absolute left-2 top-2 flex-row items-center gap-1 py-0.5 px-2 compact:left-1 compact:top-1 ${packClass("Plate", "frame")}`}>
           <View class={`shrink size-4 rounded-full bg-hud-accent shadow-glow`} />

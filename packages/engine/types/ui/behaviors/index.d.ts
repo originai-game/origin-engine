@@ -15,5 +15,5 @@ export { createDisclosure, createPopup, createSheet, createToastQueue } from "./
 export type { Placement, Popup, PopupOptions, ToastItem, ToastQueue } from "./popup.js";
 export { boxOf, createArea, createDragDrop, createHoldConfirm, createRadial, createRange, createReorder, createRepeat, createResize, createScrub, createSpans, createSwipeActions, createTransfer, snap, stepKey, } from "./manipulation.js";
 export type { DragDrop, DragFacts, DropMode, DropPlace, HoldConfirm, Radial, Range, RangeOptions, Reorder, Repeat, Scrub } from "./manipulation.js";
-export { createConnect, createInputHistory, createShortcuts, createStickToBottom, createViewport, createVirtualizer } from "./canvas.js";
-export type { Edge, Shortcut, Viewport, ViewportValue, Virtualizer } from "./canvas.js";
+export { createConnect, createInputHistory, createShortcuts, createStickToBottom, createViewport, createVirtualizer, ViewportPrimitive } from "./canvas.js";
+export type { Edge, Shortcut, Viewport, ViewportOptions, ViewportValue, Virtualizer } from "./canvas.js";

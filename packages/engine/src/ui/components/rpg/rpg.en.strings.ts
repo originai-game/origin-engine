@@ -27,6 +27,7 @@ export default file.strings({
     "rpg.map.legend": "Legend",
     "rpg.map.name": "Map",
     "rpg.map.places": "Places",
+    "rpg.map.viewport": "Zoom {zoom}; pan {x}, {y}",
     "rpg.menu.close": "Close",
     "rpg.menu.name": "Menu",
     "rpg.minimap.north": "N",

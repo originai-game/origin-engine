@@ -1,9 +1,18 @@
-import { Icon, Show, Text, type UiEvent, View, packClass, t } from "@origingame/engine/ui";
+import { Icon, Show, Text, type UiEvent, type ViewportValue, View, packClass, t } from "@origingame/engine/ui";
 import { NodeGraph } from "../components/panels/node-graph";
 import { Button } from "../controls/button";
 import "./flow-chart.en.strings.ts";
 
 export interface FlowChartScreenProps {
+  /** Stable probe target for the chart's viewport group. */
+  id?: string | undefined;
+  /** Zoom bounds; defaults 0.25 and 4. */
+  minZoom?: number | undefined;
+  maxZoom?: number | undefined;
+  /** One arrow pans this many UI pixels; default 48. */
+  panStep?: number | undefined;
+  /** Drag, wheel, pinch, keys and semantic pan/zoom request this game-owned viewport. Pass it back as panX/panY/zoom. */
+  onViewportChange?: ((event: UiEvent, value: ViewportValue) => void) | undefined;
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
   /** og.flow.chart's nodes as NodeGraph's: keyed rows of { id (the node), x, y, label, icon, state, shape, team }. state: current (where the flow is), done (a segment seen), locked (not seen); an ending's shape diamond, a chapter's square, the rest circle. */
@@ -12,7 +21,7 @@ export interface FlowChartScreenProps {
   links: ReadonlyArray<{ id: string; points: readonly number[]; active: boolean }>;
   /** The chart's extent, [0, 0, chart.width, chart.height] from og.flow.chart. */
   view: readonly [number, number, number, number];
-  /** NodeGraph's zoom, kept by the game from its zoom and pinch actions. */
+  /** NodeGraph's zoom, kept by the game from onViewportChange. */
   zoom: number;
   /** NodeGraph's pan across. */
   panX: number;
@@ -26,10 +35,6 @@ export interface FlowChartScreenProps {
   canPlay: boolean;
   /** A node was picked: its id. */
   onPick?: (e: UiEvent, id: string) => void;
-  /** The wheel over the chart: `delta` its notches, up negative (the game keeps zoom). */
-  onZoom?: (e: UiEvent, delta: number) => void;
-  /** The chart was dragged by `dx`, `dy` px (the game keeps the pan). */
-  onPan?: (e: UiEvent, dx: number, dy: number) => void;
   /** Play from the picked node. */
   onPlay?: (e: UiEvent) => void;
   onBack?: (e: UiEvent) => void;
@@ -57,6 +62,7 @@ export function FlowChartScreen(props: FlowChartScreenProps) {
         </Text>
       </View>
       <NodeGraph
+        id={props.id}
         nodes={props.nodes}
         links={props.links}
         view={props.view}
@@ -66,8 +72,8 @@ export function FlowChartScreen(props: FlowChartScreenProps) {
         selected={props.selected}
         name={t("screen.flow-chart.title")}
         onPick={(e, id) => props.onPick?.(e, id)}
-        onZoom={(e, delta) => props.onZoom?.(e, delta)}
-        onPan={(e, dx, dy) => props.onPan?.(e, dx, dy)}
+        minZoom={props.minZoom} maxZoom={props.maxZoom} panStep={props.panStep}
+        onViewportChange={props.onViewportChange}
       />
       <Show when={props.detail !== ""}>
         <View class="flex-row flex-wrap items-center gap-x-4 gap-y-2 py-3 px-4 rounded-panel bg-plate-lo inset-ring-hairline inset-ring-accent shrink-0">

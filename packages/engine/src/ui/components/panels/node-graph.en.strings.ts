@@ -4,7 +4,7 @@ export default file.strings({
   "direction": "ltr",
   "entries": {
     "component.node-graph.name": "Graph",
-    "component.node-graph.zoom": "Zoom {zoom}"
+    "component.node-graph.zoom": "Zoom {zoom}; pan {x}, {y}"
   },
   "fonts": [],
   "locale": "en"

@@ -1,28 +1,34 @@
-import { For, Icon, Line, Show, Text, View, t, type UiEvent } from "@origingame/engine/ui";
+import { og } from "@origingame/engine";
+import { For, Icon, Line, Show, Text, View, ViewportPrimitive, t, type UiEvent, type UiNode, type ViewportValue } from "@origingame/engine/ui";
 import "./node-graph.en.strings.ts";
 
 export interface NodeGraphProps {
+  /** Stable probe target for the viewport group. */
+  id?: string | undefined;
+  /** Game-owned scale about the centre; default 1. */
+  zoom?: number | undefined;
+  /** Game-owned absolute offsets in UI pixels; default 0. */
+  panX?: number | undefined;
+  panY?: number | undefined;
+  /** Zoom bounds; defaults 0.25 and 4. */
+  minZoom?: number | undefined;
+  maxZoom?: number | undefined;
+  /** One arrow pans this many UI pixels; default 48. */
+  panStep?: number | undefined;
+  /** Drag, wheel, pinch, keys and semantic pan/zoom request this value. Pass it back as panX/panY/zoom. No callback makes the viewport read-only, not its nodes. */
+  onViewportChange?: ((event: UiEvent, value: ViewportValue) => void) | undefined;
   /** The nodes: each { id, x, y, label, icon, state, shape, team }, x and y their centres in graph units; state available, locked, active, done or current (a rim and a dim as well as a colour); shape circle, square, hex or diamond; team ally, enemy or empty (pair a side with a shape, so sides are not told by colour alone). */
   nodes: ReadonlyArray<{ id: string; x: number; y: number; label: string; icon: string; state: string; shape: string; team: string }>;
   /** The links under the nodes: each { id, points, active }, points x, y pairs in graph units (og.flow.chart's link points, or the game's own curve sampled), active a path taken. */
   links: ReadonlyArray<{ id: string; points: readonly number[]; active: boolean }>;
   /** The graph's extent in graph units, [x, y, width, height]: it is fitted into the well whole, scaled uniformly and centred. */
   view: readonly [number, number, number, number];
-  /** Its zoom about the middle; the game keeps it from onZoom. Default 1. */
-  zoom?: number;
-  /** How far it is panned across and down, px; the game keeps them from onPan. */
-  panX?: number;
-  panY?: number;
   /** The selected node's id: ringed in the focus colour. */
   selected?: string;
   /** What a screen reader calls it; empty is Graph. */
   name?: string;
   /** A node was pressed (a locked one too: the game says why it is closed). */
   onPick?: (e: UiEvent, id: string) => void;
-  /** The wheel over the well: `delta` its notches, up negative. */
-  onZoom?: (e: UiEvent, delta: number) => void;
-  /** The well was dragged by `dx`, `dy` px since the last move. */
-  onPan?: (e: UiEvent, dx: number, dy: number) => void;
 }
 
 /**
@@ -30,34 +36,32 @@ export interface NodeGraphProps {
  * nodes on plates, each captioned beneath on a chip of the well. The view
  * is fitted into the well whole and centred; only where nodes stand and the
  * lines between them scale, a node keeps its size. Zoom and pan are the
- * game's, from the wheel and a drag. Reports pick (a node's id).
+ * game's, requested through onViewportChange by drag, wheel, pinch, keys
+ * or semantic pan/zoom. Reports pick (a node's id).
  */
 export function NodeGraph(props: NodeGraphProps) {
+  let node: UiNode | undefined;
   const v = () => props.view;
   const vw = () => Math.max(v()[2] || 1, 1);
   const vh = () => Math.max(v()[3] || 1, 1);
-  // A drag's last pointer, so a move reports how far it went.
-  let last: [number, number] | null = null;
   return (
-    <View
-      class="relative grow self-stretch min-h-48 min-w-0 overflow-hidden rounded-panel bg-glass inset-ring-hairline inset-ring-border"
-      role="group"
-      label={props.name || t("component.node-graph.name")}
-      valueText={t("component.node-graph.zoom", { zoom: props.zoom ?? 1 })}
-      onWheel={(e) => props.onZoom?.(e, Math.sign(e.y))}
-      onPointerDown={(e) => { last = [e.x, e.y]; }}
-      onPointerMove={(e) => {
-        if (!last) return;
-        const [x, y] = last;
-        last = [e.x, e.y];
-        props.onPan?.(e, e.x - x, e.y - y);
+    <ViewportPrimitive.Root
+      id={props.id} panX={props.panX} panY={props.panY} zoom={props.zoom}
+      minZoom={props.minZoom} maxZoom={props.maxZoom} panStep={props.panStep}
+      onViewportChange={props.onViewportChange}
+      ref={(value) => { node = value; }}
+      origin={(world) => {
+        const rect = node && og.ui.nodeRect(world, node.id);
+        return rect ? [rect.x + rect.width / 2, rect.y + rect.height / 2] : [0, 0];
       }}
-      onPointerUp={() => { last = null; }}
+      class="relative grow self-stretch min-h-48 min-w-0 overflow-hidden rounded-panel bg-glass inset-ring-hairline inset-ring-border"
+      label={props.name || t("component.node-graph.name")}
+      valueText={t("component.node-graph.zoom", { zoom: props.zoom || 1, x: props.panX ?? 0, y: props.panY ?? 0 })}
     >
       <View class="absolute inset-12 compact:inset-8 items-center justify-center">
         <View
           class="relative w-full max-h-full"
-          style={{ "aspect-ratio": `${vw()} / ${vh()}`, translate: `${props.panX ?? 0}px ${props.panY ?? 0}px`, scale: `${props.zoom ?? 1}` }}
+          style={{ "aspect-ratio": `${vw()} / ${vh()}`, translate: `${props.panX ?? 0}px ${props.panY ?? 0}px`, scale: `${props.zoom || 1}` }}
         >
           <For each={props.links} key={(l) => l.id}>
             {(l) => (
@@ -103,7 +107,7 @@ export function NodeGraph(props: NodeGraphProps) {
           </For>
         </View>
       </View>
-    </View>
+    </ViewportPrimitive.Root>
   );
 }
 
@@ -113,4 +117,4 @@ export const fixtures: Record<string, Partial<NodeGraphProps>> = {
 };
 
 /** The input actions it answers, with the label a hint shows for each. */
-export const actions = {"pick":"Pick a node","zoom":"Zoom (wheel)","pan":"Pan"} as const;
+export const actions = {"pick":"Pick a node","zoom":"Zoom","pan":"Pan"} as const;

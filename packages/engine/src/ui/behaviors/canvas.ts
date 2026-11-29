@@ -4,9 +4,10 @@
 // shortcuts/create-shortcuts.ts. Shortcuts bind to the engine's input
 // actions and key codes, not DOM keys; nothing reads the wall clock.
 
+import type { World } from "@origingame/engine";
 import type { UiEvent } from "../types.ts";
-import type { ChangeOptions } from "./change.ts";
-import type { SlotPiece } from "./primitive.ts";
+import { apiEvent, type ChangeOptions } from "./change.ts";
+import { definePrimitive, type SlotPiece } from "./primitive.ts";
 
 type Why = ChangeOptions<string>;
 
@@ -20,8 +21,8 @@ export interface ViewportValue {
 /**
  * Pan and zoom over content larger than its box (ui-sdk's
  * `createViewport`): a world map, a skill tree, a crafting graph. A drag
- * pans, the wheel and a pinch zoom about the pointer, the arrows pan and
- * `+`/`-` zoom; `center(x, y)` brings a point (a focused node) to the
+ * pans, the wheel zooms about the transform origin and a pinch about its
+ * focal point; arrows pan and `+`/`-` zoom. `center(x, y)` brings a point (a focused node) to the
  * middle. The content's piece writes its transform as classes-free style.
  */
 export function createViewport(options: {
@@ -31,10 +32,12 @@ export function createViewport(options: {
   maxZoom?: (() => number) | undefined;
   /** Px an arrow pans (48). */
   step?: (() => number) | undefined;
+  /** The transform origin in UI input units, for a pinch's focal point. */
+  origin?: (() => readonly [number, number]) | undefined;
 }) {
   const clampZoom = (z: number) => Math.min(options.maxZoom?.() ?? 4, Math.max(options.minZoom?.() ?? 0.25, z));
   let from: { x: number; y: number; at: ViewportValue } | null = null;
-  let pinchStart: ViewportValue | null = null;
+  let pinchStart: { x: number; y: number; at: ViewportValue } | null = null;
   const zoomAt = (z: number, px: number, py: number, why: Why) => {
     const v = options.value();
     const zoom = clampZoom(z);
@@ -59,11 +62,20 @@ export function createViewport(options: {
         return false;
       },
       pinch: (e) => {
-        if (e.key === "start") pinchStart = options.value();
-        else if (e.key === "move" && pinchStart) zoomAt(pinchStart.zoom * Number(e.value), e.x, e.y, { reason: "drag", event: e });
+        const [x, y] = options.origin?.() ?? [0, 0];
+        if (e.key === "start") {
+          from = null;
+          pinchStart = { at: options.value(), x: e.x - x, y: e.y - y };
+        }
+        else if (e.key === "move" && pinchStart) {
+          const zoom = clampZoom(pinchStart.at.zoom * Number(e.value));
+          const k = zoom / pinchStart.at.zoom;
+          options.setValue({ zoom, x: e.x - x - (pinchStart.x - pinchStart.at.x) * k, y: e.y - y - (pinchStart.y - pinchStart.at.y) * k }, { reason: "drag", event: e });
+        }
         else pinchStart = null;
         return false;
       },
+      blur: () => { from = null; pinchStart = null; },
       key: (e) => {
         const s = options.step?.() ?? 48;
         const v = options.value();
@@ -88,6 +100,10 @@ export function createViewport(options: {
     frame,
     content,
     zoomAt,
+    /** Requests absolute pan offsets in UI px, preserving zoom. */
+    pan(x: number, y: number, why: Why = {}) {
+      return options.setValue({ ...options.value(), x, y }, why);
+    },
     /** Brings content point `x`, `y` to the middle of a `w` × `h` frame. */
     center(x: number, y: number, w: number, h: number, why: Why = {}) {
       const v = options.value();
@@ -98,6 +114,61 @@ export function createViewport(options: {
 
 /** What `createViewport` returns. */
 export type Viewport = ReturnType<typeof createViewport>;
+
+/** Game-owned viewport options shared by graph and world-map surfaces. */
+export interface ViewportOptions {
+  /** Stable probe target for the viewport group. */
+  id?: string | undefined;
+  /** Zoom factor; default 1. */
+  zoom?: number | undefined;
+  /** Absolute offset across and down in UI px; default 0. */
+  panX?: number | undefined;
+  panY?: number | undefined;
+  /** Zoom bounds; defaults 0.25 and 4, as in createViewport. */
+  minZoom?: number | undefined;
+  maxZoom?: number | undefined;
+  /** One arrow key's pan in UI px; default 48. */
+  panStep?: number | undefined;
+  /** Pointer, keys and agent actions request one viewport. The game passes it back as panX, panY and zoom. No callback makes the viewport read-only, not its children. */
+  onViewportChange?: ((event: UiEvent, value: ViewportValue) => void) | undefined;
+}
+
+const viewportValue = (o: ViewportOptions): ViewportValue => ({ x: o.panX ?? 0, y: o.panY ?? 0, zoom: o.zoom || 1 });
+
+/** A named, focusable group composed with createViewport. Agent pan takes absolute `x y` UI px; zoom takes an absolute scale. Children remain semantic targets even without a viewport callback. */
+export const ViewportPrimitive = definePrimitive({
+  name: "Viewport",
+  options: { panX: "number", panY: "number", zoom: "number", minZoom: "number", maxZoom: "number", panStep: "number", origin: "callback", onViewportChange: "callback" },
+  state: (o: ViewportOptions & { origin?: ((world: World) => readonly [number, number]) | undefined }) => viewportValue(o),
+  sync: (o) => viewportValue(o),
+  api: (ctx) => {
+    const viewport = createViewport({
+      value: () => ctx.store(),
+      setValue: (value, why) => {
+        const callback = ctx.options().onViewportChange;
+        if (!callback || !Number.isFinite(value.x) || !Number.isFinite(value.y) || !Number.isFinite(value.zoom)) return false;
+        callback(why.event ?? apiEvent(ctx.world, "viewport"), value);
+        return true;
+      },
+      minZoom: () => ctx.options().minZoom ?? 0.25,
+      maxZoom: () => ctx.options().maxZoom ?? 4,
+      step: () => ctx.options().panStep ?? 48,
+      origin: () => ctx.options().origin?.(ctx.world) ?? [0, 0],
+    });
+    return {
+      frame: viewport.frame,
+      available: (): ("pan" | "zoom")[] => ctx.options().onViewportChange ? ["pan", "zoom"] : [],
+      pan: ([x, y]: [number, number]) => viewport.pan(x, y),
+      zoom: (scale: number) => viewport.zoomAt(scale, 0, 0, {}),
+    };
+  },
+  slots: (slot) => ({ root: slot({
+    role: "group", focus: "self", pack: "frame",
+    use: (api) => [api.frame],
+    attrs: (_s, p) => ({ readOnly: !p.api.available().length }),
+  }) }),
+  agent: { actions: (api) => api.available(), args: { pan: "point", zoom: "number" } },
+});
 
 /** An edge between two nodes. */
 export interface Edge {

@@ -17,7 +17,7 @@ Two game-owned panes on the pack's HUD plate. Drag the divider, use arrows/Home/
 | `start?` | `(() => JSX.Element) \| undefined` | Content the caller supplies (was the start snippet). |
 | `onResize?` | `((e: UiEvent, ratio: number) => void) \| undefined` | Requests the start pane's share, 0 to 1, from drag, keys or semantic actions. The game passes it back as ratio. Keys and agent steps move by 0.01. |
 
-Pack slots: `Panel.body`, `Panel.frame`.
+Pack slots: `Panel.body`, `Panel.frame`, `SplitView.divider`, `SplitView.grip`.
 
 Fixtures: `default`.
 

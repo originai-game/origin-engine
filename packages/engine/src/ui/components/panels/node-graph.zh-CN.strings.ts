@@ -4,7 +4,7 @@ export default file.strings({
   "direction": "ltr",
   "entries": {
     "component.node-graph.name": "节点图",
-    "component.node-graph.zoom": "缩放 {zoom}"
+    "component.node-graph.zoom": "缩放 {zoom}；平移 {x}，{y}"
   },
   "fonts": [],
   "locale": "zh-CN"

@@ -27,6 +27,7 @@ export default file.strings({
     "rpg.map.legend": "图例",
     "rpg.map.name": "地图",
     "rpg.map.places": "地点",
+    "rpg.map.viewport": "缩放 {zoom}；平移 {x}，{y}",
     "rpg.menu.close": "关闭",
     "rpg.menu.name": "菜单",
     "rpg.minimap.north": "北",

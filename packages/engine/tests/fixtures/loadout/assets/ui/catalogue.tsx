@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
-import { createSignal, For, Match, Switch, Text, View, type UiChild } from "@origingame/engine/ui";
-import { Button, CardCollection, DataGrid, HoldButton, IconButton, IdlePurchases, MinimapView, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, SplitView, StrategyMinimap, Table, TextArea, TextField } from "@origingame/engine/ui/components";
+import { createSignal, For, Match, Switch, Text, View, type UiChild, type UiEvent, type ViewportValue } from "@origingame/engine/ui";
+import { Button, CardCollection, DataGrid, FlowChartScreen, HoldButton, IconButton, IdlePurchases, MinimapView, NodeGraph, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, RpgWorldMap, SplitView, StrategyMinimap, Table, TextArea, TextField } from "@origingame/engine/ui/components";
 
 /** Pages driven by semantic-ui.test.ts, with game-owned callbacks made observable. */
 export function SemanticCatalogue(props: { children: () => UiChild }) {
@@ -16,6 +16,12 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const splitRatio = createSignal(0.35);
   const splitColumn = createSignal(false);
   const splitEnabled = createSignal(true);
+  const viewport = createSignal({ x: 0, y: 0, zoom: 1 });
+  const viewportEnabled = createSignal(true);
+  const moveViewport = (_event: UiEvent, value: ViewportValue) => {
+    viewport.set(value);
+    intent.set(`viewport:${value.x},${value.y},${value.zoom}`);
+  };
   const confirmations = createSignal(0);
   const confirm = (kind: string) => {
     confirmations.set(confirmations() + 1);
@@ -24,7 +30,7 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   return (
     <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show disableHold scale"
       onAgent={(e) => {
-        if (e.key === "show") { intent.set("none"); page.set(e.value); }
+        if (e.key === "show") { intent.set("none"); viewport.set({ x: 0, y: 0, zoom: 1 }); viewportEnabled.set(true); page.set(e.value); }
         if (e.key === "disableHold") holdDisabled.set(true);
         if (e.key === "scale") og.ui.configure(e.world, { unitScale: Number(e.value) });
       }}>
@@ -48,6 +54,28 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
               onNavigate={mapInput() === "all" ? (_e, at) => { camera.set(at); intent.set(`navigate:${at.x},${at.y}`); } : undefined}
               onPing={mapInput() !== "none" ? (_e, at) => { ping.set(at); intent.set(`ping:${at.x},${at.y}`); } : undefined} />
             <Button onPress={() => mapInput.set(mapInput() === "all" ? "ping" : mapInput() === "ping" ? "none" : "all")}><Text>Cycle map input</Text></Button>
+          </Match>
+          <Match when={page() === "graph" || page() === "world-map" || page() === "flow-chart"}>
+            <Switch>
+              <Match when={page() === "graph"}>
+                <NodeGraph id="viewport" name="Skill graph" view={[0, 0, 360, 240]}
+                  nodes={[{ id: "sword", x: 180, y: 120, label: "Sword", icon: "sword", state: "available", shape: "circle", team: "" }]} links={[]}
+                  panX={viewport().x} panY={viewport().y} zoom={viewport().zoom} minZoom={0.5} maxZoom={2.5} panStep={32}
+                  onViewportChange={viewportEnabled() ? moveViewport : undefined} onPick={(_e, id) => intent.set(`pick:${id}`)} />
+              </Match>
+              <Match when={page() === "world-map"}>
+                <RpgWorldMap id="viewport" map={0} here="" selected="abbey"
+                  markers={[{ id: "abbey", kind: "quest", x: 0.5, y: 0.5, label: "Abbey" }, { id: "me", kind: "player", x: 0.3, y: 0.6, label: "You" }]}
+                  panX={viewport().x} panY={viewport().y} zoom={viewport().zoom} minZoom={0.5} maxZoom={2.5} panStep={32}
+                  onViewportChange={viewportEnabled() ? moveViewport : undefined} onChoose={(_e, id) => intent.set(`pick:${id}`)} />
+              </Match>
+              <Match when={page() === "flow-chart"}>
+                <FlowChartScreen id="viewport" view={[0, 0, 360, 240]} nodes={[]} links={[]} selected="" detail="" canPlay={false}
+                  panX={viewport().x} panY={viewport().y} zoom={viewport().zoom} minZoom={0.5} maxZoom={2.5} panStep={32}
+                  onViewportChange={viewportEnabled() ? moveViewport : undefined} />
+              </Match>
+            </Switch>
+            <Button onPress={() => viewportEnabled.set(!viewportEnabled())}><Text>Toggle viewport</Text></Button>
           </Match>
           <Match when={page() === "split"}>
             <SplitView id="inventory-split" label="Inventory split" ratio={splitRatio()} column={splitColumn()}

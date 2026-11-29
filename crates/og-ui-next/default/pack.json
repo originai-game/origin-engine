@@ -1707,6 +1707,8 @@
     "Slider.thumb": "absolute top-1/2 size-5 -translate-x-1/2 -translate-y-1/2 rounded-capsule bg-knob shadow-raise inset-ring-regular inset-ring-accent transition-transform duration-instant group-hover/slider:scale-105 group-active/slider:scale-110 disabled:opacity-50",
     "Slider.track": "relative grow h-1.5 rounded-capsule bg-track disabled:opacity-50",
     "Slot.frame": "rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border",
+    "SplitView.divider": "bg-surface text-fg hover:bg-surface-hover",
+    "SplitView.grip": "rounded-capsule bg-fg data-dim:opacity-70",
     "Switch.thumb": "absolute top-0.5 left-0.5 size-5 rounded-capsule bg-knob shadow-raise transition-transform duration-200 ease-out group-active/switch:scale-95 checked:translate-x-5 checked:bg-accent-fg",
     "Switch.track": "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:bg-accent checked:inset-ring-0 disabled:opacity-50",
     "Tab.count": "min-w-5 px-1 rounded-capsule bg-layer-3 text-xs font-bold leading-snug tabular-nums text-center text-fg-muted group-selected/tab:bg-accent group-selected/tab:text-accent-fg",
@@ -1736,6 +1738,7 @@
     "Touch.charge.ready": "shadow-glow shadow-gold animate-breathe rounded-full",
     "Touch.icon": "size-8",
     "Touch.knob": "size-2/5 rounded-full nine-disc bg-stick shadow-float",
-    "Touch.pad": "size-40 compact:size-28 bg-tile active:scale-press disabled:opacity-dim"
+    "Touch.pad": "size-40 compact:size-28 bg-tile active:scale-press disabled:opacity-dim",
+    "Viewport.frame": "focus-visible:ring-regular focus-visible:ring-focus"
   }
 }

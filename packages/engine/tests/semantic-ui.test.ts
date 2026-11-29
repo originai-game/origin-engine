@@ -253,6 +253,69 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     act("#strategy-map", "act", "ping", "1.2 -0.3");
     expect(intent()).toBe("ping:1,0");
 
+    // All viewport surfaces share absolute, game-owned pan/zoom semantics.
+    // Repeating a pan must not accumulate; asymmetric offsets detect swapped axes.
+    for (const page of ["graph", "world-map", "flow-chart"]) {
+      show(page);
+      const viewport = () => ui().nodes.find((n) => n.id === "viewport")!;
+      expect(viewport()).toMatchObject({ role: "group", name: page === "graph" ? "Skill graph" : page === "world-map" ? "Map" : "Story so far", agent: ["pan", "zoom"], value: "Zoom 1; pan 0, 0" });
+      const marker = page === "graph" ? "Sword" : page === "world-map" ? "Abbey" : "";
+      const before = marker ? ui().nodes.find((n) => n.role === "button" && n.name === marker)!.rect : undefined;
+      act("#viewport", "act", "pan", "48 -24");
+      expect(intent()).toBe("viewport:48,-24,1");
+      act("#viewport", "act", "pan", "48 -24");
+      expect(viewport().value).toBe("Zoom 1; pan 48, -24");
+      if (before) {
+        const after = ui().nodes.find((n) => n.role === "button" && n.name === marker)!.rect;
+        expect(after.x - before.x).toBeCloseTo(48, 1);
+        expect(after.y - before.y).toBeCloseTo(-24, 1);
+      }
+      act("#viewport", "act", "zoom", "1.5");
+      expect(intent()).toBe("viewport:72,-36,1.5");
+      act("#viewport", "act", "zoom", "20");
+      expect(viewport().value).toBe("Zoom 2.5; pan 120, -60");
+      act("#viewport", "act", "zoom", "-1");
+      expect(viewport().value).toBe("Zoom 0.5; pan 24, -12");
+      for (const [name, value] of [["pan", "2"], ["pan", "1 NaN"], ["zoom", "Infinity"]]) {
+        act("#viewport", "act", name, value);
+        expect(viewport().value).toBe("Zoom 0.5; pan 24, -12");
+      }
+      act("#viewport", "act", "zoom", "1");
+      act("#viewport", "act", "pan", "0 0");
+      act("#viewport", "focus");
+      step("0:key_down:ArrowRight;0.02:key_up:ArrowRight;0.04:key_down:ArrowDown;0.06:key_up:ArrowDown");
+      expect(viewport().value).toBe("Zoom 1; pan -32, -32");
+      step("0:key_down:Equal;0.02:key_up:Equal");
+      expect(viewport().value).toBe("Zoom 1.25; pan -40, -40");
+      const box = viewport().rect;
+      step(`0:touch_move:${box.x + 5},${box.y + 5};0.02:touch_start;0.04:touch_move:${box.x + 29},${box.y + 17};0.06:touch_end`);
+      expect(viewport().value).toBe("Zoom 1.25; pan -16, -28");
+      act("#viewport", "act", "zoom", "1");
+      act("#viewport", "act", "pan", "0 0");
+      step(`0:touch_move:${box.x + 60},${box.y + 50};0.02:touch_start;0.04:touch:1:down:${box.x + 140},${box.y + 50};0.06:touch_move:${box.x + 40},${box.y + 50};0.06:touch:1:move:${box.x + 160},${box.y + 50};0.08:touch_end;0.08:touch:1:up:${box.x + 160},${box.y + 50}`);
+      const pinched = (intent() ?? "").slice("viewport:".length).split(",").map(Number);
+      expect(pinched[2]).toBeCloseTo(1.5, 3);
+      expect(pinched[0]).toBeCloseTo(page === "world-map" ? -50 : box.width / 4 - 50, 1);
+      expect(pinched[1]).toBeCloseTo(page === "world-map" ? -25 : box.height / 4 - 25, 1);
+      act("#viewport", "act", "zoom", "1.25");
+      act("#viewport", "act", "pan", "-16 -28");
+      act("button/Toggle viewport", "activate");
+      expect(viewport().agent ?? []).toEqual([]);
+      expect(viewport().states).toContain("readonly");
+      expect(viewport().states).not.toContain("disabled");
+      expect(probe("ui_act", { target: "#viewport", action: "act", name: "pan", value: "0 0" }).ok).toBe(false);
+      act("#viewport", "focus");
+      step("0:key_down:ArrowLeft;0.02:key_up:ArrowLeft");
+      expect(viewport().value).toBe("Zoom 1.25; pan -16, -28");
+      if (marker) {
+        act(`button/${marker}`, "activate");
+        expect(intent()).toBe(`pick:${page === "graph" ? "sword" : "abbey"}`);
+      }
+      act("button/Toggle viewport", "activate");
+      act("#viewport", "act", "pan", "0 0");
+      expect(viewport().value).toBe("Zoom 1.25; pan 0, 0");
+    }
+
     // One game-owned ratio for agent, keys and drag, in either orientation.
     show("split");
     const split = () => ui().nodes.find((n) => n.id === "inventory-split")!;
