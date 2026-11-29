@@ -9195,7 +9195,7 @@ pub const RECORDS: &[RecordDecl] = &[
                 unit: "",
                 worldspace: "",
                 label: "",
-                doc: doc!("Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On initially in no-look 3D; an authored false or a look overrides it."),
+                doc: doc!("Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On by default in 3D; an authored false turns it off, and a look keeps it unless the look names it."),
                 variants: &[],
                 capacity: 0,
                 list: 0,

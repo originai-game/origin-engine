@@ -509,7 +509,7 @@ pub struct PostEffects {
     /// The shake's noise seed.
     pub shakeSeed: u32,
     #[og::group("Screen-space reflections")]
-    /// Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On initially in no-look 3D; an authored false or a look overrides it.
+    /// Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On by default in 3D; an authored false turns it off, and a look keeps it unless the look names it.
     pub ssr: bool,
     /// How far a reflected ray marches, in world units; the last fifth fades into the probes'. The march's cost is set by ssrSteps, not by the distance.
     #[og::default(100)]
@@ -633,7 +633,7 @@ pub enum GiMethod {
 pub struct GiMethod;
 
 /// Bounced diffuse light from screen-space rays, probes, or both. Hits occlude ambient light (PostEffects.ao supplies that term when on). Read after each tick; never affects simulation.
-/// No-look 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look or this resource replaces that choice; an explicit resource defaults disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
+/// 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look that names it keeps that default for each field it does not name; a game that adds the resource itself starts it disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
 #[og::resource]
 #[og::split(render3d)]
 pub struct GlobalIllumination {

@@ -8,7 +8,7 @@ Module [`render`](../render.md) · [index](../index.md)
 
 Bounced diffuse light from screen-space rays, probes, or both. Hits occlude ambient light (PostEffects.ao supplies that term when on). Read after each tick; never affects simulation.
 
-No-look 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look or this resource replaces that choice; an explicit resource defaults disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
+3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look that names it keeps that default for each field it does not name; a game that adds the resource itself starts it disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
 
 Token `og.GlobalIllumination`, registered under the schema name `og.GlobalIllumination`; its value type is `GlobalIllumination`.
 
@@ -30,7 +30,7 @@ Token `og.GlobalIllumination`, registered under the schema name `og.GlobalIllumi
 
 ```rust
 /// Bounced diffuse light from screen-space rays, probes, or both. Hits occlude ambient light (PostEffects.ao supplies that term when on). Read after each tick; never affects simulation.
-/// No-look 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look or this resource replaces that choice; an explicit resource defaults disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
+/// 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look that names it keeps that default for each field it does not name; a game that adds the resource itself starts it disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
 #[og::resource]
 #[og::split(render3d)]
 pub struct GlobalIllumination {

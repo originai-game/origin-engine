@@ -13705,7 +13705,7 @@ export interface PostEffects {
   shakeSeed: number;
   // ── Screen-space reflections ──
   /**
-   * Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On initially in no-look 3D; an authored false or a look overrides it.
+   * Denoised stochastic SSR (FidelityFX SSSR/Frostbite): GGX rays up to ssrMaxRoughness reflect the previous lit frame; misses keep probes and environment. Opaque perspective 3D; needs the prepass. On by default in 3D; an authored false turns it off, and a look keeps it unless the look names it.
    */
   ssr: boolean;
   /**
@@ -13888,7 +13888,7 @@ export declare function GiMethod(value?: GiMethod, options?: FieldOptions): Fiel
 
 /**
  * Bounced diffuse light from screen-space rays, probes, or both. Hits occlude ambient light (PostEffects.ao supplies that term when on). Read after each tick; never affects simulation.
- * No-look 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look or this resource replaces that choice; an explicit resource defaults disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
+ * 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look that names it keeps that default for each field it does not name; a game that adds the resource itself starts it disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
  *
  * The `GlobalIllumination` resource (token `og.GlobalIllumination`).
  */
@@ -43160,7 +43160,7 @@ export declare namespace og {
   const LensFlare: ResourceType<{ readonly enabled: FieldSpec<"bool">; readonly intensity: FieldSpec<"f32">; readonly ghosts: FieldSpec<"u32">; readonly ghostSpacing: FieldSpec<"f32">; readonly ghostThreshold: FieldSpec<"f32">; readonly haloRadius: FieldSpec<"f32">; readonly haloThickness: FieldSpec<"f32">; readonly haloThreshold: FieldSpec<"f32">; readonly chromaticAberration: FieldSpec<"f32">; readonly starburst: FieldSpec<"bool">; readonly sun: FieldSpec<"f32">; readonly lights: FieldSpec<"f32"> }, LensFlare>;
   /**
    * Bounced diffuse light from screen-space rays, probes, or both. Hits occlude ambient light (PostEffects.ao supplies that term when on). Read after each tick; never affects simulation.
-   * No-look 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look or this resource replaces that choice; an explicit resource defaults disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
+   * 3D without this resource draws physical-intensity screen and probe GI without adding world or save state. A look that names it keeps that default for each field it does not name; a game that adds the resource itself starts it disabled. Low suppresses GI; medium keeps authored resolution (half by default), high uses full.
    */
   const GlobalIllumination: ResourceType<{ readonly enabled: FieldSpec<"bool">; readonly method: FieldSpec<"GiMethod">; readonly intensity: FieldSpec<"f32">; readonly maxDistance: FieldSpec<"f32">; readonly thickness: FieldSpec<"f32">; readonly steps: FieldSpec<"u32">; readonly rays: FieldSpec<"u32">; readonly occlusion: FieldSpec<"f32">; readonly resolution: FieldSpec<"AoResolution">; readonly probeSpacing: FieldSpec<"f32">; readonly probeCascades: FieldSpec<"u32">; readonly probeRays: FieldSpec<"u32">; readonly allowed: FieldSpec<"bool"> }, GlobalIllumination>;
   /**
@@ -43387,7 +43387,7 @@ export declare namespace og {
      */
     function setShaderParam(world: World, material: Material, name: string, value: readonly number[]): Result<void>;
     /**
-     * Apply a look: every resource the look names is replaced whole (the fields it sets take its values, the rest their defaults; PostEffects.flash and PostEffects.shakeTrauma keep theirs), and the UI is configured with its style, keeping the rest of the last UiDesc. Resources it does not name are left as they are. Inside a system, the system must declare those resources among its writes, except the art contract's, which are left as they are when undeclared. A look that switches the stylisation starts TAA's history over.
+     * Apply a look: every resource the look names is replaced whole (the fields it sets take its values, the rest the engine's defaults for the world's profile, so in 3D SSR and GI stay on unless it names them; PostEffects.flash and PostEffects.shakeTrauma keep theirs), and the UI is configured with its style, keeping the rest of the last UiDesc. Resources it does not name are left as they are. Inside a system, the system must declare those resources among its writes, except the art contract's, which are left as they are when undeclared. A look that switches the stylisation starts TAA's history over.
      *
      * @param world The world whose look changes.
      * @param look The look, from og.load.look.

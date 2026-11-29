@@ -183,25 +183,8 @@ pub(crate) fn assemble(
             Ok(layout) => {
                 if layout.kind == RecordKind::Resource {
                     // Profile defaults are actual world values, before the
-                    // startup look and the game's start hook. Never infer 2D
-                    // from the camera: orthographic 3D still needs HDR light.
-                    let initial = if profile == og_physics::PROFILE_2D {
-                        match layout.schema.as_str() {
-                            "og.RenderSettings" => Some(json!({
-                                "sky": false,
-                                "bloom": false,
-                                "autoExposure": false,
-                                "toneMapping": "none",
-                            })),
-                            "og.PostEffects" => Some(json!({ "ao": false })),
-                            _ => None,
-                        }
-                    } else if layout.schema == "og.PostEffects" && game.look.is_empty() {
-                        Some(json!({ "ssr": true }))
-                    } else {
-                        None
-                    };
-                    let bytes = layout.encode(None, initial.as_ref())?;
+                    // startup look and the game's start hook.
+                    let bytes = layout.encode(None, initial(profile, &layout.schema).as_ref())?;
                     let id = world.id_by_name(&layout.schema).map_err(err)?;
                     world.insert_resource_bytes(id, &bytes).map_err(err)?;
                     resources.push(layout.schema.clone());
@@ -618,4 +601,31 @@ pub(super) fn named_by(
         names.extend(h.reads.iter().chain(&h.writes).map(|t| t.name.clone()));
     }
     names
+}
+
+/// The fields of resource `schema` whose default under `profile` differs
+/// from its record's: the engine's look for that profile (realistic in 3D,
+/// flat in 2D). A world starts with them, and a look or a fallback takes
+/// them for each field it does not name, so a look overrides only what it
+/// names. Never inferred from the camera: orthographic 3D still needs HDR
+/// light.
+pub(crate) fn initial(profile: u32, schema: &str) -> Option<Value> {
+    if profile == og_physics::PROFILE_2D {
+        match schema {
+            "og.RenderSettings" => Some(json!({
+                "sky": false,
+                "bloom": false,
+                "autoExposure": false,
+                "toneMapping": "none",
+            })),
+            "og.PostEffects" => Some(json!({ "ao": false })),
+            _ => None,
+        }
+    } else {
+        match schema {
+            "og.PostEffects" => Some(json!({ "ssr": true })),
+            "og.GlobalIllumination" => Some(json!({ "enabled": true, "method": "both" })),
+            _ => None,
+        }
+    }
 }

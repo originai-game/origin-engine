@@ -291,6 +291,9 @@ pub(crate) fn apply(eng: &Engine, index: usize) -> Result<(), String> {
             .get(&schema)
             .cloned()
             .ok_or_else(|| format!("{resource} is not registered with this world"))?;
+        // A field the look does not name keeps the engine's default for
+        // the world's profile (a UI-only look leaves 3D realistic).
+        let profile = crate::engine::initial(eng.state.borrow().profile, &schema);
         let mut whole = Map::new();
         for f in layout.fields.iter() {
             if ANIMATED_FIELDS.contains(&(resource.as_str(), f.name.as_str())) {
@@ -298,6 +301,7 @@ pub(crate) fn apply(eng: &Engine, index: usize) -> Result<(), String> {
             }
             let v = fields
                 .get(&f.name)
+                .or_else(|| profile.as_ref()?.get(&f.name))
                 .cloned()
                 .unwrap_or_else(|| f.default.clone());
             whole.insert(f.name.clone(), v);
