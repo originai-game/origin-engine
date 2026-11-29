@@ -3,7 +3,7 @@ import { file, ref } from '@origingame/engine/author';
 export default file.particles({
   "bursts": [
     {
-      "count": 8,
+      "count": 4,
       "cycles": 1,
       "interval": 0,
       "time": 0
@@ -12,12 +12,12 @@ export default file.particles({
   "duration": 0.10000000149011612,
   "gravity": [
     0,
-    -1300,
+    -900,
     0
   ],
   "lifetime": [
-    1,
-    1.399999976158142
+    0.55,
+    0.75
   ],
   "looping": false,
   "maxParticles": 12,
@@ -70,8 +70,8 @@ export default file.particles({
     ]
   ],
   "speed": [
-    420,
-    620
+    280,
+    340
   ],
   "texture": ref("@styles/shared/fx/sparkle.png")
 });

@@ -3,7 +3,7 @@ import { file, ref } from '@origingame/engine/author';
 export default file.particles({
   "bursts": [
     {
-      "count": 26,
+      "count": 10,
       "cycles": 1,
       "interval": 0,
       "time": 0
@@ -20,7 +20,7 @@ export default file.particles({
       ]
     ],
     [
-      0.800000011920929,
+      0.4,
       [
         1,
         1,
@@ -41,7 +41,7 @@ export default file.particles({
   "duration": 0.10000000149011612,
   "gravity": [
     0,
-    -1300,
+    -900,
     0
   ],
   "heightOverLife": [
@@ -79,8 +79,8 @@ export default file.particles({
     ]
   ],
   "lifetime": [
-    1.2999999523162842,
-    1.7000000476837158
+    0.65,
+    0.85
   ],
   "looping": false,
   "maxParticles": 40,
@@ -99,8 +99,9 @@ export default file.particles({
     26
   ],
   "speed": [
-    420,
-    620
+    300,
+    360
   ],
+  "sizeOverLife": [[0, 0.65], [0.25, 1], [0.55, 0.8], [1, 0]],
   "texture": ref("@styles/shared/fx/coin.png")
 });

@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "Flourish / Flourish pack slots",
+      "change": "Flourish selects all fourteen particle resources from the active pack instead of loading fixed component assets. Every effect and collection flight draws behind a pack-owned opaque target; the highlight sheen decorates its perimeter instead of crossing its label. Built-in packs replace particle silhouettes and motion, not just tint. Emitted light uses scheme-independent fx colours, columns fade inside three target heights, and mirrored purchase fountains shrink and fade near the target.",
+      "fix": "Select resources in Flourish.charge/charge-glow/coin-glints/coins/flash/glints/column/motes/rays/rise/shards/ring/twinkle/wash with emitter-flourish-<resource>. Canonical defaults live under @styles/shared/fx/flourish/, with light-column and shock-ring as resource names. Dress Flourish.target with an opaque ground and paired ink; keep reveal anticipation in Flourish.pose.reveal aligned with its 240ms burst, purchase motion in Flourish.pose.purchase, and highlight treatment in Flourish.aura/edge/sheen. Select emitted light with Flourish.glow and its rarity variants, Flourish.spark and the scheme-independent fx-* colours, not text inks; Flourish.beam owns the distance fade. Remove imports of @ui/components/hud/fx/*.particles.ts."
+    }
+  ]
+}

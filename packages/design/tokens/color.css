@@ -148,6 +148,17 @@
   --color-icon-shade: #0000003d;
   --color-icon-gloss: #ffffff8c;
   --color-icon-mark: #ffffff;
+  /* Emitted light is art, not contrast-adjusted ink. These colours stay
+     bright in both schemes; packs can replace the fx palette. */
+  --color-fx-gold: #ffcf5a;
+  --color-fx-spark: #fff2c4;
+  --color-fx-common: #dce5f5;
+  --color-fx-uncommon: #55e39a;
+  --color-fx-rare: #55c8ff;
+  --color-fx-epic: #de85ff;
+  --color-fx-legendary: #ffcf5a;
+  --color-fx-mythic: #ff648d;
+  --color-fx-sheen: #ffffffcc;
   --color-chart-easy: rgb(52 199 120);
   --color-chart-normal: rgb(50 160 230);
   --color-chart-hard: rgb(255 165 40);

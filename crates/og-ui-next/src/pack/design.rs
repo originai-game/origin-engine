@@ -358,7 +358,12 @@ pub fn default_pack_json() -> String {
         },
         "emitters": (["confetti", "embers", "firework", "sparks", "celebrate-ring", "celebrate-flash"].map(|name| {
             (name.to_owned(), json!(format!("@styles/shared/fx/{name}.particles.ts")))
-        }).into_iter().collect::<Map<_, _>>()),
+        }).into_iter().chain([
+            "charge", "charge-glow", "coin-glints", "coins", "flash", "glints", "light-column",
+            "motes", "rays", "rise", "shards", "shock-ring", "twinkle", "wash",
+        ].map(|name| {
+            (format!("flourish-{name}"), json!(format!("@styles/shared/fx/flourish/{name}.particles.ts")))
+        })).collect::<Map<_, _>>()),
         "icons": icons(),
         "iconSet": "@styles/shared/icons/game.ts",
         "sounds": sounds(),

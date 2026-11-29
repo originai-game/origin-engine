@@ -10,6 +10,140 @@
 /// reason: the lists, tables and feeds that sit over the scene.
 pub const SLOTS: &[(&str, &str, &str)] = &[
     (
+        "Flourish.glow",
+        "emitted light, independent of the scheme's ink",
+        "text-fx-gold",
+    ),
+    (
+        "Flourish.glow.common",
+        "common reveal light",
+        "text-fx-common",
+    ),
+    (
+        "Flourish.glow.uncommon",
+        "uncommon reveal light",
+        "text-fx-uncommon",
+    ),
+    ("Flourish.glow.rare", "rare reveal light", "text-fx-rare"),
+    ("Flourish.glow.epic", "epic reveal light", "text-fx-epic"),
+    (
+        "Flourish.glow.legendary",
+        "legendary reveal light",
+        "text-fx-legendary",
+    ),
+    (
+        "Flourish.glow.mythic",
+        "mythic reveal light",
+        "text-fx-mythic",
+    ),
+    (
+        "Flourish.spark",
+        "the bright core of emitted light",
+        "text-fx-spark",
+    ),
+    (
+        "Flourish.beam",
+        "the beam's distance fade inside three target heights",
+        "mask-[linear-gradient(to_bottom,transparent,black_35%,black_65%,transparent)]",
+    ),
+    (
+        "Flourish.charge",
+        "the inward reveal charge",
+        "emitter-flourish-charge",
+    ),
+    (
+        "Flourish.charge-glow",
+        "the gathering reveal light",
+        "emitter-flourish-charge-glow",
+    ),
+    (
+        "Flourish.coin-glints",
+        "the coin fountain's glints",
+        "emitter-flourish-coin-glints",
+    ),
+    (
+        "Flourish.coins",
+        "the purchase fountain",
+        "emitter-flourish-coins",
+    ),
+    (
+        "Flourish.flash",
+        "the impact flash",
+        "emitter-flourish-flash",
+    ),
+    (
+        "Flourish.glints",
+        "the outward stars",
+        "emitter-flourish-glints",
+    ),
+    (
+        "Flourish.column",
+        "the level-up column",
+        "emitter-flourish-light-column",
+    ),
+    (
+        "Flourish.motes",
+        "the settling motes",
+        "emitter-flourish-motes",
+    ),
+    (
+        "Flourish.rays",
+        "the backlight rays",
+        "emitter-flourish-rays",
+    ),
+    ("Flourish.rise", "the rising stars", "emitter-flourish-rise"),
+    (
+        "Flourish.shards",
+        "the reveal's shards",
+        "emitter-flourish-shards",
+    ),
+    (
+        "Flourish.ring",
+        "the expanding impact ring",
+        "emitter-flourish-shock-ring",
+    ),
+    (
+        "Flourish.twinkle",
+        "the highlight's stars",
+        "emitter-flourish-twinkle",
+    ),
+    (
+        "Flourish.wash",
+        "the level-up's scene light",
+        "emitter-flourish-wash",
+    ),
+    (
+        "Flourish.target",
+        "the opaque foreground protecting content from every effect",
+        "rounded-panel bg-raised-pressed text-fg",
+    ),
+    ("Flourish.pose", "the target's per-kind motion", ""),
+    (
+        "Flourish.pose.reveal",
+        "anticipation before the reveal's 240ms burst",
+        "animate-charge",
+    ),
+    (
+        "Flourish.pose.purchase",
+        "the purchase's confirmation",
+        "animate-beat",
+    ),
+    (
+        "Flourish.aura",
+        "the highlight's light behind its foreground",
+        "rounded-panel bg-accent opacity-dim shadow-glow-lg shadow-accent animate-pulse",
+    ),
+    (
+        "Flourish.edge",
+        "the highlight's perimeter sheen clip",
+        "rounded-panel",
+    ),
+    (
+        "Flourish.sheen",
+        "the sheen visible only outside the protected target",
+        "bg-linear-to-r from-transparent via-fx-sheen to-transparent animate-shimmer",
+    ),
+    (
         "Celebrate.confetti",
         "the falling confetti resource",
         "scheme-dark emitter-confetti",

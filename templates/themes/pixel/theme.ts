@@ -13,13 +13,36 @@ export default file.theme({
   "params": { "prompt-ink": "text-part-night", "chip": "bg-part-fg text-part-on", "row-art": "nine-button-primary", "radio": "bg-part-on inset-ring-regular inset-ring-part-fg group-hover/radio:inset-ring-accent",
     "toggle-pad": "px-4 pb-1", "toggle-art": "nine-button text-part-fg", "toggle-on-art": "aria-pressed:nine-button-primary checked:nine-button-primary" },
   "pack": {
-    "images": { ...images, "celebrate-crest": { "src": ref('@styles/shared/fx/pixel/reward-crest.svg'), "slice": 0 } },
+    "images": {
+      ...images,
+      "celebrate-crest": { "src": ref('@styles/shared/fx/pixel/reward-crest.svg'), "slice": 0 },
+      "flourish-rays": { "src": ref('@styles/shared/fx/pixel/flourish-rays.svg'), "slice": 0 },
+      "flourish-ring": { "src": ref('@styles/shared/fx/pixel/flourish-ring.svg'), "slice": 0 }
+    },
     "materials": { "celebrate-light": ref('@styles/shared/fx/pixel/reward.ui-material.ts') },
     "emitters": {
+      "flourish-rays": ref('@styles/shared/fx/pixel/flourish/rays.particles.ts'),
+      "flourish-charge": ref('@styles/shared/fx/pixel/flourish/charge.particles.ts'),
+      "flourish-light-column": ref('@styles/shared/fx/pixel/flourish/light-column.particles.ts'),
+      "flourish-shards": ref('@styles/shared/fx/pixel/flourish/shards.particles.ts'),
+      "flourish-coin-glints": ref('@styles/shared/fx/pixel/flourish/coin-glints.particles.ts'),
+      "flourish-wash": ref('@styles/shared/fx/pixel/flourish/wash.particles.ts'),
+      "flourish-flash": ref('@styles/shared/fx/pixel/flourish/flash.particles.ts'),
+      "flourish-twinkle": ref('@styles/shared/fx/pixel/flourish/twinkle.particles.ts'),
+      "flourish-glints": ref('@styles/shared/fx/pixel/flourish/glints.particles.ts'),
+      "flourish-shock-ring": ref('@styles/shared/fx/pixel/flourish/shock-ring.particles.ts'),
+      "flourish-charge-glow": ref('@styles/shared/fx/pixel/flourish/charge-glow.particles.ts'),
+      "flourish-coins": ref('@styles/shared/fx/pixel/flourish/coins.particles.ts'),
+      "flourish-rise": ref('@styles/shared/fx/pixel/flourish/rise.particles.ts'),
+      "flourish-motes": ref('@styles/shared/fx/pixel/flourish/motes.particles.ts'),
       "confetti": ref('@styles/shared/fx/pixel/confetti.particles.ts'), "embers": ref('@styles/shared/fx/pixel/embers.particles.ts'),
       "sparks": ref('@styles/shared/fx/pixel/sparks.particles.ts'), "firework": ref('@styles/shared/fx/pixel/firework.particles.ts')
     },
     "variants": {
+      "Flourish.target": "scheme-dark rounded-none bg-part-night text-part-on",
+      "Flourish.aura": "rounded-none bg-part-gold opacity-soft animate-pulse",
+      "Flourish.edge": "rounded-none",
+      "Flourish.pose.purchase": "animate-[beat_280ms]",
       "Celebrate.badge": "animate-[zoom_320ms]",
       "Celebrate.heading": "nine-header px-10 py-3 animate-[zoom_240ms_280ms]",
       "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-gold text-stroke-2 text-stroke-part-night text-shadow-tag animate-[fade-out_100ms_1300ms]",

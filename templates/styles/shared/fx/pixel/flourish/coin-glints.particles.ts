@@ -1,0 +1,6 @@
+import { file } from '@origingame/engine/author';
+import base from '../../flourish/coin-glints.particles.ts';
+const { texture: _texture, ...particles } = base.value;
+export default file.particles({ ...particles,
+  round: false, size: [6, 10], rotation: [0, 0],
+});

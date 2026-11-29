@@ -114,6 +114,19 @@ behind the opaque level badge. UI particles draw the emitter's `trail` from
 the shared simulation's path history; its lifetime, width and head setting
 apply in UI pixels under the node's clip, transform, ink and blend mode.
 
+`Flourish` selects its fourteen emitters through its `charge`, `charge-glow`,
+`coin-glints`, `coins`, `flash`, `glints`, `column`, `motes`, `rays`, `rise`,
+`shards`, `ring`, `twinkle` and `wash` slots. Each built-in pack owns their
+resources. `Flourish.target` supplies an opaque foreground above every
+effect, including collection flights; `.pose.reveal` gathers before the
+240ms burst and `.pose.purchase` confirms a purchase. `.aura`, `.edge` and
+`.sheen` dress a highlighted target's perimeter without covering its text.
+`.glow` (and its rarity variants) and `.spark` select the pack's emitted-light
+palette, not the scheme's contrast-adjusted text inks.
+The `fx-*` colours stay bright in either scheme. `.beam` fades the column
+inside three target heights; the purchase's mirrored fountain shrinks and
+fades near its target instead of falling through the viewport.
+
 ### 3.4 Font packs
 
 Script packs under `templates/fonts/` install checked content declarations and

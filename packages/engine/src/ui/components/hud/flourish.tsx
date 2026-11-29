@@ -1,20 +1,5 @@
-import { og, type ParticleEmitter } from "@origingame/engine";
-import { For, Icon, Particles, Show, Text, View, useWorld } from "@origingame/engine/ui";
+import { For, Icon, Particles, Show, Text, View, packClass } from "@origingame/engine/ui";
 import { Button } from "../../controls/button";
-import charge from "./fx/charge.particles.ts?asset";
-import chargeGlow from "./fx/charge-glow.particles.ts?asset";
-import coinGlints from "./fx/coin-glints.particles.ts?asset";
-import coins from "./fx/coins.particles.ts?asset";
-import flash from "./fx/flash.particles.ts?asset";
-import glints from "./fx/glints.particles.ts?asset";
-import lightColumn from "./fx/light-column.particles.ts?asset";
-import motes from "./fx/motes.particles.ts?asset";
-import rays from "./fx/rays.particles.ts?asset";
-import rise from "./fx/rise.particles.ts?asset";
-import shards from "./fx/shards.particles.ts?asset";
-import shockRing from "./fx/shock-ring.particles.ts?asset";
-import twinkle from "./fx/twinkle.particles.ts?asset";
-import wash from "./fx/wash.particles.ts?asset";
 
 export interface FlourishProps {
   /** Which one: reward (stars, rays and a ring of light thrown from it), levelUp (a column of light, a screen wash, stars rising and a ring), purchase (a fountain of spinning coins, the target popping), reveal (a charge drawn in, then a rarity's burst: richer from common to legendary), collect (coins flying from `from` into it, a counter, which flashes as they land) or highlight (an aura in the pack's primary colour pulsing, a sheen sweeping it and stars twinkling, while it shows). */
@@ -27,16 +12,10 @@ export interface FlourishProps {
   from?: readonly [number, number];
   /** collect: the icon that flies (a currency); default coin. */
   icon?: string;
-  /** What it decorates (an icon, a slot, a price, a button); the effect is drawn over and around it. */
+  /** What it decorates (an icon, a slot, a price, a button); effects draw behind its pack-owned opaque foreground. */
   children?: any;
   /** Classes after its own: it hugs what it decorates; `w-full` (or a grid cell's stretch) lets a full-width target fill its place. */
   class?: string | undefined;
-}
-
-/** A built-in emitter in the mount's world; 0, which draws nothing, when the bundle does not hold it. */
-function emitter(path: string): ParticleEmitter | 0 {
-  const loaded = og.load.emitter(useWorld(), path);
-  return loaded.ok ? loaded.value : 0;
 }
 
 /** The rarities by tier: a reveal throws rays from rare, a second set of rays and more glints from epic, and from legendary a third set, more shards, a column of light and a screen wash. */
@@ -62,101 +41,96 @@ const BURST = 0.24;
  * bursts (a flash, rays, a ring and shards, the target popping) and
  * settles in lingering motes, each tier richer (rays from rare, double
  * rays from epic, triple rays, a column and a screen wash from
- * legendary); the beams draw behind the target, the rest over it; or a highlighted
+ * legendary); every effect draws behind the protected target; or a highlighted
  * button's aura in the pack's primary colour, sweeping sheen and twinkling
  * stars. Each play runs once per shot with its pack sound (highlight runs
- * while it shows, silent). The particles are the engine's emitters
- * (./fx/*.particles.ts) with the shared textures (`@styles/shared/fx/`), drawn by
- * `Particles`, one node per ink, so a pack's colour roles colour them;
- * reduced motion draws none.
+ * while it shows, silent). Flourish slots select all fourteen pack-owned
+ * emitters, target ground, pose, aura and perimeter sheen. Packs replace
+ * silhouettes and motion, not just tint. Reduced motion draws no particles.
  */
 export function Flourish(props: FlourishProps) {
-  const fx = {
-    charge: emitter(charge), chargeGlow: emitter(chargeGlow), coinGlints: emitter(coinGlints), coins: emitter(coins),
-    flash: emitter(flash), glints: emitter(glints), column: emitter(lightColumn), motes: emitter(motes), rays: emitter(rays),
-    rise: emitter(rise), shards: emitter(shards), ring: emitter(shockRing), twinkle: emitter(twinkle), wash: emitter(wash),
-  };
   const kind = () => props.kind ?? "reward";
   const rarity = () => (RARITIES.includes(props.rarity ?? "") ? props.rarity! : "legendary");
   const tier = () => RARITIES.indexOf(rarity());
-  const ink = () => `text-${rarity()}`;
+  const ink = () => packClass("Flourish", "glow", rarity());
   const shots = () => (kind() == "highlight" ? [] : (props.shots ?? []));
   /** The target's motion per play: a reveal's charge and pop, a purchase's pop; it replays with each new shot. */
-  const pose = () => (kind() == "reveal" ? "animate-charge" : kind() == "purchase" ? "animate-beat" : "");
+  const pose = () => packClass("Flourish", "pose", kind());
   const latest = () => {
     const all = shots();
-    return pose() && all.length ? [all[all.length - 1]!] : [];
+    return (kind() == "reveal" || kind() == "purchase") && all.length ? [all[all.length - 1]!] : [];
   };
   return (
     <View class={`items-center ${props.class ?? ""}`}>
       <View class="relative self-stretch items-center justify-center">
         <Show when={kind() == "highlight"}>
-          <View class="absolute inset-0.5 rounded-panel bg-accent opacity-dim shadow-glow-lg shadow-accent animate-pulse" />
+          <View class={`absolute -inset-1 ${packClass("Flourish", "aura")}`} />
         </Show>
         <For each={shots()} key={(s) => s.id}>
           {() => (
-            <View class="absolute inset-0 items-center justify-center">
+            <View class={`absolute inset-0 items-center justify-center ${packClass("Flourish", "glow")}`}>
               <Show when={kind() == "reward"}>
-                <Particles class="absolute size-2 text-gold" emitter={fx.rays} seed={2} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "rays")}`} seed={2} delay={0.08} />
               </Show>
               <Show when={kind() == "levelUp"}>
-                <Particles class="absolute size-2 text-gold" emitter={fx.wash} seed={1} />
-                <Particles class="absolute size-2 text-gold-hi" emitter={fx.flash} seed={2} />
-                <Particles class="absolute size-2 text-gold-hi" emitter={fx.ring} seed={5} />
-                <Particles class="absolute size-2 text-gold" emitter={fx.column} seed={3} />
-                <Particles class="absolute size-2 text-gold" emitter={fx.rays} seed={4} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "wash")}`} seed={1} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={2} delay={0.12} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "ring")}`} seed={5} delay={0.12} />
+                <View class={`absolute w-full h-3/1 items-center justify-center overflow-hidden ${packClass("Flourish", "beam")}`}>
+                  <Particles class={`absolute size-2 ${packClass("Flourish", "column")}`} seed={3} delay={0.08} />
+                </View>
+                <Particles class={`absolute size-2 ${packClass("Flourish", "rays")}`} seed={4} delay={0.12} />
               </Show>
               <Show when={kind() == "reveal"}>
                 <Show when={tier() >= 4}>
-                  <Particles class={`absolute size-2 ${ink()}`} emitter={fx.wash} seed={4} delay={BURST} />
-                  <Particles class={`absolute size-2 ${ink()}`} emitter={fx.column} seed={5} delay={BURST} />
-                  <Particles class={`absolute size-2 ${ink()}`} emitter={fx.rays} seed={15} delay={BURST} />
+                  <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "wash")}`} seed={4} delay={BURST} />
+                  <View class={`absolute w-full h-3/1 items-center justify-center overflow-hidden ${packClass("Flourish", "beam")}`}>
+                    <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "column")}`} seed={5} delay={BURST} />
+                  </View>
+                  <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "rays")}`} seed={15} delay={BURST} />
                 </Show>
                 <Show when={tier() >= 3}>
-                  <Particles class={`absolute size-2 ${ink()}`} emitter={fx.rays} seed={6} delay={BURST} />
+                  <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "rays")}`} seed={6} delay={BURST} />
                 </Show>
                 <Show when={tier() >= 2}>
-                  <Particles class={`absolute size-2 ${ink()}`} emitter={fx.rays} seed={8} delay={BURST} />
+                  <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "rays")}`} seed={8} delay={BURST} />
                 </Show>
               </Show>
             </View>
           )}
         </For>
-        <Show when={latest().length == 0}>{props.children}</Show>
-        <For each={latest()} key={(s) => s.id}>
-          {() => <View class={`self-stretch items-center ${pose()}`}>{props.children}</View>}
-        </For>
         <Show when={kind() == "highlight"}>
-          <View class="absolute inset-x-0.5 top-0.5 bottom-1.5 rounded-panel overflow-hidden">
-            <View class="absolute left-0 inset-y-0 w-1/3 bg-linear-to-r from-transparent via-sheen to-transparent animate-shimmer" />
+          <View class={`absolute -inset-1 overflow-hidden ${packClass("Flourish", "edge")}`}>
+            <View class={`absolute left-0 inset-y-0 w-1/3 ${packClass("Flourish", "sheen")}`} />
           </View>
-          <Particles class="absolute -inset-1 text-fg" emitter={fx.twinkle} seed={1} />
+          <Particles class={`absolute -inset-1 ${packClass("Flourish", "spark")} ${packClass("Flourish", "twinkle")}`} seed={1} />
         </Show>
         <For each={shots()} key={(s) => s.id}>
           {() => (
-            <View sound={SOUND[kind()]} class="absolute inset-0 items-center justify-center">
+            <View sound={SOUND[kind()]} class={`absolute inset-0 items-center justify-center ${packClass("Flourish", "glow")}`}>
               <Show when={kind() == "reward"}>
-                <Particles class="absolute size-2 text-gold-hi" emitter={fx.flash} seed={1} />
-                <Particles class="absolute size-2 text-gold" emitter={fx.ring} seed={3} />
-                <Particles class="absolute size-2 text-gold" emitter={fx.glints} seed={4} />
-                <Particles class="absolute size-2 text-gold-hi" emitter={fx.glints} seed={5} />
-                <Particles class="absolute size-2 text-gold-hi" emitter={fx.motes} seed={6} delay={0.3} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={1} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "ring")}`} seed={3} delay={0.08} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "glints")}`} seed={4} delay={0.12} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={5} delay={0.12} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "motes")}`} seed={6} delay={0.3} />
               </Show>
               <Show when={kind() == "levelUp"}>
-                <Particles class="absolute size-2 text-gold" emitter={fx.glints} seed={6} />
-                <Particles class="absolute size-2 text-gold-hi" emitter={fx.glints} seed={7} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "glints")}`} seed={6} delay={0.16} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={7} delay={0.16} />
                 <View class="absolute -bottom-4 -inset-x-24 h-2">
-                  <Particles class="absolute inset-0 text-gold-hi" emitter={fx.rise} seed={8} />
-                  <Particles class="absolute inset-0 text-gold" emitter={fx.rise} seed={9} />
+                  <Particles class={`absolute inset-0 ${packClass("Flourish", "spark")} ${packClass("Flourish", "rise")}`} seed={8} delay={0.28} />
+                  <Particles class={`absolute inset-0 ${packClass("Flourish", "rise")}`} seed={9} delay={0.28} />
                 </View>
               </Show>
               <Show when={kind() == "purchase"}>
-                <Particles class="absolute size-2 text-gold-hi" emitter={fx.flash} seed={1} />
-                <Particles class="absolute size-2 text-gold" emitter={fx.ring} seed={2} />
-                <Particles class="absolute size-2 text-gold" emitter={fx.coins} seed={3} />
-                <Particles class="absolute size-2 text-gold" emitter={fx.coins} seed={4} />
-                <Particles class="absolute size-2 text-fg" emitter={fx.coinGlints} seed={5} />
-                <Particles class="absolute size-2 text-gold-hi" emitter={fx.glints} seed={6} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={1} delay={0.06} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "ring")}`} seed={2} delay={0.08} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "coins")}`} seed={3} delay={0.12} />
+                <Particles class={`absolute size-2 -scale-x-100 ${packClass("Flourish", "coins")}`} seed={3} delay={0.12} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "coin-glints")}`} seed={5} delay={0.16} />
+                <Particles class={`absolute size-2 -scale-x-100 ${packClass("Flourish", "spark")} ${packClass("Flourish", "coin-glints")}`} seed={5} delay={0.16} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={6} delay={0.12} />
               </Show>
               <Show when={kind() == "collect"}>
                 <For each={COINS}>
@@ -173,29 +147,35 @@ export function Flourish(props: FlourishProps) {
                     );
                   }}
                 </For>
-                <Particles class="absolute size-2 text-gold-hi" emitter={fx.flash} seed={1} delay={FIRST} />
-                <Particles class="absolute size-2 text-gold" emitter={fx.ring} seed={2} delay={LANDED} />
-                <Particles class="absolute size-2 text-gold-hi" emitter={fx.glints} seed={3} delay={FIRST} />
-                <Particles class="absolute size-2 text-gold" emitter={fx.coinGlints} seed={4} delay={LANDED} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "flash")}`} seed={1} delay={FIRST} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "ring")}`} seed={2} delay={LANDED} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={3} delay={FIRST} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "coin-glints")}`} seed={4} delay={LANDED} />
               </Show>
               <Show when={kind() == "reveal"}>
-                <Particles class={`absolute size-2 ${ink()}`} emitter={fx.chargeGlow} seed={1} />
-                <Particles class={`absolute size-2 ${ink()}`} emitter={fx.charge} seed={2} />
-                <Particles class="absolute size-2 text-fg" emitter={fx.charge} seed={3} />
-                <Particles class={`absolute size-2 ${ink()}`} emitter={fx.flash} seed={9} delay={BURST} />
-                <Particles class={`absolute size-2 ${ink()}`} emitter={fx.ring} seed={10} delay={BURST} />
-                <Particles class={`absolute size-2 ${ink()}`} emitter={fx.shards} seed={11} delay={BURST} />
-                <Particles class="absolute size-2 text-fg" emitter={fx.glints} seed={12} delay={BURST} />
+                <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "charge-glow")}`} seed={1} />
+                <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "charge")}`} seed={2} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "charge")}`} seed={3} />
+                <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "flash")}`} seed={9} delay={BURST} />
+                <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "ring")}`} seed={10} delay={BURST} />
+                <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "shards")}`} seed={11} delay={BURST} />
+                <Particles class={`absolute size-2 ${packClass("Flourish", "spark")} ${packClass("Flourish", "glints")}`} seed={12} delay={BURST} />
                 <Show when={tier() >= 3}>
-                  <Particles class={`absolute size-2 ${ink()}`} emitter={fx.glints} seed={14} delay={BURST} />
+                  <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "glints")}`} seed={14} delay={BURST} />
                 </Show>
                 <Show when={tier() >= 4}>
-                  <Particles class={`absolute size-2 ${ink()}`} emitter={fx.shards} seed={7} delay={BURST} />
+                  <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "shards")}`} seed={7} delay={BURST} />
                 </Show>
-                <Particles class={`absolute size-2 ${ink()}`} emitter={fx.motes} seed={13} delay={BURST + 0.3} />
+                <Particles class={`absolute size-2 ${ink()} ${packClass("Flourish", "motes")}`} seed={13} delay={BURST + 0.3} />
               </Show>
             </View>
           )}
+        </For>
+        <Show when={latest().length == 0}>
+          <View class={`relative self-stretch items-center ${packClass("Flourish", "target")}`}>{props.children}</View>
+        </Show>
+        <For each={latest()} key={(s) => s.id}>
+          {() => <View class={`relative self-stretch items-center ${packClass("Flourish", "target")} ${pose()}`}>{props.children}</View>}
         </For>
       </View>
     </View>
