@@ -44,6 +44,12 @@ Platform contracts implemented here:
   reference, queried through `og api find` and `og api show`, plus `og`
   command help. The guide system is deleted pending redesign; do not add
   replacement manuals under another name.
+- **Docs state current contracts only.** A tracked Markdown file says what
+  the code does now and how to build, test or release it, briefly, in the
+  one doc that owns the topic; others link to it. Audits, reviews, plans,
+  proposals, status, roadmaps, journals and verification reports go in Amp
+  artifacts or the thread, never in the tree. The commit that changes a
+  behaviour updates or deletes the doc sentence it falsifies.
 
 ## Principles
 
