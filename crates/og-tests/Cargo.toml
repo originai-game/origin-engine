@@ -19,6 +19,10 @@ og-env = { path = "../og-env" }
 og-tween = { path = "../og-tween" }
 og-shape = { path = "../og-shape" }
 og-tilemap = { path = "../og-tilemap" }
+# The island: its recipe (the TerrainDesc), run by og-worldgen, and its pines.
+og-api = { path = "../og-api" }
+og-generation = { path = "../og-generation" }
+og-worldgen = { path = "../og-worldgen" }
 # The text scenes' glyphs, laid out and rastered into each scene's atlas.
 og-text = { path = "../og-text", default-features = false }
 # A failing frame's FLIP heat map and worst regions (og-probe's frame module).

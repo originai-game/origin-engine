@@ -25,97 +25,208 @@ pub const ISLAND_SAMPLES: u32 = 1025;
 pub const LAKE: Vec2 = Vec2::new(180.0, 260.0);
 pub const LAKE_LEVEL: f32 = 6.0;
 
-fn fbm(x: f32, y: f32, octaves: u32, seed: u32) -> f32 {
-    let (mut v, mut amp, mut f) = (0.0, 0.5, 1.0);
-    for o in 0..octaves {
-        v += (noise2(x * f, y * f, seed + o) - 0.5) * amp;
-        f *= 2.03;
-        amp *= 0.5;
-    }
-    v
-}
-
-fn ridged(x: f32, y: f32, octaves: u32, seed: u32) -> f32 {
-    let (mut v, mut amp, mut f) = (0.0, 0.5, 1.0);
-    for o in 0..octaves {
-        let n = 1.0 - (noise2(x * f, y * f, seed + o) * 2.0 - 1.0).abs();
-        v += n * n * amp;
-        f *= 2.1;
-        amp *= 0.5;
-    }
-    v
-}
-
-/// The island's height at world xz (the terrain is centred on the origin).
-pub fn island_height(x: f32, z: f32) -> f32 {
+/// The island's shape before the generator works it: the coast (land
+/// inside about 0.78 of the half size, sea floor beyond), hills, a ridge
+/// of mountains to the north (-z), highest towards the middle, and the
+/// lake's basin below its level. og-core's noise; where it stands is the
+/// scene's, which the recipe has no source for.
+fn island_shape(x: f32, z: f32) -> f32 {
     let r = Vec2::new(x, z * 1.15).length() / (ISLAND_SIZE * 0.5);
-    // The coast: land inside about 0.78 of the half size, sea floor beyond.
     let land = 1.0 - smooth(0.62, 0.92, r);
-    let hills = fbm(x / 420.0, z / 420.0, 6, 11) * 70.0 + 22.0;
-    // A ridge of mountains to the north (-z), highest towards the middle.
+    use og_core::noise::{Fbm, NoiseKind};
+    let hills = Fbm {
+        seed: 11,
+        octaves: 6,
+        frequency: 1.0 / 420.0,
+        lacunarity: 2.03,
+        ..Default::default()
+    };
+    let hills = hills.at_world(x as f64, z as f64) * 50.0 + 24.0;
     let north = smooth(-60.0, -520.0, z) * (1.0 - smooth(380.0, 820.0, x.abs()));
-    let peaks = ridged(x / 360.0, z / 360.0, 5, 23) * 330.0 * north;
-    let mut h = (hills + peaks) * land - 30.0 * (1.0 - land);
-    // The lake: a smooth basin below its level.
+    // Ridged multifractal, each octave's crest squared: sharp ridge lines
+    // over broad massifs.
+    let crests: f32 = (0..5)
+        .map(|o| {
+            let octave = Fbm {
+                seed: 23 + o,
+                kind: NoiseKind::Ridged,
+                octaves: 1,
+                frequency: 2.1f32.powi(o as i32) / 360.0,
+                ..Default::default()
+            };
+            let n = (octave.at_world(x as f64, z as f64) + 1.0) * 0.5;
+            n * n * 0.5f32.powi(o as i32 + 1)
+        })
+        .sum();
+    let peaks = crests * 330.0 * north;
+    let h = (hills + peaks) * land - 30.0 * (1.0 - land);
     let d = (Vec2::new(x, z) - LAKE).length() / 170.0;
     let basin = 1.0 - smooth(0.55, 1.15, d);
-    h = h * (1.0 - basin) + (LAKE_LEVEL - 9.0 + d * d * 6.0) * basin;
-    h
+    h * (1.0 - basin) + (LAKE_LEVEL - 9.0 + d * d * 6.0) * basin
 }
 
-/// The island's height field (made once per process).
-pub fn island() -> TerrainData {
-    static DATA: OnceLock<TerrainData> = OnceLock::new();
-    DATA.get_or_init(|| {
+/// The track from the lake's south shore towards the south coast.
+fn island_track() -> Vec<Vec2> {
+    (0..=10)
+        .map(|i| {
+            let z = LAKE.y + 90.0 + i as f32 * 50.0;
+            Vec2::new(
+                LAKE.x - 40.0 + (z - LAKE.y) * 0.25 + (z * 0.01).sin() * 30.0,
+                z,
+            )
+        })
+        .collect()
+}
+
+/// The island's recipe over [`island_shape`]: fluvial and thermal erosion,
+/// the track laid into the ground, and the layers painted by the ground:
+/// grass on the gentle land, rock on slopes, sand on the beaches, the
+/// lake's shore and the track, snow on the peaks.
+fn island_desc() -> og_api::wire::TerrainDesc {
+    use og_api::wire::{
+        FluvialErosionDesc, MaterialBand, MaterialInput, MaterialRuleDesc, MaterialsDesc,
+        RoadCostDesc, RoadsDesc, SplineSection, TerrainDesc, TerrainStage, ThermalErosionDesc,
+    };
+    let band = |input, min, max, fade, breakup| MaterialBand {
+        input,
+        min,
+        max,
+        fade,
+        breakup,
+    };
+    let rule = |layer, bands| MaterialRuleDesc {
+        layer,
+        bands,
+        ..Default::default()
+    };
+    let (height, slope) = (MaterialInput::Height, MaterialInput::Slope);
+    let (low, high) = (-1.0e6, 1.0e6);
+    let beach = LAKE_LEVEL + 2.5;
+    TerrainDesc {
+        size: Vec2::splat(ISLAND_SIZE),
+        columns: ISLAND_SAMPLES,
+        rows: ISLAND_SAMPLES,
+        seed: 11,
+        sea: Some(0.0),
+        noise: None,
+        detail: None,
+        stages: vec![
+            TerrainStage::Erosion(FluvialErosionDesc {
+                steps: 100,
+                erosion: 3.0e-3,
+                deposition: 0.5,
+                diffusion: 0.1,
+                ..Default::default()
+            }),
+            TerrainStage::Thermal(ThermalErosionDesc {
+                talus: 45.0,
+                iterations: 30,
+                ..Default::default()
+            }),
+            TerrainStage::Flow,
+            TerrainStage::Roads(RoadsDesc {
+                paths: vec![island_track()],
+                // A laid track, not a routed road: no grade to hold, so it
+                // follows the ground instead of cutting through it.
+                cost: RoadCostDesc {
+                    grade: 2.0,
+                    ..Default::default()
+                },
+                section: SplineSection {
+                    width: 9.0,
+                    shoulder: 1.5,
+                    depth: 0.2,
+                    reach: 6.0,
+                    ..Default::default()
+                },
+                smooth: 60.0,
+                layer: Some(2),
+                ..Default::default()
+            }),
+            TerrainStage::Materials(MaterialsDesc {
+                rules: vec![
+                    rule(
+                        0,
+                        vec![
+                            band(height, beach + 2.5, 185.0, 2.5, 1.5),
+                            band(slope, 0.0, 34.0, 6.0, 4.0),
+                        ],
+                    ),
+                    rule(1, vec![band(slope, 30.0, 90.0, 6.0, 4.0)]),
+                    rule(
+                        2,
+                        vec![
+                            band(height, low, beach, 2.5, 1.5),
+                            band(slope, 0.0, 32.0, 6.0, 0.0),
+                        ],
+                    ),
+                    rule(
+                        3,
+                        vec![
+                            band(height, 175.0, high, 25.0, 20.0),
+                            band(slope, 0.0, 40.0, 8.0, 0.0),
+                        ],
+                    ),
+                ],
+                ..Default::default()
+            }),
+        ],
+    }
+}
+
+/// The island as the recipe made it (once per process).
+fn island_generated() -> &'static og_worldgen::terrain::Generated {
+    static DONE: OnceLock<og_worldgen::terrain::Generated> = OnceLock::new();
+    DONE.get_or_init(|| {
         let n = ISLAND_SAMPLES;
         let cell = ISLAND_SIZE / (n - 1) as f32;
-        let mut heights = Vec::with_capacity((n * n) as usize);
-        for r in 0..n {
-            for c in 0..n {
-                let x = -ISLAND_SIZE * 0.5 + c as f32 * cell;
-                let z = -ISLAND_SIZE * 0.5 + r as f32 * cell;
-                heights.push(island_height(x, z));
-            }
-        }
-        // The control map, painted like a splat map: sand (blue) on the
-        // beaches, the lake's bed and a track from the lake towards the
-        // south coast, grass (red) elsewhere; rock (green) and snow
-        // (alpha) everywhere, left to their slope and altitude rules.
-        let m = 256u32;
-        let mut rgba = Vec::with_capacity((m * m * 4) as usize);
-        for y in 0..m {
-            for x in 0..m {
-                let wx = -ISLAND_SIZE * 0.5 + (x as f32 + 0.5) / m as f32 * ISLAND_SIZE;
-                let wz = -ISLAND_SIZE * 0.5 + (y as f32 + 0.5) / m as f32 * ISLAND_SIZE;
-                let track_x = LAKE.x - 40.0 + (wz - LAKE.y) * 0.25 + (wz * 0.01).sin() * 30.0;
-                let track = if wz > LAKE.y {
-                    1.0 - smooth(6.0, 12.0, (wx - track_x).abs())
-                } else {
-                    0.0
-                };
-                let beach = 1.0 - smooth(LAKE_LEVEL, LAKE_LEVEL + 2.5, island_height(wx, wz));
-                let sand = track.max(beach);
-                let b = (sand * 255.0) as u8;
-                rgba.extend_from_slice(&[255 - b, 255, b, 255]);
-            }
-        }
-        TerrainData {
-            size: Vec2::splat(ISLAND_SIZE),
-            columns: n,
-            rows: n,
-            heights: Arc::from(heights),
-            control: Some(TerrainControl {
-                width: m,
-                height: m,
-                rgba: Arc::from(rgba),
-            }),
-            holes: None,
-        }
+        let shape = (0..n * n)
+            .map(|i| {
+                let (c, r) = ((i % n) as f32, (i / n) as f32);
+                island_shape(-ISLAND_SIZE * 0.5 + c * cell, -ISLAND_SIZE * 0.5 + r * cell)
+            })
+            .collect();
+        og_generation::terrain_recipe(&island_desc(), Some(shape), None)
+            .and_then(|r| r.run(&mut og_worldgen::graph::NoStore, &mut |_, _| {}))
+            .expect("the island's recipe")
     })
-    .clone()
 }
 
-/// The island's four layers, their textures made here.
+/// The island's height at world xz (the terrain is centred on the
+/// origin), between its generated samples.
+pub fn island_height(x: f32, z: f32) -> f32 {
+    let n = ISLAND_SAMPLES as usize;
+    let h = &island_generated().heights;
+    let at = |v: f32| {
+        let f = ((v / ISLAND_SIZE + 0.5) * (n - 1) as f32).clamp(0.0, (n - 1) as f32 - 1e-3);
+        (f as usize, f.fract())
+    };
+    let ((c, fx), (r, fz)) = (at(x), at(z));
+    let s = |c: usize, r: usize| h[r * n + c];
+    let top = s(c, r) + (s(c + 1, r) - s(c, r)) * fx;
+    let bottom = s(c, r + 1) + (s(c + 1, r + 1) - s(c, r + 1)) * fx;
+    top + (bottom - top) * fz
+}
+
+/// The island's height field and its control map, as generated.
+pub fn island() -> TerrainData {
+    let g = island_generated();
+    TerrainData {
+        size: Vec2::splat(ISLAND_SIZE),
+        columns: ISLAND_SAMPLES,
+        rows: ISLAND_SAMPLES,
+        heights: Arc::from(g.heights.as_slice()),
+        control: g.control.as_ref().map(|rgba| TerrainControl {
+            width: ISLAND_SAMPLES,
+            height: ISLAND_SAMPLES,
+            rgba: Arc::from(rgba.as_slice()),
+        }),
+        holes: None,
+    }
+}
+
+/// The island's four layers (where each shows is the recipe's control
+/// map), their textures made here.
 pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
     let grass = scene.add_texture(texture(256, ColorSpace::Srgb, |u, v| {
         let blades = tiling_fbm(u, v, 32, 5);
@@ -173,10 +284,6 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
             color: Vec3::ONE,
             roughness: 0.95,
             tile: 6.0,
-            slope: [0.0, 34.0],
-            slope_fade: 6.0,
-            altitude: [-1.0e6, 185.0],
-            altitude_fade: 25.0,
             anti_tiling: 1.0,
             macro_variation: 0.6,
             height_contrast: 0.4,
@@ -192,8 +299,6 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
             project_slope: 45.0,
             anti_tiling: 0.5,
             macro_variation: 0.4,
-            slope: [30.0, 90.0],
-            slope_fade: 6.0,
             ..Default::default()
         },
         TerrainLayer {
@@ -201,8 +306,6 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
             color: Vec3::ONE,
             roughness: 0.9,
             tile: 5.0,
-            slope: [0.0, 32.0],
-            slope_fade: 6.0,
             anti_tiling: 1.0,
             macro_variation: 0.4,
             ..Default::default()
@@ -212,10 +315,6 @@ pub fn island_layers(scene: &mut RenderScene) -> Vec<TerrainLayer> {
             color: Vec3::ONE,
             roughness: 0.6,
             tile: 8.0,
-            slope: [0.0, 40.0],
-            slope_fade: 8.0,
-            altitude: [175.0, 1.0e6],
-            altitude_fade: 25.0,
             height_contrast: 0.6,
             anti_tiling: 1.0,
             ..Default::default()
@@ -312,63 +411,107 @@ pub fn meadow_set(scene: &mut RenderScene) {
     let tower = kit::prop(scene, "watchtower");
     tower.place(scene, ground(rise) - Vec3::Y * 0.4, 2.2, 22.0);
 
-    // The pines: one by the boulders, then stands (where along the view,
-    // how far to its right, their radius and how many), on ground that is
-    // neither shore nor steep.
+    // The pines: one by the boulders, then woods placed by rules on ground
+    // neither shore nor steep, gathered into stands, keeping clear of the
+    // near camera's view to the mountains, the tower's rise and the pit.
     let pine = kit::prop(scene, "pine");
     pine.place(scene, ground(at(36.0, -21.0)), turn(30), 15.0);
-    for (s, (ahead, to_right, radius, count)) in [
-        (78.0, -52.0, 22.0, 13),
-        (56.0, 50.0, 15.0, 8),
-        (104.0, 78.0, 28.0, 16),
-        (120.0, -24.0, 12.0, 5),
-        (180.0, -80.0, 42.0, 26),
-        (205.0, 96.0, 40.0, 22),
-        (270.0, 4.0, 55.0, 30),
-        (340.0, -130.0, 60.0, 30),
-        (345.0, 130.0, 60.0, 30),
-        (-60.0, -90.0, 40.0, 18),
-        (-40.0, 110.0, 45.0, 20),
-    ]
-    .into_iter()
-    .chain(woods())
-    .enumerate()
-    {
-        for k in 0..count {
-            let h = |n: i32| hash2(k, n, 0x91e0 + s as u32);
-            // Denser towards the stand's middle.
-            let d = radius * h(0).sqrt() * (0.35 + 0.65 * h(3));
-            let a = h(1) * std::f32::consts::TAU;
-            let p = at(ahead, to_right) + Vec2::new(a.cos(), a.sin()) * d;
-            let y = island_height(p.x, p.y);
-            let steep = (island_height(p.x + 3.0, p.y) - y)
-                .abs()
-                .max((island_height(p.x, p.y + 3.0) - y).abs())
-                > 2.2;
-            if y < LAKE_LEVEL + 4.0 || steep || p.distance(rise) < 9.0 {
-                continue;
-            }
-            let foot = Vec3::new(p.x, y - 0.3, p.y);
-            pine.place(scene, foot, a * 3.0, 9.5 + 6.0 * h(2));
-        }
+    let view = [at(-10.0, 0.0), at(420.0, 0.0)].map(|p| [f64::from(p.x), f64::from(p.y)]);
+    for p in island_pines(&view, rise) {
+        pine.place(
+            scene,
+            Vec3::new(p.at[0] as f32, p.at[1] as f32 - 0.3, p.at[2] as f32),
+            2.0 * p.rotation[1].atan2(p.rotation[3]),
+            15.5 * p.scale,
+        );
     }
 }
 
-/// The island's other woods, for the views from above and from the sea:
-/// a stand (as [`meadow_set`]'s: along the near view, to its right, its
-/// radius, its pines) in under half the cells of a 120 m grid, none where
-/// the near camera's view runs to the mountains.
-fn woods() -> impl Iterator<Item = (f32, f32, f32, i32)> {
-    (-6..=6).flat_map(|r: i32| {
-        (-6..=6).filter_map(move |c: i32| {
-            let h = |n: i32| hash2(c * 31 + n, r, 0x700d);
-            let ahead = r as f32 * 120.0 + (h(1) - 0.5) * 70.0;
-            let to_right = c as f32 * 120.0 + (h(2) - 0.5) * 70.0;
-            let in_view = ahead > -90.0 && ahead < 420.0 && to_right.abs() < 190.0;
-            (h(0) < 0.45 && !in_view)
-                .then(|| (ahead, to_right, 28.0 + 30.0 * h(3), 8 + (h(4) * 9.0) as i32))
-        })
-    })
+/// The island's pines: og-worldgen's place stage over the generated
+/// heights, in the world frame (the terrain centred on the origin).
+fn island_pines(view: &[[f64; 2]; 2], rise: Vec2) -> Vec<og_worldgen::place::Placed> {
+    use og_worldgen::place::{self, Band, Cluster, Exclusion, Ground, Layer};
+    use og_worldgen::{Field, Lattice, Region};
+    let n = ISLAND_SAMPLES;
+    let half = f64::from(ISLAND_SIZE) * 0.5;
+    let lattice = Lattice {
+        spacing: [f64::from(ISLAND_SIZE / (n - 1) as f32); 2],
+    };
+    let region = Region {
+        start: [0, 0],
+        size: [n, n],
+        halo: 0,
+    };
+    let height = Field {
+        region,
+        data: island_generated().heights.clone(),
+    };
+    let slope = og_worldgen::analyse::slope(&lattice, &height);
+    let density = place::density(
+        region,
+        &[
+            (
+                &height,
+                Band {
+                    min: LAKE_LEVEL + 4.0,
+                    max: 170.0,
+                    fade: 2.0,
+                },
+            ),
+            (
+                &slope,
+                Band {
+                    min: 0.0,
+                    max: 30.0,
+                    fade: 6.0,
+                },
+            ),
+        ],
+    )
+    .expect("the pines' density");
+    let shift = |[x, z]: [f64; 2]| [x + half, z + half];
+    let layer = Layer {
+        seed: 0x91e0,
+        density: Some(0),
+        radius: [7.0, 7.0],
+        rounds: 4,
+        cluster: Some(Cluster {
+            scale: 70.0,
+            threshold: 0.58,
+        }),
+        exclude: vec![
+            Exclusion::Path {
+                points: view.iter().copied().map(shift).collect(),
+                width: 70.0,
+            },
+            Exclusion::Circle {
+                centre: shift([f64::from(rise.x), f64::from(rise.y)]),
+                radius: 9.0,
+            },
+            // The pit the holes scenes cut and wall (`PIT_X`, `PIT_Z`).
+            Exclusion::Circle {
+                centre: shift([
+                    f64::from(PIT_X[0] + PIT_X[1]) * 0.5,
+                    f64::from(PIT_Z[0] + PIT_Z[1]) * 0.5,
+                ]),
+                radius: 16.0,
+            },
+        ],
+        scale: [0.6, 1.0],
+        ..Default::default()
+    };
+    let ground = Ground {
+        lattice,
+        region,
+        height: Some(&height),
+        fields: &[&density],
+    };
+    let mut pines = place::place(&ground, &[layer]).expect("the island's pines");
+    for p in &mut pines {
+        p.at[0] -= half;
+        p.at[2] -= half;
+    }
+    pines
 }
 
 /// The lake scenes' island: the terrain, the afternoon and four plain
@@ -599,7 +742,7 @@ pub fn water_planar_scene() -> RenderScene {
         },
     );
     jetty(&mut scene);
-    let eye = Vec3::new(LAKE.x - 20.0, LAKE_LEVEL + 3.0, LAKE.y + 150.0);
+    let eye = Vec3::new(LAKE.x + 30.0, LAKE_LEVEL + 3.0, LAKE.y + 105.0);
     scene.frame.camera = camera_at(
         eye,
         Vec3::new(LAKE.x - 40.0, LAKE_LEVEL + 40.0, LAKE.y - 300.0),
@@ -1180,6 +1323,31 @@ pub fn flower_clump(petal: [f32; 3], spike: bool) -> MeshData {
 /// (2.4 m wide), the ruin's floor round the gate, and drifts of heather
 /// and of gold flowers over the meadow within 150 m of the gate, none
 /// within 5 m of the path.
+/// og-core's fbm at `(x, y)` (one cycle a unit), about -0.5 to 0.5.
+fn fbm(x: f32, y: f32, octaves: u32, seed: u32) -> f32 {
+    let f = og_core::noise::Fbm {
+        seed,
+        octaves,
+        lacunarity: 2.03,
+        ..Default::default()
+    };
+    0.5 * f.at(x, y, 0.0, true)
+}
+
+/// og-core's ridged noise at `(x, y)` (one cycle a unit), 0 to 1, its
+/// crests sharpened: broken rock.
+fn ridged(x: f32, y: f32, octaves: u32, seed: u32) -> f32 {
+    let f = og_core::noise::Fbm {
+        seed,
+        kind: og_core::noise::NoiseKind::Ridged,
+        octaves,
+        lacunarity: 2.1,
+        ..Default::default()
+    };
+    let r = (f.at(x, y, 0.0, true) * 0.5 + 0.5).clamp(0.0, 1.0);
+    r * r
+}
+
 fn layer_paint(p: Vec2) -> [f32; 4] {
     let right = Vec2::new(-MEADOW_AHEAD.y, MEADOW_AHEAD.x);
     let rel = p - MEADOW_EYE;
