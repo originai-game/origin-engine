@@ -552,22 +552,13 @@ impl Probe {
                     .and_then(|what| self.expect(world, what).ok())
                     .map(|r| r.to_json()),
                 "describe" => Some(self.describe(world)),
-                "ui" => self.ui(world, operation.get("within").and_then(Value::as_str)),
+                "ui" => Some(self.ui(world, operation.get("within").and_then(Value::as_str))),
                 // A refused act answers why, and stops the program there.
                 "ui_act" => {
-                    let text = |k: &str| match operation.get(k) {
-                        Some(Value::String(s)) => s.clone(),
-                        Some(v @ (Value::Number(_) | Value::Bool(_))) => v.to_string(),
-                        _ => String::new(),
+                    let answer = match UiAct::from_json(operation) {
+                        Ok(act) => self.ui_act(world, &act),
+                        Err(error) => json!({"ok": false, "error": error, "candidates": []}),
                     };
-                    let act = UiAct {
-                        target: text("target"),
-                        action: text("action"),
-                        value: text("value"),
-                        name: text("name"),
-                        to: text("to"),
-                    };
-                    let answer = self.ui_act(world, &act);
                     if answer["ok"] != json!(true) {
                         results.push(answer);
                         return Ok(

@@ -21,8 +21,8 @@ Tagged by `op`.
 | `op: "entity"` | [`EntityOperation`](../probe/type-EntityOperation.md#type-EntityOperation) | Read an entity's parameters; null is a refusal. |
 | `op: "expect"` | [`ExpectOperation`](../probe/type-ExpectOperation.md#type-ExpectOperation) | Evaluate an expectation; answers its ExpectResult, failed or not (a malformed one is a refusal). |
 | `op: "describe"` | — | Describe the frame; answers its Description. |
-| `op: "ui"` | [`UiOperation`](../probe/type-UiOperation.md#type-UiOperation) | The semantic UI tree; answers its UiTreeResult (null without a UI). |
-| `op: "ui_act"` | [`UiActDesc`](../probe/type-UiActDesc.md#type-UiActDesc) | Act on a UI node; answers its UiActResult. A refused act answers why and stops the program there. |
+| `op: "ui"` | [`UiOperation`](../probe/type-UiOperation.md#type-UiOperation) | The semantic UI tree; answers its UiTreeResult. |
+| `op: "ui_act"` | [`UiActRequest`](../probe/type-UiActRequest.md#type-UiActRequest) | Act on a UI node; answers its UiActResult. A refused act answers why and stops the program there. |
 
 ```rust
 /// One operation of a probe program, which runs in one evaluation so a scripted segment costs one round trip.
@@ -46,10 +46,10 @@ pub enum ProbeOperation {
     expect(ExpectOperation),
     /// Describe the frame; answers its Description.
     describe,
-    /// The semantic UI tree; answers its UiTreeResult (null without a UI).
+    /// The semantic UI tree; answers its UiTreeResult.
     ui(UiOperation),
     /// Act on a UI node; answers its UiActResult. A refused act answers why and stops the program there.
-    ui_act(UiActDesc),
+    ui_act(UiActRequest),
 }
 ```
 

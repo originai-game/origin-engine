@@ -181,11 +181,11 @@ pub fn og_engine_probe_ui(probe: u32, within: Option<&[u8]>) -> Value {
     member(probe, "ui", json!({ "within": within }))
 }
 
-pub fn og_engine_probe_ui_act(probe: u32, desc: Option<&[u8]>) -> Value {
+pub fn og_engine_probe_ui_act(probe: u32, request: &[u8]) -> Value {
     member(
         probe,
         "ui_act",
-        wire::decode_value(desc).unwrap_or(json!({})),
+        wire::decode_value(Some(request)).unwrap_or(json!({})),
     )
 }
 

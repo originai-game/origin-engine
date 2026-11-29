@@ -160,8 +160,16 @@ const INSTALL_DISMISSED = "og-install-dismissed";
 const MEMBERS = [
   "hello", "tick", "state", "advance", "pause", "resume", "input", "accepted", "pick", "entity",
   "bounds", "patch", "run", "capture", "sweep", "reload", "snapshot", "restore", "dump", "commands",
-  "describe", "expect", "expectations", "marks", "timeline", "logs", "set", "get",
+  "describe", "expect", "expectations", "marks", "timeline", "logs", "set", "get", "ui", "uiAct",
 ] as const;
+
+/** A member whose og-probe JSON-RPC method has another name than its TS one. */
+const NATIVE: Readonly<Record<string, string>> = { uiAct: "ui_act" };
+
+/** The og-probe JSON-RPC method and params a call to the page's probe global member makes. */
+export function probeRequest(member: string, args: unknown[]): [method: string, params: Record<string, unknown>] {
+  return [NATIVE[member] ?? member, member === "hello" ? { engineBuild: ENGINE_BUILD } : probeParams(member, args)];
+}
 
 /** Positional probe arguments to JSON-RPC params, as og-probe reads them. */
 export function probeParams(member: string, args: unknown[]): Record<string, unknown> {
@@ -197,6 +205,13 @@ export function probeParams(member: string, args: unknown[]): Record<string, unk
     case "sweep":
     case "dump":
       return (args[0] as Record<string, unknown>) ?? {};
+    case "ui":
+      return args[0] == null ? {} : { within: args[0] };
+    case "uiAct": {
+      // UiActRequest: `target` required (og-probe refuses it missing), `action` `focus` when left out.
+      const request = (args[0] as Record<string, unknown> | undefined) ?? {};
+      return { ...request, action: request["action"] ?? "focus" };
+    }
     default:
       return {};
   }
@@ -847,7 +862,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   Object.defineProperty(probe, "error", { get: () => shell.error, enumerable: true });
   // `boot`: where the Worker's boot went (src/web/worker.ts BootPhases), null before the first frame.
   Object.defineProperty(probe, "boot", { get: () => shell.boot, enumerable: true });
-  for (const m of MEMBERS) probe[m] = (...args: unknown[]) => shell.probe(m, m === "hello" ? { engineBuild: ENGINE_BUILD } : probeParams(m, args));
+  for (const m of MEMBERS) probe[m] = (...args: unknown[]) => shell.probe(...probeRequest(m, args));
   // `memory`: what the engine holds (ProbeMemory), from the Worker in every build (a publish probe has no `memory`).
   probe["memory"] = () => shell.call("memory");
   // `trace`: the run's Chrome trace, as `og run --trace` writes it ("take", "start", "stop");

@@ -15,8 +15,8 @@
 //   origin) gets no result and no error.
 //
 // A publish build serves the 7 player members (hello, tick, state, pick,
-// entity, input, capture): `pause`, `resume`, `advance`, `bounds` and
-// `patch` answer `unsupported` there; a dev (Stage) build serves them all.
+// entity, input, capture): `pause`, `resume`, `advance`, `bounds`, `patch`,
+// `ui` and `uiAct` answer `unsupported` there; a dev (Stage) build serves them all.
 
 // The generated constants (src/generated/consts.ts): the IDL's, so the shell
 // and the engine's probe (`og-probe`) state the same numbers once.
@@ -27,7 +27,7 @@ export const PROBE_WIRE = "probe";
 export const STAGE_HOST_GLOBAL = "__OG_STAGE_HOST__";
 export const PROBE_WIRE_RECORD_MAX_SECONDS = 15;
 export const PROBE_WIRE_SLOW_MS = 100;
-export const PROBE_WIRE_METHODS = ["hello", "tick", "state", "pause", "resume", "advance", "entities", "bounds", "entity", "patch", "capture", "record"] as const;
+export const PROBE_WIRE_METHODS = ["hello", "tick", "state", "pause", "resume", "advance", "entities", "bounds", "entity", "patch", "capture", "record", "ui", "uiAct"] as const;
 /** JSON-RPC: a member the build does not serve. */
 const METHOD_NOT_FOUND = -32601;
 
@@ -230,6 +230,26 @@ export function createWire(options: WireOptions) {
         const shot = plain(await member("capture", { ...size, fit: 0 }));
         if (!shot || typeof shot["png"] !== "string" || !shot["png"]) throw new WireError("unsupported", "this page has no renderer to capture");
         return { tick: finite(shot["tick"]) ? shot["tick"] : 0, width: Number(shot["width"]) || 0, height: Number(shot["height"]) || 0, png: shot["png"] };
+      }
+      case "ui": {
+        // UiTreeResult as the engine answers it; `{ok: false, error}` without a UI is a result.
+        const within = params["within"];
+        if (within !== undefined && typeof within !== "string") throw new WireError("refused", "within must be a selector string");
+        return member("ui", within ? { within } : {});
+      }
+      case "uiAct": {
+        // UiActRequest to og-probe's `ui_act`; its UiActResult, refusals with their candidates included, is the result.
+        const target = text(params["target"], "target");
+        const action = params["action"] ?? "focus";
+        if (typeof action !== "string" || !action) throw new WireError("refused", "action must be a UiVerb name");
+        const request: Record<string, unknown> = { target, action };
+        for (const k of ["value", "name", "to"] as const) {
+          const v = params[k];
+          if (v === undefined || v === null) continue;
+          if (typeof v !== "string" && !(k === "value" && (finite(v) || typeof v === "boolean"))) throw new WireError("refused", `${k} must be a string`);
+          request[k] = v;
+        }
+        return member("ui_act", request);
       }
       case "record": {
         const seconds = params["seconds"];

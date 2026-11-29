@@ -1156,7 +1156,7 @@ export interface HostAbi<A, V> {
   /** `EngineProbe.ui` */
   og_engine_probe_ui(engine_probe: number, within: Uint8Array | undefined): Uint8Array;
   /** `EngineProbe.uiAct` */
-  og_engine_probe_ui_act(engine_probe: number, desc: Uint8Array | undefined): Uint8Array;
+  og_engine_probe_ui_act(engine_probe: number, request: Uint8Array): Uint8Array;
   /** `EngineProbe.logs` */
   og_engine_probe_logs(engine_probe: number, take: boolean | undefined): Uint8Array;
   /** `EngineProbe.set` */

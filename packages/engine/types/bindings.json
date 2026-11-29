@@ -28455,7 +28455,7 @@
           "optional": true
         }
       ],
-      "returns": "Option<UiTreeResult>",
+      "returns": "UiTreeResult",
       "publish": false
     },
     {
@@ -28468,10 +28468,9 @@
       "name": "uiAct",
       "params": [
         {
-          "name": "desc",
-          "type": "UiActDesc",
-          "optional": true,
-          "flatten": true
+          "name": "request",
+          "type": "UiActRequest",
+          "optional": false
         }
       ],
       "returns": "UiActResult",

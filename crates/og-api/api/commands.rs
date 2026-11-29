@@ -77,7 +77,7 @@ pub enum CoreAction {
     pointer_lock,
     /// `revert_prefab:<entity>[:<Component>[.<field>]]`: reset selected live fields to the cooked prefab's values in memory only; authored overrides and source files remain unchanged.
     revert_prefab,
-    /// `ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActDesc): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal warns with the candidates.
+    /// `ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActRequest): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal warns with the candidates.
     ui,
 }
 

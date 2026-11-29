@@ -1264,7 +1264,7 @@ pub trait ProbeApi: Wire {
     /// `EngineProbe.ui`
     fn og_engine_probe_ui(&self, engine_probe: u32, within: Option<Self::Bytes>) -> Self::Bytes;
     /// `EngineProbe.uiAct`
-    fn og_engine_probe_ui_act(&self, engine_probe: u32, desc: Option<Self::Bytes>) -> Self::Bytes;
+    fn og_engine_probe_ui_act(&self, engine_probe: u32, request: Self::Bytes) -> Self::Bytes;
     /// `EngineProbe.logs`
     fn og_engine_probe_logs(&self, engine_probe: u32, take: Option<bool>) -> Self::Bytes;
     /// `EngineProbe.set`

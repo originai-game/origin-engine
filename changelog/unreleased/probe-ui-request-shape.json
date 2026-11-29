@@ -1,0 +1,20 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "probe.uiAct, probe.UiActRequest",
+      "change": "`uiAct(request)` takes a UiActRequest, which replaces the zero-value desc UiActDesc: `target` is required, and `action` is optional and defaults to `focus`. The native `ui_act` member, the run op `ui_act`, the command step `ui::<selector>`, the page's probe global and the Stage wire all apply that one default. A request without `target` is refused: as invalid params natively, `{ ok: false, error }` in a program, and `refused` on the wire.",
+      "fix": "Pass `target` to every uiAct call, write UiActRequest where you wrote UiActDesc, and leave `action` out where it was `focus`."
+    },
+    {
+      "member": "probe.ui",
+      "change": "`ui` never answers null. Without a UI it answers `{ ok: false, error }`, the way it answers a `within` that names no node.",
+      "fix": "Test `ok` instead of null."
+    },
+    {
+      "member": "web probe global, og-probe wire",
+      "change": "A web page's probe global gains `ui(within?)` and `uiAct(request)`, and the Stage's og-probe wire serves `ui` and `uiAct` in a dev build (`unsupported` in a publish build). `uiAct` calls the engine's `ui_act`. The platform's wire contract (`packages/contracts/src/probe-wire.ts`) adds both methods with `ui` params `{ within?: string }` → UiTreeResult and `uiAct` params UiActRequest → UiActResult. A UiActResult with `ok: false` is a result, not a wire error; a request without `target`, or with a field of the wrong kind, is a `refused` error.",
+      "fix": "A Stage or platform client calls `ui` and `uiAct` with these params, and reads refusals from `ok` and `candidates`."
+    }
+  ]
+}

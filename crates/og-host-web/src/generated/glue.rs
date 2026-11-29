@@ -2861,8 +2861,8 @@ pub fn og_engine_probe_ui(engine_probe: u32, within: Option<Vec<u8>>) -> Vec<u8>
 
 #[cfg(not(feature = "publish"))]
 #[wasm_bindgen]
-pub fn og_engine_probe_ui_act(engine_probe: u32, desc: Option<Vec<u8>>) -> Vec<u8> {
-    <Host as ProbeApi>::og_engine_probe_ui_act(&Host, engine_probe, desc)
+pub fn og_engine_probe_ui_act(engine_probe: u32, request: Vec<u8>) -> Vec<u8> {
+    <Host as ProbeApi>::og_engine_probe_ui_act(&Host, engine_probe, request)
 }
 
 #[cfg(not(feature = "publish"))]

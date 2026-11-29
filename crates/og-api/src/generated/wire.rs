@@ -40382,7 +40382,7 @@ pub mod probe {
         Expect(ExpectOperation),
         Describe,
         Ui(UiOperation),
-        UiAct(UiActDesc),
+        UiAct(UiActRequest),
     }
 
     impl Default for ProbeOperation {
@@ -40431,7 +40431,7 @@ pub mod probe {
                 "expect" => Self::Expect(ExpectOperation::from_json(v)?),
                 "describe" => Self::Describe,
                 "ui" => Self::Ui(UiOperation::from_json(v)?),
-                "ui_act" => Self::UiAct(UiActDesc::from_json(v)?),
+                "ui_act" => Self::UiAct(UiActRequest::from_json(v)?),
                 t => return Err(at(Self::TAG, unknown_variant("ProbeOperation", t, Self::TAGS))),
             })
         }
@@ -40463,7 +40463,7 @@ pub mod probe {
                     Self::Describe
                 }
                 "ui" => Self::Ui(UiOperation::from_wire(r)?),
-                "ui_act" => Self::UiAct(UiActDesc::from_wire(r)?),
+                "ui_act" => Self::UiAct(UiActRequest::from_wire(r)?),
                 t => return Err(at(Self::TAG, wire_unknown_variant("ProbeOperation", t, Self::TAGS))),
             })
         }
@@ -40646,21 +40646,21 @@ pub mod probe {
         }
     }
 
-    /// `UiActDesc`: packages/knowledge/wiki/probe.md.
+    /// `UiActRequest`: packages/knowledge/wiki/probe.md.
     #[derive(Clone, Debug, PartialEq)]
-    pub struct UiActDesc {
+    pub struct UiActRequest {
         pub target: String,
-        pub action: UiVerb,
-        pub value: String,
-        pub name: String,
-        pub to: String,
+        pub action: Option<UiVerb>,
+        pub value: Option<String>,
+        pub name: Option<String>,
+        pub to: Option<String>,
     }
 
-    impl Default for UiActDesc {
+    impl Default for UiActRequest {
         fn default() -> Self {
             Self {
                 target: Default::default(),
-                action: Default::default(),
+                action: Some(UiVerb::Focus),
                 value: Default::default(),
                 name: Default::default(),
                 to: Default::default(),
@@ -40668,7 +40668,7 @@ pub mod probe {
         }
     }
 
-    impl FromJson for UiActDesc {
+    impl FromJson for UiActRequest {
         fn from_json(v: &Value) -> Result<Self, String> {
             Self::from_json_over(v, Self::default())
         }
@@ -40684,7 +40684,7 @@ pub mod probe {
         }
     }
 
-    impl FromWire for UiActDesc {
+    impl FromWire for UiActRequest {
         fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
             Self::from_wire_over(r, Self::default())
         }
@@ -40704,30 +40704,38 @@ pub mod probe {
         }
     }
 
-    impl UiActDesc {
+    impl UiActRequest {
         #[doc(hidden)]
         pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
             let mut n = 0u32;
             w.write_key("target");
             self.target.to_wire(w);
             n += 1;
-            w.write_key("action");
-            self.action.to_wire(w);
-            n += 1;
-            w.write_key("value");
-            self.value.to_wire(w);
-            n += 1;
-            w.write_key("name");
-            self.name.to_wire(w);
-            n += 1;
-            w.write_key("to");
-            self.to.to_wire(w);
-            n += 1;
+            if let Some(x) = &self.action {
+                w.write_key("action");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.value {
+                w.write_key("value");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.name {
+                w.write_key("name");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.to {
+                w.write_key("to");
+                x.to_wire(w);
+                n += 1;
+            }
             n
         }
     }
 
-    impl ToWire for UiActDesc {
+    impl ToWire for UiActRequest {
         fn to_wire(&self, w: &mut WireWriter) {
             let pos = w.begin_map_patch();
             let n = self.write_wire_fields(w);
@@ -40735,14 +40743,22 @@ pub mod probe {
         }
     }
 
-    impl ToJson for UiActDesc {
+    impl ToJson for UiActRequest {
         fn to_json(&self) -> Value {
             let mut o = Map::new();
             o.insert("target".into(), self.target.to_json());
-            o.insert("action".into(), self.action.to_json());
-            o.insert("value".into(), self.value.to_json());
-            o.insert("name".into(), self.name.to_json());
-            o.insert("to".into(), self.to.to_json());
+            if let Some(x) = &self.action {
+                o.insert("action".into(), x.to_json());
+            }
+            if let Some(x) = &self.value {
+                o.insert("value".into(), x.to_json());
+            }
+            if let Some(x) = &self.name {
+                o.insert("name".into(), x.to_json());
+            }
+            if let Some(x) = &self.to {
+                o.insert("to".into(), x.to_json());
+            }
             Value::Object(o)
         }
     }

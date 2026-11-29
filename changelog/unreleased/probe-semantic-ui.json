@@ -13,7 +13,7 @@
   "breaking": [
     {
       "member": "input.A11yActionKind, input.A11yRequest, input.A11yAction",
-      "change": "A11yActionKind gains `agent`, and A11yRequest and the A11yAction event gain `name` and `value`: an agent request calls the action `name` with `value` on the node at `path`. Only the probe sends it; the page's input ring refuses it. The platform's probe contract (origin-agent `packages/contracts/src/probe.ts`) gains the `ui` and `uiAct` members and their UiTreeResult, UiActDesc and UiActResult shapes.",
+      "change": "A11yActionKind gains `agent`, and A11yRequest and the A11yAction event gain `name` and `value`: an agent request calls the action `name` with `value` on the node at `path`. Only the probe sends it; the page's input ring refuses it. The platform's probe contract (origin-agent `packages/contracts/src/probe.ts`) gains the `ui` and `uiAct` members and their UiTreeResult, UiActRequest and UiActResult shapes.",
       "fix": "A system that reads A11yAction events matches the `agent` kind too, or ignores it; a probe client adds the `ui` and `uiAct` members from this release's probe types."
     }
   ]

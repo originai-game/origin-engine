@@ -23,4 +23,4 @@ pub struct ArchetypeDump {
 }
 ```
 
-<sub>Module `probe` line 725</sub>
+<sub>Module `probe` line 729</sub>

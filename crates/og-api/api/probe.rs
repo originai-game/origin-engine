@@ -202,10 +202,10 @@ pub enum ProbeOperation {
     expect(ExpectOperation),
     /// Describe the frame; answers its Description.
     describe,
-    /// The semantic UI tree; answers its UiTreeResult (null without a UI).
+    /// The semantic UI tree; answers its UiTreeResult.
     ui(UiOperation),
     /// Act on a UI node; answers its UiActResult. A refused act answers why and stops the program there.
-    ui_act(UiActDesc),
+    ui_act(UiActRequest),
 }
 
 /// The ui operation's payload.
@@ -243,18 +243,22 @@ pub enum UiVerb {
     act,
 }
 
-/// One semantic UI action (uiAct, the run op ui_act, the command channel's `ui:` step).
-#[og::desc]
-pub struct UiActDesc {
+/// One semantic UI action (uiAct, the run op ui_act, the command channel's `ui:` step). `target` is required; the rest may be left out.
+pub struct UiActRequest {
     /// The node: `role/name` (`button/Resume`; exact ignoring case, else the one name containing it), `role` alone, `/name` (any role), `#id` (a primitive root's id) or `@ref` (as ui lists it); a part after ` > ` is inside the one before (`dialog/Settings > slider/Music`).
     pub target: String,
-    /// What to do.
+    /// What to do; `focus` when left out.
+    #[og::optional]
+    #[og::default(focus)]
     pub action: UiVerb,
     /// set's value, type's text, select's option, scroll's direction, act's argument.
+    #[og::optional]
     pub value: String,
     /// act's agent action.
+    #[og::optional]
     pub name: String,
     /// drag's drop target, a selector.
+    #[og::optional]
     pub to: String,
 }
 
@@ -311,7 +315,7 @@ pub struct UiNode {
 
 /// The UI's accessibility tree as a screen reader walks it.
 pub struct UiTreeResult {
-    /// False when `within` named no node.
+    /// False when the host has no UI or `within` named no node.
     pub ok: bool,
     /// The tick it was read at.
     #[og::optional]
@@ -322,7 +326,7 @@ pub struct UiTreeResult {
     /// Every node, a parent before its children, siblings in reading order; behind an open modal only the topmost one and what holds it.
     #[og::optional]
     pub nodes: List<UiNode>,
-    /// Why `within` named no node, when ok is false.
+    /// Why, when ok is false.
     #[og::optional]
     pub error: String,
     /// What it could have meant.
@@ -1471,18 +1475,17 @@ pub trait EngineProbe: RuntimeProbe {
     ) -> Option<UiPickElement>;
     /// The UI's accessibility tree as data, without a frame or coordinates: each node's ref, role, name, value, states and the actions uiAct takes on it. An agent reads it, then acts by role and name.
     #[og::aliases("ui tree, accessibility tree, semantic ui, roles and names, what can I press, list buttons")]
-    #[og::returns("Null without a UI.")]
+    #[og::returns("`{ok: false, error}` without a UI, or when `within` names no node.")]
     fn ui(
         /// A selector whose subtree alone is listed (uiAct's target form).
         #[og::optional]
         within: Option<String>,
-    ) -> Option<UiTreeResult>;
+    ) -> UiTreeResult;
     /// Act on the UI node a selector names (`button/Resume`, `#loadout`, `dialog/Settings > slider/Music volume`) by role and name, never by coordinates: focus, activate, step, set, type, select, expand, collapse, scroll, drag or a primitive's agent action. It is injected input (a screen reader's requests, typed text, the wheel), recorded and replayed as any; it applies at the start of the next frame, so advance then ui reads what it did.
     #[og::aliases("click button, press by name, semantic action, set slider, choose option, drag item, agent action")]
     fn uiAct(
-        /// The target, the action and its arguments.
-        #[og::flatten]
-        desc: UiActDesc,
+        /// The target (required), the action (`focus` when left out) and its arguments.
+        request: UiActRequest,
     ) -> UiActResult;
     /// Recent probe log and warning entries (including refusal reasons from patch, reload and commands).
     fn logs(

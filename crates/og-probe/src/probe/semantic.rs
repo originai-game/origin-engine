@@ -54,7 +54,7 @@ pub(crate) const VERBS: &[&str] = &[
     "act",
 ];
 
-/// One `ui_act` (IDL `probe.UiActDesc`).
+/// One `ui_act` (IDL `probe.UiActRequest`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct UiAct {
     pub target: String,
@@ -66,6 +66,44 @@ pub struct UiAct {
     pub name: String,
     /// `drag`'s drop target, a selector.
     pub to: String,
+}
+
+impl UiAct {
+    /// The action when a request leaves it out (IDL `UiActRequest.action`).
+    pub const DEFAULT_ACTION: &'static str = "focus";
+
+    /// A `ui_act` request's JSON, as the rpc member and the run op take it:
+    /// `target` a non-empty string, `action` a string defaulting to `focus`,
+    /// `value`, `name` and `to` text (a number or a bool is its words).
+    pub fn from_json(p: &Value) -> Result<UiAct, String> {
+        let text = |k: &str| -> Result<String, String> {
+            match p.get(k) {
+                None | Some(Value::Null) => Ok(String::new()),
+                Some(Value::String(s)) => Ok(s.clone()),
+                // A number or a bool is its words (`set` 40, true).
+                Some(v @ (Value::Number(_) | Value::Bool(_))) if k != "target" && k != "action" => {
+                    Ok(v.to_string())
+                }
+                Some(_) => Err(format!("{k} must be a string")),
+            }
+        };
+        let target = text("target")?;
+        if target.trim().is_empty() {
+            return Err("target must be a selector: a non-empty string".to_owned());
+        }
+        let action = text("action")?;
+        Ok(UiAct {
+            target,
+            action: if action.is_empty() {
+                Self::DEFAULT_ACTION.to_owned()
+            } else {
+                action
+            },
+            value: text("value")?,
+            name: text("name")?,
+            to: text("to")?,
+        })
+    }
 }
 
 /// Why a selector or an act was refused, with the nodes it could mean.
@@ -480,14 +518,16 @@ impl Probe {
     /// `ui`: the UI's accessibility tree as a reader walks it, a parent
     /// before its children, each node with its ref, role, name, value,
     /// states and the actions `ui_act` takes on it; `within` keeps a
-    /// selector's subtree. Null without a UI; a refusal when `within`
+    /// selector's subtree. A refusal without a UI, or when `within`
     /// names no node.
-    pub fn ui(&self, world: &World, within: Option<&str>) -> Option<Value> {
-        let tree = self.semantic(world)?;
+    pub fn ui(&self, world: &World, within: Option<&str>) -> Value {
+        let Some(tree) = self.semantic(world) else {
+            return Refusal::new("the host has no UI").to_json();
+        };
         let root = match within {
             Some(s) if !s.trim().is_empty() => match tree.resolve(s) {
                 Ok(i) => Some(i),
-                Err(r) => return Some(r.to_json()),
+                Err(r) => return r.to_json(),
             },
             _ => None,
         };
@@ -500,7 +540,7 @@ impl Probe {
             .iter()
             .find(|n| n.states.iter().any(|s| s == "focused"))
             .map_or("", |n| n.r#ref.as_str());
-        Some(json!({"ok": true, "tick": world.time().tick, "focus": focus, "nodes": nodes}))
+        json!({"ok": true, "tick": world.time().tick, "focus": focus, "nodes": nodes})
     }
 
     /// `ui_act`: one action on the node a selector names, as injected
@@ -528,7 +568,11 @@ impl Probe {
     /// The command channel's `ui:<action>:<selector>[:<arg>...]`.
     pub(super) fn ui_step(&mut self, world: &mut World, step: &CommandStep) -> Result<(), String> {
         let usage = "ui:<action>:<selector>[:<value>] (drag: ui:drag:<selector>:<to>; act: ui:act:<selector>:<action>[:<value>])";
-        let action = step.arg(0, usage)?.to_owned();
+        // `ui::<selector>` leaves the action out: `focus`, as a request's.
+        let action = match step.args.first().map(String::as_str) {
+            None | Some("") => UiAct::DEFAULT_ACTION.to_owned(),
+            Some(a) => a.to_owned(),
+        };
         let target = step.arg(1, usage)?.to_owned();
         let rest = step.args.get(2..).unwrap_or_default();
         let mut act = UiAct {

@@ -457,11 +457,11 @@ macro_rules! __og_host_bindings_engine {
             fn og_engine_probe_ui_act(
                 &self,
                 engine_probe: u32,
-                desc: Option<Self::Bytes>,
+                request: Self::Bytes,
             ) -> Self::Bytes {
                 $crate::host_impl::value::<Self, _>($crate::og_engine_probe_ui_act(
                     engine_probe,
-                    desc.as_deref(),
+                    &request,
                 ))
             }
 

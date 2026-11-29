@@ -416,8 +416,8 @@ export class EngineProbe extends RuntimeProbe {
   ui(within?: unknown): unknown {
     return decodeWire(abi().og_engine_probe_ui(this.#handle, encodeWireOpt(within)));
   }
-  uiAct(desc?: unknown): unknown {
-    return decodeWire(abi().og_engine_probe_ui_act(this.#handle, encodeWireOpt(desc)));
+  uiAct(request: unknown): unknown {
+    return decodeWire(abi().og_engine_probe_ui_act(this.#handle, encodeWire(request)));
   }
   logs(take?: boolean): unknown {
     return decodeWire(abi().og_engine_probe_logs(this.#handle, take));

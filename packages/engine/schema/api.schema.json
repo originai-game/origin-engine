@@ -13754,7 +13754,7 @@
         "ProbeOperation",
         "UiOperation",
         "UiVerb",
-        "UiActDesc",
+        "UiActRequest",
         "UiCandidate",
         "UiNode",
         "UiTreeResult",
@@ -14357,8 +14357,8 @@
                   "doc": "A selector whose subtree alone is listed (uiAct's target form)."
                 }
               ],
-              "returns": "Option<UiTreeResult>",
-              "returnsDoc": "Null without a UI.",
+              "returns": "UiTreeResult",
+              "returnsDoc": "`{ok: false, error}` without a UI, or when `within` names no node.",
               "publish": false
             },
             {
@@ -14366,11 +14366,10 @@
               "doc": "Act on the UI node a selector names (`button/Resume`, `#loadout`, `dialog/Settings > slider/Music volume`) by role and name, never by coordinates: focus, activate, step, set, type, select, expand, collapse, scroll, drag or a primitive's agent action. It is injected input (a screen reader's requests, typed text, the wheel), recorded and replayed as any; it applies at the start of the next frame, so advance then ui reads what it did.",
               "params": [
                 {
-                  "name": "desc",
-                  "type": "UiActDesc",
-                  "optional": true,
-                  "flatten": true,
-                  "doc": "The target, the action and its arguments."
+                  "name": "request",
+                  "type": "UiActRequest",
+                  "optional": false,
+                  "doc": "The target (required), the action (`focus` when left out) and its arguments."
                 }
               ],
               "returns": "UiActResult",
@@ -52590,7 +52589,7 @@
         "mouse_move": "`mouse_move:dx,dy`: move the mouse by relative CSS pixels (movementX/Y, summed in og.Pointers.movement: mouse-look) with the pointer's position held, as a locked pointer moves.",
         "pointer_lock": "`pointer_lock:<on|off>`: report the pointer locked or released (og.PointerLock.locked), as the web shell does from pointerlockchange; headless hosts never lock on their own.",
         "revert_prefab": "`revert_prefab:<entity>[:<Component>[.<field>]]`: reset selected live fields to the cooked prefab's values in memory only; authored overrides and source files remain unchanged.",
-        "ui": "`ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActDesc): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal warns with the candidates."
+        "ui": "`ui:<action>:<selector>[:<value>]`: the probe's uiAct as a step (probe.UiActRequest): `ui:activate:button/Resume`, `ui:set:slider/Music volume:40`, `ui:drag:gridcell/Sword:gridcell/Slot 3`, `ui:act:#inv:sort`. A refusal warns with the candidates."
       }
     },
     "CommandDesc": {
@@ -53337,7 +53336,7 @@
           "additionalProperties": false
         },
         {
-          "description": "The semantic UI tree; answers its UiTreeResult (null without a UI).",
+          "description": "The semantic UI tree; answers its UiTreeResult.",
           "type": "object",
           "properties": {
             "op": {
@@ -53367,7 +53366,8 @@
             },
             "action": {
               "$ref": "#/$defs/UiVerb",
-              "description": "What to do."
+              "description": "What to do; `focus` when left out.",
+              "default": "focus"
             },
             "value": {
               "type": "string",
@@ -53384,14 +53384,10 @@
           },
           "required": [
             "op",
-            "target",
-            "action",
-            "value",
-            "name",
-            "to"
+            "target"
           ],
           "additionalProperties": false,
-          "x-og-payload": "UiActDesc"
+          "x-og-payload": "UiActRequest"
         }
       ]
     },
@@ -53442,38 +53438,37 @@
         "act": "Call the agent action `name` its primitive publishes (definePrimitive's `agent.actions`) with `value`."
       }
     },
-    "UiActDesc": {
-      "x-og-kind": "desc",
+    "UiActRequest": {
+      "x-og-kind": "struct",
       "x-og-module": "probe",
-      "description": "One semantic UI action (uiAct, the run op ui_act, the command channel's `ui:` step).",
+      "description": "One semantic UI action (uiAct, the run op ui_act, the command channel's `ui:` step). `target` is required; the rest may be left out.",
       "type": "object",
       "properties": {
         "target": {
           "type": "string",
-          "description": "The node: `role/name` (`button/Resume`; exact ignoring case, else the one name containing it), `role` alone, `/name` (any role), `#id` (a primitive root's id) or `@ref` (as ui lists it); a part after ` > ` is inside the one before (`dialog/Settings > slider/Music`).",
-          "default": ""
+          "description": "The node: `role/name` (`button/Resume`; exact ignoring case, else the one name containing it), `role` alone, `/name` (any role), `#id` (a primitive root's id) or `@ref` (as ui lists it); a part after ` > ` is inside the one before (`dialog/Settings > slider/Music`)."
         },
         "action": {
           "$ref": "#/$defs/UiVerb",
-          "description": "What to do.",
+          "description": "What to do; `focus` when left out.",
           "default": "focus"
         },
         "value": {
           "type": "string",
-          "description": "set's value, type's text, select's option, scroll's direction, act's argument.",
-          "default": ""
+          "description": "set's value, type's text, select's option, scroll's direction, act's argument."
         },
         "name": {
           "type": "string",
-          "description": "act's agent action.",
-          "default": ""
+          "description": "act's agent action."
         },
         "to": {
           "type": "string",
-          "description": "drag's drop target, a selector.",
-          "default": ""
+          "description": "drag's drop target, a selector."
         }
       },
+      "required": [
+        "target"
+      ],
       "additionalProperties": false
     },
     "UiCandidate": {
@@ -53598,7 +53593,7 @@
       "properties": {
         "ok": {
           "type": "boolean",
-          "description": "False when `within` named no node."
+          "description": "False when the host has no UI or `within` named no node."
         },
         "tick": {
           "type": "integer",
@@ -53619,7 +53614,7 @@
         },
         "error": {
           "type": "string",
-          "description": "Why `within` named no node, when ok is false."
+          "description": "Why, when ok is false."
         },
         "candidates": {
           "type": "array",

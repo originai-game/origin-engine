@@ -18,4 +18,4 @@ checks are specified in [web export](../../docs/web-export.md#the-og-probe-wire)
 coordinates (`src/probe/semantic.rs`): the accessibility tree by role, name,
 value and state, and verbs on a node named by selector (`role/name`, `#id`,
 `@ref`, scoped with ` > `), injected as recorded and replayed input. Their
-contract is the probe IDL's `UiActDesc` and `UiNode` (`og api show`).
+contract is the probe IDL's `UiActRequest` and `UiNode` (`og api show`).

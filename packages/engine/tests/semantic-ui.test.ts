@@ -1,11 +1,15 @@
 // The semantic UI end to end (probe `ui`, `ui_act`, the command channel's
 // `ui:`): one inventory composed from og.ui behaviors (tests/fixtures/loadout)
 // driven through a running game's probe by the keys, the pad, the pointer and
-// by role and name, its UI state restored by a snapshot and replayed.
+// by role and name, its UI state restored by a snapshot and replayed; and
+// `ui`/`uiAct` as a web page serves them, as its probe global and over the
+// Stage's og-probe wire, onto the same native members.
 import { expect, test } from "bun:test";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { cookProject, ogBin } from "./support/og-bin.ts";
+import { probeRequest } from "../shell/page.ts";
+import { createWire, WireError } from "../shell/wire.ts";
 
 declare const Bun: {
   spawn(cmd: string[], o: { cwd: string; env: Record<string, string | undefined>; stdout: "pipe"; stderr: "pipe" }): { stdout: ReadableStream<Uint8Array>; stderr: ReadableStream<Uint8Array>; kill(): void; exited: Promise<number> };
@@ -104,6 +108,40 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     step("0:ui:drag:gridcell/Longbow:gridcell/Empty bag 2");
     step("0:ui:act:#inv:sort");
     expect(cells()).toEqual(sorted);
+
+    // One request shape everywhere: `target` required, `action` `focus` when left out, by the
+    // native member, the run op, the `ui:` step, the page's probe global and the Stage wire.
+    const focusOn = (name: string) => { probe("advance", { steps: 2 }); expect(focused()).toBe(name); };
+    expect(probe("ui_act", { target: "gridcell/Potion" }).ok).toBe(true);
+    focusOn("Potion");
+    expect(probe("run", { program: [{ op: "ui_act", target: "gridcell/Longbow" }] }).results[0].ok).toBe(true);
+    focusOn("Longbow");
+    expect(probe("run", { program: [{ op: "ui_act", action: "focus" }] })).toMatchObject({ refused: 0, results: [{ ok: false }] });
+    step("0:ui::gridcell/Potion", 2);
+    expect(focused()).toBe("Potion");
+    expect(() => probe("ui_act", { action: "focus" })).toThrow(/target/);
+
+    // The page's probe global: `ui` and `uiAct` reach `ui` and `ui_act`.
+    expect(probeRequest("uiAct", [{ target: "gridcell/Longbow" }])).toEqual(["ui_act", { target: "gridcell/Longbow", action: "focus" }]);
+    expect(probe(...probeRequest("uiAct", [{ target: "gridcell/Longbow" }])).ok).toBe(true);
+    focusOn("Longbow");
+    expect(probe(...probeRequest("ui", ["#inv"])).nodes.filter((n: UiNode) => n.role === "gridcell")).toHaveLength(4);
+
+    // The Stage's og-probe wire: the same members, a bad request refused before the engine.
+    const wire = createWire({
+      host: () => null,
+      hostOrigin: () => null,
+      probe: () => async (method, params) => probe(method, params ?? {}),
+      targetSize: () => ({ width: 960, height: 540 }),
+      canvas: () => null,
+    });
+    expect(((await wire.answer("ui", { within: "#inv" }, 0)) as UiTree).ok).toBe(true);
+    expect(await wire.answer("uiAct", { target: "gridcell/Potion" }, 0)).toMatchObject({ ok: true, node: { name: "Potion" } });
+    focusOn("Potion");
+    expect(await wire.answer("uiAct", { target: "gridcell/Shield", action: "activate" }, 0)).toMatchObject({ ok: false });
+    const refused = await wire.answer("uiAct", { action: "focus" }, 0).catch((e: unknown) => e);
+    expect(refused).toBeInstanceOf(WireError);
+    expect((refused as WireError).code).toBe("refused");
 
     expect(probe("commands", { script: "0:quit" }).warnings).toEqual([]);
     expect(await child.exited).toBe(0);

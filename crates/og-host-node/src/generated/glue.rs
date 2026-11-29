@@ -3426,9 +3426,9 @@ pub fn og_engine_probe_ui(env: Env, engine_probe: u32, within: Option<crate::Nod
 
 #[cfg(not(feature = "publish"))]
 #[napi(js_name = "og_engine_probe_ui_act")]
-pub fn og_engine_probe_ui_act(env: Env, engine_probe: u32, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
+pub fn og_engine_probe_ui_act(env: Env, engine_probe: u32, request: crate::NodeBytes) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
-    <Host as ProbeApi>::og_engine_probe_ui_act(&Host, engine_probe, desc)
+    <Host as ProbeApi>::og_engine_probe_ui_act(&Host, engine_probe, request)
 }
 
 #[cfg(not(feature = "publish"))]
