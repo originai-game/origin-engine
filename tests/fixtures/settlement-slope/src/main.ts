@@ -1,11 +1,15 @@
 import { og, defineSystem } from "@origingame/engine";
 
-// Three views of the village: at eye level up the slope, from above, and
-// inside a ground floor.
+// Views of the village: at eye level up the slope, a rendered wall and its
+// quoins close up, one house at three quarters, from above, inside a ground
+// floor and its floor close up.
 const VIEWS = [
   { eye: { x: 93, y: 23.4, z: 30 }, at: { x: 84, y: 24, z: -8 }, name: "eye level" },
+  { eye: { x: 88.9, y: 22.6, z: 27.5 }, at: { x: 85.7, y: 22.4, z: 26.2 }, name: "wall close-up" },
+  { eye: { x: 100.5, y: 27, z: 32.3 }, at: { x: 85.7, y: 23.5, z: 26.2 }, name: "three quarters" },
   { eye: { x: 150, y: 85, z: 115 }, at: { x: 70, y: 20, z: 10 }, name: "aerial" },
   { eye: { x: 75.5, y: 22.7, z: 25.5 }, at: { x: 83.6, y: 22.4, z: 21.1 }, name: "interior" },
+  { eye: { x: 77, y: 22.3, z: 24.8 }, at: { x: 78.6, y: 21, z: 23.6 }, name: "floor close-up" },
 ] as const;
 
 const view = defineSystem("View", { writes: [og.Camera] }, (_query, time, world) => {
