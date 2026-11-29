@@ -163,6 +163,8 @@ readonly "PackInput": ({
 /** Ignored author annotation, deliberately arbitrary JSON data. */
 readonly "about"?: unknown;
 readonly "contrast"?: (((InputDefinitions["Theme"])) | ((null)));
+/** Named UI particle resources; seed, delay and restart belong to the node. */
+readonly "emitters"?: (Readonly<Record<string, (InputDefinitions["Adaptive12"])>>);
 /** Ordered font faces; family, weight and style belong to each face. */
 readonly "fonts"?: (ReadonlyArray<(InputDefinitions["ContentRef"])> | (number extends ((InputDefinitions["ContentRef"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 readonly "haptics"?: (Readonly<Record<string, (InputDefinitions["HapticBinding"])>>);
@@ -170,6 +172,8 @@ readonly "iconSet"?: (((InputDefinitions["ContentRef"])) | ((null)));
 readonly "icons"?: (Readonly<Record<string, (InputDefinitions["ContentRef"])>>);
 /** Named nine-slice art; names are kebab-case. */
 readonly "images"?: (Readonly<Record<string, (InputDefinitions["Adaptive11"])>>);
+/** Named subtree shaders; parameters belong to each checked material. */
+readonly "materials"?: (Readonly<Record<string, (InputDefinitions["Adaptive12"])>>);
 readonly "scheme"?: (((InputDefinitions["Scheme"])) | ((null)));
 readonly "seeds"?: (((InputDefinitions["Seeds"])) | ((null)));
 /** An event maps to a sound; a Component.slot[.variant] maps to events. */

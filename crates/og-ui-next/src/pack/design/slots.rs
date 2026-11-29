@@ -10,6 +10,26 @@
 /// reason: the lists, tables and feeds that sit over the scene.
 pub const SLOTS: &[(&str, &str, &str)] = &[
     (
+        "Celebrate.confetti",
+        "the falling confetti resource",
+        "emitter-confetti",
+    ),
+    (
+        "Celebrate.embers",
+        "the rising level-up embers resource",
+        "emitter-embers",
+    ),
+    (
+        "Celebrate.firework",
+        "each firework shell's resource",
+        "emitter-firework",
+    ),
+    (
+        "Celebrate.sparks",
+        "the radial burst's resource",
+        "emitter-sparks",
+    ),
+    (
         "Press.feedback",
         "the squash a control that answers a press shows under it, unless its own classes move it under active (its default is the motion tokens': Timing::press)",
         "",

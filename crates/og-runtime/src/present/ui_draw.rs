@@ -222,7 +222,7 @@ pub fn og_load_ui_material(world: u32, path: String) -> Result<serde_json::Value
     })()
 }
 
-fn load_material(eng: &crate::engine::Engine, path: &str) -> Result<usize, String> {
+pub(super) fn load_material(eng: &crate::engine::Engine, path: &str) -> Result<usize, String> {
     let id = og_bundle::runtime::asset_id(path).to_string();
     if let Some(&(i, _)) = eng.render.borrow().ui_draw.material_paths.get(&id) {
         return Ok(i);

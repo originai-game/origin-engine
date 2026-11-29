@@ -1085,10 +1085,13 @@ fn schema_bound_references_ignore_json_and_preserve_container_constraints() {
         "about":{"$ogRef":"this is author JSON", "nested":[{"$ogRef":"also JSON"}]},
         "fonts":[{"$ogRef":"base/font/body"}],
         "icons":{"a~/界":{"$ogRef":"base/texture/icon"}},
+        "materials":{"glass":{"light":{"$ogRef":"base/fx/frost"},"dark":{"$ogRef":"base/fx/holo"}}},
+        "emitters":{"reward":{"$ogRef":"base/fx/confetti"}},
         "images":{"plate":{"src":{"light":{"$ogRef":"base/texture/light"},"dark":{"$ogRef":"base/texture/dark"}}, "slice":2}},
         "sounds":{"press":{"clips":[{"$ogRef":"base/sfx/tap"}]}}
     });
     let expected = vec![
+        edge("/emitters/reward", "base/fx/confetti", &["particles"]),
         edge("/fonts/0", "base/font/body", &["font"]),
         edge("/icons/a~0~1界", "base/texture/icon", &["texture"]),
         edge("/images/plate/src/dark", "base/texture/dark", &["texture"]),
@@ -1097,6 +1100,8 @@ fn schema_bound_references_ignore_json_and_preserve_container_constraints() {
             "base/texture/light",
             &["texture"],
         ),
+        edge("/materials/glass/dark", "base/fx/holo", &["ui-material"]),
+        edge("/materials/glass/light", "base/fx/frost", &["ui-material"]),
         edge("/sounds/press/clips/0", "base/sfx/tap", &["sound"]),
     ];
     assert_eq!(references.collect(&value).unwrap(), expected);

@@ -40,6 +40,8 @@ pub(crate) struct Particles {
     /// `emitter`: the handle as the game holds it (og.load.emitter's), NaN
     /// none; [`Tree::resolve_emitters`] reads its description.
     handle: f64,
+    /// Explicit emitter prop; absence follows the pack, zero suppresses it.
+    given: Option<f64>,
     /// `seed`.
     seed: u32,
     /// `delay`: seconds from the node's first paint (or its restart) to
@@ -65,6 +67,7 @@ impl Default for Particles {
     fn default() -> Self {
         Particles {
             handle: f64::NAN,
+            given: None,
             seed: 0,
             delay: 0.0,
             restart: 0,
@@ -91,15 +94,7 @@ impl Particles {
     pub(crate) fn set(&mut self, name: &str, value: &str) -> bool {
         match name {
             "emitter" => {
-                let handle = match value.trim().parse::<f64>() {
-                    Ok(h) if h != 0.0 => h,
-                    _ => f64::NAN,
-                };
-                if handle.to_bits() != self.handle.to_bits() {
-                    self.handle = handle;
-                    self.emitter = None;
-                    self.again();
-                }
+                self.given = value.trim().parse::<f64>().ok();
             }
             "seed" => self.seed = value.trim().parse::<f64>().unwrap_or(0.0) as u32,
             "delay" => self.delay = value.trim().parse::<f32>().unwrap_or(0.0).max(0.0),
@@ -112,6 +107,21 @@ impl Particles {
             }
             _ => return false,
         }
+        true
+    }
+
+    fn select(&mut self, styled: Option<u64>) -> bool {
+        let handle = self
+            .given
+            .or(styled.map(|h| h as f64))
+            .filter(|h| h.is_finite() && *h != 0.0)
+            .unwrap_or(f64::NAN);
+        if handle.to_bits() == self.handle.to_bits() {
+            return false;
+        }
+        self.handle = handle;
+        self.emitter = None;
+        self.again();
         true
     }
 
@@ -390,17 +400,31 @@ impl Tree {
     /// A prop of `<Particles>` node `e` (ops' setProp): whether `name` is
     /// one of its own.
     pub(crate) fn set_particles(&mut self, e: u32, name: &str, value: &str) -> bool {
+        let styled = self.els[e as usize].record.emitter;
         let Some(p) = self.els[e as usize].particles.as_deref_mut() else {
             return false;
         };
         if !p.set(name, value) {
             return false;
         }
+        p.select(styled);
         if p.wants().is_some() && !self.particles.unresolved.contains(&e) {
             self.particles.unresolved.push(e);
         }
         self.paint = true;
         true
+    }
+
+    pub(in crate::tree) fn restyle_emitter(&mut self, e: u32) {
+        let el = &mut self.els[e as usize];
+        if let Some(p) = el.particles.as_deref_mut()
+            && p.select(el.record.emitter)
+        {
+            if p.wants().is_some() && !self.particles.unresolved.contains(&e) {
+                self.particles.unresolved.push(e);
+            }
+            self.paint = true;
+        }
     }
 
     /// Steps element `e`'s system to the tree's tick and paints it, as the

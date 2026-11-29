@@ -53,6 +53,30 @@ pub(crate) fn pack_images(engine: u32) {
         .collect();
     let mut slots = BTreeMap::new();
     let mut warnings = Vec::new();
+    let mut materials = BTreeMap::new();
+    let mut emitters = BTreeMap::new();
+    for src in all.materials.iter().flat_map(|m| m.values()) {
+        if materials.contains_key(src) {
+            continue;
+        }
+        match super::super::ui_draw::load_material(&eng, src) {
+            Ok(i) => {
+                materials.insert(src.clone(), crate::world::assets::handle(i));
+            }
+            Err(e) => warnings.push(format!("og.ui: the pack's material {src}: {e}")),
+        }
+    }
+    for src in all.emitters.iter().flat_map(|m| m.values()) {
+        if emitters.contains_key(src) {
+            continue;
+        }
+        match crate::present::fx::load_emitter(&eng, src) {
+            Ok(i) => {
+                emitters.insert(src.clone(), crate::world::assets::handle(i));
+            }
+            Err(e) => warnings.push(format!("og.ui: the pack's emitter {src}: {e}")),
+        }
+    }
     for scheme in [Scheme::Light, Scheme::Dark] {
         for image in all.images(scheme).values() {
             if slots.contains_key(&image.src) {
@@ -192,6 +216,8 @@ pub(crate) fn pack_images(engine: u32) {
         next.sounds = sounds;
         next.haptics_table = haptics_table;
         next.images = slots;
+        next.pack_materials = materials;
+        next.pack_emitters = emitters;
         next.icons = icons;
         // The glyphs draw the new pack's art.
         next.device = None;
@@ -331,6 +357,8 @@ fn resolver(
     reduce_motion: bool,
     window: [f32; 2],
     slots: &BTreeMap<String, u32>,
+    materials: BTreeMap<String, og_render::paint::PaintMaterial>,
+    emitters: BTreeMap<String, u64>,
     sized: Rc<std::cell::Cell<bool>>,
 ) -> (Resolve, Vec<f32>) {
     let scheme = if dark { Scheme::Dark } else { Scheme::Light };
@@ -368,6 +396,12 @@ fn resolver(
                     (name.clone(), og_ui_next::classes::nine_slice(image, slot))
                 })
                 .collect(),
+        );
+        classes.set_effects(
+            &pack,
+            scheme,
+            |src| materials.get(src).copied(),
+            |src| emitters.get(src).copied(),
         );
         classes
     };
@@ -438,6 +472,19 @@ impl Next {
             return;
         }
         let sized = Rc::new(std::cell::Cell::new(false));
+        let mut materials = BTreeMap::new();
+        for (src, handle) in &self.pack_materials {
+            let binding = wire::UiMaterialBinding {
+                shader: *handle,
+                params: None,
+            };
+            match super::super::ui_draw::resolve_material(&self.materials.borrow(), &binding) {
+                Ok(material) => {
+                    materials.insert(src.clone(), material);
+                }
+                Err(e) => self.held.push(e),
+            }
+        }
         let (resolve, widths) = resolver(
             engine,
             self.pack.as_deref(),
@@ -447,6 +494,8 @@ impl Next {
             reduce_motion,
             window,
             &self.images,
+            materials,
+            self.pack_emitters.clone(),
             sized.clone(),
         );
         tree.set_resolver(resolve);

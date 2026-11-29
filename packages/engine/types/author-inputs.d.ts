@@ -4376,6 +4376,8 @@ export type Input_pack = ({
 /** Ignored author annotation, deliberately arbitrary JSON data. */
 readonly "about"?: unknown;
 readonly "contrast"?: (((Input_packDefinitions["Theme"])) | ((null)));
+/** Named UI particle resources; seed, delay and restart belong to the node. */
+readonly "emitters"?: (Readonly<Record<string, (Input_packDefinitions["Adaptive12"])>>);
 /** Ordered font faces; family, weight and style belong to each face. */
 readonly "fonts"?: (ReadonlyArray<(Input_packDefinitions["ContentRef"])> | (number extends ((Input_packDefinitions["ContentRef"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 readonly "haptics"?: (Readonly<Record<string, (Input_packDefinitions["HapticBinding"])>>);
@@ -4383,6 +4385,8 @@ readonly "iconSet"?: (((Input_packDefinitions["ContentRef"])) | ((null)));
 readonly "icons"?: (Readonly<Record<string, (Input_packDefinitions["ContentRef"])>>);
 /** Named nine-slice art; names are kebab-case. */
 readonly "images"?: (Readonly<Record<string, (Input_packDefinitions["Adaptive11"])>>);
+/** Named subtree shaders; parameters belong to each checked material. */
+readonly "materials"?: (Readonly<Record<string, (Input_packDefinitions["Adaptive12"])>>);
 readonly "scheme"?: (((Input_packDefinitions["Scheme"])) | ((null)));
 readonly "seeds"?: (((Input_packDefinitions["Seeds"])) | ((null)));
 /** An event maps to a sound; a Component.slot[.variant] maps to events. */
@@ -6660,6 +6664,8 @@ readonly "PackInput": ({
 /** Ignored author annotation, deliberately arbitrary JSON data. */
 readonly "about"?: unknown;
 readonly "contrast"?: (((Input_themeDefinitions["Theme"])) | ((null)));
+/** Named UI particle resources; seed, delay and restart belong to the node. */
+readonly "emitters"?: (Readonly<Record<string, (Input_themeDefinitions["Adaptive12"])>>);
 /** Ordered font faces; family, weight and style belong to each face. */
 readonly "fonts"?: (ReadonlyArray<(Input_themeDefinitions["ContentRef"])> | (number extends ((Input_themeDefinitions["ContentRef"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 readonly "haptics"?: (Readonly<Record<string, (Input_themeDefinitions["HapticBinding"])>>);
@@ -6667,6 +6673,8 @@ readonly "iconSet"?: (((Input_themeDefinitions["ContentRef"])) | ((null)));
 readonly "icons"?: (Readonly<Record<string, (Input_themeDefinitions["ContentRef"])>>);
 /** Named nine-slice art; names are kebab-case. */
 readonly "images"?: (Readonly<Record<string, (Input_themeDefinitions["Adaptive11"])>>);
+/** Named subtree shaders; parameters belong to each checked material. */
+readonly "materials"?: (Readonly<Record<string, (Input_themeDefinitions["Adaptive12"])>>);
 readonly "scheme"?: (((Input_themeDefinitions["Scheme"])) | ((null)));
 readonly "seeds"?: (((Input_themeDefinitions["Seeds"])) | ((null)));
 /** An event maps to a sound; a Component.slot[.variant] maps to events. */

@@ -24,6 +24,8 @@ pub struct Layer {
     pub icons: BTreeMap<String, String>,
     pub icon_set: Option<String>,
     pub images: [BTreeMap<String, NineSlice>; 2],
+    pub materials: [BTreeMap<String, String>; 2],
+    pub emitters: [BTreeMap<String, String>; 2],
     /// Global events under "", slot-local events under Component.slot[.variant].
     pub sounds: BTreeMap<String, Sounds>,
     pub haptics: BTreeMap<String, Haptics>,
@@ -65,6 +67,13 @@ impl Layer {
         out.extend(self.fallback_fonts.iter().map(|f| f.id.as_str()));
         out.extend(self.icons.values().map(String::as_str));
         out.extend(self.icon_set.as_deref());
+        for resources in [&self.materials, &self.emitters] {
+            out.extend(
+                resources
+                    .iter()
+                    .flat_map(|m| m.values().map(String::as_str)),
+            );
+        }
         out.extend(
             self.images
                 .iter()
@@ -93,6 +102,11 @@ impl Layer {
         self.fallback_fonts.iter_mut().for_each(|f| at(&mut f.id));
         self.icons.values_mut().for_each(at);
         self.icon_set.iter_mut().for_each(at);
+        for resources in [&mut self.materials, &mut self.emitters] {
+            for m in resources {
+                m.values_mut().for_each(at);
+            }
+        }
         for m in &mut self.images {
             m.values_mut().for_each(|n| at(&mut n.src));
         }

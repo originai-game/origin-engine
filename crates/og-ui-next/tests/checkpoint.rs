@@ -324,3 +324,186 @@ fn subtree_materials_keep_nested_parameters_filters_and_can_be_removed() {
         "removing materials keeps the blur"
     );
 }
+
+#[test]
+fn pack_effect_slots_follow_schemes_states_and_live_pack_replacement() {
+    use og_draw::paint::PaintMaterial;
+    use og_render_data::{Burst, ParticleEmitter};
+    use og_ui_next::{
+        classes::{Classes, Env, OTHER_SCHEME},
+        pack::{Layer, Pack, Scheme},
+    };
+    let layer = Layer::from_input(
+        serde_json::from_value(serde_json::json!({
+            "materials":{"glass":{"light":"base/frost","dark":"base/holo"}},
+            "emitters":{"reward":{"light":"base/snow","dark":"base/sparks"}},
+            "variants":{"Test.frame":"material-glass data-muted:material-none",
+                        "Test.particles":"emitter-reward data-muted:emitter-none"}
+        }))
+        .unwrap(),
+        Clone::clone,
+    )
+    .unwrap();
+    let layer = Layer::from_bytes(&layer.to_bytes().unwrap()).unwrap();
+    assert_eq!(
+        layer.assets(),
+        ["base/frost", "base/holo", "base/snow", "base/sparks"]
+    );
+    let resolve = |layer: Layer| -> og_ui_next::tree::Resolve {
+        let pack = Pack::new(&[Layer::default_pack(), layer]);
+        let classes = std::cell::RefCell::new(Scheme::ALL.map(|scheme| {
+            let mut classes = Classes::new(Some(&pack.theme_json(scheme))).unwrap().0;
+            classes.set_variants(pack.variants().clone());
+            classes.set_effects(
+                &pack,
+                scheme,
+                |src| {
+                    Some(PaintMaterial {
+                        shader: og_draw::ui::UiMaterialHandle(0),
+                        params: [[if src == "base/holo" { 0.8 } else { 0.3 }, 0.0, 0.0, 0.0]; 4],
+                    })
+                },
+                |src| Some(if src == "base/sparks" { 202 } else { 101 }),
+            );
+            assert!(classes.unknown("@Test.frame @Test.particles").is_empty());
+            assert_eq!(classes.unknown("material-absent"), ["material-absent"]);
+            classes
+        }));
+        Box::new(move |class, style, states, data| {
+            let dark = states & OTHER_SCHEME == 0;
+            classes.borrow_mut()[usize::from(dark)].record_data(
+                class,
+                style,
+                &Env {
+                    dark,
+                    states,
+                    window: [800.0, 600.0],
+                    ..Default::default()
+                },
+                data,
+            )
+        })
+    };
+    let mut tree = pack_tree();
+    tree.set_resolver(resolve(layer.clone()));
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "w-64 h-32 bg-surface @Test.frame");
+    b.create(2, UiHostTag::Particles);
+    b.class(2, "size-16 text-fg @Test.particles");
+    b.insert(1, 2);
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    let snow = ParticleEmitter {
+        rate: 0.0,
+        bursts: vec![Burst::once(0.0, 2)],
+        size: [6.0; 2],
+        lifetime: [10.0; 2],
+        ..Default::default()
+    };
+    let sparks = ParticleEmitter {
+        bursts: vec![Burst::once(0.0, 5)],
+        ..snow.clone()
+    };
+    let emitters = |handle| {
+        if handle == 202.0 {
+            Some(&sparks)
+        } else {
+            Some(&snow)
+        }
+    };
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+    tree.set_tick(12, 60);
+    let particles = |tree: &Tree| tree.drawn.quads.iter().filter(|q| q.rect[2] == 6.0).count();
+    tree.resolve_emitters(&emitters);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(tree.drawn.groups[0].material.unwrap().params[0][0], 0.8);
+    assert_eq!(particles(&tree), 5, "the dark scheme selects sparks");
+
+    // Subtree scheme changes select both resources without remounting.
+    let mut light = Batch::default();
+    light.class(1, "scheme-light w-64 h-32 bg-surface @Test.frame");
+    tree.apply(light.ops()).unwrap();
+    tree.resolve_emitters(&emitters);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(tree.drawn.groups[0].material.unwrap().params[0][0], 0.3);
+    assert_eq!(particles(&tree), 2, "the light subtree selects snow");
+
+    tree.set_materials(Box::new(|_| {
+        Ok(PaintMaterial {
+            shader: og_draw::ui::UiMaterialHandle(0),
+            params: [[0.6, 0.0, 0.0, 0.0]; 4],
+        })
+    }));
+    let mut explicit = Batch::default();
+    explicit.0.push(og_api::wire::UiOp::SetMaterial(
+        og_api::wire::UiMaterialOp {
+            id: 1,
+            material: Some(og_api::wire::UiMaterialBinding::default()),
+        },
+    ));
+    explicit.prop(2, "emitter", "202");
+    tree.apply(explicit.ops()).unwrap();
+    tree.resolve_emitters(&emitters);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(tree.drawn.groups[0].material.unwrap().params[0][0], 0.6);
+    assert_eq!(
+        particles(&tree),
+        5,
+        "explicit props override pack resources"
+    );
+    let mut clear = Batch::default();
+    clear.0.push(og_api::wire::UiOp::SetMaterial(
+        og_api::wire::UiMaterialOp {
+            id: 1,
+            material: None,
+        },
+    ));
+    clear.prop(2, "emitter", "");
+    tree.apply(clear.ops()).unwrap();
+    tree.resolve_emitters(&emitters);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(tree.drawn.groups[0].material.unwrap().params[0][0], 0.3);
+    assert_eq!(particles(&tree), 2, "removing props follows the pack again");
+
+    let mut muted = Batch::default();
+    muted.prop(1, "data-muted", "true");
+    muted.prop(2, "data-muted", "true");
+    tree.apply(muted.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert!(tree.drawn.groups.iter().all(|g| g.material.is_none()));
+    assert_eq!(particles(&tree), 0);
+    let mut restore = Batch::default();
+    restore.prop(1, "data-muted", "");
+    restore.prop(2, "data-muted", "");
+    restore.prop(2, "emitter", "0");
+    tree.apply(restore.ops()).unwrap();
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(
+        particles(&tree),
+        0,
+        "explicit zero suppresses the pack emitter"
+    );
+
+    // Replacing a pack changes the same slot, not the component's props.
+    let mut over = layer;
+    over.materials[0].insert("glass".into(), "base/holo".into());
+    over.emitters[0].insert("reward".into(), "base/sparks".into());
+    tree.set_resolver(resolve(over));
+    let mut follow = Batch::default();
+    follow.prop(2, "emitter", "");
+    tree.apply(follow.ops()).unwrap();
+    tree.resolve_emitters(&emitters);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(tree.drawn.groups[0].material.unwrap().params[0][0], 0.8);
+    assert_eq!(particles(&tree), 5);
+    tree.set_time(1.0, true);
+    tree.present(&mut fonts, &mut atlas, &icons);
+    assert_eq!(
+        particles(&tree),
+        0,
+        "reduced motion suppresses pack particles too"
+    );
+}

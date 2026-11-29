@@ -223,8 +223,8 @@ pub(crate) fn scan_with(
         for f in look::styles().iter().filter(|f| srcs.contains(f.id())) {
             builtins.insert(f.id().to_string(), f.bytes());
         }
-        // An engine whose styles predate an image would cook without it and
-        // every `nine-<name>` naming it would draw nothing at run time.
+        // An engine whose styles predate a default resource must not cook
+        // without it and leave its pack slots empty at run time.
         for src in wanted {
             if !builtins.contains_key(src) && !builtins.contains_key(&format!("{src}.ts")) {
                 let dir = look::styles_dir().map_or_else(
@@ -233,8 +233,8 @@ pub(crate) fn scan_with(
                 );
                 early_errors.push((
                     src.to_owned(),
-                    "image",
-                    format!("the default pack's image is {dir}: the engine's styles are older than og (OG_STYLES_DIR or the engine package's styles/)"),
+                    "asset",
+                    format!("the default pack's asset is {dir}: the engine's styles are older than og (OG_STYLES_DIR or the engine package's styles/)"),
                 ));
             }
         }

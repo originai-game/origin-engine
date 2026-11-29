@@ -1,0 +1,10 @@
+{
+  "breaking": [
+    {
+      "member": "UI pack materials, emitters and Celebrate slots",
+      "change": "Checked packs own scheme-adaptive material and particle resource slots, selected by material-<name> and emitter-<name> utilities with state variants. Celebration selects its four resources through Celebrate pack slots instead of loading fixed component assets. Native cooked packs carry the new resource tables.",
+      "fix": "Recook packs. Declare materials and emitters with canonical checked references, optionally paired by light and dark. Restyle Celebrate.confetti, .embers, .sparks and .firework or override their resources by name. Use material-none or emitter-none to clear class effects. Explicit props win; remove them to follow the pack. Keep explicit material parameters on the binding, and particle seed, delay and restart on the node. The moved Celebration emitters live under @styles/shared/fx/ rather than @ui/components/hud/fx/.",
+      "find": ["materials", "emitters", "Celebration", "Celebrate.confetti", "Particles"]
+    }
+  ]
+}

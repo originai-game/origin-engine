@@ -37,6 +37,14 @@ pub struct PackInput<R = String> {
     /// Named nine-slice art; names are kebab-case.
     #[serde(default)]
     pub images: BTreeMap<String, Adaptive<NineSlice<R>>>,
+    /// Named subtree shaders; parameters belong to each checked material.
+    #[serde(default)]
+    #[cfg_attr(feature = "source", schemars(extend("x-og-ref-kinds" = ["ui-material"])))]
+    pub materials: BTreeMap<String, Adaptive<R>>,
+    /// Named UI particle resources; seed, delay and restart belong to the node.
+    #[serde(default)]
+    #[cfg_attr(feature = "source", schemars(extend("x-og-ref-kinds" = ["particles"])))]
+    pub emitters: BTreeMap<String, Adaptive<R>>,
     /// An event maps to a sound; a Component.slot[.variant] maps to events.
     #[serde(default)]
     pub sounds: BTreeMap<String, SoundBinding<R>>,
@@ -500,6 +508,21 @@ impl super::Layer {
                         size: image.size,
                     },
                 );
+            }
+        }
+        for (kind, input, output) in [
+            ("materials", input.materials, &mut layer.materials),
+            ("emitters", input.emitters, &mut layer.emitters),
+        ] {
+            for (name, resource) in input {
+                if !super::layer::kebab(&name) || name == "none" {
+                    return Err(format!(
+                        "{kind}.{name}: expected a kebab-case name other than none"
+                    ));
+                }
+                for (out, scheme) in output.iter_mut().zip(S::ALL) {
+                    out.insert(name.clone(), id(resource.at(scheme)));
+                }
             }
         }
         let sound = |s: Sound<R>| -> Result<super::Sound, String> {

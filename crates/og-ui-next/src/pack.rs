@@ -160,6 +160,8 @@ pub struct Pack {
     /// from the first that names it.
     pub icon_sets: Vec<String>,
     images: [BTreeMap<String, NineSlice>; 2],
+    pub materials: [BTreeMap<String, String>; 2],
+    pub emitters: [BTreeMap<String, String>; 2],
     pub sounds: BTreeMap<String, Sounds>,
     pub haptics: BTreeMap<String, Haptics>,
 }
@@ -182,6 +184,8 @@ impl Pack {
             icons: BTreeMap::new(),
             icon_sets: Vec::new(),
             images: Default::default(),
+            materials: Default::default(),
+            emitters: Default::default(),
             sounds: BTreeMap::new(),
             haptics: BTreeMap::new(),
         };
@@ -224,6 +228,12 @@ impl Pack {
             pack.icons.extend(layer.icons.clone());
             pack.icon_sets.splice(0..0, layer.icon_set.iter().cloned());
             for (have, over) in pack.images.iter_mut().zip(&layer.images) {
+                have.extend(over.clone());
+            }
+            for (have, over) in pack.materials.iter_mut().zip(&layer.materials) {
+                have.extend(over.clone());
+            }
+            for (have, over) in pack.emitters.iter_mut().zip(&layer.emitters) {
                 have.extend(over.clone());
             }
             for (scope, sounds) in &layer.sounds {

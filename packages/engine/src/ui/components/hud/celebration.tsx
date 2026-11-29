@@ -1,11 +1,6 @@
-import { og, type ParticleEmitter } from "@origingame/engine";
-import { For, Particles, Show, Text, View, t, useWorld, packClass } from "@origingame/engine/ui";
+import { For, Particles, Show, Text, View, t, packClass } from "@origingame/engine/ui";
 import "./celebration.en.strings.ts";
 import { Flourish } from "./flourish";
-import confetti from "./fx/confetti.particles.ts?asset";
-import embers from "./fx/embers.particles.ts?asset";
-import firework from "./fx/firework.particles.ts?asset";
-import sparks from "./fx/sparks.particles.ts?asset";
 
 export interface CelebrationProps {
   /** Which one: confetti (falling over its box from the top edge), burst (a ring and sparks thrown from its centre), levelUp (a ring of light behind the title and the new level, embers rising under them) or fireworks (shells bursting across its top). */
@@ -16,12 +11,6 @@ export interface CelebrationProps {
   title?: string;
   /** levelUp: the new level (12); empty is none. */
   value?: string;
-}
-
-/** A built-in emitter in the mount's world; 0, which draws nothing, when the bundle does not hold it. */
-function emitter(path: string): ParticleEmitter | 0 {
-  const loaded = og.load.emitter(useWorld(), path);
-  return loaded.ok ? loaded.value : 0;
 }
 
 /** Where fireworks' five shells burst (down from the top edge), in which ink, and how long after the play, in seconds. */
@@ -39,13 +28,12 @@ const SHELLS = [
  * level and embers rising under it, or fireworks' five shells. Each play
  * runs once per shot, with the pack's reward sound; a level-up's light
  * (a column, a wash, rays and rising stars) is Flourish's, which sounds
- * levelup. The particles are the engine's emitters drawn by `Particles`
- * (./fx/*.particles.ts), one node per ink, so a pack's roles colour them; reduced
- * motion draws none.
+ * levelup. Celebrate's pack slots select checked emitters, one node per
+ * ink. A pack can replace their resources as well as their colours;
+ * reduced motion draws none.
  */
 export function Celebration(props: CelebrationProps) {
   const kind = () => props.kind ?? "";
-  const fx = { confetti: emitter(confetti), sparks: emitter(sparks), embers: emitter(embers), firework: emitter(firework) };
   return (
     <View class="absolute inset-0 text-fg text-shadow-tag">
       <For each={props.shots ?? []} key={(s) => s.id}>
@@ -53,10 +41,10 @@ export function Celebration(props: CelebrationProps) {
           <View sound={kind() == "levelUp" ? undefined : "reward"} class="absolute inset-0 flex-col items-center justify-center">
             <Show when={kind() == "confetti"}>
               <View class="absolute top-0 inset-x-0 h-1">
-                <Particles class="absolute inset-0 text-hud-accent-ink" emitter={fx.confetti} seed={1} />
-                <Particles class="absolute inset-0 text-gold" emitter={fx.confetti} seed={2} />
-                <Particles class="absolute inset-0 text-success" emitter={fx.confetti} seed={3} />
-                <Particles class="absolute inset-0 text-info" emitter={fx.confetti} seed={4} />
+                <Particles class={`absolute inset-0 text-hud-accent-ink ${packClass("Celebrate", "confetti")}`} seed={1} />
+                <Particles class={`absolute inset-0 text-gold ${packClass("Celebrate", "confetti")}`} seed={2} />
+                <Particles class={`absolute inset-0 text-success ${packClass("Celebrate", "confetti")}`} seed={3} />
+                <Particles class={`absolute inset-0 text-info ${packClass("Celebrate", "confetti")}`} seed={4} />
               </View>
             </Show>
             <Show when={kind() == "levelUp"}>
@@ -71,24 +59,24 @@ export function Celebration(props: CelebrationProps) {
                   </Show>
                 </Flourish>
                 <View class="absolute bottom-8 w-60 max-w-full h-2">
-                  <Particles class="absolute inset-0 text-gold" emitter={fx.embers} seed={1} />
-                  <Particles class="absolute inset-0 text-warn" emitter={fx.embers} seed={2} />
-                  <Particles class="absolute inset-0 text-danger" emitter={fx.embers} seed={3} />
+                  <Particles class={`absolute inset-0 text-gold ${packClass("Celebrate", "embers")}`} seed={1} />
+                  <Particles class={`absolute inset-0 text-warn ${packClass("Celebrate", "embers")}`} seed={2} />
+                  <Particles class={`absolute inset-0 text-danger ${packClass("Celebrate", "embers")}`} seed={3} />
                 </View>
               </View>
             </Show>
             <Show when={kind() == "burst"}>
               <View class="size-16 rounded-full border-thick border-rim-strong shadow-glow-sm shadow-knob animate-ping" />
               <View class="absolute size-2">
-                <Particles class="absolute inset-0 text-hud-accent-ink" emitter={fx.sparks} seed={1} />
-                <Particles class="absolute inset-0 text-gold" emitter={fx.sparks} seed={2} />
-                <Particles class="absolute inset-0 text-fg" emitter={fx.sparks} seed={3} />
+                <Particles class={`absolute inset-0 text-hud-accent-ink ${packClass("Celebrate", "sparks")}`} seed={1} />
+                <Particles class={`absolute inset-0 text-gold ${packClass("Celebrate", "sparks")}`} seed={2} />
+                <Particles class={`absolute inset-0 text-fg ${packClass("Celebrate", "sparks")}`} seed={3} />
               </View>
             </Show>
             <Show when={kind() == "fireworks"}>
               <View class="absolute top-0 inset-x-0 h-60 flex-row justify-between py-0 px-12">
                 <For each={SHELLS} key={(s) => s.drop}>
-                  {(s, i) => <Particles class={`size-2 ${s().ink} ${s().drop}`} emitter={fx.firework} seed={i() + 1} delay={s().delay} />}
+                  {(s, i) => <Particles class={`size-2 ${s().ink} ${s().drop} ${packClass("Celebrate", "firework")}`} seed={i() + 1} delay={s().delay} />}
                 </For>
               </View>
             </Show>

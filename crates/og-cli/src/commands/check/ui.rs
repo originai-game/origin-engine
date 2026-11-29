@@ -160,6 +160,7 @@ fn class_resolver(pack: &og_ui_next::pack::Pack) -> Result<og_ui_next::classes::
     };
     let (mut classes, _) = Classes::new(Some(&pack.theme_json(Scheme::Dark)))?;
     classes.set_variants(pack.variants().clone());
+    classes.set_effects(pack, Scheme::Dark, |_| None, |_| None);
     classes.set_images(
         [Scheme::Light, Scheme::Dark]
             .into_iter()

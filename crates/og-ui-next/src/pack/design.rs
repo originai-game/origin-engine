@@ -352,6 +352,9 @@ pub fn default_pack_json() -> String {
             (slot.to_string(), json!(dress))
         }).collect::<Map<_, _>>(),
         "images": shapes(),
+        "emitters": (["confetti", "embers", "firework", "sparks"].map(|name| {
+            (name.to_owned(), json!(format!("@styles/shared/fx/{name}.particles.ts")))
+        }).into_iter().collect::<Map<_, _>>()),
         "icons": icons(),
         "iconSet": "@styles/shared/icons/game.ts",
         "sounds": sounds(),

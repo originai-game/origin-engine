@@ -57,6 +57,8 @@ pub struct Classes {
     variants: std::collections::BTreeMap<String, String>,
     /// The pack's nine-slice images by name, in the scheme ([`nine_slice`]).
     images: std::collections::BTreeMap<String, Slice>,
+    materials: std::collections::BTreeMap<String, Option<og_draw::paint::PaintMaterial>>,
+    emitters: std::collections::BTreeMap<String, Option<u64>>,
     /// A class string it parsed reads the window's exact size.
     sized: bool,
     /// The placeholder ink a field without its own takes, per scheme
@@ -65,15 +67,12 @@ pub struct Classes {
     placeholder: [Option<Option<Rgba>>; 2],
 }
 
-/// A class string parsed: its Tailwind classes, and the names of its
-/// `nine-<name>` classes in order.
+/// A class string parsed into Tailwind classes and pack resource selections.
 struct Parsed {
     list: ClassList,
-    nine: Vec<Box<str>>,
-    /// The same `nine-` classes as `z-[<n>]` with their variants (`n`
-    /// standing for name `n`), so NSH's own variant and order rules pick
-    /// the one that holds.
-    nine_list: Option<ClassList>,
+    /// Resource utilities projected to independent z-index lists so NSH
+    /// applies its own variant and order rules to each resource kind.
+    resources: [(Vec<Box<str>>, Option<ClassList>); 3],
     /// Its last `scheme-dark` (true) or `scheme-light`.
     scheme: Option<bool>,
     /// Its last `stagger-<step>[/<cap>]`, in seconds.
@@ -135,6 +134,8 @@ impl Classes {
                 lists: FxHashMap::default(),
                 variants: Default::default(),
                 images: Default::default(),
+                materials: Default::default(),
+                emitters: Default::default(),
                 sized: false,
                 placeholder: [None; 2],
             },
@@ -156,6 +157,26 @@ impl Classes {
     /// itself); the last one named wins.
     pub fn set_images(&mut self, images: std::collections::BTreeMap<String, Slice>) {
         self.images = images;
+    }
+
+    /// Pack resources in this scheme, including declared but unloaded ones
+    /// when checking classes without a renderer. Explicit node props win;
+    /// `*-none` removes a class resource.
+    pub fn set_effects(
+        &mut self,
+        pack: &crate::pack::Pack,
+        scheme: crate::pack::Scheme,
+        material: impl Fn(&str) -> Option<og_draw::paint::PaintMaterial>,
+        emitter: impl Fn(&str) -> Option<u64>,
+    ) {
+        self.materials = pack.materials[scheme as usize]
+            .iter()
+            .map(|(name, src)| (name.clone(), material(src)))
+            .collect();
+        self.emitters = pack.emitters[scheme as usize]
+            .iter()
+            .map(|(name, src)| (name.clone(), emitter(src)))
+            .collect();
     }
 
     /// `classes` with its `@…` tokens replaced by the variants they name; a
@@ -194,7 +215,8 @@ impl Classes {
     fn parsed(&mut self, classes: &str) -> &Parsed {
         if !self.lists.contains_key(classes) {
             let expanded = self.expand(classes);
-            let (mut rest, mut nine, mut stand) = (String::new(), Vec::new(), String::new());
+            let mut rest = String::new();
+            let mut resources: [(Vec<Box<str>>, String); 3] = Default::default();
             let (mut scheme, mut stag, mut count) = (None, None, false);
             let mut glide = None;
             for class in expanded
@@ -239,27 +261,37 @@ impl Classes {
                     }
                     _ => {}
                 }
-                let Some(name) = utility.strip_prefix("nine-") else {
+                let Some((kind, name)) = ["nine-", "material-", "emitter-"]
+                    .iter()
+                    .enumerate()
+                    .find_map(|(i, prefix)| utility.strip_prefix(prefix).map(|n| (i, n)))
+                else {
                     rest.push_str(class);
                     rest.push(' ');
                     continue;
                 };
-                nine.push(Box::from(name));
+                let (names, stand) = &mut resources[kind];
+                names.push(Box::from(name));
                 if !variants.is_empty() {
                     stand.push_str(variants);
                     stand.push(':');
                 }
-                stand.push_str(&format!("z-[{}] ", nine.len()));
+                stand.push_str(&format!("z-[{}] ", names.len()));
             }
             let list = tailwind::parse(&self.theme, &rest);
             self.sized |= list.deps() & tailwind::deps::SIZE != 0;
-            let nine_list = (!nine.is_empty()).then(|| tailwind::parse(&self.theme, &stand));
+            let resources = resources.map(|(names, stand)| {
+                let list = (!names.is_empty()).then(|| tailwind::parse(&self.theme, &stand));
+                self.sized |= list
+                    .as_ref()
+                    .is_some_and(|l| l.deps() & tailwind::deps::SIZE != 0);
+                (names, list)
+            });
             self.lists.insert(
                 classes.into(),
                 Parsed {
                     list,
-                    nine,
-                    nine_list,
+                    resources,
                     scheme,
                     stagger: stag,
                     count,
@@ -277,19 +309,23 @@ impl Classes {
         self.sized
     }
 
-    /// The classes of `classes` that are no known utility, as written, and
-    /// its `nine-<name>` classes that name no image of the pack.
+    /// Unknown utilities and resource names not declared in the pack.
     pub fn unknown(&mut self, classes: &str) -> Vec<String> {
-        let images = std::mem::take(&mut self.images);
         let p = self.parsed(classes);
         let mut out: Vec<String> = p.list.unknown().iter().map(|c| c.to_string()).collect();
-        out.extend(
-            p.nine
-                .iter()
-                .filter(|n| &***n != crate::pack::NINE_NONE && !images.contains_key(&***n))
-                .map(|n| format!("nine-{n}")),
-        );
-        self.images = images;
+        let names = p.resources.clone().map(|(names, _)| names);
+        for (i, prefix) in ["nine-", "material-", "emitter-"].iter().enumerate() {
+            for name in &names[i] {
+                let known = match i {
+                    0 => self.images.contains_key(&**name),
+                    1 => self.materials.contains_key(&**name),
+                    _ => self.emitters.contains_key(&**name),
+                };
+                if &**name != "none" && !known {
+                    out.push(format!("{prefix}{name}"));
+                }
+            }
+        }
         out
     }
 
@@ -297,7 +333,11 @@ impl Classes {
     /// classes read none keeps one record.
     pub fn tracked(&mut self, classes: &str) -> u16 {
         let p = self.parsed(classes);
-        p.list.tracked_states() | p.nine_list.as_ref().map_or(0, ClassList::tracked_states)
+        p.resources
+            .iter()
+            .fold(p.list.tracked_states(), |states, (_, list)| {
+                states | list.as_ref().map_or(0, ClassList::tracked_states)
+            })
     }
 
     /// The record `classes` give an element in `env`.
@@ -331,12 +371,8 @@ impl Classes {
             ..*env
         };
         let parsed = self.parsed(classes);
-        let (list, nine, nine_list, scheme) = (
-            parsed.list.clone(),
-            parsed.nine.clone(),
-            parsed.nine_list.clone(),
-            parsed.scheme,
-        );
+        let (list, resources, scheme) =
+            (parsed.list.clone(), parsed.resources.clone(), parsed.scheme);
         let (stag, count, glide) = (parsed.stagger, parsed.count, parsed.glide.clone());
         let cx = Context {
             env: ClassEnvironment {
@@ -420,10 +456,10 @@ impl Classes {
         record.count = count;
         record.glide = glide;
         record.dark = env.dark;
-        // The `nine-<name>` that holds in `env`, the last one written.
-        if let Some(nine_list) = nine_list {
+        for (kind, (names, list)) in resources.into_iter().enumerate() {
+            let Some(list) = list else { continue };
             let mut stand = Style::default();
-            nine_list.apply_data(
+            list.apply_data(
                 &cx,
                 &has,
                 &self.theme,
@@ -434,13 +470,18 @@ impl Classes {
             let held = stand
                 .z_index
                 .and_then(|z| usize::try_from(z - 1).ok())
-                .and_then(|i| nine.get(i));
-            // `nine-none` holds no art: the box draws its fill alone.
-            if let Some(image) = held
-                .filter(|n| &***n != crate::pack::NINE_NONE)
-                .and_then(|n| self.images.get(&**n))
-            {
-                record.skin.image = *image;
+                .and_then(|i| names.get(i))
+                .filter(|n| &***n != "none");
+            if let Some(name) = held {
+                match kind {
+                    0 => {
+                        if let Some(image) = self.images.get(&**name) {
+                            record.skin.image = *image;
+                        }
+                    }
+                    1 => record.material = self.materials.get(&**name).copied().flatten(),
+                    _ => record.emitter = self.emitters.get(&**name).copied().flatten(),
+                }
             }
         }
         if record.skin.placeholder.is_none() {

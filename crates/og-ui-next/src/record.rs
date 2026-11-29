@@ -579,6 +579,9 @@ pub struct Record {
     /// Its `mask-[<gradient>]` (CSS's `mask-image`): the gradient's alpha
     /// over its border box scales everything it and its subtree draw.
     pub mask: Option<Gradient>,
+    /// Pack-selected subtree shader and particle emitter; explicit props win.
+    pub material: Option<og_draw::paint::PaintMaterial>,
+    pub emitter: Option<u64>,
     /// Its `scheme-dark` (true) or `scheme-light`: the scheme its subtree
     /// is drawn in whatever the page's, for art that is one picture in
     /// both; `None` follows its parent.
@@ -699,6 +702,8 @@ impl Default for Record {
             cursor: nsh_tailwind::effects::Cursor::Auto,
             z_index: None,
             mask: None,
+            material: None,
+            emitter: None,
             hidden: false,
             touch: None,
             fill: None,

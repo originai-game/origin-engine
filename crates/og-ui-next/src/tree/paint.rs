@@ -343,7 +343,7 @@ impl Tree {
             // Its `blur-*` and `drop-shadow-*` draw it and its subtree
             // through a layer of their own, while the paint has room for
             // one; past it, unfiltered, said once.
-            let material = el.material.as_ref().map(|b| b.1);
+            let material = el.material.as_ref().map(|b| b.1).or(r.material);
             let needs_group = r.effect_count > 0 || material.is_some();
             let group = needs_group && room.take(reached([x, y, b.w, b.h], r.effects(), screen));
             if needs_group && !group && !self.warned_layers.contains(&el.node) {

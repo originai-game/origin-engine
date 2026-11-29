@@ -442,6 +442,7 @@ impl Job for PackJob<'_> {
             for e in ignored {
                 errors.push(format!("theme ({}): {e}", scheme.name()));
             }
+            classes.set_effects(&pack, scheme, |_| None, |_| None);
             for (key, class) in &layer.variants {
                 // `nine-<name>` names the pack's nine-slice art, not a utility.
                 let (images, class) = og_ui_next::pack::split_nine(class);

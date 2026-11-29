@@ -34,6 +34,12 @@
       }
     }
   },
+  "emitters": {
+    "confetti": "@styles/shared/fx/confetti.particles.ts",
+    "embers": "@styles/shared/fx/embers.particles.ts",
+    "firework": "@styles/shared/fx/firework.particles.ts",
+    "sparks": "@styles/shared/fx/sparks.particles.ts"
+  },
   "iconSet": "@styles/shared/icons/game.ts",
   "icons": {
     "key.altleft": "@styles/shared/glyphs/key-alt.svg",
@@ -1455,7 +1461,11 @@
     "CastBar.fill": "absolute inset-y-0 left-0 rounded-capsule bg-linear-to-r from-hud-accent to-hud-accent-hi transition-[width] duration-instant data-locked:from-fg-muted data-locked:to-fg data-interrupted:from-danger data-interrupted:to-danger",
     "CastBar.frame": "flex-col gap-1 py-1.5 px-2 rounded-card bg-glass backdrop-blur-regular text-fg inset-ring-hairline inset-ring-border",
     "CastBar.track": "relative h-2 rounded-capsule overflow-hidden bg-track shadow-sunk",
+    "Celebrate.confetti": "emitter-confetti",
+    "Celebrate.embers": "emitter-embers",
+    "Celebrate.firework": "emitter-firework",
     "Celebrate.halo": "size-66 compact:size-23.75 rounded-full border-thick border-gold shadow-glow-lg shadow-gold inset-shadow-glow inset-shadow-gold bg-glass animate-stamp",
+    "Celebrate.sparks": "emitter-sparks",
     "Celebrate.title": "text-title font-bold tracking-label uppercase text-gold bg-raised-pressed px-3 rounded-capsule animate-stamp",
     "Checkbox.dash": "w-2.5 h-0.5 rounded-capsule bg-accent-fg",
     "Checkbox.indicator": "flex items-center justify-center size-5 shrink-0 rounded-control bg-fill-strong inset-ring-regular inset-ring-border-strong text-accent-fg transition duration-instant group-hover/checkbox:inset-ring-accent group-active/checkbox:scale-press checked:bg-accent checked:inset-ring-0 indeterminate:bg-accent indeterminate:inset-ring-0 aria-invalid:inset-ring-danger disabled:opacity-50",

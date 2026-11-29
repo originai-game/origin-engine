@@ -74,14 +74,26 @@ The generated default pack is layered with the look's exact canonical pack ID.
 Themes resolve `extends`, ordered mixins and local values, then compile to a
 pack and generated art. Runtime configuration can change style, scheme and
 seeds without reparsing a document. `scheme-dark`/`scheme-light` fixes a subtree
-for scheme-specific art. Nine-slice art, icons, fonts and feedback travel with
-their owning pack and licences.
+for scheme-specific art. Nine-slice art, materials, emitters, icons, fonts and
+feedback travel with their owning pack and licences.
 
 ### 3.3 Pack assets
 
 `packages/design/tokens/*.css` is token source, not a game stylesheet. It
 generates the default pack and tokens JSON; commands and drift checks are in
 the [design package](../packages/design/README.md).
+
+Checked pack `materials` and `emitters` map kebab-case slot names to canonical
+`ui-material` and `particles` references, shared or paired by `light` and `dark`.
+`material-<name>` applies a subtree shader; `emitter-<name>` selects a
+`Particles` resource. Both accept state variants and follow subtree schemes.
+`material-none` and `emitter-none` clear class-selected effects. Explicit node
+props override pack effects; removing a prop returns to the pack. An explicit
+emitter of zero suppresses particles. Material parameters use the resource's
+tuned defaults; explicit material bindings retain their own parameters.
+Changing an emitter restarts that node, not other effects. Reduced motion
+suppresses particles. `Celebrate.confetti`, `.embers`, `.sparks` and `.firework`
+select Celebration's resources through the default pack.
 
 ### 3.4 Font packs
 

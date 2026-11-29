@@ -89,6 +89,9 @@ pub(crate) struct Next {
     /// tree paints while the render state is borrowed).
     textures: Rc<RefCell<Vec<og_render::TextureHandle>>>,
     materials: Rc<RefCell<super::ui_draw::MaterialAssets>>,
+    /// Pack resources by canonical ID; scheme and state selection lives in classes.
+    pack_materials: BTreeMap<String, u64>,
+    pack_emitters: BTreeMap<String, u64>,
     /// Unscaled UI clock, also advanced when the retained paint is unchanged.
     pub(crate) time: f32,
     /// Each of `textures`' size in texels (0 unknown): `object-*` fits an
@@ -185,6 +188,8 @@ impl Next {
             a11y: og_ui_next::a11y::Tree::new(),
             textures: Rc::default(),
             materials: Rc::default(),
+            pack_materials: BTreeMap::new(),
+            pack_emitters: BTreeMap::new(),
             time: 0.0,
             texture_sizes: Rc::default(),
             generation: 0,
@@ -775,6 +780,10 @@ impl Next {
         scene: &og_render::RenderScene,
     ) {
         let changed = draw.sync_materials(scene, &mut self.materials.borrow_mut());
+        if changed {
+            // Class-selected shaders also pick up tuning and hot reload.
+            self.resolved = None;
+        }
         if changed
             && let Some(tree) = &mut self.tree
             && let Err(error) = tree.refresh_materials()

@@ -485,6 +485,7 @@ impl Tree {
                 None => self.motion.restyle(el.node, &old, &el.record),
             }
             self.reapply(e);
+            self.restyle_emitter(e);
             self.paint = true;
         }
     }
