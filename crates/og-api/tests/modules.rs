@@ -30,7 +30,7 @@ fn idl_schema(decl: &RecordDecl) -> Schema {
                         "Matrix4" => FieldType::Mat4,
                         "Entity" | "Geometry" | "Material" | "Asset" | "Sound"
                         | "SkeletonAsset" | "ClipAsset" | "GraphAsset" | "FlipbookSheet"
-                        | "Tween" | "TilemapAsset" | "Rig2D" => FieldType::U64,
+                        | "Tween" | "TilemapAsset" | "Rig2D" | "InstanceSet" => FieldType::U64,
                         // Event text: og-anim's marker names are str64.
                         "String" => FieldType::Str(64),
                         other => panic!(
