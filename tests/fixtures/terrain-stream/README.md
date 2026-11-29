@@ -1,6 +1,5 @@
 # Terrain tile streaming
 
-A terrain and tick-driven height sample for
-`packages/engine/tests/terrain-stream.test.ts`. Resident and streamed runs must
-produce the same simulation hashes while tile residency changes.
+A terrain valley with a physical sky and a camera dive, used by
+`packages/engine/tests/web/presentation-fork.ts` (`--case terrain-stream`).
 Asset-only: the owning test controls cooking and assertions. See `LICENSES.md`.
