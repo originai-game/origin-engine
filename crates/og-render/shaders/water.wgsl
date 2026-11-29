@@ -540,13 +540,9 @@ if (rippled() && !is_sea()) {
   // How fast the water's thickness changes across a pixel, for the soft line where it meets what stands in it (below;
   // taken here, before any return on a per-pixel value).
   let edge_rate = fwidthFine(scene_here - here);
-  // Which way the water deepens over the surface's local plane (the thickness's change across the pixel solved
-  // through the local point's), for where a current runs into what stands in it (the flowing band, below).
-  let dthx = dpdxFine(scene_here - here);
-  let dthy = dpdyFine(scene_here - here);
-  let jdet = dlx.x * dly.y - dlx.y * dly.x;
-  let deepens = select(vec2<f32>(0.0), vec2<f32>(dthx * dly.y - dthy * dlx.y, dthy * dlx.x - dthx * dly.x) / jdet,
-    abs(jdet) > 1e-12);
+  // The surface's own view depth across a pixel, for which way the water deepens (the flowing band, below).
+  let dhx = dpdxFine(here);
+  let dhy = dpdyFine(here);
   // The view depth of water over what lies straight behind it: the refraction, the tint and the edge all grow from
   // none at the line where the surface meets the ground or a stone.
   let thin = max(scene_here - here, 0.0);
@@ -858,6 +854,24 @@ if (flowing) {
     // Only where the current runs into the bank or stone, the water shoaling along the flow (its upstream faces): along
     // a bank the flow runs beside and in a stone's lee it piles nothing (round every contact, each stone and the
     // banks' whole length drew one white rim).
+    // Which way the water deepens over the surface's local plane: the thickness's change over the band's own width,
+    // and at least a metre, either side of the pixel (central differences of the depth behind, less the surface's),
+    // solved through the local point's change across a pixel. Across one pixel's quad (screen derivatives) it was the
+    // slope of one facet of the bed, constant over each of its triangles and jumping at their edges, and the band
+    // came and went along the bed's triangle edges in two-pixel stairs: seams across the river.
+    let k = clamp(max(0.5 * band_px, 1.0 / max(foot, 1e-4)), 1.0, 24.0);
+    let ki = i32(round(k));
+    let kf = f32(ki);
+    let at = vec2<i32>(px);
+    let sx = textureLoad(scene_depth, depth_texel(vec2<f32>(at + vec2<i32>(ki, 0)) + 0.5), 0).r
+      - textureLoad(scene_depth, depth_texel(vec2<f32>(max(at - vec2<i32>(ki, 0), vec2<i32>(0))) + 0.5), 0).r;
+    let sy = textureLoad(scene_depth, depth_texel(vec2<f32>(at + vec2<i32>(0, ki)) + 0.5), 0).r
+      - textureLoad(scene_depth, depth_texel(vec2<f32>(max(at - vec2<i32>(0, ki), vec2<i32>(0))) + 0.5), 0).r;
+    let dthx = sx / (2.0 * kf) - dhx;
+    let dthy = sy / (2.0 * kf) - dhy;
+    let jdet = dlx.x * dly.y - dlx.y * dly.x;
+    let deepens = select(vec2<f32>(0.0), vec2<f32>(dthx * dly.y - dthy * dlx.y, dthy * dlx.x - dthx * dly.x) / jdet,
+      abs(jdet) > 1e-12);
     let into = -dot(normalize(deepens + vec2<f32>(1e-9, 0.0)), f / max(speed, 1e-5));
     band = piled * (0.3 + 0.8 * noise) * patches * smoothstep(0.05, 0.6, speed) * smoothstep(0.25, 0.75, into);
   }
