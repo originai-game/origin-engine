@@ -97,7 +97,12 @@ pub(super) fn declare(g: &mut RenderGraph, cx: &PlanCx, p: FramePass) {
                 FramePass::Paint | FramePass::Watercolor | FramePass::Lines | FramePass::Quantize
             ) && prepass
             {
-                reads.extend(["lindepth", "gbuffer", "outline-id"]);
+                let sdepth = if cx.front_depth {
+                    "front-depth"
+                } else {
+                    "lindepth"
+                };
+                reads.extend([sdepth, "gbuffer", "outline-id"]);
                 if cfg.object_space {
                     reads.push("object-space");
                 }

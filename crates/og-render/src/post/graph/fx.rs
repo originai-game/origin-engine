@@ -59,16 +59,26 @@ impl BindCx<'_> {
         self.fx_depth(a, self.depth(), b)
     }
 
+    /// An effect group over visible surface depth (`front-depth` when water is present).
+    pub fn fx_surface(&self, a: &wgpu::TextureView, b: &wgpu::TextureView) -> wgpu::BindGroup {
+        self.fx_depth(a, self.surface_depth(), b)
+    }
+
     /// An effect group after TAA: the frame it resolved (the output's
     /// size under TAAU), with its own uniform's screen.
     pub fn fx_after(&self, a: &wgpu::TextureView, b: &wgpu::TextureView) -> wgpu::BindGroup {
-        self.fx_in(
-            &self.passes.fx_after_buffer,
-            a,
-            self.depth(),
-            &self.passes.far_depth,
-            b,
-        )
+        self.fx_after_depth(a, self.depth(), &self.passes.far_depth, b)
+    }
+
+    /// An effect group after TAA with explicit depth `d` and auxiliary depth `d_mips`.
+    pub fn fx_after_depth(
+        &self,
+        a: &wgpu::TextureView,
+        d: &wgpu::TextureView,
+        d_mips: &wgpu::TextureView,
+        b: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
+        self.fx_in(&self.passes.fx_after_buffer, a, d, d_mips, b)
     }
 }
 

@@ -11,6 +11,14 @@ fn motion_max(a: vec2<f32>, b: vec2<f32>) -> vec2<f32> {
 }
 
 fn motion_sweep(px: vec2<i32>) -> vec2<f32> {
+  let opaque_dim = vec2<i32>(textureDimensions(tex_depth_mips));
+  if (opaque_dim.x > 1) {
+    let z_front = depth_at(px);
+    let z_opaque = textureLoad(tex_depth_mips, prepass_px(px, opaque_dim), 0).r;
+    if (z_front + max(0.05, 0.02 * z_opaque) < z_opaque) {
+      return vec2<f32>(0.0);
+    }
+  }
   let size = vec2<i32>(textureDimensions(tex_gbuffer));
   let v = textureLoad(tex_gbuffer, prepass_px(px, size), 0).zw * fxp.screen.xy * fxp.mb.x;
   return v * min(1.0, fxp.mb.z / max(length(v), 1e-6));

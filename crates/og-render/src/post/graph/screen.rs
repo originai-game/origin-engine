@@ -9,23 +9,44 @@ pub(super) fn groups(cx: &BindCx, pass: FramePass) -> Option<Pair> {
     let black = &cx.passes.black;
     let names = &cx.names;
     Some(match pass {
-        FramePass::DepthRange(0) => cx.pair(|_| cx.fx(cx.view("hdr"), black)),
-        FramePass::DepthRange(1) => cx.pair(|_| cx.fx(cx.view("depth.range0"), black)),
-        FramePass::DepthRange(2) => cx.pair(|_| cx.fx(cx.view("depth.range1"), black)),
+        FramePass::DepthRange(0) => cx.pair(|_| cx.fx_surface(cx.view("hdr"), black)),
+        FramePass::DepthRange(1) => cx.pair(|_| cx.fx_surface(cx.view("depth.range0"), black)),
+        FramePass::DepthRange(2) => cx.pair(|_| cx.fx_surface(cx.view("depth.range1"), black)),
         FramePass::DepthBands => cx.pair(|_| {
             let range = if cx.has(FramePass::DepthRange(2)) {
                 cx.view("depth.range2")
             } else {
                 black
             };
-            cx.fx(cx.view("hdr"), range)
+            cx.fx_surface(cx.view("hdr"), range)
         }),
-        FramePass::FogOfWar => cx.pair(|_| cx.fx(cx.view(names.banded), &cx.passes.sight.view)),
-        FramePass::DofCoc => cx.pair(|slot| cx.fx_after(cx.stage(names.aa, slot), black)),
-        FramePass::DofBlur => cx.pair(|_| cx.fx_after(cx.view("dof.coc"), black)),
-        FramePass::DofComposite => {
-            cx.pair(|slot| cx.fx_after(cx.stage(names.aa, slot), cx.view("dof.blur")))
+        FramePass::FogOfWar => {
+            cx.pair(|_| cx.fx_surface(cx.view(names.banded), &cx.passes.sight.view))
         }
+        FramePass::DofCoc => cx.pair(|slot| {
+            cx.fx_after_depth(
+                cx.stage(names.aa, slot),
+                cx.surface_depth(),
+                &cx.passes.far_depth,
+                black,
+            )
+        }),
+        FramePass::DofBlur => cx.pair(|_| {
+            cx.fx_after_depth(
+                cx.view("dof.coc"),
+                cx.surface_depth(),
+                &cx.passes.far_depth,
+                black,
+            )
+        }),
+        FramePass::DofComposite => cx.pair(|slot| {
+            cx.fx_after_depth(
+                cx.stage(names.aa, slot),
+                cx.surface_depth(),
+                &cx.passes.far_depth,
+                cx.view("dof.blur"),
+            )
+        }),
         FramePass::ScreenBlur => cx.pair(|slot| cx.fx_after(cx.stage(names.after_mb, slot), black)),
         FramePass::GodRaysMask => cx.pair(|slot| cx.fx_after(cx.source(slot), black)),
         FramePass::GodRaysBlur => cx.pair(|_| cx.fx_after(black, cx.view("god.mask"))),

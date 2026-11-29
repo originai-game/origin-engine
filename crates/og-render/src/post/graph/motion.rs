@@ -9,14 +9,26 @@ pub(super) struct Motion {
 
 impl Motion {
     pub fn bind(cx: &BindCx) -> Option<Self> {
+        let surface = cx.surface_depth();
+        let opaque = if cx.graph.try_view("front-depth").is_some() {
+            cx.depth()
+        } else {
+            &cx.passes.far_depth
+        };
         cx.has(FramePass::MotionBlur).then(|| Self {
             groups: [
-                cx.pair(|_| cx.fx_after(&cx.passes.black, &cx.passes.black)),
-                cx.pair(|_| cx.fx_after(cx.view("motion.x"), &cx.passes.black)),
-                cx.pair(|_| cx.fx_after(cx.view("motion.tile"), &cx.passes.black)),
+                cx.pair(|_| cx.fx_after_depth(&cx.passes.black, surface, opaque, &cx.passes.black)),
+                cx.pair(|_| {
+                    cx.fx_after_depth(cx.view("motion.x"), surface, opaque, &cx.passes.black)
+                }),
+                cx.pair(|_| {
+                    cx.fx_after_depth(cx.view("motion.tile"), surface, opaque, &cx.passes.black)
+                }),
                 cx.pair(|slot| {
-                    cx.fx_after(
+                    cx.fx_after_depth(
                         cx.stage(cx.names.after_dof, slot),
+                        surface,
+                        opaque,
                         cx.view("motion.neighbor"),
                     )
                 }),

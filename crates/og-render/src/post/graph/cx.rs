@@ -130,6 +130,14 @@ impl<'a> BindCx<'a> {
             .unwrap_or(&self.passes.far_depth)
     }
 
+    /// The visible surface view depth: `front-depth` (including water surfaces)
+    /// when built for this frame, else the opaque prepass depth.
+    pub fn surface_depth(&self) -> &'a wgpu::TextureView {
+        self.graph
+            .try_view("front-depth")
+            .unwrap_or_else(|| self.depth())
+    }
+
     /// The depth the AO searches: with the water's surfaces in it when
     /// there is one.
     pub fn ao_depth(&self) -> &'a wgpu::TextureView {

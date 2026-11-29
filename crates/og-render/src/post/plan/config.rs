@@ -38,6 +38,11 @@ pub(crate) struct GraphConfig {
     /// The main pass draws water or a 3D fluid: it copies the scene drawn
     /// so far.
     pub water: bool,
+    /// The frame draws 3D water surfaces (`scene.world.water`): post passes
+    /// that need visible surface depth (DoF, DepthBands, FogOfWar, MotionBlur,
+    /// Stylise) read `front-depth` so water surfaces are not treated at seabed
+    /// depth.
+    pub scene_water: bool,
     /// The screen AO sees the water's surfaces (`front-depth`; water.rs
     /// `draw_ao_depth`): water drawn with `PostEffects::ao.direct` above 0,
     /// the three.js-era AO that darkened the water's pixel whole. At 0 the

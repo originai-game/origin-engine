@@ -46,7 +46,11 @@ fn stylise(
             tex(cx.stylise.1),
             wgpu::BindingResource::Sampler(&passes.repeat_sampler),
             tex(&passes.blue_noise),
-            prepass("lindepth", &passes.far_depth),
+            if lines {
+                tex(cx.surface_depth())
+            } else {
+                tex(&passes.far_depth)
+            },
             prepass("gbuffer", &passes.black),
             prepass("object-space", &passes.no_object),
             // The object ids the paint pass keeps its taps within.

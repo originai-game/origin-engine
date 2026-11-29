@@ -277,13 +277,14 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
   let fallback = select(cur4, spatial / max(spatial_w, 1e-5), upscale && spatial_w > 0.0);
 
   // Motion: camera reprojection through depth, or prepass velocity where the
-  // prepass drew a moving/skinned surface. Check `at` first for visibility
-  // disocclusion before dilating to the closest foreground's velocity.
+  // prepass surface matches the final hardware depth (rejecting seabed/opaque
+  // velocity behind water surfaces that wrote hardware depth in Main).
   let here = in.pos.xy / out_size;
   let reprojected = camera_reprojection(at, size, center_depth);
   var motion = reprojected.xy;
   var own_motion = false;
-  if (taa.still.y > 0.5 && !is_sky_depth(textureLoad(view_depth_tex, at, 0).r)) {
+  var own_motion_at = at;
+  if (taa.still.y > 0.5 && prepass_matches_hw(at, center_depth)) {
     let v = textureLoad(velocity_tex, at, 0).zw;
     own_motion = any(abs(v - motion) * out_size > vec2<f32>(0.5));
     motion = v;
@@ -300,14 +301,15 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
     let foreground = camera_reprojection(motion_at, size, closest_depth);
     var fg_motion = foreground.xy;
     var fg_own = false;
-    if (taa.still.y > 0.5 && !is_sky_depth(textureLoad(view_depth_tex, motion_at, 0).r)) {
+    if (taa.still.y > 0.5 && prepass_matches_hw(motion_at, closest_depth)) {
       let v = textureLoad(velocity_tex, motion_at, 0).zw;
       fg_own = any(abs(v - fg_motion) * out_size > vec2<f32>(0.5));
       fg_motion = v;
     }
     if (upscale || fg_own || any(abs(fg_motion - motion) * out_size > vec2<f32>(0.25))) {
       motion = fg_motion;
-      own_motion = own_motion || fg_own;
+      own_motion = fg_own;
+      own_motion_at = motion_at;
     }
   }
 
@@ -321,7 +323,7 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
       return fallback;
     }
     if (own_motion && depth_valid) {
-      hist4 = surface_history(prev_uv, textureLoad(motion_depth, motion_at, 0).r, fallback);
+      hist4 = surface_history(prev_uv, textureLoad(motion_depth, own_motion_at, 0).r, fallback);
     } else if (catmull_rom || upscale) {
       // Repeated bilinear reprojection diffuses thin geometry during a
       // subpixel pan (the fractional-pan TAAU contract). Reconstruct the
@@ -379,6 +381,24 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
   return vec4<f32>((cur * wc + hist * wh) / (wc + wh), (cur4.a * wc + hist_a * wh) / (wc + wh));
 }
 
+// Positive view depth (metres) of a hardware depth sample.
+fn hw_view_depth(device_depth: f32) -> f32 {
+  let k = taa.device_to_view;
+  let w = k.z * device_depth + k.w;
+  let z = -(k.x * device_depth + k.y);
+  if (abs(w) < 1e-30) { return 1.0e20; }
+  return z / w;
+}
+
+// Whether the prepass surface at `q` matches the final hardware depth `hw_d`
+// (rejecting seabed/background prepass velocity under a foreground water surface).
+fn prepass_matches_hw(q: vec2<i32>, hw_d: f32) -> bool {
+  let pd = textureLoad(view_depth_tex, q, 0).r;
+  if (is_sky_depth(pd)) { return false; }
+  let vd = hw_view_depth(hw_d);
+  return abs(vd - pd) <= max(0.05, 0.02 * pd);
+}
+
 // xy: camera motion (uv/frame); z: this surface's previous window depth.
 fn camera_reprojection(q: vec2<i32>, size: vec2<i32>, d: f32) -> vec3<f32> {
   if (taa.still.x > 0.5) { return vec3<f32>(0.0, 0.0, d); }
@@ -396,6 +416,7 @@ fn camera_reprojection(q: vec2<i32>, size: vec2<i32>, d: f32) -> vec3<f32> {
 // uncovered over the last jitter cycle (eight frames of its motion, and
 // two pixels more), searched in rings of 1, 3, 7 and 15 scene pixels.
 fn moving_nearby(at: vec2<i32>, size: vec2<i32>, out_size: vec2<f32>) -> bool {
+  let inv_size = 1.0 / vec2<f32>(size);
   let dirs = array<vec2<i32>, 8>(
     vec2<i32>(1, 0), vec2<i32>(-1, 0), vec2<i32>(0, 1), vec2<i32>(0, -1),
     vec2<i32>(1, 1), vec2<i32>(-1, 1), vec2<i32>(1, -1), vec2<i32>(-1, -1));
@@ -403,9 +424,9 @@ fn moving_nearby(at: vec2<i32>, size: vec2<i32>, out_size: vec2<f32>) -> bool {
   for (var r = 0; r < 4; r++) {
     for (var k = 0; k < 8; k++) {
       let q = clamp(at + dirs[k] * rings[r], vec2<i32>(0), size - 1);
-      let d = textureLoad(view_depth_tex, q, 0).r;
-      if (is_sky_depth(d)) { continue; }
-      let own = textureLoad(velocity_tex, q, 0).zw - camera_reprojection(q, size, d).xy;
+      let hw_d = textureSampleLevel(depth, depth_sampler, (vec2<f32>(q) + 0.5) * inv_size, 0.0).r;
+      if (!prepass_matches_hw(q, hw_d)) { continue; }
+      let own = textureLoad(velocity_tex, q, 0).zw - camera_reprojection(q, size, hw_d).xy;
       let moving = any(abs(own) * out_size > vec2<f32>(0.5));
       let reach = 2.0 + 8.0 * length(own * vec2<f32>(size));
       if (moving && f32(rings[r]) <= reach) { return true; }

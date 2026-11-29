@@ -305,6 +305,8 @@ pub(crate) struct TaaUniform {
     pub upscale: [f32; 4],
     /// xy: the previous frame's scene jitter, for its depth texture.
     pub previous_jitter: [f32; 4],
+    /// Inverse projection rows 2 and 3 to convert hardware depth to positive view metres.
+    pub device_to_view: [f32; 4],
 }
 
 pub(crate) fn layout_entry(binding: u32, ty: wgpu::BindingType) -> wgpu::BindGroupLayoutEntry {

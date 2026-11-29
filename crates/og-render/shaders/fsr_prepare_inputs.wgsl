@@ -45,8 +45,12 @@ fn camera_motion(q: vec2<i32>) -> vec2<f32> {
 fn load_input_motion_vector(q: vec2<i32>) -> vec2<f32> {
   var motion = camera_motion(q);
   if (fsr.extra.z > 0.5) {
-    if (textureLoad(view_depth_tex, q, 0).r < 1.0e8) {
-      motion = textureLoad(velocity_tex, q, 0).zw;
+    let pd = textureLoad(view_depth_tex, q, 0).r;
+    if (pd < 1.0e8) {
+      let vd = view_depth(load_input_depth(q));
+      if (abs(vd - pd) <= max(0.05, 0.02 * pd)) {
+        motion = textureLoad(velocity_tex, q, 0).zw;
+      }
     }
   }
   return -motion;

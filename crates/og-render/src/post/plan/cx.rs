@@ -60,7 +60,17 @@ impl<'a> PlanCx<'a> {
             front_depth: prepass
                 && ((cfg.water_ao && has(FramePass::Ao))
                     || cfg.water_fog
-                    || (cfg.water && has(FramePass::Clouds))),
+                    || (cfg.water && has(FramePass::Clouds))
+                    || (cfg.scene_water
+                        && (has(FramePass::DepthRange(0))
+                            || has(FramePass::DepthBands)
+                            || has(FramePass::FogOfWar)
+                            || has(FramePass::DofCoc)
+                            || has(FramePass::MotionBlur)
+                            || has(FramePass::Paint)
+                            || has(FramePass::Watercolor)
+                            || has(FramePass::Lines)
+                            || has(FramePass::Quantize)))),
             chain: chain_passes(passes),
             aa: names.aa.unwrap_or("history-write"),
             after_dof: names.after_dof.unwrap_or("history-write"),

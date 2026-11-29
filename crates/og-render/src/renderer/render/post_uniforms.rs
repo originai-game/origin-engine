@@ -354,6 +354,7 @@ impl Renderer {
                 self.phase().saturating_sub(1),
                 frame::jitter_phases((self.width, self.height), (hw, hh)),
             );
+            let ip = cam.proj.inverse().transpose();
             let taa_uniform = post::TaaUniform {
                 inv_view_proj: cam.jittered_view_proj.inverse().to_cols_array_2d(),
                 cur_view_proj: cam.view_proj.to_cols_array_2d(),
@@ -386,6 +387,7 @@ impl Renderer {
                     depth_valid as u32 as f32,
                     0.0,
                 ],
+                device_to_view: [ip.z_axis.z, ip.z_axis.w, ip.w_axis.z, ip.w_axis.w],
             };
             crate::traffic::write_buffer(
                 &self.queue,

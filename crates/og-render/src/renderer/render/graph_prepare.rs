@@ -110,6 +110,7 @@ impl Renderer {
                     ssr: ssr.is_some(),
                     bent,
                     water: !scene_water.is_empty() || fluids_3d || distortion,
+                    scene_water: !scene_water.is_empty(),
                     water_ao: !scene_water.is_empty() && ao.is_some_and(|a| a.direct > 0.0),
                     water_fog: !scene_water.is_empty() && volumetric_fog,
                     transmission,
