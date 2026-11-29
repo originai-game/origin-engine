@@ -812,14 +812,18 @@ if (sea) {
   // of the band out, where the water piles against the object (peaked at the contact, every pier drew one hard white
   // line); and it is as much as the water there moves: the surface's own waves, the ripples and wakes bodies raise
   // (a flowing stream's by its current, below). Still water touching a post does not foam.
-  let wet = min(thickness / max(dot(-v, frame.view_forward.xyz), 0.05), 1e4) * max(dot(v, in.normal), 0.0);
+  // Dropped along the surface's rest plane, not the waves' normal: at a grazing view the waves' back faces turn
+  // nearly edge-on to the eye, and the depth so measured fell to nothing on each of them, a contact band drawn over
+  // every wave from the shallows out to open water.
+  let rest_up = normalize(water.model[1].xyz);
+  let wet = min(thickness / max(dot(-v, frame.view_forward.xyz), 0.05), 1e4) * max(dot(v, rest_up), 0.0);
   let d = clamp(wet / max(water.foam.w, 1e-3), 0.0, 1.0);
   let noise = foam_noise(in.local * 6.0 + vec2<f32>(t * 0.3, -t * 0.2));
   let crest = clamp((in.slope - 0.35) * 3.0, 0.0, 1.0);
   // The band as many pixels wide as it is drawn: against a steep stone or post the water deepens so fast that the
   // whole band fits in a pixel or two, a hard white line at the contact rather than foam piled against it. Narrower
   // than some four pixels it fades, as a pixel averages a line thinner than itself.
-  let wet_rate = edge_rate * max(dot(v, in.normal), 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05);
+  let wet_rate = edge_rate * max(dot(v, rest_up), 0.0) / max(dot(-v, frame.view_forward.xyz), 0.05);
   let band_px = water.foam.w / max(wet_rate, 1e-5);
   let piled = smoothstep(0.02, 0.3, d) * (1.0 - smoothstep(0.3, 1.0, d)) * smoothstep(1.5, 5.0, band_px);
   let stir = max(smoothstep(0.02, 0.25, in.slope), clamp(ripple_foam * 2.0, 0.0, 1.0));
@@ -828,7 +832,11 @@ if (sea) {
   let lace_cover = piled * stir * 0.55;
   let lace = foam_noise(in.local * 3.1 + vec2<f32>(t * 0.25, -t * 0.15)) * 0.6
     + foam_noise(in.local * 9.7 - vec2<f32>(0.0, t * 0.3)) * 0.4;
-  var band = foam_cut(lace, 1.0 - lace_cover, 1.1 - lace_cover, 5.7 * foot) * (0.5 + 0.5 * lace_cover);
+  // Where a pixel spans the lace, what the cut covers of the pixel on average: about its cover. (The cut widened by
+  // the footprint alone stood at half whatever the cover, so all distant water with a foam width wore a grey veil.)
+  let lace_w = 5.7 * foot;
+  var band = mix(foam_cut(lace, 1.0 - lace_cover, 1.1 - lace_cover, lace_w), lace_cover, smoothstep(0.1, 0.5, lace_w))
+    * (0.5 + 0.5 * lace_cover);
   let flowing = flows() && water.normals.w < 0.5 && !is_sea();
   if (OG_FLOW) {
 if (flowing) {
