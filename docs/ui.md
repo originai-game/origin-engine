@@ -47,6 +47,13 @@ DOM events. Controlled inputs use `value` and `onChange`; `onAction` receives
 named actions at focus. Import checked locale declarations and use `t` and the
 formatters rather than concatenating translated fragments.
 
+`StrategyMinimap` is a named semantic group, including its unit and alert
+markers and normalized camera rectangle. With callbacks it publishes
+`navigate` and `ping`; their probe `act` value is `"x y"`, clamped to 0..1.
+The game owns the camera and pings. Primitive agent arguments declared
+`point` take exactly two finite numbers as `"x y"`, passed to the API as
+`[x, y]`; malformed arguments call no method.
+
 Text is shaped and laid out by `og-text`. Nested Text spans and inline icons or
 images form paragraphs. Text editing and accessibility use the host bridge:
 the web shell supplies browser text input and an accessibility mirror; native

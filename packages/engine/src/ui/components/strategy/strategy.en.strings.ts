@@ -12,6 +12,7 @@ export default file.strings({
     "strategy.groups.name": "Control groups",
     "strategy.groups.value": "{label}, {count, number}",
     "strategy.minimap.name": "Minimap",
+    "strategy.minimap.view": "Camera {x}, {y}; size {width} × {height}",
     "strategy.queue.blocked": "Blocked",
     "strategy.queue.cancel": "Cancel {name}",
     "strategy.queue.capacity": "{count, number} / {limit, number}",

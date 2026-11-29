@@ -12,6 +12,7 @@ export default file.strings({
     "strategy.groups.name": "编队",
     "strategy.groups.value": "{label}，{count, number}",
     "strategy.minimap.name": "小地图",
+    "strategy.minimap.view": "镜头 {x}，{y}；大小 {width} × {height}",
     "strategy.queue.blocked": "受阻",
     "strategy.queue.cancel": "取消 {name}",
     "strategy.queue.capacity": "{count, number} / {limit, number}",

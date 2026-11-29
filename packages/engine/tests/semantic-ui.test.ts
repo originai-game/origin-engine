@@ -215,6 +215,43 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     act("button/Minimap", "activate");
     expect(intent()).toBe("pick");
 
+    // A map is a semantic scope, not a button leaf hiding its markers.
+    // An asymmetric point detects swapped axes; ping must not move the camera.
+    show("strategy-map");
+    const minimap = () => ui().nodes.find((n) => n.id === "strategy-map")!;
+    expect(minimap()).toMatchObject({ role: "group", name: "Minimap", agent: ["navigate", "ping"] });
+    expect(probe("ui", { within: "#strategy-map" }).nodes.map((n: UiNode) => n.name)).toEqual(expect.arrayContaining(["Your keep", "East tower"]));
+    act("#strategy-map", "act", "navigate", "0.73 0.18");
+    expect(intent()).toBe("navigate:0.73,0.18");
+    expect(minimap().value).toBe("Camera 0.73, 0.18; size 0.2 × 0.1");
+    act("group/Minimap", "act", "ping", "0.21 0.86");
+    expect(intent()).toBe("ping:0.21,0.86");
+    expect(minimap().value).toBe("Camera 0.73, 0.18; size 0.2 × 0.1");
+    const mapBox = minimap().rect;
+    step(`0:touch_move:${mapBox.x + mapBox.width * 0.27},${mapBox.y + mapBox.height * 0.61};0.02:touch_start;0.05:touch_end`);
+    const [kind, point] = intent()!.split(":");
+    expect(kind).toBe("navigate");
+    const [x, y] = point!.split(",").map(Number);
+    expect(x).toBeCloseTo(0.27, 2);
+    expect(y).toBeCloseTo(0.61, 2);
+    act("#strategy-map", "act", "navigate", "-2 1.7");
+    expect(intent()).toBe("navigate:0,1");
+    for (const value of ["", "0.4", "0.4 0.2 0.6", "NaN 0.2", "0.2 Infinity"]) {
+      act("#strategy-map", "act", "navigate", value);
+      expect(intent()).toBe("navigate:0,1");
+    }
+    act("button/Cycle map input", "activate");
+    expect(minimap().agent).toEqual(["ping"]);
+    expect(probe("ui_act", { target: "#strategy-map", action: "act", name: "navigate", value: "0.4 0.6" }).ok).toBe(false);
+    act("#strategy-map", "act", "ping", "0.4 0.6");
+    expect(intent()).toBe("ping:0.4,0.6");
+    act("button/Cycle map input", "activate");
+    expect(minimap().agent ?? []).toEqual([]);
+    expect(probe("ui_act", { target: "#strategy-map", action: "act", name: "ping", value: "0.4 0.6" }).ok).toBe(false);
+    act("button/Cycle map input", "activate");
+    act("#strategy-map", "act", "ping", "1.2 -0.3");
+    expect(intent()).toBe("ping:1,0");
+
     // Semantic activation must not skip a hold-to-confirm duration.
     show("holds");
     expect(ui().nodes.find((n) => n.role === "progressbar" && n.name === "Time remaining")).toMatchObject({ min: 0, max: 100, now: 60 });

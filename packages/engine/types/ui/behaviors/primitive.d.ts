@@ -181,8 +181,8 @@ export interface AgentSpec<A> {
      * by `items`' label or value ignoring case. Default `"select"`.
      */
     select?: (keyof A & string) | undefined;
-    /** The kind of an action's argument when it is not text: `set: "number"` (a slider), `setChecked: "boolean"`. An agent's argument arrives as text and is read as this kind; a number that does not parse is refused. */
-    args?: Readonly<Record<string, "number" | "boolean">> | undefined;
+    /** The argument's kind when not text: `number`, `boolean`, or `point` (two finite numbers, `"x y"`, passed as `[x, y]`). Invalid arguments call no method. */
+    args?: Readonly<Record<string, "number" | "boolean" | "point">> | undefined;
 }
 /** The options every primitive's Root takes beside its own. */
 export interface RootOptions<A> {

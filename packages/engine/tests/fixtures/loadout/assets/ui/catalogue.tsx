@@ -1,5 +1,5 @@
 import { createSignal, For, Match, Switch, Text, View, type UiChild } from "@origingame/engine/ui";
-import { Button, CardCollection, DataGrid, HoldButton, IconButton, IdlePurchases, MinimapView, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, Table, TextArea, TextField } from "@origingame/engine/ui/components";
+import { Button, CardCollection, DataGrid, HoldButton, IconButton, IdlePurchases, MinimapView, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, StrategyMinimap, Table, TextArea, TextField } from "@origingame/engine/ui/components";
 
 /** Pages driven by semantic-ui.test.ts, with game-owned callbacks made observable. */
 export function SemanticCatalogue(props: { children: () => UiChild }) {
@@ -9,6 +9,9 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const amount = createSignal("10");
   const editingAccount = createSignal(false);
   const holdDisabled = createSignal(false);
+  const mapInput = createSignal<"all" | "ping" | "none">("all");
+  const camera = createSignal({ x: 0.34, y: 0.38 });
+  const ping = createSignal({ x: 0.64, y: 0.34 });
   const confirmations = createSignal(0);
   const confirm = (kind: string) => {
     confirmations.set(confirmations() + 1);
@@ -32,6 +35,14 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
           <Match when={page() === "map"}>
             <MinimapView zone="Ashen Vale" markers={[{ id: "stairs", x: 0.5, y: 0.5, label: "Stairs", elevation: "above" }]}
               onPick={() => intent.set("pick")} />
+          </Match>
+          <Match when={page() === "strategy-map"}>
+            <StrategyMinimap id="strategy-map" map={0} viewX={camera().x} viewY={camera().y} viewWidth={0.2} viewHeight={0.1}
+              dots={[{ id: "keep", kind: "own", x: 0.22, y: 0.5, base: true, label: "Your keep" }]}
+              pings={[{ id: "alarm", ...ping(), label: "East tower" }]}
+              onNavigate={mapInput() === "all" ? (_e, at) => { camera.set(at); intent.set(`navigate:${at.x},${at.y}`); } : undefined}
+              onPing={mapInput() !== "none" ? (_e, at) => { ping.set(at); intent.set(`ping:${at.x},${at.y}`); } : undefined} />
+            <Button onPress={() => mapInput.set(mapInput() === "all" ? "ping" : mapInput() === "ping" ? "none" : "all")}><Text>Cycle map input</Text></Button>
           </Match>
           <Match when={page() === "holds"}>
             <Button hold={0.6} label="Hold checkpoint" onPress={() => confirm("button")}><Text>Hold checkpoint</Text></Button>

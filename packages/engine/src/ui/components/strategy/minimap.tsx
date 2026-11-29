@@ -1,8 +1,10 @@
 import type { Texture } from "@origingame/engine";
-import { For, Image, packClass, Show, t, type UiEvent, View } from "@origingame/engine/ui";
+import { apiEvent, definePrimitive, For, Image, packClass, Show, t, type UiEvent, View } from "@origingame/engine/ui";
 import "./strategy.en.strings.ts";
 
 export interface StrategyMinimapProps {
+  /** A stable probe target, `#id`, for this minimap. */
+  id?: string | undefined;
   /** The whole map's picture (og.load.texture), drawn square; 0 draws the dark well alone. */
   map: Texture | 0;
   /** What the minimap shows, keyed rows of { id, kind, x, y, base, label }: kind own, ally, foe or neutral (a resource, a relic; on data-kind, each its colour, a neutral a diamond); x and y on the map, 0 to 1; base marks a building or a town, drawn larger (data-base); label names it for a reader. */
@@ -17,22 +19,40 @@ export interface StrategyMinimapProps {
   viewHeight: number;
   /** Alerts on the map, keyed rows of { id, x, y, label }: a red ring round the place (x and y, 0 to 1); label names it for a reader. */
   pings?: ReadonlyArray<{ id: string; x: number; y: number; label: string }>;
-  /** Called when the player clicks or drags on the minimap with normalized map coordinates (0 to 1). */
-  onNavigate?: (e: UiEvent, at: { x: number; y: number }) => void;
-  /** Called when the player right-clicks or alt-clicks the minimap to place a ping. */
-  onPing?: (e: UiEvent, at: { x: number; y: number }) => void;
+  /** A click, drag or semantic navigate requests this normalized map point (0 to 1). */
+  onNavigate?: ((e: UiEvent, at: { x: number; y: number }) => void) | undefined;
+  /** A long press or semantic ping requests a ping at this normalized map point (0 to 1). */
+  onPing?: ((e: UiEvent, at: { x: number; y: number }) => void) | undefined;
 }
 
 function clamp01(v: number): number {
   return Number.isFinite(v) ? Math.min(Math.max(v, 0), 1) : 0;
 }
 
+const MinimapPrimitive = definePrimitive({
+  name: "StrategyMinimap",
+  options: { onNavigate: "callback", onPing: "callback" },
+  state: (_options: Pick<StrategyMinimapProps, "onNavigate" | "onPing">) => ({}),
+  api: (ctx) => ({
+    available: () => {
+      const names: ("navigate" | "ping")[] = [];
+      if (ctx.options().onNavigate) names.push("navigate");
+      if (ctx.options().onPing) names.push("ping");
+      return names;
+    },
+    navigate: ([x, y]: [number, number]) => ctx.options().onNavigate?.(apiEvent(ctx.world, "navigate"), { x: clamp01(x), y: clamp01(y) }),
+    ping: ([x, y]: [number, number]) => ctx.options().onPing?.(apiEvent(ctx.world, "ping"), { x: clamp01(x), y: clamp01(y) }),
+  }),
+  slots: (slot) => ({ root: slot({ role: "group" }) }),
+  agent: { actions: (api) => api.available(), args: { navigate: "point", ping: "point" } },
+});
+
 /**
- * The minimap at the bottom left: the whole map square on a frosted plate,
- * your units and buildings, your allies' and your foes' as dots in their
- * colours (a base larger, a resource a gold diamond), the camera's view as
- * a white frame and each alert as an animated ping ring. Supports click/drag
- * camera navigation (`onNavigate`) and pings (`onPing`).
+ * A square map on the pack's plate: named unit/building dots, a camera
+ * rectangle and alert rings. Click/drag navigates; a long press pings.
+ * The probe's `navigate` and `ping` take `"x y"` normalized map coordinates,
+ * clamped to 0..1; only actions with callbacks are published. The game
+ * owns camera and ping state. Its semantic group keeps markers readable.
  */
 export function StrategyMinimap(props: StrategyMinimapProps) {
   let dragging = false;
@@ -44,11 +64,14 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
     };
   };
   return (
-    <View class={`shrink p-0.5 w-50 h-50 compact:w-24 compact:h-24 ${packClass("Plate", "frame")}`} role="group" label={t("strategy.minimap.name")}>
-      <View
+    <View class={`shrink p-0.5 w-50 h-50 compact:w-24 compact:h-24 ${packClass("Plate", "frame")}`}>
+      <MinimapPrimitive.Root
+        id={props.id}
+        onNavigate={props.onNavigate}
+        onPing={props.onPing}
         class="relative size-full overflow-hidden rounded-card bg-tile"
-        role={props.onNavigate || props.onPing ? "button" : "image"}
         label={t("strategy.minimap.name")}
+        valueText={t("strategy.minimap.view", { x: clamp01(props.viewX), y: clamp01(props.viewY), width: clamp01(props.viewWidth), height: clamp01(props.viewHeight) })}
         onPointerDown={(e) => {
           if (props.onNavigate) {
             dragging = true;
@@ -81,7 +104,7 @@ export function StrategyMinimap(props: StrategyMinimapProps) {
           <View class="absolute size-4.5 -translate-x-1/2 -translate-y-1/2 pointer-events-none rounded-full shadow-glow-sm shadow-foe inset-ring-regular inset-ring-foe animate-ping compact:size-3.25" style={{ left: `${clamp01(p().x) * 100}%`, top: `${clamp01(p().y) * 100}%` }} role="image" label={p().label} />
           )}
         </For>
-      </View>
+      </MinimapPrimitive.Root>
     </View>
   );
 }

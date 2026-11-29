@@ -191,8 +191,8 @@ export interface AgentSpec<A> {
    * by `items`' label or value ignoring case. Default `"select"`.
    */
   select?: (keyof A & string) | undefined;
-  /** The kind of an action's argument when it is not text: `set: "number"` (a slider), `setChecked: "boolean"`. An agent's argument arrives as text and is read as this kind; a number that does not parse is refused. */
-  args?: Readonly<Record<string, "number" | "boolean">> | undefined;
+  /** The argument's kind when not text: `number`, `boolean`, or `point` (two finite numbers, `"x y"`, passed as `[x, y]`). Invalid arguments call no method. */
+  args?: Readonly<Record<string, "number" | "boolean" | "point">> | undefined;
 }
 
 /** The options every primitive's Root takes beside its own. */
@@ -400,6 +400,11 @@ function renderPart<S extends object, A>(inst: Built<S, A>, slotName: string, us
       let arg: unknown = kind === "number" ? Number(e.value) : kind === "boolean" ? e.value === "true" : e.value;
       if (kind === "number" && (e.value.trim() === "" || !Number.isFinite(arg))) return;
       if (kind === "boolean" && e.value !== "true" && e.value !== "false") return;
+      if (kind === "point") {
+        const [x, y, ...rest] = e.value.trim().split(/\s+/).map(Number);
+        if (x === undefined || y === undefined || rest.length || !Number.isFinite(x) || !Number.isFinite(y)) return;
+        arg = [x, y];
+      }
       if (e.key === "select" && !actions().includes("select")) {
         method = spec?.select ?? "select";
         const want = e.value.toLowerCase();
