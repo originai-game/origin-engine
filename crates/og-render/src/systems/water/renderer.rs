@@ -2,18 +2,32 @@ use super::*;
 
 impl WaterRenderer {
     /// Starts compiling the pipelines `waters` draw with on worker threads
-    /// (deferred.rs): the grid's or the mesh's, as each surface asks.
+    /// (deferred.rs): the grid's or the mesh's (including rivers), plus
+    /// auxiliary spray, waterline, and front-depth pipelines as needed.
     /// `features`: the frame's (pipeline_features.rs).
     pub(crate) fn start(&self, waters: &[Water], features: Features) {
-        if waters.iter().any(|w| w.mesh.is_some()) {
+        if waters.is_empty() {
+            return;
+        }
+        if waters.iter().any(|w| w.mesh.is_some() || w.river.is_some()) {
             self.mesh_pipeline.start(features);
         }
-        if waters.iter().any(|w| w.mesh.is_none()) {
+        if waters.iter().any(|w| w.mesh.is_none() && w.river.is_none()) {
             self.pipeline.start(features);
             if let Some((_, _, fill)) = &self.grid {
                 crate::deferred::Start::start(fill);
             }
         }
+        if waters.iter().any(|w| ocean(w).is_some() && w.spray > 0.0) {
+            crate::deferred::Start::start(&self.spray_pipeline);
+        }
+        if waters
+            .iter()
+            .any(|w| w.underwater_density > 0.0 && w.meniscus >= 0.0)
+        {
+            crate::deferred::Start::start(&self.waterline_pipeline);
+        }
+        crate::deferred::Start::start(&self.ao_depth_pipelines);
     }
 
     /// Makes its pipeline if no frame used it yet (Renderer::warm).
@@ -22,6 +36,8 @@ impl WaterRenderer {
             self.pipeline.full(),
             self.mesh_pipeline.full(),
             &self.spray_pipeline,
+            &self.waterline_pipeline,
+            &self.ao_depth_pipelines,
         ];
         if let Some((_, _, fill)) = &self.grid {
             items.push(fill);
@@ -45,6 +61,9 @@ impl WaterRenderer {
         below: &wgpu::TextureView,
         scene_depth: &wgpu::TextureView,
         white: &wgpu::TextureView,
+        mesh_buffers: &dyn Fn(
+            crate::scene::MeshHandle,
+        ) -> Option<(wgpu::Buffer, wgpu::Buffer, u32, i32)>,
         textures: &dyn Fn(crate::scene::TextureHandle) -> Option<&'a wgpu::TextureView>,
     ) -> Vec<WaterDraw> {
         let n = size as f32;
@@ -53,7 +72,24 @@ impl WaterRenderer {
             .zip(&self.slots)
             .map(|(water, slot)| {
                 let sea = slot.face.fft[0] > 0.0;
-                let heights = match (&slot.ripples, &slot.heights, height_field(water), &self.fft) {
+                let river = water
+                    .river
+                    .as_ref()
+                    .and_then(|r| self.rivers.iter().find(|m| m.fits(r, water.transform)));
+                let mesh = water
+                    .mesh
+                    .and_then(mesh_buffers)
+                    .or_else(|| river.map(|m| (m.vertices.clone(), m.indices.clone(), m.count, 0)));
+                let flow_view = match river {
+                    Some(m) => &m.flow,
+                    None => water.flow_map.and_then(textures).unwrap_or(white),
+                };
+                let heights = match (
+                    &slot.ripples,
+                    &slot.heights,
+                    height_field(water),
+                    slot.fft_index.and_then(|fi| self.ffts.get(fi)),
+                ) {
                     (_, _, _, Some((fft, _))) if sea => &fft.view,
                     (Some(r), _, Some(_), _) => &r.view,
                     (None, Some((_, _, v)), Some(_), _) => v,
@@ -83,7 +119,7 @@ impl WaterRenderer {
                     tex(water.normal_map.and_then(textures).unwrap_or(white)),
                     wgpu::BindingResource::Sampler(&self.ripple_sampler),
                     tex(white),
-                    tex(water.flow_map.and_then(textures).unwrap_or(white)),
+                    tex(flow_view),
                     tex(shore_view(&self.shores, &self.no_shore, water)),
                     tex(match &self.wakes {
                         Some(w) if face.wake[3] > 0.5 => &w.view,
@@ -103,30 +139,25 @@ impl WaterRenderer {
                         resource,
                     })
                     .collect();
-                let half = Vec3::new(water.size.x, 0.0, water.size.y) * 0.5;
+                let (_, center, lo, hi) = surface(water, None);
                 WaterDraw {
                     group: device.create_bind_group(&wgpu::BindGroupDescriptor {
                         label: Some("water (probe face)"),
                         layout: &self.layout,
                         entries: &entries,
                     }),
-                    // A surface over a mesh is left out of the faces (the
-                    // faces' draws carry no mesh buffers).
-                    vertices: if water.mesh.is_some() {
+                    vertices: if mesh.is_some() || water.mesh.is_some() || water.river.is_some() {
                         0
                     } else if sea {
                         sea_vertices(slot.face.clip[1] as u32)
                     } else {
                         grid_segments(water) * grid_segments(water) * 6
                     },
-                    mesh: None,
+                    mesh,
                     // The spray is the camera's alone (its droplets are about the view), as the waterline is.
                     spray: 0,
                     waterline: false,
-                    bounds: (
-                        water.transform.transform_point3(Vec3::ZERO),
-                        water.transform.transform_vector3(half).length(),
-                    ),
+                    bounds: (center, ((hi - lo) * 0.5).length()),
                 }
             })
             .collect()

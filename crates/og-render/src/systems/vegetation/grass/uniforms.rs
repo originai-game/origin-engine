@@ -83,6 +83,9 @@ pub(crate) fn far_gpu(scene: &crate::RenderScene, terrain: usize) -> FarGpu {
     gpu
 }
 
+/// River-segment and lake surface OBBs nearest the camera read by `grass_generate.wgsl`.
+pub(super) const MAX_WATER_BOXES: usize = 32;
+
 /// `GrassGen` in grass_generate.wgsl.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -104,6 +107,14 @@ pub(super) struct GenGpu {
     pub(super) maps: [f32; 4],
     pub(super) clearing: [[[f32; 4]; 4]; crate::scatter_place::MAX_CLEARINGS],
     pub(super) clearing_half: [[f32; 4]; crate::scatter_place::MAX_CLEARINGS],
+    /// x: `avoid_water` margin (m; 0 disables), y: planar water count, z: river/lake OBB count, w: 0.
+    pub(super) water_avoid: [f32; 4],
+    pub(super) water: [[[f32; 4]; 4]; crate::scatter_place::MAX_WATERS],
+    pub(super) water_half: [[f32; 4]; crate::scatter_place::MAX_WATERS],
+    /// `[center.x, level_y, center.z, yaw]` per river segment or lake OBB.
+    pub(super) water_obb_pose: [[f32; 4]; MAX_WATER_BOXES],
+    /// `[half_x, half_z, 0, 0]` per river segment or lake OBB.
+    pub(super) water_obb_half: [[f32; 4]; MAX_WATER_BOXES],
     pub(super) wind: WindFieldGpu,
 }
 

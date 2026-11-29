@@ -409,6 +409,12 @@ pub struct Grass {
     pub densityMap: Texture,
     /// Multiplies the blades' height over the terrain's extent (its red channel, laid out as typeMap; loaded linear): short grass by a path, tall in the hollows. 0: none.
     pub heightMap: Texture,
+    /// Grows no blade whose ground stands less than this above an og.Water surface over it (planar waters, endless seas, rivers and lakes), nor under it: grass stops short of the waterline. 0: anywhere.
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub avoidWater: f32,
 }
 
 /// Another kind of blade for og.Grass fields that list this entity in their `types`: its shape and colours replace the field's for the clumps that grow it, the rest (density, wind, lighting, dryness) is the field's.

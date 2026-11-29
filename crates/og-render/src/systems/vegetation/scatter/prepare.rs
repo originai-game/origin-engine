@@ -398,16 +398,48 @@ impl ScatterRenderer {
                     (hi.x.max(0.0) as u32).min(nx),
                     (hi.y.max(0.0) as u32).min(nz),
                 );
+                let water_rivers: Vec<Arc<og_env::river::River>> = scene
+                    .world
+                    .water
+                    .iter()
+                    .filter_map(|w| {
+                        let r = w.river.as_ref()?;
+                        Some(if at != Vec3::ZERO {
+                            Arc::new(r.translated(-at))
+                        } else {
+                            r.clone()
+                        })
+                    })
+                    .collect();
+                let water_meshes: Vec<Arc<og_env::WaterMesh>> = scene
+                    .world
+                    .water
+                    .iter()
+                    .filter_map(|w| {
+                        let m = w.mesh_field.as_ref()?;
+                        Some(if at != Vec3::ZERO {
+                            Arc::new(m.translated(-at))
+                        } else {
+                            m.clone()
+                        })
+                    })
+                    .collect();
                 let ctx = ScatterContext::of(
                     &placing,
                     slots[si],
                     t.layers.len(),
-                    scene.world.water.iter().map(|w| {
-                        let mut m = w.transform;
-                        m.w_axis -= at.extend(0.0);
-                        (m, w.size, w.endless)
-                    }),
+                    scene
+                        .world
+                        .water
+                        .iter()
+                        .filter(|w| w.river.is_none() && w.mesh.is_none() && w.mesh_field.is_none())
+                        .map(|w| {
+                            let mut m = w.transform;
+                            m.w_axis -= at.extend(0.0);
+                            (m, w.size, w.endless)
+                        }),
                 )
+                .with_water_shapes(water_rivers, water_meshes)
                 .with_clearings(scene.world.scatter_clearings.iter().map(|c| {
                     let mut c = *c;
                     c.transform.w_axis -= at.extend(0.0);
@@ -421,6 +453,27 @@ impl ScatterRenderer {
                     for (m, half) in &ctx.water {
                         params.extend(m.to_cols_array().map(f32::to_bits));
                         params.extend(half.to_array().map(f32::to_bits));
+                    }
+                    for r in &ctx.water_rivers {
+                        let (lo, hi) = r.bounds_xz();
+                        params.extend([
+                            lo.x.to_bits(),
+                            lo.y.to_bits(),
+                            hi.x.to_bits(),
+                            hi.y.to_bits(),
+                            r.mean_y().to_bits(),
+                            (r.length() as f32).to_bits(),
+                        ]);
+                    }
+                    for m in &ctx.water_meshes {
+                        let (lo, hi) = m.bounds_xz();
+                        params.extend([
+                            lo.x.to_bits(),
+                            lo.y.to_bits(),
+                            hi.x.to_bits(),
+                            hi.y.to_bits(),
+                            m.mean_y().to_bits(),
+                        ]);
                     }
                 }
                 // The clearings move the copies of every scatter: a moved one
@@ -513,6 +566,7 @@ impl ScatterRenderer {
                         .world
                         .water
                         .iter()
+                        .filter(|w| w.river.is_none() && w.mesh.is_none() && w.mesh_field.is_none())
                         .map(|w| {
                             let half = if w.endless {
                                 Vec2::INFINITY
@@ -547,6 +601,8 @@ impl ScatterRenderer {
                 og_core::sort::sort_by(&mut order, |a, b| {
                     centre(*a).total_cmp(&centre(*b)).then(a.cmp(b))
                 });
+                let has_shaped_water = ctx.reads_water(&s)
+                    && (!ctx.water_rivers.is_empty() || !ctx.water_meshes.is_empty());
                 for (cx, cz) in order {
                     // The chunk's rectangle in the terrain's space: past the reach, nothing.
                     let a = Vec2::new(cx as f32, cz as f32) * span - half;
@@ -554,9 +610,27 @@ impl ScatterRenderer {
                     if (eye.clamp(a, b) - eye).length() > reach {
                         continue;
                     }
+                    // Chunks intersecting a river or mesh water fall back to CPU `copy_ruled`
+                    // for exact ribbon / triangle avoidance; dry chunks stay on GPU compute.
+                    let chunk_hits_shaped = has_shaped_water && {
+                        let mut clo = Vec2::splat(f32::MAX);
+                        let mut chi = Vec2::splat(f32::MIN);
+                        for (px, pz) in [(a.x, a.y), (b.x, a.y), (a.x, b.y), (b.x, b.y)] {
+                            let p = turned.transform_point3(Vec3::new(px, 0.0, pz));
+                            clo = clo.min(Vec2::new(p.x, p.z));
+                            chi = chi.max(Vec2::new(p.x, p.z));
+                        }
+                        ctx.water_rivers.iter().any(|r| {
+                            let (lo, hi) = r.bounds_xz();
+                            chi.x >= lo.x && clo.x <= hi.x && chi.y >= lo.y && clo.y <= hi.y
+                        }) || ctx.water_meshes.iter().any(|m| {
+                            let (lo, hi) = m.bounds_xz();
+                            chi.x >= lo.x && clo.x <= hi.x && chi.y >= lo.y && clo.y <= hi.y
+                        })
+                    };
                     // The GPU's job for it (`None`: the CPU places it), which
                     // reads the level-0 tiles the GPU holds under its chain.
-                    let plan = gpu.and_then(|_| {
+                    let plan = gpu.filter(|_| !chunk_hits_shaped).and_then(|_| {
                         let (x, z) = (cx * CHUNK_CELLS, cz * CHUNK_CELLS);
                         crate::scatter_place::plan(&crate::scatter_place::PlaceInput {
                             model: turned,

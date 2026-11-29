@@ -38,6 +38,22 @@ impl Terrain {
                     return Some(None);
                 }
             }
+            for river in &ctx.water_rivers {
+                if river
+                    .at(Vec2::new(at.x, at.z))
+                    .is_some_and(|rp| at.y < rp.level + s.avoid_water)
+                {
+                    return Some(None);
+                }
+            }
+            for mesh in &ctx.water_meshes {
+                if mesh
+                    .level(at.x, at.z)
+                    .is_some_and(|y| at.y < y + s.avoid_water)
+                {
+                    return Some(None);
+                }
+            }
         }
         let along = horizontal_scale(self.transform).max(1e-6);
         let p = copy.2;

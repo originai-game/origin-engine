@@ -54,16 +54,38 @@ struct Weathered {
   lying: f32,
 };
 
-// How wet a sea's surf leaves `p` (frame coordinates; W1, water.rs shore_wet): everything over its seabed up to the
-// band its surf runs up, the band's top ragged, drying above it.
+fn shore_mask_at(ix: i32, iz: i32) -> f32 {
+  let cx = clamp(ix, 0, 63);
+  let cz = clamp(iz, 0, 63);
+  let k = u32(cz * 64 + cx);
+  let word = frame.shore_mask[k >> 5u][(k >> 3u) & 3u];
+  let nibble = (word >> ((k & 7u) * 4u)) & 15u;
+  return f32(nibble) * (1.0 / 15.0);
+}
+
+fn shore_coastal(xz: vec2<f32>, area: vec4<f32>) -> f32 {
+  let span = max(area.zw - area.xy, vec2<f32>(1e-4));
+  let uv = clamp((xz - area.xy) / span, vec2<f32>(0.0), vec2<f32>(1.0)) * 63.0;
+  let i = vec2<i32>(floor(uv));
+  let f = uv - floor(uv);
+  let a = mix(shore_mask_at(i.x, i.y), shore_mask_at(i.x + 1, i.y), f.x);
+  let b = mix(shore_mask_at(i.x, i.y + 1), shore_mask_at(i.x + 1, i.y + 1), f.x);
+  return mix(a, b, f.y);
+}
+
+// How wet a sea's surf leaves `p` (frame coordinates; W1, water.rs shore_wet):
+// gated by ocean-connected horizontal proximity (`frame.shore_mask`) so inland
+// basins below sea level stay dry, then fading raggedly up through the surf band.
 fn shore_wetness(p: vec3<f32>) -> f32 {
   let s = frame.shore_wet;
   if (s.z <= 0.0) { return 0.0; }
   let a = frame.shore_area;
   if (any(p.xz < a.xy) || any(p.xz > a.zw)) { return 0.0; }
+  let coastal = shore_coastal(p.xz, a);
+  if (coastal <= 0.0) { return 0.0; }
   let q = p + frame.origin.xyz;
   let ragged = (weather_fbm(q.xz * 0.35) - 0.5) * 0.6 * s.y;
-  return s.z * (1.0 - smoothstep(0.55 * s.y, s.y, p.y - s.x + ragged));
+  return s.z * coastal * (1.0 - smoothstep(0.55 * s.y, s.y, p.y - s.x + ragged));
 }
 
 // Drops hitting a wet surface: each throws a tiny crown that spreads as

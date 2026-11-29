@@ -683,7 +683,7 @@ pub(crate) fn waters_cached(
                 continue;
             };
             let mut sub_id = 0u32;
-            for (mesh, depth) in &t.lakes {
+            for (_, mesh, depth) in &t.lakes {
                 out.push(og_physics::WaterBody {
                     entity: id,
                     sub_id,

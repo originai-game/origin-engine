@@ -227,6 +227,9 @@ impl RenderScene {
             if let Some(r) = &mut w.river {
                 *r = std::sync::Arc::new(r.translated(d));
             }
+            if let Some(m) = &mut w.mesh_field {
+                *m = std::sync::Arc::new(m.translated(d));
+            }
         }
         for t in &mut self.world.terrain_stamps {
             moved(&mut t.transform, d);

@@ -28,7 +28,7 @@ use glam::{Mat3, Mat4, Vec2};
 /// Scatters one job evaluates at most: the chunk's and those before it.
 const MAX_LAYERS: usize = 8;
 /// Water surfaces a job reads at most.
-const MAX_WATERS: usize = 8;
+pub(crate) const MAX_WATERS: usize = 8;
 /// Clearings (og.ScatterClearing) a job reads at most.
 pub(crate) const MAX_CLEARINGS: usize = 16;
 /// Bits a job's earlier scatters evaluate at most.

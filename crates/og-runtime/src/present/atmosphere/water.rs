@@ -215,9 +215,19 @@ pub(crate) fn water_mesh_from(
     world: Mat4,
 ) -> Option<Arc<og_env::WaterMesh>> {
     let handle = *rs.geometries.get((geometry & 0xffff_ffff) as usize)?;
+    water_mesh_for_scene(eng, &rs.scene, geometry, handle, world)
+}
+
+fn water_mesh_for_scene(
+    eng: &crate::engine::Engine,
+    scene: &og_render::RenderScene,
+    geometry: u64,
+    handle: og_render::MeshHandle,
+    world: Mat4,
+) -> Option<Arc<og_env::WaterMesh>> {
     let key = (
         geometry,
-        rs.scene.mesh_revision(handle.index()),
+        scene.mesh_revision(handle.index()),
         world.to_cols_array().map(f32::to_bits),
     );
     let meshes = &eng.modules.atmosphere.meshes;
@@ -229,7 +239,7 @@ pub(crate) fn water_mesh_from(
     {
         return Some(m);
     }
-    let data = rs.scene.mesh(handle)?;
+    let data = scene.mesh(handle)?;
     let at = |i: u32| {
         data.vertices
             .get(i as usize)
@@ -378,6 +388,14 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                     row.endless,
                 )
             };
+            let mesh_field = if placed.is_none()
+                && let Some(handle) = mesh
+                && let Ok(eng) = crate::engine::engine(engine)
+            {
+                water_mesh_for_scene(&eng, scene, raw, handle, transform)
+            } else {
+                None
+            };
             let base = Water {
                 transform,
                 size: row.size,
@@ -410,6 +428,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 caustics: row.caustics,
                 caustics_scale: row.caustics_scale,
                 mesh,
+                mesh_field,
                 normal_map: texture(row.normal_map),
                 normal_scale: row.normal_scale.max(0.0),
                 flow: row.flow,
@@ -442,6 +461,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 shore: None,
                 river: None,
                 mesh: None,
+                mesh_field: None,
                 wind: Vec2::ZERO,
                 endless: false,
                 flow: Vec2::ZERO,
@@ -449,10 +469,16 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                 ..base.clone()
             };
             let meshes = crate::bind::terrain_water::lake_meshes(terrain, scene, placed.index);
-            for mesh in meshes {
+            for (k, mesh) in meshes.into_iter().enumerate() {
+                let lake_field = placed
+                    .lakes
+                    .iter()
+                    .find(|(idx, ..)| *idx == k)
+                    .map(|(_, wm, _)| wm.clone());
                 scene.world.water.push(Water {
                     transform: placed.model,
                     mesh: Some(mesh),
+                    mesh_field: lake_field,
                     ..still.clone()
                 });
             }
@@ -481,6 +507,7 @@ pub(super) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
                     transform: Mat4::from_rotation_translation(placed.rotation, sea_pos),
                     size: placed.size,
                     mesh: None,
+                    mesh_field: None,
                     river: None,
                     heights: None,
                     shore: sea_shore,

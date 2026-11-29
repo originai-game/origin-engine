@@ -129,6 +129,10 @@ pub(crate) struct FrameUniform {
     /// Main camera's integrated 3D volumetric froxel volume params:
     /// x: max distance (0: inactive), y: slice count, z: 1/width, w: 1/height.
     pub vol_froxel: [f32; 4],
+    /// Ocean-connected coastal horizontal proximity mask (64x64 4-bit texels,
+    /// `water::shore_wet_mask`), preventing inland depressions below sea level
+    /// from picking up coastal surf wetness.
+    pub shore_mask: [[u32; 4]; 128],
 }
 
 /// The frame uniform's `view_rays` for `view_proj`: the world direction of

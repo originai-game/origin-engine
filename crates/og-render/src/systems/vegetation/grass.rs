@@ -132,6 +132,9 @@ pub struct Grass {
     /// out as `type_map`.
     pub density_map: Option<crate::TextureHandle>,
     pub height_map: Option<crate::TextureHandle>,
+    /// How far above the scene's water (`RenderScene::water`) the ground must
+    /// stand for a blade to grow (m); 0: anywhere.
+    pub avoid_water: f32,
 }
 
 /// Another kind of blade in a [`Grass`] field: its shape and colours.
@@ -193,6 +196,7 @@ impl Default for Grass {
             type_map: None,
             density_map: None,
             height_map: None,
+            avoid_water: 0.0,
         }
     }
 }

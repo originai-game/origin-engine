@@ -216,6 +216,7 @@ impl Renderer {
             } else {
                 [0.0; 4]
             },
+            shore_mask: water::shore_wet_mask(scene_water),
         };
         if let Some(light) = underwater {
             uniform.atmosphere.underwater(light);

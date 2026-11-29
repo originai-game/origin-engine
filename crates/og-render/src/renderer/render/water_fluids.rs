@@ -113,6 +113,16 @@ impl Renderer {
                         t.copy.as_ref().expect("made with the water"),
                         &t.prepass.lindepth,
                         &self.post.white,
+                        &|h| {
+                            self.cache
+                                .meshes
+                                .get(h.index())
+                                .filter(|m| m.full)
+                                .map(|m| {
+                                    let base = m.pooled.map_or(0, |(at, _)| at / 64) as i32;
+                                    (m.vertices.clone(), m.indices.clone(), m.index_count, base)
+                                })
+                        },
                         &|h| self.cache.textures.get(h.index()).map(|t| &t.view),
                     )
                 })

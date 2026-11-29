@@ -432,8 +432,12 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             .collect();
     let texture =
         |h: u64| crate::world::assets::index_of(h as f64).and_then(|i| rs.textures.get(i).copied());
-    for (e, v) in kept_rows(world, layout.as_ref()) {
-        let Ok(v) = record::Grass::from_json(&v) else {
+    for (e, raw) in kept_rows(world, layout.as_ref()) {
+        let avoid_water = raw
+            .get("avoidWater")
+            .and_then(|n| n.as_f64())
+            .unwrap_or(0.0) as f32;
+        let Ok(v) = record::Grass::from_json(&raw) else {
             continue;
         };
         let Some(i) = crate::world::assets::index_of(v.data as f64) else {
@@ -488,6 +492,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 cast_shadows: v.cast_shadows,
                 seed: v.seed,
                 recovery: v.recovery,
+                avoid_water,
                 types,
                 type_map,
                 density_map,

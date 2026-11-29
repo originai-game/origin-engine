@@ -1,13 +1,12 @@
 use super::*;
 
 impl WaterRenderer {
-    /// The FFT sea of the frame's first surface with a wind, its fields
-    /// planned at `seconds` (the scene's tick time, so a frame is the
-    /// tick's whatever the wall clock) for the frame's encoder
-    /// ([`WaterRenderer::encode_fields`]): its spectrum rebuilt when that sea's wind, swell or choppiness or the
-    /// cascades change. None without a sea.
+    /// The FFT seas of this frame's distinct sea surfaces (up to 4 distinct
+    /// wind/swell/choppiness/shore configurations), planned at `seconds` for
+    /// [`WaterRenderer::encode_fields`]. Returns one `Option<(fft_index, FftSea)>`
+    /// per entry in `waters`.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn fft_sea(
+    pub(super) fn fft_seas(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
@@ -17,88 +16,150 @@ impl WaterRenderer {
         camera: &crate::Camera,
         origin: Vec3,
         caustic_grid: &wgpu::Buffer,
-    ) -> Option<FftSea> {
+    ) -> Vec<Option<(usize, FftSea)>> {
         use crate::ocean_fft::FftOcean;
+        const MAX_SEAS: usize = 4;
+        let mut assigned = vec![None; waters.len()];
         if !self.compute {
-            return None;
+            return assigned;
         }
-        let (water, sea) = waters.iter().find_map(|w| Some((w, ocean(w)?)))?;
-        let key = (water.wind, water.swell, water.choppiness, cascades);
-        if self.fft.as_ref().is_none_or(|(_, f)| f.key != key) {
-            let mut fft = match self.fft.take() {
-                Some((f, ..)) if f.cascades() == cascades => f,
-                _ => FftOcean::new(device, cascades),
+        // Collect distinct sea keys in scene order (first water with each key drives it).
+        type Key = (Vec2, f32, f32, u32, usize);
+        let mut distinct: Vec<(Key, usize, og_env::ocean::Ocean)> = Vec::new();
+        for (idx, w) in waters.iter().enumerate() {
+            let Some(sea) = ocean(w) else {
+                continue;
             };
-            let built = sea_spectrum(water, &sea, cascades);
-            fft.set_spectrum(queue, &built);
-            let mut tiles = [0.0; 3];
-            for (t, c) in tiles.iter_mut().zip(&built.cascades) {
-                *t = c.size;
+            let shore_id = w
+                .shore
+                .as_ref()
+                .map_or(0, |s| Arc::as_ptr(&s.field) as usize);
+            let key: Key = (w.wind, w.swell, w.choppiness, cascades, shore_id);
+            if !distinct.iter().any(|(k, ..)| *k == key) && distinct.len() < MAX_SEAS {
+                distinct.push((key, idx, sea));
             }
-            let mut bands = [0.0; 4];
-            for (b, c) in bands.iter_mut().zip(&built.cascades) {
-                *b = (c.band.lo.max(1e-6) * c.band.hi).sqrt() as f32;
-            }
-            let info = FftSea {
-                key,
-                bands,
-                tiles,
-                tail: built.tail_slope_variance as f32,
-                foam: foam_thresholds(water),
-            };
-            self.fft = Some((fft, info));
         }
-        let (fft, info) = self.fft.as_mut().expect("made above");
-        let info = *info;
-        let foam_sea = crate::ocean_fft::foam::FoamSea {
-            cascades: cascade_uv(Some(info), origin),
-            bands: info.bands,
-            wind: water.wind,
-            thresholds: info.foam.laid,
-            gains: [info.foam.gains[0], info.foam.gains[1]],
-            least_gain: FOAM_GAIN,
-            streaks: water.foam_streaks,
-        };
+        if distinct.is_empty() {
+            self.ffts.clear();
+            return assigned;
+        }
+        // Reuse matching FftOcean entries (by exact key first, else matching cascades)
+        // to preserve persistent foam and avoid reallocating GPU textures.
+        let mut prev = std::mem::take(&mut self.ffts);
+        let mut next: Vec<(FftOcean, FftSea)> = Vec::with_capacity(distinct.len());
+        let mut pending: Vec<Option<(FftOcean, FftSea)>> =
+            (0..distinct.len()).map(|_| None).collect();
+        for (di, (key, ..)) in distinct.iter().enumerate() {
+            if let Some(pos) = prev.iter().position(|(_, f)| f.key == *key) {
+                pending[di] = Some(prev.remove(pos));
+            }
+        }
+        for (di, (key, wi, sea)) in distinct.iter().enumerate() {
+            let entry = if let Some(found) = pending[di].take() {
+                found
+            } else {
+                let water = &waters[*wi];
+                let mut fft =
+                    if let Some(pos) = prev.iter().position(|(f, _)| f.cascades() == cascades) {
+                        prev.remove(pos).0
+                    } else {
+                        FftOcean::new(device, cascades)
+                    };
+                let built = sea_spectrum(water, sea, cascades);
+                fft.set_spectrum(queue, &built);
+                let mut tiles = [0.0; 3];
+                for (t, c) in tiles.iter_mut().zip(&built.cascades) {
+                    *t = c.size;
+                }
+                let mut bands = [0.0; 4];
+                for (b, c) in bands.iter_mut().zip(&built.cascades) {
+                    *b = (c.band.lo.max(1e-6) * c.band.hi).sqrt() as f32;
+                }
+                let info = FftSea {
+                    key: *key,
+                    bands,
+                    tiles,
+                    tail: built.tail_slope_variance as f32,
+                    foam: foam_thresholds(water),
+                };
+                (fft, info)
+            };
+            next.push(entry);
+        }
+        self.ffts = next;
+
         let world = |v: Vec3| glam::DVec2::new(f64::from(v.x), f64::from(v.z));
-        let steps = fft.advance(
-            device,
-            queue,
-            seconds,
-            world(camera.position) + world(origin),
-            world(origin),
-            &foam_sea,
-            &|at| ocean_gpu(water, at, origin).1,
-            (shore_view(&self.shores, &self.no_shore, water), &|at| {
-                shore_gpu(water, at)
-            }),
-        );
-        // W2: the sea's curvature about the camera, for the caustics under it.
-        if water.caustics > 0.0 && self.compute && !self.caustics_left_out {
-            let pass = self
-                .caustics
-                .get_or_insert_with(|| CausticsPass::new(device));
-            let params = CausticsGpu {
-                grid: self::caustic_grid(camera.position, origin),
-                sea: [fft.cascades() as f32, 0.0, 0.0, 0.0],
+        let mut total_steps = 0u32;
+        let mut planned_caustics = false;
+        for (fi, (_, wi, _)) in distinct.iter().enumerate() {
+            let water = &waters[*wi];
+            let (fft, info) = &mut self.ffts[fi];
+            let info = *info;
+            let foam_sea = crate::ocean_fft::foam::FoamSea {
                 cascades: cascade_uv(Some(info), origin),
-                swell: ocean_gpu(water, seconds, origin).1,
+                bands: info.bands,
+                wind: water.wind,
+                thresholds: info.foam.laid,
+                gains: [info.foam.gains[0], info.foam.gains[1]],
+                least_gain: FOAM_GAIN,
+                streaks: water.foam_streaks,
             };
-            pass.plan(device, queue, &fft.view, &params, caustic_grid);
+            let steps = fft.advance(
+                device,
+                queue,
+                seconds,
+                world(camera.position) + world(origin),
+                world(origin),
+                &foam_sea,
+                &|at| ocean_gpu(water, at, origin).1,
+                (shore_view(&self.shores, &self.no_shore, water), &|at| {
+                    shore_gpu(water, at)
+                }),
+            );
+            total_steps = total_steps.saturating_add(steps as u32);
+            // W2: the first sea with caustics writes its curvature about the camera.
+            if !planned_caustics && water.caustics > 0.0 && self.compute && !self.caustics_left_out
+            {
+                let pass = self
+                    .caustics
+                    .get_or_insert_with(|| CausticsPass::new(device));
+                let params = CausticsGpu {
+                    grid: self::caustic_grid(camera.position, origin),
+                    sea: [fft.cascades() as f32, 0.0, 0.0, 0.0],
+                    cascades: cascade_uv(Some(info), origin),
+                    swell: ocean_gpu(water, seconds, origin).1,
+                };
+                pass.plan(device, queue, &fft.view, &params, caustic_grid);
+                planned_caustics = true;
+            }
         }
-        self.foam_steps = steps as u32;
-        Some(info)
+        self.foam_steps = total_steps;
+
+        for (idx, w) in waters.iter().enumerate() {
+            if ocean(w).is_none() {
+                continue;
+            }
+            let shore_id = w
+                .shore
+                .as_ref()
+                .map_or(0, |s| Arc::as_ptr(&s.field) as usize);
+            let key: Key = (w.wind, w.swell, w.choppiness, cascades, shore_id);
+            let fi = distinct.iter().position(|(k, ..)| *k == key).unwrap_or(0);
+            assigned[idx] = Some((fi, self.ffts[fi].1));
+        }
+        assigned
     }
 
     /// Records the compute [`WaterRenderer::prepare`] planned, in the
     /// frame's encoder before any pass that draws water or reads the
-    /// caustics: the sea's fields and foam, its caustics, the wakes, each
-    /// rippling surface's ripples. Answers the GPU queries they wrote.
+    /// caustics: every active sea's fields and foam, its caustics, the wakes,
+    /// each rippling surface's ripples. Answers the GPU queries they wrote.
     pub(crate) fn encode_fields(
         &mut self,
         encoder: &mut crate::Encoder,
     ) -> Option<std::ops::Range<u32>> {
         let q0 = encoder.used();
-        if let Some((fft, _)) = &mut self.fft {
+        for (fft, _) in &mut self.ffts {
             fft.encode(encoder);
         }
         if let Some(caustics) = &mut self.caustics {

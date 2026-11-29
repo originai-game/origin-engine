@@ -19,6 +19,16 @@ pub(crate) fn surface(
     mesh: Option<&crate::scene::MeshData>,
 ) -> (Vec3, Vec3, Vec2, Vec2) {
     let (up, origin) = plane(water);
+    if let Some(r) = &water.river {
+        let (lo, hi) = r.bounds_xz();
+        let center = Vec3::new((lo.x + hi.x) * 0.5, r.mean_y(), (lo.y + hi.y) * 0.5);
+        return (Vec3::Y, center, lo, hi);
+    }
+    if let Some(mf) = &water.mesh_field {
+        let (lo, hi) = mf.bounds_xz();
+        let center = Vec3::new((lo.x + hi.x) * 0.5, mf.mean_y(), (lo.y + hi.y) * 0.5);
+        return (up, center, lo, hi);
+    }
     if let Some(m) = mesh.filter(|m| !m.indices.is_empty()) {
         let (mut sum, mut lo, mut hi) = (Vec3::ZERO, Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
         let mut n = 0.0;
@@ -82,30 +92,53 @@ fn local_height(water: &Water, local: Vec2) -> f32 {
     lo + (hi - lo) * t.y
 }
 
-/// The surface's height (world y) at world point `at` (xz) as the tick
-/// floats bodies on it: its plane and height field, and over a sea its
-/// waves and seabed at `seconds` (the scene's `origin` places them).
-fn surface_height(w: &Water, at: Vec2, seconds: f64, origin: Vec3) -> f32 {
+/// The surface's height (world y) at world xz `at` if the water covers `at`,
+/// using the same geometry contract as physics (`WaterShape`): river ribbon,
+/// mesh triangle grid, or planar/sea rectangle clipped against dry seabed
+/// shore. `None` when `at` lies outside the water's shape or over dry shore.
+fn surface_height(w: &Water, at: Vec2, seconds: f64, origin: Vec3) -> Option<f32> {
+    if let Some(r) = &w.river {
+        return r.at(at).map(|rp| rp.level);
+    }
+    if let Some(mf) = &w.mesh_field {
+        return mf.level(at.x, at.y);
+    }
+    if w.mesh.is_some() {
+        return None;
+    }
+    let (up, p0) = plane(w);
+    let plane_y = if up.y.abs() > 1e-4 {
+        p0.y - (up.x * (at.x - p0.x) + up.z * (at.y - p0.z)) / up.y
+    } else {
+        p0.y
+    };
     let local = w
         .transform
         .inverse()
-        .transform_point3(Vec3::new(at.x, 0.0, at.y));
-    let plane = w
-        .transform
-        .transform_point3(Vec3::new(local.x, 0.0, local.z))
-        .y;
+        .transform_point3(Vec3::new(at.x, plane_y, at.y));
+    if !w.endless && (local.x.abs() > w.size.x * 0.5 || local.z.abs() > w.size.y * 0.5) {
+        return None;
+    }
+    if let Some(s) = &w.shore {
+        let p_field = at - (s.origin - s.field.origin);
+        if let Some(sp) = s.field.sample(p_field)
+            && sp.depth <= 0.0
+        {
+            return None;
+        }
+    }
     let sea = ocean(w).map_or(0.0, |sea| {
         let a = glam::DVec2::new(f64::from(at.x + origin.x), f64::from(at.y + origin.z));
         sea.surface_near(a, seconds, coast(w, origin).as_ref())
             .height
     });
-    plane + local_height(w, Vec2::new(local.x, local.z)) + sea
+    Some(plane_y + local_height(w, Vec2::new(local.x, local.z)) + sea)
 }
 
 /// W6: the surface the camera's near plane crosses, if any, among those
 /// with an underwater view: the eye within the near plane's reach of the
 /// surface over it (its half diagonal, at most about twice `near` for a
-/// field of view up to 90° at 16:9), inside the surface's extent. The frame
+/// field of view up to 90° at 16:9), inside the surface's shape. The frame
 /// then draws with the air's fog, and the waterline pass fogs what lies
 /// under the surface pixel by pixel, the line between them its meniscus.
 pub(crate) fn waterline(
@@ -115,34 +148,26 @@ pub(crate) fn waterline(
     origin: Vec3,
 ) -> Option<usize> {
     let eye = camera.position;
+    let at = Vec2::new(eye.x, eye.z);
+    let reach = 2.1 * camera.near.max(1e-3);
     waters.iter().position(|w| {
-        let reach = 2.1 * camera.near.max(1e-3);
         if w.underwater_density.is_nan() || w.underwater_density <= 0.0 || w.meniscus < 0.0 {
             return false;
         }
-        let local = w.transform.inverse().transform_point3(eye);
-        (w.endless || (local.x.abs() <= w.size.x * 0.5 && local.z.abs() <= w.size.y * 0.5))
-            && (eye.y - surface_height(w, Vec2::new(eye.x, eye.z), seconds, origin)).abs() < reach
+        surface_height(w, at, seconds, origin).is_some_and(|h| (eye.y - h).abs() < reach)
     })
 }
 
-/// The surface the camera at `eye` is below (inside its extent, under its
+/// The surface the camera at `eye` is below (inside its shape, under its
 /// waves), if any, among those with an underwater view.
 /// `seconds` and the scene's `origin` place the sea's waves ([`Water::wind`]).
 pub(crate) fn underwater(waters: &[Water], eye: Vec3, seconds: f64, origin: Vec3) -> Option<usize> {
+    let at = Vec2::new(eye.x, eye.z);
     waters.iter().position(|w| {
         if w.underwater_density.is_nan() || w.underwater_density <= 0.0 {
             return false;
         }
-        let local = w.transform.inverse().transform_point3(eye);
-        let sea = ocean(w).map_or(0.0, |sea| {
-            let at = (eye + origin).as_dvec3();
-            let at = glam::DVec2::new(at.x, at.z);
-            sea.surface_near(at, seconds, coast(w, origin).as_ref())
-                .height
-        });
-        (w.endless || (local.x.abs() <= w.size.x * 0.5 && local.z.abs() <= w.size.y * 0.5))
-            && local.y < local_height(w, Vec2::new(local.x, local.z)) + sea
+        surface_height(w, at, seconds, origin).is_some_and(|h| eye.y < h)
     })
 }
 

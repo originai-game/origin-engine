@@ -185,6 +185,94 @@ impl GrassRenderer {
             clearing[i] = m.to_cols_array_2d();
             clearing_half[i] = half.extend(0.0).to_array();
         }
+        // Nearest planar/sea waters and river/lake OBBs for `Grass.avoidWater`.
+        let any_avoid_water = scene.world.grass.iter().any(|d| d.grass.avoid_water > 0.0);
+        let mut planar_waters: Vec<(f32, Mat4, Vec2)> = Vec::new();
+        let mut water_obbs: Vec<(f32, [f32; 4], [f32; 4])> = Vec::new();
+        if any_avoid_water {
+            let cam_xz = Vec2::new(view.camera.x, view.camera.z);
+            for w in &scene.world.water {
+                if let Some(r) = &w.river {
+                    let pts = r.points();
+                    let widths = r.widths();
+                    let mut i = 0usize;
+                    while i + 1 < pts.len() {
+                        let a = pts[i];
+                        let mut j = i + 1;
+                        let mut max_w = widths[i].max(widths[j]);
+                        let mut max_y = a.y.max(pts[j].y);
+                        let dir0 = Vec2::new(pts[j].x - a.x, pts[j].z - a.z).normalize_or_zero();
+                        while j + 1 < pts.len() {
+                            let next = pts[j + 1];
+                            let chord = Vec2::new(next.x - a.x, next.z - a.z);
+                            if chord.length() > 14.0 {
+                                break;
+                            }
+                            let step =
+                                Vec2::new(next.x - pts[j].x, next.z - pts[j].z).normalize_or_zero();
+                            if dir0.dot(step) < 0.96 {
+                                break;
+                            }
+                            j += 1;
+                            max_w = max_w.max(widths[j]);
+                            max_y = max_y.max(next.y);
+                        }
+                        let b = pts[j];
+                        let mid = (a + b) * 0.5;
+                        let d = Vec2::new(b.x - a.x, b.z - a.z);
+                        let len = d.length();
+                        let yaw = d.y.atan2(d.x);
+                        let half_len = len * 0.5 + max_w * 0.25;
+                        let half_w = max_w * 0.5;
+                        let dist2 = (Vec2::new(mid.x, mid.z) - cam_xz).length_squared();
+                        water_obbs.push((
+                            (dist2.sqrt() - half_len.max(half_w)).max(0.0),
+                            [mid.x, max_y, mid.z, yaw],
+                            [half_len, half_w, 0.0, 0.0],
+                        ));
+                        i = j;
+                    }
+                } else if let Some(mf) = &w.mesh_field {
+                    let (lo, hi) = mf.bounds_xz();
+                    let mid = (lo + hi) * 0.5;
+                    let half = (hi - lo) * 0.5;
+                    let dist = (cam_xz.clamp(lo, hi) - cam_xz).length();
+                    water_obbs.push((
+                        dist,
+                        [mid.x, mf.mean_y(), mid.y, 0.0],
+                        [half.x, half.y, 0.0, 0.0],
+                    ));
+                } else if w.mesh.is_none() && w.transform.determinant().abs() > 1e-12 {
+                    let dist = if w.endless {
+                        0.0
+                    } else {
+                        w.transform.w_axis.truncate().distance_squared(view.camera)
+                    };
+                    let half = if w.endless {
+                        Vec2::splat(1e30)
+                    } else {
+                        w.size * 0.5
+                    };
+                    planar_waters.push((dist, w.transform.inverse(), half));
+                }
+            }
+            og_core::sort::sort_by(&mut planar_waters, |a, b| a.0.total_cmp(&b.0));
+            planar_waters.truncate(crate::scatter_place::MAX_WATERS);
+            og_core::sort::sort_by(&mut water_obbs, |a, b| a.0.total_cmp(&b.0));
+            water_obbs.truncate(MAX_WATER_BOXES);
+        }
+        let mut water_mat = [[[0.0; 4]; 4]; crate::scatter_place::MAX_WATERS];
+        let mut water_half = [[0.0; 4]; crate::scatter_place::MAX_WATERS];
+        for (i, (_, m, half)) in planar_waters.iter().enumerate() {
+            water_mat[i] = m.to_cols_array_2d();
+            water_half[i] = [half.x, half.y, 0.0, 0.0];
+        }
+        let mut water_obb_pose = [[0.0; 4]; MAX_WATER_BOXES];
+        let mut water_obb_half = [[0.0; 4]; MAX_WATER_BOXES];
+        for (i, (_, pose, half)) in water_obbs.iter().enumerate() {
+            water_obb_pose[i] = *pose;
+            water_obb_half[i] = *half;
+        }
         for d in &scene.world.grass {
             let g = d.grass;
             let Some(t) = scene.world.terrains.get(d.terrain) else {
@@ -307,6 +395,16 @@ impl GrassRenderer {
                 ],
                 clearing,
                 clearing_half,
+                water_avoid: [
+                    g.avoid_water.max(0.0),
+                    planar_waters.len() as f32,
+                    water_obbs.len() as f32,
+                    0.0,
+                ],
+                water: water_mat,
+                water_half,
+                water_obb_pose,
+                water_obb_half,
                 counts: [
                     slices.len() as u32,
                     f.blade_cap,

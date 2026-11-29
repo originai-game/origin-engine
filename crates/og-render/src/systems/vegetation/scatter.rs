@@ -149,6 +149,11 @@ pub struct ScatterContext {
     /// from the world (its surface local y = 0) and its half extent along
     /// local x and z (infinite for an endless sea).
     pub water: Vec<(Mat4, Vec2)>,
+    /// Rivers `avoid_water` keeps clear of, in the scatter's coordinate frame.
+    pub water_rivers: Vec<Arc<og_env::river::River>>,
+    /// Mesh waters (custom geometry and terrain lakes) `avoid_water` keeps
+    /// clear of, in the scatter's coordinate frame.
+    pub water_meshes: Vec<Arc<og_env::WaterMesh>>,
     /// The clearings no copy grows in ([`ScatterClearing`]): each one's
     /// frame from the world (its centre at local 0) and its half extent
     /// along its local axes ([`ScatterContext::with_clearings`]).
@@ -219,8 +224,21 @@ impl ScatterContext {
                     (m.inverse(), half)
                 })
                 .collect(),
+            water_rivers: Vec::new(),
+            water_meshes: Vec::new(),
             clearings: Vec::new(),
         }
+    }
+
+    /// Adds shaped water surfaces (rivers and mesh lakes) in the scatter's frame.
+    pub fn with_water_shapes(
+        mut self,
+        rivers: Vec<Arc<og_env::river::River>>,
+        meshes: Vec<Arc<og_env::WaterMesh>>,
+    ) -> ScatterContext {
+        self.water_rivers = rivers;
+        self.water_meshes = meshes;
+        self
     }
 
     /// The context with `clearings` (in the world, as the water): those

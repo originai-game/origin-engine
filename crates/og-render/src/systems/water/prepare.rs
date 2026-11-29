@@ -44,6 +44,7 @@ impl WaterRenderer {
                 heights: None,
                 ripples: None,
                 grid: None,
+                fft_index: None,
             });
         }
         let (w, h) = (screen.0 as f32, screen.1 as f32);
@@ -80,7 +81,7 @@ impl WaterRenderer {
         }
         let (sea_segments, sea_cascades) = sea_tier(quality);
         self.foam_steps = 0;
-        let sea = self.fft_sea(
+        let seas = self.fft_seas(
             device,
             queue,
             waters,
@@ -172,7 +173,9 @@ impl WaterRenderer {
                 None => water.flow,
             };
             let (mut ocean, swell) = ocean_gpu(water, seconds, origin);
-            let drawn_sea = sea.filter(|_| ocean[0] > 0.0);
+            let drawn_fft = seas[index].filter(|_| ocean[0] > 0.0);
+            let drawn_sea = drawn_fft.map(|(_, info)| info);
+            slot.fft_index = drawn_fft.map(|(fi, _)| fi);
             if let Some(f) = drawn_sea {
                 ocean[2] = f.foam.fresh;
                 ocean[3] = f.foam.gains[2];
@@ -303,8 +306,13 @@ impl WaterRenderer {
                 Some(w) if gpu.wake[3] > 0.5 => &w.view,
                 _ => &self.no_wake,
             };
-            let heights = match (&slot.ripples, &slot.heights, field, &self.fft) {
-                (_, _, _, Some((fft, _))) if drawn_sea.is_some() => &fft.view,
+            let heights = match (
+                &slot.ripples,
+                &slot.heights,
+                field,
+                slot.fft_index.and_then(|fi| self.ffts.get(fi)),
+            ) {
+                (_, _, _, Some((fft, _))) => &fft.view,
                 (Some(r), _, Some(_), _) => &r.view,
                 (None, Some((_, _, v)), Some(_), _) => v,
                 _ => &self.flat,
@@ -405,8 +413,8 @@ impl WaterRenderer {
             if drawn_sea.is_some() && self.last_sea.is_none() {
                 self.last_sea = Some(group.clone());
             }
-            let half = Vec3::new(water.size.x, 0.0, water.size.y) * 0.5;
-            let radius = water.transform.transform_vector3(half).length();
+            let (_, center, lo, hi) = surface(water, None);
+            let bounds = (center, ((hi - lo) * 0.5).length());
             draws.push(WaterDraw {
                 group,
                 vertices: if drawn_sea.is_some() {
@@ -414,7 +422,7 @@ impl WaterRenderer {
                 } else {
                     segments * segments * 6
                 },
-                bounds: (water.transform.transform_point3(Vec3::ZERO), radius),
+                bounds,
                 mesh,
                 spray: if gpu.spray[0] > 0.0 {
                     2 * SPRAY_SLOTS

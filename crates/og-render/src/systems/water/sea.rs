@@ -2,7 +2,11 @@ use super::*;
 
 /// [`WaterGpu::shore`] of `water` at the tick's `seconds`.
 pub(super) fn shore_gpu(water: &Water, seconds: f64) -> [[f32; 4]; 3] {
-    let Some(s) = water.shore.as_ref().filter(|_| water.mesh.is_none()) else {
+    let Some(s) = water
+        .shore
+        .as_ref()
+        .filter(|_| water.mesh.is_none() && water.river.is_none())
+    else {
         return [[0.0; 4]; 3];
     };
     let t = &s.trains;
@@ -46,7 +50,7 @@ pub(super) fn shore_view<'a>(
     water
         .shore
         .as_ref()
-        .filter(|_| water.mesh.is_none())
+        .filter(|_| water.mesh.is_none() && water.river.is_none())
         .and_then(|ws| shores.iter().find(|(f, _)| Arc::ptr_eq(f, &ws.field)))
         .map_or(none, |(_, v)| v)
 }
@@ -115,7 +119,7 @@ pub(crate) fn seconds(scene: &crate::RenderScene) -> f64 {
 
 /// The surface's sea, if any (a grid with a wind: [`Water::wind`]).
 pub(crate) fn ocean(water: &Water) -> Option<og_env::ocean::Ocean> {
-    if water.mesh.is_some() {
+    if water.mesh.is_some() || water.river.is_some() {
         return None;
     }
     og_env::ocean::Ocean::new(water.wind, water.swell, water.choppiness)

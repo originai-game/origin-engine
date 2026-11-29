@@ -51,6 +51,11 @@ struct GrassGen {
   maps: vec4<f32>,      // 1 where the field has x a type map, y a density map, z a height map; w the clearings
   clearing: array<mat4x4<f32>, 16>,  // the frame's to each og.ScatterClearing's box (its centre at local 0)
   clearing_half: array<vec4<f32>, 16>,  // xyz: each box's half extent along its own axes
+  water_avoid: vec4<f32>,  // x: avoid_water margin (m; 0 off), y: planar water count, z: river/lake OBB count, w: 0
+  water: array<mat4x4<f32>, 8>,  // the frame's to each planar water's local frame (surface at y = 0)
+  water_half: array<vec4<f32>, 8>,  // xy: half extent along local x and z
+  water_obb_pose: array<vec4<f32>, 32>,  // xyz: (center.x, level_y, center.z), w: yaw (rad)
+  water_obb_half: array<vec4<f32>, 32>,  // xy: (half_len, half_width)
   wind: WindField,
 };
 
@@ -226,6 +231,30 @@ fn grass_evaluate(s: vec4<u32>, index: u32) -> vec4<u32> {
   for (var k = 0u; k < u32(gen.maps.w); k++) {
     let q = (gen.clearing[k] * vec4<f32>(root, 1.0)).xyz;
     if (all(abs(q) <= gen.clearing_half[k].xyz)) { return none; }
+  }
+  // No blade grows under water or within avoidWater metres of a water surface.
+  if (gen.water_avoid.x > 0.0) {
+    let margin = gen.water_avoid.x;
+    let planar_n = u32(gen.water_avoid.y);
+    for (var k = 0u; k < planar_n; k++) {
+      let q = (gen.water[k] * vec4<f32>(root, 1.0)).xyz;
+      if (abs(q.x) <= gen.water_half[k].x && abs(q.z) <= gen.water_half[k].y && q.y < margin) {
+        return none;
+      }
+    }
+    let obb_n = u32(gen.water_avoid.z);
+    for (var k = 0u; k < obb_n; k++) {
+      let pose = gen.water_obb_pose[k];
+      let half = gen.water_obb_half[k];
+      let d = root.xz - pose.xz;
+      let c = cos(pose.w);
+      let sn = sin(pose.w);
+      let lx = d.x * c + d.y * sn;
+      let lz = -d.x * sn + d.y * c;
+      if (abs(lx) <= half.x && abs(lz) <= half.y && root.y < pose.y + margin) {
+        return none;
+      }
+    }
   }
   let normal = normalize(terrain.normal * maps.normal);
   // The plan's share (grass.rs Plan::density) on top of the distance

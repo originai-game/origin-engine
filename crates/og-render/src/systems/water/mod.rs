@@ -243,6 +243,11 @@ pub struct Water {
     /// break over it and the shore trains roll in, as the tick floats bodies
     /// on them (og-physics' `WaterBody::shore`). `None`: the open sea.
     pub shore: Option<WaterShore>,
+    /// World-space surface triangle grid for mesh waters (`og.Water.geometry`
+    /// and terrain lakes), matching physics' `WaterShape::Mesh` so underwater
+    /// checks, caustics, and vegetation avoidance use the actual mesh outline
+    /// instead of a bounding box.
+    pub mesh_field: Option<Arc<og_env::WaterMesh>>,
 }
 
 /// A sea's seabed ([`Water::shore`]): the field (`og_env::shore`), the
@@ -302,6 +307,7 @@ impl Default for Water {
             wakes: None,
             river: None,
             shore: None,
+            mesh_field: None,
         }
     }
 }
@@ -536,6 +542,8 @@ struct Slot {
     ripples: Option<crate::water_ripples::Ripples>,
     /// A sea's clipmap grid (`sea_grid_texture`), for the segments it was made for.
     grid: Option<(u32, wgpu::TextureView)>,
+    /// Index into `WaterRenderer::ffts` for a sea surface drawn this frame.
+    fft_index: Option<usize>,
 }
 
 /// Draws [`Water`]: one pipeline, a uniform buffer and height texture per
@@ -583,9 +591,10 @@ pub(crate) struct WaterRenderer {
     /// CPU's heights alone.
     ripple_pipelines: Option<crate::water_ripples::RipplePipelines>,
     compute: bool,
-    /// The FFT sea ([`crate::ocean_fft`]) of the frame's first surface with
-    /// a wind. Every sea of the frame is drawn from it (one wind a scene).
-    fft: Option<(crate::ocean_fft::FftOcean, FftSea)>,
+    /// The FFT seas ([`crate::ocean_fft`]) of this frame's distinct wind/swell/
+    /// choppiness/shore configurations, so scenes with multiple seas (e.g. calm
+    /// harbour + stormy open ocean) each draw their own spectrum and foam.
+    ffts: Vec<(crate::ocean_fft::FftOcean, FftSea)>,
     /// The shader, for the height probe ([`WaterRenderer::probe_sea`]), and
     /// the last frame's first sea's bind group it reads (native only).
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -622,12 +631,12 @@ struct CausticsGpu {
     swell: [[f32; 4]; 2 * og_env::ocean::OCEAN_WAVES],
 }
 
-/// What the FFT sea's spectrum was built for and what the water's uniforms
+/// What an FFT sea's spectrum was built for and what the water's uniforms
 /// read of it.
 #[derive(Clone, Copy)]
 struct FftSea {
-    /// That sea's wind, swell and choppiness, and the cascades.
-    key: (Vec2, f32, f32, u32),
+    /// That sea's wind, swell, choppiness, cascades, and shore field identity.
+    key: (Vec2, f32, f32, u32, usize),
     /// Per cascade its tile (m); 0 past the last.
     tiles: [f64; 3],
     /// The slope variance finer than the finest cascade.
@@ -664,7 +673,9 @@ pub(crate) fn features(scene: &crate::RenderScene) -> crate::pipeline_features::
     Features::NONE
         .with(
             Features::WEATHER,
-            water.iter().any(|w| w.mesh.is_none() && w.shore.is_some()),
+            water
+                .iter()
+                .any(|w| w.mesh.is_none() && w.river.is_none() && w.shore.is_some()),
         )
         .with(Features::CAUSTICS, water.iter().any(|w| w.caustics > 0.0))
         .with(Features::SEA, water.iter().any(|w| ocean(w).is_some()))

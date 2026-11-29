@@ -30,8 +30,8 @@ pub(crate) struct TerrainWaters {
     pub sea_level: Option<f32>,
     /// Each river in world space, with its deepest point (m).
     pub rivers: Vec<(Arc<River>, f32)>,
-    /// Each lake's surface in world space, with its deepest point (m).
-    pub lakes: Vec<(Arc<og_env::WaterMesh>, f32)>,
+    /// Each lake's cooked index, world-space surface mesh, and deepest point (m).
+    pub lakes: Vec<(usize, Arc<og_env::WaterMesh>, f32)>,
 }
 
 /// A placement's terrain index and its pose's bits.
@@ -113,8 +113,10 @@ pub(crate) fn waters_of(
         .map(|w| {
             w.lakes
                 .iter()
-                .filter_map(|l| {
-                    let at = |i: u32| model.transform_point3(Vec3::from(l.positions[i as usize]));
+                .enumerate()
+                .filter_map(|(i, l)| {
+                    let at =
+                        |idx: u32| model.transform_point3(Vec3::from(l.positions[idx as usize]));
                     let mesh = og_env::WaterMesh::new(
                         l.indices
                             .as_chunks::<3>()
@@ -122,7 +124,7 @@ pub(crate) fn waters_of(
                             .iter()
                             .map(|&[a, b, c]| [at(a), at(b), at(c)]),
                     )?;
-                    Some((Arc::new(mesh), l.depth * scale.y.abs()))
+                    Some((i, Arc::new(mesh), l.depth * scale.y.abs()))
                 })
                 .collect()
         })

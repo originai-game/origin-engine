@@ -224,7 +224,7 @@ impl WaterRenderer {
         let pipeline = lit("water", "vs", &[]);
         let ao_depth_pipelines = {
             let (device, pl, module) = (device.clone(), pl.clone(), module.clone());
-            crate::deferred::Deferred::new(move || {
+            crate::deferred::Deferred::anywhere(move || {
                 use crate::deferred::AsModule;
                 let m = module.module();
                 [
@@ -386,7 +386,7 @@ impl WaterRenderer {
             slots: Vec::new(),
             ripple_pipelines: None,
             compute,
-            fft: None,
+            ffts: Vec::new(),
             module: probe_module,
             last_sea: None,
             foam_steps: 0,
