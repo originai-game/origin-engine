@@ -175,14 +175,19 @@ Platform contracts implemented here:
   GPU makes a test skipped or unchecked, never passed. Lavapipe is neither
   a standard nor a check: a GPU result from lavapipe is unchecked, and no
   frame, timing or landing is judged on it. SwiftShader (headless Chrome's
-  CPU WebGPU) is a functional check only, that the web path runs; web
-  frames and timings are judged on Chrome on the L4.
+  CPU WebGPU) is a functional check only, that the web path runs.
+- **WebGPU is a first-class target, equal to Vulkan.** Players run the web
+  build, so a head that changes rendering or a look has its frames captured
+  on both native Vulkan and WebGPU (Node + Dawn, `og test --host web
+  --capture`) and judged on both; timings report both. A feature beyond
+  WebGPU's limits goes behind a capability query.
 - **GPU hosts.** Frames are reviewed for quality on any real GPU: an
   NVIDIA GPU through the workspace plugins `colab-gpu` or `modal-gpu`
   (whichever allocates first, any model), or Metal on a Mac. Timings and
-  recorded references come only from an NVIDIA L4 (Vulkan) and name it
-  (`docs/ci.md` §The GPU host, §Reference frames); the `gcp-l4` orb is
-  retired. Metal, DX12 and WebGPU keep no reference set of their own (a
+  recorded references come only from an NVIDIA L4 (Vulkan and WebGPU
+  through Dawn) and name it (`docs/ci.md` §The GPU host, §Reference
+  frames); the `gcp-l4` orb is retired. Metal and DX12 keep no reference
+  set of their own (a
   `references/metal/` frame exists only until an L4 records it).
   macrunner and studio-win are development and packing hosts
   (`docs/release.md` §3); their failures are never a landing gate, and

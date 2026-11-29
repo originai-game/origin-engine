@@ -83,10 +83,13 @@ rejects unchecked playtest checks.
 
 Use the workspace Colab or Modal GPU plugin. Any real NVIDIA GPU or Mac Metal
 can support frame-quality review; timings and recorded reference frames come
-only from NVIDIA L4 Vulkan and name that adapter. GPU jobs run captures and
+only from an NVIDIA L4 and name that adapter. GPU jobs run captures and
 measurements, not a second full gate. Lavapipe is unchecked. SwiftShader can
 check browser functionality but cannot establish frame quality or timing.
-Web quality and timing use Chrome on the L4.
+
+WebGPU is verified like Vulkan: `og test --host web --capture` runs the
+shipped Worker and wasm under Node with Dawn on the same GPU. A rendering or
+look head shows frames from both backends, and timings report both.
 
 Frames are judged by what they show: no black, blank, clipped or lost detail.
 A moved reference does not block landing on pixel difference. Review actual
@@ -95,9 +98,10 @@ runs a batch GPU review; its help and sources own the sections and outputs.
 
 ## Reference frames
 
-`crates/og-tests/references/vulkan/` is the recording set. Other backends use
-it unless a backend-specific reference records an intentional difference.
-Metal has no permanent reference set. The harness writes actual and diff PNGs
+`crates/og-tests/references/vulkan/` is the native recording set; WebGPU
+(Dawn on the L4) records its own set beside it. Other backends use the
+Vulkan set unless a backend-specific reference records an intentional
+difference. Metal has no permanent reference set. The harness writes actual and diff PNGs
 for review; tolerances and comparison diagnostics are implemented by
 `og_tests::compare` and the browser harnesses, not quality acceptance rules.
 
