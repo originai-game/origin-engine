@@ -415,6 +415,9 @@ pub(crate) fn declaration(
         if let Some(color) = v.color {
             layer.color = color.into();
         }
+        if let Some(color) = v.macro_color {
+            layer.macro_color = color.into();
+        }
         macro_rules! set { ($($key:ident),+) => { $(if let Some(value) = v.$key { layer.$key = value; })+ }; }
         set!(
             roughness,
@@ -1110,6 +1113,9 @@ pub(crate) fn cook_terrain(
                 anti_tiling: l.anti_tiling,
                 height_contrast: l.height_contrast,
                 macro_variation: l.macro_variation,
+                macro_r: l.macro_color.x,
+                macro_g: l.macro_color.y,
+                macro_b: l.macro_color.z,
                 displacement: l.displacement,
                 cell_variation: l.cell_variation,
                 surface_only: u32::from(l.surface_only),

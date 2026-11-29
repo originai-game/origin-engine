@@ -58822,6 +58822,7 @@ pub mod terrain {
         pub anti_tiling: f32,
         pub height_contrast: f32,
         pub macro_variation: f32,
+        pub macro_color: Color,
         pub far: f32,
         pub far_distance: f32,
         pub displacement: f32,
@@ -58849,6 +58850,7 @@ pub mod terrain {
                 anti_tiling: Default::default(),
                 height_contrast: Default::default(),
                 macro_variation: Default::default(),
+                macro_color: Color { r: 1.0_f32, g: 1.0_f32, b: 1.0_f32 },
                 far: Default::default(),
                 far_distance: Default::default(),
                 displacement: Default::default(),
@@ -58882,6 +58884,7 @@ pub mod terrain {
                 anti_tiling: field(o, "antiTiling", d.anti_tiling)?,
                 height_contrast: field(o, "heightContrast", d.height_contrast)?,
                 macro_variation: field(o, "macroVariation", d.macro_variation)?,
+                macro_color: field(o, "macroColor", d.macro_color)?,
                 far: field(o, "far", d.far)?,
                 far_distance: field(o, "farDistance", d.far_distance)?,
                 displacement: field(o, "displacement", d.displacement)?,
@@ -58916,6 +58919,7 @@ pub mod terrain {
                     "antiTiling" => out.anti_tiling = wire_field_over(r, "antiTiling", out.anti_tiling)?,
                     "heightContrast" => out.height_contrast = wire_field_over(r, "heightContrast", out.height_contrast)?,
                     "macroVariation" => out.macro_variation = wire_field_over(r, "macroVariation", out.macro_variation)?,
+                    "macroColor" => out.macro_color = wire_field_over(r, "macroColor", out.macro_color)?,
                     "far" => out.far = wire_field_over(r, "far", out.far)?,
                     "farDistance" => out.far_distance = wire_field_over(r, "farDistance", out.far_distance)?,
                     "displacement" => out.displacement = wire_field_over(r, "displacement", out.displacement)?,
@@ -58964,6 +58968,9 @@ pub mod terrain {
             n += 1;
             w.write_key("macroVariation");
             self.macro_variation.to_wire(w);
+            n += 1;
+            w.write_key("macroColor");
+            self.macro_color.to_wire(w);
             n += 1;
             w.write_key("far");
             self.far.to_wire(w);
@@ -59030,6 +59037,7 @@ pub mod terrain {
             o.insert("antiTiling".into(), self.anti_tiling.to_json());
             o.insert("heightContrast".into(), self.height_contrast.to_json());
             o.insert("macroVariation".into(), self.macro_variation.to_json());
+            o.insert("macroColor".into(), self.macro_color.to_json());
             o.insert("far".into(), self.far.to_json());
             o.insert("farDistance".into(), self.far_distance.to_json());
             o.insert("displacement".into(), self.displacement.to_json());

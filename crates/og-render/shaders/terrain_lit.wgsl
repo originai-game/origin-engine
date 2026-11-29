@@ -134,8 +134,10 @@ fn macro_tint(li: u32, p: vec3<f32>) -> vec3<f32> {
   let slow = v[0] * 0.65 + v[1] * 0.35;
   let hue = v[2];
   let bright = 1.0 + m * 0.6 * (slow - 0.5);
-  let warm = mix(vec3<f32>(0.92, 1.0, 1.07), vec3<f32>(1.07, 1.0, 0.88), hue);
-  return bright * mix(vec3<f32>(1.0), warm, m);
+  // The patches lean towards the layer's macroColor, smoothly over the
+  // noise's upper half so they read as patches, not a wash.
+  let lean = m * smoothstep(0.3, 0.75, hue);
+  return bright * mix(vec3<f32>(1.0), terrain.layers[li].tint.rgb, lean);
 }
 
 // ── A layer at a point ──────────────────────────────────────────────────

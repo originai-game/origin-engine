@@ -381,6 +381,7 @@ readonly "displacement"?: ((number) | (null));
 readonly "far"?: ((number) | (null));
 readonly "farDistance"?: ((number) | (null));
 readonly "heightContrast"?: ((number) | (null));
+readonly "macroColor"?: ((ReadonlyArray<(number)> & { readonly length: 3 }) | (null));
 readonly "macroVariation"?: ((number) | (null));
 readonly "normal"?: (((InputDefinitions["ContentRef"])) | ((null)));
 readonly "normalLayer"?: ((number) | (null));

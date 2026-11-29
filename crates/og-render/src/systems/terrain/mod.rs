@@ -38,7 +38,8 @@
 //! normal map; `anti_tiling` hex-tiles each projection (Mikkelsen 2022,
 //! the lattice placed in f64 from the world's zero so it does not move
 //! with the render origin), `macro_variation` drifts its brightness and
-//! hue and blends in a coarser repeat far off, and `height_contrast`
+//! leans patches towards its `macro_color`, `far` blends in a coarser
+//! repeat far off, and `height_contrast`
 //! narrows its height-blend window. The prepass reads only the layers'
 //! weights and heights for its roughness, never their normal maps.
 //!
@@ -130,6 +131,8 @@ struct LayerGpu {
     detail: [f32; 4],
     /// x: how many times finer than the layer's repeat the detail read is.
     fine: [f32; 4],
+    /// rgb: the colour the macro drift's patches lean towards.
+    tint: [f32; 4],
 }
 
 /// `TerrainUniform` in terrain.wgsl.

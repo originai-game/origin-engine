@@ -477,6 +477,7 @@ impl Bundle {
                     anti_tiling: l.anti_tiling,
                     height_contrast: l.height_contrast,
                     macro_variation: l.macro_variation,
+                    macro_color: glam::Vec3::new(l.macro_r, l.macro_g, l.macro_b),
                     displacement: l.displacement,
                     cell_variation: l.cell_variation,
                     surface_only: l.surface_only != 0,

@@ -607,6 +607,7 @@ fn layer_from_desc(v: &TerrainLayerDesc) -> TerrainLayer {
         anti_tiling: v.anti_tiling.clamp(0.0, 1.0),
         height_contrast: v.height_contrast.clamp(0.0, 1.0),
         macro_variation: v.macro_variation.clamp(0.0, 1.0),
+        macro_color: Vec3::new(v.macro_color.r, v.macro_color.g, v.macro_color.b),
         displacement: v.displacement.clamp(0.0, 4.0),
         cell_variation: v.cell_variation.clamp(0.0, 1.0),
         surface_only: v.surface_only,

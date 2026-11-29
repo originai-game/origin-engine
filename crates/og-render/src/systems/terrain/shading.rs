@@ -82,6 +82,7 @@ pub(super) fn layer_look(l: &TerrainLayer, origin: Vec3) -> LayerGpu {
             },
             0.0,
         ],
+        tint: l.macro_color.extend(1.0).to_array(),
         ..LayerGpu::default()
     }
 }

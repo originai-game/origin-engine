@@ -673,11 +673,14 @@ pub struct TerrainLayerDesc {
     #[og::max(1)]
     #[og::unit(ratio)]
     pub heightContrast: f32,
-    /// A slow drift of brightness and hue over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint. 0: none.
+    /// A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none.
     #[og::min(0)]
     #[og::max(1)]
     #[og::unit(ratio)]
     pub macroVariation: f32,
+    /// What the macro drift's patches multiply the layer's colour by (linear), at full drift: such as a drier, yellower grass among green. White: brightness alone.
+    #[og::default(1, 1, 1)]
+    pub macroColor: Color,
     /// With distance its albedo is read again this many times coarser and half blended in (a distance blend), so a field of it far off keeps a pattern instead of its maps' mean colour. 0 or 1: none.
     #[og::min(0)]
     #[og::max(64)]

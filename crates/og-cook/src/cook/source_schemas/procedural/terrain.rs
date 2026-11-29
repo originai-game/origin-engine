@@ -120,6 +120,7 @@ input! {
         height_contrast: Option<f32>,
         #[schemars(range(min = 0, max = 1))]
         macro_variation: Option<f32>,
+        macro_color: Option<[f32; 3]>,
         #[schemars(range(min = 0, max = 4), extend("x-og-unit" = "m"))]
         displacement: Option<f32>,
         #[schemars(range(min = 0, max = 1))]

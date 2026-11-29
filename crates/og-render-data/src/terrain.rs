@@ -227,9 +227,12 @@ pub struct TerrainLayer {
     /// projections facing the surface most (biplanar) instead of from
     /// above, faded over 10° around it; 0 leaves `triplanar` to decide.
     pub project_slope: f32,
-    /// Low-frequency brightness and hue drift over the ground, and the
-    /// texture at a quarter of its frequency blended in with distance, 0 to 1.
+    /// Low-frequency drift over the ground, 0 to 1: brightness by up to
+    /// ±30 %, and patches leaning towards [`TerrainLayer::macro_color`].
     pub macro_variation: f32,
+    /// What the drift's patches multiply the colour by at full drift
+    /// (linear; white: brightness alone).
+    pub macro_color: Vec3,
     /// Metres the drawn ground moves up and down by the layer's height
     /// (its albedo's alpha, about its middle) within
     /// [`Terrain::displacement_distance`] of the camera (0: flat).
@@ -279,6 +282,7 @@ impl Default for TerrainLayer {
             height_contrast: 0.0,
             project_slope: 0.0,
             macro_variation: 0.0,
+            macro_color: Vec3::ONE,
             displacement: 0.0,
             cell_variation: 0.0,
             surface_only: false,

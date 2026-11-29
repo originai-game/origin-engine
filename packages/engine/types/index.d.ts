@@ -35501,13 +35501,19 @@ export interface TerrainLayerDesc {
    */
   readonly heightContrast?: number;
   /**
-   * A slow drift of brightness and hue over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint. 0: none.
+   * A slow drift over the ground, over 16 to 120 of its repeats, so a field of one layer does not read as one tint: its brightness moves by up to 30 % either way, and its patches lean towards `macroColor` by as much. 0: none.
    *
    * @default 0
    * @range 0..1
    * @unit ratio (a fraction between 0 and 1)
    */
   readonly macroVariation?: number;
+  /**
+   * What the macro drift's patches multiply the layer's colour by (linear), at full drift: such as a drier, yellower grass among green. White: brightness alone.
+   *
+   * @default { r: 1, g: 1, b: 1 }
+   */
+  readonly macroColor?: Color;
   /**
    * With distance its albedo is read again this many times coarser and half blended in (a distance blend), so a field of it far off keeps a pattern instead of its maps' mean colour. 0 or 1: none.
    *

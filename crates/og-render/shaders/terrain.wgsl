@@ -35,6 +35,7 @@ struct TerrainLayerGpu {
   coarse: vec4<f32>,    // xyz: the uv at the frame's origin at a quarter of the frequency, whole repeats dropped, w: cell variation
   detail: vec4<f32>,    // xyz: the detail read's uv at the frame's origin, whole repeats dropped, w: its strength (0: none)
   fine: vec4<f32>,      // x: how many times finer than the layer's repeat the detail read is; y: how many times coarser the distant read is (`far`, 0 or 1: none); z: metres where it has blended in
+  tint: vec4<f32>,      // rgb: the colour the macro drift's patches lean towards (macroColor)
 };
 
 struct TerrainUniform {
