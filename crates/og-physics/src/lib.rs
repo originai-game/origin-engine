@@ -635,6 +635,42 @@ impl PhysicsSystem {
         self.push(entity, PushKind::TorqueImpulse, torque, None)
     }
 
+    /// Registers (or replaces) the instance set `handle` that colliders
+    /// with `instances` name: each instance's kind and its position,
+    /// rotation and scale in the collider's frame. An asset like a mesh;
+    /// new instances rebuild the colliders made from it at the next step.
+    pub fn set_instances(&self, handle: u64, instances: Vec<shared::InstancePose>) -> Result<()> {
+        if handle == 0
+            || instances
+                .iter()
+                .any(|(_, p, q, s)| !p.is_finite() || !q.is_finite() || !s.is_finite())
+        {
+            return Err(Error::new(
+                ErrorKind::Invalid,
+                format!("instance set {handle}: its handle must not be 0 and its instances finite"),
+            ));
+        }
+        let mut shared = lock(&self.shared);
+        if shared
+            .instances
+            .get(&handle)
+            .is_some_and(|i| **i == instances)
+        {
+            return Ok(());
+        }
+        shared.instances.insert(handle, Arc::new(instances));
+        shared.stale_meshes.insert(handle);
+        Ok(())
+    }
+
+    /// Removes instance set `handle`; colliders still naming it fail the
+    /// next step.
+    pub fn remove_instances(&self, handle: u64) {
+        let mut shared = lock(&self.shared);
+        shared.instances.remove(&handle);
+        shared.stale_meshes.insert(handle);
+    }
+
     /// Removes mesh `handle`; colliders still naming it fail the next step.
     pub fn remove_mesh(&self, handle: u64) {
         let mut shared = lock(&self.shared);

@@ -286,6 +286,13 @@ pub struct Collider {
     /// Whether this collider is active in collision detection and queries.
     #[reflect(default = 1)]
     pub enabled: bool,
+    /// The instance set (registered with PhysicsSystem::set_instances) at
+    /// each of whose instances of `instanceKind` the shape stands, moved,
+    /// turned and scaled by it; 0: the shape once.
+    pub instances: u64,
+    /// The kind of `instances` that collides.
+    #[reflect(name = "instanceKind", max = 65535)]
+    pub instance_kind: u32,
 }
 
 impl Default for Collider {
@@ -310,6 +317,8 @@ impl Default for Collider {
             solver_layers: 0,
             solver_mask: 0,
             enabled: true,
+            instances: 0,
+            instance_kind: 0,
         }
     }
 }

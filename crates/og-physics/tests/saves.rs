@@ -476,3 +476,61 @@ fn a_generated_2d_outline_collides_and_restores_without_its_mesh() {
     let y = transform(&r, ball).position.y;
     assert!(y > 0.0 && y < 1.0, "the ball is at {y}");
 }
+
+/// One static collider stands a trunk at each instance of its kind, each
+/// moved and scaled by it; another kind's instances stand nothing; new
+/// instances rebuild it; a restore rebuilds it from the registered set.
+#[test]
+fn an_instanced_collider_stands_its_shape_at_each_instance_of_its_kind() {
+    use og_core::glam::Quat;
+    let (mut w, p) = world(
+        Physics {
+            gravity: Vec3::ZERO,
+            ..Default::default()
+        },
+        5,
+    );
+    let trunk =
+        |x: f32, z: f32, s: f32| (2u16, Vec3::new(x, 0.0, z), Quat::IDENTITY, Vec3::splat(s));
+    let rock = (7u16, Vec3::new(20.0, 0.0, 0.0), Quat::IDENTITY, Vec3::ONE);
+    p.set_instances(900, vec![trunk(0.0, 0.0, 1.0), trunk(10.0, 0.0, 2.0), rock])
+        .unwrap();
+    spawn_static(
+        &mut w,
+        at(100.0, 0.0, 0.0),
+        Collider {
+            instances: 900,
+            instance_kind: 2,
+            ..Collider::cylinder(0.5, 4.0)
+        },
+    );
+    w.step().unwrap();
+    let top = |w: &World, x: f32| {
+        let ray = RaycastDesc {
+            origin: Vec3::new(100.0 + x, 20.0, 0.0),
+            direction: -Vec3::Y,
+            max_distance: 40.0,
+            ..Default::default()
+        };
+        p.query(w)
+            .unwrap()
+            .raycast(&ray)
+            .unwrap()
+            .map(|h| h.point.y)
+    };
+    assert!((top(&w, 0.0).unwrap() - 2.0).abs() < 1e-3);
+    // Twice the size: 8 m tall, 1 m in radius.
+    assert!((top(&w, 10.8).unwrap() - 4.0).abs() < 1e-3);
+    assert_eq!(top(&w, 5.0), None, "nothing between the trunks");
+    assert_eq!(top(&w, 20.0), None, "a rock is another kind");
+    let saved = w.snapshot();
+    p.set_instances(900, vec![trunk(5.0, 0.0, 1.0)]).unwrap();
+    w.step().unwrap();
+    assert_eq!(top(&w, 0.0), None);
+    assert!(top(&w, 5.0).is_some());
+    p.set_instances(900, vec![trunk(0.0, 0.0, 1.0), trunk(10.0, 0.0, 2.0), rock])
+        .unwrap();
+    w.restore(&saved).unwrap();
+    w.step().unwrap();
+    assert!((top(&w, 10.8).unwrap() - 4.0).abs() < 1e-3);
+}

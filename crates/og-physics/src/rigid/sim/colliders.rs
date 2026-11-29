@@ -35,6 +35,9 @@ pub(super) fn shape(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp
             format!("og.Transform.scale must be finite, got {scale}"),
         ));
     }
+    if c.instances != 0 {
+        return instanced(c, scale, shared);
+    }
     let abs_s = scale.abs();
     if let Some(k) = crate::key_chunk(c.shape) {
         return chunk_shape(c.mesh, k, abs_s, shared);
@@ -117,6 +120,44 @@ pub(super) fn shape(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp
     }
     cached.insert(key, built.clone());
     Ok(built)
+}
+
+/// The shape of `c` at each instance of its set of its kind, as one
+/// compound: each moved, turned and scaled by its instance (scaled by the
+/// transform's `scale` as the collider's offset is), its shape the shape
+/// cache's.
+fn instanced(c: &Collider, scale: Vec3, shared: &mut Shared) -> Result<rp::SharedShape> {
+    let set = shared.instances.get(&c.instances).cloned().ok_or_else(|| {
+        Error::new(
+            ErrorKind::NotFound,
+            format!(
+                "og.Collider.instances {} is not an instance set registered with PhysicsSystem::set_instances",
+                c.instances
+            ),
+        )
+    })?;
+    let one = Collider { instances: 0, ..*c };
+    let mut parts = Vec::new();
+    for &(kind, at, turn, size) in set.iter() {
+        if u32::from(kind) != c.instance_kind {
+            continue;
+        }
+        let part = shape(&one, scale * size, shared)?;
+        parts.push((
+            pose(at * scale, turn) * local_pose(&one, scale * size),
+            part,
+        ));
+    }
+    if parts.is_empty() {
+        return Err(Error::new(
+            ErrorKind::Invalid,
+            format!(
+                "og.Collider.instances {} holds no instance of kind {}",
+                c.instances, c.instance_kind
+            ),
+        ));
+    }
+    Ok(rp::SharedShape::compound(parts))
 }
 
 /// Chunk `k` of height field `mesh` at scale `s` (positive), from the

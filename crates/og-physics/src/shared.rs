@@ -83,6 +83,10 @@ pub(crate) struct Shared {
     pub mesh_source: Option<MeshSource>,
     /// Height fields by handle (assets, like meshes).
     pub heightfields: IdMap<u64, Arc<HeightfieldDesc>>,
+    /// Instance sets by handle (assets, like meshes): each instance's kind
+    /// and its position, rotation and scale in its collider's frame
+    /// ([`PhysicsSystem::set_instances`]).
+    pub instances: IdMap<u64, Arc<Vec<InstancePose>>>,
     /// Per stale height field whose every change since the last step was a
     /// region edit ([`PhysicsSystem::edit_heightfield`]): the chunks those
     /// edits reached, which are all its static colliders rebuild. A stale
@@ -207,3 +211,6 @@ pub(crate) fn chunks_under(f: &HeightfieldDesc, lo: Vec2, hi: Vec2) -> Vec<u32> 
         .flat_map(|j| (i0..=i1).map(move |i| j * cx + i))
         .collect()
 }
+
+/// One instance a collider stands at: its kind, position, rotation and scale.
+pub type InstancePose = (u16, Vec3, Quat, Vec3);

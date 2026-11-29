@@ -158,6 +158,7 @@ fn plan(
             c.shape,
             SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE
         ) && stale.contains(&c.mesh)
+            || c.instances != 0 && stale.contains(&c.instances)
     };
     let key = b.entity.to_bits();
     match tracked.get(&key) {
@@ -398,6 +399,7 @@ pub(super) fn sync<'s>(
             c.shape,
             SHAPE_CONVEX | SHAPE_TRIMESH | SHAPE_HEIGHTFIELD | SHAPE_POLYLINE
         ) && stale.contains(&c.mesh)
+            || c.instances != 0 && stale.contains(&c.instances)
     };
 
     // What to do to each body, decided by ranges of bodies on the lanes;
