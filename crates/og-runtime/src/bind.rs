@@ -72,8 +72,9 @@ pub mod exports {
         og_physics_shape_cast, og_physics_shape_cast_all, og_physics_velocity_at_point,
         og_ui_configure, og_ui_feedback, og_ui_frame_cursor, og_ui_frame_direction,
         og_ui_frame_pointer, og_ui_frame_theme, og_ui_frame_viewport, og_ui_has_icon,
-        og_ui_preview_viewport, og_ui_seconds, og_ui_set_haptics, og_ui_set_virtual_cursor,
-        og_ui_theme, og_ui_tick, og_ui_viewport, og_ui_virtual_cursor, set_viewport, ui_surface,
+        og_ui_node_rect, og_ui_preview_viewport, og_ui_seconds, og_ui_set_haptics,
+        og_ui_set_virtual_cursor, og_ui_theme, og_ui_tick, og_ui_viewport, og_ui_virtual_cursor,
+        set_viewport, ui_surface,
     };
     pub use super::motion::{
         og_motion_capabilities, og_motion_clear, og_motion_face, og_motion_jump, og_motion_look_at,

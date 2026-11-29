@@ -2639,6 +2639,11 @@ unsafe extern "C" fn og_ui_frame_viewport(args: *const crate::OgValue, out: *mut
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_ui_node_rect(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as UiApi>::og_ui_node_rect(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_ui_has_icon(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as UiApi>::og_ui_has_icon(&Host, unsafe { crate::arg(args, 0) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -4109,6 +4114,7 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_ui_frame_pointer", arity: 0, call: og_ui_frame_pointer },
     crate::Symbol { name: c"og_ui_frame_cursor", arity: 0, call: og_ui_frame_cursor },
     crate::Symbol { name: c"og_ui_frame_viewport", arity: 0, call: og_ui_frame_viewport },
+    crate::Symbol { name: c"og_ui_node_rect", arity: 2, call: og_ui_node_rect },
     crate::Symbol { name: c"og_ui_has_icon", arity: 1, call: og_ui_has_icon },
     crate::Symbol { name: c"og_ui_seconds", arity: 0, call: og_ui_seconds },
     crate::Symbol { name: c"og_ui_frame_direction", arity: 0, call: og_ui_frame_direction },

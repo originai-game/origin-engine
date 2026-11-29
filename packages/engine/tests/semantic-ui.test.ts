@@ -39,6 +39,7 @@ test("named source checkpoints restore atomically and hydrate a fresh world's TS
   const engine = start();
   const fresh = start();
   try {
+    expect(og.ui.nodeRect(engine.world as unknown as World, 1)).toBeNull();
     const scope = og.ui.scope(engine.world as unknown as World, "hud");
     const a = scope.writable("a", 2), b = scope.writable("b", 7);
     const total = scope.derived("total", [a, b] as const, ([x, y]) => x * 100 + y);
@@ -251,6 +252,57 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     act("button/Cycle map input", "activate");
     act("#strategy-map", "act", "ping", "1.2 -0.3");
     expect(intent()).toBe("ping:1,0");
+
+    // One game-owned ratio for agent, keys and drag, in either orientation.
+    show("split");
+    const split = () => ui().nodes.find((n) => n.id === "inventory-split")!;
+    const pane = (name: string) => ui().nodes.find((n) => n.name === name)!.rect;
+    expect(split()).toMatchObject({ role: "separator", name: "Inventory split", min: 0, max: 1, now: 0.35, agent: ["set", "increment", "decrement"] });
+    act("#inventory-split", "act", "set", "0.73");
+    expect(intent()).toBe("resize:0.73");
+    expect(split().value).toBe("Start pane 73%; side by side");
+    expect(pane("Start pane").width / (pane("Start pane").width + pane("End pane").width)).toBeCloseTo(0.73, 2);
+    act("#inventory-split", "act", "decrement");
+    expect(intent()).toBe("resize:0.72");
+    act("#inventory-split", "focus");
+    step("0:key_down:ArrowLeft;0.02:key_up:ArrowLeft");
+    expect(intent()).toBe("resize:0.71");
+    let divider = split().rect;
+    let startPane = pane("Start pane"), endPane = pane("End pane");
+    step(`0:touch_move:${divider.x + divider.width / 2},${divider.y + divider.height / 2};0.02:touch_start;0.04:touch_move:${startPane.x + (startPane.width + endPane.width) * 0.27 + divider.width / 2},${divider.y + divider.height / 2};0.06:touch_end`);
+    expect(intent()).toBe("resize:0.27");
+    act("button/Rotate split", "activate");
+    act("#inventory-split", "act", "set", "0.61");
+    expect(split().value).toBe("Start pane 61%; stacked");
+    expect(pane("Start pane").height / (pane("Start pane").height + pane("End pane").height)).toBeCloseTo(0.61, 2);
+    act("#inventory-split", "focus");
+    step("0:key_down:ArrowDown;0.02:key_up:ArrowDown");
+    expect(intent()).toBe("resize:0.62");
+    divider = split().rect;
+    startPane = pane("Start pane"); endPane = pane("End pane");
+    step(`0:touch_move:${divider.x + divider.width / 2},${divider.y + divider.height / 2};0.02:touch_start;0.04:touch_move:${divider.x + divider.width / 2},${startPane.y + (startPane.height + endPane.height) * 0.19 + divider.height / 2};0.06:touch_end`);
+    expect(intent()).toBe("resize:0.19");
+    // Probe rectangles are CSS pixels, while pointer handlers and nodeRect
+    // share UI input units. A non-default scale catches a mixed-unit query.
+    act("#catalogue", "act", "scale", "1.25");
+    divider = split().rect;
+    startPane = pane("Start pane"); endPane = pane("End pane");
+    step(`0:touch_move:${divider.x + divider.width / 2},${divider.y + divider.height / 2};0.02:touch_start;0.04:touch_move:${divider.x + divider.width / 2},${startPane.y + (startPane.height + endPane.height) * 0.37 + divider.height / 2};0.06:touch_end`);
+    expect(intent()).toBe("resize:0.37");
+    act("#catalogue", "act", "scale", "1");
+    act("#inventory-split", "act", "set", "2");
+    expect(intent()).toBe("resize:1");
+    act("#inventory-split", "act", "set", "-1");
+    expect(intent()).toBe("resize:0");
+    act("#inventory-split", "act", "set", "NaN");
+    expect(intent()).toBe("resize:0");
+    act("button/Toggle resize", "activate");
+    expect(split().agent ?? []).toEqual([]);
+    expect(split().states).toContain("disabled");
+    expect(probe("ui_act", { target: "#inventory-split", action: "act", name: "set", value: "0.4" }).ok).toBe(false);
+    act("button/Toggle resize", "activate");
+    act("#inventory-split", "act", "set", "0.44");
+    expect(intent()).toBe("resize:0.44");
 
     // Semantic activation must not skip a hold-to-confirm duration.
     show("holds");

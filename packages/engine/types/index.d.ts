@@ -32099,6 +32099,7 @@ export interface UiPointer {
 
 
 
+
 /**
  * A pad's virtual cursor (docs/ui.md §2.1). The zero value moves at 900 units a second, takes a quarter second from a fine start to full speed, has a half-strength magnet and scrolls 1200 units a second.
  *
@@ -45275,6 +45276,13 @@ export declare namespace og {
      * The play surface of the frame being built: og.ui.viewport without the world, for code that only builds UI.
      */
     function frameViewport(): Viewport;
+    /**
+     * A retained TSX node's last painted box, in the UI units of UiEvent pointer coordinates. Null before layout, while hidden, or after removal. Reads presentation only; it never forces layout or flushes queued ops.
+     *
+     * @param world The world the node belongs to.
+     * @param node The id supplied by the element's ref.
+     */
+    function nodeRect(world: World, node: number): UiRect | null;
     /**
      * Whether the icon atlas has an icon of this name (components draw a fallback otherwise).
      *

@@ -137,6 +137,16 @@ pub fn og_ui_frame_cursor() -> String {
         .to_string()
 }
 
+pub fn og_ui_node_rect(world: u32, node: u32) -> Option<wire::UiRect> {
+    let [x, y, width, height] = crate::present::ui_next::node_rect(world, node)?;
+    Some(wire::UiRect {
+        x,
+        y,
+        width,
+        height,
+    })
+}
+
 pub fn og_ui_frame_pointer() -> crate::host::wire::UiPointer {
     with_frame("og.ui.framePointer", |f| {
         let i = &f.input;

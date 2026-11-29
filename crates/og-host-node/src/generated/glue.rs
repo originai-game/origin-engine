@@ -3165,6 +3165,12 @@ pub fn og_ui_frame_viewport(env: Env) -> crate::NodeBytes {
     <Host as UiApi>::og_ui_frame_viewport(&Host)
 }
 
+#[napi(js_name = "og_ui_node_rect")]
+pub fn og_ui_node_rect(env: Env, world: u32, node: u32) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as UiApi>::og_ui_node_rect(&Host, world, node)
+}
+
 #[napi(js_name = "og_ui_has_icon")]
 pub fn og_ui_has_icon(env: Env, name: String) -> bool {
     let _env = crate::EnvScope::enter(&env);

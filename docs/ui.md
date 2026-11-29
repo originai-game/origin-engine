@@ -54,6 +54,16 @@ The game owns the camera and pings. Primitive agent arguments declared
 `point` take exactly two finite numbers as `"x y"`, passed to the API as
 `[x, y]`; malformed arguments call no method.
 
+`SplitView` reports `(event, ratio)` for pointer, keyboard and semantic
+`set`/`increment`/`decrement`; the game passes the requested ratio back.
+Its separator range is 0..1 of the pane room excluding the divider, with
+0.01 steps. No callback disables resizing and withdraws its agent actions.
+Both panes and the divider share one clipped interior, inset by `Panel.body`
+inside `Panel.frame`; neither pane paints an independent card.
+`og.ui.nodeRect(world, ref.id)` reads last-painted retained-node bounds in
+UI input units, or null before layout/while hidden/after removal. It does
+not force layout or flush operations, and is presentation-only.
+
 Text is shaped and laid out by `og-text`. Nested Text spans and inline icons or
 images form paragraphs. Text editing and accessibility use the host bridge:
 the web shell supplies browser text input and an accessibility mirror; native

@@ -27,7 +27,8 @@ mod ui_frame;
 pub(crate) use ui_desc::{UiAnswers, srgb8};
 pub use ui_desc::{
     og_ui_frame_cursor, og_ui_frame_direction, og_ui_frame_pointer, og_ui_frame_theme,
-    og_ui_frame_viewport, og_ui_has_icon, og_ui_seconds, og_ui_theme, og_ui_viewport,
+    og_ui_frame_viewport, og_ui_has_icon, og_ui_node_rect, og_ui_seconds, og_ui_theme,
+    og_ui_viewport,
 };
 pub(crate) use ui_frame::{UiFrame, unit_of, with_frame};
 mod widgets;

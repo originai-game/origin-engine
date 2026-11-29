@@ -46,6 +46,7 @@ Lengths are CSS pixels of the play surface (origin top left, y down), the unit o
 | [`og.ui.framePointer`](ui/fn-framePointer.md) | function | `(): UiPointer` | The primary pointer of the frame being built, without the world: for a component that hit-tests a shape it draws itself (a pie's wedges, a wheel's slices) by angle and radius rather than by rectangle… |
 | [`og.ui.frameCursor`](ui/fn-frameCursor.md) | function | `(): Cursor` | The pointer's shape the last frame resolved (never auto): the `cursor-*` class of the TSX element the pointer is over, or of its nearest ancestor that names one, else default; none while the virtual … |
 | [`og.ui.frameViewport`](ui/fn-frameViewport.md) | function | `(): Viewport` | The play surface of the frame being built: og.ui.viewport without the world, for code that only builds UI. |
+| [`og.ui.nodeRect`](ui/fn-nodeRect.md) | function | `(world: World, node: number): UiRect \| null` | A retained TSX node's last painted box, in the UI units of UiEvent pointer coordinates. |
 | [`og.ui.hasIcon`](ui/fn-hasIcon.md) | function | `(name: string): boolean` | Whether the icon atlas has an icon of this name (components draw a fallback otherwise). |
 | [`og.ui.seconds`](ui/fn-seconds.md) | function | `(): number` | The UI's clock in seconds: frames built over the tick rate (simulation time, never the wall clock). |
 | [`og.ui.frameDirection`](ui/fn-frameDirection.md) | function | `(): string` | The writing direction of the frame being built, `ltr` or `rtl` (og.i18n's locale sets it): code that draws its own arrows, chevrons or progress along a line mirrors them by it; layout mirrors rows an… |
@@ -104,7 +105,7 @@ Each is a factory, `VectorArt(value?, options?)`, that makes one field of a comp
 pub struct VectorArt;
 ```
 
-<sub>Module `ui` line 599</sub>
+<sub>Module `ui` line 608</sub>
 
 ```rust
 /// A UiMaterial handle field (0 is none): a UI material handle og.load.uiMaterial answered.
@@ -112,4 +113,4 @@ pub struct VectorArt;
 pub struct UiMaterial;
 ```
 
-<sub>Module `ui` line 603</sub>
+<sub>Module `ui` line 612</sub>

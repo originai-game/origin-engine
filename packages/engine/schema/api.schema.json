@@ -13543,6 +13543,26 @@
           "publish": true
         },
         {
+          "name": "nodeRect",
+          "doc": "A retained TSX node's last painted box, in the UI units of UiEvent pointer coordinates. Null before layout, while hidden, or after removal. Reads presentation only; it never forces layout or flushes queued ops.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world the node belongs to."
+            },
+            {
+              "name": "node",
+              "type": "u32",
+              "optional": false,
+              "doc": "The id supplied by the element's ref."
+            }
+          ],
+          "returns": "Option<UiRect>",
+          "publish": true
+        },
+        {
           "name": "hasIcon",
           "doc": "Whether the icon atlas has an icon of this name (components draw a fallback otherwise).",
           "params": [

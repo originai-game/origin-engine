@@ -2639,6 +2639,11 @@ pub fn og_ui_frame_viewport() -> Vec<u8> {
 }
 
 #[wasm_bindgen]
+pub fn og_ui_node_rect(world: u32, node: u32) -> Vec<u8> {
+    <Host as UiApi>::og_ui_node_rect(&Host, world, node)
+}
+
+#[wasm_bindgen]
 pub fn og_ui_has_icon(name: String) -> bool {
     <Host as UiApi>::og_ui_has_icon(&Host, name)
 }

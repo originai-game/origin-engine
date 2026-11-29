@@ -124,7 +124,9 @@ pub(crate) struct Next {
 mod checkpoint;
 mod probe;
 mod style;
-pub(crate) use checkpoint::{cover, cursor, set_virtual_cursor, sighting, virtual_cursor};
+pub(crate) use checkpoint::{
+    cover, cursor, node_rect, set_virtual_cursor, sighting, virtual_cursor,
+};
 use style::{Resolved, TextureSize};
 pub(crate) use style::{
     configured_seeds, durations, glyph_of, pack_images, pack_layer, pack_theme, style_id,

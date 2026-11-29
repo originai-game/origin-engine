@@ -14,7 +14,7 @@ pub trait UiScope {
   // members follow, each quoted below
 ```
 
-<sub>Module `ui` line 627</sub>
+<sub>Module `ui` line 636</sub>
 
 <a id="member-UiScope-id"></a>
 
@@ -33,7 +33,7 @@ readonly id: string
 const id: String;
 ```
 
-<sub>Module `ui` line 629</sub>
+<sub>Module `ui` line 638</sub>
 
 <a id="member-UiScope-writable"></a>
 
@@ -65,7 +65,7 @@ fn writable<T: Json>(
 ) -> UiWritable<T>;
 ```
 
-<sub>Module `ui` line 633</sub>
+<sub>Module `ui` line 642</sub>
 
 <a id="member-UiScope-readable"></a>
 
@@ -101,7 +101,7 @@ fn readable<T: Json>(
 ) -> UiReadable<T>;
 ```
 
-<sub>Module `ui` line 641</sub>
+<sub>Module `ui` line 650</sub>
 
 <a id="member-UiScope-derived"></a>
 
@@ -140,7 +140,7 @@ fn derived<S: UiStores, T: Json>(
 ) -> UiReadable<T>;
 ```
 
-<sub>Module `ui` line 652</sub>
+<sub>Module `ui` line 661</sub>
 
 <a id="member-UiScope-get"></a>
 
@@ -169,7 +169,7 @@ fn get<T: Json>(
 ) -> T;
 ```
 
-<sub>Module `ui` line 665</sub>
+<sub>Module `ui` line 674</sub>
 
 <a id="member-UiScope-collection"></a>
 
@@ -205,7 +205,7 @@ fn collection<T: Json>(
 ) -> UiCollection<T>;
 ```
 
-<sub>Module `ui` line 671</sub>
+<sub>Module `ui` line 680</sub>
 
 <a id="member-UiScope-takeErrors"></a>
 
@@ -227,7 +227,7 @@ Implemented by the TypeScript runtime over the members of this module: no bindin
 fn takeErrors() -> List<String>;
 ```
 
-<sub>Module `ui` line 682</sub>
+<sub>Module `ui` line 691</sub>
 
 <a id="member-UiScope-dispose"></a>
 
@@ -249,4 +249,4 @@ Implemented by the TypeScript runtime over the members of this module: no bindin
 fn dispose() -> Result<Void>;
 ```
 
-<sub>Module `ui` line 685</sub>
+<sub>Module `ui` line 694</sub>

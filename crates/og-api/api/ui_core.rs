@@ -380,6 +380,15 @@ pub fn frameCursor() -> Cursor {}
 /// The play surface of the frame being built: og.ui.viewport without the world, for code that only builds UI.
 pub fn frameViewport() -> Viewport {}
 
+/// A retained TSX node's last painted box, in the UI units of UiEvent pointer coordinates. Null before layout, while hidden, or after removal. Reads presentation only; it never forces layout or flushes queued ops.
+pub fn nodeRect(
+    /// The world the node belongs to.
+    world: World,
+    /// The id supplied by the element's ref.
+    node: u32,
+) -> Option<UiRect> {
+}
+
 /// Whether the icon atlas has an icon of this name (components draw a fallback otherwise).
 pub fn hasIcon(
     /// The icon's name.

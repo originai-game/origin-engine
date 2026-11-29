@@ -21,4 +21,4 @@ Binding symbol `og_ui_virtual_cursor` · publish builds: kept
 pub fn virtualCursor() -> Option<VirtualCursor> {}
 ```
 
-<sub>Module `ui` line 436</sub>
+<sub>Module `ui` line 445</sub>

@@ -21,4 +21,4 @@ Binding symbol `og_ui_frame_theme` · publish builds: kept
 pub fn frameTheme() -> UiTheme {}
 ```
 
-<sub>Module `ui` line 396</sub>
+<sub>Module `ui` line 405</sub>

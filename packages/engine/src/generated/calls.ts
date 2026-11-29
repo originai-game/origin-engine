@@ -889,6 +889,7 @@ export const og = Object.freeze({
     framePointer: (): unknown => decodeWire(abi().og_ui_frame_pointer()),
     frameCursor: (): string => abi().og_ui_frame_cursor(),
     frameViewport: (): unknown => decodeWire(abi().og_ui_frame_viewport()),
+    nodeRect: (world: { readonly id: number }, node: number): unknown => decodeWire(abi().og_ui_node_rect(world.id, node)),
     hasIcon: (name: string): boolean => abi().og_ui_has_icon(name),
     seconds: (): number => abi().og_ui_seconds(),
     frameDirection: (): string => abi().og_ui_frame_direction(),

@@ -1079,6 +1079,8 @@ export interface HostAbi<A, V> {
   og_ui_frame_cursor(): string;
   /** `og.ui.frameViewport` */
   og_ui_frame_viewport(): Uint8Array;
+  /** `og.ui.nodeRect` */
+  og_ui_node_rect(world: number, node: number): Uint8Array;
   /** `og.ui.hasIcon` */
   og_ui_has_icon(name: string): boolean;
   /** `og.ui.seconds` */
@@ -1923,6 +1925,7 @@ export const SYMBOLS: readonly string[] = [
   "og_ui_frame_pointer",
   "og_ui_frame_cursor",
   "og_ui_frame_viewport",
+  "og_ui_node_rect",
   "og_ui_has_icon",
   "og_ui_seconds",
   "og_ui_frame_direction",

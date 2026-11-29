@@ -1,56 +1,113 @@
-import { View, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { og } from "@origingame/engine";
+import { apiEvent, boxOf, createRange, definePrimitive, packClass, stepKey, t, View, type UiEvent, type UiNode } from "@origingame/engine/ui";
 import "./split-view.en.strings.ts";
 
 export interface SplitViewProps {
-  /** The start pane's share of the room, 0 to 1; the game keeps it from the divider's drag events. Default 0.5. */
-  ratio?: number;
+  /** A stable probe target for the divider. */
+  id?: string | undefined;
+  /** The start pane's share of the room excluding the divider, 0 to 1; the game owns it. Default 0.5. */
+  ratio?: number | undefined;
   /** One pane over the other; false is side by side. */
-  column?: boolean;
+  column?: boolean | undefined;
   /** What a screen reader calls the divider; empty is Resize. */
   label: string;
   /** Content the caller supplies (was the end snippet). */
   end?: (() => JSX.Element) | undefined;
   /** Content the caller supplies (was the start snippet). */
   start?: (() => JSX.Element) | undefined;
-  /** The resize event, with the row's key where it comes from a row. */
-  onResize?: (e: UiEvent, key?: string) => void;
+  /** Requests the start pane's share, 0 to 1, from drag, keys or semantic actions. The game passes it back as ratio. Keys and agent steps move by 0.01. */
+  onResize?: ((e: UiEvent, ratio: number) => void) | undefined;
 }
 
-/**
- * Two panes on the HUD plate, the divider between them a faint groove
- * with its grip lit in the accent.
- *
- * Dropped against the .svelte: nothing.
- */
+const share = (v: number | undefined) => v === undefined || !Number.isFinite(v) ? 0.5 : Math.min(1, Math.max(0, v));
+
+const Divider = definePrimitive({
+  name: "SplitView",
+  options: { ratio: "number", column: "boolean", onResize: "callback", container: "callback" },
+  state: (o: SplitViewProps & { container: () => UiNode | undefined }) => ({ ratio: share(o.ratio) }),
+  sync: (o) => ({ ratio: share(o.ratio) }),
+  api: (ctx) => {
+    let dragging = false;
+    let offset = 0;
+    const range = createRange({
+      value: () => ctx.store().ratio, min: () => 0, max: () => 1, step: () => 0.01,
+      setValue: (value, why) => {
+        const callback = ctx.options().onResize;
+        if (!callback) return false;
+        callback(why?.event ?? apiEvent(ctx.world, "resize"), value);
+        return true;
+      },
+    });
+    const move = (e: UiEvent) => {
+      const node = ctx.options().container();
+      const rect = node && og.ui.nodeRect(ctx.world, node.id);
+      if (!rect) return;
+      const [, , w, h] = boxOf(e);
+      const column = ctx.options().column;
+      const extent = column ? rect.height - h : rect.width - w;
+      if (extent <= 0) return;
+      const position = column ? e.y - rect.y - offset : og.ui.frameDirection() === "rtl" ? rect.x + rect.width - e.x - offset : e.x - rect.x - offset;
+      range.set(position / extent, { reason: "drag", event: e });
+    };
+    return {
+      ...range,
+      available: (): ("set" | "increment" | "decrement")[] => ctx.options().onResize ? ["set", "increment", "decrement"] : [],
+      down: (e: UiEvent) => {
+        if (!ctx.options().onResize) return;
+        const [x, y, w] = boxOf(e);
+        offset = ctx.options().column ? e.y - y : og.ui.frameDirection() === "rtl" ? x + w - e.x : e.x - x;
+        dragging = true;
+      },
+      move: (e: UiEvent) => { if (dragging) move(e); },
+      up: () => { dragging = false; },
+      key: (e: UiEvent) => {
+        const column = ctx.options().column;
+        if (column ? e.key === "ArrowLeft" || e.key === "ArrowRight" : e.key === "ArrowUp" || e.key === "ArrowDown") return;
+        let key = e.key;
+        if (column) {
+          if (key === "ArrowDown") key = "ArrowRight";
+          else if (key === "ArrowUp") key = "ArrowLeft";
+        } else if (og.ui.frameDirection() === "rtl") {
+          if (key === "ArrowLeft") key = "ArrowRight";
+          else if (key === "ArrowRight") key = "ArrowLeft";
+        }
+        const next = stepKey(key, ctx.store().ratio, 0, 1, 0.01);
+        if (next !== undefined) range.set(next, { reason: "step", event: e });
+      },
+    };
+  },
+  slots: (slot) => ({ root: slot({
+    role: "separator", focus: "self",
+    keys: ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown"],
+    attrs: (s) => ({ valueNow: s.ratio, valueMin: 0, valueMax: 1 }),
+    on: {
+      pointerDown: (e, c) => c.api.down(e), pointerMove: (e, c) => c.api.move(e),
+      pointerUp: (_e, c) => c.api.up(), blur: (_e, c) => c.api.up(), key: (e, c) => c.api.key(e),
+    },
+  }) }),
+  agent: { actions: (api) => api.available(), args: { set: "number" } },
+});
+
+/** Two game-owned panes on the pack's HUD plate. Drag the divider, use arrows/Home/End/Page keys, or set its normalized ratio through the probe. */
 export function SplitView(props: SplitViewProps) {
-  const ratio = () => Math.min(1, Math.max(0, props.ratio ?? 0.5));
-  let dragging = false;
+  let container: UiNode | undefined;
   return (
-    <View class={`group/splitview relative flex-row w-140 max-w-full h-90 p-0 gap-0 overflow-hidden data-column:flex-col disabled:text-fg-subtle ${packClass("Panel", "frame")}`} data-column={props.column}>
-      <View class={`bg-tile shadow-sunk rounded-control overflow-auto group-data-column/splitview:w-full shrink`} style={{ [props.column ? "height" : "width"]: `${100 * ratio()}%` }}>
-        {props.start?.()}
+    <View class={`relative w-140 max-w-full h-90 ${packClass("Panel", "frame")} ${packClass("Panel", "body")}`}>
+      <View ref={(node) => { container = node; }} class="group/splitview grow shrink min-w-0 min-h-0 flex-row gap-0 rounded-control overflow-hidden data-column:flex-col" data-column={props.column}>
+        <View class="overflow-auto group-data-column/splitview:w-full shrink basis-0 min-w-0 min-h-0" style={{ "flex-grow": share(props.ratio) }}>
+          {props.start?.()}
+        </View>
+        <Divider.Root
+          id={props.id} ratio={props.ratio} column={props.column} onResize={props.onResize} container={() => container}
+          class={`bg-rim-soft hover:bg-rim disabled:opacity-dim justify-center items-center shrink-0 w-2 gap-0 group-data-column/splitview:w-full group-data-column/splitview:h-2`}
+          label={props.label || t("component.split-view.name")}
+          valueText={t(props.column ? "component.split-view.column" : "component.split-view.row", { ratio: Math.round(share(props.ratio) * 100) })}
+          disabled={!props.onResize}
+        >
+          <View class={`bg-hud-accent w-0.5 h-3 shadow-glow-sm rounded-capsule group-data-column/splitview:w-3 group-data-column/splitview:h-0.5`} />
+        </Divider.Root>
+        <View class={`shrink basis-0 min-w-0 min-h-0 overflow-auto`} style={{ "flex-grow": 1 - share(props.ratio) }}>{props.end?.()}</View>
       </View>
-      <View
-        class={`bg-rim-soft hover:bg-rim justify-center items-center w-2 gap-0 group-data-column/splitview:w-full group-data-column/splitview:h-2`}
-        role="separator"
-        label={props.label || t("component.split-view.name")}
-        valueNow={ratio() * 100}
-        valueMin={0}
-        valueMax={100}
-        onPointerDown={(e) => {
-          dragging = true;
-          props.onResize?.(e);
-        }}
-        onPointerMove={(e) => {
-          if (dragging) props.onResize?.(e);
-        }}
-        onPointerUp={() => {
-          dragging = false;
-        }}
-      >
-        <View class={`bg-hud-accent w-0.5 h-3 shadow-glow-sm rounded-capsule group-data-column/splitview:w-3 group-data-column/splitview:h-0.5`} />
-      </View>
-      <View class={`grow shrink basis-0 overflow-auto`}>{props.end?.()}</View>
     </View>
   );
 }

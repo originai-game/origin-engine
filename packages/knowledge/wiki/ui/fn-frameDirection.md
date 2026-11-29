@@ -21,4 +21,4 @@ Binding symbol `og_ui_frame_direction` · publish builds: kept
 pub fn frameDirection() -> String {}
 ```
 
-<sub>Module `ui` line 393</sub>
+<sub>Module `ui` line 402</sub>

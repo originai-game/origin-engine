@@ -1,5 +1,6 @@
+import { og } from "@origingame/engine";
 import { createSignal, For, Match, Switch, Text, View, type UiChild } from "@origingame/engine/ui";
-import { Button, CardCollection, DataGrid, HoldButton, IconButton, IdlePurchases, MinimapView, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, StrategyMinimap, Table, TextArea, TextField } from "@origingame/engine/ui/components";
+import { Button, CardCollection, DataGrid, HoldButton, IconButton, IdlePurchases, MinimapView, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, SplitView, StrategyMinimap, Table, TextArea, TextField } from "@origingame/engine/ui/components";
 
 /** Pages driven by semantic-ui.test.ts, with game-owned callbacks made observable. */
 export function SemanticCatalogue(props: { children: () => UiChild }) {
@@ -12,16 +13,20 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const mapInput = createSignal<"all" | "ping" | "none">("all");
   const camera = createSignal({ x: 0.34, y: 0.38 });
   const ping = createSignal({ x: 0.64, y: 0.34 });
+  const splitRatio = createSignal(0.35);
+  const splitColumn = createSignal(false);
+  const splitEnabled = createSignal(true);
   const confirmations = createSignal(0);
   const confirm = (kind: string) => {
     confirmations.set(confirmations() + 1);
     intent.set(`${kind}:${confirmations()}`);
   };
   return (
-    <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show disableHold"
+    <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show disableHold scale"
       onAgent={(e) => {
         if (e.key === "show") { intent.set("none"); page.set(e.value); }
         if (e.key === "disableHold") holdDisabled.set(true);
+        if (e.key === "scale") og.ui.configure(e.world, { unitScale: Number(e.value) });
       }}>
       <View class="grow shrink min-h-0">
         <Switch fallback={props.children()}>
@@ -43,6 +48,14 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
               onNavigate={mapInput() === "all" ? (_e, at) => { camera.set(at); intent.set(`navigate:${at.x},${at.y}`); } : undefined}
               onPing={mapInput() !== "none" ? (_e, at) => { ping.set(at); intent.set(`ping:${at.x},${at.y}`); } : undefined} />
             <Button onPress={() => mapInput.set(mapInput() === "all" ? "ping" : mapInput() === "ping" ? "none" : "all")}><Text>Cycle map input</Text></Button>
+          </Match>
+          <Match when={page() === "split"}>
+            <SplitView id="inventory-split" label="Inventory split" ratio={splitRatio()} column={splitColumn()}
+              onResize={splitEnabled() ? (_e, value) => { splitRatio.set(value); intent.set(`resize:${value}`); } : undefined}
+              start={() => <View class="size-full p-4" role="group" label="Start pane"><Text>Inventory</Text></View>}
+              end={() => <View class="size-full p-4" role="group" label="End pane"><Text>Equipment</Text></View>} />
+            <Button onPress={() => splitColumn.set(!splitColumn())}><Text>Rotate split</Text></Button>
+            <Button onPress={() => splitEnabled.set(!splitEnabled())}><Text>Toggle resize</Text></Button>
           </Match>
           <Match when={page() === "holds"}>
             <Button hold={0.6} label="Hold checkpoint" onPress={() => confirm("button")}><Text>Hold checkpoint</Text></Button>

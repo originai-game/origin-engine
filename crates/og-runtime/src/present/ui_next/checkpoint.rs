@@ -49,6 +49,13 @@ pub(crate) fn cursor(engine: u32) -> Option<og_ui_next::Cursor> {
     Some(rs.ui_next.as_ref()?.tree.as_ref()?.cursor())
 }
 
+/// Last painted retained-node bounds, in the tree's input units.
+pub(crate) fn node_rect(engine: u32, node: u32) -> Option<[f32; 4]> {
+    let eng = crate::engine::engine(engine).ok()?;
+    let rs = eng.render.borrow();
+    rs.ui_next.as_ref()?.tree.as_ref()?.op_box(node)
+}
+
 impl Next {
     /// Snapshot of the UI tree's deterministic interactive state, when built.
     pub(crate) fn tree_checkpoint(&self) -> Option<og_ui_next::tree::TreeCheckpoint> {

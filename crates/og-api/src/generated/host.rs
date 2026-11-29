@@ -1179,6 +1179,8 @@ pub trait UiApi: Wire {
     fn og_ui_frame_cursor(&self) -> String;
     /// `og.ui.frameViewport`
     fn og_ui_frame_viewport(&self) -> Self::Bytes;
+    /// `og.ui.nodeRect`
+    fn og_ui_node_rect(&self, world: u32, node: u32) -> Self::Bytes;
     /// `og.ui.hasIcon`
     fn og_ui_has_icon(&self, name: String) -> bool;
     /// `og.ui.seconds`
@@ -2108,6 +2110,7 @@ pub const SYMBOLS: &[&str] = &[
     "og_ui_frame_pointer",
     "og_ui_frame_cursor",
     "og_ui_frame_viewport",
+    "og_ui_node_rect",
     "og_ui_has_icon",
     "og_ui_seconds",
     "og_ui_frame_direction",

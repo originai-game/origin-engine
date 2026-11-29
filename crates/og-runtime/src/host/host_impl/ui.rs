@@ -37,6 +37,10 @@ macro_rules! __og_host_bindings_ui {
                 $crate::host_impl::value::<Self, _>($crate::og_ui_frame_pointer())
             }
 
+            fn og_ui_node_rect(&self, world: u32, node: u32) -> Self::Bytes {
+                $crate::host_impl::value::<Self, _>($crate::og_ui_node_rect(world, node))
+            }
+
             fn og_ui_frame_cursor(&self) -> String {
                 $crate::og_ui_frame_cursor()
             }
