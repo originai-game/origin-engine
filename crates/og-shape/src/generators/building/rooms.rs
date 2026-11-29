@@ -1,0 +1,238 @@
+//! A storey's floor plan: its rooms by recursive cuts in the manner of a
+//! squarified treemap's floor plans (Marson and Musse, *Automatic
+//! Real-Time Generation of Floor Plans Based on Squarified Treemaps
+//! Algorithm*, 2010), cut square to the building's front, and a door on
+//! every cut so every room is reached.
+//!
+//! The rooms are split into two runs, in the game's order, at the place
+//! where their weights are nearest half and half; the polygon is cut
+//! across its longer side where the areas fall in the same shares; each
+//! half takes its run, again and again. Each cut is one partition wall,
+//! with a door between the two rooms either side that share the most of
+//! it, and with chance `loops` a door between each other such pair.
+
+use glam::DVec2;
+use og_core::hash::splitmix64;
+
+use crate::generators::grammar::face;
+
+/// A cut: the line `p · g = c` from `a` to `b`, the rooms either side.
+pub(super) struct Cut {
+    pub g: DVec2,
+    pub c: f64,
+    pub a: DVec2,
+    pub b: DVec2,
+    pub low: Vec<usize>,
+    pub high: Vec<usize>,
+}
+
+/// A door in a cut: its cut, the rooms it joins and its middle's
+/// distance along the cut from `a`.
+pub(super) struct Doorway {
+    pub cut: usize,
+    pub rooms: [usize; 2],
+    pub at: f64,
+}
+
+pub(super) struct Plan {
+    /// Each room's polygon, by its index in the game's list.
+    pub rooms: Vec<Vec<DVec2>>,
+    pub cuts: Vec<Cut>,
+    pub doors: Vec<Doorway>,
+}
+
+fn area(poly: &[DVec2]) -> f64 {
+    face::area2(poly) / 2.0
+}
+
+/// Plans `poly` (counter-clockwise) into rooms weighted `weights`, cut
+/// square to `front`; each door `door` wide in a partition `wall` thick.
+pub(super) fn plan(
+    poly: &[DVec2],
+    weights: &[f64],
+    front: DVec2,
+    wall: f64,
+    door: f64,
+    loops: f64,
+    seed: u64,
+) -> Result<Plan, String> {
+    if weights.is_empty() {
+        return Err("an interior lists one room or more".into());
+    }
+    if let Some(w) = weights.iter().find(|w| !(w.is_finite() && **w > 0.0)) {
+        return Err(format!("a room's weight is above 0, not {w}"));
+    }
+    let mut p = Plan {
+        rooms: vec![Vec::new(); weights.len()],
+        cuts: Vec::new(),
+        doors: Vec::new(),
+    };
+    let ids: Vec<usize> = (0..weights.len()).collect();
+    split(&mut p, poly.to_vec(), &ids, weights, [front, front.perp()]);
+    for (i, r) in p.rooms.iter().enumerate() {
+        if r.len() < 3 || area(r) <= 1e-9 {
+            return Err(format!(
+                "room {i} has no floor: the storey is too small for its rooms"
+            ));
+        }
+    }
+    // A door on each cut: the pair sharing the most of it, then the others
+    // by chance.
+    for k in 0..p.cuts.len() {
+        let mut pairs: Vec<(f64, f64, usize, usize)> = Vec::new();
+        for &l in &p.cuts[k].low {
+            for &h in &p.cuts[k].high {
+                if let Some((len, mid)) = shared(&p.cuts[k], &p.rooms[l], &p.rooms[h], wall, door) {
+                    pairs.push((len, mid, l, h));
+                }
+            }
+        }
+        let Some(best) = pairs
+            .iter()
+            .copied()
+            .reduce(|a, b| if b.0 > a.0 + 1e-9 { b } else { a })
+        else {
+            return Err(format!(
+                "no two rooms across cut {k} share {} m of wall for a door",
+                door + wall
+            ));
+        };
+        for (n, &(_, mid, l, h)) in pairs.iter().enumerate() {
+            let chosen = (l, h) == (best.2, best.3);
+            let draw = (splitmix64(seed ^ splitmix64(((k as u64) << 32) | n as u64)) >> 11) as f64
+                / (1u64 << 53) as f64;
+            if chosen || draw < loops {
+                p.doors.push(Doorway {
+                    cut: k,
+                    rooms: [l, h],
+                    at: mid,
+                });
+            }
+        }
+    }
+    Ok(p)
+}
+
+fn split(p: &mut Plan, poly: Vec<DVec2>, ids: &[usize], weights: &[f64], axes: [DVec2; 2]) {
+    if ids.len() == 1 {
+        p.rooms[ids[0]] = poly;
+        return;
+    }
+    let span = |g: DVec2| {
+        poly.iter()
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), q| {
+                (lo.min(q.dot(g)), hi.max(q.dot(g)))
+            })
+    };
+    let (su, sv) = (span(axes[0]), span(axes[1]));
+    let (g, (lo, hi)) = if su.1 - su.0 >= sv.1 - sv.0 {
+        (axes[0], su)
+    } else {
+        (axes[1], sv)
+    };
+    let total: f64 = ids.iter().map(|&i| weights[i]).sum();
+    let mut k = 1;
+    let mut best = f64::INFINITY;
+    let mut acc = 0.0;
+    for (j, &i) in ids.iter().enumerate().take(ids.len() - 1) {
+        acc += weights[i];
+        let off = (acc - total / 2.0).abs();
+        if off < best - 1e-12 {
+            best = off;
+            k = j + 1;
+        }
+    }
+    let share: f64 = ids[..k].iter().map(|&i| weights[i]).sum::<f64>() / total;
+    let whole = area(&poly);
+    let (mut a, mut b) = (lo, hi);
+    for _ in 0..60 {
+        let c = (a + b) / 2.0;
+        if area(&face::clip(&poly, g, c)) < share * whole {
+            a = c;
+        } else {
+            b = c;
+        }
+    }
+    let c = (a + b) / 2.0;
+    let low = face::simplify(&face::clip(&poly, g, c));
+    let high = face::simplify(&face::clip(&poly, -g, -c));
+    let t = g.perp();
+    let on: Vec<f64> = low
+        .iter()
+        .filter(|q| (q.dot(g) - c).abs() <= 1e-6)
+        .map(|q| q.dot(t))
+        .collect();
+    let (t0, t1) = on
+        .iter()
+        .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), x| {
+            (l.min(*x), h.max(*x))
+        });
+    if t1 > t0 {
+        p.cuts.push(Cut {
+            g,
+            c,
+            a: g * c + t * t0,
+            b: g * c + t * t1,
+            low: ids[..k].to_vec(),
+            high: ids[k..].to_vec(),
+        });
+    }
+    split(p, low, &ids[..k], weights, axes);
+    split(p, high, &ids[k..], weights, axes);
+}
+
+/// The longest stretch of `cut` both rooms lie along, shortened by half a
+/// wall at each end, and its middle along the cut, when a door fits.
+fn shared(cut: &Cut, l: &[DVec2], h: &[DVec2], wall: f64, door: f64) -> Option<(f64, f64)> {
+    let t = cut.g.perp();
+    let base = cut.a.dot(t);
+    let along = |poly: &[DVec2]| -> Vec<(f64, f64)> {
+        let n = poly.len();
+        (0..n)
+            .filter_map(|i| {
+                let (p, q) = (poly[i], poly[(i + 1) % n]);
+                ((p.dot(cut.g) - cut.c).abs() <= 1e-6 && (q.dot(cut.g) - cut.c).abs() <= 1e-6).then(
+                    || {
+                        let (x, y) = (p.dot(t) - base, q.dot(t) - base);
+                        (x.min(y), x.max(y))
+                    },
+                )
+            })
+            .collect()
+    };
+    let mut best: Option<(f64, f64)> = None;
+    for (a0, a1) in along(l) {
+        for (b0, b1) in along(h) {
+            let (s, e) = (a0.max(b0) + wall / 2.0, a1.min(b1) - wall / 2.0);
+            if e - s >= door && best.is_none_or(|b| e - s > b.0 + 1e-9) {
+                best = Some((e - s, (s + e) / 2.0));
+            }
+        }
+    }
+    best
+}
+
+/// Whether `p` lies in `poly` (counter-clockwise), its edges included.
+pub(super) fn inside(poly: &[DVec2], p: DVec2) -> bool {
+    let n = poly.len();
+    let mut wind = 0i32;
+    for i in 0..n {
+        let (a, b) = (poly[i], poly[(i + 1) % n]);
+        let side = (b - a).perp_dot(p - a);
+        let len = (b - a).length();
+        if side.abs() <= 1e-7 * len.max(1.0)
+            && (p - a).dot(b - a) >= -1e-9
+            && (p - b).dot(a - b) >= -1e-9
+        {
+            return true;
+        }
+        if a.y <= p.y {
+            if b.y > p.y && side > 0.0 {
+                wind += 1;
+            }
+        } else if b.y <= p.y && side < 0.0 {
+            wind -= 1;
+        }
+    }
+    wind != 0
+}
