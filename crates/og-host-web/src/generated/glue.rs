@@ -3451,6 +3451,11 @@ pub fn og_flow_set_speed(world: u32, flow: f64, speed: f64) -> Vec<u8> {
 }
 
 #[wasm_bindgen]
+pub fn og_flow_set_fit(world: u32, flow: f64, fit: String) -> Vec<u8> {
+    <Host as FlowApi>::og_flow_set_fit(&Host, world, flow, fit)
+}
+
+#[wasm_bindgen]
 pub fn og_flow_seek(world: u32, flow: f64, time: f64) -> Vec<u8> {
     <Host as FlowApi>::og_flow_seek(&Host, world, flow, time)
 }

@@ -414,6 +414,9 @@ pub(crate) fn extract_frame(
     rs.interp.alpha = alpha;
     rs.interp.display = display;
     super::extract::extract(world, &mut rs);
+    if world.id_by_name(crate::bind::flow::FLOW).is_ok() {
+        crate::bind::flow::extract_plates(eng, world, &mut rs);
+    }
     if display {
         super::stream::mips::frame(eng, &mut rs);
     }

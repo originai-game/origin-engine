@@ -7,7 +7,7 @@ use super::*;
 pub(super) struct SpritePipelinesInputs<'a> {
     pub device: &'a wgpu::Device,
     pub sprite_pl: &'a wgpu::PipelineLayout,
-    /// The frame's and a texture's sprite group: the plate's.
+    /// The frame's and dual-slot plate bind groups (`plate.wgsl`).
     pub plate_pl: &'a wgpu::PipelineLayout,
     pub sprite_shader: &'a deferred::Module,
     pub samples: u32,
@@ -20,6 +20,7 @@ pub(super) struct SpritePipelinesOutputs {
     pub sprite_untonemapped_pipeline: Sampled<wgpu::RenderPipeline>,
     pub sprite_cover_pipeline: Sampled<wgpu::RenderPipeline>,
     pub plate_pipeline: Sampled<wgpu::RenderPipeline>,
+    pub plate_over_pipeline: Sampled<wgpu::RenderPipeline>,
     pub msdf_pipeline: Sampled<wgpu::RenderPipeline>,
     pub sprite_glow_pipeline: Deferred<wgpu::RenderPipeline>,
 }
@@ -108,25 +109,57 @@ impl Renderer {
                 samples,
             },
         );
-        // A camera's background texture (sprite.wgsl `fs_plate`): at the
-        // far plane as the sky, its HDR alpha replaced.
+        // Full-screen video / camera plates (plate.wgsl):
+        // - `plate_pipeline`: under-scene background at the far plane (`HDR.a = 0`).
+        // - `plate_over_pipeline`: over-scene plate after sprites and before Tonemap/Stylise,
+        //   blending colour by coverage and scaling HDR alpha by `1 - coverage` so covered video
+        //   pixels bypass HDR tone-curve compression while uncovered 3D pixels stay tone-mapped.
+        let plate_shader =
+            deferred::module(device, "plate", crate::sprites::PLATE_WGSL.to_string());
         let plate_pipeline = deferred_hdr(
             device,
             plate_pl,
-            sprite_shader.clone(),
+            plate_shader.clone(),
             samples,
             move |layout, module| HdrPipeline {
                 alpha_to_coverage: false,
                 label: "plate",
                 layout,
                 module,
-                vs: "vs_plate",
+                vs: "vs",
                 fs: "fs_plate",
                 buffers: &[],
                 cull: None,
                 depth_write: false,
                 depth_compare: wgpu::CompareFunction::GreaterEqual,
                 blend: None,
+                samples,
+            },
+        );
+        let plate_over_pipeline = deferred_hdr(
+            device,
+            plate_pl,
+            plate_shader,
+            samples,
+            move |layout, module| HdrPipeline {
+                alpha_to_coverage: false,
+                label: "plate over",
+                layout,
+                module,
+                vs: "vs",
+                fs: "fs_plate_over",
+                buffers: &[],
+                cull: None,
+                depth_write: false,
+                depth_compare: wgpu::CompareFunction::Always,
+                blend: Some(wgpu::BlendState {
+                    color: wgpu::BlendComponent::OVER,
+                    alpha: wgpu::BlendComponent {
+                        src_factor: wgpu::BlendFactor::Zero,
+                        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+                        operation: wgpu::BlendOperation::Add,
+                    },
+                }),
                 samples,
             },
         );
@@ -180,6 +213,7 @@ impl Renderer {
             sprite_untonemapped_pipeline,
             sprite_cover_pipeline,
             plate_pipeline,
+            plate_over_pipeline,
             msdf_pipeline,
             sprite_glow_pipeline,
         }

@@ -172,4 +172,4 @@ pub struct CameraBrain {
 }
 ```
 
-<sub>Module `camera` line 685</sub>
+<sub>Module `camera` line 699</sub>

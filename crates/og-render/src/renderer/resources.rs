@@ -941,6 +941,21 @@ pub(crate) struct StripState {
     pub(crate) gpu_trails: Option<ribbons_gpu::GpuTrails>,
 }
 
+/// Uniform block for `plate.wgsl` (`PlateUniform`).
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+pub(crate) struct PlateUniform {
+    /// x: mix (0..1), y: fit (0 cover, 1 contain), z: has_cur, w: has_prev.
+    pub(crate) params: [f32; 4],
+    /// x: alpha mode (0 opaque, 1 keyed alpha), y: viewport aspect (w/h), zw: 0.
+    pub(crate) flags: [f32; 4],
+    /// Linear camera background / letterbox colour.
+    pub(crate) bg: [f32; 4],
+}
+
+/// Cache key for a plate bind group: `(cur_index, prev_index, cur_rev, prev_rev, nearest)`.
+pub(crate) type PlateCacheKey = (Option<usize>, Option<usize>, u64, u64, bool);
+
 /// The sprites' resources: their samplers and layouts, pipelines (plain, additive, untonemapped, cover, glow, text), effects uniform and instance buffer, the white group, and the optional array, mesh, normal, hook and GPU tile renderers.
 pub(crate) struct SpriteState {
     pub(crate) sprite_sampler: wgpu::Sampler,
@@ -953,8 +968,16 @@ pub(crate) struct SpriteState {
     /// ([`UNTONEMAPPED_BLEND`]).
     pub(crate) sprite_untonemapped_pipeline: Sampled<wgpu::RenderPipeline>,
     pub(crate) sprite_cover_pipeline: Sampled<wgpu::RenderPipeline>,
-    /// A camera's background texture ([`crate::Background::Plate`]).
+    /// Background plate (`plate.wgsl` `fs_plate`, far plane) and over-scene
+    /// plate (`fs_plate_over`, after sprites before Tonemap/Stylise), with
+    /// their bind group layout, uniforms, and cached groups.
+    pub(crate) plate_layout: wgpu::BindGroupLayout,
     pub(crate) plate_pipeline: Sampled<wgpu::RenderPipeline>,
+    pub(crate) plate_over_pipeline: Sampled<wgpu::RenderPipeline>,
+    pub(crate) plate_under_uniform: wgpu::Buffer,
+    pub(crate) plate_over_uniform: wgpu::Buffer,
+    pub(crate) plate_under_group: Option<(PlateCacheKey, wgpu::BindGroup)>,
+    pub(crate) plate_over_group: Option<(PlateCacheKey, wgpu::BindGroup)>,
     pub(crate) sprite_glow_pipeline: Deferred<wgpu::RenderPipeline>,
     pub(crate) msdf_pipeline: Sampled<wgpu::RenderPipeline>,
     pub(crate) sprite_fx_layout: wgpu::BindGroupLayout,

@@ -77,4 +77,4 @@ pub struct CameraRail {
 }
 ```
 
-<sub>Module `camera` line 503</sub>
+<sub>Module `camera` line 517</sub>

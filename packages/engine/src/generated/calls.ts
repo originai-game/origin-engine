@@ -1033,6 +1033,7 @@ export const og = Object.freeze({
     play: (world: { readonly id: number }, flow: number): unknown => decodeWire(abi().og_flow_play(world.id, flow)),
     pause: (world: { readonly id: number }, flow: number): unknown => decodeWire(abi().og_flow_pause(world.id, flow)),
     setSpeed: (world: { readonly id: number }, flow: number, speed: number): unknown => decodeWire(abi().og_flow_set_speed(world.id, flow, speed)),
+    setFit: (world: { readonly id: number }, flow: number, fit: string): unknown => decodeWire(abi().og_flow_set_fit(world.id, flow, fit)),
     seek: (world: { readonly id: number }, flow: number, time: number): unknown => decodeWire(abi().og_flow_seek(world.id, flow, time)),
     inspect: (world: { readonly id: number }, flow: number, hotspot: string): unknown => decodeWire(abi().og_flow_inspect(world.id, flow, hotspot)),
     gesture: (world: { readonly id: number }, flow: number, desc?: unknown): unknown => decodeWire(abi().og_flow_gesture(world.id, flow, encodeWireOpt(desc))),

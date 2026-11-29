@@ -26,6 +26,9 @@ pub struct ProjectStartupFlow {
     /// Who draws the flow; omitted means engine.
     #[og::optional]
     pub screen: ProjectFlowScreen,
+    /// How the flow's video plate fits the viewport (`cover` default, or `contain`).
+    #[og::optional]
+    pub fit: BackgroundFit,
 }
 
 /// Checked project.ts startup data for CreateOptions.project on both hosts. Not project source text or the full manifest. Omitted simulation fields retain GameDesc defaults; conflicting explicit values refuse creation.

@@ -156,11 +156,91 @@ impl Renderer {
         for s in &particle_frame.systems {
             self.sprite_group(s.texture);
         }
-        // The camera's background texture's (pass_main.rs draws it).
-        if let Some(t) = scene.frame.plate
-            && t.index() < self.cache.textures.len()
-        {
-            self.sprite_group(Some(t));
+        // Under-scene and over-scene video / camera plates (plate.wgsl, drawn in pass_main.rs).
+        let bg = match scene.lighting.environment.background {
+            Background::Color(c) => [c.x, c.y, c.z, 1.0],
+            _ => [0.0, 0.0, 0.0, 1.0],
+        };
+        let aspect = self.width as f32 / self.height.max(1) as f32;
+        self.prepare_plate(scene.frame.plate, false, aspect, bg);
+        self.prepare_plate(scene.frame.plate_over, true, aspect, bg);
+    }
+
+    fn prepare_plate(&mut self, plate: Option<FramePlate>, over: bool, aspect: f32, bg: [f32; 4]) {
+        let Some(p) = plate.filter(FramePlate::active) else {
+            return;
+        };
+        let valid = |t: Option<TextureHandle>| -> Option<usize> {
+            t.map(TextureHandle::index)
+                .filter(|&i| i < self.cache.textures.len())
+        };
+        let cur_idx = valid(p.texture);
+        let prev_idx = valid(p.previous);
+        if cur_idx.is_none() && prev_idx.is_none() {
+            return;
         }
+        let rev = |idx: Option<usize>| -> u64 {
+            idx.and_then(|i| self.cache.texture_revisions.get(i).copied())
+                .unwrap_or(0)
+        };
+        let nearest = cur_idx
+            .or(prev_idx)
+            .and_then(|i| self.cache.filters.get(i).copied())
+            .is_some_and(TextureFilter::is_nearest);
+        let key: PlateCacheKey = (cur_idx, prev_idx, rev(cur_idx), rev(prev_idx), nearest);
+        let u = PlateUniform {
+            params: [
+                p.mix.clamp(0.0, 1.0),
+                f32::from(p.fit == PlateFit::Contain),
+                f32::from(cur_idx.is_some()),
+                f32::from(prev_idx.is_some()),
+            ],
+            flags: [f32::from(p.alpha), aspect, 0.0, 0.0],
+            bg,
+        };
+        let uniform_buf = if over {
+            &self.sprite.plate_over_uniform
+        } else {
+            &self.sprite.plate_under_uniform
+        };
+        crate::traffic::write_buffer(&self.queue, uniform_buf, 0, bytemuck::bytes_of(&u));
+        let cached = if over {
+            &mut self.sprite.plate_over_group
+        } else {
+            &mut self.sprite.plate_under_group
+        };
+        if cached.as_ref().is_some_and(|(k, _)| *k == key) {
+            return;
+        }
+        let cur_view = cur_idx.map_or(&self.default_white, |i| &self.cache.textures[i].view);
+        let prev_view = prev_idx.map_or(&self.default_white, |i| &self.cache.textures[i].view);
+        let sampler = if nearest {
+            &self.sprite.sprite_sampler_nearest
+        } else {
+            &self.sprite.sprite_sampler
+        };
+        let group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(if over { "plate over" } else { "plate under" }),
+            layout: &self.sprite.plate_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(cur_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(prev_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: uniform_buf.as_entire_binding(),
+                },
+            ],
+        });
+        *cached = Some((key, group));
     }
 }

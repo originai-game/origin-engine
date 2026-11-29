@@ -4130,6 +4130,12 @@ pub fn og_flow_set_speed(env: Env, world: u32, flow: f64, speed: f64) -> crate::
     <Host as FlowApi>::og_flow_set_speed(&Host, world, flow, speed)
 }
 
+#[napi(js_name = "og_flow_set_fit")]
+pub fn og_flow_set_fit(env: Env, world: u32, flow: f64, fit: String) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as FlowApi>::og_flow_set_fit(&Host, world, flow, fit)
+}
+
 #[napi(js_name = "og_flow_seek")]
 pub fn og_flow_seek(env: Env, world: u32, flow: f64, time: f64) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);

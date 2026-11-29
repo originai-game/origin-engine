@@ -172,11 +172,13 @@ pub struct QteView {
 pub struct FlowView {
     /// The flow.
     pub flow: Entity,
+    /// The dialogue name (`StoryAsset.name`, for og.flow.chart).
+    pub dialogue: String,
     /// The flow node playing.
     pub node: String,
     /// Its segment's asset id.
     pub segment: String,
-    /// The current deck's picture (its og.VideoPlayer.texture): put it on a full-screen sprite or image. 0 while its footage plays under the scene (a video track's `layer under`), which og.Camera.backgroundTexture shows.
+    /// The current deck's picture (its og.VideoPlayer.texture). The main render pipeline composites active flow footage directly before Tonemap and Stylise so the project's look applies to footage and live scenes alike. 0 while its footage plays under the scene (`layer under`).
     pub texture: Texture,
     /// Seconds into the segment.
     #[og::unit(s)]
@@ -214,6 +216,8 @@ pub struct FlowView {
     /// Presentation-only: 0 to 1 download progress for the current stream's next needed chunk.
     #[og::unit(ratio)]
     pub bufferProgress: f32,
+    /// Presentation-only: current viewport fit (`cover` or `contain`, from `project.ts` `flow.fit` or `og.flow.setFit`).
+    pub fit: BackgroundFit,
     /// The last chapter entered.
     pub chapter: String,
     /// The ending reached, once ended.
@@ -519,6 +523,18 @@ pub fn setSpeed(
     flow: Entity,
     /// Playback speed multiplier (0.25 to 4.0).
     speed: f32,
+) -> Result<Void> {
+}
+
+/// Presentation-only: set how this flow's video plate fits the viewport (`cover` crops to fill; `contain` letterboxes cleanly). Never affects simulation ticks or world hashes.
+#[og::returns("Refused for an entity that is no flow or an unknown fit.")]
+pub fn setFit(
+    /// The world.
+    world: World,
+    /// The flow.
+    flow: Entity,
+    /// Viewport fit mode (`cover` or `contain`).
+    fit: BackgroundFit,
 ) -> Result<Void> {
 }
 

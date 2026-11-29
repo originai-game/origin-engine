@@ -431,7 +431,7 @@ pub struct VideoKey {
 /// Where the footage of a timeline's own video track is shown.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum VideoLayer {
-    /// Over the frame, drawn by the game's UI (FlowPicture): the default.
+    /// Over the scene in the main render pipeline before Tonemap and Stylise (the default).
     #[default]
     Over,
     /// Behind the scene, as og.Camera.backgroundTexture while it plays: a

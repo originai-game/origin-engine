@@ -101,14 +101,25 @@ export function FlowScreen(props: FlowScreenProps) {
     const flow = props.flow ?? og.flow.current(world);
     return flow === null ? null : og.flow.view(world, flow);
   });
+  let appliedFitFlow: Entity | null = null;
+  let appliedFit: "cover" | "contain" | null = null;
+  const syncFit = (v: FlowView | null): "cover" | "contain" => {
+    if (v && props.fit !== undefined && (v.flow !== appliedFitFlow || props.fit !== appliedFit)) {
+      appliedFitFlow = v.flow;
+      appliedFit = props.fit;
+      void og.flow.setFit(world, v.flow, props.fit);
+    }
+    return props.fit ?? v?.fit ?? "cover";
+  };
   const captions = createMemo(() => (clock(), og.timeline.captions(world)));
   const videoBox = createMemo((): VideoBox => {
     const v = view();
+    const fit = syncFit(v);
     if (!v || v.videoWidth <= 0 || v.videoHeight <= 0) {
       return { left: 0, top: 0, width: 1, height: 1 };
     }
     const vp = og.ui.viewport(world);
-    return computeVideoBox(vp.width, vp.height, v.videoWidth, v.videoHeight, props.fit ?? "cover");
+    return computeVideoBox(vp.width, vp.height, v.videoWidth, v.videoHeight, fit);
   });
   const wantsGesture = createMemo(() =>
     Boolean(view()?.qtes.some((q) => (q.kind === "swipe" || q.kind === "drag") && !q.done)),
@@ -136,10 +147,11 @@ export function FlowScreen(props: FlowScreenProps) {
 
   return (
     <View class="absolute inset-0 scheme-dark pointer-events-none">
+      {/* Footage itself draws in the main render pipeline before Tonemap and Stylise
+          so the project's look styles video and live scenes alike; FlowPicture keeps
+          the Skip overlay (and standalone callers may still pass `picture`). */}
       <FlowPicture
-        picture={view()?.texture ?? 0}
-        previous={view()?.previous ?? 0}
-        mix={view()?.mix ?? 1}
+        picture={0}
         fit={props.fit}
         onSkip={props.onSkip}
       />

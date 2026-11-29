@@ -27,6 +27,7 @@ export const WorldOriginPlane = ((value = "xz" as Api.WorldOriginPlane, options)
 export { MAX_POINTERS, MAX_GAMEPADS } from "./consts.ts";
 
 // camera
+export const BackgroundFit = ((value = "cover" as Api.BackgroundFit, options) => spec("BackgroundFit", value, options)) as typeof Api.BackgroundFit;
 export const CameraLensMode = ((value = "artistic" as Api.CameraLensMode, options) => spec("CameraLensMode", value, options)) as typeof Api.CameraLensMode;
 export const CameraGateFit = ((value = "vertical" as Api.CameraGateFit, options) => spec("CameraGateFit", value, options)) as typeof Api.CameraGateFit;
 export const CameraExposureMode = ((value = "artistic" as Api.CameraExposureMode, options) => spec("CameraExposureMode", value, options)) as typeof Api.CameraExposureMode;

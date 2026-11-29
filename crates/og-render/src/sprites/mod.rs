@@ -476,9 +476,13 @@ fn bent_shadow(
     })
 }
 
+/// Full-screen under/over video & camera plate shader (`fullscreen.wgsl` + `plate.wgsl`).
+pub(crate) const PLATE_WGSL: &str = wgsl_library!("fullscreen.wgsl", "plate.wgsl");
+
 /// The batch's modules for [`crate::shader_sources`]: a label and its WGSL.
 pub(crate) fn shader_sources(add: &mut dyn FnMut(&str, String)) {
     add("sprite", crate::sprite_source());
+    add("plate", PLATE_WGSL.to_string());
     // A sprite drawn with a material shader: every hook, parameters and
     // the sprite-only `sprite_texel` (sprite_hooks.rs).
     let example = crate::sprite_hooks::example();

@@ -173,8 +173,9 @@ impl Renderer {
         let scene_water: &[Water] = &scene.world.water;
 
         let (aspect, temporal, camera, cam, view_frustum) = self.prepare_frame_camera(scene);
-        let taa = self.info.antialias == Antialias::Taa;
-        let smaa_t2x = self.info.antialias == Antialias::SmaaT2x;
+        let opaque_over = self.has_opaque_plate_over(scene);
+        let taa = self.info.antialias == Antialias::Taa && !opaque_over;
+        let smaa_t2x = self.info.antialias == Antialias::SmaaT2x && !opaque_over;
         let (volumetric_fog, frame_fog, underwater, reflections) = self.prepare_frame_reflections(
             scene,
             scene_water,
@@ -331,8 +332,13 @@ impl Renderer {
                 Background::Procedural { .. } => self.sky.sky_look_pipeline.start(),
                 Background::Color(_) => {}
             }
-            if scene.frame.plate.is_some() {
+            if scene.frame.plate.is_some_and(|p| p.active()) {
+                self.sprite.sprite_cover_pipeline.start();
                 self.sprite.plate_pipeline.start();
+            }
+            if scene.frame.plate_over.is_some_and(|p| p.active()) {
+                self.sprite.sprite_cover_pipeline.start();
+                self.sprite.plate_over_pipeline.start();
             }
         }
         self.post.start(self.history.taa_history.is_some());
@@ -911,7 +917,7 @@ impl Renderer {
                 post_fx,
                 scene,
                 untonemapped: arenas.sprite_frame.untonemapped
-                    || self.plate_group(scene).is_some()
+                    || self.has_plate(scene)
                     || self.authored_environment(scene),
                 ao: effects.ao,
                 gi: effects.gi,

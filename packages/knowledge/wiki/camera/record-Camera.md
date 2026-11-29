@@ -57,7 +57,8 @@ Token `og.Camera`, registered under the schema name `og.Camera`; its value type 
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `background` | `Color` | `{ r: 0.00699, g: 0.00803, b: 0.01096 }` | — | — | — | The clear colour, as three.js Scene.background. The default is the brand ink #14161b in linear RGB. |
-| `backgroundTexture` | `Texture` | `0` | — | — | — | A texture behind the scene in background's place, cropped to cover the view, as three.js Scene.background with a texture: a video plate (og.VideoPlayer.texture, or a video track's `layer under`). Drawn as it is: no exposure, bloom or tone curve touches it, and auto exposure ignores it. 0: none. |
+| `backgroundTexture` | `Texture` | `0` | — | — | — | Texture behind the scene in background's place, fitted by backgroundFit (a video plate, og.VideoPlayer.texture, or `layer under`). Unexposed and untonemapped (auto exposure ignores it), while colour grading, post effects and Stylise apply. 0: none. |
+| `backgroundFit` | `BackgroundFit` | `"cover"` | — | — | — | How backgroundTexture fits the viewport: `cover` crops to fill (default); `contain` fits whole with Camera.background bars. |
 | `exposure` | `number` | `1` | 0 … 16 | — | tunable | Exposure before tone mapping, as three.js toneMappingExposure. |
 
 #### Shake
@@ -193,8 +194,10 @@ pub struct Camera {
     /// The clear colour, as three.js Scene.background. The default is the brand ink #14161b in linear RGB.
     #[og::default(0.00699, 0.00803, 0.01096)]
     pub background: Color,
-    /// A texture behind the scene in background's place, cropped to cover the view, as three.js Scene.background with a texture: a video plate (og.VideoPlayer.texture, or a video track's `layer under`). Drawn as it is: no exposure, bloom or tone curve touches it, and auto exposure ignores it. 0: none.
+    /// Texture behind the scene in background's place, fitted by backgroundFit (a video plate, og.VideoPlayer.texture, or `layer under`). Unexposed and untonemapped (auto exposure ignores it), while colour grading, post effects and Stylise apply. 0: none.
     pub backgroundTexture: Texture,
+    /// How backgroundTexture fits the viewport: `cover` crops to fill (default); `contain` fits whole with Camera.background bars.
+    pub backgroundFit: BackgroundFit,
     /// Exposure before tone mapping, as three.js toneMappingExposure.
     #[og::default(1)]
     #[og::min(0)]
@@ -286,7 +289,7 @@ pub struct Camera {
 }
 ```
 
-<sub>Module `camera` line 5</sub>
+<sub>Module `camera` line 17</sub>
 
 <a id="member-Camera-lookAt"></a>
 
@@ -315,7 +318,7 @@ pub fn lookAt(
 }
 ```
 
-<sub>Module `camera` line 192</sub>
+<sub>Module `camera` line 206</sub>
 
 <a id="member-Camera-worldToScreen"></a>
 
@@ -350,7 +353,7 @@ pub fn worldToScreen(
 }
 ```
 
-<sub>Module `camera` line 198</sub>
+<sub>Module `camera` line 212</sub>
 
 <a id="member-Camera-screenToRay"></a>
 
@@ -382,4 +385,4 @@ pub fn screenToRay(
 }
 ```
 
-<sub>Module `camera` line 208</sub>
+<sub>Module `camera` line 222</sub>

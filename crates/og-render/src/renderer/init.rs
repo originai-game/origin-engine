@@ -239,6 +239,7 @@ impl Renderer {
             fresh.sprite.sprite_untonemapped_pipeline = self.sprite.sprite_untonemapped_pipeline;
             fresh.sprite.sprite_cover_pipeline = self.sprite.sprite_cover_pipeline;
             fresh.sprite.plate_pipeline = self.sprite.plate_pipeline;
+            fresh.sprite.plate_over_pipeline = self.sprite.plate_over_pipeline;
             fresh.sprite.sprite_glow_pipeline = self.sprite.sprite_glow_pipeline;
             fresh.sprite.msdf_pipeline = self.sprite.msdf_pipeline;
             fresh.strips.ribbon_pipelines = self.strips.ribbon_pipelines;
@@ -546,13 +547,36 @@ impl Renderer {
             off,
             samples,
         });
+        // Dual-slot video / camera plate bind group layout and uniforms (plate.wgsl).
+        let plate_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("plate"),
+            entries: &[
+                tex2d(0),
+                tex2d(1),
+                sampler_entry(2, wgpu::SamplerBindingType::Filtering),
+                uniform_entry(3, wgpu::ShaderStages::FRAGMENT),
+            ],
+        });
+        let plate_uniform = |label| {
+            crate::traffic::create_buffer(
+                &device,
+                &wgpu::BufferDescriptor {
+                    label: Some(label),
+                    size: std::mem::size_of::<PlateUniform>() as u64,
+                    usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                },
+            )
+        };
+        let plate_under_uniform = plate_uniform("plate under");
+        let plate_over_uniform = plate_uniform("plate over");
         // The sprites' pipelines (init/sprite_pipelines.rs).
         let sprite_pipelines = Self::sprite_pipelines(SpritePipelinesInputs {
             device: &device,
             sprite_pl: &sprite_pl,
             plate_pl: &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("plate"),
-                bind_group_layouts: &[Some(&frame_layout), Some(&sprite_layout)],
+                bind_group_layouts: &[Some(&frame_layout), Some(&plate_layout)],
                 immediate_size: 0,
             }),
             sprite_shader: &sprite_shader,
@@ -778,8 +802,13 @@ impl Renderer {
             sprite: SpriteState::new(
                 sprite_pipelines,
                 (sprite_sampler, sprite_sampler_nearest),
-                (sprite_layout, sprite_fx_layout),
-                (sprite_fx_buffer, sprite_buffer),
+                (sprite_layout, sprite_fx_layout, plate_layout),
+                (
+                    sprite_fx_buffer,
+                    sprite_buffer,
+                    plate_under_uniform,
+                    plate_over_uniform,
+                ),
                 white_sprite_group,
                 flags,
                 sprite_shader,

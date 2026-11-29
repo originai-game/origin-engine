@@ -125,6 +125,9 @@ macro_rules! __og_host_bindings_story {
             fn og_flow_set_speed(&self, world: u32, flow: f64, speed: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_flow_set_speed(world, flow, speed))
             }
+            fn og_flow_set_fit(&self, world: u32, flow: f64, fit: String) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_flow_set_fit(world, flow, fit))
+            }
             fn og_flow_seek(&self, world: u32, flow: f64, time: f64) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_flow_seek(world, flow, time))
             }

@@ -12,6 +12,7 @@ The dialogue started before GameDesc.start; no source code or pack metadata.
 |---|---|---|---|---|---|---|
 | `dialogue` | `string` | `""` | — | — | — | The dialogue's physical cooked ID, resolved by og project from its checked project ref. |
 | `screen` | `ProjectFlowScreen` | `"engine"` | — | — | optional | Who draws the flow; omitted means engine. |
+| `fit` | `BackgroundFit` | `"cover"` | — | — | optional | How the flow's video plate fits the viewport (`cover` default, or `contain`). |
 
 ```rust
 /// The dialogue started before GameDesc.start; no source code or pack metadata.
@@ -21,6 +22,9 @@ pub struct ProjectStartupFlow {
     /// Who draws the flow; omitted means engine.
     #[og::optional]
     pub screen: ProjectFlowScreen,
+    /// How the flow's video plate fits the viewport (`cover` default, or `contain`).
+    #[og::optional]
+    pub fit: BackgroundFit,
 }
 ```
 

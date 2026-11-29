@@ -8,7 +8,7 @@ Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingC
 
 - **TypeScript**: functions are the namespace `og.camera`; components, resources and events are tokens on `og`.
 - **Publish builds**: kept (members may override).
-- **Core** (what most games use): `og.Camera`, `og.Follow2D`, `og.camera.shake`; 20 more are advanced (`og api show camera --all`).
+- **Core** (what most games use): `og.Camera`, `og.Follow2D`, `og.camera.shake`; 22 more are advanced (`og api show camera --all`).
 - **Index**: [every module](index.md).
 
 ```rust
@@ -24,6 +24,8 @@ Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingC
 
 | Name | Kind | Signature | Summary |
 |---|---|---|---|
+| [`BackgroundFit`](camera/type-BackgroundFit.md) | enum |  | How a camera or flow video plate fits the viewport. |
+| [`BackgroundFit()`](#column-BackgroundFit) | column kind |  | A BackgroundFit field: the variant's index. |
 | [`og.Camera`](camera/record-Camera.md) | resource |  | The camera the frame is rendered from. |
 | [`CameraLensMode`](camera/type-CameraLensMode.md) | enum |  | The source of a perspective camera's projection and optical effects. |
 | [`CameraLensMode()`](#column-CameraLensMode) | column kind |  | A CameraLensMode field. |
@@ -50,14 +52,23 @@ Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingC
 
 ## Column kinds
 
-Each is a factory, `CameraLensMode(value?, options?)`, that makes one field of a component or resource layout.
+Each is a factory, `BackgroundFit(value?, options?)`, that makes one field of a component or resource layout.
 
 | Column | Value | Typed array | Stride | Doc |
 |---|---|---|---|---|
+| <a id="column-BackgroundFit"></a>`BackgroundFit` | `BackgroundFit` | `Uint32Array` | 1 | A BackgroundFit field: the variant's index. |
 | <a id="column-CameraLensMode"></a>`CameraLensMode` | `CameraLensMode` | `Uint32Array` | 1 | A CameraLensMode field. |
 | <a id="column-CameraGateFit"></a>`CameraGateFit` | `CameraGateFit` | `Uint32Array` | 1 | A CameraGateFit field. |
 | <a id="column-CameraExposureMode"></a>`CameraExposureMode` | `CameraExposureMode` | `Uint32Array` | 1 | A CameraExposureMode field. |
 | <a id="column-CameraLensStatus"></a>`CameraLensStatus` | `CameraLensStatus` | `Uint32Array` | 1 | A CameraLensStatus field. |
+
+```rust
+/// A BackgroundFit field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = BackgroundFit)]
+pub struct BackgroundFit;
+```
+
+<sub>Module `camera` line 13</sub>
 
 ```rust
 /// A CameraLensMode field.
@@ -65,7 +76,7 @@ Each is a factory, `CameraLensMode(value?, options?)`, that makes one field of a
 pub struct CameraLensMode;
 ```
 
-<sub>Module `camera` line 227</sub>
+<sub>Module `camera` line 241</sub>
 
 ```rust
 /// A CameraGateFit field.
@@ -73,7 +84,7 @@ pub struct CameraLensMode;
 pub struct CameraGateFit;
 ```
 
-<sub>Module `camera` line 243</sub>
+<sub>Module `camera` line 257</sub>
 
 ```rust
 /// A CameraExposureMode field.
@@ -81,7 +92,7 @@ pub struct CameraGateFit;
 pub struct CameraExposureMode;
 ```
 
-<sub>Module `camera` line 257</sub>
+<sub>Module `camera` line 271</sub>
 
 ```rust
 /// A CameraLensStatus field.
@@ -89,7 +100,7 @@ pub struct CameraExposureMode;
 pub struct CameraLensStatus;
 ```
 
-<sub>Module `camera` line 273</sub>
+<sub>Module `camera` line 287</sub>
 
 ## Constants
 
@@ -102,4 +113,4 @@ pub struct CameraLensStatus;
 pub const MAX_CAMERA_COC_SOURCES: u32 = 4;
 ```
 
-<sub>Module `camera` line 278</sub>
+<sub>Module `camera` line 292</sub>

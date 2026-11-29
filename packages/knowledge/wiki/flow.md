@@ -54,6 +54,7 @@ og.flow moves the conversation between segments and prepares those it may lead t
 | [`og.flow.play`](flow/fn-play.md) | function | `(world: World, flow: Entity): Result<void>` | Play a paused flow from where it is. |
 | [`og.flow.pause`](flow/fn-pause.md) | function | `(world: World, flow: Entity): Result<void>` | Hold a flow on its frame (a pause menu); its window's time holds too. |
 | [`og.flow.setSpeed`](flow/fn-setSpeed.md) | function | `(world: World, flow: Entity, speed: number): Result<void>` | Set playback speed (0.25 to 4.0) for the flow's active segment (fast-forward / slow-motion). |
+| [`og.flow.setFit`](flow/fn-setFit.md) | function | `(world: World, flow: Entity, fit: BackgroundFit): Result<void>` | Presentation-only: set how this flow's video plate fits the viewport (`cover` crops to fill; `contain` letterboxes cleanly). |
 | [`og.flow.seek`](flow/fn-seek.md) | function | `(world: World, flow: Entity, time: number): Result<void>` | Seek within the current segment (0 to its cut time, e.g., -5s rewind). |
 | [`og.flow.inspect`](flow/fn-inspect.md) | function | `(world: World, flow: Entity, hotspot: string): Result<void>` | Trigger an active `inspect` hotspot by id without cutting: marks it inspected and sends og.FlowInspected. |
 | [`og.flow.gesture`](flow/fn-gesture.md) | function | `(world: World, flow: Entity, desc?: FlowGestureDesc): Result<void>` | Feed a deterministic swipe or drag gesture into active QTEs (mobile touch support). |

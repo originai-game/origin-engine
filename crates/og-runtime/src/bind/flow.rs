@@ -108,6 +108,8 @@ pub(super) struct Node {
     pub poster: u64,
     pub video_width: u32,
     pub video_height: u32,
+    /// Whether the segment's first video carries an alpha channel (`alpha: true`).
+    pub video_alpha: bool,
     pub open: f32,
     pub lock: f32,
     pub cut: f32,
@@ -165,10 +167,17 @@ pub(super) struct Prepared {
 #[derive(Clone, Debug, Default)]
 struct Shown {
     conversation: u32,
+    dialogue: String,
     deck: u64,
     previous_deck: u64,
     has_picture: bool,
     prev_has_picture: bool,
+    under: bool,
+    prev_under: bool,
+    under_texture: u64,
+    prev_under_texture: u64,
+    alpha: bool,
+    prev_alpha: bool,
     live_handoff: bool,
     node: String,
     segment: String,
@@ -218,6 +227,8 @@ pub(crate) struct Rt {
     saved: Saved,
     /// Cached per-flow views rebuilt every tick and on restore.
     views: BTreeMap<u64, Shown>,
+    /// Presentation-only viewport fit overrides per flow (`og.flow.setFit`).
+    fits: BTreeMap<u64, og_render::PlateFit>,
     warned: BTreeSet<String>,
 }
 
@@ -382,6 +393,7 @@ fn prepare(
         let poster = vinfo.as_ref().map_or(0, |v| v.poster);
         let video_width = vinfo.as_ref().map_or(0, |v| v.width);
         let video_height = vinfo.as_ref().map_or(0, |v| v.height);
+        let video_alpha = vinfo.as_ref().is_some_and(|v| v.alpha);
         p.nodes.insert(
             id,
             Node {
@@ -393,6 +405,7 @@ fn prepare(
                 poster,
                 video_width,
                 video_height,
+                video_alpha,
                 open: s.open,
                 lock: s.lock,
                 cut: s.cut,
@@ -568,6 +581,7 @@ pub fn og_flow_start(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
         flow.to_bits(),
         Shown {
             conversation,
+            dialogue: d.dialogue.clone(),
             deck: first,
             pending: -1,
             paused: d.paused,
@@ -577,6 +591,29 @@ pub fn og_flow_start(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
         },
     );
     Ok(json!(flow.to_bits() as f64))
+}
+
+fn project_fit(eng: &Engine) -> og_render::PlateFit {
+    let fit = eng
+        .state
+        .borrow()
+        .project
+        .as_ref()
+        .and_then(|p| p.flow.as_ref())
+        .and_then(|f| f.fit);
+    if fit == Some(crate::host::wire::BackgroundFit::Contain) {
+        og_render::PlateFit::Contain
+    } else {
+        og_render::PlateFit::Cover
+    }
+}
+
+fn flow_fit(eng: &Engine, st: &ModuleState, key: u64) -> og_render::PlateFit {
+    lock(st)
+        .fits
+        .get(&key)
+        .copied()
+        .unwrap_or_else(|| project_fit(eng))
 }
 
 /// Rebuilds `Rt::views` from live ECS entities immediately after a world
@@ -620,29 +657,35 @@ pub(crate) fn after_restore(eng: &Engine, world: &World) {
             .ok()
             .and_then(|b| tr.1.read::<record::Timeline>(&b).ok())
             .map_or(0.0, |t| t.time);
-        let deck_pic = |deck: Entity| -> (u64, bool) {
+        // (over_tex, has_over, under_tex, under, alpha)
+        let deck_pic = |deck: Entity| -> (u64, bool, u64, bool, bool) {
             let held = world
                 .get_bytes(deck, dr.0)
                 .ok()
                 .and_then(|b| dr.1.read::<record::FlowDeck>(&b).ok());
-            let has = held
-                .and_then(|d| prep.as_ref()?.nodes.get(&d.node))
-                .is_some_and(|n| !n.under && n.first.is_some());
-            if !has {
-                return (0, false);
+            let Some(n) = held.and_then(|d| prep.as_ref()?.nodes.get(&d.node)) else {
+                return (0, false, 0, false, false);
+            };
+            if n.first.is_none() {
+                return (0, false, 0, n.under, false);
             }
             let tex = world
                 .get_bytes(deck, pr.0)
                 .ok()
                 .and_then(|b| pr.1.read::<record::VideoPlayer>(&b).ok())
                 .map_or(0, |p| p.texture);
-            (tex, true)
+            if n.under {
+                (0, false, tex, true, n.video_alpha)
+            } else {
+                (tex, true, 0, false, n.video_alpha)
+            }
         };
-        let (texture, has_picture) = deck_pic(cur_deck);
-        let (previous_texture, prev_has_picture) = match previous(&flow) {
-            Some(p) => deck_pic(p),
-            None => (0, false),
-        };
+        let (texture, has_picture, under_texture, under, alpha) = deck_pic(cur_deck);
+        let (previous_texture, prev_has_picture, prev_under_texture, prev_under, prev_alpha) =
+            match previous(&flow) {
+                Some(p) => deck_pic(p),
+                None => (0, false, 0, false, false),
+            };
         let mix = if flow.dissolve_left > 0 && flow.dissolve > 0 {
             1.0 - flow.dissolve_left as f32 / flow.dissolve as f32
         } else {
@@ -663,10 +706,17 @@ pub(crate) fn after_restore(eng: &Engine, world: &World) {
             key,
             Shown {
                 conversation: flow.conversation,
+                dialogue: dialogue.unwrap_or_default(),
                 deck: flow.current,
                 previous_deck: flow.previous,
                 has_picture,
                 prev_has_picture,
+                under,
+                prev_under,
+                under_texture,
+                prev_under_texture,
+                alpha,
+                prev_alpha,
                 live_handoff: false,
                 node: node.map(|n| n.title.clone()).unwrap_or_default(),
                 segment: node.map(|n| n.segment.clone()).unwrap_or_default(),
@@ -710,6 +760,122 @@ pub(crate) fn after_restore(eng: &Engine, world: &World) {
         );
     }
     lock(&st).views = views;
+}
+
+/// Populates `rs.scene.frame.plate` (`layer under`) and `rs.scene.frame.plate_over`
+/// (`layer over`) from the active `og.Flow` so video footage and dissolves pass
+/// through the main render pipeline's Tonemap, PostEffects and Stylise.
+// A guarded entry into the engine's `story` module (wasm-modules.json).
+#[inline(never)]
+pub(crate) fn extract_plates(
+    eng: &Engine,
+    world: &World,
+    rs: &mut crate::present::extract::RenderState,
+) {
+    let st = eng.modules.flow.clone();
+    let (s, fit_override) = {
+        let rt = lock(&st);
+        if rt.views.is_empty() {
+            return;
+        }
+        let chosen = rt
+            .saved
+            .declared
+            .filter(|k| rt.views.contains_key(k))
+            .or_else(|| rt.views.keys().next().copied());
+        let Some(k) = chosen else { return };
+        let Some(s) = rt.views.get(&k).cloned() else {
+            return;
+        };
+        (s, rt.fits.get(&k).copied())
+    };
+    let fit = fit_override.unwrap_or_else(|| project_fit(eng));
+    let live_tex = |deck_bits: u64| -> u64 {
+        if deck_bits == 0 {
+            return 0;
+        }
+        let Ok(id) = world.id_by_name(PLAYER) else {
+            return 0;
+        };
+        let Some(l) = eng.state.borrow().layouts.get(PLAYER).cloned() else {
+            return 0;
+        };
+        world
+            .get_bytes(Entity::from_bits(deck_bits), id)
+            .ok()
+            .and_then(|b| l.read::<record::VideoPlayer>(&b).ok())
+            .map_or(0, |p| p.texture)
+    };
+    let resolve = |h: u64| -> Option<og_render::TextureHandle> {
+        if h == 0 {
+            return None;
+        }
+        let idx = crate::world::assets::index_of(h as f64)?;
+        rs.textures.get(idx).copied()
+    };
+
+    // Over-scene plate (pure interactive film, keyed foreground video, or video <-> live dissolve).
+    let mut cur_over = s.texture;
+    if cur_over == 0 && s.has_picture {
+        cur_over = live_tex(s.deck);
+    }
+    let mut prev_over = s.previous;
+    if prev_over == 0 && s.prev_has_picture && s.previous_deck != 0 {
+        prev_over = live_tex(s.previous_deck);
+    }
+    let mut mix = s.mix;
+    let mut over_alpha = (cur_over != 0 && s.alpha) || (prev_over != 0 && s.prev_alpha);
+    if s.live_handoff
+        && cur_over == 0
+        && prev_over != 0
+        && crate::bind::timeline::scene_pending(eng.id, s.deck)
+    {
+        cur_over = prev_over;
+        prev_over = 0;
+        mix = 1.0;
+        over_alpha = s.prev_alpha;
+    }
+    let over_cur = resolve(cur_over);
+    let over_prev = resolve(prev_over);
+
+    // Under-scene plate (supports dual-slot dissolve between `layer under` segments).
+    let mut cur_under = s.under_texture;
+    if cur_under == 0 && s.under {
+        cur_under = live_tex(s.deck);
+    }
+    let mut prev_under = s.prev_under_texture;
+    if prev_under == 0 && s.prev_under && s.previous_deck != 0 {
+        prev_under = live_tex(s.previous_deck);
+    }
+    let under_cur = resolve(cur_under);
+    let under_prev = resolve(prev_under);
+    if under_cur.is_some() || (under_prev.is_some() && s.mix < 1.0) {
+        // When dissolving across layers (`layer over` <-> `layer under`), the over-scene
+        // plate already fades with `mix`, so keep the under-scene plate at full strength
+        // instead of double-fading it against the background clear colour.
+        let under_mix = match (under_cur.is_some(), under_prev.is_some()) {
+            (true, false) if over_prev.is_some() => 1.0,
+            (false, true) if over_cur.is_some() => 0.0,
+            _ => s.mix,
+        };
+        rs.scene.frame.plate = Some(og_render::FramePlate {
+            texture: under_cur,
+            previous: under_prev,
+            mix: under_mix,
+            fit,
+            alpha: (under_cur.is_some() && s.alpha) || (under_prev.is_some() && s.prev_alpha),
+        });
+    }
+
+    if over_cur.is_some() || (over_prev.is_some() && mix < 1.0) {
+        rs.scene.frame.plate_over = Some(og_render::FramePlate {
+            texture: over_cur,
+            previous: over_prev,
+            mix,
+            fit,
+            alpha: over_alpha,
+        });
+    }
 }
 
 // ── og.flow.view and the ops ─────────────────────────────────────────────────
@@ -758,7 +924,12 @@ fn live_deck_texture(eng: &Engine, deck_bits: u64) -> u64 {
 pub fn og_flow_view(world: u32, flow: f64) -> Option<FlowView> {
     let eng = engine(world).ok()?;
     let st = eng.modules.flow.clone();
-    let s = lock(&st).views.get(&(flow as u64)).cloned()?;
+    let key = flow as u64;
+    let s = lock(&st).views.get(&key).cloned()?;
+    let fit = match flow_fit(&eng, &st, key) {
+        og_render::PlateFit::Contain => crate::host::wire::BackgroundFit::Contain,
+        og_render::PlateFit::Cover => crate::host::wire::BackgroundFit::Cover,
+    };
     let mut texture = s.texture;
     if texture == 0 && s.has_picture {
         texture = live_deck_texture(&eng, s.deck);
@@ -803,7 +974,8 @@ pub fn og_flow_view(world: u32, flow: f64) -> Option<FlowView> {
         held: s.held || s.looping,
     });
     Some(FlowView {
-        flow: flow as u64,
+        flow: key,
+        dialogue: s.dialogue,
         node: s.node,
         segment: s.segment,
         texture,
@@ -823,6 +995,7 @@ pub fn og_flow_view(world: u32, flow: f64) -> Option<FlowView> {
         looping: s.looping,
         buffering,
         buffer_progress,
+        fit,
         chapter: s.chapter,
         ending: s.ending,
         ended: s.ended,
@@ -976,6 +1149,26 @@ pub fn og_flow_stop(world: u32, flow: f64) -> Result<(), String> {
 
 pub fn og_flow_set_speed(world: u32, flow: f64, speed: f64) -> Result<(), String> {
     queue(world, flow, Op::SetSpeed(speed as f32))
+}
+
+pub fn og_flow_set_fit(world: u32, flow: f64, fit: String) -> Result<(), String> {
+    let parsed = match fit.as_str() {
+        "cover" => og_render::PlateFit::Cover,
+        "contain" => og_render::PlateFit::Contain,
+        _ => {
+            return Err(format!(
+                "unknown BackgroundFit '{fit}': use 'cover' or 'contain'"
+            ));
+        }
+    };
+    let st = state(world)?;
+    let key = flow as u64;
+    let mut rt = lock(&st);
+    if !rt.views.contains_key(&key) {
+        return Err(format!("entity {key} is no flow (og.flow.start)"));
+    }
+    rt.fits.insert(key, parsed);
+    Ok(())
 }
 
 pub fn og_flow_seek(world: u32, flow: f64, time: f64) -> Result<(), String> {
@@ -2220,27 +2413,32 @@ fn tick(
     };
     let node = prep.nodes.get(&preview_node_id);
     let time = shows(ctx, &flow, advancing)?;
-    let picture = |deck: Entity| -> og_core::Result<(u64, bool)> {
+    // (over_tex, has_over, under_tex, under, alpha)
+    let picture = |deck: Entity| -> og_core::Result<(u64, bool, u64, bool, bool)> {
         let held = r
             .deck
             .1
             .read::<record::FlowDeck>(&ctx.get_bytes(deck, r.deck.0)?)
             .map_err(bad)?;
-        if prep
-            .nodes
-            .get(&held.node)
-            .is_some_and(|n| !n.under && n.first.is_some())
-        {
-            Ok((deck_state(ctx, r, deck)?.2, true))
+        let Some(n) = prep.nodes.get(&held.node) else {
+            return Ok((0, false, 0, false, false));
+        };
+        if n.first.is_none() {
+            return Ok((0, false, 0, n.under, false));
+        }
+        let tex = deck_state(ctx, r, deck)?.2;
+        if n.under {
+            Ok((0, false, tex, true, n.video_alpha))
         } else {
-            Ok((0, false))
+            Ok((tex, true, 0, false, n.video_alpha))
         }
     };
-    let (texture, has_picture) = picture(current(&flow))?;
-    let (previous_texture, prev_has_picture) = match previous(&flow) {
-        Some(p) => picture(p)?,
-        None => (0, false),
-    };
+    let (texture, has_picture, under_texture, under, alpha) = picture(current(&flow))?;
+    let (previous_texture, prev_has_picture, prev_under_texture, prev_under, prev_alpha) =
+        match previous(&flow) {
+            Some(p) => picture(p)?,
+            None => (0, false, 0, false, false),
+        };
     let inspected_set = lock(st).saved.inspected.get(&key).cloned();
     let (hotspots, qtes) = match prep.nodes.get(&flow.node) {
         Some(n) if !flow.ended => {
@@ -2259,10 +2457,17 @@ fn tick(
     Ok(Some((
         Shown {
             conversation: conv,
+            dialogue: dialogue.unwrap_or_default(),
             deck: flow.current,
             previous_deck: flow.previous,
             has_picture,
             prev_has_picture,
+            under,
+            prev_under,
+            under_texture,
+            prev_under_texture,
+            alpha,
+            prev_alpha,
             live_handoff,
             node: active_node.map(|n| n.title.clone()).unwrap_or_default(),
             segment: active_node.map(|n| n.segment.clone()).unwrap_or_default(),

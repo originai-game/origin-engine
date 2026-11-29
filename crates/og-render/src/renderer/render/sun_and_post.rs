@@ -128,9 +128,7 @@ impl Renderer {
             &post_fx,
             glow,
             god_rays.is_some(),
-            sprite_frame.untonemapped
-                || self.plate_group(scene).is_some()
-                || self.authored_environment(scene),
+            sprite_frame.untonemapped || self.has_plate(scene) || self.authored_environment(scene),
             taa,
             scene.frame.tick,
             self.history_size(),

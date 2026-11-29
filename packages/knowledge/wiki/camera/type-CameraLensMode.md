@@ -25,4 +25,4 @@ pub enum CameraLensMode {
 }
 ```
 
-<sub>Module `camera` line 219</sub>
+<sub>Module `camera` line 233</sub>

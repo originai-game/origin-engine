@@ -154,6 +154,7 @@ impl Renderer {
             };
             self.history.taa_history = Some(cam.view_proj);
         } else {
+            self.history.taa_history = None;
             self.history.taa_history_frames = 0;
         }
         // The main pass copied its lit image for the next frame's GI.

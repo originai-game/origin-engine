@@ -183,6 +183,9 @@ pub fn snapshot(root: &Path) -> Result<serde_json::Value, String> {
         {
             value["screen"] = screen.clone();
         }
+        if let Some(fit) = input.pointer("/flow/fit").filter(|value| !value.is_null()) {
+            value["fit"] = fit.clone();
+        }
         startup["flow"] = value;
     }
     // The generated host type is the startup contract, not a second handwritten
