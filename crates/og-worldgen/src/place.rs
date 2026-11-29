@@ -142,6 +142,8 @@ pub struct Layer {
     pub align: f32,
     /// The range of its instances' uniform scale.
     pub scale: [f32; 2],
+    /// How their scales lean in that range ([`skewed`]): 0 evenly.
+    pub scale_skew: f32,
 }
 
 /// What the layers are placed over: the lattice, the region (its halo
@@ -352,12 +354,13 @@ pub fn place(ground: &Ground, layers: &[Layer]) -> Result<Vec<Placed>, String> {
             || !masks_ok
             || !(l.footprint.is_finite() && l.footprint >= 0.0)
             || !l.scale.iter().all(|s| s.is_finite() && *s >= 0.0)
+            || !(-4.0..=4.0).contains(&l.scale_skew)
             || !l.align.is_finite()
             || l.cluster
                 .is_some_and(|c| !(c.scale.is_finite() && c.scale > 0.0))
         {
             return Err(format!(
-                "layer {i}: needs a finite radius above 0 with radius[1] ≥ radius[0], 1 to 64 rounds, fields and masks among the ground's, polygons of 3 points, paths of 2, a finite footprint, scale and align and a cluster scale above 0"
+                "layer {i}: needs a finite radius above 0 with radius[1] ≥ radius[0], 1 to 64 rounds, fields and masks among the ground's, polygons of 3 points, paths of 2, a finite footprint, scale and align, a scale skew of -4 to 4 and a cluster scale above 0"
             ));
         }
     }
@@ -766,6 +769,21 @@ pub fn intensity(rounds: u32, radius: f32, chance: f32) -> Result<f64, String> {
     Ok(place(&ground, &[layer])?.len() as f64 / f64::from(SIDE * SIDE))
 }
 
+/// A uniform draw `t` (0..1) as its share of a scale range, leant by
+/// `skew`: `t^(2^skew)`, so the median instance stands `0.5^(2^skew)` of
+/// the way, at a skew of 1 a quarter (a wood's many young trees under few
+/// old ones); below 0 most stand near the top. 0 keeps `t` exactly.
+/// og-render's scatter placement and `scatter_place.wgsl` draw the same.
+pub fn skewed(t: f32, skew: f32) -> f32 {
+    if skew == 0.0 {
+        return t;
+    }
+    og_core::math::double::pow(
+        f64::from(t),
+        og_core::math::double::pow(2.0, f64::from(skew)),
+    ) as f32
+}
+
 /// Stands a kept point on the ground: its height, a turn about y, up along
 /// the normal by `align`, and its scale.
 fn align(
@@ -806,7 +824,7 @@ fn align(
     // up · turn, with the up rotation's y 0 and the turn (0, s, 0, c).
     let rotation = [qx * c - qz * s, qw * s, qz * c + qx * s, qw * c];
     let t = unit24_of64(splitmix64_next(h));
-    let scale = l.scale[0] + (l.scale[1] - l.scale[0]) * t;
+    let scale = l.scale[0] + (l.scale[1] - l.scale[0]) * skewed(t, l.scale_skew);
     Placed {
         at: [x, f64::from(y), z],
         rotation,
@@ -988,6 +1006,7 @@ impl Stage for Place {
             hash_f32(h, l.align);
             hash_f32(h, l.scale[0]);
             hash_f32(h, l.scale[1]);
+            hash_f32(h, l.scale_skew);
         }
         h.write_u32(self.edits.len() as u32);
         self.edits.iter().for_each(|e| e.feed(h));

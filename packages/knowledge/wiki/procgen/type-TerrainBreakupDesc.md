@@ -83,4 +83,4 @@ pub struct TerrainBreakupDesc {
 }
 ```
 
-<sub>Module `procgen` line 1860</sub>
+<sub>Module `procgen` line 1864</sub>

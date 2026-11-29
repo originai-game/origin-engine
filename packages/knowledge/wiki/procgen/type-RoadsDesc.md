@@ -66,4 +66,4 @@ pub struct RoadsDesc {
 }
 ```
 
-<sub>Module `procgen` line 1435</sub>
+<sub>Module `procgen` line 1439</sub>

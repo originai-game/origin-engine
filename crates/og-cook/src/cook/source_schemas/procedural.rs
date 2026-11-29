@@ -345,6 +345,14 @@ input! {
         distance: Option<f32>,
         /// Whether drawn copies cast shadows (default true).
         cast_shadows: Option<bool>,
+        /// How much each drawn copy's brightness varies, as
+        /// og.TerrainScatter.colorVariation (default 0).
+        #[schemars(range(min = 0, max = 1))]
+        color_variation: Option<f32>,
+        /// How far each drawn copy's colour turns warmer or cooler, as
+        /// og.TerrainScatter.hueVariation (default 0).
+        #[schemars(range(min = 0, max = 1))]
+        hue_variation: Option<f32>,
     }
 }
 words!(ScatterRole {

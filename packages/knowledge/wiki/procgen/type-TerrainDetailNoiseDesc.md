@@ -75,4 +75,4 @@ pub struct TerrainDetailNoiseDesc {
 }
 ```
 
-<sub>Module `procgen` line 1767</sub>
+<sub>Module `procgen` line 1771</sub>

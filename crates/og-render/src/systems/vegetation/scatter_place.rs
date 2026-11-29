@@ -213,7 +213,7 @@ pub(crate) fn plan(input: &PlaceInput) -> Option<Plan> {
                 if s.any_layer { u32::MAX } else { s.layer },
             ],
             region,
-            bits: [first, evaluated, 0, 0],
+            bits: [first, evaluated, s.scale_skew.to_bits(), 0],
         };
     }
     let rows = (0..n)

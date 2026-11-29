@@ -329,6 +329,10 @@ pub struct PlaceLayer {
     #[og::default(1)]
     #[og::min(0)]
     pub maxScale: f32,
+    /// How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large.
+    #[og::min(-4)]
+    #[og::max(4)]
+    pub scaleSkew: f32,
 }
 
 /// A copy placed by hand: it stands at x and z on the ground, keeps its turn and scale, and holds when the seed or the layers change.

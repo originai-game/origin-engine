@@ -2,6 +2,7 @@ use super::*;
 
 /// The placement's hash (scatter_place.wgsl draws from the same one).
 use og_core::hash::{lowbias32 as hash, unit24 as unit};
+use og_worldgen::place::skewed;
 
 /// The hash a scatter's `seed` places its cells and clusters by.
 pub(crate) fn seed_hash(seed: u32) -> u32 {
@@ -105,7 +106,7 @@ impl Terrain {
         }
         let model = self.transform;
         let n3 = Mat3::from_mat4(model).inverse().transpose();
-        let size = s.scale[0] + (s.scale[1] - s.scale[0]) * unit(h4);
+        let size = s.scale[0] + (s.scale[1] - s.scale[0]) * skewed(unit(h4), s.scale_skew);
         let normal = (n3 * g.normal(p)?).normalize_or(Vec3::Y);
         let up = Vec3::Y
             .lerp(normal, s.align.clamp(0.0, 1.0))

@@ -36,4 +36,4 @@ pub struct TerrainChannelDesc {
 }
 ```
 
-<sub>Module `procgen` line 1151</sub>
+<sub>Module `procgen` line 1155</sub>

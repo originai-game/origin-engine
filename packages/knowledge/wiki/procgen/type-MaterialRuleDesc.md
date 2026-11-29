@@ -33,4 +33,4 @@ pub struct MaterialRuleDesc {
 }
 ```
 
-<sub>Module `procgen` line 1121</sub>
+<sub>Module `procgen` line 1125</sub>

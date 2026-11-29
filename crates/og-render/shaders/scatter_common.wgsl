@@ -39,6 +39,9 @@ struct ScatterUniform {
   // xyz: how far the terrain moved since the last frame: a copy's
   // previous position is moved back by it.
   moved: vec4<f32>,
+  // x: how far each copy's brightness, y: its warmth, varies
+  // (scatter_copy_tint); zero for a model impostor's.
+  tint: vec4<f32>,
 };
 @group(2) @binding(0) var<uniform> scatter: ScatterUniform;
 // The frame's wind (wind.rs WindField) and the simulated field's lean
@@ -143,6 +146,22 @@ const SCATTER_GONE = vec4<f32>(2.0, 2.0, 2.0, 1.0);
 fn scatter_copy_unit(base: vec3<f32>) -> f32 {
   let at = base.xz + scatter.wind_shape.zw;
   return hash_to_unit(hash_lowbias(bitcast<u32>(at.x) ^ hash_lowbias(bitcast<u32>(at.y))));
+}
+
+// The tone the copy standing at `base` multiplies its colour by, the same
+// for its mesh and its card: lighter or darker by up to scatter.tint.x and
+// warmer (towards yellow) or cooler (towards blue) by up to tint.y, at its
+// brightness, each from a hash of its place; so a far wood of one model
+// reads as trees, not one green.
+fn scatter_copy_tint(base: vec3<f32>) -> vec3<f32> {
+  if (scatter.tint.x == 0.0 && scatter.tint.y == 0.0) { return vec3<f32>(1.0); }
+  let at = base.xz + scatter.wind_shape.zw;
+  let h = hash_lowbias(bitcast<u32>(at.x) ^ hash_lowbias(bitcast<u32>(at.y) ^ 0x68e31da4u));
+  let light = hash_to_unit(h) * 2.0 - 1.0;
+  let warm = hash_to_unit(hash_lowbias(h)) * 2.0 - 1.0;
+  let toward = select(vec3<f32>(0.8, 0.97, 1.3), vec3<f32>(1.2, 1.05, 0.62), warm > 0.0);
+  let hue = mix(vec3<f32>(1.0), toward, abs(warm) * scatter.tint.y);
+  return hue / dot(hue, vec3<f32>(0.2126, 0.7152, 0.0722)) * (1.0 + light * scatter.tint.x);
 }
 
 // How large the copy standing at `at` draws over the distance fade, 0..1:

@@ -232,6 +232,7 @@ impl ScatterRenderer {
             card_crown: [[0.0; 4]; 2],
             terrain: [0.0; 4],
             moved: [0.0; 4],
+            tint: [0.0; 4],
         };
         let wind_dir = {
             let d = wind.map_or(Vec3::X, |w| w.direction);
@@ -791,6 +792,7 @@ impl ScatterRenderer {
                 // Its card's leaves: of it and the further parts drawn with it.
                 card_leaves: super::card_leaves_gpu(scene, parts()),
                 card_crown: super::card_crown_gpu(scene, parts()),
+                tint: [s.tint[0], s.tint[1], 0.0, 0.0],
             };
             // Multi-part children (`d.with.is_some()`) inherit their first part's
             // impostor distance so distant canopies fade out and cull instead of

@@ -20882,6 +20882,13 @@
           "description": "The largest instance's uniform scale.",
           "default": 1,
           "minimum": 0
+        },
+        "scaleSkew": {
+          "type": "number",
+          "description": "How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large.",
+          "default": 0,
+          "minimum": -4,
+          "maximum": 4
         }
       },
       "additionalProperties": false
@@ -64271,6 +64278,32 @@
           "description": "The largest copy's uniform scale.",
           "default": 1.2,
           "minimum": 0,
+          "x-og-tunable": true
+        },
+        "scaleSkew": {
+          "type": "number",
+          "description": "How copies' scales lean between minScale and maxScale: 0 evenly; above 0 most stand small, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. Placed instances keep their layer's.",
+          "default": 0,
+          "minimum": -4,
+          "maximum": 4,
+          "x-og-tunable": true
+        },
+        "colorVariation": {
+          "type": "number",
+          "description": "How much each copy's brightness varies, lighter or darker by up to this share, its mesh and its impostor alike (from a hash of its place), so a wood of one model does not read as one green. 0: none.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio",
+          "x-og-tunable": true
+        },
+        "hueVariation": {
+          "type": "number",
+          "description": "How far each copy's colour turns warmer (towards yellow) or cooler (towards blue) at its brightness, up to this share, its mesh and its impostor alike. 0: none.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio",
           "x-og-tunable": true
         },
         "align": {

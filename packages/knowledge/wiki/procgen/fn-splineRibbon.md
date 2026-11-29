@@ -40,4 +40,4 @@ pub fn splineRibbon(
 }
 ```
 
-<sub>Module `procgen` line 2479</sub>
+<sub>Module `procgen` line 2483</sub>

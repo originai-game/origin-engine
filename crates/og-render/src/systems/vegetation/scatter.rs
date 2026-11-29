@@ -93,12 +93,20 @@ pub struct TerrainScatter {
     pub fade: f32,
     /// The range of their uniform scale.
     pub scale: [f32; 2],
+    /// How their scales lean in it: 0 evenly, else `t^(2^skew)` of it for
+    /// a uniform `t` (og-worldgen's `place::skewed`).
+    pub scale_skew: f32,
     /// How far they lean with the ground: 0 upright, 1 along its normal.
     pub align: f32,
     pub seed: u32,
     /// How much the [`crate::RenderScene::wind`] sways them: 1 as it
     /// blows, 0 still (stones). Not part of the placement.
     pub sway: f32,
+    /// Each copy's own tone, its mesh's and card's alike: lighter or
+    /// darker by up to `tint[0]` (a share), warmer or cooler by up to
+    /// `tint[1]` (scatter_common.wgsl scatter_copy_tint). Not part of the
+    /// placement.
+    pub tint: [f32; 2],
     /// Clusters (G4): copies grow only where a smooth noise of patches
     /// `noise_scale` metres across rises past `noise_threshold` (0..1; 0
     /// everywhere), their edges dithered over a short band.
@@ -240,9 +248,11 @@ impl Default for TerrainScatter {
             distance: 40.0,
             fade: 0.3,
             scale: [0.8, 1.2],
+            scale_skew: 0.0,
             align: 0.0,
             seed: 1,
             sway: 1.0,
+            tint: [0.0; 2],
             noise_scale: 8.0,
             noise_threshold: 0.0,
             footprint: 0.0,
@@ -486,6 +496,8 @@ struct ScatterGpu {
     /// xyz: how far the terrain moved since the last frame (the frame's
     /// metres), which a copy's previous position is moved back by.
     moved: [f32; 4],
+    /// xy: [`TerrainScatter::tint`]; zero for a model impostor's.
+    tint: [f32; 4],
 }
 
 /// [`ScatterGpu::card_leaves`] of a plant of `parts` (mesh, material): of

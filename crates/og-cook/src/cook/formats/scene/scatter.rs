@@ -44,6 +44,7 @@ pub(crate) struct GpuLayer {
     pub density: f32,
     pub seed: u32,
     pub scale: [f32; 2],
+    pub scale_skew: f32,
     pub align: f32,
     pub footprint: f32,
     pub priority: u32,
@@ -436,6 +437,7 @@ fn layers<'g>(
             exclude,
             align: l.align,
             scale: [l.min_scale, l.max_scale],
+            scale_skew: l.scale_skew,
         });
     }
     for (l, terms) in out.iter_mut().zip(densities) {
@@ -806,6 +808,7 @@ fn gpu_layer(
         density,
         seed: l.seed,
         scale: l.scale,
+        scale_skew: l.scale_skew,
         align: l.align,
         footprint: l.footprint,
         priority: l.priority,
@@ -890,6 +893,8 @@ fn make(
                 "kind": k,
                 "distance": kind.distance.unwrap_or(200.0),
                 "castShadows": kind.cast_shadows.unwrap_or(true),
+                "colorVariation": kind.color_variation.unwrap_or(0.0),
+                "hueVariation": kind.hue_variation.unwrap_or(0.0),
             },
         });
         if let Some(c) = &kind.collider {
@@ -928,12 +933,15 @@ fn make(
                 "densityMap": {"$ogRef": map},
                 "minScale": l.scale[0],
                 "maxScale": l.scale[1],
+                "scaleSkew": l.scale_skew,
                 "align": l.align,
                 "seed": l.seed,
                 "footprint": l.footprint,
                 "priority": l.priority,
                 "distance": kind.distance.unwrap_or(200.0),
                 "castShadows": kind.cast_shadows.unwrap_or(true),
+                "colorVariation": kind.color_variation.unwrap_or(0.0),
+                "hueVariation": kind.hue_variation.unwrap_or(0.0),
                 "gpuPlacement": true,
             },
         });

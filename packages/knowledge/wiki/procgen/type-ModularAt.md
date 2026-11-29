@@ -40,4 +40,4 @@ pub enum ModularAt {
 }
 ```
 
-<sub>Module `procgen` line 2975</sub>
+<sub>Module `procgen` line 2979</sub>

@@ -22,6 +22,9 @@ Token `og.TerrainScatter`, registered under the schema name `og.TerrainScatter`;
 | `fade` | `number` | `0.3` | 0 … 1 | `ratio` | tunable | The outer part of `distance` over which copies shrink and thin out to nothing. |
 | `minScale` | `number` | `0.8` | ≥ 0 | — | tunable | The smallest copy's uniform scale. |
 | `maxScale` | `number` | `1.2` | ≥ 0 | — | tunable | The largest copy's uniform scale. |
+| `scaleSkew` | `number` | `0` | -4 … 4 | — | tunable | How copies' scales lean between minScale and maxScale: 0 evenly; above 0 most stand small, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. Placed instances keep their layer's. |
+| `colorVariation` | `number` | `0` | 0 … 1 | `ratio` | tunable | How much each copy's brightness varies, lighter or darker by up to this share, its mesh and its impostor alike (from a hash of its place), so a wood of one model does not read as one green. 0: none. |
+| `hueVariation` | `number` | `0` | 0 … 1 | `ratio` | tunable | How far each copy's colour turns warmer (towards yellow) or cooler (towards blue) at its brightness, up to this share, its mesh and its impostor alike. 0: none. |
 | `align` | `number` | `0` | 0 … 1 | `ratio` | tunable | How far copies lean with the ground: 0 upright, 1 along its normal. |
 | `seed` | `number` | `1` | — | — | — | Another seed places the copies elsewhere. |
 | `castShadows` | `boolean` | `true` | — | — | — | Whether the copies cast shadows (grass usually does not: three.js meshes cast only with castShadow set). |
@@ -84,6 +87,23 @@ pub struct TerrainScatter {
     #[og::min(0)]
     #[og::tunable]
     pub maxScale: f32,
+    /// How copies' scales lean between minScale and maxScale: 0 evenly; above 0 most stand small, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. Placed instances keep their layer's.
+    #[og::min(-4)]
+    #[og::max(4)]
+    #[og::tunable]
+    pub scaleSkew: f32,
+    /// How much each copy's brightness varies, lighter or darker by up to this share, its mesh and its impostor alike (from a hash of its place), so a wood of one model does not read as one green. 0: none.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub colorVariation: f32,
+    /// How far each copy's colour turns warmer (towards yellow) or cooler (towards blue) at its brightness, up to this share, its mesh and its impostor alike. 0: none.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    #[og::tunable]
+    pub hueVariation: f32,
     /// How far copies lean with the ground: 0 upright, 1 along its normal.
     #[og::min(0)]
     #[og::max(1)]

@@ -1,7 +1,8 @@
 import { file, ref } from "@origingame/engine/author";
 
 // Pines on the island's gentle ground, 8 to 14 m apart, gathered into
-// stands and kept off the shore, each with a trunk collider; young pines
+// stands and kept off the shore, each with a trunk collider, mostly young
+// and each its own shade of green; young pines
 // after them in sparser stands on the steeper slopes above the sea, clear
 // of the trunks; and seedlings on the grass layer, placed near the camera on the GPU from a cooked density map;
 // the camp the terrain levels is kept clear and one pine is pinned by hand.
@@ -12,6 +13,8 @@ export default file.scatter({
       role: "collide",
       collider: { shape: "cylinder", radius: 0.4, height: 6, offset: [0, 3, 0] },
       distance: 600,
+      colorVariation: 0.2,
+      hueVariation: 0.3,
     },
     { target: { kind: "model", asset: ref("base/models/pine") }, distance: 150 },
   ],
@@ -31,7 +34,7 @@ export default file.scatter({
       clusterScale: 60,
       clusterThreshold: 0.4,
       align: 0.2,
-      minScale: 0.8, maxScale: 1.3,
+      minScale: 0.6, maxScale: 1.4, scaleSkew: 0.8,
     },
     {
       kind: 1,

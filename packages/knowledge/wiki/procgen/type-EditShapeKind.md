@@ -28,4 +28,4 @@ pub enum EditShapeKind {
 }
 ```
 
-<sub>Module `procgen` line 1475</sub>
+<sub>Module `procgen` line 1479</sub>

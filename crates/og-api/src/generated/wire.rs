@@ -3180,6 +3180,7 @@ pub mod procgen {
         pub align: f32,
         pub min_scale: f32,
         pub max_scale: f32,
+        pub scale_skew: f32,
     }
 
     impl Default for PlaceLayer {
@@ -3201,6 +3202,7 @@ pub mod procgen {
                 align: Default::default(),
                 min_scale: 1.0_f32,
                 max_scale: 1.0_f32,
+                scale_skew: Default::default(),
             }
         }
     }
@@ -3228,6 +3230,7 @@ pub mod procgen {
                 align: field(o, "align", d.align)?,
                 min_scale: field(o, "minScale", d.min_scale)?,
                 max_scale: field(o, "maxScale", d.max_scale)?,
+                scale_skew: field(o, "scaleSkew", d.scale_skew)?,
             })
         }
     }
@@ -3256,6 +3259,7 @@ pub mod procgen {
                     "align" => out.align = wire_field_over(r, "align", out.align)?,
                     "minScale" => out.min_scale = wire_field_over(r, "minScale", out.min_scale)?,
                     "maxScale" => out.max_scale = wire_field_over(r, "maxScale", out.max_scale)?,
+                    "scaleSkew" => out.scale_skew = wire_field_over(r, "scaleSkew", out.scale_skew)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -3315,6 +3319,9 @@ pub mod procgen {
             w.write_key("maxScale");
             self.max_scale.to_wire(w);
             n += 1;
+            w.write_key("scaleSkew");
+            self.scale_skew.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -3346,6 +3353,7 @@ pub mod procgen {
             o.insert("align".into(), self.align.to_json());
             o.insert("minScale".into(), self.min_scale.to_json());
             o.insert("maxScale".into(), self.max_scale.to_json());
+            o.insert("scaleSkew".into(), self.scale_skew.to_json());
             Value::Object(o)
         }
     }
@@ -84675,6 +84683,9 @@ pub mod record {
             pub fade: f32,
             pub min_scale: f32,
             pub max_scale: f32,
+            pub scale_skew: f32,
+            pub color_variation: f32,
+            pub hue_variation: f32,
             pub align: f32,
             pub seed: u32,
             pub cast_shadows: bool,
@@ -84706,6 +84717,9 @@ pub mod record {
                     fade: 0.3_f32,
                     min_scale: 0.8_f32,
                     max_scale: 1.2_f32,
+                    scale_skew: Default::default(),
+                    color_variation: Default::default(),
+                    hue_variation: Default::default(),
                     align: Default::default(),
                     seed: 1,
                     cast_shadows: true,
@@ -84743,6 +84757,9 @@ pub mod record {
                     fade: field(o, "fade", d.fade)?,
                     min_scale: field(o, "minScale", d.min_scale)?,
                     max_scale: field(o, "maxScale", d.max_scale)?,
+                    scale_skew: field(o, "scaleSkew", d.scale_skew)?,
+                    color_variation: field(o, "colorVariation", d.color_variation)?,
+                    hue_variation: field(o, "hueVariation", d.hue_variation)?,
                     align: field(o, "align", d.align)?,
                     seed: field(o, "seed", d.seed)?,
                     cast_shadows: field(o, "castShadows", d.cast_shadows)?,
@@ -84781,6 +84798,9 @@ pub mod record {
                         "fade" => out.fade = wire_field_over(r, "fade", out.fade)?,
                         "minScale" => out.min_scale = wire_field_over(r, "minScale", out.min_scale)?,
                         "maxScale" => out.max_scale = wire_field_over(r, "maxScale", out.max_scale)?,
+                        "scaleSkew" => out.scale_skew = wire_field_over(r, "scaleSkew", out.scale_skew)?,
+                        "colorVariation" => out.color_variation = wire_field_over(r, "colorVariation", out.color_variation)?,
+                        "hueVariation" => out.hue_variation = wire_field_over(r, "hueVariation", out.hue_variation)?,
                         "align" => out.align = wire_field_over(r, "align", out.align)?,
                         "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
                         "castShadows" => out.cast_shadows = wire_field_over(r, "castShadows", out.cast_shadows)?,

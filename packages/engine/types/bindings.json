@@ -8422,6 +8422,24 @@
           "tunable": true
         },
         {
+          "name": "scaleSkew",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
+          "name": "colorVariation",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
+          "name": "hueVariation",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
+        },
+        {
           "name": "align",
           "column": "f32",
           "default": 0,

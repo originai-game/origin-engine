@@ -29,4 +29,4 @@ pub enum PlaceEdit {
 }
 ```
 
-<sub>Module `procgen` line 377</sub>
+<sub>Module `procgen` line 381</sub>

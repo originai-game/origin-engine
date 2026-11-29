@@ -65,4 +65,4 @@ pub struct EditMaskDesc {
 }
 ```
 
-<sub>Module `procgen` line 1686</sub>
+<sub>Module `procgen` line 1690</sub>

@@ -118,7 +118,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   o.world = world.xyz;
   o.local = rest;
   o.uv = v.uv;
-  o.color = v.color;
+  o.color = vec4<f32>(v.color.rgb * scatter_copy_tint(i.m3), v.color.a);
   // The camera and the wind move the copies on screen: where the vertex
   // was swayed to the previous frame.
   o.cur_clip = mul_point(scatter.view_proj, world);

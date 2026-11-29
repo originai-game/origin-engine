@@ -72,4 +72,4 @@ pub struct SplineSection {
 }
 ```
 
-<sub>Module `procgen` line 2261</sub>
+<sub>Module `procgen` line 2265</sub>

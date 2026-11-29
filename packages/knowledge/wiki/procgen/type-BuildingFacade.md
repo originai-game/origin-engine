@@ -20,4 +20,4 @@ pub struct BuildingFacade {
 }
 ```
 
-<sub>Module `procgen` line 2697</sub>
+<sub>Module `procgen` line 2701</sub>

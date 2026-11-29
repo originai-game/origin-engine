@@ -20,4 +20,4 @@ pub struct RoomNode {
 }
 ```
 
-<sub>Module `procgen` line 684</sub>
+<sub>Module `procgen` line 688</sub>

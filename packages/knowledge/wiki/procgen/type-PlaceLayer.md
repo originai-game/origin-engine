@@ -28,6 +28,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `align` | `number` | `0` | 0 … 1 | `ratio` | — | How far its instances lean with the ground: 0 upright, 1 along its normal. |
 | `minScale` | `number` | `1` | ≥ 0 | — | — | The smallest instance's uniform scale. |
 | `maxScale` | `number` | `1` | ≥ 0 | — | — | The largest instance's uniform scale. |
+| `scaleSkew` | `number` | `0` | -4 … 4 | — | — | How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. |
 
 ```rust
 /// One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off.
@@ -89,6 +90,10 @@ pub struct PlaceLayer {
     #[og::default(1)]
     #[og::min(0)]
     pub maxScale: f32,
+    /// How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large.
+    #[og::min(-4)]
+    #[og::max(4)]
+    pub scaleSkew: f32,
 }
 ```
 

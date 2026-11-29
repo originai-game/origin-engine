@@ -70,4 +70,4 @@ pub struct RoomGraphDesc {
 }
 ```
 
-<sub>Module `procgen` line 708</sub>
+<sub>Module `procgen` line 712</sub>

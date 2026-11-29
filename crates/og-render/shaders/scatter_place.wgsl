@@ -27,7 +27,7 @@ struct PlaceLayer {
   rules: vec4<f32>,   // x: noise scale (m), y: noise threshold, z: footprint (m), w: avoid water (m)
   grid: vec4<u32>,    // x: the seed's hash, y: cells along x, z: cells along z, w: the layer
   region: vec4<u32>,  // x, y: its first evaluated cell (column, row), z, w: cells along x and z
-  bits: vec4<u32>,    // x: its first word in `bits`, y: 1 when evaluated
+  bits: vec4<u32>,    // x: its first word in `bits`, y: 1 when evaluated, z: the scale's skew (f32 bits; og-worldgen place::skewed)
 };
 
 // scatter_place.rs JobGpu: one chunk's placement, one row per dispatch.
@@ -371,7 +371,9 @@ fn place_copy(li: u32, x: u32, z: u32, transform: bool) -> PlaceCopy {
   // Upright, leaning `align` of the way to the ground's normal, turned
   // about it by the cell's hash (glam's Quat::from_rotation_arc from +y,
   // then the turn about y).
-  let size = l.shape.y + (l.shape.z - l.shape.y) * hash_to_unit(hash_lowbias(c.h0 ^ 3u));
+  let t = hash_to_unit(hash_lowbias(c.h0 ^ 3u));
+  let skew = bitcast<f32>(l.bits.z);
+  let size = l.shape.y + (l.shape.z - l.shape.y) * select(pow(t, exp2(skew)), t, skew == 0.0);
   var wn = (job.normal * vec4<f32>(n, 0.0)).xyz;
   wn = select(vec3<f32>(0.0, 1.0, 0.0), normalize(wn), dot(wn, wn) > 1e-12);
   var up = mix(vec3<f32>(0.0, 1.0, 0.0), wn, clamp(l.shape.w, 0.0, 1.0));

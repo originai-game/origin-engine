@@ -329,6 +329,8 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
             distance: v.distance,
             fade: v.fade,
             scale: [v.min_scale, v.max_scale],
+            scale_skew: v.scale_skew,
+            tint: [v.color_variation, v.hue_variation],
             align: v.align,
             seed: v.seed,
             sway: v.sway,

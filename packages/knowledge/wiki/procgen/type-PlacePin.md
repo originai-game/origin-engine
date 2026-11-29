@@ -39,4 +39,4 @@ pub struct PlacePin {
 }
 ```
 
-<sub>Module `procgen` line 334</sub>
+<sub>Module `procgen` line 338</sub>
