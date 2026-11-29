@@ -7,7 +7,6 @@
 use std::collections::BTreeMap;
 use std::fmt;
 
-use og_shape::math::DVec3;
 use og_shape::mesh::Solid;
 
 use og_shape::tools::export::{ExportError, Material};
@@ -71,8 +70,8 @@ impl fmt::Display for PlainGlbError {
 impl std::error::Error for PlainGlbError {}
 
 /// The solid as a plain GLB: metres, Y up (as [`crate::gltf::write::glb`]), normals
-/// smooth within a surface, one vertex per (position, surface, UV,
-/// colour), u32 indices, the material given (three.js's default if none).
+/// smooth within a surface's crease group, one vertex per (position,
+/// crease group, UV, colour), u32 indices, the material given (three.js's default if none).
 /// UVs are written with v flipped (glTF's origin is the top left);
 /// colours as linear RGBA floats (`COLOR_0`). The bytes depend only on
 /// the input.
@@ -126,15 +125,8 @@ pub fn glb_plain(s: &Solid, d: &PlainGlb) -> Result<Vec<u8>, PlainGlbError> {
     let mut textures: Vec<&Texture> = Vec::new();
     let maps = map_indices(&material, "", uvs.is_some(), &mut textures).map_err(as_plain)?;
     let (material_json, used) = material_json(&material, name, maps).map_err(as_plain)?;
-    // Normals per (vertex, surface).
-    let mut normal: BTreeMap<(u32, u32), DVec3> = BTreeMap::new();
-    for (i, t) in s.triangles.iter().enumerate() {
-        let [a, b, c] = t.map(|v| s.positions[v as usize]);
-        let n = (b - a).cross(c - a);
-        for &v in t {
-            *normal.entry((v, s.surfaces[i])).or_default() += n;
-        }
-    }
+    // Normals per crease group (within a vertex's surface).
+    let (groups, normal) = og_shape::tools::surface::corner_normals(s);
     let frames = (d.tangents && uvs.is_some()).then(|| og_shape::tools::surface::corner_frames(s));
     let mut tan: Vec<[f32; 4]> = Vec::new();
     type Key = (u32, u32, u64, u64, [u32; 4]);
@@ -152,7 +144,7 @@ pub fn glb_plain(s: &Solid, d: &PlainGlb) -> Result<Vec<u8>, PlainGlbError> {
             let rgba = colors.map_or([0.0f32; 4], |c| c[i][k].map(|x| x.clamp(0.0, 1.0)));
             let key = (
                 v,
-                s.surfaces[i],
+                groups[i][k],
                 u64::from(uv[0].to_bits()),
                 u64::from(uv[1].to_bits()),
                 rgba.map(f32::to_bits),
@@ -163,9 +155,7 @@ pub fn glb_plain(s: &Solid, d: &PlainGlb) -> Result<Vec<u8>, PlainGlbError> {
                 sources.push(v);
                 let p = y_up(s.positions[v as usize]) * METRES;
                 pos.push([p.x as f32, p.y as f32, p.z as f32]);
-                let n = normal[&(v, s.surfaces[i])];
-                let len = n.length();
-                let n = y_up(if len > 0.0 { n / len } else { DVec3::Z });
+                let n = y_up(normal[groups[i][k] as usize]);
                 nrm.push([n.x as f32, n.y as f32, n.z as f32]);
                 tex.push(uv);
                 col.push(rgba);

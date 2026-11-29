@@ -39202,7 +39202,7 @@
     "BufferGeometryDesc": {
       "x-og-kind": "desc",
       "x-og-module": "render",
-      "description": "Geometry from attribute arrays, as three.js BufferGeometry with its attributes set: one item per vertex in each array, triangles three indices each (or, with no indices, every three vertices).\nMissing normals are computed, as three.js computeVertexNormals (area-weighted: shared vertices shade smooth, an unindexed geometry flat); missing tangents are generated when a normal map needs them. An unindexed geometry whose vertex count is not a multiple of three has no triangles: it draws nothing as an og.Mesh and is a vertex set for og.Lines and og.Points.",
+      "description": "Geometry from attribute arrays, as three.js BufferGeometry with its attributes set: one item per vertex in each array, triangles three indices each (or, with no indices, every three vertices).\nMissing normals are computed, as three.js computeVertexNormals (area-weighted: shared vertices shade smooth, an unindexed geometry flat), split at creases sharper than `crease`; missing tangents are generated when a normal map needs them. An unindexed geometry whose vertex count is not a multiple of three has no triangles: it draws nothing as an og.Mesh and is a vertex set for og.Lines and og.Points.",
       "type": "object",
       "properties": {
         "positions": {
@@ -39226,6 +39226,14 @@
           ],
           "description": "Unit normals, x y z per vertex; null computes them.",
           "default": null
+        },
+        "crease": {
+          "type": "number",
+          "description": "With normals null, the angle past which faces sharing a vertex shade apart (three.js toCreasedNormals): the vertex is copied once per side, so facets and cut edges read sharp. 0 smooths every shared vertex (computeVertexNormals). Creasing changes the vertex count and order.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 3.1416,
+          "x-og-unit": "rad"
         },
         "uvs": {
           "anyOf": [

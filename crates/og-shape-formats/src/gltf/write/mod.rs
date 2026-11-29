@@ -228,8 +228,8 @@ pub(crate) type SkinOut = (Vec<u8>, Vec<usize>, Option<usize>);
 /// The scene as glTF 2.0 binary (GLB).
 ///
 /// - Positions in metres, Y up (kernel Z becomes Y, Y becomes −Z), as f32.
-/// - Normals smooth within a surface id and split at real edges: each
-///   surface has its own vertices.
+/// - Normals smooth within a surface id and split at real edges and
+///   creases ([`og_shape::tools::surface::split`]).
 /// - u32 indices; one node, one mesh and one material per part.
 /// - A part with a joint hangs under a node named after the joint, at its
 ///   pivot, which hangs under the parent part's node; its extras are

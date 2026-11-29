@@ -26297,6 +26297,7 @@ pub mod render {
     pub struct BufferGeometryDesc {
         pub positions: Vec<f32>,
         pub normals: Option<Vec<f32>>,
+        pub crease: f32,
         pub uvs: Option<Vec<f32>>,
         pub colors: Option<Vec<f32>>,
         pub tangents: Option<Vec<f32>>,
@@ -26310,6 +26311,7 @@ pub mod render {
             Self {
                 positions: Default::default(),
                 normals: Default::default(),
+                crease: Default::default(),
                 uvs: Default::default(),
                 colors: Default::default(),
                 tangents: Default::default(),
@@ -26329,6 +26331,7 @@ pub mod render {
             Ok(Self {
                 positions: field(o, "positions", d.positions)?,
                 normals: field(o, "normals", d.normals)?,
+                crease: field(o, "crease", d.crease)?,
                 uvs: field(o, "uvs", d.uvs)?,
                 colors: field(o, "colors", d.colors)?,
                 tangents: field(o, "tangents", d.tangents)?,
@@ -26349,6 +26352,7 @@ pub mod render {
                 match r.read_key()? {
                     "positions" => out.positions = wire_field_over(r, "positions", out.positions)?,
                     "normals" => out.normals = wire_field_over(r, "normals", out.normals)?,
+                    "crease" => out.crease = wire_field_over(r, "crease", out.crease)?,
                     "uvs" => out.uvs = wire_field_over(r, "uvs", out.uvs)?,
                     "colors" => out.colors = wire_field_over(r, "colors", out.colors)?,
                     "tangents" => out.tangents = wire_field_over(r, "tangents", out.tangents)?,
@@ -26371,6 +26375,9 @@ pub mod render {
             n += 1;
             w.write_key("normals");
             match &self.normals { Some(v) => write_typed_f32(w, v), None => w.write_null() };
+            n += 1;
+            w.write_key("crease");
+            self.crease.to_wire(w);
             n += 1;
             w.write_key("uvs");
             match &self.uvs { Some(v) => write_typed_f32(w, v), None => w.write_null() };
@@ -26407,6 +26414,7 @@ pub mod render {
             let mut o = Map::new();
             o.insert("positions".into(), self.positions.to_json());
             o.insert("normals".into(), self.normals.to_json());
+            o.insert("crease".into(), self.crease.to_json());
             o.insert("uvs".into(), self.uvs.to_json());
             o.insert("colors".into(), self.colors.to_json());
             o.insert("tangents".into(), self.tangents.to_json());

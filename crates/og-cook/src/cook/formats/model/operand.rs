@@ -35,6 +35,7 @@ pub(crate) fn geometry(src: &GltfSource, node: Option<&str>) -> Result<Mesh, Str
                 colors: colors.as_deref().map(bytemuck::cast_slice),
                 tangents: tangents.as_deref().map(bytemuck::cast_slice),
                 indices: indices.as_deref(),
+                crease: 0.0,
             },
         );
         let data = match data {

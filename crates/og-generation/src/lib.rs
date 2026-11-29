@@ -1243,6 +1243,7 @@ fn foliage_mesh(
                 colors: d.colors.as_deref(),
                 tangents: d.tangents.as_deref(),
                 indices: d.indices.as_deref(),
+                crease: d.crease,
             },
         )?;
         if m.indices.is_empty() {

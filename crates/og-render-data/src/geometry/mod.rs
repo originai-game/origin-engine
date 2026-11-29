@@ -23,12 +23,17 @@ pub struct BufferAttributes<'a> {
     pub colors: Option<&'a [f32]>,
     pub tangents: Option<&'a [f32]>,
     pub indices: Option<&'a [u32]>,
+    /// With no normals given, the angle in radians past which faces that
+    /// share a vertex shade apart (three.js `toCreasedNormals`): the vertex
+    /// is copied once per side. 0 smooths every shared vertex.
+    pub crease: f32,
 }
 
 /// Builds a mesh from attributes: each array checked against the vertex
 /// count, the indices against it, normals computed where none are given
 /// (three.js `computeVertexNormals`: each vertex the area-weighted sum of
-/// its triangles' normals; an unindexed geometry is flat-shaded by it).
+/// its triangles' normals; an unindexed geometry is flat-shaded by it),
+/// split at creases sharper than `crease`.
 /// Tangents are left to the renderer, which generates missing ones.
 pub fn buffer_geometry(a: &BufferAttributes) -> Result<MeshData, String> {
     if a.positions.is_empty() || !a.positions.len().is_multiple_of(3) {
@@ -86,6 +91,12 @@ pub fn buffer_geometry(a: &BufferAttributes) -> Result<MeshData, String> {
             (0..n as u32).collect()
         }
     };
+    if !(a.crease.is_finite() && a.crease >= 0.0) {
+        return Err(format!(
+            "crease must be an angle of 0 or more, got {}",
+            a.crease
+        ));
+    }
     let mut vertices: Vec<Vertex> = (0..n)
         .map(|i| {
             let f = |arr: Option<&[f32]>, size: usize, k: usize, d: f32| {
@@ -125,9 +136,60 @@ pub fn buffer_geometry(a: &BufferAttributes) -> Result<MeshData, String> {
                 v.normal = nrm.normalize_or(Vec3::Y).to_array();
             }
         }
+        None if a.crease > 0.0 && !indices.is_empty() => {
+            return Ok(creased(&vertices, &indices, a.crease));
+        }
         None => compute_normals(&mut vertices, &indices),
     }
     Ok(MeshData { vertices, indices })
+}
+
+/// `vertices` with a copy of each vertex per crease group round it
+/// ([`og_core::math::crease`]), every copy the area-weighted normal of its
+/// group's triangles.
+fn creased(vertices: &[Vertex], indices: &[u32], angle: f32) -> MeshData {
+    use glam::DVec3;
+    use og_core::math::crease::{crease_cos, crease_groups};
+    let tris: Vec<[u32; 3]> = indices.as_chunks::<3>().0.to_vec();
+    let at = |i: u32| Vec3::from(vertices[i as usize].position).as_dvec3();
+    let face: Vec<DVec3> = tris
+        .iter()
+        .map(|t| (at(t[1]) - at(t[0])).cross(at(t[2]) - at(t[0])))
+        .collect();
+    let keys = vec![[0u32; 3]; tris.len()];
+    let groups = crease_groups(
+        &tris,
+        &face,
+        &keys,
+        vertices.len(),
+        crease_cos(f64::from(angle)),
+    );
+    let count = groups
+        .iter()
+        .flatten()
+        .map(|&g| g as usize + 1)
+        .max()
+        .unwrap_or(0);
+    let mut sum = vec![DVec3::ZERO; count];
+    let mut source = vec![0u32; count];
+    for ((t, g), n) in tris.iter().zip(&groups).zip(&face) {
+        for k in 0..3 {
+            sum[g[k] as usize] += *n;
+            source[g[k] as usize] = t[k];
+        }
+    }
+    let out: Vec<Vertex> = source
+        .iter()
+        .zip(&sum)
+        .map(|(&v, n)| Vertex {
+            normal: n.as_vec3().normalize_or(Vec3::Y).to_array(),
+            ..vertices[v as usize]
+        })
+        .collect();
+    MeshData {
+        vertices: out,
+        indices: groups.iter().flatten().copied().collect(),
+    }
 }
 
 /// three.js `computeVertexNormals`: every vertex the normalised sum of its

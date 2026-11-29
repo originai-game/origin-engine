@@ -1,0 +1,10 @@
+{
+  "breaking": [
+    {
+      "member": "file.model, file.model-program, og.render.bufferGeometry",
+      "change": "Generated normals now split at creases. A model's exported normals (og-shape surfaces, the plain GLB writer) no longer average across a surface's edge whose faces meet at more than 60° (three.js toCreasedNormals' default): the vertex is copied once per side, so a cut, a chamfer or a displaced crest reads sharp instead of pillowed. og.render.bufferGeometry without normals takes a new `crease` angle (radians, default 0: computeVertexNormals as before); above 0 it splits vertices the same way, changing the vertex count and order.",
+      "fix": "Nothing to write for sharp edges. Give a model faces that meet at 60° or less where it should shade smooth (more segments), and pass `crease` to bufferGeometry when its faceted vertices should split.",
+      "find": ["bufferGeometry", "BufferGeometryDesc"]
+    }
+  ]
+}

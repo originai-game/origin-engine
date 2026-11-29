@@ -246,6 +246,9 @@ readonly "kind": ("latheGeometry") & (string);
 readonly "desc": (InputDefinitions["og.PolyhedronGeometryDesc"]);
 readonly "kind": ("polyhedronGeometry") & (string);
 })) | (({
+readonly "desc": (InputDefinitions["og.RockGeometryDesc"]);
+readonly "kind": ("rockGeometry") & (string);
+})) | (({
 readonly "desc": (InputDefinitions["og.SolidGeometryDesc"]);
 readonly "kind": ("icosahedronGeometry") & (string);
 })) | (({
@@ -687,10 +690,12 @@ readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
 readonly "width"?: (number);
 });
 /** Geometry from attribute arrays, as three.js BufferGeometry with its attributes set: one item per vertex in each array, triangles three indices each (or, with no indices, every three vertices).
-Missing normals are computed, as three.js computeVertexNormals (area-weighted: shared vertices shade smooth, an unindexed geometry flat); missing tangents are generated when a normal map needs them. An unindexed geometry whose vertex count is not a multiple of three has no triangles: it draws nothing as an og.Mesh and is a vertex set for og.Lines and og.Points. */
+Missing normals are computed, as three.js computeVertexNormals (area-weighted: shared vertices shade smooth, an unindexed geometry flat), split at creases sharper than `crease`; missing tangents are generated when a normal map needs them. An unindexed geometry whose vertex count is not a multiple of three has no triangles: it draws nothing as an og.Mesh and is a vertex set for og.Lines and og.Points. */
 readonly "og.BufferGeometryDesc": ({
 /** Linear vertex colours, r g b or r g b a per vertex, multiplied into the material's colour (three.js `color` with vertexColors); null is white. */
 readonly "colors"?: (((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never))) | ((null)));
+/** With normals null, the angle past which faces sharing a vertex shade apart, as three.js toCreasedNormals: the vertex is copied once per side, so a rock's facets and a cut's edge read sharp while curved patches stay smooth. 0 smooths every shared vertex (computeVertexNormals). Creasing changes the vertex count and order. */
+readonly "crease"?: (number);
 /** Whether og.render.updateGeometry may rewrite it (a mesh made each tick: water, a deforming terrain, a trail of geometry). A static geometry is refused there. */
 readonly "dynamic"?: (boolean);
 /** Triangles, three vertex indices each, counter-clockwise seen from the front; null takes every three vertices as one. */
@@ -927,6 +932,41 @@ readonly "thetaLength"?: (number);
 readonly "thetaSegments"?: (number);
 /** Where it starts, from +X towards +Y. */
 readonly "thetaStart"?: (number);
+/** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
+readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
+});
+/** A rock as stone breaks, built by exact plane cuts (the fracture kernel's): a faceted ellipsoid blank cut to the anisotropic Voronoi cell of its centre (joints long across the bedding, short through it), flat beds top and bottom, stepped ledges notched out of its upper layers, chips of varied size off its edges, then tessellated linearly and roughened by noise squeezed across the bedding. Its facets shade flat and sharp (normals split at `crease`), never as a lumpy sphere. Its base sits at y 0, centred in x and z; uvs are a box projection in metres. The same desc gives the same bytes on every host. */
+readonly "og.RockGeometryDesc": ({
+/** How much shorter the Voronoi cells are through the bedding than across it: 0 isotropic, 0.8 slabby. */
+readonly "anisotropy"?: (number);
+/** The largest chip, as a share of its least size. */
+readonly "chipSize"?: (number);
+/** Chips taken off its edges and corners, their sizes over a power law. */
+readonly "chips"?: (number);
+/** Faces meeting at more than this shade apart. */
+readonly "crease"?: (number);
+/** Linear tessellation levels under the noise, four times the triangles each. */
+readonly "detail"?: (number);
+/** The bedding planes' tilt from level. */
+readonly "dip"?: (number);
+/** Whether og.render.updateGeometry may rewrite it later. */
+readonly "dynamic"?: (boolean);
+/** Voronoi neighbours round its centre: the joint faces it may have. */
+readonly "facets"?: (number);
+/** How far the deepest ledge cuts in, as a share of its width. */
+readonly "ledgeDepth"?: (number);
+/** Stepped ledges notched out of its upper layers. */
+readonly "ledges"?: (number);
+/** Register it as a physics mesh too. */
+readonly "physics"?: (boolean);
+/** The bedding noise's height, as a share of its least size. */
+readonly "relief"?: (number);
+/** Picks another rock of the same desc. */
+readonly "seed"?: (number);
+/** The ellipsoid it is cut from: width, height and depth. */
+readonly "size"?: (InputDefinitions["og.Vector3"]);
+/** The azimuth the bedding dips toward. */
+readonly "strike"?: (number);
 /** How many times a texture repeats across it, along u and v: its UVs scaled by uvRepeat (three.js texture.repeat, here on the geometry; material textures sample with repeat wrapping). */
 readonly "uvRepeat"?: (InputDefinitions["og.Vector2"]);
 });

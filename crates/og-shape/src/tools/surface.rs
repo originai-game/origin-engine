@@ -1,5 +1,6 @@
-//! A solid's triangles with one vertex per (position, surface): normals
-//! smooth within a surface and split at real edges. A solid with UVs gets
+//! A solid's triangles with one vertex per (position, surface, crease
+//! side): normals smooth within a surface, split at real edges and at
+//! creases, where faces meet at more than [`CREASE`]. A solid with UVs gets
 //! one vertex per (position, surface, UV): its seams split vertices too,
 //! and the copies share their normal. Vertex colours split the same way.
 
@@ -7,12 +8,64 @@ use std::collections::BTreeMap;
 
 use crate::math::{DVec2, DVec3};
 use crate::mesh::Solid;
+use og_core::math::crease::{crease_cos, crease_groups};
+
+/// The angle in radians past which two faces of one surface no longer
+/// shade as one: three.js `toCreasedNormals`' default (π/3). A cut, a
+/// displaced crest or a rock's cleavage reads as an edge; a cylinder of
+/// seven or more segments, and any subdivided form, stays smooth.
+pub const CREASE: f64 = core::f64::consts::FRAC_PI_3;
+
+/// Per triangle corner, its crease group round its vertex within its
+/// surface (numbered from 0 in order of first use), and per group its unit
+/// normal: the area-weighted sum of the group's triangle normals.
+pub fn corner_normals(s: &Solid) -> (Vec<[u32; 3]>, Vec<DVec3>) {
+    // Twice each triangle's area, along its normal.
+    let face: Vec<DVec3> = s
+        .triangles
+        .iter()
+        .map(|t| {
+            let [a, b, c] = t.map(|v| s.positions[v as usize]);
+            (b - a).cross(c - a)
+        })
+        .collect();
+    let keys: Vec<[u32; 3]> = s.surfaces.iter().map(|&k| [k; 3]).collect();
+    let groups = crease_groups(
+        &s.triangles,
+        &face,
+        &keys,
+        s.positions.len(),
+        crease_cos(CREASE),
+    );
+    let count = groups
+        .iter()
+        .flatten()
+        .map(|&g| g as usize + 1)
+        .max()
+        .unwrap_or(0);
+    let mut sum = vec![DVec3::ZERO; count];
+    for (g, n) in groups.iter().zip(&face) {
+        for &g in g {
+            sum[g as usize] += *n;
+        }
+    }
+    let normals = sum
+        .into_iter()
+        .map(|n| {
+            let len = n.length();
+            // Only degenerate triangles touch a zero sum: any fixed unit
+            // vector will do.
+            if len > 0.0 { n / len } else { DVec3::Z }
+        })
+        .collect();
+    (groups, normals)
+}
 
 /// Vertices split by surface, in kernel space (millimetres, Z up).
 pub struct Split {
     /// Positions of the split vertices.
     pub positions: Vec<DVec3>,
-    /// Their normals, smooth within a surface.
+    /// Their normals, smooth within a surface's crease group.
     pub normals: Vec<DVec3>,
     /// Triangles over the split vertices.
     pub indices: Vec<u32>,
@@ -28,10 +81,11 @@ pub struct Split {
     pub colors: Vec<[f32; 4]>,
 }
 
-/// Splits `s` so that each surface has its own vertices. A vertex's normal
-/// is the area-weighted sum of its surface's triangle normals around it,
-/// normalized. Vertices are numbered in order of first use by the
-/// triangles, so the result depends only on the solid.
+/// Splits `s` so that each surface, and each side of a crease within one,
+/// has its own vertices. A vertex's normal is the area-weighted sum of the
+/// triangle normals of its group round it, normalized. Vertices are
+/// numbered in order of first use by the triangles, so the result depends
+/// only on the solid.
 pub fn split(s: &Solid) -> Split {
     // The UV's f32 bits, as written: corners that write the same share a
     // vertex. (0, 0) for a solid with none.
@@ -48,8 +102,8 @@ pub fn split(s: &Solid) -> Split {
             .map_or([0; 4], |c| c[i][k].map(f32::to_bits))
     };
     type Key = (u32, u32, (u32, u32), [u32; 4]);
+    let (groups, normals) = corner_normals(s);
     let mut ids: BTreeMap<Key, u32> = BTreeMap::new();
-    let mut smooth: BTreeMap<(u32, u32), DVec3> = BTreeMap::new();
     let mut out = Split {
         positions: Vec::new(),
         normals: Vec::new(),
@@ -59,20 +113,19 @@ pub fn split(s: &Solid) -> Split {
         uvs: Vec::new(),
         colors: Vec::new(),
     };
-    let mut normal_of: Vec<(u32, u32)> = Vec::new();
+    let mut normal_of: Vec<u32> = Vec::new();
     for (i, t) in s.triangles.iter().enumerate() {
-        let [a, b, c] = t.map(|v| s.positions[v as usize]);
-        // Twice the area, along the normal.
-        let n = (b - a).cross(c - a);
         for (k, &v) in t.iter().enumerate() {
-            let key = (v, s.surfaces[i], uv_key(i, k), color_key(i, k));
+            // The group already lies within the vertex and its surface.
+            let g = groups[i][k];
+            let key = (v, g, uv_key(i, k), color_key(i, k));
             let next = out.positions.len() as u32;
             let id = *ids.entry(key).or_insert(next);
             if id == next {
                 out.positions.push(s.positions[v as usize]);
                 out.sources.push(v);
                 out.corners.push((i as u32, k as u8));
-                normal_of.push((v, s.surfaces[i]));
+                normal_of.push(g);
                 if let Some(u) = &s.uvs {
                     out.uvs.push(u[i][k]);
                 }
@@ -80,20 +133,10 @@ pub fn split(s: &Solid) -> Split {
                     out.colors.push(c[i][k]);
                 }
             }
-            *smooth.entry((v, s.surfaces[i])).or_default() += n;
             out.indices.push(id);
         }
     }
-    out.normals = normal_of
-        .iter()
-        .map(|key| {
-            let n = smooth[key];
-            let len = n.length();
-            // Only degenerate triangles touch a zero sum: any fixed unit
-            // vector will do.
-            if len > 0.0 { n / len } else { DVec3::Z }
-        })
-        .collect();
+    out.normals = normal_of.iter().map(|&g| normals[g as usize]).collect();
     out
 }
 
@@ -114,8 +157,8 @@ pub fn y_up(p: DVec3) -> DVec3 {
 pub const METRES: f64 = 0.001;
 
 /// A corner's shading frame as a plain GLB writes it: the unit normal
-/// (smooth within a surface), and the unit tangent along +u with its
-/// handedness `w` (±1; the bitangent is `w · normal × tangent`, along +v).
+/// (smooth within a surface's crease group), and the unit tangent along
+/// +u with its handedness `w` (±1; the bitangent is `w · normal × tangent`, along +v).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CornerFrame {
     #[doc(hidden)]
@@ -127,25 +170,15 @@ pub struct CornerFrame {
 }
 
 /// Every corner's [`CornerFrame`], per triangle. Normals: the
-/// area-weighted sum of the surface's triangle normals round the vertex.
+/// area-weighted sum of the triangle normals of the corner's crease group
+/// round the vertex, as [`split`] gives them.
 /// Tangents (a solid with UVs; else any unit vector square to the normal,
 /// `w` 1): MikkTSpace ([`crate::tools::mikk`]), from each corner's position,
 /// this normal and its UV, so a tool that derives its own tangents the
 /// same way agrees with the written `TANGENT`.
 pub fn corner_frames(s: &Solid) -> Vec<[CornerFrame; 3]> {
-    let mut normal: BTreeMap<(u32, u32), DVec3> = BTreeMap::new();
-    for (i, t) in s.triangles.iter().enumerate() {
-        let [a, b, c] = t.map(|v| s.positions[v as usize]);
-        let n = (b - a).cross(c - a);
-        for &v in t {
-            *normal.entry((v, s.surfaces[i])).or_default() += n;
-        }
-    }
-    let unit_normal = |v: u32, surf: u32| {
-        let n = normal[&(v, surf)];
-        let len = n.length();
-        if len > 0.0 { n / len } else { DVec3::Z }
-    };
+    let (groups, normals) = corner_normals(s);
+    let unit_normal = |g: u32| normals[g as usize];
     // MikkTSpace, from each corner's position, normal and UV.
     let mikk = s
         .uvs
@@ -157,18 +190,13 @@ pub fn corner_frames(s: &Solid) -> Vec<[CornerFrame; 3]> {
                 .iter()
                 .map(|t| t.map(|v| s.positions[v as usize]))
                 .collect();
-            let normals: Vec<[DVec3; 3]> = s
-                .triangles
-                .iter()
-                .enumerate()
-                .map(|(i, t)| t.map(|v| unit_normal(v, s.surfaces[i])))
-                .collect();
+            let normals: Vec<[DVec3; 3]> = groups.iter().map(|g| g.map(unit_normal)).collect();
             crate::tools::mikk::tangents(&positions, &normals, uv)
         });
     let mut out = Vec::with_capacity(s.triangles.len());
-    for (i, t) in s.triangles.iter().enumerate() {
+    for (i, g) in groups.iter().enumerate() {
         out.push(core::array::from_fn(|k| {
-            let n = unit_normal(t[k], s.surfaces[i]);
+            let n = unit_normal(g[k]);
             let (mut tangent, mut w) = mikk.as_ref().map_or((DVec3::ZERO, 1.0), |m| m[i][k]);
             // Square to the normal still (it is, but for rounding).
             tangent -= n * n.dot(tangent);

@@ -16731,7 +16731,7 @@ export interface DisplayInfo {
 
 /**
  * Geometry from attribute arrays, as three.js BufferGeometry with its attributes set: one item per vertex in each array, triangles three indices each (or, with no indices, every three vertices).
- * Missing normals are computed, as three.js computeVertexNormals (area-weighted: shared vertices shade smooth, an unindexed geometry flat); missing tangents are generated when a normal map needs them. An unindexed geometry whose vertex count is not a multiple of three has no triangles: it draws nothing as an og.Mesh and is a vertex set for og.Lines and og.Points.
+ * Missing normals are computed, as three.js computeVertexNormals (area-weighted: shared vertices shade smooth, an unindexed geometry flat), split at creases sharper than `crease`; missing tangents are generated when a normal map needs them. An unindexed geometry whose vertex count is not a multiple of three has no triangles: it draws nothing as an og.Mesh and is a vertex set for og.Lines and og.Points.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -16744,6 +16744,14 @@ export interface BufferGeometryDesc {
    * @default null
    */
   readonly normals?: Float32Array | null;
+  /**
+   * With normals null, the angle past which faces sharing a vertex shade apart (three.js toCreasedNormals): the vertex is copied once per side, so facets and cut edges read sharp. 0 smooths every shared vertex (computeVertexNormals). Creasing changes the vertex count and order.
+   *
+   * @default 0
+   * @range 0..3.1416
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   */
+  readonly crease?: number;
   /**
    * Texture coordinates, u v per vertex, v down the image (glTF's, as og-render's); null is 0 0.
    *
