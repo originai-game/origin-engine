@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { og, type Sound } from "@origingame/engine";
+import { og, type FractureDesc, type HeightmapDesc, type PlantDesc, type PlantMeshPart, type Sound } from "@origingame/engine";
 import { createEngine, type Engine, type GameToken } from "../../src/runtime.ts";
 import { readConfig } from "../../shell/page.ts";
 
@@ -145,6 +145,9 @@ if (which === "startup") {
     noise: { seed: number; octaves: number; frequency: number; grid: { width: number; height: number; x: number; y: number; step: number; z: number } };
     poisson: { seed: number; width: number; height: number; radius: number; attempts: number; maxPoints: number };
     bsp: { seed: number };
+    heightmap: { generated: HeightmapDesc; processed: HeightmapDesc };
+    plants: PlantDesc[];
+    fracture: FractureDesc;
     wfc: { seed: number; width: number; height: number; wrap: boolean; attempts: number; tiles: { weight: number; sockets: [number, number, number, number]; rotations: boolean }[] };
   };
   const f32s = (v: ArrayLike<number>) =>
@@ -171,6 +174,38 @@ if (which === "startup") {
     }),
   );
   const poisson = must(og.procgen.poissonDisk({ ...pin.poisson }));
+  // The terrain generator og cook shares: noise, island mask, erosion,
+  // thermal, terraces, shore, rivers and biomes; then the same stages over
+  // that field as authored heights, with a border kept and a channel carved.
+  const generated = must(og.procgen.heightmap(pin.heightmap.generated));
+  const processed = must(og.procgen.heightmap({ ...pin.heightmap.processed, heights: generated.heights }));
+  if (!generated.control || !(generated.riverLength > 0) || !(processed.riverLength > 0)) {
+    throw new Error("the heightmap pin must paint biomes and carve rivers in both passes");
+  }
+  // Plant growth (broadleaf, conifer with flowers) and the Voronoi fracture
+  // of a unit cube, every buffer and count in the hash.
+  const part = (m: PlantMeshPart) => [
+    ...f32s(m.positions), ...f32s(m.normals), ...f32s(m.uvs), ...f32s(m.colors),
+    ...u32s(m.indices), ...f32s(m.windPivot), ...f32s(m.windLeaf),
+  ];
+  const plants = pin.plants.map((desc) => {
+    const p = must(og.procgen.plant(desc));
+    if (!p.leaves || p.leafCount === 0) throw new Error("the plant pin must grow leaves");
+    return [...part(p.wood), ...part(p.leaves), ...u32s([p.branches, p.leafCount, p.flowerCount])];
+  });
+  const cube = {
+    positions: new Float32Array([-1, -1, -1, 1, -1, -1, 1, 1, -1, -1, 1, -1, -1, -1, 1, 1, -1, 1, 1, 1, 1, -1, 1, 1]),
+    indices: new Uint32Array([0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 0, 4, 7, 0, 7, 3, 1, 2, 6, 1, 6, 5]),
+  };
+  const fracture = must(og.procgen.fracture({ ...pin.fracture, ...cube }));
+  if (fracture.pieces.length < 2 || fracture.bonds.length === 0) throw new Error("the fracture pin must split the cube into bonded pieces");
+  const fractureBytes = [
+    ...fracture.pieces.flatMap((p) => [
+      ...u32s([p.cell]), ...f32s(p.positions), ...f32s(p.normals), ...f32s(p.uvs), ...u32s(p.indices),
+      ...f32s([p.volume, p.centroid.x, p.centroid.y, p.centroid.z]),
+    ]),
+    ...fracture.bonds.flatMap((b) => [...u32s([b.a, b.b]), ...f32s([b.centroid.x, b.centroid.y, b.centroid.z, b.normal.x, b.normal.y, b.normal.z, b.area])]),
+  ];
   const engine = start(og.game({ tick: 60, seed: 42 }));
   const rng = must(engine.world.resource(og.Rng));
   const picks = rng.fork("picks");
@@ -184,6 +219,13 @@ if (which === "startup") {
     poisson: fnv(f32s(poisson.flatMap((p) => [p.x, p.y]))),
     bsp: fnv(must(og.procgen.bsp({ seed: pin.bsp.seed })).cells),
     wfc: fnv(wfcBytes),
+    heightmap: fnv(f32s(generated.heights)),
+    heightmapControl: fnv(generated.control ?? []),
+    heightmapRivers: fnv(f32s([generated.riverLength, processed.riverLength])),
+    heightmapProcessed: fnv(f32s(processed.heights)),
+    plantBroadleaf: fnv(plants[0]!),
+    plantConifer: fnv(plants[1]!),
+    fracture: fnv(fractureBytes),
     weighted: fnv(Array.from({ length: 64 }, () => picks.weighted([1, 0, 3, 0.5]))),
     permutation: fnv(u32s(picks.permutation(32))),
     mainWeighted: rng.weighted([0, 0, 1]),
