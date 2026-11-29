@@ -32,7 +32,7 @@ type OceanKey = [u32; 4];
 pub(crate) struct ModuleState {
     rivers: std::cell::RefCell<Vec<(RiverKey, Arc<og_env::river::River>)>>,
     meshes: std::cell::RefCell<Vec<(MeshKey, Arc<og_env::WaterMesh>)>>,
-    oceans: std::cell::RefCell<Vec<(OceanKey, og_env::ocean::Ocean)>>,
+    oceans: std::cell::RefCell<Vec<(OceanKey, Arc<og_env::ocean::Ocean>)>>,
     bodies: std::cell::RefCell<Option<(u64, Arc<Vec<og_physics::WaterBody>>)>>,
 }
 
@@ -176,8 +176,8 @@ pub(crate) fn ocean_of(
     wind: Vec2,
     swell: f32,
     choppiness: f32,
-) -> Option<og_env::ocean::Ocean> {
-    if wind.length_squared() < 1e-12 || !(swell > 0.0) {
+) -> Option<Arc<og_env::ocean::Ocean>> {
+    if wind.length_squared() < 1e-12 || !swell.is_finite() || swell <= 0.0 {
         return None;
     }
     let key: OceanKey = [
@@ -193,7 +193,7 @@ pub(crate) fn ocean_of(
     {
         return Some(ocean.clone());
     }
-    let ocean = og_env::ocean::Ocean::new(wind, swell, choppiness)?;
+    let ocean = Arc::new(og_env::ocean::Ocean::new(wind, swell, choppiness)?);
     if let Some(eng) = &eng
         && let Ok(mut cache) = eng.modules.atmosphere.oceans.try_borrow_mut()
     {

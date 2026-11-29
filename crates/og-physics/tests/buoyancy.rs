@@ -41,7 +41,7 @@ fn sea(zero: DVec3) -> WaterBody {
         position: -zero.as_vec3(),
         shape: WaterShape::Sea {
             extent: Some((Vec2::splat(6000.0), Quat::IDENTITY)),
-            ocean: Ocean::new(Vec2::new(7.0, -18.7), 1.0, 1.0).unwrap(),
+            ocean: std::sync::Arc::new(Ocean::new(Vec2::new(7.0, -18.7), 1.0, 1.0).unwrap()),
             zero,
             shore: None,
         },

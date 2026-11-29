@@ -22,7 +22,7 @@ pub enum WaterShape {
     /// by a terrain seabed and its shore trains.
     Sea {
         extent: Option<(Vec2, Quat)>,
-        ocean: Ocean,
+        ocean: Arc<Ocean>,
         zero: DVec3,
         shore: Option<(Arc<Shore>, ShoreTrains)>,
     },
@@ -82,13 +82,7 @@ impl WaterShape {
 
     /// Surface height relative to `position.y` and surface motion at world `(x, z)` and `seconds`;
     /// `None` outside the water's horizontal extent.
-    pub fn surface(
-        &self,
-        position: Vec3,
-        x: f64,
-        z: f64,
-        seconds: f64,
-    ) -> Option<SurfacePoint> {
+    pub fn surface(&self, position: Vec3, x: f64, z: f64, seconds: f64) -> Option<SurfacePoint> {
         match self {
             WaterShape::Mesh(mesh) => Some(SurfacePoint {
                 height: mesh.level(x as f32, z as f32)? - position.y,

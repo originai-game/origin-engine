@@ -657,10 +657,10 @@ pub(crate) fn waters_cached(
                 }
             }
         }
-        if w.geometry != 0 {
-            if let Some(&handle) = rs.geometries.get((w.geometry & 0xffff_ffff) as usize) {
-                hash.write_u64(rs.scene.mesh_revision(handle.index()));
-            }
+        if w.geometry != 0
+            && let Some(&handle) = rs.geometries.get((w.geometry & 0xffff_ffff) as usize)
+        {
+            hash.write_u64(rs.scene.mesh_revision(handle.index()));
         }
         parsed.push((*id, pose, w));
     }
