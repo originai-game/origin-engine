@@ -609,7 +609,7 @@ pub fn generate(
         mask: g.mask,
     });
     g.recipe(size, Some(height), source)
-        .run(&mut NoStore, stage)
+        .run(&mut crate::graph::NoStore, stage)
         .expect("a checked terrain's graph")
 }
 
@@ -630,18 +630,8 @@ pub fn process(
         "terrain field dimensions"
     );
     g.recipe(size, height, Source::Heights(h.into()))
-        .run(&mut NoStore, stage)
+        .run(&mut crate::graph::NoStore, stage)
         .expect("a checked terrain's graph")
-}
-
-/// Keeps nothing: one evaluation computes every step.
-struct NoStore;
-
-impl crate::graph::Store for NoStore {
-    fn get(&mut self, _: u64) -> Option<Vec<crate::graph::Layer>> {
-        None
-    }
-    fn put(&mut self, _: u64, _: &[crate::graph::Layer]) {}
 }
 
 /// The routed flow: each sample's downstream neighbour (steepest descent

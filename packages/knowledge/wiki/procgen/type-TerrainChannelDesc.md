@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `TerrainChannelDesc` (desc struct)
 
-An authored valley or river centre line in terrain-local xyz metres. The existing river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch. Applied after automatic processing, before preservation and biome painting.
+An authored valley or river centre line in terrain-local xyz metres. The river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch.
 
 A desc: every field may be omitted and takes its default; `{}` is valid.
 
@@ -18,7 +18,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `river` | `boolean` | `false` | — | — | — | Mark as a river: y must not rise downstream; its declared segment lengths contribute to riverLength. |
 
 ```rust
-/// An authored valley or river centre line in terrain-local xyz metres. The existing river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch. Applied after automatic processing, before preservation and biome painting.
+/// An authored valley or river centre line in terrain-local xyz metres. The river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch.
 #[og::desc]
 pub struct TerrainChannelDesc {
     /// At least two finite xyz points with distinct consecutive xz positions.
@@ -36,4 +36,4 @@ pub struct TerrainChannelDesc {
 }
 ```
 
-<sub>Module `procgen` line 1001</sub>
+<sub>Module `procgen` line 1030</sub>

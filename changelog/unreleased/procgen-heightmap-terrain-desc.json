@@ -1,0 +1,17 @@
+{
+  "breaking": [
+    {
+      "member": "og.procgen.heightmap",
+      "change": "Takes a TerrainDesc instead of HeightmapDesc: size, columns, rows, seed, sea, an optional noise source (TerrainNoiseDesc with minHeight, maxHeight and a mask union, island { falloff } or ridge { strength }) and stages, a list run in order: erosion, thermal, terraces, shore, flow, rivers, clamp, channels, preserve and biomes. Flow and clamp are stages of their own; rivers and biomes read the latest flow stage. The source heights and the preserve weights are arguments beside the desc: heightmap(desc, heights?, preserve?). HeightmapDesc and HeightmapMask are deleted.",
+      "fix": "Write { noise: { minHeight, maxHeight, ... }, stages: [...] } in the order the stages should run. The former fixed recipe is erosion, thermal, terraces { base: minHeight }, shore, flow, rivers, clamp { minHeight, maxHeight }, channels, preserve, then flow again before biomes when channels or preserve ran; the moisture noise's lacunarity and gain are now biomes.moisture's own (the old ones were the noise's). Pass heights as the second argument instead of desc.heights, and preserve weights as the third.",
+      "find": [
+        "HeightmapDesc",
+        "HeightmapMask",
+        "maskStrength",
+        "terraceStep",
+        "terraceBlend",
+        "preserveBorder"
+      ]
+    }
+  ]
+}

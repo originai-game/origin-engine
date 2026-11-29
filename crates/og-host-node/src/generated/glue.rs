@@ -910,9 +910,9 @@ pub fn og_procgen_wfc_overlap(env: Env, desc: Option<crate::NodeBytes>) -> crate
 }
 
 #[napi(js_name = "og_procgen_heightmap")]
-pub fn og_procgen_heightmap(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
+pub fn og_procgen_heightmap(env: Env, desc: Option<crate::NodeBytes>, heights: Option<crate::NodeBytes>, preserve: Option<crate::NodeBytes>) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);
-    <Host as ProcgenApi>::og_procgen_heightmap(&Host, desc)
+    <Host as ProcgenApi>::og_procgen_heightmap(&Host, desc, heights, preserve)
 }
 
 #[napi(js_name = "og_procgen_terrain_volume")]

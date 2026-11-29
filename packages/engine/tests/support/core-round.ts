@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { og, type CaveDesc, type FractureDesc, type HeightmapDesc, type PlaceDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainVolume } from "@origingame/engine";
+import { og, type CaveDesc, type FractureDesc, type PlaceDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainDesc, type TerrainVolume } from "@origingame/engine";
 import { createEngine, type Engine, type GameToken } from "../../src/runtime.ts";
 import { readConfig } from "../../shell/page.ts";
 
@@ -148,7 +148,7 @@ if (which === "startup") {
     poisson: { seed: number; width: number; height: number; radius: number; attempts: number; maxPoints: number };
     bsp: { seed: number };
     place: PlacePin;
-    heightmap: { generated: HeightmapDesc; processed: HeightmapDesc };
+    heightmap: { generated: TerrainDesc; processed: TerrainDesc };
     terrainVolume: { subdivide: number; step: number; volumes: TerrainVolume[] };
     plants: PlantDesc[];
     fracture: FractureDesc;
@@ -218,7 +218,7 @@ if (which === "startup") {
   // thermal, terraces, shore, rivers and biomes; then the same stages over
   // that field as authored heights, with a border kept and a channel carved.
   const generated = must(og.procgen.heightmap(pin.heightmap.generated));
-  const processed = must(og.procgen.heightmap({ ...pin.heightmap.processed, heights: generated.heights }));
+  const processed = must(og.procgen.heightmap(pin.heightmap.processed, generated.heights));
   if (!generated.control || !(generated.riverLength > 0) || !(processed.riverLength > 0)) {
     throw new Error("the heightmap pin must paint biomes and carve rivers in both passes");
   }

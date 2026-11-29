@@ -759,8 +759,8 @@ pub fn og_procgen_wfc_overlap(desc: Option<Vec<u8>>) -> Vec<u8> {
 }
 
 #[wasm_bindgen]
-pub fn og_procgen_heightmap(desc: Option<Vec<u8>>) -> Vec<u8> {
-    <Host as ProcgenApi>::og_procgen_heightmap(&Host, desc)
+pub fn og_procgen_heightmap(desc: Option<Vec<u8>>, heights: Option<Vec<u8>>, preserve: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProcgenApi>::og_procgen_heightmap(&Host, desc, heights, preserve)
 }
 
 #[wasm_bindgen]

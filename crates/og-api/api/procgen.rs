@@ -823,14 +823,33 @@ pub fn wfcOverlap(
 ) -> Result<WfcOverlapResult> {
 }
 
-/// Macro shaping mask applied to generated terrain heights.
-pub enum HeightmapMask {
-    /// No mask (raw domain-warped FBM).
-    none,
-    /// Radial coastal falloff pushing edges down to sea level.
-    island,
-    /// Ridged mountain shaping blending sharp crests into the base FBM.
-    ridge,
+/// The noise source's macro shape.
+#[og::union(tag = "kind")]
+pub enum TerrainMask {
+    /// A radial coast: the land fades to the lowest height toward the terrain's edge.
+    island(IslandMaskDesc),
+    /// Ridged crests blended into the fbm.
+    ridge(RidgeMaskDesc),
+}
+
+/// The island mask's coast.
+#[og::desc]
+pub struct IslandMaskDesc {
+    /// The share of the half size over which the land fades to the lowest height; zero is refused.
+    #[og::default(0.4)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub falloff: f32,
+}
+
+/// The ridge mask's blend.
+#[og::desc]
+pub struct RidgeMaskDesc {
+    /// How much of the noise is ridged (0: none, 1: all).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub strength: f32,
 }
 
 /// Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). The terrain's edge and the sea are outlets; heights never fall below the outlet a sample drains to.
@@ -915,7 +934,7 @@ pub struct RiverCarveDesc {
     pub width: f32,
 }
 
-/// Moisture field weights for biome painting.
+/// Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1.
 #[og::desc]
 pub struct MoistureDesc {
     /// Weight of drainage flow accumulation.
@@ -933,11 +952,21 @@ pub struct MoistureDesc {
     #[og::min(0)]
     #[og::max(1000000)]
     pub noise: f32,
-    /// Moisture noise frequency across the terrain.
+    /// Moisture noise features across the terrain's longer extent.
     #[og::default(6)]
     #[og::min(0.001)]
     #[og::max(10000)]
     pub frequency: f32,
+    /// The moisture noise's frequency multiplier per octave.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub lacunarity: f32,
+    /// The moisture noise's amplitude multiplier per octave.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub gain: f32,
 }
 
 /// One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index.
@@ -998,7 +1027,7 @@ pub struct BiomeRuleDesc {
     pub moistureFade: f32,
 }
 
-/// An authored valley or river centre line in terrain-local xyz metres. The existing river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch. Applied after automatic processing, before preservation and biome painting.
+/// An authored valley or river centre line in terrain-local xyz metres. The river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch.
 #[og::desc]
 pub struct TerrainChannelDesc {
     /// At least two finite xyz points with distinct consecutive xz positions.
@@ -1015,49 +1044,22 @@ pub struct TerrainChannelDesc {
     pub river: bool,
 }
 
-/// Deterministic procedural terrain heightmap, erosion, rivers and biome control map generator (matching `og cook`'s terrain generator bit for bit).
+/// The noise source: fbm with its domain warp over the terrain's own extent and the mask, normalised so its lowest and highest samples stand at minHeight and maxHeight. Terrain-relative: two terrains do not join at a shared edge.
 #[og::desc]
-pub struct HeightmapDesc {
-    /// World extent along x and z.
-    #[og::default(256, 256)]
-    #[og::unit(m)]
-    pub size: Vector2,
-    /// Samples along x.
-    #[og::default(257)]
-    #[og::min(2)]
-    #[og::max(4097)]
-    pub columns: u32,
-    /// Samples along z.
-    #[og::default(257)]
-    #[og::min(2)]
-    #[og::max(4097)]
-    pub rows: u32,
-    /// Optional row-major metres (columns × rows). Skips noise/mask and applies cook's erosion, thermal, terraces, shore, rivers and biomes without normalising/clipping. Input terraces anchor at zero.
-    pub heights: Option<Float32Array>,
-    /// Explicit valley/river polylines; no inferred branches. Intersections take the lower carved bed.
-    pub channels: List<TerrainChannelDesc>,
-    /// Optional columns × rows weights in 0..1. After all carving, blend toward the original base: 0 free, 1 bit-exact original. This is a final shape constraint, not an impermeable erosion boundary.
-    pub preserve: Option<Float32Array>,
-    /// Width in samples of the boundary pinned to the original base, overriding preserve weights. A band covering the whole field pins every sample.
-    #[og::max(4097)]
-    pub preserveBorder: u32,
-    /// Lowest base height before erosion.
-    #[og::default(0)]
+pub struct TerrainNoiseDesc {
+    /// Height of the lowest sample.
     #[og::unit(m)]
     pub minHeight: f32,
-    /// Highest base height before erosion.
+    /// Height of the highest sample.
     #[og::default(48)]
     #[og::unit(m)]
     pub maxHeight: f32,
-    /// Deterministic seed.
-    #[og::default(1)]
-    pub seed: u32,
     /// Fractal noise octaves.
     #[og::default(6)]
     #[og::min(1)]
     #[og::max(12)]
     pub octaves: u32,
-    /// Base noise periods across the terrain.
+    /// Noise features across the terrain's longer extent.
     #[og::default(3)]
     #[og::min(0.001)]
     #[og::max(10000)]
@@ -1076,42 +1078,127 @@ pub struct HeightmapDesc {
     #[og::min(0)]
     #[og::max(100)]
     pub warp: f32,
-    /// Macro terrain shaping mask.
-    pub mask: HeightmapMask,
-    /// Island coast falloff width (0..1) or ridge blend factor (0..1).
-    #[og::default(0.4)]
-    #[og::min(0)]
-    #[og::max(1)]
-    pub maskStrength: f32,
-    /// Optional fluvial erosion pass.
-    pub erosion: Option<FluvialErosionDesc>,
-    /// Optional thermal talus erosion pass.
-    pub thermal: Option<ThermalErosionDesc>,
-    /// Terrace step height in metres (0: disabled).
-    #[og::min(0)]
+    /// The macro shape; absent is the fbm alone.
+    pub mask: Option<TerrainMask>,
+}
+
+/// Steps of `step` metres counted from `base`, each rising over the last `blend` of its step.
+#[og::desc]
+pub struct TerracesDesc {
+    /// The height the steps count from (a noise source's minHeight keeps its lowest sample on a step).
+    #[og::unit(m)]
+    pub base: f32,
+    /// Step height.
+    #[og::default(10)]
+    #[og::min(0.001)]
     #[og::max(1000000)]
     #[og::unit(m)]
-    pub terraceStep: f32,
-    /// Smooth fraction of a terrace step, matching terrain.generate.terraces.blend.
+    pub step: f32,
+    /// The rising share of each step.
     #[og::default(0.4)]
     #[og::min(0)]
     #[og::max(1)]
-    pub terraceBlend: f32,
-    /// Optional sea level height for coastal shore flattening and river outlets.
-    #[og::unit(m)]
-    pub seaLevel: Option<f32>,
-    /// Shore flattening margin above sea level.
+    pub blend: f32,
+}
+
+/// Flattens the band either side of the terrain's sea level (which it needs): flat at the level, the land's own slope again at the band's edge.
+#[og::desc]
+pub struct ShoreDesc {
+    /// The band's half width in height.
     #[og::default(2)]
     #[og::min(0)]
     #[og::max(1000000)]
     #[og::unit(m)]
-    pub shore: f32,
-    /// Optional drainage river carving pass.
-    pub rivers: Option<RiverCarveDesc>,
-    /// Moisture settings for biome painting.
+    pub width: f32,
+}
+
+/// Limits every height to a range.
+#[og::desc]
+pub struct ClampDesc {
+    /// The lowest height kept.
+    #[og::unit(m)]
+    pub minHeight: f32,
+    /// The highest height kept.
+    #[og::unit(m)]
+    pub maxHeight: f32,
+}
+
+/// Authored valley and river centre lines, carved after the steps before them.
+#[og::desc]
+pub struct ChannelsDesc {
+    /// The lines; their river segments' lengths add to riverLength.
+    pub lines: List<TerrainChannelDesc>,
+}
+
+/// Blends the heights back toward the source's: by the preserve weights given beside the desc (columns × rows in 0..1: 0 free, 1 the source's exact bits) and fully within `border` samples of the edge.
+#[og::desc]
+pub struct PreserveDesc {
+    /// Width in samples of the edge band pinned to the source; it overrides the weights.
+    #[og::max(4097)]
+    pub border: u32,
+}
+
+/// The biome control map: moisture, then each rule's weight on its layer's channel (the most any rule gives). Its pages cover the highest layer a rule names.
+#[og::desc]
+pub struct BiomesDesc {
+    /// How moisture is made.
     pub moisture: MoistureDesc,
-    /// Biome control-map rules (empty omits the control map).
-    pub biomes: List<BiomeRuleDesc>,
+    /// The rules.
+    pub rules: List<BiomeRuleDesc>,
+}
+
+/// One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
+#[og::union(tag = "kind")]
+pub enum TerrainStage {
+    /// Fluvial erosion by stream power over the whole terrain.
+    erosion(FluvialErosionDesc),
+    /// Thermal erosion down the talus slope.
+    thermal(ThermalErosionDesc),
+    /// Terraces.
+    terraces(TerracesDesc),
+    /// The shore around the sea level.
+    shore(ShoreDesc),
+    /// Routes the heights as they stand (depressions filled) to the edge and the sea. Rivers and biomes read the latest flow; list it again after a step whose drainage they should see.
+    flow,
+    /// Rivers carved along the latest flow where it gathers enough samples.
+    rivers(RiverCarveDesc),
+    /// The heights limited to a range.
+    clamp(ClampDesc),
+    /// Authored channels.
+    channels(ChannelsDesc),
+    /// Blends back toward the source.
+    preserve(PreserveDesc),
+    /// The biome control map, from the latest flow.
+    biomes(BiomesDesc),
+}
+
+/// A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). Each stage is cached by its parameters and its inputs, so editing a late stage re-runs only the stages from it on.
+#[og::desc]
+pub struct TerrainDesc {
+    /// World extent along x and z; the samples span it edge to edge.
+    #[og::default(256, 256)]
+    #[og::unit(m)]
+    pub size: Vector2,
+    /// Samples along x.
+    #[og::default(257)]
+    #[og::min(2)]
+    #[og::max(4097)]
+    pub columns: u32,
+    /// Samples along z.
+    #[og::default(257)]
+    #[og::min(2)]
+    #[og::max(4097)]
+    pub rows: u32,
+    /// Seeds the noise, the erosion's drops and the moisture noise.
+    #[og::default(1)]
+    pub seed: u32,
+    /// The sea level: shore flattens around it, flow drains into it, rivers stop at it.
+    #[og::unit(m)]
+    pub sea: Option<f32>,
+    /// The noise source; absent, the heights given beside the desc are the source.
+    pub noise: Option<TerrainNoiseDesc>,
+    /// The steps, in order.
+    pub stages: List<TerrainStage>,
 }
 
 /// Generated procedural heightfield and optional biome control map, ready for og.terrain.create.
@@ -1135,14 +1222,22 @@ pub struct HeightmapResult {
     pub control: Option<Uint8Array>,
 }
 
-/// Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create).
+/// Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create).
 #[og::aliases(
-    "runtime heightmap, terrain generation at run time, fluvial erosion, stream power, hydraulic erosion, thermal erosion, biome map"
+    "runtime heightmap, terrain generation at run time, hydraulic erosion, thermal erosion, biome map"
 )]
-#[og::returns("Refused for invalid dimensions or non-finite parameters.")]
+#[og::returns(
+    "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, biomes or shore without the flow or sea they read."
+)]
 pub fn heightmap(
-    /// Size, noise, erosion, river and biome rules.
-    desc: HeightmapDesc,
+    /// Size, source and stages.
+    desc: TerrainDesc,
+    /// The source when desc.noise is absent: row-major metres (columns × rows), used as they are.
+    #[og::optional]
+    heights: Option<Float32Array>,
+    /// The preserve stage's weights, columns × rows in 0..1.
+    #[og::optional]
+    preserve: Option<Float32Array>,
 ) -> Result<HeightmapResult> {
 }
 

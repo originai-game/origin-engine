@@ -1,0 +1,53 @@
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
+
+Module [`procgen`](../procgen.md) · [index](../index.md)
+
+<a id="type-TerrainStage"></a>
+
+### `TerrainStage` (union)
+
+One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
+
+Tagged by `kind`.
+
+| Case | Payload | Doc |
+|---|---|---|
+| `kind: "erosion"` | [`FluvialErosionDesc`](../procgen/type-FluvialErosionDesc.md#type-FluvialErosionDesc) | Fluvial erosion by stream power over the whole terrain. |
+| `kind: "thermal"` | [`ThermalErosionDesc`](../procgen/type-ThermalErosionDesc.md#type-ThermalErosionDesc) | Thermal erosion down the talus slope. |
+| `kind: "terraces"` | [`TerracesDesc`](../procgen/type-TerracesDesc.md#type-TerracesDesc) | Terraces. |
+| `kind: "shore"` | [`ShoreDesc`](../procgen/type-ShoreDesc.md#type-ShoreDesc) | The shore around the sea level. |
+| `kind: "flow"` | — | Routes the heights as they stand (depressions filled) to the edge and the sea. Rivers and biomes read the latest flow; list it again after a step whose drainage they should see. |
+| `kind: "rivers"` | [`RiverCarveDesc`](../procgen/type-RiverCarveDesc.md#type-RiverCarveDesc) | Rivers carved along the latest flow where it gathers enough samples. |
+| `kind: "clamp"` | [`ClampDesc`](../procgen/type-ClampDesc.md#type-ClampDesc) | The heights limited to a range. |
+| `kind: "channels"` | [`ChannelsDesc`](../procgen/type-ChannelsDesc.md#type-ChannelsDesc) | Authored channels. |
+| `kind: "preserve"` | [`PreserveDesc`](../procgen/type-PreserveDesc.md#type-PreserveDesc) | Blends back toward the source. |
+| `kind: "biomes"` | [`BiomesDesc`](../procgen/type-BiomesDesc.md#type-BiomesDesc) | The biome control map, from the latest flow. |
+
+```rust
+/// One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
+#[og::union(tag = "kind")]
+pub enum TerrainStage {
+    /// Fluvial erosion by stream power over the whole terrain.
+    erosion(FluvialErosionDesc),
+    /// Thermal erosion down the talus slope.
+    thermal(ThermalErosionDesc),
+    /// Terraces.
+    terraces(TerracesDesc),
+    /// The shore around the sea level.
+    shore(ShoreDesc),
+    /// Routes the heights as they stand (depressions filled) to the edge and the sea. Rivers and biomes read the latest flow; list it again after a step whose drainage they should see.
+    flow,
+    /// Rivers carved along the latest flow where it gathers enough samples.
+    rivers(RiverCarveDesc),
+    /// The heights limited to a range.
+    clamp(ClampDesc),
+    /// Authored channels.
+    channels(ChannelsDesc),
+    /// Blends back toward the source.
+    preserve(PreserveDesc),
+    /// The biome control map, from the latest flow.
+    biomes(BiomesDesc),
+}
+```
+
+<sub>Module `procgen` line 1150</sub>

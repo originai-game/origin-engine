@@ -760,7 +760,7 @@ unsafe extern "C" fn og_procgen_wfc_overlap(args: *const crate::OgValue, out: *m
 }
 
 unsafe extern "C" fn og_procgen_heightmap(args: *const crate::OgValue, out: *mut crate::OgValue) {
-    let r = <Host as ProcgenApi>::og_procgen_heightmap(&Host, unsafe { crate::arg(args, 0) });
+    let r = <Host as ProcgenApi>::og_procgen_heightmap(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) }, unsafe { crate::arg(args, 2) });
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
@@ -3703,7 +3703,7 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_procgen_caves", arity: 1, call: og_procgen_caves },
     crate::Symbol { name: c"og_procgen_room_graph", arity: 1, call: og_procgen_room_graph },
     crate::Symbol { name: c"og_procgen_wfc_overlap", arity: 1, call: og_procgen_wfc_overlap },
-    crate::Symbol { name: c"og_procgen_heightmap", arity: 1, call: og_procgen_heightmap },
+    crate::Symbol { name: c"og_procgen_heightmap", arity: 3, call: og_procgen_heightmap },
     crate::Symbol { name: c"og_procgen_terrain_volume", arity: 1, call: og_procgen_terrain_volume },
     crate::Symbol { name: c"og_procgen_plant", arity: 1, call: og_procgen_plant },
     crate::Symbol { name: c"og_procgen_fracture", arity: 1, call: og_procgen_fracture },

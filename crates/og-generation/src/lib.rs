@@ -488,131 +488,146 @@ pub fn og_procgen_wfc_overlap(desc: Option<&[u8]>) -> Result<wire::WfcOverlapRes
     })
 }
 
-pub fn og_procgen_heightmap(desc: Option<&[u8]>) -> Result<wire::HeightmapResult, String> {
+/// A TerrainDesc as og-worldgen's recipe, with the sample arrays given
+/// beside it: `heights` is the source when the desc has no noise, and
+/// `preserve` the preserve stages' weights. `og cook` builds `file.terrain`
+/// through this too, so both hosts run one shape. The recipe is checked.
+pub fn terrain_recipe(
+    d: &wire::TerrainDesc,
+    heights: Option<Vec<f32>>,
+    preserve: Option<Vec<f32>>,
+) -> Result<og_worldgen::terrain::Recipe, String> {
     use og_worldgen::simulate::{Fluvial, Thermal};
     use og_worldgen::terrain::{
-        Biome, Channel, Generate, Mask, Moisture, Rivers, generate, process,
+        Biome, Channel, Mask, Moisture, NoiseSource, Recipe, Rivers, Source, Step,
     };
-    let d: wire::HeightmapDesc = wire::decode(desc, "desc")?;
-    if d.columns < 2 || d.rows < 2 || d.columns > 4097 || d.rows > 4097 {
-        return Err(format!(
-            "columns x rows is {} x {}: each must be 2 to 4097",
-            d.columns, d.rows
-        ));
-    }
-    if !(d.size.x.is_finite() && d.size.x > 0.0 && d.size.y.is_finite() && d.size.y > 0.0) {
-        return Err("desc.size components must be finite and > 0".into());
-    }
-    if !(d.min_height.is_finite() && d.max_height.is_finite() && d.max_height >= d.min_height) {
-        return Err(
-            "desc.minHeight and desc.maxHeight must be finite with maxHeight >= minHeight".into(),
-        );
-    }
-    if !(d.frequency.is_finite()
-        && d.lacunarity.is_finite()
-        && d.gain.is_finite()
-        && d.warp.is_finite()
-        && d.mask_strength.is_finite()
-        && d.terrace_step.is_finite()
-        && d.terrace_blend.is_finite()
-        && d.shore.is_finite())
+    let source = match (&d.noise, heights) {
+        (Some(n), None) => Source::Noise(NoiseSource {
+            height: [n.min_height, n.max_height],
+            octaves: n.octaves,
+            frequency: n.frequency,
+            lacunarity: n.lacunarity,
+            gain: n.gain,
+            warp: n.warp,
+            mask: match &n.mask {
+                None => Mask::None,
+                Some(wire::TerrainMask::Island(m)) => Mask::Island(m.falloff),
+                Some(wire::TerrainMask::Ridge(m)) => Mask::Ridge(m.strength),
+            },
+        }),
+        (None, Some(h)) => Source::Heights(h.into()),
+        (Some(_), Some(_)) => {
+            return Err("desc.noise and heights are both sources; give one".into());
+        }
+        (None, None) => return Err("give desc.noise or the heights it starts from".into()),
+    };
+    let weights: std::sync::Arc<[f32]> = preserve.unwrap_or_default().into();
+    if !weights.is_empty()
+        && !d
+            .stages
+            .iter()
+            .any(|s| matches!(s, wire::TerrainStage::Preserve(_)))
     {
-        return Err("desc contains a non-finite parameter".into());
+        return Err("preserve weights are given but no stage is a preserve stage".into());
     }
-    let mask = match d.mask {
-        wire::HeightmapMask::None => Mask::None,
-        wire::HeightmapMask::Island => Mask::Island(d.mask_strength),
-        wire::HeightmapMask::Ridge => Mask::Ridge(d.mask_strength),
-    };
-    let erosion = d.erosion.map(|e| Fluvial {
-        steps: e.steps,
-        erosion: e.erosion,
-        deposition: e.deposition,
-        uplift: e.uplift,
-        diffusion: e.diffusion,
-        tile: e.tile,
-        overlap: e.overlap,
-        sea: None,
-    });
-    let thermal = d.thermal.map(|t| Thermal {
-        talus: t.talus,
-        iterations: t.iterations,
-        rate: t.rate,
-    });
-    let rivers = d.rivers.map(|r| Rivers {
-        threshold: r.threshold,
-        depth: r.depth,
-        width: r.width,
-    });
-    let terraces = (d.terrace_step != 0.0).then_some([d.terrace_step, d.terrace_blend]);
-    let biomes: Vec<Biome> = d
-        .biomes
+    let steps = d
+        .stages
         .iter()
-        .map(|b| Biome {
-            layer: b.layer,
-            weight: b.weight,
-            altitude: [b.altitude_min, b.altitude_max],
-            altitude_fade: b.altitude_fade,
-            slope: [b.slope_min, b.slope_max],
-            slope_fade: b.slope_fade,
-            moisture: [b.moisture_min, b.moisture_max],
-            moisture_fade: b.moisture_fade,
-            line: 0,
+        .map(|s| match s {
+            wire::TerrainStage::Erosion(e) => Step::Erosion(Fluvial {
+                steps: e.steps,
+                erosion: e.erosion,
+                deposition: e.deposition,
+                uplift: e.uplift,
+                diffusion: e.diffusion,
+                tile: e.tile,
+                overlap: e.overlap,
+                // The recipe's sea level.
+                sea: None,
+            }),
+            wire::TerrainStage::Thermal(t) => Step::Thermal(Thermal {
+                talus: t.talus,
+                iterations: t.iterations,
+                rate: t.rate,
+            }),
+            wire::TerrainStage::Terraces(t) => Step::Terraces {
+                base: t.base,
+                step: t.step,
+                blend: t.blend,
+            },
+            wire::TerrainStage::Shore(s) => Step::Shore { width: s.width },
+            wire::TerrainStage::Flow => Step::Flow,
+            wire::TerrainStage::Rivers(r) => Step::Rivers(Rivers {
+                threshold: r.threshold,
+                depth: r.depth,
+                width: r.width,
+            }),
+            wire::TerrainStage::Clamp(c) => Step::Clamp([c.min_height, c.max_height]),
+            wire::TerrainStage::Channels(c) => Step::Channels(
+                c.lines
+                    .iter()
+                    .map(|l| Channel {
+                        points: l.points.iter().map(|p| [p.x, p.y, p.z]).collect(),
+                        width: l.width,
+                        depth: l.depth,
+                        river: l.river,
+                    })
+                    .collect(),
+            ),
+            wire::TerrainStage::Preserve(p) => Step::Preserve {
+                weights: weights.clone(),
+                border: p.border,
+            },
+            wire::TerrainStage::Biomes(b) => Step::Biomes {
+                moisture: Moisture {
+                    flow: b.moisture.flow,
+                    scale: b.moisture.scale,
+                    noise: b.moisture.noise,
+                    frequency: b.moisture.frequency,
+                    lacunarity: b.moisture.lacunarity,
+                    gain: b.moisture.gain,
+                },
+                rules: b
+                    .rules
+                    .iter()
+                    .map(|r| Biome {
+                        layer: r.layer,
+                        weight: r.weight,
+                        altitude: [r.altitude_min, r.altitude_max],
+                        altitude_fade: r.altitude_fade,
+                        slope: [r.slope_min, r.slope_max],
+                        slope_fade: r.slope_fade,
+                        moisture: [r.moisture_min, r.moisture_max],
+                        moisture_fade: r.moisture_fade,
+                        line: 0,
+                    })
+                    .collect(),
+            },
         })
         .collect();
-    let spec = Generate {
+    let recipe = Recipe {
         columns: d.columns,
         rows: d.rows,
+        size: [d.size.x, d.size.y],
         seed: d.seed,
-        octaves: d.octaves,
-        frequency: d.frequency,
-        lacunarity: d.lacunarity,
-        gain: d.gain,
-        warp: d.warp,
-        mask,
-        erosion,
-        thermal,
-        terraces,
-        sea: d.sea_level,
-        shore: d.shore,
-        rivers,
-        channels: d
-            .channels
-            .into_iter()
-            .map(|c| Channel {
-                points: c.points.into_iter().map(|p| [p.x, p.y, p.z]).collect(),
-                width: c.width,
-                depth: c.depth,
-                river: c.river,
-            })
-            .collect(),
-        preserve: d.preserve.unwrap_or_default(),
-        preserve_border: d.preserve_border,
-        moisture: Moisture {
-            flow: d.moisture.flow,
-            scale: d.moisture.scale,
-            noise: d.moisture.noise,
-            frequency: d.moisture.frequency,
-            ..Moisture::default()
-        },
-        biomes,
+        sea: d.sea,
+        source,
+        steps,
     };
-    spec.check()?;
-    let out = if let Some(heights) = d.heights {
-        if heights.len() as u64 != u64::from(d.columns) * u64::from(d.rows)
-            || heights.iter().any(|h| !h.is_finite())
-        {
-            return Err("desc.heights must contain columns × rows finite metre samples".into());
-        }
-        process(&spec, [d.size.x, d.size.y], None, heights, &mut |_, _| {})
-    } else {
-        generate(
-            &spec,
-            [d.size.x, d.size.y],
-            [d.min_height, d.max_height],
-            &mut |_, _| {},
-        )
-    };
+    recipe.check()?;
+    Ok(recipe)
+}
+
+pub fn og_procgen_heightmap(
+    desc: Option<&[u8]>,
+    heights: Option<&[u8]>,
+    preserve: Option<&[u8]>,
+) -> Result<wire::HeightmapResult, String> {
+    let d: wire::TerrainDesc = wire::decode(desc, "desc")?;
+    let heights: Option<Vec<f32>> = wire::decode(heights, "heights")?;
+    let preserve: Option<Vec<f32>> = wire::decode(preserve, "preserve")?;
+    let recipe = terrain_recipe(&d, heights, preserve)?;
+    let out = recipe.run(&mut og_worldgen::graph::NoStore, &mut |_, _| {})?;
     let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
     for &h in &out.heights {
         if !h.is_finite() {

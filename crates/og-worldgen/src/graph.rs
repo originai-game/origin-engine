@@ -198,6 +198,16 @@ impl Store for MemoryStore {
     }
 }
 
+/// A store that keeps nothing, for one evaluation that computes every node.
+pub struct NoStore;
+
+impl Store for NoStore {
+    fn get(&mut self, _: u64) -> Option<Vec<Layer>> {
+        None
+    }
+    fn put(&mut self, _: u64, _: &[Layer]) {}
+}
+
 /// What one evaluation computed.
 pub struct Evaluation {
     /// Each wanted port's layer over the asked region.

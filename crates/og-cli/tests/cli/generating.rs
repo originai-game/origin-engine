@@ -3033,7 +3033,7 @@ fn script_tracks_its_closed_inputs_and_rejects_ambient_authority() {
     std::fs::write(root.join("mechanisms.ts"), r#"
         import {procgen} from '@origingame/engine/generate';
         export default () => {
-            const h = procgen.heightmap({columns: 3, rows: 2, size: {x: 11, y: 7}, heights: new Float32Array([117, 119, 123, 127, 131, 137])});
+            const h = procgen.heightmap({columns: 3, rows: 2, size: {x: 11, y: 7}}, new Float32Array([117, 119, 123, 127, 131, 137]));
             const w = procgen.wfc({width: 3, height: 1, tiles: [
                 {weight: 1, up: 0, right: 1, down: 0, left: 2, rotations: false},
                 {weight: 1, up: 0, right: 2, down: 0, left: 1, rotations: false},
@@ -3056,12 +3056,13 @@ fn script_tracks_its_closed_inputs_and_rejects_ambient_authority() {
             const heights = Float32Array.from({length:15}, (_, i) => 100+i);
             const preserve = new Float32Array(15);
             preserve[7] = 0.5; preserve[8] = 1;
-            const desc = {columns:5, rows:3, size:{x:8,y:4}, heights, preserve, preserveBorder:1,
-                channels:[{points:[{x:-4,y:80,z:0},{x:4,y:72,z:0}],width:4,depth:2,river:true}]};
-            const result = procgen.heightmap(desc);
+            const line = {points:[{x:-4,y:80,z:0},{x:4,y:72,z:0}],width:4,depth:2,river:true};
+            const desc = (lines) => ({columns:5, rows:3, size:{x:8,y:4},
+                stages:[{kind:'channels', lines}, {kind:'preserve', border:1}]});
+            const result = procgen.heightmap(desc([line]), heights, preserve);
             if (!result.ok) throw new Error(result.reason);
-            const rising = procgen.heightmap({...desc, channels:[{...desc.channels[0],points:[{x:0,y:0,z:0},{x:1,y:1,z:0}]}]});
-            const malformed = procgen.heightmap({...desc, preserve:new Float32Array(14)});
+            const rising = procgen.heightmap(desc([{...line,points:[{x:0,y:0,z:0},{x:1,y:1,z:0}]}]), heights, preserve);
+            const malformed = procgen.heightmap(desc([line]), heights, new Float32Array(14));
             return {heights:result.value.heights, length:result.value.riverLength, rising:rising.ok, malformed:malformed.ok};
         };
     "#).unwrap();

@@ -3816,14 +3816,24 @@
         "WfcOverlapCell",
         "WfcOverlapDesc",
         "WfcOverlapResult",
-        "HeightmapMask",
+        "TerrainMask",
+        "IslandMaskDesc",
+        "RidgeMaskDesc",
         "FluvialErosionDesc",
         "ThermalErosionDesc",
         "RiverCarveDesc",
         "MoistureDesc",
         "BiomeRuleDesc",
         "TerrainChannelDesc",
-        "HeightmapDesc",
+        "TerrainNoiseDesc",
+        "TerracesDesc",
+        "ShoreDesc",
+        "ClampDesc",
+        "ChannelsDesc",
+        "PreserveDesc",
+        "BiomesDesc",
+        "TerrainStage",
+        "TerrainDesc",
         "HeightmapResult",
         "TerrainVolumeKind",
         "TerrainVolume",
@@ -4112,17 +4122,29 @@
         },
         {
           "name": "heightmap",
-          "doc": "Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create).",
+          "doc": "Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create).",
           "params": [
             {
               "name": "desc",
-              "type": "HeightmapDesc",
+              "type": "TerrainDesc",
               "optional": true,
-              "doc": "Size, noise, erosion, river and biome rules."
+              "doc": "Size, source and stages."
+            },
+            {
+              "name": "heights",
+              "type": "Option<Float32Array>",
+              "optional": true,
+              "doc": "The source when desc.noise is absent: row-major metres (columns × rows), used as they are."
+            },
+            {
+              "name": "preserve",
+              "type": "Option<Float32Array>",
+              "optional": true,
+              "doc": "The preserve stage's weights, columns × rows in 0..1."
             }
           ],
           "returns": "Result<HeightmapResult>",
-          "returnsDoc": "Refused for invalid dimensions or non-finite parameters.",
+          "returnsDoc": "Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, biomes or shore without the flow or sea they read.",
           "publish": true
         },
         {
@@ -21804,21 +21826,87 @@
       ],
       "additionalProperties": false
     },
-    "HeightmapMask": {
-      "x-og-kind": "enum",
+    "TerrainMask": {
+      "x-og-kind": "union",
       "x-og-module": "procgen",
-      "description": "Macro shaping mask applied to generated terrain heights.",
-      "type": "string",
-      "enum": [
-        "none",
-        "island",
-        "ridge"
-      ],
-      "x-og-variants": {
-        "none": "No mask (raw domain-warped FBM).",
-        "island": "Radial coastal falloff pushing edges down to sea level.",
-        "ridge": "Ridged mountain shaping blending sharp crests into the base FBM."
-      }
+      "description": "The noise source's macro shape.",
+      "x-og-tag": "kind",
+      "oneOf": [
+        {
+          "description": "A radial coast: the land fades to the lowest height toward the terrain's edge.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "island"
+            },
+            "falloff": {
+              "type": "number",
+              "description": "The share of the half size over which the land fades to the lowest height; zero is refused.",
+              "default": 0.4,
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "IslandMaskDesc"
+        },
+        {
+          "description": "Ridged crests blended into the fbm.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "ridge"
+            },
+            "strength": {
+              "type": "number",
+              "description": "How much of the noise is ridged (0: none, 1: all).",
+              "default": 1,
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RidgeMaskDesc"
+        }
+      ]
+    },
+    "IslandMaskDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "The island mask's coast.",
+      "type": "object",
+      "properties": {
+        "falloff": {
+          "type": "number",
+          "description": "The share of the half size over which the land fades to the lowest height; zero is refused.",
+          "default": 0.4,
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "RidgeMaskDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "The ridge mask's blend.",
+      "type": "object",
+      "properties": {
+        "strength": {
+          "type": "number",
+          "description": "How much of the noise is ridged (0: none, 1: all).",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "additionalProperties": false
     },
     "FluvialErosionDesc": {
       "x-og-kind": "desc",
@@ -21954,7 +22042,7 @@
     "MoistureDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "Moisture field weights for biome painting.",
+      "description": "Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1.",
       "type": "object",
       "properties": {
         "flow": {
@@ -21980,10 +22068,24 @@
         },
         "frequency": {
           "type": "number",
-          "description": "Moisture noise frequency across the terrain.",
+          "description": "Moisture noise features across the terrain's longer extent.",
           "default": 6,
           "minimum": 0.001,
           "maximum": 10000
+        },
+        "lacunarity": {
+          "type": "number",
+          "description": "The moisture noise's frequency multiplier per octave.",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 8
+        },
+        "gain": {
+          "type": "number",
+          "description": "The moisture noise's amplitude multiplier per octave.",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 1
         }
       },
       "additionalProperties": false
@@ -22080,7 +22182,7 @@
     "TerrainChannelDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "An authored valley or river centre line in terrain-local xyz metres. The existing river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch. Applied after automatic processing, before preservation and biome painting.",
+      "description": "An authored valley or river centre line in terrain-local xyz metres. The river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch.",
       "type": "object",
       "properties": {
         "points": {
@@ -22113,103 +22215,23 @@
       },
       "additionalProperties": false
     },
-    "HeightmapDesc": {
+    "TerrainNoiseDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "Deterministic procedural terrain heightmap, erosion, rivers and biome control map generator (matching `og cook`'s terrain generator bit for bit).",
+      "description": "The noise source: fbm with its domain warp over the terrain's own extent and the mask, normalised so its lowest and highest samples stand at minHeight and maxHeight. Terrain-relative: two terrains do not join at a shared edge.",
       "type": "object",
       "properties": {
-        "size": {
-          "$ref": "#/$defs/Vector2",
-          "description": "World extent along x and z.",
-          "default": {
-            "x": 256,
-            "y": 256
-          },
-          "x-og-unit": "m"
-        },
-        "columns": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "Samples along x.",
-          "default": 257,
-          "minimum": 2,
-          "maximum": 4097
-        },
-        "rows": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "Samples along z.",
-          "default": 257,
-          "minimum": 2,
-          "maximum": 4097
-        },
-        "heights": {
-          "anyOf": [
-            {
-              "type": "array",
-              "items": {
-                "type": "number"
-              }
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional row-major metres (columns × rows). Skips noise/mask and applies cook's erosion, thermal, terraces, shore, rivers and biomes without normalising/clipping. Input terraces anchor at zero.",
-          "default": null
-        },
-        "channels": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/TerrainChannelDesc"
-          },
-          "description": "Explicit valley/river polylines; no inferred branches. Intersections take the lower carved bed.",
-          "default": []
-        },
-        "preserve": {
-          "anyOf": [
-            {
-              "type": "array",
-              "items": {
-                "type": "number"
-              }
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional columns × rows weights in 0..1. After all carving, blend toward the original base: 0 free, 1 bit-exact original. This is a final shape constraint, not an impermeable erosion boundary.",
-          "default": null
-        },
-        "preserveBorder": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "Width in samples of the boundary pinned to the original base, overriding preserve weights. A band covering the whole field pins every sample.",
-          "default": 0,
-          "maximum": 4097
-        },
         "minHeight": {
           "type": "number",
-          "description": "Lowest base height before erosion.",
+          "description": "Height of the lowest sample.",
           "default": 0,
           "x-og-unit": "m"
         },
         "maxHeight": {
           "type": "number",
-          "description": "Highest base height before erosion.",
+          "description": "Height of the highest sample.",
           "default": 48,
           "x-og-unit": "m"
-        },
-        "seed": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 4294967295,
-          "description": "Deterministic seed.",
-          "default": 1
         },
         "octaves": {
           "type": "integer",
@@ -22222,7 +22244,7 @@
         },
         "frequency": {
           "type": "number",
-          "description": "Base noise periods across the terrain.",
+          "description": "Noise features across the terrain's longer extent.",
           "default": 3,
           "minimum": 0.001,
           "maximum": 10000
@@ -22249,57 +22271,506 @@
           "maximum": 100
         },
         "mask": {
-          "$ref": "#/$defs/HeightmapMask",
-          "description": "Macro terrain shaping mask.",
-          "default": "none"
-        },
-        "maskStrength": {
-          "type": "number",
-          "description": "Island coast falloff width (0..1) or ridge blend factor (0..1).",
-          "default": 0.4,
-          "minimum": 0,
-          "maximum": 1
-        },
-        "erosion": {
           "anyOf": [
             {
-              "$ref": "#/$defs/FluvialErosionDesc"
+              "$ref": "#/$defs/TerrainMask"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Optional fluvial erosion pass.",
+          "description": "The macro shape; absent is the fbm alone.",
           "default": null
-        },
-        "thermal": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ThermalErosionDesc"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Optional thermal talus erosion pass.",
-          "default": null
-        },
-        "terraceStep": {
+        }
+      },
+      "additionalProperties": false
+    },
+    "TerracesDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Steps of `step` metres counted from `base`, each rising over the last `blend` of its step.",
+      "type": "object",
+      "properties": {
+        "base": {
           "type": "number",
-          "description": "Terrace step height in metres (0: disabled).",
+          "description": "The height the steps count from (a noise source's minHeight keeps its lowest sample on a step).",
           "default": 0,
-          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "step": {
+          "type": "number",
+          "description": "Step height.",
+          "default": 10,
+          "minimum": 0.001,
           "maximum": 1000000,
           "x-og-unit": "m"
         },
-        "terraceBlend": {
+        "blend": {
           "type": "number",
-          "description": "Smooth fraction of a terrace step, matching terrain.generate.terraces.blend.",
+          "description": "The rising share of each step.",
           "default": 0.4,
           "minimum": 0,
           "maximum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "ShoreDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Flattens the band either side of the terrain's sea level (which it needs): flat at the level, the land's own slope again at the band's edge.",
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "description": "The band's half width in height.",
+          "default": 2,
+          "minimum": 0,
+          "maximum": 1000000,
+          "x-og-unit": "m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ClampDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Limits every height to a range.",
+      "type": "object",
+      "properties": {
+        "minHeight": {
+          "type": "number",
+          "description": "The lowest height kept.",
+          "default": 0,
+          "x-og-unit": "m"
         },
-        "seaLevel": {
+        "maxHeight": {
+          "type": "number",
+          "description": "The highest height kept.",
+          "default": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "ChannelsDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Authored valley and river centre lines, carved after the steps before them.",
+      "type": "object",
+      "properties": {
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TerrainChannelDesc"
+          },
+          "description": "The lines; their river segments' lengths add to riverLength.",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "PreserveDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Blends the heights back toward the source's: by the preserve weights given beside the desc (columns × rows in 0..1: 0 free, 1 the source's exact bits) and fully within `border` samples of the edge.",
+      "type": "object",
+      "properties": {
+        "border": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Width in samples of the edge band pinned to the source; it overrides the weights.",
+          "default": 0,
+          "maximum": 4097
+        }
+      },
+      "additionalProperties": false
+    },
+    "BiomesDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "The biome control map: moisture, then each rule's weight on its layer's channel (the most any rule gives). Its pages cover the highest layer a rule names.",
+      "type": "object",
+      "properties": {
+        "moisture": {
+          "$ref": "#/$defs/MoistureDesc",
+          "description": "How moisture is made.",
+          "default": {}
+        },
+        "rules": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BiomeRuleDesc"
+          },
+          "description": "The rules.",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "TerrainStage": {
+      "x-og-kind": "union",
+      "x-og-module": "procgen",
+      "description": "One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.",
+      "x-og-tag": "kind",
+      "oneOf": [
+        {
+          "description": "Fluvial erosion by stream power over the whole terrain.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "erosion"
+            },
+            "steps": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Time steps.",
+              "default": 60,
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "erosion": {
+              "type": "number",
+              "description": "Erodibility K·Δt of one step, per √m: a sample with drainage area A (m²) a distance L (m) above its receiver closes F / (1 + F) of the height between them, F = erosion·√A / L.",
+              "default": 0.001,
+              "minimum": 0,
+              "maximum": 1
+            },
+            "deposition": {
+              "type": "number",
+              "description": "Deposition coefficient G: a sample keeps G·Qs / A metres of the sediment Qs (m³) arriving from upstream (0: none).",
+              "default": 1,
+              "minimum": 0,
+              "maximum": 1
+            },
+            "uplift": {
+              "type": "number",
+              "description": "Uplift per step on every sample that is not an outlet.",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 1000,
+              "x-og-unit": "m"
+            },
+            "diffusion": {
+              "type": "number",
+              "description": "Hillslope diffusion Kd·Δt per step (linear creep, as FastScape): smooths slope breaks a sample or two wide, such as where eroded land meets the sea. 0: none.",
+              "default": 0.02,
+              "minimum": 0,
+              "maximum": 1000
+            },
+            "tile": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block.",
+              "default": 256,
+              "minimum": 16,
+              "maximum": 4096
+            },
+            "overlap": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Samples each block reaches past its tile on every side, blending with its neighbour (at most half the tile).",
+              "default": 64,
+              "minimum": 1,
+              "maximum": 2048
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "FluvialErosionDesc"
+        },
+        {
+          "description": "Thermal erosion down the talus slope.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "thermal"
+            },
+            "talus": {
+              "type": "number",
+              "description": "Angle of repose above which rock/soil slumps.",
+              "default": 35,
+              "minimum": 0,
+              "maximum": 89,
+              "x-og-unit": "deg"
+            },
+            "iterations": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Relaxation passes.",
+              "default": 20,
+              "minimum": 0,
+              "maximum": 10000
+            },
+            "rate": {
+              "type": "number",
+              "description": "Fraction of excess height moved per pass.",
+              "default": 0.5,
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "ThermalErosionDesc"
+        },
+        {
+          "description": "Terraces.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "terraces"
+            },
+            "base": {
+              "type": "number",
+              "description": "The height the steps count from (a noise source's minHeight keeps its lowest sample on a step).",
+              "default": 0,
+              "x-og-unit": "m"
+            },
+            "step": {
+              "type": "number",
+              "description": "Step height.",
+              "default": 10,
+              "minimum": 0.001,
+              "maximum": 1000000,
+              "x-og-unit": "m"
+            },
+            "blend": {
+              "type": "number",
+              "description": "The rising share of each step.",
+              "default": 0.4,
+              "minimum": 0,
+              "maximum": 1
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "TerracesDesc"
+        },
+        {
+          "description": "The shore around the sea level.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "shore"
+            },
+            "width": {
+              "type": "number",
+              "description": "The band's half width in height.",
+              "default": 2,
+              "minimum": 0,
+              "maximum": 1000000,
+              "x-og-unit": "m"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "ShoreDesc"
+        },
+        {
+          "description": "Routes the heights as they stand (depressions filled) to the edge and the sea. Rivers and biomes read the latest flow; list it again after a step whose drainage they should see.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "flow"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "description": "Rivers carved along the latest flow where it gathers enough samples.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "rivers"
+            },
+            "threshold": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Upstream sample count required before carving a channel.",
+              "default": 400,
+              "minimum": 1
+            },
+            "depth": {
+              "type": "number",
+              "description": "Maximum carved channel depth.",
+              "default": 2,
+              "minimum": 0,
+              "maximum": 1000000,
+              "x-og-unit": "m"
+            },
+            "width": {
+              "type": "number",
+              "description": "Half-width of carved river channels.",
+              "default": 6,
+              "minimum": 0,
+              "maximum": 1000000,
+              "x-og-unit": "m"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RiverCarveDesc"
+        },
+        {
+          "description": "The heights limited to a range.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "clamp"
+            },
+            "minHeight": {
+              "type": "number",
+              "description": "The lowest height kept.",
+              "default": 0,
+              "x-og-unit": "m"
+            },
+            "maxHeight": {
+              "type": "number",
+              "description": "The highest height kept.",
+              "default": 0,
+              "x-og-unit": "m"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "ClampDesc"
+        },
+        {
+          "description": "Authored channels.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "channels"
+            },
+            "lines": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/TerrainChannelDesc"
+              },
+              "description": "The lines; their river segments' lengths add to riverLength.",
+              "default": []
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "ChannelsDesc"
+        },
+        {
+          "description": "Blends back toward the source.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "preserve"
+            },
+            "border": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Width in samples of the edge band pinned to the source; it overrides the weights.",
+              "default": 0,
+              "maximum": 4097
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "PreserveDesc"
+        },
+        {
+          "description": "The biome control map, from the latest flow.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "biomes"
+            },
+            "moisture": {
+              "$ref": "#/$defs/MoistureDesc",
+              "description": "How moisture is made.",
+              "default": {}
+            },
+            "rules": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/BiomeRuleDesc"
+              },
+              "description": "The rules.",
+              "default": []
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "BiomesDesc"
+        }
+      ]
+    },
+    "TerrainDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). Each stage is cached by its parameters and its inputs, so editing a late stage re-runs only the stages from it on.",
+      "type": "object",
+      "properties": {
+        "size": {
+          "$ref": "#/$defs/Vector2",
+          "description": "World extent along x and z; the samples span it edge to edge.",
+          "default": {
+            "x": 256,
+            "y": 256
+          },
+          "x-og-unit": "m"
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples along x.",
+          "default": 257,
+          "minimum": 2,
+          "maximum": 4097
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples along z.",
+          "default": 257,
+          "minimum": 2,
+          "maximum": 4097
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Seeds the noise, the erosion's drops and the moisture noise.",
+          "default": 1
+        },
+        "sea": {
           "anyOf": [
             {
               "type": "number"
@@ -22308,41 +22779,28 @@
               "type": "null"
             }
           ],
-          "description": "Optional sea level height for coastal shore flattening and river outlets.",
+          "description": "The sea level: shore flattens around it, flow drains into it, rivers stop at it.",
           "default": null,
           "x-og-unit": "m"
         },
-        "shore": {
-          "type": "number",
-          "description": "Shore flattening margin above sea level.",
-          "default": 2,
-          "minimum": 0,
-          "maximum": 1000000,
-          "x-og-unit": "m"
-        },
-        "rivers": {
+        "noise": {
           "anyOf": [
             {
-              "$ref": "#/$defs/RiverCarveDesc"
+              "$ref": "#/$defs/TerrainNoiseDesc"
             },
             {
               "type": "null"
             }
           ],
-          "description": "Optional drainage river carving pass.",
+          "description": "The noise source; absent, the heights given beside the desc are the source.",
           "default": null
         },
-        "moisture": {
-          "$ref": "#/$defs/MoistureDesc",
-          "description": "Moisture settings for biome painting.",
-          "default": {}
-        },
-        "biomes": {
+        "stages": {
           "type": "array",
           "items": {
-            "$ref": "#/$defs/BiomeRuleDesc"
+            "$ref": "#/$defs/TerrainStage"
           },
-          "description": "Biome control-map rules (empty omits the control map).",
+          "description": "The steps, in order.",
           "default": []
         }
       },

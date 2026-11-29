@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `MoistureDesc` (desc struct)
 
-Moisture field weights for biome painting.
+Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1.
 
 A desc: every field may be omitted and takes its default; `{}` is valid.
 
@@ -15,10 +15,12 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `flow` | `number` | `1` | 0 … 1000000 | — | — | Weight of drainage flow accumulation. |
 | `scale` | `number` | `64` | 0.001 … 1000000000 | — | — | Flow count at which moisture reaches saturation. |
 | `noise` | `number` | `0.5` | 0 … 1000000 | — | — | Weight of procedural moisture noise. |
-| `frequency` | `number` | `6` | 0.001 … 10000 | — | — | Moisture noise frequency across the terrain. |
+| `frequency` | `number` | `6` | 0.001 … 10000 | — | — | Moisture noise features across the terrain's longer extent. |
+| `lacunarity` | `number` | `2` | 1 … 8 | — | — | The moisture noise's frequency multiplier per octave. |
+| `gain` | `number` | `0.5` | 0 … 1 | — | — | The moisture noise's amplitude multiplier per octave. |
 
 ```rust
-/// Moisture field weights for biome painting.
+/// Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1.
 #[og::desc]
 pub struct MoistureDesc {
     /// Weight of drainage flow accumulation.
@@ -36,12 +38,22 @@ pub struct MoistureDesc {
     #[og::min(0)]
     #[og::max(1000000)]
     pub noise: f32,
-    /// Moisture noise frequency across the terrain.
+    /// Moisture noise features across the terrain's longer extent.
     #[og::default(6)]
     #[og::min(0.001)]
     #[og::max(10000)]
     pub frequency: f32,
+    /// The moisture noise's frequency multiplier per octave.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub lacunarity: f32,
+    /// The moisture noise's amplitude multiplier per octave.
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub gain: f32,
 }
 ```
 
-<sub>Module `procgen` line 918</sub>
+<sub>Module `procgen` line 937</sub>

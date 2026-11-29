@@ -328,7 +328,7 @@ export interface HostAbi<A, V> {
   /** `og.procgen.wfcOverlap` */
   og_procgen_wfc_overlap(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.heightmap` */
-  og_procgen_heightmap(desc: Uint8Array | undefined): Uint8Array;
+  og_procgen_heightmap(desc: Uint8Array | undefined, heights: Uint8Array | undefined, preserve: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.terrainVolume` */
   og_procgen_terrain_volume(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.plant` */

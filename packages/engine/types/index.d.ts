@@ -4042,13 +4042,42 @@ export interface WfcOverlapResult {
 }
 
 
+/** The noise source's macro shape. */
+export type TerrainMask =
+  /** A radial coast: the land fades to the lowest height toward the terrain's edge. */
+  | ({ readonly kind: "island" } & IslandMaskDesc)
+  /** Ridged crests blended into the fbm. */
+  | ({ readonly kind: "ridge" } & RidgeMaskDesc);
+
 /**
- * Macro shaping mask applied to generated terrain heights.
- * - `"none"`: No mask (raw domain-warped FBM).
- * - `"island"`: Radial coastal falloff pushing edges down to sea level.
- * - `"ridge"`: Ridged mountain shaping blending sharp crests into the base FBM.
+ * The island mask's coast.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
-export type HeightmapMask = "none" | "island" | "ridge";
+export interface IslandMaskDesc {
+  /**
+   * The share of the half size over which the land fades to the lowest height; zero is refused.
+   *
+   * @default 0.4
+   * @range 0..1
+   */
+  readonly falloff?: number;
+}
+
+/**
+ * The ridge mask's blend.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface RidgeMaskDesc {
+  /**
+   * How much of the noise is ridged (0: none, 1: all).
+   *
+   * @default 1
+   * @range 0..1
+   */
+  readonly strength?: number;
+}
 
 /**
  * Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). The terrain's edge and the sea are outlets; heights never fall below the outlet a sample drains to.
@@ -4170,7 +4199,7 @@ export interface RiverCarveDesc {
 }
 
 /**
- * Moisture field weights for biome painting.
+ * Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -4197,12 +4226,26 @@ export interface MoistureDesc {
    */
   readonly noise?: number;
   /**
-   * Moisture noise frequency across the terrain.
+   * Moisture noise features across the terrain's longer extent.
    *
    * @default 6
    * @range 0.001..10000
    */
   readonly frequency?: number;
+  /**
+   * The moisture noise's frequency multiplier per octave.
+   *
+   * @default 2
+   * @range 1..8
+   */
+  readonly lacunarity?: number;
+  /**
+   * The moisture noise's amplitude multiplier per octave.
+   *
+   * @default 0.5
+   * @range 0..1
+   */
+  readonly gain?: number;
 }
 
 /**
@@ -4295,7 +4338,7 @@ export interface BiomeRuleDesc {
 }
 
 /**
- * An authored valley or river centre line in terrain-local xyz metres. The existing river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch. Applied after automatic processing, before preservation and biome painting.
+ * An authored valley or river centre line in terrain-local xyz metres. The river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -4329,77 +4372,25 @@ export interface TerrainChannelDesc {
 }
 
 /**
- * Deterministic procedural terrain heightmap, erosion, rivers and biome control map generator (matching `og cook`'s terrain generator bit for bit).
+ * The noise source: fbm with its domain warp over the terrain's own extent and the mask, normalised so its lowest and highest samples stand at minHeight and maxHeight. Terrain-relative: two terrains do not join at a shared edge.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
-export interface HeightmapDesc {
+export interface TerrainNoiseDesc {
   /**
-   * World extent along x and z.
-   *
-   * @default { x: 256, y: 256 }
-   * @unit m (metres)
-   */
-  readonly size?: Vector2;
-  /**
-   * Samples along x.
-   *
-   * @default 257
-   * @range 2..4097
-   */
-  readonly columns?: number;
-  /**
-   * Samples along z.
-   *
-   * @default 257
-   * @range 2..4097
-   */
-  readonly rows?: number;
-  /**
-   * Optional row-major metres (columns × rows). Skips noise/mask and applies cook's erosion, thermal, terraces, shore, rivers and biomes without normalising/clipping. Input terraces anchor at zero.
-   *
-   * @default null
-   */
-  readonly heights?: Float32Array | null;
-  /**
-   * Explicit valley/river polylines; no inferred branches. Intersections take the lower carved bed.
-   *
-   * @default []
-   */
-  readonly channels?: readonly TerrainChannelDesc[];
-  /**
-   * Optional columns × rows weights in 0..1. After all carving, blend toward the original base: 0 free, 1 bit-exact original. This is a final shape constraint, not an impermeable erosion boundary.
-   *
-   * @default null
-   */
-  readonly preserve?: Float32Array | null;
-  /**
-   * Width in samples of the boundary pinned to the original base, overriding preserve weights. A band covering the whole field pins every sample.
-   *
-   * @default 0
-   * @range ..4097
-   */
-  readonly preserveBorder?: number;
-  /**
-   * Lowest base height before erosion.
+   * Height of the lowest sample.
    *
    * @default 0
    * @unit m (metres)
    */
   readonly minHeight?: number;
   /**
-   * Highest base height before erosion.
+   * Height of the highest sample.
    *
    * @default 48
    * @unit m (metres)
    */
   readonly maxHeight?: number;
-  /**
-   * Deterministic seed.
-   *
-   * @default 1
-   */
-  readonly seed?: number;
   /**
    * Fractal noise octaves.
    *
@@ -4408,7 +4399,7 @@ export interface HeightmapDesc {
    */
   readonly octaves?: number;
   /**
-   * Base noise periods across the terrain.
+   * Noise features across the terrain's longer extent.
    *
    * @default 3
    * @range 0.001..10000
@@ -4436,78 +4427,207 @@ export interface HeightmapDesc {
    */
   readonly warp?: number;
   /**
-   * Macro terrain shaping mask.
-   *
-   * @default "none"
-   */
-  readonly mask?: HeightmapMask;
-  /**
-   * Island coast falloff width (0..1) or ridge blend factor (0..1).
-   *
-   * @default 0.4
-   * @range 0..1
-   */
-  readonly maskStrength?: number;
-  /**
-   * Optional fluvial erosion pass.
+   * The macro shape; absent is the fbm alone.
    *
    * @default null
    */
-  readonly erosion?: FluvialErosionDesc | null;
+  readonly mask?: TerrainMask | null;
+}
+
+/**
+ * Steps of `step` metres counted from `base`, each rising over the last `blend` of its step.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface TerracesDesc {
   /**
-   * Optional thermal talus erosion pass.
-   *
-   * @default null
-   */
-  readonly thermal?: ThermalErosionDesc | null;
-  /**
-   * Terrace step height in metres (0: disabled).
+   * The height the steps count from (a noise source's minHeight keeps its lowest sample on a step).
    *
    * @default 0
-   * @range 0..1000000
    * @unit m (metres)
    */
-  readonly terraceStep?: number;
+  readonly base?: number;
   /**
-   * Smooth fraction of a terrace step, matching terrain.generate.terraces.blend.
+   * Step height.
+   *
+   * @default 10
+   * @range 0.001..1000000
+   * @unit m (metres)
+   */
+  readonly step?: number;
+  /**
+   * The rising share of each step.
    *
    * @default 0.4
    * @range 0..1
    */
-  readonly terraceBlend?: number;
+  readonly blend?: number;
+}
+
+/**
+ * Flattens the band either side of the terrain's sea level (which it needs): flat at the level, the land's own slope again at the band's edge.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface ShoreDesc {
   /**
-   * Optional sea level height for coastal shore flattening and river outlets.
-   *
-   * @default null
-   * @unit m (metres)
-   */
-  readonly seaLevel?: number | null;
-  /**
-   * Shore flattening margin above sea level.
+   * The band's half width in height.
    *
    * @default 2
    * @range 0..1000000
    * @unit m (metres)
    */
-  readonly shore?: number;
+  readonly width?: number;
+}
+
+/**
+ * Limits every height to a range.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface ClampDesc {
   /**
-   * Optional drainage river carving pass.
+   * The lowest height kept.
    *
-   * @default null
+   * @default 0
+   * @unit m (metres)
    */
-  readonly rivers?: RiverCarveDesc | null;
+  readonly minHeight?: number;
   /**
-   * Moisture settings for biome painting.
+   * The highest height kept.
+   *
+   * @default 0
+   * @unit m (metres)
+   */
+  readonly maxHeight?: number;
+}
+
+/**
+ * Authored valley and river centre lines, carved after the steps before them.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface ChannelsDesc {
+  /**
+   * The lines; their river segments' lengths add to riverLength.
+   *
+   * @default []
+   */
+  readonly lines?: readonly TerrainChannelDesc[];
+}
+
+/**
+ * Blends the heights back toward the source's: by the preserve weights given beside the desc (columns × rows in 0..1: 0 free, 1 the source's exact bits) and fully within `border` samples of the edge.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface PreserveDesc {
+  /**
+   * Width in samples of the edge band pinned to the source; it overrides the weights.
+   *
+   * @default 0
+   * @range ..4097
+   */
+  readonly border?: number;
+}
+
+/**
+ * The biome control map: moisture, then each rule's weight on its layer's channel (the most any rule gives). Its pages cover the highest layer a rule names.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface BiomesDesc {
+  /**
+   * How moisture is made.
    *
    * @default {}
    */
   readonly moisture?: MoistureDesc;
   /**
-   * Biome control-map rules (empty omits the control map).
+   * The rules.
    *
    * @default []
    */
-  readonly biomes?: readonly BiomeRuleDesc[];
+  readonly rules?: readonly BiomeRuleDesc[];
+}
+
+/**
+ * One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
+ */
+export type TerrainStage =
+  /** Fluvial erosion by stream power over the whole terrain. */
+  | ({ readonly kind: "erosion" } & FluvialErosionDesc)
+  /** Thermal erosion down the talus slope. */
+  | ({ readonly kind: "thermal" } & ThermalErosionDesc)
+  /** Terraces. */
+  | ({ readonly kind: "terraces" } & TerracesDesc)
+  /** The shore around the sea level. */
+  | ({ readonly kind: "shore" } & ShoreDesc)
+  /** Routes the heights as they stand (depressions filled) to the edge and the sea. Rivers and biomes read the latest flow; list it again after a step whose drainage they should see. */
+  | { readonly kind: "flow" }
+  /** Rivers carved along the latest flow where it gathers enough samples. */
+  | ({ readonly kind: "rivers" } & RiverCarveDesc)
+  /** The heights limited to a range. */
+  | ({ readonly kind: "clamp" } & ClampDesc)
+  /** Authored channels. */
+  | ({ readonly kind: "channels" } & ChannelsDesc)
+  /** Blends back toward the source. */
+  | ({ readonly kind: "preserve" } & PreserveDesc)
+  /** The biome control map, from the latest flow. */
+  | ({ readonly kind: "biomes" } & BiomesDesc);
+
+/**
+ * A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). Each stage is cached by its parameters and its inputs, so editing a late stage re-runs only the stages from it on.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface TerrainDesc {
+  /**
+   * World extent along x and z; the samples span it edge to edge.
+   *
+   * @default { x: 256, y: 256 }
+   * @unit m (metres)
+   */
+  readonly size?: Vector2;
+  /**
+   * Samples along x.
+   *
+   * @default 257
+   * @range 2..4097
+   */
+  readonly columns?: number;
+  /**
+   * Samples along z.
+   *
+   * @default 257
+   * @range 2..4097
+   */
+  readonly rows?: number;
+  /**
+   * Seeds the noise, the erosion's drops and the moisture noise.
+   *
+   * @default 1
+   */
+  readonly seed?: number;
+  /**
+   * The sea level: shore flattens around it, flow drains into it, rivers stop at it.
+   *
+   * @default null
+   * @unit m (metres)
+   */
+  readonly sea?: number | null;
+  /**
+   * The noise source; absent, the heights given beside the desc are the source.
+   *
+   * @default null
+   */
+  readonly noise?: TerrainNoiseDesc | null;
+  /**
+   * The steps, in order.
+   *
+   * @default []
+   */
+  readonly stages?: readonly TerrainStage[];
 }
 
 /**
@@ -39530,12 +39650,14 @@ export declare namespace og {
      */
     function wfcOverlap(desc?: WfcOverlapDesc): Result<WfcOverlapResult>;
     /**
-     * Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create).
+     * Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create).
      *
-     * @param desc Size, noise, erosion, river and biome rules.
-     * @returns Refused for invalid dimensions or non-finite parameters.
+     * @param desc Size, source and stages.
+     * @param heights The source when desc.noise is absent: row-major metres (columns × rows), used as they are.
+     * @param preserve The preserve stage's weights, columns × rows in 0..1.
+     * @returns Refused for invalid dimensions, a parameter outside its range, a source missing or given twice, preserve weights without a preserve stage, or rivers, biomes or shore without the flow or sea they read.
      */
-    function heightmap(desc?: HeightmapDesc): Result<HeightmapResult>;
+    function heightmap(desc?: TerrainDesc, heights?: Float32Array | null, preserve?: Float32Array | null): Result<HeightmapResult>;
     /**
      * Caves, arches and overhangs on a heightfield: the volumes become signed distances in a voxel band around the ground they reach, and their surface is extracted by marching tetrahedra. The mesh meets the heightfield on its own edges where the hole mask ends, and two terrains that share an edge make the same vertices on it. Draw the mesh as an og.TerrainStamp (blend 1 or more) over a terrain with the holes, and make it solid with an og.Collider of shape trimesh; a cooked file.navmesh walks it as a model next to the terrain. Deterministic, bit for bit alike on every host.
      *

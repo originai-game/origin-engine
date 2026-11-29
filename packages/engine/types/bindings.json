@@ -19505,7 +19505,17 @@
       "params": [
         {
           "name": "desc",
-          "type": "HeightmapDesc",
+          "type": "TerrainDesc",
+          "optional": true
+        },
+        {
+          "name": "heights",
+          "type": "Option<Float32Array>",
+          "optional": true
+        },
+        {
+          "name": "preserve",
+          "type": "Option<Float32Array>",
           "optional": true
         }
       ],

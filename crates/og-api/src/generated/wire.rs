@@ -5668,54 +5668,219 @@ pub mod procgen {
         }
     }
 
-    /// `HeightmapMask`: packages/knowledge/wiki/procgen.md.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
-    pub enum HeightmapMask {
-        #[default]
-        None,
-        Island,
-        Ridge,
+    /// `TerrainMask`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum TerrainMask {
+        Island(IslandMaskDesc),
+        Ridge(RidgeMaskDesc),
     }
 
-    impl HeightmapMask {
-        /// The variants' IDL names, in index order.
-        pub const NAMES: &'static [&'static str] = &["none", "island", "ridge"];
-        /// Every variant, in index order.
-        pub const ALL: &'static [Self] = &[Self::None, Self::Island, Self::Ridge];
-        /// The IDL name.
-        pub fn as_str(self) -> &'static str {
-            Self::NAMES[self as usize]
+    impl Default for TerrainMask {
+        fn default() -> Self {
+            Self::Island(Default::default())
         }
-        /// The variant named `s`, or a refusal naming them all.
-        pub fn parse(s: &str) -> Result<Self, String> {
-            match Self::NAMES.iter().position(|n| *n == s) {
-                Some(i) => Ok(Self::ALL[i]),
-                None => Err(unknown_variant("HeightmapMask", s, Self::NAMES)),
+    }
+
+    impl TerrainMask {
+        /// The tag key and the cases' tags, in order.
+        pub const TAG: &'static str = "kind";
+        pub const TAGS: &'static [&'static str] = &["island", "ridge"];
+        /// This case's tag.
+        pub fn tag(&self) -> &'static str {
+            match self {
+                Self::Island(_) => "island",
+                Self::Ridge(_) => "ridge",
             }
         }
     }
 
-    impl FromJson for HeightmapMask {
+    impl FromJson for TerrainMask {
         fn from_json(v: &Value) -> Result<Self, String> {
-            Self::parse(variant(v, "HeightmapMask", Self::NAMES)?)
+            let o = object(v)?;
+            let tag = match o.get(Self::TAG) {
+                Some(t) => text(t).map_err(|e| at(Self::TAG, e))?,
+                None => return Err(at(Self::TAG, format!("missing: one of {}", Self::TAGS.join(", ")))),
+            };
+            Ok(match tag {
+                "island" => Self::Island(IslandMaskDesc::from_json(v)?),
+                "ridge" => Self::Ridge(RidgeMaskDesc::from_json(v)?),
+                t => return Err(at(Self::TAG, unknown_variant("TerrainMask", t, Self::TAGS))),
+            })
         }
     }
 
-    impl FromWire for HeightmapMask {
+    impl FromWire for TerrainMask {
         fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
-            Self::parse(wire_variant(r, "HeightmapMask", Self::NAMES)?)
+            let tag = wire_union_tag(r, Self::TAG, Self::TAGS)?;
+            Ok(match tag {
+                "island" => Self::Island(IslandMaskDesc::from_wire(r)?),
+                "ridge" => Self::Ridge(RidgeMaskDesc::from_wire(r)?),
+                t => return Err(at(Self::TAG, wire_unknown_variant("TerrainMask", t, Self::TAGS))),
+            })
         }
     }
 
-    impl ToWire for HeightmapMask {
+    impl ToWire for TerrainMask {
         fn to_wire(&self, w: &mut WireWriter) {
-            w.write_str(self.as_str());
+            let pos = w.begin_map_patch();
+            let extra = match self {
+                Self::Island(p) => p.write_wire_fields(w),
+                Self::Ridge(p) => p.write_wire_fields(w),
+            };
+            w.write_key(Self::TAG);
+            w.write_str(self.tag());
+            w.end_map_patch(pos, extra + 1);
         }
     }
 
-    impl ToJson for HeightmapMask {
+    impl ToJson for TerrainMask {
         fn to_json(&self) -> Value {
-            Value::String(self.as_str().into())
+            let mut v = match self {
+                Self::Island(p) => p.to_json(),
+                Self::Ridge(p) => p.to_json(),
+            };
+            if let Value::Object(o) = &mut v {
+                o.insert(Self::TAG.into(), Value::String(self.tag().into()));
+            }
+            v
+        }
+    }
+
+    /// `IslandMaskDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct IslandMaskDesc {
+        pub falloff: f32,
+    }
+
+    impl Default for IslandMaskDesc {
+        fn default() -> Self {
+            Self {
+                falloff: 0.4_f32,
+            }
+        }
+    }
+
+    impl FromJson for IslandMaskDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                falloff: field(o, "falloff", d.falloff)?,
+            })
+        }
+    }
+
+    impl FromWire for IslandMaskDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "falloff" => out.falloff = wire_field_over(r, "falloff", out.falloff)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl IslandMaskDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("falloff");
+            self.falloff.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for IslandMaskDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for IslandMaskDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("falloff".into(), self.falloff.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `RidgeMaskDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RidgeMaskDesc {
+        pub strength: f32,
+    }
+
+    impl Default for RidgeMaskDesc {
+        fn default() -> Self {
+            Self {
+                strength: 1.0_f32,
+            }
+        }
+    }
+
+    impl FromJson for RidgeMaskDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                strength: field(o, "strength", d.strength)?,
+            })
+        }
+    }
+
+    impl FromWire for RidgeMaskDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "strength" => out.strength = wire_field_over(r, "strength", out.strength)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RidgeMaskDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("strength");
+            self.strength.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RidgeMaskDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RidgeMaskDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("strength".into(), self.strength.to_json());
+            Value::Object(o)
         }
     }
 
@@ -6013,6 +6178,8 @@ pub mod procgen {
         pub scale: f32,
         pub noise: f32,
         pub frequency: f32,
+        pub lacunarity: f32,
+        pub gain: f32,
     }
 
     impl Default for MoistureDesc {
@@ -6022,6 +6189,8 @@ pub mod procgen {
                 scale: 64.0_f32,
                 noise: 0.5_f32,
                 frequency: 6.0_f32,
+                lacunarity: 2.0_f32,
+                gain: 0.5_f32,
             }
         }
     }
@@ -6037,6 +6206,8 @@ pub mod procgen {
                 scale: field(o, "scale", d.scale)?,
                 noise: field(o, "noise", d.noise)?,
                 frequency: field(o, "frequency", d.frequency)?,
+                lacunarity: field(o, "lacunarity", d.lacunarity)?,
+                gain: field(o, "gain", d.gain)?,
             })
         }
     }
@@ -6053,6 +6224,8 @@ pub mod procgen {
                     "scale" => out.scale = wire_field_over(r, "scale", out.scale)?,
                     "noise" => out.noise = wire_field_over(r, "noise", out.noise)?,
                     "frequency" => out.frequency = wire_field_over(r, "frequency", out.frequency)?,
+                    "lacunarity" => out.lacunarity = wire_field_over(r, "lacunarity", out.lacunarity)?,
+                    "gain" => out.gain = wire_field_over(r, "gain", out.gain)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -6076,6 +6249,12 @@ pub mod procgen {
             w.write_key("frequency");
             self.frequency.to_wire(w);
             n += 1;
+            w.write_key("lacunarity");
+            self.lacunarity.to_wire(w);
+            n += 1;
+            w.write_key("gain");
+            self.gain.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -6095,6 +6274,8 @@ pub mod procgen {
             o.insert("scale".into(), self.scale.to_json());
             o.insert("noise".into(), self.noise.to_json());
             o.insert("frequency".into(), self.frequency.to_json());
+            o.insert("lacunarity".into(), self.lacunarity.to_json());
+            o.insert("gain".into(), self.gain.to_json());
             Value::Object(o)
         }
     }
@@ -6341,108 +6522,54 @@ pub mod procgen {
         }
     }
 
-    /// `HeightmapDesc`: packages/knowledge/wiki/procgen.md.
+    /// `TerrainNoiseDesc`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
-    pub struct HeightmapDesc {
-        pub size: Vec2,
-        pub columns: u32,
-        pub rows: u32,
-        pub heights: Option<Vec<f32>>,
-        pub channels: Vec<TerrainChannelDesc>,
-        pub preserve: Option<Vec<f32>>,
-        pub preserve_border: u32,
+    pub struct TerrainNoiseDesc {
         pub min_height: f32,
         pub max_height: f32,
-        pub seed: u32,
         pub octaves: u32,
         pub frequency: f32,
         pub lacunarity: f32,
         pub gain: f32,
         pub warp: f32,
-        pub mask: HeightmapMask,
-        pub mask_strength: f32,
-        pub erosion: Option<FluvialErosionDesc>,
-        pub thermal: Option<ThermalErosionDesc>,
-        pub terrace_step: f32,
-        pub terrace_blend: f32,
-        pub sea_level: Option<f32>,
-        pub shore: f32,
-        pub rivers: Option<RiverCarveDesc>,
-        pub moisture: MoistureDesc,
-        pub biomes: Vec<BiomeRuleDesc>,
+        pub mask: Option<TerrainMask>,
     }
 
-    impl Default for HeightmapDesc {
+    impl Default for TerrainNoiseDesc {
         fn default() -> Self {
             Self {
-                size: Vec2::new(256.0_f32, 256.0_f32),
-                columns: 257,
-                rows: 257,
-                heights: Default::default(),
-                channels: Default::default(),
-                preserve: Default::default(),
-                preserve_border: Default::default(),
-                min_height: 0.0_f32,
+                min_height: Default::default(),
                 max_height: 48.0_f32,
-                seed: 1,
                 octaves: 6,
                 frequency: 3.0_f32,
                 lacunarity: 2.0_f32,
                 gain: 0.5_f32,
                 warp: Default::default(),
                 mask: Default::default(),
-                mask_strength: 0.4_f32,
-                erosion: Default::default(),
-                thermal: Default::default(),
-                terrace_step: Default::default(),
-                terrace_blend: 0.4_f32,
-                sea_level: Default::default(),
-                shore: 2.0_f32,
-                rivers: Default::default(),
-                moisture: Default::default(),
-                biomes: Default::default(),
             }
         }
     }
 
-    impl FromJson for HeightmapDesc {
+    impl FromJson for TerrainNoiseDesc {
         fn from_json(v: &Value) -> Result<Self, String> {
             Self::from_json_over(v, Self::default())
         }
         fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
             let o = object(v)?;
             Ok(Self {
-                size: field(o, "size", d.size)?,
-                columns: field(o, "columns", d.columns)?,
-                rows: field(o, "rows", d.rows)?,
-                heights: field(o, "heights", d.heights)?,
-                channels: field(o, "channels", d.channels)?,
-                preserve: field(o, "preserve", d.preserve)?,
-                preserve_border: field(o, "preserveBorder", d.preserve_border)?,
                 min_height: field(o, "minHeight", d.min_height)?,
                 max_height: field(o, "maxHeight", d.max_height)?,
-                seed: field(o, "seed", d.seed)?,
                 octaves: field(o, "octaves", d.octaves)?,
                 frequency: field(o, "frequency", d.frequency)?,
                 lacunarity: field(o, "lacunarity", d.lacunarity)?,
                 gain: field(o, "gain", d.gain)?,
                 warp: field(o, "warp", d.warp)?,
                 mask: field(o, "mask", d.mask)?,
-                mask_strength: field(o, "maskStrength", d.mask_strength)?,
-                erosion: field(o, "erosion", d.erosion)?,
-                thermal: field(o, "thermal", d.thermal)?,
-                terrace_step: field(o, "terraceStep", d.terrace_step)?,
-                terrace_blend: field(o, "terraceBlend", d.terrace_blend)?,
-                sea_level: field(o, "seaLevel", d.sea_level)?,
-                shore: field(o, "shore", d.shore)?,
-                rivers: field(o, "rivers", d.rivers)?,
-                moisture: field(o, "moisture", d.moisture)?,
-                biomes: field(o, "biomes", d.biomes)?,
             })
         }
     }
 
-    impl FromWire for HeightmapDesc {
+    impl FromWire for TerrainNoiseDesc {
         fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
             Self::from_wire_over(r, Self::default())
         }
@@ -6450,32 +6577,14 @@ pub mod procgen {
             let count = r.read_map_len()?;
             for _ in 0..count {
                 match r.read_key()? {
-                    "size" => out.size = wire_field_over(r, "size", out.size)?,
-                    "columns" => out.columns = wire_field_over(r, "columns", out.columns)?,
-                    "rows" => out.rows = wire_field_over(r, "rows", out.rows)?,
-                    "heights" => out.heights = wire_field_over(r, "heights", out.heights)?,
-                    "channels" => out.channels = wire_field_over(r, "channels", out.channels)?,
-                    "preserve" => out.preserve = wire_field_over(r, "preserve", out.preserve)?,
-                    "preserveBorder" => out.preserve_border = wire_field_over(r, "preserveBorder", out.preserve_border)?,
                     "minHeight" => out.min_height = wire_field_over(r, "minHeight", out.min_height)?,
                     "maxHeight" => out.max_height = wire_field_over(r, "maxHeight", out.max_height)?,
-                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
                     "octaves" => out.octaves = wire_field_over(r, "octaves", out.octaves)?,
                     "frequency" => out.frequency = wire_field_over(r, "frequency", out.frequency)?,
                     "lacunarity" => out.lacunarity = wire_field_over(r, "lacunarity", out.lacunarity)?,
                     "gain" => out.gain = wire_field_over(r, "gain", out.gain)?,
                     "warp" => out.warp = wire_field_over(r, "warp", out.warp)?,
                     "mask" => out.mask = wire_field_over(r, "mask", out.mask)?,
-                    "maskStrength" => out.mask_strength = wire_field_over(r, "maskStrength", out.mask_strength)?,
-                    "erosion" => out.erosion = wire_field_over(r, "erosion", out.erosion)?,
-                    "thermal" => out.thermal = wire_field_over(r, "thermal", out.thermal)?,
-                    "terraceStep" => out.terrace_step = wire_field_over(r, "terraceStep", out.terrace_step)?,
-                    "terraceBlend" => out.terrace_blend = wire_field_over(r, "terraceBlend", out.terrace_blend)?,
-                    "seaLevel" => out.sea_level = wire_field_over(r, "seaLevel", out.sea_level)?,
-                    "shore" => out.shore = wire_field_over(r, "shore", out.shore)?,
-                    "rivers" => out.rivers = wire_field_over(r, "rivers", out.rivers)?,
-                    "moisture" => out.moisture = wire_field_over(r, "moisture", out.moisture)?,
-                    "biomes" => out.biomes = wire_field_over(r, "biomes", out.biomes)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -6483,39 +6592,15 @@ pub mod procgen {
         }
     }
 
-    impl HeightmapDesc {
+    impl TerrainNoiseDesc {
         #[doc(hidden)]
         pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
             let mut n = 0u32;
-            w.write_key("size");
-            self.size.to_wire(w);
-            n += 1;
-            w.write_key("columns");
-            self.columns.to_wire(w);
-            n += 1;
-            w.write_key("rows");
-            self.rows.to_wire(w);
-            n += 1;
-            w.write_key("heights");
-            match &self.heights { Some(v) => write_typed_f32(w, v), None => w.write_null() };
-            n += 1;
-            w.write_key("channels");
-            self.channels.to_wire(w);
-            n += 1;
-            w.write_key("preserve");
-            match &self.preserve { Some(v) => write_typed_f32(w, v), None => w.write_null() };
-            n += 1;
-            w.write_key("preserveBorder");
-            self.preserve_border.to_wire(w);
-            n += 1;
             w.write_key("minHeight");
             self.min_height.to_wire(w);
             n += 1;
             w.write_key("maxHeight");
             self.max_height.to_wire(w);
-            n += 1;
-            w.write_key("seed");
-            self.seed.to_wire(w);
             n += 1;
             w.write_key("octaves");
             self.octaves.to_wire(w);
@@ -6535,41 +6620,11 @@ pub mod procgen {
             w.write_key("mask");
             self.mask.to_wire(w);
             n += 1;
-            w.write_key("maskStrength");
-            self.mask_strength.to_wire(w);
-            n += 1;
-            w.write_key("erosion");
-            self.erosion.to_wire(w);
-            n += 1;
-            w.write_key("thermal");
-            self.thermal.to_wire(w);
-            n += 1;
-            w.write_key("terraceStep");
-            self.terrace_step.to_wire(w);
-            n += 1;
-            w.write_key("terraceBlend");
-            self.terrace_blend.to_wire(w);
-            n += 1;
-            w.write_key("seaLevel");
-            self.sea_level.to_wire(w);
-            n += 1;
-            w.write_key("shore");
-            self.shore.to_wire(w);
-            n += 1;
-            w.write_key("rivers");
-            self.rivers.to_wire(w);
-            n += 1;
-            w.write_key("moisture");
-            self.moisture.to_wire(w);
-            n += 1;
-            w.write_key("biomes");
-            self.biomes.to_wire(w);
-            n += 1;
             n
         }
     }
 
-    impl ToWire for HeightmapDesc {
+    impl ToWire for TerrainNoiseDesc {
         fn to_wire(&self, w: &mut WireWriter) {
             let pos = w.begin_map_patch();
             let n = self.write_wire_fields(w);
@@ -6577,35 +6632,709 @@ pub mod procgen {
         }
     }
 
-    impl ToJson for HeightmapDesc {
+    impl ToJson for TerrainNoiseDesc {
         fn to_json(&self) -> Value {
             let mut o = Map::new();
-            o.insert("size".into(), self.size.to_json());
-            o.insert("columns".into(), self.columns.to_json());
-            o.insert("rows".into(), self.rows.to_json());
-            o.insert("heights".into(), self.heights.to_json());
-            o.insert("channels".into(), self.channels.to_json());
-            o.insert("preserve".into(), self.preserve.to_json());
-            o.insert("preserveBorder".into(), self.preserve_border.to_json());
             o.insert("minHeight".into(), self.min_height.to_json());
             o.insert("maxHeight".into(), self.max_height.to_json());
-            o.insert("seed".into(), self.seed.to_json());
             o.insert("octaves".into(), self.octaves.to_json());
             o.insert("frequency".into(), self.frequency.to_json());
             o.insert("lacunarity".into(), self.lacunarity.to_json());
             o.insert("gain".into(), self.gain.to_json());
             o.insert("warp".into(), self.warp.to_json());
             o.insert("mask".into(), self.mask.to_json());
-            o.insert("maskStrength".into(), self.mask_strength.to_json());
-            o.insert("erosion".into(), self.erosion.to_json());
-            o.insert("thermal".into(), self.thermal.to_json());
-            o.insert("terraceStep".into(), self.terrace_step.to_json());
-            o.insert("terraceBlend".into(), self.terrace_blend.to_json());
-            o.insert("seaLevel".into(), self.sea_level.to_json());
-            o.insert("shore".into(), self.shore.to_json());
-            o.insert("rivers".into(), self.rivers.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerracesDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerracesDesc {
+        pub base: f32,
+        pub step: f32,
+        pub blend: f32,
+    }
+
+    impl Default for TerracesDesc {
+        fn default() -> Self {
+            Self {
+                base: Default::default(),
+                step: 10.0_f32,
+                blend: 0.4_f32,
+            }
+        }
+    }
+
+    impl FromJson for TerracesDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                base: field(o, "base", d.base)?,
+                step: field(o, "step", d.step)?,
+                blend: field(o, "blend", d.blend)?,
+            })
+        }
+    }
+
+    impl FromWire for TerracesDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "base" => out.base = wire_field_over(r, "base", out.base)?,
+                    "step" => out.step = wire_field_over(r, "step", out.step)?,
+                    "blend" => out.blend = wire_field_over(r, "blend", out.blend)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerracesDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("base");
+            self.base.to_wire(w);
+            n += 1;
+            w.write_key("step");
+            self.step.to_wire(w);
+            n += 1;
+            w.write_key("blend");
+            self.blend.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerracesDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerracesDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("base".into(), self.base.to_json());
+            o.insert("step".into(), self.step.to_json());
+            o.insert("blend".into(), self.blend.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `ShoreDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ShoreDesc {
+        pub width: f32,
+    }
+
+    impl Default for ShoreDesc {
+        fn default() -> Self {
+            Self {
+                width: 2.0_f32,
+            }
+        }
+    }
+
+    impl FromJson for ShoreDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                width: field(o, "width", d.width)?,
+            })
+        }
+    }
+
+    impl FromWire for ShoreDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl ShoreDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for ShoreDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for ShoreDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("width".into(), self.width.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `ClampDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ClampDesc {
+        pub min_height: f32,
+        pub max_height: f32,
+    }
+
+    impl Default for ClampDesc {
+        fn default() -> Self {
+            Self {
+                min_height: Default::default(),
+                max_height: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for ClampDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                min_height: field(o, "minHeight", d.min_height)?,
+                max_height: field(o, "maxHeight", d.max_height)?,
+            })
+        }
+    }
+
+    impl FromWire for ClampDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "minHeight" => out.min_height = wire_field_over(r, "minHeight", out.min_height)?,
+                    "maxHeight" => out.max_height = wire_field_over(r, "maxHeight", out.max_height)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl ClampDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("minHeight");
+            self.min_height.to_wire(w);
+            n += 1;
+            w.write_key("maxHeight");
+            self.max_height.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for ClampDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for ClampDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("minHeight".into(), self.min_height.to_json());
+            o.insert("maxHeight".into(), self.max_height.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `ChannelsDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ChannelsDesc {
+        pub lines: Vec<TerrainChannelDesc>,
+    }
+
+    impl Default for ChannelsDesc {
+        fn default() -> Self {
+            Self {
+                lines: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for ChannelsDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                lines: field(o, "lines", d.lines)?,
+            })
+        }
+    }
+
+    impl FromWire for ChannelsDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "lines" => out.lines = wire_field_over(r, "lines", out.lines)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl ChannelsDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("lines");
+            self.lines.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for ChannelsDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for ChannelsDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("lines".into(), self.lines.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `PreserveDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PreserveDesc {
+        pub border: u32,
+    }
+
+    impl Default for PreserveDesc {
+        fn default() -> Self {
+            Self {
+                border: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PreserveDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                border: field(o, "border", d.border)?,
+            })
+        }
+    }
+
+    impl FromWire for PreserveDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "border" => out.border = wire_field_over(r, "border", out.border)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PreserveDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("border");
+            self.border.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PreserveDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PreserveDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("border".into(), self.border.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BiomesDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BiomesDesc {
+        pub moisture: MoistureDesc,
+        pub rules: Vec<BiomeRuleDesc>,
+    }
+
+    impl Default for BiomesDesc {
+        fn default() -> Self {
+            Self {
+                moisture: Default::default(),
+                rules: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for BiomesDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                moisture: field(o, "moisture", d.moisture)?,
+                rules: field(o, "rules", d.rules)?,
+            })
+        }
+    }
+
+    impl FromWire for BiomesDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "moisture" => out.moisture = wire_field_over(r, "moisture", out.moisture)?,
+                    "rules" => out.rules = wire_field_over(r, "rules", out.rules)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BiomesDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("moisture");
+            self.moisture.to_wire(w);
+            n += 1;
+            w.write_key("rules");
+            self.rules.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BiomesDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BiomesDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
             o.insert("moisture".into(), self.moisture.to_json());
-            o.insert("biomes".into(), self.biomes.to_json());
+            o.insert("rules".into(), self.rules.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerrainStage`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub enum TerrainStage {
+        Erosion(FluvialErosionDesc),
+        Thermal(ThermalErosionDesc),
+        Terraces(TerracesDesc),
+        Shore(ShoreDesc),
+        Flow,
+        Rivers(RiverCarveDesc),
+        Clamp(ClampDesc),
+        Channels(ChannelsDesc),
+        Preserve(PreserveDesc),
+        Biomes(BiomesDesc),
+    }
+
+    impl Default for TerrainStage {
+        fn default() -> Self {
+            Self::Erosion(Default::default())
+        }
+    }
+
+    impl TerrainStage {
+        /// The tag key and the cases' tags, in order.
+        pub const TAG: &'static str = "kind";
+        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "rivers", "clamp", "channels", "preserve", "biomes"];
+        /// This case's tag.
+        pub fn tag(&self) -> &'static str {
+            match self {
+                Self::Erosion(_) => "erosion",
+                Self::Thermal(_) => "thermal",
+                Self::Terraces(_) => "terraces",
+                Self::Shore(_) => "shore",
+                Self::Flow => "flow",
+                Self::Rivers(_) => "rivers",
+                Self::Clamp(_) => "clamp",
+                Self::Channels(_) => "channels",
+                Self::Preserve(_) => "preserve",
+                Self::Biomes(_) => "biomes",
+            }
+        }
+    }
+
+    impl FromJson for TerrainStage {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            let o = object(v)?;
+            let tag = match o.get(Self::TAG) {
+                Some(t) => text(t).map_err(|e| at(Self::TAG, e))?,
+                None => return Err(at(Self::TAG, format!("missing: one of {}", Self::TAGS.join(", ")))),
+            };
+            Ok(match tag {
+                "erosion" => Self::Erosion(FluvialErosionDesc::from_json(v)?),
+                "thermal" => Self::Thermal(ThermalErosionDesc::from_json(v)?),
+                "terraces" => Self::Terraces(TerracesDesc::from_json(v)?),
+                "shore" => Self::Shore(ShoreDesc::from_json(v)?),
+                "flow" => Self::Flow,
+                "rivers" => Self::Rivers(RiverCarveDesc::from_json(v)?),
+                "clamp" => Self::Clamp(ClampDesc::from_json(v)?),
+                "channels" => Self::Channels(ChannelsDesc::from_json(v)?),
+                "preserve" => Self::Preserve(PreserveDesc::from_json(v)?),
+                "biomes" => Self::Biomes(BiomesDesc::from_json(v)?),
+                t => return Err(at(Self::TAG, unknown_variant("TerrainStage", t, Self::TAGS))),
+            })
+        }
+    }
+
+    impl FromWire for TerrainStage {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            let tag = wire_union_tag(r, Self::TAG, Self::TAGS)?;
+            Ok(match tag {
+                "erosion" => Self::Erosion(FluvialErosionDesc::from_wire(r)?),
+                "thermal" => Self::Thermal(ThermalErosionDesc::from_wire(r)?),
+                "terraces" => Self::Terraces(TerracesDesc::from_wire(r)?),
+                "shore" => Self::Shore(ShoreDesc::from_wire(r)?),
+                "flow" => {
+                    r.skip_value()?;
+                    Self::Flow
+                }
+                "rivers" => Self::Rivers(RiverCarveDesc::from_wire(r)?),
+                "clamp" => Self::Clamp(ClampDesc::from_wire(r)?),
+                "channels" => Self::Channels(ChannelsDesc::from_wire(r)?),
+                "preserve" => Self::Preserve(PreserveDesc::from_wire(r)?),
+                "biomes" => Self::Biomes(BiomesDesc::from_wire(r)?),
+                t => return Err(at(Self::TAG, wire_unknown_variant("TerrainStage", t, Self::TAGS))),
+            })
+        }
+    }
+
+    impl ToWire for TerrainStage {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let extra = match self {
+                Self::Erosion(p) => p.write_wire_fields(w),
+                Self::Thermal(p) => p.write_wire_fields(w),
+                Self::Terraces(p) => p.write_wire_fields(w),
+                Self::Shore(p) => p.write_wire_fields(w),
+                Self::Flow => 0,
+                Self::Rivers(p) => p.write_wire_fields(w),
+                Self::Clamp(p) => p.write_wire_fields(w),
+                Self::Channels(p) => p.write_wire_fields(w),
+                Self::Preserve(p) => p.write_wire_fields(w),
+                Self::Biomes(p) => p.write_wire_fields(w),
+            };
+            w.write_key(Self::TAG);
+            w.write_str(self.tag());
+            w.end_map_patch(pos, extra + 1);
+        }
+    }
+
+    impl ToJson for TerrainStage {
+        fn to_json(&self) -> Value {
+            let mut v = match self {
+                Self::Erosion(p) => p.to_json(),
+                Self::Thermal(p) => p.to_json(),
+                Self::Terraces(p) => p.to_json(),
+                Self::Shore(p) => p.to_json(),
+                Self::Flow => Value::Object(Map::new()),
+                Self::Rivers(p) => p.to_json(),
+                Self::Clamp(p) => p.to_json(),
+                Self::Channels(p) => p.to_json(),
+                Self::Preserve(p) => p.to_json(),
+                Self::Biomes(p) => p.to_json(),
+            };
+            if let Value::Object(o) = &mut v {
+                o.insert(Self::TAG.into(), Value::String(self.tag().into()));
+            }
+            v
+        }
+    }
+
+    /// `TerrainDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainDesc {
+        pub size: Vec2,
+        pub columns: u32,
+        pub rows: u32,
+        pub seed: u32,
+        pub sea: Option<f32>,
+        pub noise: Option<TerrainNoiseDesc>,
+        pub stages: Vec<TerrainStage>,
+    }
+
+    impl Default for TerrainDesc {
+        fn default() -> Self {
+            Self {
+                size: Vec2::new(256.0_f32, 256.0_f32),
+                columns: 257,
+                rows: 257,
+                seed: 1,
+                sea: Default::default(),
+                noise: Default::default(),
+                stages: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for TerrainDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                size: field(o, "size", d.size)?,
+                columns: field(o, "columns", d.columns)?,
+                rows: field(o, "rows", d.rows)?,
+                seed: field(o, "seed", d.seed)?,
+                sea: field(o, "sea", d.sea)?,
+                noise: field(o, "noise", d.noise)?,
+                stages: field(o, "stages", d.stages)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "size" => out.size = wire_field_over(r, "size", out.size)?,
+                    "columns" => out.columns = wire_field_over(r, "columns", out.columns)?,
+                    "rows" => out.rows = wire_field_over(r, "rows", out.rows)?,
+                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
+                    "sea" => out.sea = wire_field_over(r, "sea", out.sea)?,
+                    "noise" => out.noise = wire_field_over(r, "noise", out.noise)?,
+                    "stages" => out.stages = wire_field_over(r, "stages", out.stages)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("size");
+            self.size.to_wire(w);
+            n += 1;
+            w.write_key("columns");
+            self.columns.to_wire(w);
+            n += 1;
+            w.write_key("rows");
+            self.rows.to_wire(w);
+            n += 1;
+            w.write_key("seed");
+            self.seed.to_wire(w);
+            n += 1;
+            w.write_key("sea");
+            self.sea.to_wire(w);
+            n += 1;
+            w.write_key("noise");
+            self.noise.to_wire(w);
+            n += 1;
+            w.write_key("stages");
+            self.stages.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("size".into(), self.size.to_json());
+            o.insert("columns".into(), self.columns.to_json());
+            o.insert("rows".into(), self.rows.to_json());
+            o.insert("seed".into(), self.seed.to_json());
+            o.insert("sea".into(), self.sea.to_json());
+            o.insert("noise".into(), self.noise.to_json());
+            o.insert("stages".into(), self.stages.to_json());
             Value::Object(o)
         }
     }

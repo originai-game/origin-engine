@@ -364,7 +364,7 @@ pub trait ProcgenApi: Wire {
     /// `og.procgen.wfcOverlap`
     fn og_procgen_wfc_overlap(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.heightmap`
-    fn og_procgen_heightmap(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
+    fn og_procgen_heightmap(&self, desc: Option<Self::Bytes>, heights: Option<Self::Bytes>, preserve: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.terrainVolume`
     fn og_procgen_terrain_volume(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.plant`

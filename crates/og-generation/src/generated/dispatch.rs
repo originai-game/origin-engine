@@ -96,7 +96,9 @@ pub fn invoke(name: &str, args_bytes: &[u8]) -> Result<Vec<u8>, String> {
         }
         "heightmap" => {
             let a0 = slices.first().copied();
-            wire::encode_result(crate::og_procgen_heightmap(a0))
+            let a1 = slices.get(1).copied();
+            let a2 = slices.get(2).copied();
+            wire::encode_result(crate::og_procgen_heightmap(a0, a1, a2))
         }
         "terrainVolume" => {
             let a0 = slices.first().copied();

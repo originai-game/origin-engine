@@ -66,16 +66,26 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`WfcOverlapDesc`](procgen/type-WfcOverlapDesc.md) | desc struct |  | Wave function collapse, the overlapping model (Gumin 2016): the patterns are the sample's `n` × `n` windows weighted by how often they occur, and two patterns sit side by side when they agree where t… |
 | [`WfcOverlapResult`](procgen/type-WfcOverlapResult.md) | struct |  | What og.procgen.wfcOverlap made. |
 | [`og.procgen.wfcOverlap`](procgen/fn-wfcOverlap.md) | function | `(desc?: WfcOverlapDesc): Result<WfcOverlapResult>` | A grid that looks locally like a sample, by the overlapping wave function collapse model. |
-| [`HeightmapMask`](procgen/type-HeightmapMask.md) | enum |  | Macro shaping mask applied to generated terrain heights. |
+| [`TerrainMask`](procgen/type-TerrainMask.md) | union |  | The noise source's macro shape. |
+| [`IslandMaskDesc`](procgen/type-IslandMaskDesc.md) | desc struct |  | The island mask's coast. |
+| [`RidgeMaskDesc`](procgen/type-RidgeMaskDesc.md) | desc struct |  | The ridge mask's blend. |
 | [`FluvialErosionDesc`](procgen/type-FluvialErosionDesc.md) | desc struct |  | Fluvial erosion by stream power (implicit, Braun & Willett 2013) with lakes routed through their lowest pass and sediment deposited downstream (Davy & Lague 2009). |
 | [`ThermalErosionDesc`](procgen/type-ThermalErosionDesc.md) | desc struct |  | CFL-stable mass-conserving talus thermal erosion pass. |
 | [`RiverCarveDesc`](procgen/type-RiverCarveDesc.md) | desc struct |  | Drainage-accumulation river carving pass. |
-| [`MoistureDesc`](procgen/type-MoistureDesc.md) | desc struct |  | Moisture field weights for biome painting. |
+| [`MoistureDesc`](procgen/type-MoistureDesc.md) | desc struct |  | Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1. |
 | [`BiomeRuleDesc`](procgen/type-BiomeRuleDesc.md) | desc struct |  | One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index. |
 | [`TerrainChannelDesc`](procgen/type-TerrainChannelDesc.md) | desc struct |  | An authored valley or river centre line in terrain-local xyz metres. |
-| [`HeightmapDesc`](procgen/type-HeightmapDesc.md) | desc struct |  | Deterministic procedural terrain heightmap, erosion, rivers and biome control map generator (matching `og cook`'s terrain generator bit for bit). |
+| [`TerrainNoiseDesc`](procgen/type-TerrainNoiseDesc.md) | desc struct |  | The noise source: fbm with its domain warp over the terrain's own extent and the mask, normalised so its lowest and highest samples stand at minHeight and maxHeight. |
+| [`TerracesDesc`](procgen/type-TerracesDesc.md) | desc struct |  | Steps of `step` metres counted from `base`, each rising over the last `blend` of its step. |
+| [`ShoreDesc`](procgen/type-ShoreDesc.md) | desc struct |  | Flattens the band either side of the terrain's sea level (which it needs): flat at the level, the land's own slope again at the band's edge. |
+| [`ClampDesc`](procgen/type-ClampDesc.md) | desc struct |  | Limits every height to a range. |
+| [`ChannelsDesc`](procgen/type-ChannelsDesc.md) | desc struct |  | Authored valley and river centre lines, carved after the steps before them. |
+| [`PreserveDesc`](procgen/type-PreserveDesc.md) | desc struct |  | Blends the heights back toward the source's: by the preserve weights given beside the desc (columns × rows in 0..1: 0 free, 1 the source's exact bits) and fully within `border` samples of the edge. |
+| [`BiomesDesc`](procgen/type-BiomesDesc.md) | desc struct |  | The biome control map: moisture, then each rule's weight on its layer's channel (the most any rule gives). |
+| [`TerrainStage`](procgen/type-TerrainStage.md) | union |  | One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote. |
+| [`TerrainDesc`](procgen/type-TerrainDesc.md) | desc struct |  | A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). |
 | [`HeightmapResult`](procgen/type-HeightmapResult.md) | struct |  | Generated procedural heightfield and optional biome control map, ready for og.terrain.create. |
-| [`og.procgen.heightmap`](procgen/fn-heightmap.md) | function | `(desc?: HeightmapDesc): Result<HeightmapResult>` | Generate a deterministic eroded terrain heightmap and optional biome control map as native TypedArrays (hand directly to og.terrain.create). |
+| [`og.procgen.heightmap`](procgen/fn-heightmap.md) | function | `(desc?: TerrainDesc, heights?: Float32Array \| null, preserve?: Float32Array \| null): Result<HeightmapResult>` | Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create). |
 | [`TerrainVolumeKind`](procgen/type-TerrainVolumeKind.md) | enum |  | What a terrain volume does to the ground. |
 | [`TerrainVolume`](procgen/type-TerrainVolume.md) | desc struct |  | One volume carved into a terrain or added onto it, in terrain-local metres (the terrain centred on its entity, as og.terrain.create's heights). |
 | [`TerrainVolumeDesc`](procgen/type-TerrainVolumeDesc.md) | desc struct |  | A terrain's heights and the volumes carved into or added onto them, in order. |

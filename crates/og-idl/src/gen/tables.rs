@@ -407,14 +407,12 @@ fn def_json(ix: &Index<'_>, m: &Module, item: &Item) -> Option<Json> {
                 .cases
                 .iter()
                 .map(|c| {
-                    let fields = c
-                        .payload
-                        .as_deref()
-                        .and_then(|p| ix.structure(p))
-                        .map(|s| s.fields.as_slice())
-                        .unwrap_or(&[]);
+                    let payload = c.payload.as_deref().and_then(|p| ix.structure(p));
+                    let fields = payload.map(|s| s.fields.as_slice()).unwrap_or(&[]);
+                    // A desc payload's fields default, as when it stands alone.
+                    let required = !payload.is_some_and(|s| s.desc);
                     let mut o = Json::obj().with("description", Json::str(joined(&c.doc)));
-                    object_body(ix, &mut o, fields, true, Some((&u.tag, &c.name)));
+                    object_body(ix, &mut o, fields, required, Some((&u.tag, &c.name)));
                     if let Some(p) = &c.payload {
                         o.set("x-og-payload", Json::str(p.clone()));
                     }
