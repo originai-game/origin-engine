@@ -54,6 +54,7 @@ import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rea
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { decodeBundleManifest } from "../../packages/engine/src/bundle-manifest.ts";
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
@@ -372,7 +373,6 @@ function host(): void {
       // A generated game-owned theme cooks only its shared assets and declared CJK fallback
       // from the installed archive, with localized controls laid out and focusable.
       step = new Step("9 core default and generated UI style dependencies");
-      const { decodeBundleManifest } = await import(join(HERE, "..", "..", "packages", "engine", "src", "bundle-manifest.ts"));
       const readManifest = (dir: string) => decodeBundleManifest(new Uint8Array(readFileSync(join(dir, "cooked", "bundle.ogb"))));
       const stylePacks = (game: string): Set<string> => {
         og(step, game, "cook", ".");
