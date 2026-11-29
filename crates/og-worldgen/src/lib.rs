@@ -18,6 +18,7 @@ pub mod place;
 pub mod region;
 pub mod road;
 pub mod sample;
+pub mod settle;
 pub mod simulate;
 pub mod spline;
 pub mod terrain;

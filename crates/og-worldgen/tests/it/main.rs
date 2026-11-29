@@ -7,6 +7,7 @@
 mod grid;
 
 mod place;
+mod settle;
 
 use og_core::noise::{Fbm, NoiseKind};
 use og_worldgen::sample::{self, Noise};

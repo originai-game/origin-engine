@@ -1,0 +1,122 @@
+//! The plot contract buildings fill: a footprint counter-clockwise seen
+//! from above with its first edge the frontage on its road, a levelled
+//! pad flat, and the same plots bit for bit from the same recipe.
+
+use og_worldgen::graph::NoStore;
+use og_worldgen::place::Band;
+use og_worldgen::road::{Cost, Network, Roads};
+use og_worldgen::settle::{Plots, Sites};
+use og_worldgen::spline::Section;
+use og_worldgen::terrain::{Mask, NoiseSource, Recipe, Road, Source, Step};
+
+#[test]
+fn plots_front_their_road() {
+    let band = |min, max, fade| Band { min, max, fade };
+    let roads = Roads {
+        points: vec![[-140.0, -140.0], [140.0, 130.0]],
+        sites: Some(Sites {
+            count: 2,
+            spacing: 120.0,
+            least: 0.1,
+            slope: band(0.0, 8.0, 8.0),
+            flatness: 30.0,
+            height: band(-1e6, 1e6, 0.0),
+            water: band(-1e10, 1e10, 0.0),
+        }),
+        paths: vec![],
+        network: Network {
+            cost: Cost {
+                step: 2,
+                reach: 3,
+                grade: 0.12,
+                slope: 4.0,
+                turn: 6.0,
+                hairpin: 30.0,
+                reuse: 0.3,
+                ford: 3.0,
+                bridge: 0.0,
+                bridge_cost: 8.0,
+            },
+            loops: 0.0,
+            simplify: 1.0,
+        },
+        ford_at: 0.0,
+        deep_at: 0.0,
+        sea: None,
+        section: Section {
+            width: 5.0,
+            shoulder: 1.0,
+            depth: 0.0,
+            bowl: false,
+            cut: 1.0,
+            fill: 0.6,
+            reach: 12.0,
+            round: 1.5,
+            lower: true,
+            raise: true,
+        },
+        smooth: 20.0,
+    };
+    let plots = Plots {
+        seed: 2,
+        radius: 80.0,
+        width: [8.0, 12.0],
+        depth: [10.0, 14.0],
+        setback: 5.0,
+        gap: 1.0,
+        slope: 25.0,
+        level: true,
+        bank: 4.0,
+    };
+    let recipe = Recipe {
+        columns: 161,
+        rows: 161,
+        size: [320.0, 320.0],
+        seed: 9,
+        sea: None,
+        source: Source::Noise(NoiseSource {
+            height: [0.0, 30.0],
+            octaves: 4,
+            frequency: 2.0,
+            lacunarity: 2.0,
+            gain: 0.5,
+            warp: 0.0,
+            mask: Mask::None,
+        }),
+        steps: vec![
+            Step::Roads { roads, layer: None },
+            Step::Plots { plots, layer: None },
+        ],
+    };
+    let a = recipe.run(&mut NoStore, &mut |_, _| {}).unwrap();
+    let b = recipe.run(&mut NoStore, &mut |_, _| {}).unwrap();
+    assert_eq!(a.plots, b.plots);
+    assert_eq!(a.heights, b.heights);
+    assert!(a.plots.len() >= 4, "{} plots", a.plots.len());
+    let to_road = |p: [f32; 2], road: &Road| {
+        road.stations
+            .iter()
+            .map(|s| {
+                let (dx, dz) = (s[0] - p[0], s[2] - p[1]);
+                (dx * dx + dz * dz).sqrt()
+            })
+            .fold(f32::MAX, f32::min)
+    };
+    for p in &a.plots {
+        let q = p.footprint;
+        let area: f32 = (0..4)
+            .map(|i| q[i][0] * q[(i + 1) % 4][1] - q[(i + 1) % 4][0] * q[i][1])
+            .sum();
+        assert!(area > 0.0, "clockwise footprint {q:?}");
+        let mid = |i: usize, j: usize| [(q[i][0] + q[j][0]) * 0.5, (q[i][1] + q[j][1]) * 0.5];
+        let road = &a.roads[p.road as usize];
+        assert!(
+            to_road(mid(0, 1), road) < to_road(mid(2, 3), road),
+            "frontage faces away {q:?}"
+        );
+        assert!(
+            p.high - p.low < 1e-3 && p.slope < 0.1,
+            "unlevelled pad {p:?}"
+        );
+    }
+}

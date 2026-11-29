@@ -129,6 +129,70 @@ pub struct Generated {
     pub river_length: f32,
     /// The roads its roads stages laid.
     pub roads: Vec<Road>,
+    /// The sites its roads stages chose: terrain-centred x, z and score.
+    pub sites: Vec<[f32; 3]>,
+    /// The plots its plots stages laid.
+    pub plots: Vec<Plot>,
+}
+
+/// A plot a plots stage laid, in terrain-centred metres (x, z): its
+/// footprint counter-clockwise seen from above with `footprint[0] →
+/// footprint[1]` its frontage on the road; its ground's mean, lowest and
+/// highest height; its slope in degrees; its site's and road's index.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Plot {
+    pub footprint: [[f32; 2]; 4],
+    pub height: f32,
+    pub low: f32,
+    pub high: f32,
+    pub slope: f32,
+    pub site: u32,
+    pub road: u32,
+}
+
+const PLOT_COLUMNS: [&str; 14] = [
+    "x0", "z0", "x1", "z1", "x2", "z2", "x3", "z3", "height", "low", "high", "slope", "site",
+    "road",
+];
+
+impl Plot {
+    pub(crate) fn table(plots: &[crate::settle::Plot], half: [f64; 2]) -> crate::graph::Table {
+        let mut data = Vec::new();
+        for p in plots {
+            for q in p.footprint {
+                data.extend([
+                    ((q[0] - half[0]) as f32).to_bits(),
+                    ((q[1] - half[1]) as f32).to_bits(),
+                ]);
+            }
+            data.extend([p.height, p.low, p.high, p.slope].map(f32::to_bits));
+            data.extend([p.site, p.road]);
+        }
+        crate::graph::Table {
+            columns: PLOT_COLUMNS.iter().map(|c| c.to_string()).collect(),
+            data,
+        }
+    }
+
+    pub(crate) fn from_table(t: &crate::graph::Table) -> Vec<Plot> {
+        t.data
+            .as_chunks::<{ PLOT_COLUMNS.len() }>()
+            .0
+            .iter()
+            .map(|r| {
+                let f = |k: usize| f32::from_bits(r[k]);
+                Plot {
+                    footprint: [0, 1, 2, 3].map(|i| [f(2 * i), f(2 * i + 1)]),
+                    height: f(8),
+                    low: f(9),
+                    high: f(10),
+                    slope: f(11),
+                    site: r[12],
+                    road: r[13],
+                }
+            })
+            .collect()
+    }
 }
 
 /// A road a roads stage laid: its stations in terrain-centred metres (x,
@@ -174,6 +238,40 @@ impl Road {
             columns: ROAD_COLUMNS.iter().map(|c| c.to_string()).collect(),
             data,
         }
+    }
+
+    /// The lines of a table [`Road::table`] wrote, in lattice metres.
+    pub(crate) fn lines(t: &crate::graph::Table, half: [f64; 2]) -> Vec<crate::spline::Line> {
+        Road::from_table(t)
+            .into_iter()
+            .filter(|r| r.stations.len() >= 2)
+            .map(|r| {
+                let at = |s: &[f32; 4]| {
+                    [
+                        f64::from(s[0]) + half[0],
+                        f64::from(s[1]),
+                        f64::from(s[2]) + half[1],
+                    ]
+                };
+                let n = r.stations.len();
+                let stations = (0..n)
+                    .map(|k| {
+                        let (a, b) = (
+                            at(&r.stations[k.saturating_sub(1)]),
+                            at(&r.stations[(k + 1).min(n - 1)]),
+                        );
+                        let (dx, dz) = (b[0] - a[0], b[2] - a[2]);
+                        let l = (dx * dx + dz * dz).sqrt().max(1e-12);
+                        crate::spline::Station {
+                            at: at(&r.stations[k]),
+                            forward: [dx / l, dz / l],
+                            distance: f64::from(r.stations[k][3]),
+                        }
+                    })
+                    .collect();
+                crate::spline::Line::from_stations(stations)
+            })
+            .collect()
     }
 
     /// The roads of a table [`Road::table`] wrote.

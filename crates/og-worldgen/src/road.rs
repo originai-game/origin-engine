@@ -22,8 +22,9 @@
 //! - a move along a road already laid costs `reuse` times as much, so later
 //!   roads join earlier ones as trunks.
 //!
-//! [`network`] joins points by the minimum spanning tree of their distances
-//! plus the shortest further pairs (`loops`), routed shortest first; each
+//! [`network`] joins points by Kruskal's spanning tree over their pairs,
+//! shortest first, skipping pairs no road reaches, plus the shortest
+//! further pairs that route (`loops`); each
 //! route keeps only the stretches off the roads before it, so roads meet at
 //! junctions instead of running twice. Each road is simplified
 //! (Douglas–Peucker, keeping bridge and ford ends) into the points of a
@@ -573,15 +574,27 @@ pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>
     }
     let g = Grid::new(t, n.cost.step);
     let nodes: Vec<usize> = points.iter().map(|p| g.nearest(p[0], p[1])).collect();
-    let pairs = edges(points, n.loops);
     let mut road = vec![false; g.size[0] * g.size[1]];
     let mut roads = vec![];
-    for (a, b) in pairs {
-        if nodes[a] == nodes[b] {
-            continue;
+    // Kruskal over the pairs shortest first: a pair is routed when it joins
+    // two parts of the network, skipped when no road reaches; then the
+    // shortest further pairs that route, `loops` of the tree's edges.
+    let pairs = pairs(points);
+    let mut part: Vec<usize> = (0..points.len()).collect();
+    fn find(part: &mut [usize], mut i: usize) -> usize {
+        while part[i] != i {
+            part[i] = part[part[i]];
+            i = part[i];
         }
-        let p = search(&g, &n.cost, nodes[a], nodes[b], &road)
-            .ok_or_else(|| no_route(points[a], points[b]))?;
+        i
+    }
+    let lay = |a: usize, b: usize, road: &mut Vec<bool>, roads: &mut Vec<Road>| -> bool {
+        if nodes[a] == nodes[b] {
+            return true;
+        }
+        let Some(p) = search(&g, &n.cost, nodes[a], nodes[b], road) else {
+            return false;
+        };
         // The stretches off the roads already laid, each from (or to) the
         // junction where it leaves (or joins) one.
         let mut i = 0;
@@ -612,54 +625,45 @@ pub fn network(t: Terrain, n: &Network, points: &[[f64; 2]]) -> Result<Vec<Road>
         for &q in &p.nodes {
             road[q] = true;
         }
+        true
+    };
+    let mut tree = 0usize;
+    let mut rest = vec![];
+    for &(a, b) in &pairs {
+        let (pa, pb) = (find(&mut part, a), find(&mut part, b));
+        if pa == pb {
+            rest.push((a, b));
+        } else if lay(a, b, &mut road, &mut roads) {
+            part[pa] = pb;
+            tree += 1;
+        }
+    }
+    if let Some(i) = (1..points.len()).find(|&i| find(&mut part, i) != find(&mut part, 0)) {
+        return Err(format!(
+            "no road reaches ({:.1}, {:.1}) from the others under the grade and across the water (raise grade or bridge)",
+            points[i][0], points[i][1]
+        ));
+    }
+    let mut extra = (f64::from(n.loops) * tree as f64).round() as usize;
+    for (a, b) in rest {
+        if extra == 0 {
+            break;
+        }
+        if lay(a, b, &mut road, &mut roads) {
+            extra -= 1;
+        }
     }
     Ok(roads)
 }
 
-/// The spanning tree of the points' distances (Prim, from point 0), then
-/// the shortest other pairs, `loops` of the tree's edge count, shortest
-/// first.
-fn edges(points: &[[f64; 2]], loops: f32) -> Vec<(usize, usize)> {
-    let n = points.len();
-    if n < 2 {
-        return vec![];
-    }
-    let mut tree = vec![];
-    let mut inside = vec![false; n];
-    let mut best = vec![(f64::INFINITY, 0usize); n];
-    inside[0] = true;
-    for j in 1..n {
-        best[j] = (distance(points[0], points[j]), 0);
-    }
-    for _ in 1..n {
-        let mut pick = None;
-        for j in 0..n {
-            if !inside[j] && pick.is_none_or(|p: usize| best[j].0 < best[p].0) {
-                pick = Some(j);
-            }
-        }
-        let j = pick.expect("a point outside the tree");
-        inside[j] = true;
-        tree.push((best[j].1.min(j), best[j].1.max(j), best[j].0));
-        for k in 0..n {
-            let d = distance(points[j], points[k]);
-            if !inside[k] && d < best[k].0 {
-                best[k] = (d, j);
-            }
+/// Every pair of points, shortest first (ties by index).
+fn pairs(points: &[[f64; 2]]) -> Vec<(usize, usize)> {
+    let mut all = vec![];
+    for a in 0..points.len() {
+        for b in a + 1..points.len() {
+            all.push((a, b, distance(points[a], points[b])));
         }
     }
-    let extra = (f64::from(loops) * tree.len() as f64).round() as usize;
-    let mut others = vec![];
-    for a in 0..n {
-        for b in a + 1..n {
-            if !tree.iter().any(|&(x, y, _)| (x, y) == (a, b)) {
-                others.push((a, b, distance(points[a], points[b])));
-            }
-        }
-    }
-    others.sort_by(|x, y| x.2.total_cmp(&y.2).then((x.0, x.1).cmp(&(y.0, y.1))));
-    let mut all: Vec<(usize, usize, f64)> = tree;
-    all.extend(others.into_iter().take(extra));
     all.sort_by(|x, y| x.2.total_cmp(&y.2).then((x.0, x.1).cmp(&(y.0, y.1))));
     all.into_iter().map(|(a, b, _)| (a, b)).collect()
 }
@@ -676,6 +680,8 @@ use og_timeline::{Path as Curve, PathDesc, PathKind};
 pub struct Roads {
     /// Places to join, world x and z.
     pub points: Vec<[f64; 2]>,
+    /// Sites chosen from the terrain, joined with the points.
+    pub sites: Option<crate::settle::Sites>,
     /// Roads given as points (world x and z) their spline passes through.
     pub paths: Vec<Vec<[f64; 2]>>,
     pub network: Network,
@@ -699,9 +705,23 @@ pub struct Laid {
     pub fords: Vec<[f64; 2]>,
 }
 
+/// What a roads run laid.
+pub struct Done {
+    pub roads: Vec<Laid>,
+    /// 1 on a road's bed, falling to 0 across its shoulder.
+    pub weight: Field<f32>,
+    /// Where a road or water lies.
+    pub blocked: Field<bool>,
+    /// The sites it chose.
+    pub sites: Vec<crate::settle::Site>,
+}
+
 impl Roads {
     pub fn check(&self) -> Result<(), String> {
         self.network.cost.check()?;
+        if let Some(s) = &self.sites {
+            s.check()?;
+        }
         self.section.check()?;
         for (key, v) in [
             ("ford", self.ford_at),
@@ -764,16 +784,28 @@ impl Roads {
         lattice: &Lattice,
         height: &mut Field<f32>,
         gathered: Option<&Field<f32>>,
-    ) -> Result<(Vec<Laid>, Field<f32>), String> {
+    ) -> Result<Done, String> {
         self.check()?;
         let water = self.water(height, gathered);
+        let sites = match &self.sites {
+            Some(s) => {
+                let wet = water.as_ref().map(|w| Field {
+                    region: w.region,
+                    data: w.data.iter().map(|&v| v != DRY).collect(),
+                });
+                crate::settle::sites(lattice, height, wet.as_ref(), s)?
+            }
+            None => Vec::new(),
+        };
+        let mut points = self.points.clone();
+        points.extend(sites.iter().map(|s| s.at));
         let mut routed = {
             let t = Terrain {
                 lattice,
                 height,
                 water: water.as_ref(),
             };
-            network(t, &self.network, &self.points)?
+            network(t, &self.network, &points)?
         };
         for p in &self.paths {
             routed.push(Road {
@@ -851,6 +883,17 @@ impl Roads {
                 fords,
             });
         }
-        Ok((laid, weight))
+        let blocked = Field {
+            region: height.region,
+            data: (0..height.data.len())
+                .map(|i| weight.data[i] > 0.0 || water.as_ref().is_some_and(|w| w.data[i] != DRY))
+                .collect(),
+        };
+        Ok(Done {
+            roads: laid,
+            weight,
+            blocked,
+            sites,
+        })
     }
 }

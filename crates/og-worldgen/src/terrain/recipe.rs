@@ -76,6 +76,12 @@ pub enum Step {
         roads: crate::road::Roads,
         layer: Option<u32>,
     },
+    /// Plots along the latest roads step's roads, near its sites; `layer`
+    /// paints them onto that control-map layer.
+    Plots {
+        plots: crate::settle::Plots,
+        layer: Option<u32>,
+    },
     /// The control map: moisture from the flow and noise, then each rule.
     Biomes {
         moisture: Moisture,
@@ -96,6 +102,7 @@ impl Step {
             Step::Channels(_) => "channels",
             Step::Preserve { .. } => "preserve",
             Step::Roads { .. } => "roads",
+            Step::Plots { .. } => "plots",
             Step::Biomes { .. } => "biomes",
         }
     }
@@ -112,6 +119,10 @@ pub struct Outputs {
     /// Each roads step's weight field, its roads' stations (a table) and
     /// the layer it paints.
     pub roads: Vec<(Port, Port, Option<u32>)>,
+    /// Each roads step's sites (a table).
+    pub sites: Vec<Port>,
+    /// Each plots step's mask, its plots (a table) and the layer it paints.
+    pub plots: Vec<(Port, Port, Option<u32>)>,
 }
 
 impl Recipe {
@@ -256,6 +267,25 @@ impl Recipe {
                         ));
                     }
                 }
+                Step::Plots { plots, layer } => {
+                    plots.check().map_err(|e| format!("stages[{i}]: {e}"))?;
+                    if !self.steps[..i]
+                        .iter()
+                        .any(|s| matches!(s, Step::Roads { .. }))
+                    {
+                        return Err(format!(
+                            "stages[{i}]: plots stand along roads; list a roads stage before them"
+                        ));
+                    }
+                    if let Some(l) = layer {
+                        whole(&at("layer"), *l, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
+                        if !self.steps.iter().any(|s| matches!(s, Step::Biomes { .. })) {
+                            return Err(format!(
+                                "stages[{i}]: a plot layer paints the biomes' control map; list a biomes stage"
+                            ));
+                        }
+                    }
+                }
                 Step::Biomes { moisture: m, rules } => {
                     if !flowed {
                         return Err(format!(
@@ -313,6 +343,10 @@ impl Recipe {
         let mut control = Vec::new();
         let mut lengths = Vec::new();
         let mut roads = Vec::new();
+        let mut sites = Vec::new();
+        let mut plots = Vec::new();
+        // The latest roads step's blocked field, lines and sites.
+        let mut laid: Option<[Port; 3]> = None;
         let sea = self.sea;
         for step in &self.steps {
             let needs_flow = || {
@@ -401,6 +435,19 @@ impl Recipe {
                         )?,
                     };
                     roads.push((g.port(at, "weight")?, g.port(at, "lines")?, *layer));
+                    sites.push(g.port(at, "sites")?);
+                    laid = Some([
+                        g.port(at, "blocked")?,
+                        g.port(at, "lines")?,
+                        g.port(at, "sites")?,
+                    ]);
+                    at
+                }
+                Step::Plots { plots: p, layer } => {
+                    let [b, l, s] = laid.ok_or("plots: list a roads step before them")?;
+                    let half = [f64::from(size[0]) * 0.5, f64::from(size[1]) * 0.5];
+                    let at = g.add(PlotsStage { plots: *p, half }, &[heights, b, l, s])?;
+                    plots.push((g.port(at, "mask")?, g.port(at, "plots")?, *layer));
                     at
                 }
                 Step::Biomes { moisture, rules } => {
@@ -440,6 +487,8 @@ impl Recipe {
                 control,
                 lengths,
                 roads,
+                sites,
+                plots,
             },
         ))
     }
@@ -460,6 +509,10 @@ impl Recipe {
         wanted.extend(&out.lengths);
         for (w, l, _) in &out.roads {
             wanted.extend([*w, *l]);
+        }
+        wanted.extend(&out.sites);
+        for (m, p, _) in &out.plots {
+            wanted.extend([*m, *p]);
         }
         let eval = g.eval_observed(
             &self.lattice(),
@@ -506,6 +559,31 @@ impl Recipe {
             }
             roads.extend(super::Road::from_table(&lines));
         }
+        let mut sites = Vec::new();
+        for _ in &out.sites {
+            let Some(Layer::Table(t)) = layers.next() else {
+                return Err("a roads stage's sites are missing".into());
+            };
+            sites.extend(
+                t.data
+                    .as_chunks::<3>()
+                    .0
+                    .iter()
+                    .map(|r| r.map(f32::from_bits)),
+            );
+        }
+        let mut plots = Vec::new();
+        for (_, _, layer) in &out.plots {
+            let (Some(Layer::F32(mask)), Some(Layer::Table(table))) =
+                (layers.next(), layers.next())
+            else {
+                return Err("a plots stage's mask or plots are missing".into());
+            };
+            if let (Some(l), Some(control)) = (layer, control.as_mut()) {
+                paint(control, &mask.data, *l as usize);
+            }
+            plots.extend(super::Plot::from_table(&table));
+        }
         if control.is_some() {
             stage("biomes", &heights);
         }
@@ -514,6 +592,8 @@ impl Recipe {
             control,
             river_length,
             roads,
+            sites,
+            plots,
         })
     }
 }
@@ -1010,7 +1090,7 @@ impl Stage for RoadsStage {
         }
     }
     fn writes(&self) -> &'static [&'static str] {
-        &["heights", "weight", "lines"]
+        &["heights", "weight", "lines", "blocked", "sites"]
     }
     fn reach(&self) -> Reach {
         Reach::Global
@@ -1018,6 +1098,7 @@ impl Stage for RoadsStage {
     fn params(&self, h: &mut StableHasher) {
         let crate::road::Roads {
             points,
+            sites,
             paths,
             network,
             ford_at,
@@ -1094,15 +1175,129 @@ impl Stage for RoadsStage {
         h.write_u32(u32::from(*bowl) | u32::from(*lower) << 1 | u32::from(*raise) << 2);
         h.write_u64(self.half[0].to_bits());
         h.write_u64(self.half[1].to_bits());
+        match sites {
+            None => h.write_u32(0),
+            Some(crate::settle::Sites {
+                count,
+                spacing,
+                least,
+                slope,
+                flatness,
+                height,
+                water,
+            }) => {
+                h.write_u32(1);
+                h.write_u32(*count);
+                float(h, &[*spacing, *least, *flatness]);
+                for b in [slope, height, water] {
+                    float(h, &[b.min, b.max, b.fade]);
+                }
+            }
+        }
     }
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
         let mut heights = i[0].f32()?.clone();
         let gathered = if self.rivers { Some(i[1].f32()?) } else { None };
-        let (laid, weight) = self.roads.run(cx.lattice, &mut heights, gathered)?;
+        let done = self.roads.run(cx.lattice, &mut heights, gathered)?;
+        let blocked = Field {
+            region: done.blocked.region,
+            data: done.blocked.data.iter().map(|&b| u8::from(b)).collect(),
+        };
+        let mut sites = Vec::new();
+        for s in &done.sites {
+            sites.extend([
+                ((s.at[0] - self.half[0]) as f32).to_bits(),
+                ((s.at[1] - self.half[1]) as f32).to_bits(),
+                s.score.to_bits(),
+            ]);
+        }
         Ok(vec![
             Layer::F32(heights),
-            Layer::F32(weight),
-            Layer::Table(super::Road::table(&laid, self.half)),
+            Layer::F32(done.weight),
+            Layer::Table(super::Road::table(&done.roads, self.half)),
+            Layer::U8(blocked),
+            Layer::Table(crate::graph::Table {
+                columns: ["x", "z", "score"].map(String::from).to_vec(),
+                data: sites,
+            }),
+        ])
+    }
+}
+
+/// [`crate::settle::plots`] along the latest roads stage's roads: global.
+struct PlotsStage {
+    plots: crate::settle::Plots,
+    half: [f64; 2],
+}
+
+impl Stage for PlotsStage {
+    slots!(
+        "plots",
+        ["heights", "blocked", "lines", "sites"],
+        ["heights", "mask", "plots"],
+        Reach::Global
+    );
+    fn params(&self, h: &mut StableHasher) {
+        let crate::settle::Plots {
+            seed,
+            radius,
+            width,
+            depth,
+            setback,
+            gap,
+            slope,
+            level,
+            bank,
+        } = self.plots;
+        h.write_u32(seed);
+        h.write_u32(u32::from(level));
+        float(
+            h,
+            &[
+                radius, width[0], width[1], depth[0], depth[1], setback, gap, slope, bank,
+            ],
+        );
+        h.write_u64(self.half[0].to_bits());
+        h.write_u64(self.half[1].to_bits());
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let mut heights = i[0].f32()?.clone();
+        let Layer::U8(blocked) = i[1] else {
+            return Err("blocked: expected a u8 field".into());
+        };
+        let blocked = Field {
+            region: blocked.region,
+            data: blocked.data.iter().map(|&b| b != 0).collect(),
+        };
+        let (Layer::Table(lines), Layer::Table(sites)) = (i[2], i[3]) else {
+            return Err("lines and sites: expected tables".into());
+        };
+        let lines = super::Road::lines(lines, self.half);
+        let sites: Vec<crate::settle::Site> = sites
+            .data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|r| crate::settle::Site {
+                at: [
+                    f64::from(f32::from_bits(r[0])) + self.half[0],
+                    f64::from(f32::from_bits(r[1])) + self.half[1],
+                ],
+                score: f32::from_bits(r[2]),
+            })
+            .collect();
+        let (plots, mask) = crate::settle::plots(
+            cx.lattice,
+            &mut heights,
+            &blocked,
+            &lines,
+            &sites,
+            &self.plots,
+        )?;
+        Ok(vec![
+            Layer::F32(heights),
+            Layer::F32(mask),
+            Layer::Table(super::Plot::table(&plots, self.half)),
         ])
     }
 }
