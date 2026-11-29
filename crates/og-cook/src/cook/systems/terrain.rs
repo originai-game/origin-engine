@@ -19,14 +19,34 @@ pub(crate) struct Prepared {
     carves: Vec<super::district::terrain::DistrictCarve>,
     id: String,
     origin: crate::cook::generator::source::Diagnostic,
+    /// The cooked surface ([`SURFACE_DIR`]), read back while its stamp is
+    /// `hash`.
+    cooked: std::path::PathBuf,
 }
+
+/// Each terrain's last surface, `<dir>/<id>.ogb`, stamped with its
+/// [`Prepared::hash`]: scatter, navigation and the terrain writer read it
+/// back instead of regenerating the terrain (a 1025² eroded island took
+/// 43 s for every scatter edit). Exact f32 samples, so a warm cook projects
+/// onto the same heights as a cold one.
+pub(crate) const SURFACE_DIR: &str = ".og/cook/terrain";
+const SURFACE_TYPE_HASH: u64 = 0x5465_7272_5375_7266; // "TerrSurf"
 
 impl Prepared {
     /// Warm output plans need only the input key. Actual consumers share one
-    /// immutable surface, computed on their worker, never a quantized reload.
+    /// immutable surface, computed on their worker or read from its cooked
+    /// copy, never a quantized reload.
     pub(crate) fn surface(&self) -> Result<&Field, String> {
         self.field
-            .get_or_init(|| self.make(&mut |_, _| {}))
+            .get_or_init(|| {
+                if let Some(field) = Field::read(&self.cooked, self.hash) {
+                    return Ok(field);
+                }
+                let field = self.make(&mut |_, _| {})?;
+                // A cache: a failed write only costs the next cook a rebuild.
+                let _ = field.write(&self.cooked, self.hash);
+                Ok(field)
+            })
             .as_ref()
             .map_err(|message| self.diagnostic(message))
     }
@@ -75,11 +95,12 @@ pub(crate) fn layer_files(doc: &TerrainDoc) -> impl Iterator<Item = &String> {
 }
 
 pub(crate) fn prepare(
+    root: &std::path::Path,
     s: &Source,
     doc: TerrainDoc,
     origin: crate::cook::generator::source::Diagnostic,
 ) -> Result<Prepared, String> {
-    let root = assets_root(s);
+    let assets = assets_root(s);
     let files: Vec<_> = doc
         .heightmap
         .iter()
@@ -93,7 +114,7 @@ pub(crate) fn prepare(
     let mut paths = Vec::new();
     for path in &files {
         let checked =
-            crate::cook::source_path::checked(&root, path).map_err(|e| format!("{path}: {e}"))?;
+            crate::cook::source_path::checked(&assets, path).map_err(|e| format!("{path}: {e}"))?;
         let bytes = std::fs::read(&checked).map_err(|e| format!("{path}: {e}"))?;
         hash.write_u64(super::hash_bytes(&bytes));
         inputs.insert(path.clone(), bytes);
@@ -123,6 +144,7 @@ pub(crate) fn prepare(
         inputs,
         fields: s.fields.clone(),
         carves: s.settings.carves.clone(),
+        cooked: root.join(SURFACE_DIR).join(format!("{}.ogb", s.rel)),
         id: s.rel.clone(),
         origin,
     })
@@ -379,6 +401,110 @@ pub(crate) struct Field {
     pub exr: bool,
     /// Made by `generate`: its sea level and its rivers' length in metres.
     pub generated: Option<(Option<f32>, f32)>,
+}
+
+impl Field {
+    /// The surface cooked at `path` when its stamp is `hash`.
+    fn read(path: &std::path::Path, hash: u64) -> Option<Field> {
+        let bytes = std::fs::read(path).ok()?;
+        let expect = og_blob::Expect {
+            type_hash: SURFACE_TYPE_HASH,
+            stamp: Some(hash),
+        };
+        let blob = og_blob::Blob::open(&bytes, "terrain surface", &expect).ok()?;
+        let mut r = og_core::bytes::ByteReader::new(blob.raw("meta").ok()?, "terrain surface");
+        let mut meta = || -> og_core::Result<_> {
+            let (columns, rows) = (r.u32()?, r.u32()?);
+            let size = [r.f32()?, r.f32()?];
+            let exr = r.bool()?;
+            let generated = if r.bool()? {
+                let sea = if r.bool()? { Some(r.f32()?) } else { None };
+                Some((sea, r.f32()?))
+            } else {
+                None
+            };
+            let control = if r.bool()? {
+                Some((r.u32()?, r.u32()?))
+            } else {
+                None
+            };
+            r.finish()?;
+            Ok((columns, rows, size, exr, generated, control))
+        };
+        let (columns, rows, size, exr, generated, control) = meta().ok()?;
+        let heights: Vec<f32> = blob
+            .raw("heights")
+            .ok()?
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b))
+            .collect();
+        if heights.len() != columns as usize * rows as usize {
+            return None;
+        }
+        Some(Field {
+            columns,
+            rows,
+            heights,
+            control: match control {
+                Some((width, height)) => Some(og_render_data::TerrainControl {
+                    width,
+                    height,
+                    rgba: blob.raw("control").ok()?.into(),
+                }),
+                None => None,
+            },
+            holes: blob.raw_opt("holes").map(<[u8]>::to_vec),
+            size,
+            exr,
+            generated,
+        })
+    }
+
+    /// Writes the surface to `path` stamped `hash`, replacing it whole.
+    fn write(&self, path: &std::path::Path, hash: u64) -> std::io::Result<()> {
+        let mut meta = Vec::new();
+        let mut w = og_core::bytes::ByteWriter::new(&mut meta);
+        w.u32(self.columns);
+        w.u32(self.rows);
+        w.f32(self.size[0]);
+        w.f32(self.size[1]);
+        w.bool(self.exr);
+        w.bool(self.generated.is_some());
+        if let Some((sea, rivers)) = self.generated {
+            w.bool(sea.is_some());
+            if let Some(sea) = sea {
+                w.f32(sea);
+            }
+            w.f32(rivers);
+        }
+        w.bool(self.control.is_some());
+        if let Some(c) = &self.control {
+            w.u32(c.width);
+            w.u32(c.height);
+        }
+        let mut blob = BlobWriter::new(SURFACE_TYPE_HASH, hash);
+        blob.raw("meta", meta, 16).raw(
+            "heights",
+            self.heights
+                .iter()
+                .flat_map(|h| h.to_le_bytes())
+                .collect::<Vec<u8>>(),
+            16,
+        );
+        if let Some(c) = &self.control {
+            blob.raw("control", c.rgba.to_vec(), 16);
+        }
+        if let Some(h) = &self.holes {
+            blob.raw("holes", h.clone(), 16);
+        }
+        let dir = path.parent().expect("under SURFACE_DIR");
+        std::fs::create_dir_all(dir)?;
+        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+        std::fs::write(&tmp, blob.finish())?;
+        std::fs::rename(&tmp, path)
+    }
 }
 
 /// Reads (or makes) a terrain file's samples; `stage` as [`Prepared::staged`].

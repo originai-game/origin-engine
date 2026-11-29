@@ -835,6 +835,7 @@ pub(crate) fn sources(
                 *r = graph.outputs[r.as_str()].asset.clone();
             }
             terrain::prepare(
+                root,
                 source,
                 doc,
                 source_content::diagnostic(&captured, &file, "", ""),
