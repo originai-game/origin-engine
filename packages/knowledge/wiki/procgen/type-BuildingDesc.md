@@ -69,4 +69,4 @@ pub struct BuildingDesc {
 }
 ```
 
-<sub>Module `procgen` line 2843</sub>
+<sub>Module `procgen` line 2848</sub>

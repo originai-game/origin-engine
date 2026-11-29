@@ -51,4 +51,4 @@ pub fn terrainTile(
 }
 ```
 
-<sub>Module `procgen` line 2061</sub>
+<sub>Module `procgen` line 2066</sub>

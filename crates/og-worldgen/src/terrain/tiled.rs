@@ -67,6 +67,7 @@ pub enum DetailStep {
         base: f32,
         step: f32,
         blend: f32,
+        run: f32,
     },
     Shore {
         width: f32,
@@ -289,7 +290,17 @@ impl Tiled {
         steps.extend(d.steps.iter().map(|s| match s {
             DetailStep::Erosion(e) => Step::Erosion(*e),
             DetailStep::Thermal(t) => Step::Thermal(*t),
-            &DetailStep::Terraces { base, step, blend } => Step::Terraces { base, step, blend },
+            &DetailStep::Terraces {
+                base,
+                step,
+                blend,
+                run,
+            } => Step::Terraces {
+                base,
+                step,
+                blend,
+                run,
+            },
             &DetailStep::Shore { width } => Step::Shore { width },
             &DetailStep::Clamp(r) => Step::Clamp(r),
             DetailStep::Materials(m) => Step::Materials(m.clone()),
@@ -534,8 +545,21 @@ impl Tiled {
                     let n = g.add(*t, &[h])?;
                     g.port(n, "height")?
                 }
-                &DetailStep::Terraces { base, step, blend } => {
-                    let n = g.add(TerracesStage { base, step, blend }, &[h])?;
+                &DetailStep::Terraces {
+                    base,
+                    step,
+                    blend,
+                    run,
+                } => {
+                    let n = g.add(
+                        TerracesStage {
+                            base,
+                            step,
+                            blend,
+                            run,
+                        },
+                        &[h],
+                    )?;
                     g.port(n, "heights")?
                 }
                 &DetailStep::Shore { width } => {

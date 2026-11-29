@@ -54,4 +54,4 @@ pub struct TerrainDesc {
 }
 ```
 
-<sub>Module `procgen` line 1922</sub>
+<sub>Module `procgen` line 1927</sub>

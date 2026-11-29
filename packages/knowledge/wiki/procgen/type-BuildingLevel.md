@@ -31,4 +31,4 @@ pub enum BuildingLevel {
 }
 ```
 
-<sub>Module `procgen` line 2498</sub>
+<sub>Module `procgen` line 2503</sub>

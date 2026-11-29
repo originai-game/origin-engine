@@ -512,19 +512,39 @@ fn noise(
 }
 
 /// Steps of `step` metres counted from `base`, each rising over the last
-/// `blend` of its step.
-fn terraces(h: &mut [f32], base: f32, step: f32, blend: f32) {
-    for x in h {
-        let s = (*x - base) / step;
+/// `blend` of its step, and over at least `run` metres across the ground:
+/// where the source slope g would squeeze a riser into blend · step / g
+/// metres, the sample's blend grows to run · g / step (up to the whole step,
+/// where the ground is too steep for a step that wide). A riser one sample
+/// wide crosses the mesh's triangle diagonals as a sawtooth lip, so `run` of
+/// two samples or more keeps every riser a ramp the mesh can draw.
+fn terraces(
+    lattice: &Lattice,
+    h: &Field<f32>,
+    base: f32,
+    step: f32,
+    blend: f32,
+    run: f32,
+) -> Field<f32> {
+    let spacing = crate::analyse::spacing(lattice);
+    Field::from_fn(h.region, |c, r| {
+        let b = if run > 0.0 {
+            let [gx, gz] = crate::analyse::gradient(spacing, h, c, r);
+            blend.max(run * (gx * gx + gz * gz).sqrt() / step).min(1.0)
+        } else {
+            blend
+        };
+        let x = h.at(c, r);
+        let s = (x - base) / step;
         let k = s.floor();
         let f = s - k;
-        let ramp = if blend > 0.0 {
-            smoothstep((f - (1.0 - blend)) / blend)
+        let ramp = if b > 0.0 {
+            smoothstep((f - (1.0 - b)) / b)
         } else {
             0.0
         };
-        *x = base + (k + ramp) * step;
-    }
+        base + (k + ramp) * step
+    })
 }
 
 /// The band `width` metres either side of the sea level flattened.

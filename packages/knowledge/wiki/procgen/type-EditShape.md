@@ -43,4 +43,4 @@ pub struct EditShape {
 }
 ```
 
-<sub>Module `procgen` line 1489</sub>
+<sub>Module `procgen` line 1494</sub>

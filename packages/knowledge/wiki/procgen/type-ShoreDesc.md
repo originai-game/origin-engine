@@ -27,4 +27,4 @@ pub struct ShoreDesc {
 }
 ```
 
-<sub>Module `procgen` line 1229</sub>
+<sub>Module `procgen` line 1234</sub>

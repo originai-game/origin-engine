@@ -4694,7 +4694,7 @@ export interface TerrainNoiseDesc {
 }
 
 /**
- * Steps of `step` metres counted from `base`, each rising over the last `blend` of its step.
+ * Steps of `step` metres counted from `base`, each rising over the last `blend` of its step and over at least `run` metres across the ground.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
  */
@@ -4721,6 +4721,14 @@ export interface TerracesDesc {
    * @range 0..1
    */
   readonly blend?: number;
+  /**
+   * The least width of a riser across the ground: where the slope would squeeze a riser narrower, it takes more of its step (all of it where the ground is too steep for the step). Two samples' spacing or more keeps a riser a ramp the mesh draws without a sawtooth lip; 0 keeps blend alone.
+   *
+   * @default 0
+   * @range 0..1000000
+   * @unit m (metres)
+   */
+  readonly run?: number;
 }
 
 /**

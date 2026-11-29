@@ -30,4 +30,4 @@ pub struct BuildingFacadeUse {
 }
 ```
 
-<sub>Module `procgen` line 2719</sub>
+<sub>Module `procgen` line 2724</sub>

@@ -7259,6 +7259,7 @@ pub mod procgen {
         pub base: f32,
         pub step: f32,
         pub blend: f32,
+        pub run: f32,
     }
 
     impl Default for TerracesDesc {
@@ -7267,6 +7268,7 @@ pub mod procgen {
                 base: Default::default(),
                 step: 10.0_f32,
                 blend: 0.4_f32,
+                run: Default::default(),
             }
         }
     }
@@ -7281,6 +7283,7 @@ pub mod procgen {
                 base: field(o, "base", d.base)?,
                 step: field(o, "step", d.step)?,
                 blend: field(o, "blend", d.blend)?,
+                run: field(o, "run", d.run)?,
             })
         }
     }
@@ -7296,6 +7299,7 @@ pub mod procgen {
                     "base" => out.base = wire_field_over(r, "base", out.base)?,
                     "step" => out.step = wire_field_over(r, "step", out.step)?,
                     "blend" => out.blend = wire_field_over(r, "blend", out.blend)?,
+                    "run" => out.run = wire_field_over(r, "run", out.run)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -7316,6 +7320,9 @@ pub mod procgen {
             w.write_key("blend");
             self.blend.to_wire(w);
             n += 1;
+            w.write_key("run");
+            self.run.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -7334,6 +7341,7 @@ pub mod procgen {
             o.insert("base".into(), self.base.to_json());
             o.insert("step".into(), self.step.to_json());
             o.insert("blend".into(), self.blend.to_json());
+            o.insert("run".into(), self.run.to_json());
             Value::Object(o)
         }
     }

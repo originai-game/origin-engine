@@ -29,4 +29,4 @@ pub struct SplineMesh {
 }
 ```
 
-<sub>Module `procgen` line 2471</sub>
+<sub>Module `procgen` line 2476</sub>

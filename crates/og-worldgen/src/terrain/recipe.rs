@@ -61,6 +61,7 @@ pub enum Step {
         base: f32,
         step: f32,
         blend: f32,
+        run: f32,
     },
     /// Flattens the band `width` metres either side of the sea level.
     Shore {
@@ -295,10 +296,16 @@ impl Recipe {
                     number(&at("talus"), t.talus, 0.0, 89.0)?;
                     number(&at("rate"), t.rate, 0.0, 1.0)?;
                 }
-                Step::Terraces { base, step, blend } => {
+                Step::Terraces {
+                    base,
+                    step,
+                    blend,
+                    run,
+                } => {
                     number(&at("base"), *base, -1e9, 1e9)?;
                     number(&at("step"), *step, 1e-3, 1e6)?;
                     number(&at("blend"), *blend, 0.0, 1.0)?;
+                    number(&at("run"), *run, 0.0, 1e6)?;
                 }
                 Step::Shore { width } => {
                     if self.sea.is_none() {
@@ -513,11 +520,17 @@ impl Recipe {
             let node = match step {
                 Step::Erosion(e) => g.add(ErosionStage(Fluvial { sea, ..*e }), &[heights])?,
                 Step::Thermal(t) => g.add(ThermalStage(*t), &[heights])?,
-                Step::Terraces { base, step, blend } => g.add(
+                Step::Terraces {
+                    base,
+                    step,
+                    blend,
+                    run,
+                } => g.add(
                     TerracesStage {
                         base: *base,
                         step: *step,
                         blend: *blend,
+                        run: *run,
                     },
                     &[heights],
                 )?,
@@ -1101,17 +1114,25 @@ pub(super) struct TerracesStage {
     pub(super) base: f32,
     pub(super) step: f32,
     pub(super) blend: f32,
+    pub(super) run: f32,
 }
 
 impl Stage for TerracesStage {
-    slots!("terraces", ["heights"], ["heights"], Reach::Local(0));
+    // One sample around for the slope the riser's run reads.
+    slots!("terraces", ["heights"], ["heights"], Reach::Local(1));
     fn params(&self, h: &mut StableHasher) {
-        float(h, &[self.base, self.step, self.blend]);
+        float(h, &[self.base, self.step, self.blend, self.run]);
     }
     fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
-        let mut v = i[0].f32()?.data.clone();
-        terraces(&mut v, self.base, self.step, self.blend);
-        Ok(vec![heights(cx, v)])
+        let out = terraces(
+            cx.lattice,
+            i[0].f32()?,
+            self.base,
+            self.step,
+            self.blend,
+            self.run,
+        );
+        Ok(vec![Layer::F32(crate::analyse::inner(&out, cx.region))])
     }
 }
 

@@ -38,4 +38,4 @@ pub struct BuildingStairs {
 }
 ```
 
-<sub>Module `procgen` line 2785</sub>
+<sub>Module `procgen` line 2790</sub>

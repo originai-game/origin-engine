@@ -1207,7 +1207,7 @@ pub struct TerrainNoiseDesc {
     pub mask: Option<TerrainMask>,
 }
 
-/// Steps of `step` metres counted from `base`, each rising over the last `blend` of its step.
+/// Steps of `step` metres counted from `base`, each rising over the last `blend` of its step and over at least `run` metres across the ground.
 #[og::desc]
 pub struct TerracesDesc {
     /// The height the steps count from (a noise source's minHeight keeps its lowest sample on a step).
@@ -1224,6 +1224,11 @@ pub struct TerracesDesc {
     #[og::min(0)]
     #[og::max(1)]
     pub blend: f32,
+    /// The least width of a riser across the ground: where the slope would squeeze a riser narrower, it takes more of its step (all of it where the ground is too steep for the step). Two samples' spacing or more keeps a riser a ramp the mesh draws without a sawtooth lip; 0 keeps blend alone.
+    #[og::min(0)]
+    #[og::max(1000000)]
+    #[og::unit(m)]
+    pub run: f32,
 }
 
 /// Flattens the band either side of the terrain's sea level (which it needs): flat at the level, the land's own slope again at the band's edge.

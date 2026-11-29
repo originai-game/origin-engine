@@ -42,4 +42,4 @@ pub struct EditSmoothDesc {
 }
 ```
 
-<sub>Module `procgen` line 1559</sub>
+<sub>Module `procgen` line 1564</sub>

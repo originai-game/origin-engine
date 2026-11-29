@@ -79,4 +79,4 @@ pub struct RoadCostDesc {
 }
 ```
 
-<sub>Module `procgen` line 1285</sub>
+<sub>Module `procgen` line 1290</sub>

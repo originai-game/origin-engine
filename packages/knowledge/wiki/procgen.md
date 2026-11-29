@@ -83,7 +83,7 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`MaterialBreakupDesc`](procgen/type-MaterialBreakupDesc.md) | desc struct |  | The breakup noise the bands add to their inputs: world-space fbm. |
 | [`TerrainChannelDesc`](procgen/type-TerrainChannelDesc.md) | desc struct |  | An authored valley or river centre line in terrain-local xyz metres. |
 | [`TerrainNoiseDesc`](procgen/type-TerrainNoiseDesc.md) | desc struct |  | The noise source: fbm with its domain warp over the terrain's own extent and the mask, normalised so its lowest and highest samples stand at minHeight and maxHeight. |
-| [`TerracesDesc`](procgen/type-TerracesDesc.md) | desc struct |  | Steps of `step` metres counted from `base`, each rising over the last `blend` of its step. |
+| [`TerracesDesc`](procgen/type-TerracesDesc.md) | desc struct |  | Steps of `step` metres counted from `base`, each rising over the last `blend` of its step and over at least `run` metres across the ground. |
 | [`ShoreDesc`](procgen/type-ShoreDesc.md) | desc struct |  | Flattens the band either side of the terrain's sea level (which it needs): flat at the level, the land's own slope again at the band's edge. |
 | [`ClampDesc`](procgen/type-ClampDesc.md) | desc struct |  | Limits every height to a range. |
 | [`ChannelsDesc`](procgen/type-ChannelsDesc.md) | desc struct |  | Authored valley and river centre lines, carved after the steps before them. |

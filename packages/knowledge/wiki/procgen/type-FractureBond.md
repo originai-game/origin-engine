@@ -33,4 +33,4 @@ pub struct FractureBond {
 }
 ```
 
-<sub>Module `procgen` line 3462</sub>
+<sub>Module `procgen` line 3467</sub>

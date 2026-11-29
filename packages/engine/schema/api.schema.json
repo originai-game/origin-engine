@@ -22853,7 +22853,7 @@
     "TerracesDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
-      "description": "Steps of `step` metres counted from `base`, each rising over the last `blend` of its step.",
+      "description": "Steps of `step` metres counted from `base`, each rising over the last `blend` of its step and over at least `run` metres across the ground.",
       "type": "object",
       "properties": {
         "base": {
@@ -22876,6 +22876,14 @@
           "default": 0.4,
           "minimum": 0,
           "maximum": 1
+        },
+        "run": {
+          "type": "number",
+          "description": "The least width of a riser across the ground: where the slope would squeeze a riser narrower, it takes more of its step (all of it where the ground is too steep for the step). Two samples' spacing or more keeps a riser a ramp the mesh draws without a sawtooth lip; 0 keeps blend alone.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1000000,
+          "x-og-unit": "m"
         }
       },
       "additionalProperties": false
@@ -24305,6 +24313,14 @@
               "default": 0.4,
               "minimum": 0,
               "maximum": 1
+            },
+            "run": {
+              "type": "number",
+              "description": "The least width of a riser across the ground: where the slope would squeeze a riser narrower, it takes more of its step (all of it where the ground is too steep for the step). Two samples' spacing or more keeps a riser a ramp the mesh draws without a sawtooth lip; 0 keeps blend alone.",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 1000000,
+              "x-og-unit": "m"
             }
           },
           "required": [
@@ -25033,6 +25049,14 @@
               "default": 0.4,
               "minimum": 0,
               "maximum": 1
+            },
+            "run": {
+              "type": "number",
+              "description": "The least width of a riser across the ground: where the slope would squeeze a riser narrower, it takes more of its step (all of it where the ground is too steep for the step). Two samples' spacing or more keeps a riser a ramp the mesh draws without a sawtooth lip; 0 keeps blend alone.",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 1000000,
+              "x-og-unit": "m"
             }
           },
           "required": [
