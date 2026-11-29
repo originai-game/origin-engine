@@ -138,6 +138,7 @@ pub fn impostor_scene(below: bool) -> Result<(RenderScene, (Vec3, Vec3)), String
             material_atlas: atlas.is_some(),
             below: i.below,
             trim: i.trim,
+            error: i.error,
         },
         transform: Mat4::from_translation(CARD_AT),
         cast_shadows: true,

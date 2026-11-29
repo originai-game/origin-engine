@@ -1,0 +1,12 @@
+{
+  "breaking": [
+    {
+      "member": "og.TerrainScatter.impostorDistance",
+      "change": "0 no longer keeps the mesh at every distance: with an impostor (its own, or its model's) copies switch to the card where a card texel covers a pixel on a copy of maxScale, by the frame's projection and height and the scene's LOD bias; past it, out to distance, only cards draw. A cooked file.scatter of a plant model therefore draws its far copies as cards.",
+      "fix": "Set impostorDistance to a distance to switch there instead; to never switch, scatter a model cooked without an impostor (options: { impostor: false }).",
+      "find": [
+        "impostorDistance"
+      ]
+    }
+  ]
+}

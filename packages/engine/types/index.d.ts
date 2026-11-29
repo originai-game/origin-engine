@@ -34095,7 +34095,7 @@ export interface TerrainScatter {
    */
   impostor: Asset;
   /**
-   * How far from the camera, along x and z, copies draw as their mesh before their impostor takes over; 0 never switches. Useful below `distance`.
+   * How far from the camera, along x and z, copies draw as their mesh before the impostor takes over (crossfaded over the last tenth); past it, out to `distance` (the far field), only cards draw. 0: where a card texel covers a pixel on a copy of maxScale.
    *
    * @range 0..500
    * @unit m (metres)

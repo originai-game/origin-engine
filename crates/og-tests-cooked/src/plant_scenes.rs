@@ -183,6 +183,7 @@ fn plant(scene: &mut RenderScene, bundle: &Bundle, name: &str) -> Result<Plant, 
                 material_atlas: atlas.is_some(),
                 below: i.below,
                 trim: i.trim,
+                error: i.error,
             })
         }
         None => None,

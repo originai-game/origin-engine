@@ -182,7 +182,7 @@ pub struct TerrainScatter {
     pub sway: f32,
     /// A glTF (og.load.gltf) of the same mesh cooked with an octahedral impostor (`model { impostor true }`): copies past impostorDistance draw as it. Mesh and impostor bounds must agree in model space, else the scatter is skipped (render.scatterIssue). None: the mesh at every distance.
     pub impostor: Asset,
-    /// How far from the camera, along x and z, copies draw as their mesh before their impostor takes over; 0 never switches. Useful below `distance`.
+    /// How far from the camera, along x and z, copies draw as their mesh before the impostor takes over (crossfaded over the last tenth); past it, out to `distance` (the far field), only cards draw. 0: where a card texel covers a pixel on a copy of maxScale.
     #[og::min(0)]
     #[og::max(500)]
     #[og::unit(m)]

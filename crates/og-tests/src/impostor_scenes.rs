@@ -128,6 +128,7 @@ fn painted_impostor(
         material_atlas: atlas.is_some(),
         below: false,
         trim: og_render::CardTrim::FULL,
+        error: 2.0 * BALL / 128.0,
     }
 }
 

@@ -794,12 +794,22 @@ impl ScatterRenderer {
             // impostor distance so distant canopies fade out and cull instead of
             // leaking LOD0 into shadow cascades and camera draws.
             let owner = &scene.world.scatters[ScatterDraw::placed_by(&scene.world.scatters, si)];
-            let effective_impostor_distance = if d.impostor.is_some() && d.impostor_distance > 0.0 {
-                d.impostor_distance
-            } else if owner.impostor.is_some() && owner.impostor_distance > 0.0 {
-                owner.impostor_distance
-            } else {
-                0.0
+            // Its own, or its first part's; 0 by screen size: where a texel
+            // of the card (its error) covers a pixel on a copy of the
+            // greatest scale, as a model switches to its impostor.
+            let distance_of = |e: &ScatterDraw| match e.impostor {
+                Some(_) if e.impostor_distance > 0.0 => e.impostor_distance,
+                Some(i) if lod_bias > 0.0 => {
+                    i.error
+                        * crate::scatter_cull::lod_distance(view_proj, height)
+                        * lod_bias
+                        * e.scatter.scale[1].max(e.scatter.scale[0])
+                }
+                _ => 0.0,
+            };
+            let effective_impostor_distance = match distance_of(d) {
+                0.0 => distance_of(owner),
+                own => own,
             };
             let impostor = d
                 .impostor

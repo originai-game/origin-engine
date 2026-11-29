@@ -1247,7 +1247,7 @@ fn lod_distances(view_proj: Mat4, height: u32, bias: f32) -> [f32; 2] {
 /// projection's vertical scale times half the height. An orthographic
 /// view draws an error the same size at any distance: no level but the
 /// mesh.
-fn lod_distance(view_proj: Mat4, height: u32) -> f32 {
+pub(crate) fn lod_distance(view_proj: Mat4, height: u32) -> f32 {
     let row = |r: usize| {
         Vec3::new(
             view_proj.x_axis[r],

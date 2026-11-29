@@ -575,6 +575,7 @@ pub(crate) fn insert_model(
                             material_atlas: atlas.is_some(),
                             below: i.below,
                             trim: i.trim,
+                            error: i.error,
                         },
                         i.error,
                     ))

@@ -83,6 +83,10 @@ pub struct Impostor {
     /// The card's outline: how much of the sphere's square its frames can
     /// draw ([`CardTrim`]).
     pub trim: CardTrim,
+    /// One atlas texel's size on the model (`2 × radius / frame pixels`,
+    /// its error in the model's units): a scatter whose impostor distance
+    /// is 0 switches to the card where one covers a pixel.
+    pub error: f32,
 }
 
 /// A card's outline in its square (`[-1, 1]²` about the sphere's centre,
