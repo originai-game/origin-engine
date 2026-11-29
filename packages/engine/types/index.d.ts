@@ -353,6 +353,8 @@ export interface ColumnKinds {
   UiMaterial: { readonly array: Uint32Array; readonly stride: 2; readonly value: UiMaterial };
   /** A TerrainData handle field. */
   TerrainData: { readonly array: Uint32Array; readonly stride: 2; readonly value: TerrainData };
+  /** An InstanceSet handle field. */
+  InstanceSet: { readonly array: Uint32Array; readonly stride: 2; readonly value: InstanceSet };
   /** A Video handle field (0 is none). */
   Video: { readonly array: Uint32Array; readonly stride: 2; readonly value: Video };
   /** A Path handle field (0 is none). */
@@ -3209,6 +3211,235 @@ export interface PoissonDesc {
    * @default false
    */
   readonly wrap?: boolean;
+}
+
+
+/**
+ * A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end.
+ */
+export interface PlaceBand {
+  /** The field: its index in PlaceDesc.fields. */
+  readonly field: number;
+  /** Where the band starts. */
+  readonly min: number;
+  /** Where it ends. */
+  readonly max: number;
+  /**
+   * How far past either end it fades out; 0 is a hard edge.
+   *
+   * @range 0..
+   */
+  readonly fade: number;
+}
+
+/**
+ * What a PlaceExclusion keeps clear.
+ * - `"mask"`: Where the field `field` is at least `threshold` (a mask the game painted or computed).
+ * - `"circle"`: Within `size` metres of points[0].
+ * - `"polygon"`: Inside the polygon `points` (even-odd; at least three).
+ * - `"path"`: Within size / 2 of the polyline `points` (a road, a river; at least two).
+ */
+export type PlaceExclusionKind = "mask" | "circle" | "polygon" | "path";
+
+/**
+ * Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres.
+ */
+export interface PlaceExclusion {
+  /** What it keeps clear. */
+  readonly kind: PlaceExclusionKind;
+  /** mask: the field, its index in PlaceDesc.fields. */
+  readonly field: number;
+  /** mask: clear where the field is at least this. */
+  readonly threshold: number;
+  /** circle: its centre; polygon: its corners; path: its points. */
+  readonly points: readonly Vector2[];
+  /**
+   * circle: its radius; path: its width.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly size: number;
+}
+
+/**
+ * One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off.
+ */
+export interface PlaceLayer {
+  /**
+   * Its instances' kind, 0 to 65535: what the game draws, collides with or spawns for them.
+   *
+   * @range ..65535
+   */
+  readonly kind: number;
+  /** Bits every one of its instances carries. */
+  readonly tags: number;
+  /** The stream's seed: `world.resource(og.Rng)`'s value `.fork("pines").seed`. */
+  readonly seed: number;
+  /**
+   * Its density, the product of these bands (none: 1 everywhere): a candidate is kept with that probability, so 1 fills as tight as the radius allows.
+   */
+  readonly density: readonly PlaceBand[];
+  /**
+   * The least distance between two of its instances (two keep apart by the larger of theirs).
+   *
+   * @default 1
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly radius: number;
+  /**
+   * The least distance where radiusField is 1, radius where it is 0; 0: radius everywhere. At least radius.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly maxRadius: number;
+  /**
+   * The field (its index in PlaceDesc.fields, 0 to 1) that moves the least distance from radius to maxRadius.
+   */
+  readonly radiusField: number | null;
+  /**
+   * Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk.
+   *
+   * @default 8
+   * @range 1..64
+   */
+  readonly rounds: number;
+  /** Layers of a higher priority are placed first; equal priorities in list order. */
+  readonly priority: number;
+  /**
+   * How far its instances keep from those of every layer placed before it: the larger of the two footprints (trees placed first keep rocks from their trunks).
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly footprint: number;
+  /**
+   * The size of the patches clusterThreshold gathers instances into.
+   *
+   * @default 8
+   * @range 0.1..
+   * @unit m (metres)
+   */
+  readonly clusterScale: number;
+  /**
+   * Gathers its instances into patches, as og.TerrainScatter.noiseThreshold does: kept only where a smooth noise of clusterScale patches (0 to 1, about half of it past 0.5) rises past this, thinning over a short band at the edge. 0: everywhere.
+   *
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly clusterThreshold: number;
+  /** Where it places nothing. */
+  readonly exclude: readonly PlaceExclusion[];
+  /**
+   * How far its instances lean with the ground: 0 upright, 1 along its normal.
+   *
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly align: number;
+  /**
+   * The smallest instance's uniform scale.
+   *
+   * @default 1
+   * @range 0..
+   */
+  readonly minScale: number;
+  /**
+   * The largest instance's uniform scale.
+   *
+   * @default 1
+   * @range 0..
+   */
+  readonly maxScale: number;
+}
+
+/**
+ * Instances placed by rules over a rectangle of the world's sample lattice: trees on gentle grass, rocks off the road. Sample [i, j] stands at (i · spacingX, j · spacingZ) metres; fields hold one value per sample of the rectangle and its halo. Candidates come from a grid fixed to the world, so a tile whose halo · spacing reaches at least the sum over its layers of 2 · rounds · (the larger radius + footprint) (PlaceResult.reach) places what its neighbours and any larger rectangle place, exactly. The same kernel places `file.scatter` layers in the cook.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface PlaceDesc {
+  /**
+   * Metres between samples along x.
+   *
+   * @default 1
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly spacingX?: number;
+  /**
+   * Metres between samples along z.
+   *
+   * @default 1
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly spacingZ?: number;
+  /**
+   * The lattice column of the rectangle's first sample.
+   *
+   * @default 0
+   */
+  readonly startX?: number;
+  /**
+   * The lattice row of the rectangle's first sample.
+   *
+   * @default 0
+   */
+  readonly startZ?: number;
+  /**
+   * Samples along x, its halo not included.
+   *
+   * @default 2
+   * @range 2..8193
+   */
+  readonly columns?: number;
+  /**
+   * Samples along z, its halo not included.
+   *
+   * @default 2
+   * @range 2..8193
+   */
+  readonly rows?: number;
+  /**
+   * Samples beyond the rectangle on every side, which a neighbour owns.
+   *
+   * @default 0
+   * @range ..4096
+   */
+  readonly halo?: number;
+  /**
+   * The ground's height at each sample, (columns + 2 · halo) × (rows + 2 · halo), rows from -z, each from -x; instances stand on it and lean with its normal. Empty: y = 0, upright.
+   */
+  readonly heights?: Float32Array;
+  /**
+   * The fields bands, radiusField and masks read, each as many samples as heights, one after another.
+   */
+  readonly fields?: Float32Array;
+  /**
+   * The species, placed by priority.
+   *
+   * @default []
+   */
+  readonly layers?: readonly PlaceLayer[];
+}
+
+/**
+ * What og.procgen.place placed. Each instance is 32 bytes, little-endian: position as three f32, metres from (startX · spacingX, 0, startZ · spacingZ); rotation as a unit quaternion x, y, z, w in four i16, each round(q · 32767); scale x, y, z as three IEEE half floats; kind as a u16; tags as a u32. `file.scatter` cooks its instances in the same layout.
+ */
+export interface PlaceResult {
+  /**
+   * The instances the rectangle owns (from its first sample up to, not including, its last along each axis), layer by layer in placement order.
+   */
+  readonly instances: Uint8Array;
+  /** How many. */
+  readonly count: number;
+  /**
+   * How far from an instance its decision reads, in metres: a halo at least this wide is seamless.
+   */
+  readonly reach: number;
 }
 
 
@@ -16398,6 +16629,16 @@ export interface Collider {
    * @default true
    */
   enabled: boolean;
+  /**
+   * Stands the shape at each of this set's instances of `instanceKind` instead of once, each moved, turned and scaled by its instance in the entity's frame (a wood's trunks, a field's rocks): one fixed collider for them all. For a static collider (no RigidBody, or a fixed one). None: the shape once.
+   */
+  instances: InstanceSet;
+  /**
+   * The kind of `instances` that collides.
+   *
+   * @range ..65535
+   */
+  instanceKind: number;
 }
 
 /**
@@ -31948,6 +32189,22 @@ export type TerrainData = number & { readonly [handleType]: "TerrainData" };
 export declare function TerrainData(value?: TerrainData, options?: FieldOptions): FieldSpec<"TerrainData">;
 
 /**
+ * A cooked instance set: the copies a TS file.scatter places, 32 bytes each (og.procgen.place's layout), loaded with the scene that names it. og.TerrainScatter draws its instances of one kind and og.Collider stands a shape at each.
+ *
+ * A generational handle: a number the engine hands out. A dead handle is an error value, never a crash.
+ */
+export type InstanceSet = number & { readonly [handleType]: "InstanceSet" };
+
+/**
+ * An InstanceSet handle field.
+ *
+ * A `InstanceSet` field: stored in a `Uint32Array` with stride 2.
+ * @param value The field's default; omitted, the column's zero value.
+ * @param options Range, unit, label, docs and the tunable flag.
+ */
+export declare function InstanceSet(value?: InstanceSet, options?: FieldOptions): FieldSpec<"InstanceSet">;
+
+/**
  * What og.terrain.edit does under its brush.
  * - `"raise"`: Raise the heights by `strength` metres at the centre.
  * - `"lower"`: Lower them by `strength` metres at the centre.
@@ -32059,7 +32316,7 @@ export interface TerrainStamp {
 }
 
 /**
- * Scatters copies of a mesh (grass, flowers, stones) over a loaded terrain near the camera, where one of its layers shows: on a jittered grid fixed to the terrain, each cell growing one with the probability of the layer's weight there. Over the outer `fade` of `distance` copies shrink and thin out. The renderer places them a chunk at a time, once. They grow over the og.Terrain drawing the same data, placed as it is. Drawn only: no colliders, and the copies are not entities.
+ * Scatters copies of a mesh (grass, flowers, stones) over a loaded terrain near the camera, where one of its layers shows: on a jittered grid fixed to the terrain, each cell growing one with the probability of the layer's weight there; or draws the copies of an InstanceSet (`instances`). Over the outer `fade` of `distance` copies shrink and thin out. The renderer places them a chunk at a time, once. They grow over the og.Terrain drawing the same data, placed as it is. Drawn only: no colliders, and the copies are not entities.
  *
  * The value of the `TerrainScatter` component (token `og.TerrainScatter`).
  */
@@ -32211,6 +32468,16 @@ export interface TerrainScatter {
    * A glTF (og.load.gltf) scattered whole, in place of geometry and material: every part with its own material, as one copy, placed and swaying together (a grown tree's wood and its leaves). Cooked with an impostor, copies past impostorDistance draw as it. None: geometry and material.
    */
   model: Asset;
+  /**
+   * Draws this set's copies of `kind` where it put them, in the entity's frame, instead of placing copies over data (which may then be none; the placement fields do nothing). None: placed over data.
+   */
+  instances: InstanceSet;
+  /**
+   * The kind of `instances` drawn.
+   *
+   * @range ..65535
+   */
+  kind: number;
 }
 
 /**
@@ -39198,6 +39465,13 @@ export declare namespace og {
      */
     function poissonDisk(desc?: PoissonDesc): Result<readonly Vector2[]>;
     /**
+     * Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo.
+     *
+     * @param desc The rectangle, its fields and the layers.
+     * @returns Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, or a radius so small one layer needs more than 16,777,216 candidate cells.
+     */
+    function place(desc?: PlaceDesc): Result<PlaceResult>;
+    /**
      * A BSP dungeon: rooms that never overlap, every floor cell reachable from every other.
      *
      * @param desc The area, the room sizes and the seed.
@@ -40691,7 +40965,7 @@ export declare namespace og {
    * The shape an entity collides with, attached to its RigidBody (or, without one, a static collider at its Transform). Sizes are scaled by og.Transform.scale.
    * A Collider without a RigidBody whose og.Parent chain reaches one is part of the nearest such body (a compound), placed relative to it; its density adds to the body's mass, and its friction, restitution, layers and sensor flag are its own. Events and queries name the collider's entity; RaycastHit.body and PointProjection.body name the body. A controller's body takes no children.
    */
-  const Collider: ComponentType<{ readonly shape: FieldSpec<"ColliderShape">; readonly size: FieldSpec<"Vector3">; readonly radius: FieldSpec<"f32">; readonly height: FieldSpec<"f32">; readonly mesh: FieldSpec<"Geometry">; readonly offset: FieldSpec<"Vector3">; readonly quaternion: FieldSpec<"Quaternion">; readonly friction: FieldSpec<"f32">; readonly restitution: FieldSpec<"f32">; readonly density: FieldSpec<"f32">; readonly sensor: FieldSpec<"bool">; readonly layers: FieldSpec<"u32">; readonly mask: FieldSpec<"u32">; readonly roundRadius: FieldSpec<"f32">; readonly frictionCombine: FieldSpec<"CombineRule">; readonly restitutionCombine: FieldSpec<"CombineRule">; readonly solverLayers: FieldSpec<"u32">; readonly solverMask: FieldSpec<"u32">; readonly enabled: FieldSpec<"bool"> }, Collider>;
+  const Collider: ComponentType<{ readonly shape: FieldSpec<"ColliderShape">; readonly size: FieldSpec<"Vector3">; readonly radius: FieldSpec<"f32">; readonly height: FieldSpec<"f32">; readonly mesh: FieldSpec<"Geometry">; readonly offset: FieldSpec<"Vector3">; readonly quaternion: FieldSpec<"Quaternion">; readonly friction: FieldSpec<"f32">; readonly restitution: FieldSpec<"f32">; readonly density: FieldSpec<"f32">; readonly sensor: FieldSpec<"bool">; readonly layers: FieldSpec<"u32">; readonly mask: FieldSpec<"u32">; readonly roundRadius: FieldSpec<"f32">; readonly frictionCombine: FieldSpec<"CombineRule">; readonly restitutionCombine: FieldSpec<"CombineRule">; readonly solverLayers: FieldSpec<"u32">; readonly solverMask: FieldSpec<"u32">; readonly enabled: FieldSpec<"bool">; readonly instances: FieldSpec<"InstanceSet">; readonly instanceKind: FieldSpec<"u32"> }, Collider>;
   /**
    * An acceleration on what is inside the og.Volume on its entity (none: everywhere), whatever its mass, as gravity is. Dynamic bodies, ropes, cloths, garments, soft bodies and fluids take it; a character controller takes its vertical part. The same on every run.
    */
@@ -42734,9 +43008,9 @@ export declare namespace og {
    */
   const TerrainStamp: ComponentType<{ readonly data: FieldSpec<"TerrainData">; readonly geometry: FieldSpec<"Geometry">; readonly blend: FieldSpec<"f32">; readonly visible: FieldSpec<"bool">; readonly castShadows: FieldSpec<"bool"> }, TerrainStamp>;
   /**
-   * Scatters copies of a mesh (grass, flowers, stones) over a loaded terrain near the camera, where one of its layers shows: on a jittered grid fixed to the terrain, each cell growing one with the probability of the layer's weight there. Over the outer `fade` of `distance` copies shrink and thin out. The renderer places them a chunk at a time, once. They grow over the og.Terrain drawing the same data, placed as it is. Drawn only: no colliders, and the copies are not entities.
+   * Scatters copies of a mesh (grass, flowers, stones) over a loaded terrain near the camera, where one of its layers shows: on a jittered grid fixed to the terrain, each cell growing one with the probability of the layer's weight there; or draws the copies of an InstanceSet (`instances`). Over the outer `fade` of `distance` copies shrink and thin out. The renderer places them a chunk at a time, once. They grow over the og.Terrain drawing the same data, placed as it is. Drawn only: no colliders, and the copies are not entities.
    */
-  const TerrainScatter: ComponentType<{ readonly data: FieldSpec<"TerrainData">; readonly geometry: FieldSpec<"Geometry">; readonly material: FieldSpec<"Material">; readonly layer: FieldSpec<"u32">; readonly density: FieldSpec<"f32">; readonly distance: FieldSpec<"f32">; readonly fade: FieldSpec<"f32">; readonly minScale: FieldSpec<"f32">; readonly maxScale: FieldSpec<"f32">; readonly align: FieldSpec<"f32">; readonly seed: FieldSpec<"u32">; readonly castShadows: FieldSpec<"bool">; readonly sway: FieldSpec<"f32">; readonly impostor: FieldSpec<"Asset">; readonly impostorDistance: FieldSpec<"f32">; readonly noiseScale: FieldSpec<"f32">; readonly noiseThreshold: FieldSpec<"f32">; readonly footprint: FieldSpec<"f32">; readonly priority: FieldSpec<"u32">; readonly avoidWater: FieldSpec<"f32">; readonly densityMap: FieldSpec<"Texture">; readonly gpuPlacement: FieldSpec<"bool">; readonly model: FieldSpec<"Asset"> }, TerrainScatter>;
+  const TerrainScatter: ComponentType<{ readonly data: FieldSpec<"TerrainData">; readonly geometry: FieldSpec<"Geometry">; readonly material: FieldSpec<"Material">; readonly layer: FieldSpec<"u32">; readonly density: FieldSpec<"f32">; readonly distance: FieldSpec<"f32">; readonly fade: FieldSpec<"f32">; readonly minScale: FieldSpec<"f32">; readonly maxScale: FieldSpec<"f32">; readonly align: FieldSpec<"f32">; readonly seed: FieldSpec<"u32">; readonly castShadows: FieldSpec<"bool">; readonly sway: FieldSpec<"f32">; readonly impostor: FieldSpec<"Asset">; readonly impostorDistance: FieldSpec<"f32">; readonly noiseScale: FieldSpec<"f32">; readonly noiseThreshold: FieldSpec<"f32">; readonly footprint: FieldSpec<"f32">; readonly priority: FieldSpec<"u32">; readonly avoidWater: FieldSpec<"f32">; readonly densityMap: FieldSpec<"Texture">; readonly gpuPlacement: FieldSpec<"bool">; readonly model: FieldSpec<"Asset">; readonly instances: FieldSpec<"InstanceSet">; readonly kind: FieldSpec<"u32"> }, TerrainScatter>;
   /**
    * A field of grass over a loaded terrain where one of its layers shows, generated on the GPU every frame out to `distance`: curved blades on a blue-noise pattern fixed to the terrain, growing where the layer's weight is, never over holes, in clumps sharing tint and height; thinning with distance, the terrain under and past them taking `farTint`. Bent by og.Wind. Visual only: nothing in the simulation reads it, and the same tick draws the same blades on every run. It grows over the og.Terrain drawing the same data (a visible one).
    */

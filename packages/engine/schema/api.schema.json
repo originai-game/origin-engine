@@ -3790,6 +3790,12 @@
         "NoiseGridDesc",
         "NoiseGrad",
         "PoissonDesc",
+        "PlaceBand",
+        "PlaceExclusionKind",
+        "PlaceExclusion",
+        "PlaceLayer",
+        "PlaceDesc",
+        "PlaceResult",
         "CellRect",
         "BspDesc",
         "BspResult",
@@ -4012,6 +4018,21 @@
           ],
           "returns": "Result<List<Vector2>>",
           "returnsDoc": "Refused for a size or radius that is not finite and above 0, or a radius so small the area needs more than 16,777,216 grid cells.",
+          "publish": true
+        },
+        {
+          "name": "place",
+          "doc": "Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo.",
+          "params": [
+            {
+              "name": "desc",
+              "type": "PlaceDesc",
+              "optional": true,
+              "doc": "The rectangle, its fields and the layers."
+            }
+          ],
+          "returns": "Result<PlaceResult>",
+          "returnsDoc": "Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, or a radius so small one layer needs more than 16,777,216 candidate cells.",
           "publish": true
         },
         {
@@ -14532,6 +14553,8 @@
       "types": [
         "TerrainData",
         "TerrainData",
+        "InstanceSet",
+        "InstanceSet",
         "TerrainBrushMode",
         "TerrainStampMode",
         "Terrain",
@@ -20384,6 +20407,353 @@
           "default": false
         }
       },
+      "additionalProperties": false
+    },
+    "PlaceBand": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end.",
+      "type": "object",
+      "properties": {
+        "field": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The field: its index in PlaceDesc.fields."
+        },
+        "min": {
+          "type": "number",
+          "description": "Where the band starts."
+        },
+        "max": {
+          "type": "number",
+          "description": "Where it ends."
+        },
+        "fade": {
+          "type": "number",
+          "description": "How far past either end it fades out; 0 is a hard edge.",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "field",
+        "min",
+        "max",
+        "fade"
+      ],
+      "additionalProperties": false
+    },
+    "PlaceExclusionKind": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "What a PlaceExclusion keeps clear.",
+      "type": "string",
+      "enum": [
+        "mask",
+        "circle",
+        "polygon",
+        "path"
+      ],
+      "x-og-variants": {
+        "mask": "Where the field `field` is at least `threshold` (a mask the game painted or computed).",
+        "circle": "Within `size` metres of points[0].",
+        "polygon": "Inside the polygon `points` (even-odd; at least three).",
+        "path": "Within size / 2 of the polyline `points` (a road, a river; at least two)."
+      }
+    },
+    "PlaceExclusion": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/PlaceExclusionKind",
+          "description": "What it keeps clear."
+        },
+        "field": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "mask: the field, its index in PlaceDesc.fields."
+        },
+        "threshold": {
+          "type": "number",
+          "description": "mask: clear where the field is at least this."
+        },
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "circle: its centre; polygon: its corners; path: its points."
+        },
+        "size": {
+          "type": "number",
+          "description": "circle: its radius; path: its width.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "kind",
+        "field",
+        "threshold",
+        "points",
+        "size"
+      ],
+      "additionalProperties": false
+    },
+    "PlaceLayer": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off.",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Its instances' kind, 0 to 65535: what the game draws, collides with or spawns for them.",
+          "maximum": 65535
+        },
+        "tags": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Bits every one of its instances carries."
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The stream's seed: `world.resource(og.Rng)`'s value `.fork(\"pines\").seed`."
+        },
+        "density": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlaceBand"
+          },
+          "description": "Its density, the product of these bands (none: 1 everywhere): a candidate is kept with that probability, so 1 fills as tight as the radius allows."
+        },
+        "radius": {
+          "type": "number",
+          "description": "The least distance between two of its instances (two keep apart by the larger of theirs).",
+          "default": 1,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "maxRadius": {
+          "type": "number",
+          "description": "The least distance where radiusField is 1, radius where it is 0; 0: radius everywhere. At least radius.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "radiusField": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The field (its index in PlaceDesc.fields, 0 to 1) that moves the least distance from radius to maxRadius."
+        },
+        "rounds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk.",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 64
+        },
+        "priority": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Layers of a higher priority are placed first; equal priorities in list order."
+        },
+        "footprint": {
+          "type": "number",
+          "description": "How far its instances keep from those of every layer placed before it: the larger of the two footprints (trees placed first keep rocks from their trunks).",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "clusterScale": {
+          "type": "number",
+          "description": "The size of the patches clusterThreshold gathers instances into.",
+          "default": 8,
+          "minimum": 0.1,
+          "x-og-unit": "m"
+        },
+        "clusterThreshold": {
+          "type": "number",
+          "description": "Gathers its instances into patches, as og.TerrainScatter.noiseThreshold does: kept only where a smooth noise of clusterScale patches (0 to 1, about half of it past 0.5) rises past this, thinning over a short band at the edge. 0: everywhere.",
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        },
+        "exclude": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlaceExclusion"
+          },
+          "description": "Where it places nothing."
+        },
+        "align": {
+          "type": "number",
+          "description": "How far its instances lean with the ground: 0 upright, 1 along its normal.",
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        },
+        "minScale": {
+          "type": "number",
+          "description": "The smallest instance's uniform scale.",
+          "default": 1,
+          "minimum": 0
+        },
+        "maxScale": {
+          "type": "number",
+          "description": "The largest instance's uniform scale.",
+          "default": 1,
+          "minimum": 0
+        }
+      },
+      "required": [
+        "kind",
+        "tags",
+        "seed",
+        "density",
+        "radius",
+        "maxRadius",
+        "radiusField",
+        "rounds",
+        "priority",
+        "footprint",
+        "clusterScale",
+        "clusterThreshold",
+        "exclude",
+        "align",
+        "minScale",
+        "maxScale"
+      ],
+      "additionalProperties": false
+    },
+    "PlaceDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Instances placed by rules over a rectangle of the world's sample lattice: trees on gentle grass, rocks off the road. Sample [i, j] stands at (i · spacingX, j · spacingZ) metres; fields hold one value per sample of the rectangle and its halo. Candidates come from a grid fixed to the world, so a tile whose halo · spacing reaches at least the sum over its layers of 2 · rounds · (the larger radius + footprint) (PlaceResult.reach) places what its neighbours and any larger rectangle place, exactly. The same kernel places `file.scatter` layers in the cook.",
+      "type": "object",
+      "properties": {
+        "spacingX": {
+          "type": "number",
+          "description": "Metres between samples along x.",
+          "default": 1,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "spacingZ": {
+          "type": "number",
+          "description": "Metres between samples along z.",
+          "default": 1,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "startX": {
+          "type": "number",
+          "description": "The lattice column of the rectangle's first sample.",
+          "default": 0
+        },
+        "startZ": {
+          "type": "number",
+          "description": "The lattice row of the rectangle's first sample.",
+          "default": 0
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples along x, its halo not included.",
+          "default": 2,
+          "minimum": 2,
+          "maximum": 8193
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples along z, its halo not included.",
+          "default": 2,
+          "minimum": 2,
+          "maximum": 8193
+        },
+        "halo": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples beyond the rectangle on every side, which a neighbour owns.",
+          "default": 0,
+          "maximum": 4096
+        },
+        "heights": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The ground's height at each sample, (columns + 2 · halo) × (rows + 2 · halo), rows from -z, each from -x; instances stand on it and lean with its normal. Empty: y = 0, upright."
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The fields bands, radiusField and masks read, each as many samples as heights, one after another."
+        },
+        "layers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlaceLayer"
+          },
+          "description": "The species, placed by priority.",
+          "default": []
+        }
+      },
+      "additionalProperties": false
+    },
+    "PlaceResult": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "What og.procgen.place placed. Each instance is 32 bytes, little-endian: position as three f32, metres from (startX · spacingX, 0, startZ · spacingZ); rotation as a unit quaternion x, y, z, w in four i16, each round(q · 32767); scale x, y, z as three IEEE half floats; kind as a u16; tags as a u32. `file.scatter` cooks its instances in the same layout.",
+      "type": "object",
+      "properties": {
+        "instances": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The instances the rectangle owns (from its first sample up to, not including, its last along each axis), layer by layer in placement order."
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "How many."
+        },
+        "reach": {
+          "type": "number",
+          "description": "How far from an instance its decision reads, in metres: a halo at least this wide is seamless."
+        }
+      },
+      "required": [
+        "instances",
+        "count",
+        "reach"
+      ],
       "additionalProperties": false
     },
     "CellRect": {
@@ -36640,6 +37010,19 @@
           "type": "boolean",
           "description": "Whether this collider is active in collision detection and queries.",
           "default": true
+        },
+        "instances": {
+          "$ref": "#/$defs/InstanceSet",
+          "description": "Stands the shape at each of this set's instances of `instanceKind` instead of once, each moved, turned and scaled by its instance in the entity's frame (a wood's trunks, a field's rocks): one fixed collider for them all. For a static collider (no RigidBody, or a fixed one). None: the shape once.",
+          "default": 0
+        },
+        "instanceKind": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The kind of `instances` that collides.",
+          "default": 0,
+          "maximum": 65535
         }
       },
       "additionalProperties": false
@@ -58332,6 +58715,13 @@
       "type": "integer",
       "minimum": 0
     },
+    "InstanceSet": {
+      "x-og-kind": "handle",
+      "x-og-module": "terrain",
+      "description": "A cooked instance set: the copies a TS file.scatter places, 32 bytes each (og.procgen.place's layout), loaded with the scene that names it. og.TerrainScatter draws its instances of one kind and og.Collider stands a shape at each.",
+      "type": "integer",
+      "minimum": 0
+    },
     "TerrainBrushMode": {
       "x-og-kind": "enum",
       "x-og-module": "terrain",
@@ -58475,7 +58865,7 @@
     "TerrainScatter": {
       "x-og-kind": "component",
       "x-og-module": "terrain",
-      "description": "Scatters copies of a mesh (grass, flowers, stones) over a loaded terrain near the camera, where one of its layers shows: on a jittered grid fixed to the terrain, each cell growing one with the probability of the layer's weight there. Over the outer `fade` of `distance` copies shrink and thin out. The renderer places them a chunk at a time, once. They grow over the og.Terrain drawing the same data, placed as it is. Drawn only: no colliders, and the copies are not entities.",
+      "description": "Scatters copies of a mesh (grass, flowers, stones) over a loaded terrain near the camera, where one of its layers shows: on a jittered grid fixed to the terrain, each cell growing one with the probability of the layer's weight there; or draws the copies of an InstanceSet (`instances`). Over the outer `fade` of `distance` copies shrink and thin out. The renderer places them a chunk at a time, once. They grow over the og.Terrain drawing the same data, placed as it is. Drawn only: no colliders, and the copies are not entities.",
       "type": "object",
       "properties": {
         "data": {
@@ -58641,6 +59031,19 @@
           "$ref": "#/$defs/Asset",
           "description": "A glTF (og.load.gltf) scattered whole, in place of geometry and material: every part with its own material, as one copy, placed and swaying together (a grown tree's wood and its leaves). Cooked with an impostor, copies past impostorDistance draw as it. None: geometry and material.",
           "default": 0
+        },
+        "instances": {
+          "$ref": "#/$defs/InstanceSet",
+          "description": "Draws this set's copies of `kind` where it put them, in the entity's frame, instead of placing copies over data (which may then be none; the placement fields do nothing). None: placed over data.",
+          "default": 0
+        },
+        "kind": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The kind of `instances` drawn.",
+          "default": 0,
+          "maximum": 65535
         }
       },
       "additionalProperties": false

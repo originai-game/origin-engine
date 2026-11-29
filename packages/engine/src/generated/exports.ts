@@ -145,6 +145,7 @@ export { PROBE_GLOBAL, REPLAY_SEED_PARAM, PLAYTEST_MAX_TICKS, PROBE_PROGRAM_MAX_
 
 // terrain
 export const TerrainData = ((value = 0 as Api.TerrainData, options) => spec("TerrainData", value, options)) as typeof Api.TerrainData;
+export const InstanceSet = ((value = 0 as Api.InstanceSet, options) => spec("InstanceSet", value, options)) as typeof Api.InstanceSet;
 
 // stream
 export { STREAM_UNLOADED, STREAM_QUEUED, STREAM_LOADING, STREAM_RESIDENT, STREAM_FAILED } from "./consts.ts";

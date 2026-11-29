@@ -371,6 +371,7 @@ pub fn heath_scene(impostor_distance: f32) -> RenderScene {
         mesh: bush,
         material,
         lod_materials: [None; 2],
+        instances: None,
         scatter: TerrainScatter {
             density: 0.045,
             distance: 120.0,

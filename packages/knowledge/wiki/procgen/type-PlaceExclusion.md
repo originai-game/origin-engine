@@ -1,0 +1,37 @@
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
+
+Module [`procgen`](../procgen.md) · [index](../index.md)
+
+<a id="type-PlaceExclusion"></a>
+
+### `PlaceExclusion` (struct)
+
+Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres.
+
+| Field | Type | Default | Range | Unit | Notes | Doc |
+|---|---|---|---|---|---|---|
+| `kind` | `PlaceExclusionKind` | `"mask"` | — | — | — | What it keeps clear. |
+| `field` | `number` | `0` | — | — | — | mask: the field, its index in PlaceDesc.fields. |
+| `threshold` | `number` | `0` | — | — | — | mask: clear where the field is at least this. |
+| `points` | `readonly Vector2[]` | `[]` | — | — | — | circle: its centre; polygon: its corners; path: its points. |
+| `size` | `number` | `0` | ≥ 0 | `m` | — | circle: its radius; path: its width. |
+
+```rust
+/// Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres.
+pub struct PlaceExclusion {
+    /// What it keeps clear.
+    pub kind: PlaceExclusionKind,
+    /// mask: the field, its index in PlaceDesc.fields.
+    pub field: u32,
+    /// mask: clear where the field is at least this.
+    pub threshold: f32,
+    /// circle: its centre; polygon: its corners; path: its points.
+    pub points: List<Vector2>,
+    /// circle: its radius; path: its width.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub size: f32,
+}
+```
+
+<sub>Module `procgen` line 254</sub>

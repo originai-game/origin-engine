@@ -729,6 +729,11 @@ pub fn og_procgen_poisson_disk(desc: Option<Vec<u8>>) -> Vec<u8> {
 }
 
 #[wasm_bindgen]
+pub fn og_procgen_place(desc: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProcgenApi>::og_procgen_place(&Host, desc)
+}
+
+#[wasm_bindgen]
 pub fn og_procgen_bsp(desc: Option<Vec<u8>>) -> Vec<u8> {
     <Host as ProcgenApi>::og_procgen_bsp(&Host, desc)
 }

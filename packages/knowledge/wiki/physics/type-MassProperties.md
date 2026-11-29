@@ -28,4 +28,4 @@ pub struct MassProperties {
 }
 ```
 
-<sub>Module `physics` line 2579</sub>
+<sub>Module `physics` line 2584</sub>

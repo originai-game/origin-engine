@@ -23,6 +23,14 @@ pub struct TerrainData;
 #[og::column(array = Uint32Array, stride = 2, value = TerrainData)]
 pub struct TerrainData;
 
+/// A cooked instance set: the copies a TS file.scatter places, 32 bytes each (og.procgen.place's layout), loaded with the scene that names it. og.TerrainScatter draws its instances of one kind and og.Collider stands a shape at each.
+#[og::handle]
+pub struct InstanceSet;
+
+/// An InstanceSet handle field.
+#[og::column(array = Uint32Array, stride = 2, value = InstanceSet)]
+pub struct InstanceSet;
+
 /// What og.terrain.edit does under its brush.
 pub enum TerrainBrushMode {
     /// Raise the heights by `strength` metres at the centre.
@@ -110,7 +118,7 @@ pub struct TerrainStamp {
     pub castShadows: bool,
 }
 
-/// Scatters copies of a mesh (grass, flowers, stones) over a loaded terrain near the camera, where one of its layers shows: on a jittered grid fixed to the terrain, each cell growing one with the probability of the layer's weight there. Over the outer `fade` of `distance` copies shrink and thin out. The renderer places them a chunk at a time, once. They grow over the og.Terrain drawing the same data, placed as it is. Drawn only: no colliders, and the copies are not entities.
+/// Scatters copies of a mesh (grass, flowers, stones) over a loaded terrain near the camera, where one of its layers shows: on a jittered grid fixed to the terrain, each cell growing one with the probability of the layer's weight there; or draws the copies of an InstanceSet (`instances`). Over the outer `fade` of `distance` copies shrink and thin out. The renderer places them a chunk at a time, once. They grow over the og.Terrain drawing the same data, placed as it is. Drawn only: no colliders, and the copies are not entities.
 #[og::component]
 pub struct TerrainScatter {
     /// The terrain (og.terrain.load's TerrainInfo.data).
@@ -212,6 +220,11 @@ pub struct TerrainScatter {
     pub gpuPlacement: bool,
     /// A glTF (og.load.gltf) scattered whole, in place of geometry and material: every part with its own material, as one copy, placed and swaying together (a grown tree's wood and its leaves). Cooked with an impostor, copies past impostorDistance draw as it. None: geometry and material.
     pub model: Asset,
+    /// Draws this set's copies of `kind` where it put them, in the entity's frame, instead of placing copies over data (which may then be none; the placement fields do nothing). None: placed over data.
+    pub instances: InstanceSet,
+    /// The kind of `instances` drawn.
+    #[og::max(65535)]
+    pub kind: u32,
 }
 
 /// A field of grass over a loaded terrain where one of its layers shows, generated on the GPU every frame out to `distance`: curved blades on a blue-noise pattern fixed to the terrain, growing where the layer's weight is, never over holes, in clumps sharing tint and height; thinning with distance, the terrain under and past them taking `farTint`. Bent by og.Wind. Visual only: nothing in the simulation reads it, and the same tick draws the same blades on every run. It grows over the og.Terrain drawing the same data (a visible one).

@@ -541,7 +541,11 @@ pub(crate) fn sources(
                 doc.records = packed.clone();
                 doc.locate(&content);
                 source.scene = Some(std::sync::Arc::new(doc));
-                Ok(BTreeMap::new())
+                Ok(if entry.factory == "scatter" {
+                    BTreeMap::from([(scene::INSTANCES.into(), "instances".into())])
+                } else {
+                    BTreeMap::new()
+                })
             }
             "grammar" => {
                 let grammar = district::grammar::declaration(source.input()?, |name| {

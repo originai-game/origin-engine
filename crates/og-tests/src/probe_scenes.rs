@@ -90,6 +90,7 @@ fn meadow() -> RenderScene {
         mesh: tuft,
         material: grass,
         lod_materials: [None; 2],
+        instances: None,
         cast_shadows: true,
         scatter: og_render::TerrainScatter {
             distance: 15.0,

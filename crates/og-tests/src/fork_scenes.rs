@@ -1125,6 +1125,7 @@ pub fn viaduct_scene(visible: bool) -> RenderScene {
             mesh,
             material,
             lod_materials: [None; 2],
+            instances: None,
             scatter: grown(scatter),
             cast_shadows: true,
             impostor: None,

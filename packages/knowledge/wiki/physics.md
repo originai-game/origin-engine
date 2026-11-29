@@ -223,7 +223,7 @@ pub struct CombineRule;
 pub struct ForceFieldKind;
 ```
 
-<sub>Module `physics` line 261</sub>
+<sub>Module `physics` line 266</sub>
 
 ```rust
 /// A JointType field: the variant's index.
@@ -231,7 +231,7 @@ pub struct ForceFieldKind;
 pub struct JointType;
 ```
 
-<sub>Module `physics` line 483</sub>
+<sub>Module `physics` line 488</sub>
 
 ```rust
 /// A JointMotor field: the variant's index.
@@ -239,7 +239,7 @@ pub struct JointType;
 pub struct JointMotor;
 ```
 
-<sub>Module `physics` line 497</sub>
+<sub>Module `physics` line 502</sub>
 
 ```rust
 /// A JointMotorModel field: the variant's index.
@@ -247,7 +247,7 @@ pub struct JointMotor;
 pub struct JointMotorModel;
 ```
 
-<sub>Module `physics` line 509</sub>
+<sub>Module `physics` line 514</sub>
 
 ```rust
 /// A VehicleDrive field: the variant's index.
@@ -255,7 +255,7 @@ pub struct JointMotorModel;
 pub struct VehicleDrive;
 ```
 
-<sub>Module `physics` line 1040</sub>
+<sub>Module `physics` line 1045</sub>
 
 ```rust
 /// A VehicleModel field: the variant's index.
@@ -263,7 +263,7 @@ pub struct VehicleDrive;
 pub struct VehicleModel;
 ```
 
-<sub>Module `physics` line 1052</sub>
+<sub>Module `physics` line 1057</sub>
 
 ```rust
 /// A VehicleWheelCast variant index.
@@ -271,7 +271,7 @@ pub struct VehicleModel;
 pub struct VehicleWheelCast;
 ```
 
-<sub>Module `physics` line 1378</sub>
+<sub>Module `physics` line 1383</sub>
 
 ```rust
 /// A VehicleDifferential variant index.
@@ -279,7 +279,7 @@ pub struct VehicleWheelCast;
 pub struct VehicleDifferential;
 ```
 
-<sub>Module `physics` line 1392</sub>
+<sub>Module `physics` line 1397</sub>
 
 ```rust
 /// A Simulation field: the variant's index.
@@ -287,7 +287,7 @@ pub struct VehicleDifferential;
 pub struct Simulation;
 ```
 
-<sub>Module `physics` line 1491</sub>
+<sub>Module `physics` line 1496</sub>
 
 ```rust
 /// A SoftBodyShape field: the variant's index.
@@ -295,7 +295,7 @@ pub struct Simulation;
 pub struct SoftBodyShape;
 ```
 
-<sub>Module `physics` line 1728</sub>
+<sub>Module `physics` line 1733</sub>
 
 ## Constants
 
@@ -393,95 +393,95 @@ pub const PROFILE_3D: u32 = 3;
 pub const CHARACTER_JUMPED: u32 = 1;
 ```
 
-<sub>Module `physics` line 978</sub>
+<sub>Module `physics` line 983</sub>
 
 ```rust
 /// `CharacterEvent.kind`: touched the ground after being in the air.
 pub const CHARACTER_LANDED: u32 = 2;
 ```
 
-<sub>Module `physics` line 981</sub>
+<sub>Module `physics` line 986</sub>
 
 ```rust
 /// `CharacterEvent.kind`: a jump off a wall.
 pub const CHARACTER_WALL_JUMPED: u32 = 3;
 ```
 
-<sub>Module `physics` line 984</sub>
+<sub>Module `physics` line 989</sub>
 
 ```rust
 /// `CharacterEvent.kind`: a jump in the air (PlatformerController.airJumps).
 pub const CHARACTER_AIR_JUMPED: u32 = 4;
 ```
 
-<sub>Module `physics` line 987</sub>
+<sub>Module `physics` line 992</sub>
 
 ```rust
 /// `CharacterEvent.kind`: left the ground without jumping (ran off an edge).
 pub const CHARACTER_LEFT_GROUND: u32 = 5;
 ```
 
-<sub>Module `physics` line 990</sub>
+<sub>Module `physics` line 995</sub>
 
 ```rust
 /// `CharacterEvent.kind`: hit a ceiling while rising.
 pub const CHARACTER_BUMPED: u32 = 6;
 ```
 
-<sub>Module `physics` line 993</sub>
+<sub>Module `physics` line 998</sub>
 
 ```rust
 /// `CharacterEvent.kind`: opposing solid surfaces crushed the character.
 pub const CHARACTER_CRUSHED: u32 = 7;
 ```
 
-<sub>Module `physics` line 996</sub>
+<sub>Module `physics` line 1001</sub>
 
 ```rust
 /// `Cloth.pins` bit: the whole top row is pinned.
 pub const PIN_TOP: u32 = 1;
 ```
 
-<sub>Module `physics` line 1495</sub>
+<sub>Module `physics` line 1500</sub>
 
 ```rust
 /// `Cloth.pins` bit: the top-left and top-right corners are pinned.
 pub const PIN_TOP_CORNERS: u32 = 2;
 ```
 
-<sub>Module `physics` line 1498</sub>
+<sub>Module `physics` line 1503</sub>
 
 ```rust
 /// `Cloth.pins` bit: the whole left column is pinned (a flag on a pole).
 pub const PIN_LEFT: u32 = 4;
 ```
 
-<sub>Module `physics` line 1501</sub>
+<sub>Module `physics` line 1506</sub>
 
 ```rust
 /// `Cloth.pins` bit: every fourth point of the top row (curtain rings).
 pub const PIN_TOP_RINGS: u32 = 8;
 ```
 
-<sub>Module `physics` line 1504</sub>
+<sub>Module `physics` line 1509</sub>
 
 ```rust
 /// QueryFilter.kindFlags bit: include dynamic bodies.
 pub const QUERY_DYNAMIC: u32 = 1;
 ```
 
-<sub>Module `physics` line 2357</sub>
+<sub>Module `physics` line 2362</sub>
 
 ```rust
 /// QueryFilter.kindFlags bit: include fixed bodies and static colliders.
 pub const QUERY_FIXED: u32 = 2;
 ```
 
-<sub>Module `physics` line 2360</sub>
+<sub>Module `physics` line 2365</sub>
 
 ```rust
 /// QueryFilter.kindFlags bit: include kinematic bodies and controllers.
 pub const QUERY_KINEMATIC: u32 = 4;
 ```
 
-<sub>Module `physics` line 2363</sub>
+<sub>Module `physics` line 2368</sub>

@@ -25,4 +25,4 @@ pub enum JointMotorModel {
 }
 ```
 
-<sub>Module `physics` line 501</sub>
+<sub>Module `physics` line 506</sub>

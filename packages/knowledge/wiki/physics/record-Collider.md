@@ -35,6 +35,8 @@ Token `og.Collider`, registered under the schema name `og.Collider`; its value t
 | `solverLayers` | `number` | `0` | — | — | — | Solver layers (bits) for contact force resolution; 0 inherits `layers`. |
 | `solverMask` | `number` | `0` | — | — | — | Solver mask (bits) for contact force resolution; 0 inherits `mask`. |
 | `enabled` | `boolean` | `true` | — | — | — | Whether this collider is active in collision detection and queries. |
+| `instances` | `InstanceSet` | `0` | — | — | — | Stands the shape at each of this set's instances of `instanceKind` instead of once, each moved, turned and scaled by its instance in the entity's frame (a wood's trunks, a field's rocks): one fixed collider for them all. For a static collider (no RigidBody, or a fixed one). None: the shape once. |
+| `instanceKind` | `number` | `0` | ≤ 65535 | — | — | The kind of `instances` that collides. |
 
 ```rust
 /// The shape an entity collides with, attached to its RigidBody (or, without one, a static collider at its Transform). Sizes are scaled by og.Transform.scale.
@@ -113,6 +115,11 @@ pub struct Collider {
     /// Whether this collider is active in collision detection and queries.
     #[og::default(true)]
     pub enabled: bool,
+    /// Stands the shape at each of this set's instances of `instanceKind` instead of once, each moved, turned and scaled by its instance in the entity's frame (a wood's trunks, a field's rocks): one fixed collider for them all. For a static collider (no RigidBody, or a fixed one). None: the shape once.
+    pub instances: InstanceSet,
+    /// The kind of `instances` that collides.
+    #[og::max(65535)]
+    pub instanceKind: u32,
 }
 ```
 

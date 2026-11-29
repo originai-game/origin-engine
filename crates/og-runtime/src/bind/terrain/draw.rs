@@ -161,29 +161,44 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
     // og.TerrainScatter: copies over the drawn terrain of the same data,
     // placed and drawn by the renderer.
     rs.scene.world.scatters.clear();
+    rs.scene.world.instance_sets = rs.terrain.instance_sets.clone();
     rs.terrain.scatter_issues.clear();
     let layout = rs.draw.scatter.clone();
     for (e, v) in kept_rows(world, layout.as_ref()) {
         let Ok(v) = record::TerrainScatter::from_json(&v) else {
             continue;
         };
-        let Some(i) = crate::world::assets::index_of(v.data as f64) else {
-            continue;
-        };
-        let Some(t) = rs.terrain.loaded.get(i) else {
-            rs.notes.push(format!(
-                "og.TerrainScatter on entity {e} names no loaded terrain"
-            ));
-            continue;
-        };
-        let Some(terrain) = rs
-            .scene
-            .world
-            .terrains
-            .iter()
-            .position(|d| d.terrain == t.render)
-        else {
-            continue;
+        // A set's copies, where it put them in the entity's frame; else
+        // placed over the drawn terrain of the same data.
+        let instances = crate::world::assets::index_of(v.instances as f64)
+            .filter(|&i| i < rs.terrain.instance_sets.len())
+            .map(|set| og_render::ScatterInstances {
+                set,
+                kind: v.kind.min(u32::from(u16::MAX)) as u16,
+                transform: h.world_of(e),
+            });
+        let terrain = if instances.is_some() {
+            usize::MAX
+        } else {
+            let Some(i) = crate::world::assets::index_of(v.data as f64) else {
+                continue;
+            };
+            let Some(t) = rs.terrain.loaded.get(i) else {
+                rs.notes.push(format!(
+                    "og.TerrainScatter on entity {e} names no loaded terrain"
+                ));
+                continue;
+            };
+            let Some(terrain) = rs
+                .scene
+                .world
+                .terrains
+                .iter()
+                .position(|d| d.terrain == t.render)
+            else {
+                continue;
+            };
+            terrain
         };
         let skip = |rs: &mut crate::present::extract::RenderState, issue: String| {
             rs.notes
@@ -329,6 +344,7 @@ pub(crate) fn extract(world: &World, rs: &mut RenderState, h: &mut Hierarchy) ->
                 with: (k > 0).then_some(first),
                 lods,
                 lod_materials,
+                instances,
             });
         }
     }

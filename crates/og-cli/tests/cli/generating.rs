@@ -2885,7 +2885,7 @@ fn generated_fields_load_losslessly_and_feed_particles() {
         "import {file} from '@origingame/engine/author';export default file.prefab({entity:{name:'marker'}});",
     )
     .unwrap();
-    std::fs::write(root.join("content/placed.ts"), "import {file,ref} from '@origingame/engine/author';export default file.scatter({target:{kind:'prefab',asset:ref('base/marker')},project:ref('base/surface'),positions:[0,3,0]});").unwrap();
+    std::fs::write(root.join("content/placed.ts"), "import {file,ref} from '@origingame/engine/author';export default file.scatter({kinds:[{target:{kind:'prefab',asset:ref('base/marker')},role:'entity'}],project:ref('base/surface'),points:[{kind:0,positions:[0,3,0]}]});").unwrap();
     std::fs::write(root.join("content/nav.ts"), "import {file,ref} from '@origingame/engine/author'; export default file.navmesh({terrains:[{terrain:ref('base/surface')}],cellSize:1,cellHeight:0.25,agents:[{radius:0,height:1,climb:2,slope:89}]});").unwrap();
     let mut previous_nav = None;
     for (mask, height) in [(0, 74.0), (1, 107.0)] {

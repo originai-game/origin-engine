@@ -149,6 +149,9 @@ pub struct SceneWorld {
     /// Copies scattered over this frame's terrains, placed and drawn by
     /// the renderer from cached chunks.
     pub scatters: Vec<crate::ScatterDraw>,
+    /// The instance sets scatters draw copies from
+    /// ([`crate::ScatterInstances::set`] indexes it).
+    pub instance_sets: Vec<std::sync::Arc<og_render_data::instances::InstanceSet>>,
     /// Boxes nothing grows in (og.ScatterClearing): no scattered copy
     /// whose root stands in one, no blade of grass.
     pub scatter_clearings: Vec<crate::ScatterClearing>,

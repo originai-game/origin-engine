@@ -256,6 +256,7 @@ use media::sky_physical;
 use media::volumetric;
 use media::weather;
 use mesh::skin;
+pub use og_render_data::instances::InstanceSet;
 pub use og_render_data::shapes;
 pub use og_render_data::terrain::edit as terrain_edit;
 use og_render_data::terrain_error;
@@ -368,7 +369,7 @@ pub use points::Points;
 pub use post_custom::{MAX_CUSTOM_POSTS, PostHandle, PostShader, example_crt, post_module_source};
 pub use quality::{QualityPreset, RenderQuality};
 pub use ribbons::{Beam, Ribbon, RibbonPoint, RibbonUv, Trail, TrailStyle, TrailStyleHandle};
-pub use scatter::{ScatterClearing, ScatterContext, ScatterDraw, wind_shader};
+pub use scatter::{ScatterClearing, ScatterContext, ScatterDraw, ScatterInstances, wind_shader};
 pub use sprites::face_axes;
 pub use wind::{WIND_WAVELENGTH, Wind, wind_phases};
 /// The octahedral impostors' frame layout, shared with the cook's bake.

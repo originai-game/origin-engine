@@ -100,6 +100,7 @@ fn create_inner(game: u32, options: &str) -> Result<u32, String> {
         physics_meshes: IdMap::new(),
         physics_baked: IdMap::new(),
         physics_heightfields: IdMap::new(),
+        physics_instances: IdMap::new(),
         ui_warned: BTreeSet::new(),
         ui_answers: Default::default(),
         ui_frame: Default::default(),

@@ -873,6 +873,12 @@ pub fn og_procgen_poisson_disk(env: Env, desc: Option<crate::NodeBytes>) -> crat
     <Host as ProcgenApi>::og_procgen_poisson_disk(&Host, desc)
 }
 
+#[napi(js_name = "og_procgen_place")]
+pub fn og_procgen_place(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ProcgenApi>::og_procgen_place(&Host, desc)
+}
+
 #[napi(js_name = "og_procgen_bsp")]
 pub fn og_procgen_bsp(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);

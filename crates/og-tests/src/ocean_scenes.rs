@@ -472,6 +472,7 @@ fn river(scene: &mut RenderScene) {
         mesh: tuft,
         material: blades,
         lod_materials: [None; 2],
+        instances: None,
         scatter: crate::terrain_scenes::grass_scatter(),
         cast_shadows: true,
         impostor: None,

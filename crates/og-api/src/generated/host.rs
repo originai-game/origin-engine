@@ -351,6 +351,8 @@ pub trait ProcgenApi: Wire {
     fn og_procgen_noise_grid(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.poissonDisk`
     fn og_procgen_poisson_disk(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.procgen.place`
+    fn og_procgen_place(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.bsp`
     fn og_procgen_bsp(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.wfc`
@@ -1712,6 +1714,7 @@ pub const SYMBOLS: &[&str] = &[
     "og_procgen_worley",
     "og_procgen_noise_grid",
     "og_procgen_poisson_disk",
+    "og_procgen_place",
     "og_procgen_bsp",
     "og_procgen_wfc",
     "og_procgen_caves",

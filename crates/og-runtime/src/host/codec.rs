@@ -79,7 +79,7 @@ impl Kind {
             // The E6 handles: navigation (grids, navmeshes, flow fields) and behaviours.
             "Navigation" | "Behaviour" => Kind::Asset,
             // Phase 2: terrains.
-            "TerrainData" => Kind::Asset,
+            "TerrainData" | "InstanceSet" => Kind::Asset,
             // Depth S2: paths and timelines.
             "Path" | "TimelineAsset" => Kind::Asset,
             // 3D VFX: composed effects.

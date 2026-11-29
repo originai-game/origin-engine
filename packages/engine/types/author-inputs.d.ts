@@ -5037,18 +5037,30 @@ readonly "influences": (ReadonlyArray<(Input_rig2dDefinitions["Influence"])> | (
 readonly "uv": (ReadonlyArray<(number)> & { readonly length: 2 });
 });
 }
-/** Copies of a model or prefab at the given positions, optionally dropped
-onto a terrain. Array counts, nonzero quaternions and terrain
-surface/holes are checked when the scatter is expanded. */
+/** Copies of models and prefabs: at given points and placed by rules
+(density from the ground's fields, variable-radius Poisson, species
+by priority and footprint, clusters, exclusions, alignment; the
+kernel of og.procgen.place), optionally on a terrain. They cook to an
+instance set of 32 bytes a copy (`<id>#instances`), drawn, collided
+with or spawned per kind. Array counts, field names, terrain
+surface and holes are checked when the scatter is expanded. */
 export type Input_scatter = ({
-/** Rotate up to the projected normal before the authored quaternion. */
+/** Rotate points up to the projected normal before their
+quaternion. */
 readonly "align"?: ((boolean) | (null));
-readonly "positions": (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Without `project`, the ground layers place over: x and z from
+-area / 2 to area / 2 at y 0. */
+readonly "area"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
+/** What the copies are, by index (a point's or layer's `kind`). */
+readonly "kinds": (ReadonlyArray<(Input_scatterDefinitions["ScatterKind"])> | (number extends ((Input_scatterDefinitions["ScatterKind"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Copies placed by rules over the terrain (`project`) or `area`. */
+readonly "layers"?: ((ReadonlyArray<(Input_scatterDefinitions["ScatterLayer"])> | (number extends ((Input_scatterDefinitions["ScatterLayer"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
+/** Copies at given places. */
+readonly "points"?: ((ReadonlyArray<(Input_scatterDefinitions["ScatterPoints"])> | (number extends ((Input_scatterDefinitions["ScatterPoints"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "project"?: (((Input_scatterDefinitions["ContentRef"])) | ((null)));
-/** One xyzw quaternion per position; normalized by domain expansion. */
-readonly "quaternions"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-readonly "scales"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-readonly "target": (Input_scatterDefinitions["ScatterTarget"]);
+/** Without `project`, metres between the flat ground's samples
+(default 1). */
+readonly "spacing"?: ((number) | (null));
 });
 export interface Input_scatterDefinitions {
 /** A content identity, never a runtime handle or an instruction to evaluate
@@ -5060,6 +5072,81 @@ for source consumers such as parameterized model programs or theme recipes. */
 readonly "ContentRef": ({
 readonly "$ogRef": (string);
 });
+/** A band of a ground field: height (m), slope (degrees) or a terrain
+layer's control weight (layer0 to layer15, 0 to 1). 1 from `min` to
+`max`, falling to 0 over `fade` past either end. */
+readonly "ScatterBand": ({
+readonly "fade"?: ((number) | (null));
+readonly "field": (Input_scatterDefinitions["ScatterField"]);
+readonly "max": (number);
+readonly "min": (number);
+});
+/** A primitive at each copy, scaled with it (og.Collider's fields). */
+readonly "ScatterCollider": ({
+readonly "height"?: ((number) | (null));
+readonly "offset"?: ((ReadonlyArray<(number)> & { readonly length: 3 }) | (null));
+readonly "radius"?: ((number) | (null));
+readonly "shape": (Input_scatterDefinitions["ScatterShape"]);
+readonly "size"?: ((ReadonlyArray<(number)> & { readonly length: 3 }) | (null));
+});
+/** Where a layer places nothing: within `radius` of `centre`, inside
+`polygon`, within `width` / 2 of `path` (xz metres), or where `mask`
+is at least `threshold`. */
+readonly "ScatterExclusion": ({
+readonly "centre"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
+readonly "mask"?: (((Input_scatterDefinitions["ScatterField"])) | ((null)));
+readonly "path"?: ((ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 2 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 2 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
+readonly "polygon"?: ((ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 2 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 2 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
+readonly "radius"?: ((number) | (null));
+readonly "threshold"?: ((number) | (null));
+readonly "width"?: ((number) | (null));
+});
+readonly "ScatterField": ("height" | "slope" | "layer0" | "layer1" | "layer2" | "layer3" | "layer4" | "layer5" | "layer6" | "layer7" | "layer8" | "layer9" | "layer10" | "layer11" | "layer12" | "layer13" | "layer14" | "layer15") & (string);
+/** One kind of copy: what it is and what it is at run time. */
+readonly "ScatterKind": ({
+/** Whether drawn copies cast shadows (default true). */
+readonly "castShadows"?: ((boolean) | (null));
+/** The shape a collide kind's copies stand, in the model's space. */
+readonly "collider"?: (((Input_scatterDefinitions["ScatterCollider"])) | ((null)));
+/** How far from the camera drawn copies show (default 200). */
+readonly "distance"?: ((number) | (null));
+/** draw (the default; a model): drawn only, by og.TerrainScatter.
+collide (a model): drawn, and `collider` stands at each copy.
+entity: each copy a scene entity of the target. */
+readonly "role"?: (((Input_scatterDefinitions["ScatterRole"])) | ((null)));
+readonly "target": (Input_scatterDefinitions["ScatterTarget"]);
+});
+/** One species placed by rules (og.procgen.place's PlaceLayer). */
+readonly "ScatterLayer": ({
+readonly "align"?: ((number) | (null));
+readonly "clusterScale"?: ((number) | (null));
+readonly "clusterThreshold"?: ((number) | (null));
+/** Kept with the probability of the product of these bands. */
+readonly "density"?: ((ReadonlyArray<(Input_scatterDefinitions["ScatterBand"])> | (number extends ((Input_scatterDefinitions["ScatterBand"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
+readonly "exclude"?: ((ReadonlyArray<(Input_scatterDefinitions["ScatterExclusion"])> | (number extends ((Input_scatterDefinitions["ScatterExclusion"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
+readonly "footprint"?: ((number) | (null));
+readonly "kind": (number);
+readonly "maxRadius"?: ((number) | (null));
+readonly "priority"?: ((number) | (null));
+readonly "radius": (number);
+/** The field (0 to 1) that moves the least distance from radius to
+maxRadius. */
+readonly "radiusField"?: (((Input_scatterDefinitions["ScatterField"])) | ((null)));
+readonly "rounds"?: ((number) | (null));
+readonly "scale"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
+readonly "seed"?: ((number) | (null));
+readonly "tags"?: ((number) | (null));
+});
+/** Copies of one kind at given places. */
+readonly "ScatterPoints": ({
+readonly "kind": (number);
+readonly "positions": (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** One xyzw quaternion per position; normalized by domain expansion. */
+readonly "quaternions"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
+readonly "scales"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
+});
+readonly "ScatterRole": ("draw" | "collide" | "entity") & (string);
+readonly "ScatterShape": ("box" | "sphere" | "capsule" | "cylinder" | "cone") & (string);
 readonly "ScatterTarget": ((({
 readonly "asset": (Input_scatterDefinitions["ContentRef"]);
 readonly "kind": ("model") & (string);

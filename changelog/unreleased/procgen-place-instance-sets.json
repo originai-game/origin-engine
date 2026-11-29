@@ -1,0 +1,28 @@
+{
+  "breaking": [
+    {
+      "member": "file.scatter",
+      "change": "A scatter names its `kinds` (each a model or prefab target with a `role`: `draw`, the default, drawn only; `collide`, drawn with a primitive `collider` at each copy; or `entity`, each copy a scene entity), and places copies at `points` (per kind: positions, optional quaternions and scales) and by rule `layers` over the projected terrain or a flat `area`. `target` and the top-level `positions`, `quaternions` and `scales` are gone. Drawn and colliding copies cook to one instance set of 32 bytes a copy (`<id>#instances`) that an entity per kind draws and collides with, not to an entity per point: 40,369 Poisson-placed trees cooked to 18.0 MB of scene and now cook to 1.3 MB of instances. Only entity kinds still become entities, named `point-<n>`.",
+      "fix": "Replace `{ target, positions, quaternions, scales, project, align }` with `{ kinds: [{ target, role: \"entity\" }], points: [{ kind: 0, positions, quaternions, scales }], project, align }` to keep entities, or drop `role` to draw the copies without entities. To place by rules instead of a point list, give `layers`: `[{ kind: 0, radius: 6, density: [{ field: \"slope\", min: 0, max: 25, fade: 5 }] }]`.",
+      "find": ["file.scatter", "target:", "positions:"]
+    }
+  ],
+  "added": [
+    {
+      "member": "og.procgen.place",
+      "summary": "Places instances by rules over a rectangle of the world's sample lattice: density as the product of bands of fields, variable-radius Poisson-disk spacing (rounds of Matérn II thinning), species placed by priority and kept apart by footprints, noise clusters, exclusion by mask, circle, polygon or path, and alignment to the ground's normal. It returns 32-byte instances (position, quantised rotation, half-float scale, kind, tags). A tile whose halo covers `PlaceResult.reach` places exactly what its neighbours and any larger rectangle place, so tiled and streamed worlds join without seams. The same kernel places `file.scatter` layers in the cook."
+    },
+    {
+      "member": "og.TerrainScatter.instances",
+      "summary": "`instances` and `kind` draw an instance set's copies of one kind where the set put them, in the entity's frame, with the scatter's distance, fade, sway, impostor and levels of detail; `data` may then be none."
+    },
+    {
+      "member": "og.Collider.instances",
+      "summary": "`instances` and `instanceKind` stand a static collider's shape at each of an instance set's copies of that kind, moved, turned and scaled by each copy, as one fixed collider (a wood's trunks)."
+    },
+    {
+      "member": "file.scatter",
+      "summary": "`layers` place copies by rules over the projected terrain's height, slope (degrees) and layer weights (`layer0` to `layer15`), with og.procgen.place's options; `og gen preview` counts and maps them as it does points."
+    }
+  ]
+}

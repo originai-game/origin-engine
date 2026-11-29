@@ -518,6 +518,7 @@ export const og = Object.freeze({
     worley: (seed: number, x: number, y: number, z: number, threeD: boolean, sites?: unknown): unknown => decodeWire(abi().og_procgen_worley(seed, x, y, z, threeD, encodeWireOpt(sites))),
     noiseGrid: (desc?: unknown): unknown => decodeWire(abi().og_procgen_noise_grid(encodeWireOpt(desc))),
     poissonDisk: (desc?: unknown): unknown => decodeWire(abi().og_procgen_poisson_disk(encodeWireOpt(desc))),
+    place: (desc?: unknown): unknown => decodeWire(abi().og_procgen_place(encodeWireOpt(desc))),
     bsp: (desc?: unknown): unknown => decodeWire(abi().og_procgen_bsp(encodeWireOpt(desc))),
     wfc: (desc?: unknown): unknown => decodeWire(abi().og_procgen_wfc(encodeWireOpt(desc))),
     caves: (desc?: unknown): unknown => decodeWire(abi().og_procgen_caves(encodeWireOpt(desc))),

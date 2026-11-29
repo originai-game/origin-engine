@@ -817,6 +817,12 @@ impl Reloader for RuntimeReloader {
                     .set_heightfield(handle, field.clone())
                     .map_err(|e| e.reason().to_string())?;
             }
+            for (&handle, placed) in &st.physics_instances {
+                a.mounted
+                    .physics
+                    .set_instances(handle, placed.clone())
+                    .map_err(|e| e.reason().to_string())?;
+            }
         }
         for (&e, kept) in &eng.render.borrow().atmo.rigs {
             a.mounted

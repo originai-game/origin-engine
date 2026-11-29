@@ -106,6 +106,7 @@ mod web {
             with: None,
             lods: [None; 2],
             lod_materials: [None; 2],
+            instances: None,
         });
         scene.frame.camera = Camera {
             position: [0.0, 60.0, 0.0].into(),

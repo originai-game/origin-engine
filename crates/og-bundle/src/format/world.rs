@@ -844,6 +844,25 @@ row!(
     }
 );
 
+row!(
+    /// The root of an instance set blob (a TS file.scatter's placed
+    /// copies): how many instances its `set` section holds.
+    InstanceSetMeta, "og.InstanceSet" {
+        count: u32,
+    }
+);
+
+/// The instance set blob: `meta` and `set`, the set as
+/// og-render-data's `InstanceSet::encode` writes it (its origin, its count
+/// and 32 bytes an instance).
+pub struct InstanceSet;
+impl BlobKind for InstanceSet {
+    const NAME: &'static str = "og.InstanceSet";
+    fn schemas() -> Vec<Schema> {
+        vec![InstanceSetMeta::schema()]
+    }
+}
+
 /// The terrain blob: `meta`, `tiles` with their zlib'd heights in
 /// `heights` and control texels in `control`, `layers` naming textures in
 /// `strings`.

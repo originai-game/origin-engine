@@ -27,7 +27,7 @@ macro_rules! input {
 
 macro_rules! words {
     ($name:ident { $($variant:ident),* $(,)? }) => {
-        #[derive(Debug, Deserialize, JsonSchema)]
+        #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
         #[schemars(crate = "og_core::reflect::source::schemars")]
         #[serde(rename_all = "kebab-case")]
         pub enum $name { $($variant),* }
@@ -164,12 +164,84 @@ pub enum SampleInput {
 }
 
 input! {
-    /// Copies of a model or prefab at the given positions, optionally dropped
-    /// onto a terrain. Array counts, nonzero quaternions and terrain
-    /// surface/holes are checked when the scatter is expanded.
-    #[schemars(extend("x-og-aliases" = "place trees, scatter objects, foliage placement, forest, rocks on terrain, instances on the ground, procedural placement, populate a world, Poisson scatter, Unreal PCG, Houdini scatter"))]
+    /// Copies of models and prefabs: at given points and placed by rules
+    /// (density from the ground's fields, variable-radius Poisson, species
+    /// by priority and footprint, clusters, exclusions, alignment; the
+    /// kernel of og.procgen.place), optionally on a terrain. They cook to an
+    /// instance set of 32 bytes a copy (`<id>#instances`), drawn, collided
+    /// with or spawned per kind. Array counts, field names, terrain
+    /// surface and holes are checked when the scatter is expanded.
+    #[schemars(extend("x-og-aliases" = "place trees, scatter objects, foliage placement, forest, rocks on terrain, instances on the ground, procedural placement, populate a world, Poisson scatter, rule-based placement, species, density by slope, exclusion zones, Unreal PCG, Houdini scatter"))]
     ScatterInput {
+        /// What the copies are, by index (a point's or layer's `kind`).
+        #[schemars(length(min = 1, max = 65_536))]
+        kinds: Vec<ScatterKind>,
+        /// Copies at given places.
+        points: Option<Vec<ScatterPoints>>,
+        /// Copies placed by rules over the terrain (`project`) or `area`.
+        layers: Option<Vec<ScatterLayer>>,
+        /// Without `project`, the ground layers place over: x and z from
+        /// -area / 2 to area / 2 at y 0.
+        #[schemars(extend("x-og-unit" = "m"))]
+        area: Option<[f32; 2]>,
+        /// Without `project`, metres between the flat ground's samples
+        /// (default 1).
+        #[schemars(range(min = 0.01), extend("x-og-unit" = "m"))]
+        spacing: Option<f32>,
+        #[schemars(extend("x-og-ref-kinds" = ["terrain"]))]
+        project: Option<ContentRef>,
+        /// Rotate points up to the projected normal before their
+        /// quaternion.
+        align: Option<bool>,
+    }
+}
+input! {
+    /// One kind of copy: what it is and what it is at run time.
+    ScatterKind {
         target: ScatterTarget,
+        /// draw (the default; a model): drawn only, by og.TerrainScatter.
+        /// collide (a model): drawn, and `collider` stands at each copy.
+        /// entity: each copy a scene entity of the target.
+        role: Option<ScatterRole>,
+        /// The shape a collide kind's copies stand, in the model's space.
+        collider: Option<ScatterCollider>,
+        /// How far from the camera drawn copies show (default 200).
+        #[schemars(range(min = 0, max = 8000), extend("x-og-unit" = "m"))]
+        distance: Option<f32>,
+        /// Whether drawn copies cast shadows (default true).
+        cast_shadows: Option<bool>,
+    }
+}
+words!(ScatterRole {
+    Draw,
+    Collide,
+    Entity
+});
+words!(ScatterShape {
+    Box,
+    Sphere,
+    Capsule,
+    Cylinder,
+    Cone
+});
+input! {
+    /// A primitive at each copy, scaled with it (og.Collider's fields).
+    ScatterCollider {
+        shape: ScatterShape,
+        #[schemars(extend("x-og-unit" = "m"))]
+        size: Option<[f32; 3]>,
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        radius: Option<f32>,
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        height: Option<f32>,
+        #[schemars(extend("x-og-unit" = "m"))]
+        offset: Option<[f32; 3]>,
+    }
+}
+input! {
+    /// Copies of one kind at given places.
+    ScatterPoints {
+        kind: u32,
         #[schemars(length(max = 3_000_000), extend("x-og-unit" = "m"))]
         positions: Vec<f32>,
         /// One xyzw quaternion per position; normalized by domain expansion.
@@ -177,10 +249,84 @@ input! {
         quaternions: Option<Vec<f32>>,
         #[schemars(length(max = 3_000_000))]
         scales: Option<Vec<f32>>,
-        #[schemars(extend("x-og-ref-kinds" = ["terrain"]))]
-        project: Option<ContentRef>,
-        /// Rotate up to the projected normal before the authored quaternion.
-        align: Option<bool>,
+    }
+}
+words!(ScatterField {
+    Height,
+    Slope,
+    Layer0,
+    Layer1,
+    Layer2,
+    Layer3,
+    Layer4,
+    Layer5,
+    Layer6,
+    Layer7,
+    Layer8,
+    Layer9,
+    Layer10,
+    Layer11,
+    Layer12,
+    Layer13,
+    Layer14,
+    Layer15,
+});
+input! {
+    /// A band of a ground field: height (m), slope (degrees) or a terrain
+    /// layer's control weight (layer0 to layer15, 0 to 1). 1 from `min` to
+    /// `max`, falling to 0 over `fade` past either end.
+    ScatterBand {
+        field: ScatterField,
+        min: f32,
+        max: f32,
+        #[schemars(range(min = 0))]
+        fade: Option<f32>,
+    }
+}
+input! {
+    /// Where a layer places nothing: within `radius` of `centre`, inside
+    /// `polygon`, within `width` / 2 of `path` (xz metres), or where `mask`
+    /// is at least `threshold`.
+    ScatterExclusion {
+        centre: Option<[f32; 2]>,
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        radius: Option<f32>,
+        polygon: Option<Vec<[f32; 2]>>,
+        path: Option<Vec<[f32; 2]>>,
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        width: Option<f32>,
+        mask: Option<ScatterField>,
+        threshold: Option<f32>,
+    }
+}
+input! {
+    /// One species placed by rules (og.procgen.place's PlaceLayer).
+    ScatterLayer {
+        kind: u32,
+        seed: Option<u32>,
+        tags: Option<u32>,
+        /// Kept with the probability of the product of these bands.
+        density: Option<Vec<ScatterBand>>,
+        #[schemars(range(min = 0.01), extend("x-og-unit" = "m"))]
+        radius: f32,
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        max_radius: Option<f32>,
+        /// The field (0 to 1) that moves the least distance from radius to
+        /// maxRadius.
+        radius_field: Option<ScatterField>,
+        #[schemars(range(min = 1, max = 64))]
+        rounds: Option<u32>,
+        priority: Option<u32>,
+        #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+        footprint: Option<f32>,
+        #[schemars(range(min = 0.1), extend("x-og-unit" = "m"))]
+        cluster_scale: Option<f32>,
+        #[schemars(range(min = 0, max = 1))]
+        cluster_threshold: Option<f32>,
+        exclude: Option<Vec<ScatterExclusion>>,
+        #[schemars(range(min = 0, max = 1))]
+        align: Option<f32>,
+        scale: Option<[f32; 2]>,
     }
 }
 #[derive(Debug, Deserialize, JsonSchema)]

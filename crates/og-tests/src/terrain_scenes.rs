@@ -829,6 +829,7 @@ pub fn grass_scene() -> RenderScene {
         mesh: tuft,
         material: grass,
         lod_materials: [None; 2],
+        instances: None,
         scatter: grass_scatter(),
         cast_shadows: true,
         impostor: None,
@@ -1262,6 +1263,7 @@ pub fn layers_scene(painted: bool) -> RenderScene {
             mesh,
             material: bloom,
             lod_materials: [None; 2],
+            instances: None,
             scatter: TerrainScatter {
                 layer,
                 density: 7.0,
@@ -1483,6 +1485,7 @@ pub fn tiling_scene(anti_tiling: f32) -> RenderScene {
         mesh: tuft,
         material: dry,
         lod_materials: [None; 2],
+        instances: None,
         scatter: TerrainScatter {
             layer: 0,
             density: 5.0,
@@ -1738,6 +1741,7 @@ pub fn steep_scene(project_slope: f32) -> RenderScene {
         mesh: rock_mesh,
         material: rock_material,
         lod_materials: [None; 2],
+        instances: None,
         scatter: TerrainScatter {
             layer: 2,
             density: 0.3,
@@ -2860,6 +2864,7 @@ pub fn evening_meadow_scene(cast_shadows: bool) -> RenderScene {
             mesh,
             material,
             lod_materials: [None; 2],
+            instances: None,
             scatter: TerrainScatter {
                 layer: 0,
                 density,

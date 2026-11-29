@@ -246,6 +246,11 @@ pub struct Collider {
     /// Whether this collider is active in collision detection and queries.
     #[og::default(true)]
     pub enabled: bool,
+    /// Stands the shape at each of this set's instances of `instanceKind` instead of once, each moved, turned and scaled by its instance in the entity's frame (a wood's trunks, a field's rocks): one fixed collider for them all. For a static collider (no RigidBody, or a fixed one). None: the shape once.
+    pub instances: InstanceSet,
+    /// The kind of `instances` that collides.
+    #[og::max(65535)]
+    pub instanceKind: u32,
 }
 
 /// How an og.ForceField accelerates.

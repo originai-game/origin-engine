@@ -26,4 +26,4 @@ pub struct WfcResult {
 }
 ```
 
-<sub>Module `procgen` line 369</sub>
+<sub>Module `procgen` line 531</sub>

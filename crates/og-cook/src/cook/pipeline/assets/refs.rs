@@ -161,6 +161,10 @@ pub(super) fn retained(
                 out.extend(layer.normal);
             }
         }
+        // Kinds by index; what draws them names their models.
+        "og.InstanceSet" => {
+            bundle.instance_set(id, &bytes)?;
+        }
         "og.Tileset" => {
             out.insert(bundle.tileset(id, &bytes)?.texture);
         }

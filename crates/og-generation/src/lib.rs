@@ -1073,3 +1073,147 @@ pub fn og_procgen_fracture(desc: Option<&[u8]>) -> Result<wire::FractureResult, 
         .collect();
     Ok(wire::FractureResult { pieces, bonds })
 }
+
+pub fn og_procgen_place(desc: Option<&[u8]>) -> Result<wire::PlaceResult, String> {
+    use og_worldgen::place::{self, Band, Cluster, Exclusion, Ground, Layer};
+    use og_worldgen::{Field, Lattice, Region};
+    let d: wire::PlaceDesc = wire::decode(desc, "desc")?;
+    let index = |v: f64, name: &str| {
+        (v.is_finite() && v.fract() == 0.0 && v.abs() <= 9.0e15)
+            .then_some(v as i64)
+            .ok_or_else(|| format!("{name} must be a whole lattice index, got {v}"))
+    };
+    let region = Region {
+        start: [index(d.start_x, "startX")?, index(d.start_z, "startZ")?],
+        size: [d.columns, d.rows],
+        halo: d.halo.min(4096),
+    };
+    let lattice = Lattice {
+        spacing: [d.spacing_x, d.spacing_z],
+    };
+    let samples = region.len();
+    if !d.heights.is_empty() && d.heights.len() != samples {
+        return Err(format!(
+            "heights holds {} samples; the region and its halo are {samples}",
+            d.heights.len()
+        ));
+    }
+    if !d.fields.len().is_multiple_of(samples) {
+        return Err(format!(
+            "fields holds {} values, not a whole number of {samples}-sample fields",
+            d.fields.len()
+        ));
+    }
+    let field = |data: &[f32]| Field {
+        region,
+        data: data.to_vec(),
+    };
+    let height = (!d.heights.is_empty()).then(|| field(&d.heights));
+    let mut fields: Vec<Field<f32>> = d.fields.chunks_exact(samples).map(field).collect();
+    let given = fields.len();
+    let mut layers = Vec::with_capacity(d.layers.len());
+    for (i, l) in d.layers.iter().enumerate() {
+        let named = |f: u32| {
+            ((f as usize) < given)
+                .then_some(f as usize)
+                .ok_or_else(|| format!("layer {i}: field {f} is not among the {given} fields"))
+        };
+        let density = if l.density.is_empty() {
+            None
+        } else {
+            let terms = l
+                .density
+                .iter()
+                .map(|b| {
+                    Ok((
+                        &fields[named(b.field)?],
+                        Band {
+                            min: b.min,
+                            max: b.max,
+                            fade: b.fade,
+                        },
+                    ))
+                })
+                .collect::<Result<Vec<_>, String>>()?;
+            let made = place::density(region, &terms)?;
+            fields.push(made);
+            Some(fields.len() - 1)
+        };
+        let exclude = l
+            .exclude
+            .iter()
+            .map(|e| {
+                let points = || {
+                    e.points
+                        .iter()
+                        .map(|p| [f64::from(p.x), f64::from(p.y)])
+                        .collect()
+                };
+                Ok(match e.kind {
+                    wire::PlaceExclusionKind::Mask => Exclusion::Mask {
+                        field: named(e.field)?,
+                        threshold: e.threshold,
+                    },
+                    wire::PlaceExclusionKind::Circle => {
+                        let c = e
+                            .points
+                            .first()
+                            .ok_or_else(|| format!("layer {i}: a circle needs its centre"))?;
+                        Exclusion::Circle {
+                            centre: [f64::from(c.x), f64::from(c.y)],
+                            radius: f64::from(e.size),
+                        }
+                    }
+                    wire::PlaceExclusionKind::Polygon => Exclusion::Polygon { points: points() },
+                    wire::PlaceExclusionKind::Path => Exclusion::Path {
+                        points: points(),
+                        width: f64::from(e.size),
+                    },
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        layers.push(Layer {
+            kind: u16::try_from(l.kind)
+                .map_err(|_| format!("layer {i}: kind {} is past 65535", l.kind))?,
+            tags: l.tags,
+            seed: l.seed,
+            density,
+            radius: [
+                l.radius,
+                if l.max_radius > 0.0 {
+                    l.max_radius
+                } else {
+                    l.radius
+                },
+            ],
+            radius_field: l.radius_field.map(named).transpose()?,
+            rounds: l.rounds,
+            priority: l.priority,
+            footprint: l.footprint,
+            cluster: (l.cluster_threshold > 0.0).then_some(Cluster {
+                scale: l.cluster_scale,
+                threshold: l.cluster_threshold,
+            }),
+            exclude,
+            align: l.align,
+            scale: [l.min_scale, l.max_scale],
+        });
+    }
+    let refs: Vec<&Field<f32>> = fields.iter().collect();
+    let placed = place::place(
+        &Ground {
+            lattice,
+            region,
+            height: height.as_ref(),
+            fields: &refs,
+        },
+        &layers,
+    )?;
+    let origin = lattice.position(region.start);
+    let set = place::pack(&placed, [origin[0], 0.0, origin[1]]);
+    Ok(wire::PlaceResult {
+        count: set.instances.len() as u32,
+        instances: set.encode()[28..].to_vec(),
+        reach: place::reach(&layers),
+    })
+}

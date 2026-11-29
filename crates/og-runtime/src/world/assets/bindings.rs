@@ -124,6 +124,7 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
             json!(bind::vfx::handle(index))
         }
         "TerrainData" => json!(bind::terrain::load(eng, &path)?.data),
+        "InstanceSet" => json!(bind::terrain::instances::load(eng, &path)? as f64),
         "Video" => json!(bind::video::og_load_video(engine, path)?.video),
         "TilemapAsset" => present::feel::og_load_tilemap(engine, path)?["map"].clone(),
         "TimelineAsset" => json!(bind::timeline::load_granted(eng, &path, Some(world))? as f64),

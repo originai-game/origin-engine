@@ -808,6 +808,7 @@ pub fn scatter_scene() -> Result<RenderScene, String> {
                 with: (k > 0).then_some(first),
                 lods: p.levels[k],
                 lod_materials: p.level_materials[k],
+                instances: None,
             });
         }
     }
@@ -959,6 +960,7 @@ pub fn switch_scene() -> Result<RenderScene, String> {
                 with: (k > 0).then_some(first),
                 lods: p.levels[k],
                 lod_materials: p.level_materials[k],
+                instances: None,
             });
         }
     }

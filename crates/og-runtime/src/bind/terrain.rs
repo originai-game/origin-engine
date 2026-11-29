@@ -37,6 +37,7 @@ mod stamp;
 
 mod draw;
 mod edit;
+pub(crate) mod instances;
 mod log;
 mod release;
 
@@ -175,6 +176,10 @@ pub(crate) struct TerrainState {
     /// The seabeds made from these terrains (og.Water.seabed), for the
     /// tick and the frame.
     pub shores: crate::bind::seabed::Shores,
+    /// The loaded instance sets (`instances.rs`), by handle index, and
+    /// their indices by content ID.
+    pub instance_sets: Vec<std::sync::Arc<og_render::InstanceSet>>,
+    pub instance_ids: BTreeMap<String, usize>,
 }
 
 fn band_weight(v: f32, lo: f32, hi: f32, fade: f32) -> f32 {

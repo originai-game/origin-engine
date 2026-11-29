@@ -105,7 +105,7 @@ pub mod exports {
     pub use super::procgen::{
         og_procgen_bsp, og_procgen_caves, og_procgen_curl_noise, og_procgen_fracture,
         og_procgen_heightmap, og_procgen_noise, og_procgen_noise_grad, og_procgen_noise_grid,
-        og_procgen_plant, og_procgen_poisson_disk, og_procgen_room_graph,
+        og_procgen_place, og_procgen_plant, og_procgen_poisson_disk, og_procgen_room_graph,
         og_procgen_terrain_volume, og_procgen_wfc, og_procgen_wfc_overlap, og_procgen_worley,
     };
     pub use super::season::og_atmosphere_season;

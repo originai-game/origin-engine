@@ -323,396 +323,425 @@ impl ScatterRenderer {
             .map(|l| (l.position, l.range))
             .collect();
         for (si, d) in scene.world.scatters.iter().enumerate() {
-            let Some(t) = scene.world.terrains.get(d.terrain) else {
+            let Some((side, occluder)) = side_of(d.material.index()) else {
                 continue;
             };
-            let di = t.terrain.index();
-            let (Some(source), Some((side, occluder)), Some((mesh_r, _, index_count))) = (
-                sources.get(di),
-                side_of(d.material.index()),
-                mesh_bounds(d.mesh.index()),
-            ) else {
+            let Some((mesh_r, _, index_count)) = mesh_bounds(d.mesh.index()) else {
                 continue;
             };
-            let (s, mesh_top) = (placing[slots[si]].1, tops[slots[si]]);
-            if !s.usable(t.layers.len()) {
-                continue;
-            }
-            let layout = match source.layout() {
-                Ok(l) => l,
-                Err(_) => continue,
-            };
-            let model = t.transform;
-            // The copies are placed about the terrain's place (`at`, in the
-            // frame) with its turn and scale (`turned`), and drawn moved to
-            // it: a terrain that moves keeps its chunks.
-            let at = model.w_axis.truncate();
-            let mut turned = model;
-            turned.w_axis = glam::Vec4::W;
-            let about = Mat4::from_translation(at);
-            let along = horizontal_scale(model);
-            let local = model.inverse().transform_point3(camera);
-            let eye = Vec2::new(local.x, local.z);
-            let reach = s.distance / along;
-            let cell = s.cell();
-            let span = cell * CHUNK_CELLS as f32;
-            let half = layout.size * 0.5;
-            let cells = (layout.size / cell).ceil();
-            let (nx, nz) = (
-                (cells.x as u32).div_ceil(CHUNK_CELLS),
-                (cells.y as u32).div_ceil(CHUNK_CELLS),
-            );
-            let lo = ((eye - reach + half) / span).floor().max(Vec2::ZERO);
-            let hi = ((eye + reach + half) / span).ceil();
-            let (x0, z0) = (lo.x as u32, lo.y as u32);
-            let (x1, z1) = (
-                (hi.x.max(0.0) as u32).min(nx),
-                (hi.y.max(0.0) as u32).min(nz),
-            );
-            let ctx = ScatterContext::of(
-                &placing,
-                slots[si],
-                t.layers.len(),
-                scene.world.water.iter().map(|w| {
-                    let mut m = w.transform;
-                    m.w_axis -= at.extend(0.0);
-                    (m, w.size, w.endless)
-                }),
-            )
-            .with_clearings(scene.world.scatter_clearings.iter().map(|c| {
-                let mut c = *c;
-                c.transform.w_axis -= at.extend(0.0);
-                c
-            }));
-            let mut params: Vec<u32> = std::iter::once(&s)
-                .chain(&ctx.before)
-                .flat_map(|o| o.placement_bits())
-                .collect();
-            if ctx.reads_water(&s) {
-                for (m, half) in &ctx.water {
+            let mesh_top = tops[slots[si]];
+            // What places its copies: its chunks' keys, its rules, where
+            // they are drawn about (`at`), the frame they are placed in and
+            // that frame's extent (a density map's).
+            let (keys, s, at, frame, extent) = if let Some(inst) = d.instances {
+                let Some(set) = scene.world.instance_sets.get(inst.set) else {
+                    continue;
+                };
+                let s = placing[slots[si]].1;
+                if !(s.distance > 0.0 && s.distance.is_finite()) {
+                    continue;
+                }
+                let (keys, s, at, frame) = self.instance_chunks(
+                    device,
+                    queue,
+                    set,
+                    inst,
+                    s,
+                    d.mesh.index(),
+                    mesh_r,
+                    camera,
+                );
+                (keys, s, at, frame, Vec2::ONE)
+            } else {
+                let Some(t) = scene.world.terrains.get(d.terrain) else {
+                    continue;
+                };
+                let di = t.terrain.index();
+                let Some(source) = sources.get(di) else {
+                    continue;
+                };
+                let s = placing[slots[si]].1;
+                if !s.usable(t.layers.len()) {
+                    continue;
+                }
+                let layout = match source.layout() {
+                    Ok(l) => l,
+                    Err(_) => continue,
+                };
+                let model = t.transform;
+                // The copies are placed about the terrain's place (`at`, in the
+                // frame) with its turn and scale (`turned`), and drawn moved to
+                // it: a terrain that moves keeps its chunks.
+                let at = model.w_axis.truncate();
+                let mut turned = model;
+                turned.w_axis = glam::Vec4::W;
+                let about = Mat4::from_translation(at);
+                let along = horizontal_scale(model);
+                let local = model.inverse().transform_point3(camera);
+                let eye = Vec2::new(local.x, local.z);
+                let reach = s.distance / along;
+                let cell = s.cell();
+                let span = cell * CHUNK_CELLS as f32;
+                let half = layout.size * 0.5;
+                let cells = (layout.size / cell).ceil();
+                let (nx, nz) = (
+                    (cells.x as u32).div_ceil(CHUNK_CELLS),
+                    (cells.y as u32).div_ceil(CHUNK_CELLS),
+                );
+                let lo = ((eye - reach + half) / span).floor().max(Vec2::ZERO);
+                let hi = ((eye + reach + half) / span).ceil();
+                let (x0, z0) = (lo.x as u32, lo.y as u32);
+                let (x1, z1) = (
+                    (hi.x.max(0.0) as u32).min(nx),
+                    (hi.y.max(0.0) as u32).min(nz),
+                );
+                let ctx = ScatterContext::of(
+                    &placing,
+                    slots[si],
+                    t.layers.len(),
+                    scene.world.water.iter().map(|w| {
+                        let mut m = w.transform;
+                        m.w_axis -= at.extend(0.0);
+                        (m, w.size, w.endless)
+                    }),
+                )
+                .with_clearings(scene.world.scatter_clearings.iter().map(|c| {
+                    let mut c = *c;
+                    c.transform.w_axis -= at.extend(0.0);
+                    c
+                }));
+                let mut params: Vec<u32> = std::iter::once(&s)
+                    .chain(&ctx.before)
+                    .flat_map(|o| o.placement_bits())
+                    .collect();
+                if ctx.reads_water(&s) {
+                    for (m, half) in &ctx.water {
+                        params.extend(m.to_cols_array().map(f32::to_bits));
+                        params.extend(half.to_array().map(f32::to_bits));
+                    }
+                }
+                // The clearings move the copies of every scatter: a moved one
+                // places its chunks again.
+                for (m, half) in &ctx.clearings {
                     params.extend(m.to_cols_array().map(f32::to_bits));
                     params.extend(half.to_array().map(f32::to_bits));
                 }
-            }
-            // The clearings move the copies of every scatter: a moved one
-            // places its chunks again.
-            for (m, half) in &ctx.clearings {
-                params.extend(m.to_cols_array().map(f32::to_bits));
-                params.extend(half.to_array().map(f32::to_bits));
-            }
-            // Each copy's place about the terrain, and the hashes taken from
-            // its bits (its shrink, the wind's phase), are the same bits
-            // wherever the terrain and the scene's origin are (`origin.rs`).
-            let placed_on = if at != Vec3::ZERO {
-                let mut w = t.clone();
-                w.transform = turned;
-                std::borrow::Cow::Owned(w)
-            } else {
-                std::borrow::Cow::Borrowed(t)
-            };
-            let transform = turned.to_cols_array().map(f32::to_bits);
-            let layers: Vec<u32> = t
-                .layers
-                .iter()
-                .flat_map(|l| {
-                    [
-                        l.slope[0],
-                        l.slope[1],
-                        l.slope_fade,
-                        l.altitude[0],
-                        l.altitude[1],
-                        l.altitude_fade,
-                        l.height_contrast,
-                    ]
-                })
-                .chain([t.height_blend])
-                .map(f32::to_bits)
-                .collect();
-            // Its chunks' shared key: the last frame's while it is the same.
-            let scatter_key = ScatterKey {
-                data: di,
-                revision: revisions[di],
-                params,
-                transform,
-                layers,
-                mesh: d.mesh.index(),
-            };
-            let kept = self.shared[si]
-                .as_ref()
-                .filter(|k| *k.key == scatter_key)
-                .cloned();
-            let shared = match kept {
-                Some(k) => k,
-                None => {
-                    let k = SharedKey::new(scatter_key);
-                    self.shared[si] = Some(k.clone());
-                    k
-                }
-            };
-            let settle = !t.fade_in;
-            let streamed = matches!(source, TerrainSource::Stream { .. });
-            let tiles = match source {
-                TerrainSource::Stream { tiles, .. } => Some(tiles),
-                TerrainSource::Data(..) => None,
-            };
-            // Placed on the GPU (`TerrainScatter::gpu`) where compute runs
-            // and the terrain is drawn: its terrain draw, the waters from
-            // the frame and the scatters placed before it, then its own.
-            let gpu = self
-                .place
-                .as_ref()
-                .filter(|_| s.gpu)
-                .and_then(|_| {
-                    terrain_draws
-                        .iter()
-                        .position(|td| td.terrain() == d.terrain)
-                })
-                .and_then(|k| {
-                    let arrayed = terrain_draws[k].arrayed();
-                    Some((k, arrayed, terrain.group_layout(arrayed)?))
-                });
-            // Its placement pipelines are made the first frame it is in the
-            // scene, as its draw pipelines are, not when its first chunk
-            // comes in reach: a cold driver compiles them for most of a
-            // second, a stall in the frame the camera reaches the scatter.
-            if let Some((_, arrayed, terrain_layout)) = gpu {
-                let place = self.place.as_mut().expect("planned with it");
-                place.ready(device, terrain_layout, arrayed);
-            }
-            let frame_waters: Vec<(Mat4, Vec2)> = match gpu {
-                Some(_) => scene
-                    .world
-                    .water
-                    .iter()
-                    .map(|w| {
-                        let half = if w.endless {
-                            Vec2::INFINITY
-                        } else {
-                            w.size * 0.5
-                        };
-                        (w.transform.inverse() * about, half)
-                    })
-                    .collect(),
-                None => Vec::new(),
-            };
-            // The clearings in the frame's space, as the job's model.
-            let frame_clearings: Vec<(Mat4, Vec3)> = match gpu {
-                Some(_) => scene
-                    .world
-                    .scatter_clearings
-                    .iter()
-                    .filter_map(|c| c.local())
-                    .map(|(m, half)| (m * about, half))
-                    .collect(),
-                None => Vec::new(),
-            };
-            let chain: Vec<&TerrainScatter> = ctx.before.iter().chain([&s]).collect();
-            let mut keys = Vec::new();
-            // Nearest chunks first, so a budgeted frame builds those.
-            let mut order: Vec<(u32, u32)> = (z0..z1)
-                .flat_map(|z| (x0..x1).map(move |x| (x, z)))
-                .collect();
-            let centre = |(x, z): (u32, u32)| {
-                (Vec2::new(x as f32 + 0.5, z as f32 + 0.5) * span - half - eye).length()
-            };
-            og_core::sort::sort_by(&mut order, |a, b| {
-                centre(*a).total_cmp(&centre(*b)).then(a.cmp(b))
-            });
-            for (cx, cz) in order {
-                // The chunk's rectangle in the terrain's space: past the reach, nothing.
-                let a = Vec2::new(cx as f32, cz as f32) * span - half;
-                let b = a + span;
-                if (eye.clamp(a, b) - eye).length() > reach {
-                    continue;
-                }
-                // The GPU's job for it (`None`: the CPU places it), which
-                // reads the level-0 tiles the GPU holds under its chain.
-                let plan = gpu.and_then(|_| {
-                    let (x, z) = (cx * CHUNK_CELLS, cz * CHUNK_CELLS);
-                    crate::scatter_place::plan(&crate::scatter_place::PlaceInput {
-                        model: turned,
-                        size: layout.size,
-                        layers: chain.clone(),
-                        cells: (
-                            x,
-                            z,
-                            CHUNK_CELLS.min(cells.x as u32 - x),
-                            CHUNK_CELLS.min(cells.y as u32 - z),
-                        ),
-                        waters: &frame_waters,
-                        clearings: &frame_clearings,
-                        index_count,
-                    })
-                });
-                // The GPU places it once it holds the level-0 tiles under
-                // the job's reach; until then (a sparse scatter's huge
-                // chunk reaching past the tiles the terrain wants) the CPU
-                // does, so no chunk in range is missing.
-                let gpu_under = plan.as_ref().and_then(|p| {
-                    terrain.level0_slots(di, &level0_under(&layout, p.reads.0, p.reads.1))
-                });
-                let plan = plan.filter(|_| gpu_under.is_some());
-                let cpu_under: Option<Vec<usize>> = match tiles {
-                    None => Some(Vec::new()),
-                    Some(tiles) => level0_under(&layout, a, b)
-                        .into_iter()
-                        .map(|i| tiles.get(&i).map(|t| Arc::as_ptr(t) as usize))
-                        .collect(),
+                // Each copy's place about the terrain, and the hashes taken from
+                // its bits (its shrink, the wind's phase), are the same bits
+                // wherever the terrain and the scene's origin are (`origin.rs`).
+                let placed_on = if at != Vec3::ZERO {
+                    let mut w = t.clone();
+                    w.transform = turned;
+                    std::borrow::Cow::Owned(w)
+                } else {
+                    std::borrow::Cow::Borrowed(t)
                 };
-                let key_of = |under: Vec<usize>, gpu: bool| ChunkKey {
-                    scatter: shared.clone(),
-                    under,
-                    chunk: (cx, cz),
-                    gpu,
+                let transform = turned.to_cols_array().map(f32::to_bits);
+                let layers: Vec<u32> = t
+                    .layers
+                    .iter()
+                    .flat_map(|l| {
+                        [
+                            l.slope[0],
+                            l.slope[1],
+                            l.slope_fade,
+                            l.altitude[0],
+                            l.altitude[1],
+                            l.altitude_fade,
+                            l.height_contrast,
+                        ]
+                    })
+                    .chain([t.height_blend])
+                    .map(f32::to_bits)
+                    .collect();
+                // Its chunks' shared key: the last frame's while it is the same.
+                let scatter_key = ScatterKey {
+                    data: di,
+                    revision: revisions[di],
+                    params,
+                    transform,
+                    layers,
+                    mesh: d.mesh.index(),
                 };
-                let gpu_key = gpu_under.map(|u| key_of(u, true));
-                let cpu_key = cpu_under.map(|u| key_of(u, false));
-                // A chunk already placed either way is kept: the CPU's and
-                // the GPU's copies are the same.
-                let cached = [&gpu_key, &cpu_key]
-                    .into_iter()
-                    .flatten()
-                    .find(|k| self.chunks.contains_key(*k))
+                let kept = self.shared[si]
+                    .as_ref()
+                    .filter(|k| *k.key == scatter_key)
                     .cloned();
-                let Some(key) = cached.or(gpu_key).or(cpu_key) else {
-                    continue;
+                let shared = match kept {
+                    Some(k) => k,
+                    None => {
+                        let k = SharedKey::new(scatter_key);
+                        self.shared[si] = Some(k.clone());
+                        k
+                    }
                 };
-                if let Some(c) = self.chunks.get_mut(&key) {
-                    c.used = self.frame;
-                    // A placed chunk's draw takes the mesh's index count.
-                    if let (Some(p), Some(b)) = (&mut c.placed, &c.buffer)
-                        && p.index_count != index_count
-                    {
-                        p.index_count = index_count;
-                        crate::traffic::write_buffer(
-                            queue,
-                            b,
-                            c.offset + crate::scatter_place::TAIL,
-                            bytemuck::bytes_of(&index_count),
-                        );
-                    }
-                    keys.push(key);
-                    continue;
-                }
-                if let (Some(plan), Some((k, arrayed, terrain_layout))) = (plan, gpu) {
-                    if streamed && !settle && gpu_budget == 0 {
-                        continue;
-                    }
+                let settle = !t.fade_in;
+                let streamed = matches!(source, TerrainSource::Stream { .. });
+                let tiles = match source {
+                    TerrainSource::Stream { tiles, .. } => Some(tiles),
+                    TerrainSource::Data(..) => None,
+                };
+                // Placed on the GPU (`TerrainScatter::gpu`) where compute runs
+                // and the terrain is drawn: its terrain draw, the waters from
+                // the frame and the scatters placed before it, then its own.
+                let gpu = self
+                    .place
+                    .as_ref()
+                    .filter(|_| s.gpu)
+                    .and_then(|_| {
+                        terrain_draws
+                            .iter()
+                            .position(|td| td.terrain() == d.terrain)
+                    })
+                    .and_then(|k| {
+                        let arrayed = terrain_draws[k].arrayed();
+                        Some((k, arrayed, terrain.group_layout(arrayed)?))
+                    });
+                // Its placement pipelines are made the first frame it is in the
+                // scene, as its draw pipelines are, not when its first chunk
+                // comes in reach: a cold driver compiles them for most of a
+                // second, a stall in the frame the camera reaches the scatter.
+                if let Some((_, arrayed, terrain_layout)) = gpu {
                     let place = self.place.as_mut().expect("planned with it");
-                    if !place.ready(device, terrain_layout, arrayed) {
+                    place.ready(device, terrain_layout, arrayed);
+                }
+                let frame_waters: Vec<(Mat4, Vec2)> = match gpu {
+                    Some(_) => scene
+                        .world
+                        .water
+                        .iter()
+                        .map(|w| {
+                            let half = if w.endless {
+                                Vec2::INFINITY
+                            } else {
+                                w.size * 0.5
+                            };
+                            (w.transform.inverse() * about, half)
+                        })
+                        .collect(),
+                    None => Vec::new(),
+                };
+                // The clearings in the frame's space, as the job's model.
+                let frame_clearings: Vec<(Mat4, Vec3)> = match gpu {
+                    Some(_) => scene
+                        .world
+                        .scatter_clearings
+                        .iter()
+                        .filter_map(|c| c.local())
+                        .map(|(m, half)| (m * about, half))
+                        .collect(),
+                    None => Vec::new(),
+                };
+                let chain: Vec<&TerrainScatter> = ctx.before.iter().chain([&s]).collect();
+                let mut keys = Vec::new();
+                // Nearest chunks first, so a budgeted frame builds those.
+                let mut order: Vec<(u32, u32)> = (z0..z1)
+                    .flat_map(|z| (x0..x1).map(move |x| (x, z)))
+                    .collect();
+                let centre = |(x, z): (u32, u32)| {
+                    (Vec2::new(x as f32 + 0.5, z as f32 + 0.5) * span - half - eye).length()
+                };
+                og_core::sort::sort_by(&mut order, |a, b| {
+                    centre(*a).total_cmp(&centre(*b)).then(a.cmp(b))
+                });
+                for (cx, cz) in order {
+                    // The chunk's rectangle in the terrain's space: past the reach, nothing.
+                    let a = Vec2::new(cx as f32, cz as f32) * span - half;
+                    let b = a + span;
+                    if (eye.clamp(a, b) - eye).length() > reach {
                         continue;
                     }
-                    gpu_budget = gpu_budget.saturating_sub(1);
+                    // The GPU's job for it (`None`: the CPU places it), which
+                    // reads the level-0 tiles the GPU holds under its chain.
+                    let plan = gpu.and_then(|_| {
+                        let (x, z) = (cx * CHUNK_CELLS, cz * CHUNK_CELLS);
+                        crate::scatter_place::plan(&crate::scatter_place::PlaceInput {
+                            model: turned,
+                            size: layout.size,
+                            layers: chain.clone(),
+                            cells: (
+                                x,
+                                z,
+                                CHUNK_CELLS.min(cells.x as u32 - x),
+                                CHUNK_CELLS.min(cells.y as u32 - z),
+                            ),
+                            waters: &frame_waters,
+                            clearings: &frame_clearings,
+                            index_count,
+                        })
+                    });
+                    // The GPU places it once it holds the level-0 tiles under
+                    // the job's reach; until then (a sparse scatter's huge
+                    // chunk reaching past the tiles the terrain wants) the CPU
+                    // does, so no chunk in range is missing.
+                    let gpu_under = plan.as_ref().and_then(|p| {
+                        terrain.level0_slots(di, &level0_under(&layout, p.reads.0, p.reads.1))
+                    });
+                    let plan = plan.filter(|_| gpu_under.is_some());
+                    let cpu_under: Option<Vec<usize>> = match tiles {
+                        None => Some(Vec::new()),
+                        Some(tiles) => level0_under(&layout, a, b)
+                            .into_iter()
+                            .map(|i| tiles.get(&i).map(|t| Arc::as_ptr(t) as usize))
+                            .collect(),
+                    };
+                    let key_of = |under: Vec<usize>, gpu: bool| ChunkKey {
+                        scatter: shared.clone(),
+                        under,
+                        chunk: (cx, cz),
+                        gpu,
+                    };
+                    let gpu_key = gpu_under.map(|u| key_of(u, true));
+                    let cpu_key = cpu_under.map(|u| key_of(u, false));
+                    // A chunk already placed either way is kept: the CPU's and
+                    // the GPU's copies are the same.
+                    let cached = [&gpu_key, &cpu_key]
+                        .into_iter()
+                        .flatten()
+                        .find(|k| self.chunks.contains_key(*k))
+                        .cloned();
+                    let Some(key) = cached.or(gpu_key).or(cpu_key) else {
+                        continue;
+                    };
+                    if let Some(c) = self.chunks.get_mut(&key) {
+                        c.used = self.frame;
+                        // A placed chunk's draw takes the mesh's index count.
+                        if let (Some(p), Some(b)) = (&mut c.placed, &c.buffer)
+                            && p.index_count != index_count
+                        {
+                            p.index_count = index_count;
+                            crate::traffic::write_buffer(
+                                queue,
+                                b,
+                                c.offset + crate::scatter_place::TAIL,
+                                bytemuck::bytes_of(&index_count),
+                            );
+                        }
+                        keys.push(key);
+                        continue;
+                    }
+                    if let (Some(plan), Some((k, arrayed, terrain_layout))) = (plan, gpu) {
+                        if streamed && !settle && gpu_budget == 0 {
+                            continue;
+                        }
+                        let place = self.place.as_mut().expect("planned with it");
+                        if !place.ready(device, terrain_layout, arrayed) {
+                            continue;
+                        }
+                        gpu_budget = gpu_budget.saturating_sub(1);
+                        self.built += 1;
+                        // Placement runs with compute, as the cull does.
+                        let cull = self.cull.as_mut().expect("with the placement");
+                        let slot = cull.alloc(device);
+                        let buffer = cull.chunks(slot).clone();
+                        let group = place.chunk_group(device, &buffer, slot.offset());
+                        place.push((k, arrayed), plan);
+                        // Its bounds: its rectangle over the data's height range.
+                        let (h0, h1) = source.range();
+                        let (center, radius) = crate::visibility::bounds::world_sphere(
+                            turned,
+                            Vec3::new(a.x, h0, a.y),
+                            Vec3::new(b.x.min(half.x), h1, b.y.min(half.y)),
+                        );
+                        let grow = mesh_r * s.scale[1].max(s.scale[0]);
+                        self.placed_chunks.push(key.clone());
+                        self.chunks.insert(
+                            key.clone(),
+                            Chunk {
+                                buffer: Some(buffer),
+                                offset: slot.offset(),
+                                slot: Some(slot),
+                                count: 0,
+                                placed: Some(Placed { group, index_count }),
+                                center,
+                                radius: radius + grow,
+                                used: self.frame,
+                            },
+                        );
+                        keys.push(key);
+                        continue;
+                    }
+                    if streamed && !settle && budget == 0 {
+                        continue;
+                    }
+                    let mut placed = Vec::new();
+                    let mut complete = true;
+                    let tile_ground;
+                    let ground: &dyn Ground = match source {
+                        TerrainSource::Data(d, ..) => d,
+                        TerrainSource::Stream { tiles, .. } => {
+                            tile_ground = TileGround { layout, tiles };
+                            &tile_ground
+                        }
+                    };
+                    'cells: for z in cz * CHUNK_CELLS..((cz + 1) * CHUNK_CELLS).min(cells.y as u32)
+                    {
+                        for x in cx * CHUNK_CELLS..((cx + 1) * CHUNK_CELLS).min(cells.x as u32) {
+                            match placed_on.copy_ruled(ground, &s, &ctx.before, &ctx, x, z) {
+                                None => {
+                                    complete = false;
+                                    break 'cells;
+                                }
+                                Some(Some((_, m, _))) => placed.push(m),
+                                Some(None) => {}
+                            }
+                        }
+                    }
+                    if !complete {
+                        continue;
+                    }
+                    budget = budget.saturating_sub(1);
                     self.built += 1;
-                    // Placement runs with compute, as the cull does.
-                    let cull = self.cull.as_mut().expect("with the placement");
-                    let slot = cull.alloc(device);
-                    let buffer = cull.chunks(slot).clone();
-                    let group = place.chunk_group(device, &buffer, slot.offset());
-                    place.push((k, arrayed), plan);
-                    // Its bounds: its rectangle over the data's height range.
-                    let (h0, h1) = source.range();
-                    let (center, radius) = crate::visibility::bounds::world_sphere(
-                        turned,
-                        Vec3::new(a.x, h0, a.y),
-                        Vec3::new(b.x.min(half.x), h1, b.y.min(half.y)),
-                    );
+                    let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+                    for m in &placed {
+                        let p = m.w_axis.truncate();
+                        lo = lo.min(p);
+                        hi = hi.max(p);
+                    }
                     let grow = mesh_r * s.scale[1].max(s.scale[0]);
-                    self.placed_chunks.push(key.clone());
+                    let (center, radius) = if placed.is_empty() {
+                        (Vec3::ZERO, 0.0)
+                    } else {
+                        ((lo + hi) * 0.5, (hi - lo).length() * 0.5 + grow)
+                    };
+                    let transforms: Vec<crate::instances::GpuTransform> =
+                        placed.iter().map(crate::instances::gpu_transform).collect();
+                    let contents: &[u8] = bytemuck::cast_slice(&transforms);
+                    // With the cull, a slot of its pool; without, its own buffer.
+                    let (buffer, slot) = match &mut self.cull {
+                        _ if transforms.is_empty() => (None, None),
+                        Some(cull) => {
+                            let slot = cull.alloc(device);
+                            let buffer = cull.chunks(slot).clone();
+                            crate::traffic::write_buffer(queue, &buffer, slot.offset(), contents);
+                            (Some(buffer), Some(slot))
+                        }
+                        None => {
+                            let desc = wgpu::util::BufferInitDescriptor {
+                                label: Some("scatter chunk"),
+                                contents,
+                                usage: wgpu::BufferUsages::VERTEX,
+                            };
+                            (Some(crate::buffer_init(device, queue, &desc)), None)
+                        }
+                    };
                     self.chunks.insert(
                         key.clone(),
                         Chunk {
-                            buffer: Some(buffer),
-                            offset: slot.offset(),
-                            slot: Some(slot),
-                            count: 0,
-                            placed: Some(Placed { group, index_count }),
+                            buffer,
+                            offset: slot.map_or(0, |s| s.offset()),
+                            slot,
+                            count: transforms.len() as u32,
+                            placed: None,
                             center,
-                            radius: radius + grow,
+                            radius,
                             used: self.frame,
                         },
                     );
                     keys.push(key);
-                    continue;
                 }
-                if streamed && !settle && budget == 0 {
-                    continue;
-                }
-                let mut placed = Vec::new();
-                let mut complete = true;
-                let tile_ground;
-                let ground: &dyn Ground = match source {
-                    TerrainSource::Data(d, ..) => d,
-                    TerrainSource::Stream { tiles, .. } => {
-                        tile_ground = TileGround { layout, tiles };
-                        &tile_ground
-                    }
-                };
-                'cells: for z in cz * CHUNK_CELLS..((cz + 1) * CHUNK_CELLS).min(cells.y as u32) {
-                    for x in cx * CHUNK_CELLS..((cx + 1) * CHUNK_CELLS).min(cells.x as u32) {
-                        match placed_on.copy_ruled(ground, &s, &ctx.before, &ctx, x, z) {
-                            None => {
-                                complete = false;
-                                break 'cells;
-                            }
-                            Some(Some((_, m, _))) => placed.push(m),
-                            Some(None) => {}
-                        }
-                    }
-                }
-                if !complete {
-                    continue;
-                }
-                budget = budget.saturating_sub(1);
-                self.built += 1;
-                let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-                for m in &placed {
-                    let p = m.w_axis.truncate();
-                    lo = lo.min(p);
-                    hi = hi.max(p);
-                }
-                let grow = mesh_r * s.scale[1].max(s.scale[0]);
-                let (center, radius) = if placed.is_empty() {
-                    (Vec3::ZERO, 0.0)
-                } else {
-                    ((lo + hi) * 0.5, (hi - lo).length() * 0.5 + grow)
-                };
-                let transforms: Vec<crate::instances::GpuTransform> =
-                    placed.iter().map(crate::instances::gpu_transform).collect();
-                let contents: &[u8] = bytemuck::cast_slice(&transforms);
-                // With the cull, a slot of its pool; without, its own buffer.
-                let (buffer, slot) = match &mut self.cull {
-                    _ if transforms.is_empty() => (None, None),
-                    Some(cull) => {
-                        let slot = cull.alloc(device);
-                        let buffer = cull.chunks(slot).clone();
-                        crate::traffic::write_buffer(queue, &buffer, slot.offset(), contents);
-                        (Some(buffer), Some(slot))
-                    }
-                    None => {
-                        let desc = wgpu::util::BufferInitDescriptor {
-                            label: Some("scatter chunk"),
-                            contents,
-                            usage: wgpu::BufferUsages::VERTEX,
-                        };
-                        (Some(crate::buffer_init(device, queue, &desc)), None)
-                    }
-                };
-                self.chunks.insert(
-                    key.clone(),
-                    Chunk {
-                        buffer,
-                        offset: slot.map_or(0, |s| s.offset()),
-                        slot,
-                        count: transforms.len() as u32,
-                        placed: None,
-                        center,
-                        radius,
-                        used: self.frame,
-                    },
-                );
-                keys.push(key);
-            }
+                (keys, s, at, t.transform, layout.size)
+            };
             // The wind: its lean on this scatter, and the furthest a copy
             // moves (the tip of the tallest at the top of a gust).
             // A trample map parts the copies by up to 1.2 of their height
@@ -865,9 +894,9 @@ impl ScatterRenderer {
                         id: d.id,
                         first_part: d.with.is_none(),
                         slot,
-                        to_terrain: t.transform.inverse(),
+                        to_terrain: frame.inverse(),
                         offset: at,
-                        extent: layout.size,
+                        extent,
                         copies: c.count,
                         placed: c.placed.is_some(),
                         index_count,
@@ -913,6 +942,9 @@ impl ScatterRenderer {
         }
         let frame = self.frame;
         self.retain_chunks(|_, c| frame - c.used < KEEP_FRAMES);
+        let sets = &scene.world.instance_sets;
+        self.instance_buckets
+            .retain(|_, (set, _)| sets.iter().any(|s| Arc::ptr_eq(s, set)));
         if let Some(place) = &mut self.place {
             place.upload(device, queue);
         }

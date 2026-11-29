@@ -197,6 +197,8 @@ pub(crate) struct State {
     pub physics_baked: IdMap<u64, Vec<u8>>,
     /// Every terrain's height field registered with physics, likewise.
     pub physics_heightfields: IdMap<u64, og_physics::HeightfieldDesc>,
+    /// Instance sets registered with physics (`bind/terrain/instances.rs`).
+    pub physics_instances: IdMap<u64, Vec<(u16, glam::Vec3, glam::Quat, glam::Vec3)>>,
     /// UI warnings already logged, so a repeated one is logged once.
     pub ui_warned: BTreeSet<String>,
     /// The UI's last frame answers (og.ui.frameViewport, frameTheme).

@@ -24,9 +24,13 @@ fn procedural_inputs_share_their_registry_value_and_typescript_contracts() {
             "scatter",
             "ScatterInput",
             json!({
-                "target": {"kind": "model", "asset": {"$ogRef": "base/model/gate"}},
-                "positions": [-2, 3, 7, 5, 11, -13], "quaternions": [0, 0, 0, 1, 0, 1, 0, 0],
-                "scales": [1, 2, 3, 4, 5, 6], "project": {"$ogRef": "base/terrain/north"}, "align": true
+                "kinds": [{"target": {"kind": "model", "asset": {"$ogRef": "base/model/gate"}}, "role": "collide",
+                    "collider": {"shape": "cylinder", "radius": 0.4, "height": 6}}],
+                "points": [{"kind": 0, "positions": [-2, 3, 7, 5, 11, -13], "quaternions": [0, 0, 0, 1, 0, 1, 0, 0],
+                    "scales": [1, 2, 3, 4, 5, 6]}],
+                "layers": [{"kind": 0, "radius": 4, "density": [{"field": "slope", "min": 0, "max": 30, "fade": 5}],
+                    "exclude": [{"mask": "layer2", "threshold": 0.5}]}],
+                "project": {"$ogRef": "base/terrain/north"}, "align": true
             }),
         ),
         (
@@ -102,8 +106,9 @@ fn procedural_inputs_share_their_registry_value_and_typescript_contracts() {
     let scatter = ScatterInput::schema()
         .decode(fixtures[0].2.clone())
         .unwrap();
-    assert_eq!(scatter.positions, [-2., 3., 7., 5., 11., -13.]);
-    assert_eq!(scatter.scales.unwrap(), [1., 2., 3., 4., 5., 6.]);
+    let points = &scatter.points.as_ref().unwrap()[0];
+    assert_eq!(points.positions, [-2., 3., 7., 5., 11., -13.]);
+    assert_eq!(points.scales.as_ref().unwrap(), &[1., 2., 3., 4., 5., 6.]);
     let tex = EffectTextureInput::schema().decode(texture()).unwrap();
     assert_eq!(tex.seed, 16777219);
     assert_eq!(tex.buoyancy, -0.3);
@@ -112,7 +117,7 @@ fn procedural_inputs_share_their_registry_value_and_typescript_contracts() {
     for (kind, pointer, wrong) in [
         (
             "scatter",
-            "/target",
+            "/kinds/0/target",
             json!({"kind": "sound", "asset": {"$ogRef": "base/sfx/a"}}),
         ),
         ("scatter", "/project", json!("base/terrain/north")),

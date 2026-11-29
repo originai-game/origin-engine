@@ -23,4 +23,4 @@ pub struct RoomKey {
 }
 ```
 
-<sub>Module `procgen` line 478</sub>
+<sub>Module `procgen` line 640</sub>

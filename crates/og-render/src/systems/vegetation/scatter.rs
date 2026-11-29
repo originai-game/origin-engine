@@ -51,6 +51,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 mod draw;
+mod instanced;
 mod pipelines;
 mod placement;
 mod prepare;
@@ -371,6 +372,22 @@ pub struct ScatterDraw {
     pub lods: [Option<(MeshHandle, f32)>; crate::scatter_cull::SCATTER_LEVELS - 1],
     /// Reparameterised levels' materials, otherwise `material`.
     pub lod_materials: [Option<MaterialHandle>; crate::scatter_cull::SCATTER_LEVELS - 1],
+    /// Copies from a cooked instance set in place of a placement over
+    /// `terrain` (which is then not read): each where the set put it.
+    pub instances: Option<ScatterInstances>,
+}
+
+/// A [`ScatterDraw`]'s copies from an instance set: its instances of
+/// `kind`, each its transform in the set (`og_render_data::instances`)
+/// from the set's origin, placed by `transform` in the scene's space. The
+/// scatter's distance, fade, sway, impostor and levels draw them; its
+/// placement rules do nothing.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ScatterInstances {
+    /// An index into [`crate::RenderScene`]'s `world.instance_sets`.
+    pub set: usize,
+    pub kind: u16,
+    pub transform: Mat4,
 }
 
 impl ScatterDraw {
@@ -393,7 +410,13 @@ impl ScatterDraw {
         for (i, d) in all.iter().enumerate() {
             if Self::placed_by(all, i) == i {
                 slot[i] = placing.len();
-                placing.push((d.terrain, d.scatter));
+                // A set's copies keep no footprint with a terrain's.
+                let terrain = if d.instances.is_some() {
+                    usize::MAX
+                } else {
+                    d.terrain
+                };
+                placing.push((terrain, d.scatter));
             }
         }
         for i in 0..all.len() {
@@ -829,6 +852,16 @@ pub(crate) struct ScatterRenderer {
     slots: u64,
     group: wgpu::BindGroup,
     chunks: HashMap<ChunkKey, Chunk>,
+    /// Each instance set's copies of a kind by chunk (`instanced.rs`), by
+    /// the set's pointer and the kind, the set kept so the pointer is not
+    /// reused while it is here.
+    instance_buckets: HashMap<
+        (usize, u16),
+        (
+            Arc<og_render_data::instances::InstanceSet>,
+            Arc<instanced::Buckets>,
+        ),
+    >,
     /// Per scatter (its index in the scene's), the [`SharedKey`] its
     /// chunks were last looked up by.
     shared: Vec<Option<SharedKey>>,

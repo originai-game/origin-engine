@@ -2915,6 +2915,667 @@ pub mod procgen {
         }
     }
 
+    /// `PlaceBand`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlaceBand {
+        pub field: u32,
+        pub min: f32,
+        pub max: f32,
+        pub fade: f32,
+    }
+
+    impl Default for PlaceBand {
+        fn default() -> Self {
+            Self {
+                field: Default::default(),
+                min: Default::default(),
+                max: Default::default(),
+                fade: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlaceBand {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                field: field(o, "field", d.field)?,
+                min: field(o, "min", d.min)?,
+                max: field(o, "max", d.max)?,
+                fade: field(o, "fade", d.fade)?,
+            })
+        }
+    }
+
+    impl FromWire for PlaceBand {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "field" => out.field = wire_field_over(r, "field", out.field)?,
+                    "min" => out.min = wire_field_over(r, "min", out.min)?,
+                    "max" => out.max = wire_field_over(r, "max", out.max)?,
+                    "fade" => out.fade = wire_field_over(r, "fade", out.fade)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlaceBand {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("field");
+            self.field.to_wire(w);
+            n += 1;
+            w.write_key("min");
+            self.min.to_wire(w);
+            n += 1;
+            w.write_key("max");
+            self.max.to_wire(w);
+            n += 1;
+            w.write_key("fade");
+            self.fade.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlaceBand {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlaceBand {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("field".into(), self.field.to_json());
+            o.insert("min".into(), self.min.to_json());
+            o.insert("max".into(), self.max.to_json());
+            o.insert("fade".into(), self.fade.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `PlaceExclusionKind`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum PlaceExclusionKind {
+        #[default]
+        Mask,
+        Circle,
+        Polygon,
+        Path,
+    }
+
+    impl PlaceExclusionKind {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["mask", "circle", "polygon", "path"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Mask, Self::Circle, Self::Polygon, Self::Path];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("PlaceExclusionKind", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for PlaceExclusionKind {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "PlaceExclusionKind", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for PlaceExclusionKind {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "PlaceExclusionKind", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for PlaceExclusionKind {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for PlaceExclusionKind {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `PlaceExclusion`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlaceExclusion {
+        pub kind: PlaceExclusionKind,
+        pub field: u32,
+        pub threshold: f32,
+        pub points: Vec<Vec2>,
+        pub size: f32,
+    }
+
+    impl Default for PlaceExclusion {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                field: Default::default(),
+                threshold: Default::default(),
+                points: Default::default(),
+                size: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlaceExclusion {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                field: field(o, "field", d.field)?,
+                threshold: field(o, "threshold", d.threshold)?,
+                points: field(o, "points", d.points)?,
+                size: field(o, "size", d.size)?,
+            })
+        }
+    }
+
+    impl FromWire for PlaceExclusion {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "field" => out.field = wire_field_over(r, "field", out.field)?,
+                    "threshold" => out.threshold = wire_field_over(r, "threshold", out.threshold)?,
+                    "points" => out.points = wire_field_over(r, "points", out.points)?,
+                    "size" => out.size = wire_field_over(r, "size", out.size)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlaceExclusion {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("field");
+            self.field.to_wire(w);
+            n += 1;
+            w.write_key("threshold");
+            self.threshold.to_wire(w);
+            n += 1;
+            w.write_key("points");
+            self.points.to_wire(w);
+            n += 1;
+            w.write_key("size");
+            self.size.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlaceExclusion {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlaceExclusion {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("field".into(), self.field.to_json());
+            o.insert("threshold".into(), self.threshold.to_json());
+            o.insert("points".into(), self.points.to_json());
+            o.insert("size".into(), self.size.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `PlaceLayer`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlaceLayer {
+        pub kind: u32,
+        pub tags: u32,
+        pub seed: u32,
+        pub density: Vec<PlaceBand>,
+        pub radius: f32,
+        pub max_radius: f32,
+        pub radius_field: Option<u32>,
+        pub rounds: u32,
+        pub priority: u32,
+        pub footprint: f32,
+        pub cluster_scale: f32,
+        pub cluster_threshold: f32,
+        pub exclude: Vec<PlaceExclusion>,
+        pub align: f32,
+        pub min_scale: f32,
+        pub max_scale: f32,
+    }
+
+    impl Default for PlaceLayer {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                tags: Default::default(),
+                seed: Default::default(),
+                density: Default::default(),
+                radius: 1.0_f32,
+                max_radius: Default::default(),
+                radius_field: Default::default(),
+                rounds: 8,
+                priority: Default::default(),
+                footprint: Default::default(),
+                cluster_scale: 8.0_f32,
+                cluster_threshold: Default::default(),
+                exclude: Default::default(),
+                align: Default::default(),
+                min_scale: 1.0_f32,
+                max_scale: 1.0_f32,
+            }
+        }
+    }
+
+    impl FromJson for PlaceLayer {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                tags: field(o, "tags", d.tags)?,
+                seed: field(o, "seed", d.seed)?,
+                density: field(o, "density", d.density)?,
+                radius: field(o, "radius", d.radius)?,
+                max_radius: field(o, "maxRadius", d.max_radius)?,
+                radius_field: field(o, "radiusField", d.radius_field)?,
+                rounds: field(o, "rounds", d.rounds)?,
+                priority: field(o, "priority", d.priority)?,
+                footprint: field(o, "footprint", d.footprint)?,
+                cluster_scale: field(o, "clusterScale", d.cluster_scale)?,
+                cluster_threshold: field(o, "clusterThreshold", d.cluster_threshold)?,
+                exclude: field(o, "exclude", d.exclude)?,
+                align: field(o, "align", d.align)?,
+                min_scale: field(o, "minScale", d.min_scale)?,
+                max_scale: field(o, "maxScale", d.max_scale)?,
+            })
+        }
+    }
+
+    impl FromWire for PlaceLayer {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "tags" => out.tags = wire_field_over(r, "tags", out.tags)?,
+                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
+                    "density" => out.density = wire_field_over(r, "density", out.density)?,
+                    "radius" => out.radius = wire_field_over(r, "radius", out.radius)?,
+                    "maxRadius" => out.max_radius = wire_field_over(r, "maxRadius", out.max_radius)?,
+                    "radiusField" => out.radius_field = wire_field_over(r, "radiusField", out.radius_field)?,
+                    "rounds" => out.rounds = wire_field_over(r, "rounds", out.rounds)?,
+                    "priority" => out.priority = wire_field_over(r, "priority", out.priority)?,
+                    "footprint" => out.footprint = wire_field_over(r, "footprint", out.footprint)?,
+                    "clusterScale" => out.cluster_scale = wire_field_over(r, "clusterScale", out.cluster_scale)?,
+                    "clusterThreshold" => out.cluster_threshold = wire_field_over(r, "clusterThreshold", out.cluster_threshold)?,
+                    "exclude" => out.exclude = wire_field_over(r, "exclude", out.exclude)?,
+                    "align" => out.align = wire_field_over(r, "align", out.align)?,
+                    "minScale" => out.min_scale = wire_field_over(r, "minScale", out.min_scale)?,
+                    "maxScale" => out.max_scale = wire_field_over(r, "maxScale", out.max_scale)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlaceLayer {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("tags");
+            self.tags.to_wire(w);
+            n += 1;
+            w.write_key("seed");
+            self.seed.to_wire(w);
+            n += 1;
+            w.write_key("density");
+            self.density.to_wire(w);
+            n += 1;
+            w.write_key("radius");
+            self.radius.to_wire(w);
+            n += 1;
+            w.write_key("maxRadius");
+            self.max_radius.to_wire(w);
+            n += 1;
+            w.write_key("radiusField");
+            self.radius_field.to_wire(w);
+            n += 1;
+            w.write_key("rounds");
+            self.rounds.to_wire(w);
+            n += 1;
+            w.write_key("priority");
+            self.priority.to_wire(w);
+            n += 1;
+            w.write_key("footprint");
+            self.footprint.to_wire(w);
+            n += 1;
+            w.write_key("clusterScale");
+            self.cluster_scale.to_wire(w);
+            n += 1;
+            w.write_key("clusterThreshold");
+            self.cluster_threshold.to_wire(w);
+            n += 1;
+            w.write_key("exclude");
+            self.exclude.to_wire(w);
+            n += 1;
+            w.write_key("align");
+            self.align.to_wire(w);
+            n += 1;
+            w.write_key("minScale");
+            self.min_scale.to_wire(w);
+            n += 1;
+            w.write_key("maxScale");
+            self.max_scale.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlaceLayer {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlaceLayer {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("tags".into(), self.tags.to_json());
+            o.insert("seed".into(), self.seed.to_json());
+            o.insert("density".into(), self.density.to_json());
+            o.insert("radius".into(), self.radius.to_json());
+            o.insert("maxRadius".into(), self.max_radius.to_json());
+            o.insert("radiusField".into(), self.radius_field.to_json());
+            o.insert("rounds".into(), self.rounds.to_json());
+            o.insert("priority".into(), self.priority.to_json());
+            o.insert("footprint".into(), self.footprint.to_json());
+            o.insert("clusterScale".into(), self.cluster_scale.to_json());
+            o.insert("clusterThreshold".into(), self.cluster_threshold.to_json());
+            o.insert("exclude".into(), self.exclude.to_json());
+            o.insert("align".into(), self.align.to_json());
+            o.insert("minScale".into(), self.min_scale.to_json());
+            o.insert("maxScale".into(), self.max_scale.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `PlaceDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlaceDesc {
+        pub spacing_x: f64,
+        pub spacing_z: f64,
+        pub start_x: f64,
+        pub start_z: f64,
+        pub columns: u32,
+        pub rows: u32,
+        pub halo: u32,
+        pub heights: Vec<f32>,
+        pub fields: Vec<f32>,
+        pub layers: Vec<PlaceLayer>,
+    }
+
+    impl Default for PlaceDesc {
+        fn default() -> Self {
+            Self {
+                spacing_x: 1.0_f64,
+                spacing_z: 1.0_f64,
+                start_x: Default::default(),
+                start_z: Default::default(),
+                columns: 2,
+                rows: 2,
+                halo: Default::default(),
+                heights: Default::default(),
+                fields: Default::default(),
+                layers: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlaceDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                spacing_x: field(o, "spacingX", d.spacing_x)?,
+                spacing_z: field(o, "spacingZ", d.spacing_z)?,
+                start_x: field(o, "startX", d.start_x)?,
+                start_z: field(o, "startZ", d.start_z)?,
+                columns: field(o, "columns", d.columns)?,
+                rows: field(o, "rows", d.rows)?,
+                halo: field(o, "halo", d.halo)?,
+                heights: field(o, "heights", d.heights)?,
+                fields: field(o, "fields", d.fields)?,
+                layers: field(o, "layers", d.layers)?,
+            })
+        }
+    }
+
+    impl FromWire for PlaceDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "spacingX" => out.spacing_x = wire_field_over(r, "spacingX", out.spacing_x)?,
+                    "spacingZ" => out.spacing_z = wire_field_over(r, "spacingZ", out.spacing_z)?,
+                    "startX" => out.start_x = wire_field_over(r, "startX", out.start_x)?,
+                    "startZ" => out.start_z = wire_field_over(r, "startZ", out.start_z)?,
+                    "columns" => out.columns = wire_field_over(r, "columns", out.columns)?,
+                    "rows" => out.rows = wire_field_over(r, "rows", out.rows)?,
+                    "halo" => out.halo = wire_field_over(r, "halo", out.halo)?,
+                    "heights" => out.heights = wire_field_over(r, "heights", out.heights)?,
+                    "fields" => out.fields = wire_field_over(r, "fields", out.fields)?,
+                    "layers" => out.layers = wire_field_over(r, "layers", out.layers)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlaceDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("spacingX");
+            self.spacing_x.to_wire(w);
+            n += 1;
+            w.write_key("spacingZ");
+            self.spacing_z.to_wire(w);
+            n += 1;
+            w.write_key("startX");
+            self.start_x.to_wire(w);
+            n += 1;
+            w.write_key("startZ");
+            self.start_z.to_wire(w);
+            n += 1;
+            w.write_key("columns");
+            self.columns.to_wire(w);
+            n += 1;
+            w.write_key("rows");
+            self.rows.to_wire(w);
+            n += 1;
+            w.write_key("halo");
+            self.halo.to_wire(w);
+            n += 1;
+            w.write_key("heights");
+            write_typed_f32(w, &self.heights);
+            n += 1;
+            w.write_key("fields");
+            write_typed_f32(w, &self.fields);
+            n += 1;
+            w.write_key("layers");
+            self.layers.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlaceDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlaceDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("spacingX".into(), self.spacing_x.to_json());
+            o.insert("spacingZ".into(), self.spacing_z.to_json());
+            o.insert("startX".into(), self.start_x.to_json());
+            o.insert("startZ".into(), self.start_z.to_json());
+            o.insert("columns".into(), self.columns.to_json());
+            o.insert("rows".into(), self.rows.to_json());
+            o.insert("halo".into(), self.halo.to_json());
+            o.insert("heights".into(), self.heights.to_json());
+            o.insert("fields".into(), self.fields.to_json());
+            o.insert("layers".into(), self.layers.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `PlaceResult`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlaceResult {
+        pub instances: Vec<u8>,
+        pub count: u32,
+        pub reach: f64,
+    }
+
+    impl Default for PlaceResult {
+        fn default() -> Self {
+            Self {
+                instances: Default::default(),
+                count: Default::default(),
+                reach: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlaceResult {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                instances: field(o, "instances", d.instances)?,
+                count: field(o, "count", d.count)?,
+                reach: field(o, "reach", d.reach)?,
+            })
+        }
+    }
+
+    impl FromWire for PlaceResult {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "instances" => out.instances = wire_field_over(r, "instances", out.instances)?,
+                    "count" => out.count = wire_field_over(r, "count", out.count)?,
+                    "reach" => out.reach = wire_field_over(r, "reach", out.reach)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlaceResult {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("instances");
+            write_typed_u8(w, &self.instances);
+            n += 1;
+            w.write_key("count");
+            self.count.to_wire(w);
+            n += 1;
+            w.write_key("reach");
+            self.reach.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlaceResult {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlaceResult {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("instances".into(), self.instances.to_json());
+            o.insert("count".into(), self.count.to_json());
+            o.insert("reach".into(), self.reach.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `CellRect`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct CellRect {
@@ -67223,6 +67884,8 @@ pub mod record {
             pub solver_layers: u32,
             pub solver_mask: u32,
             pub enabled: bool,
+            pub instances: u64,
+            pub instance_kind: u32,
         }
 
         impl Default for Collider {
@@ -67247,6 +67910,8 @@ pub mod record {
                     solver_layers: Default::default(),
                     solver_mask: Default::default(),
                     enabled: true,
+                    instances: Default::default(),
+                    instance_kind: Default::default(),
                 }
             }
         }
@@ -67277,6 +67942,8 @@ pub mod record {
                     solver_layers: field(o, "solverLayers", d.solver_layers)?,
                     solver_mask: field(o, "solverMask", d.solver_mask)?,
                     enabled: field(o, "enabled", d.enabled)?,
+                    instances: field(o, "instances", d.instances)?,
+                    instance_kind: field(o, "instanceKind", d.instance_kind)?,
                 })
             }
         }
@@ -67308,6 +67975,8 @@ pub mod record {
                         "solverLayers" => out.solver_layers = wire_field_over(r, "solverLayers", out.solver_layers)?,
                         "solverMask" => out.solver_mask = wire_field_over(r, "solverMask", out.solver_mask)?,
                         "enabled" => out.enabled = wire_field_over(r, "enabled", out.enabled)?,
+                        "instances" => out.instances = wire_field_over(r, "instances", out.instances)?,
+                        "instanceKind" => out.instance_kind = wire_field_over(r, "instanceKind", out.instance_kind)?,
                         _ => r.skip_value()?,
                     }
                 }
@@ -75499,6 +76168,8 @@ pub mod record {
             pub density_map: u64,
             pub gpu_placement: bool,
             pub model: u64,
+            pub instances: u64,
+            pub kind: u32,
         }
 
         impl Default for TerrainScatter {
@@ -75527,6 +76198,8 @@ pub mod record {
                     density_map: Default::default(),
                     gpu_placement: true,
                     model: Default::default(),
+                    instances: Default::default(),
+                    kind: Default::default(),
                 }
             }
         }
@@ -75561,6 +76234,8 @@ pub mod record {
                     density_map: field(o, "densityMap", d.density_map)?,
                     gpu_placement: field(o, "gpuPlacement", d.gpu_placement)?,
                     model: field(o, "model", d.model)?,
+                    instances: field(o, "instances", d.instances)?,
+                    kind: field(o, "kind", d.kind)?,
                 })
             }
         }
@@ -75596,6 +76271,8 @@ pub mod record {
                         "densityMap" => out.density_map = wire_field_over(r, "densityMap", out.density_map)?,
                         "gpuPlacement" => out.gpu_placement = wire_field_over(r, "gpuPlacement", out.gpu_placement)?,
                         "model" => out.model = wire_field_over(r, "model", out.model)?,
+                        "instances" => out.instances = wire_field_over(r, "instances", out.instances)?,
+                        "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
                         _ => r.skip_value()?,
                     }
                 }

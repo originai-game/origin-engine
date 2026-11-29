@@ -315,6 +315,8 @@ export interface HostAbi<A, V> {
   og_procgen_noise_grid(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.poissonDisk` */
   og_procgen_poisson_disk(desc: Uint8Array | undefined): Uint8Array;
+  /** `og.procgen.place` */
+  og_procgen_place(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.bsp` */
   og_procgen_bsp(desc: Uint8Array | undefined): Uint8Array;
   /** `og.procgen.wfc` */
@@ -1527,6 +1529,7 @@ export const SYMBOLS: readonly string[] = [
   "og_procgen_worley",
   "og_procgen_noise_grid",
   "og_procgen_poisson_disk",
+  "og_procgen_place",
   "og_procgen_bsp",
   "og_procgen_wfc",
   "og_procgen_caves",

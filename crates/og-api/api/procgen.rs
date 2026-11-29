@@ -226,6 +226,168 @@ pub fn poissonDisk(
 ) -> Result<List<Vector2>> {
 }
 
+/// A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end.
+pub struct PlaceBand {
+    /// The field: its index in PlaceDesc.fields.
+    pub field: u32,
+    /// Where the band starts.
+    pub min: f32,
+    /// Where it ends.
+    pub max: f32,
+    /// How far past either end it fades out; 0 is a hard edge.
+    #[og::min(0)]
+    pub fade: f32,
+}
+
+/// What a PlaceExclusion keeps clear.
+pub enum PlaceExclusionKind {
+    /// Where the field `field` is at least `threshold` (a mask the game painted or computed).
+    mask,
+    /// Within `size` metres of points[0].
+    circle,
+    /// Inside the polygon `points` (even-odd; at least three).
+    polygon,
+    /// Within size / 2 of the polyline `points` (a road, a river; at least two).
+    path,
+}
+
+/// Where a PlaceLayer places nothing. Points are world x and z (a Vector2's y is z), in metres.
+pub struct PlaceExclusion {
+    /// What it keeps clear.
+    pub kind: PlaceExclusionKind,
+    /// mask: the field, its index in PlaceDesc.fields.
+    pub field: u32,
+    /// mask: clear where the field is at least this.
+    pub threshold: f32,
+    /// circle: its centre; polygon: its corners; path: its points.
+    pub points: List<Vector2>,
+    /// circle: its radius; path: its width.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub size: f32,
+}
+
+/// One species for og.procgen.place: what it places and by which rules. Every number is the game's; a zero leaves its rule off.
+pub struct PlaceLayer {
+    /// Its instances' kind, 0 to 65535: what the game draws, collides with or spawns for them.
+    #[og::max(65535)]
+    pub kind: u32,
+    /// Bits every one of its instances carries.
+    pub tags: u32,
+    /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("pines").seed`.
+    pub seed: u32,
+    /// Its density, the product of these bands (none: 1 everywhere): a candidate is kept with that probability, so 1 fills as tight as the radius allows.
+    pub density: List<PlaceBand>,
+    /// The least distance between two of its instances (two keep apart by the larger of theirs).
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// The least distance where radiusField is 1, radius where it is 0; 0: radius everywhere. At least radius.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub maxRadius: f32,
+    /// The field (its index in PlaceDesc.fields, 0 to 1) that moves the least distance from radius to maxRadius.
+    pub radiusField: Option<u32>,
+    /// Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk.
+    #[og::default(8)]
+    #[og::min(1)]
+    #[og::max(64)]
+    pub rounds: u32,
+    /// Layers of a higher priority are placed first; equal priorities in list order.
+    pub priority: u32,
+    /// How far its instances keep from those of every layer placed before it: the larger of the two footprints (trees placed first keep rocks from their trunks).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub footprint: f32,
+    /// The size of the patches clusterThreshold gathers instances into.
+    #[og::default(8)]
+    #[og::min(0.1)]
+    #[og::unit(m)]
+    pub clusterScale: f32,
+    /// Gathers its instances into patches, as og.TerrainScatter.noiseThreshold does: kept only where a smooth noise of clusterScale patches (0 to 1, about half of it past 0.5) rises past this, thinning over a short band at the edge. 0: everywhere.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub clusterThreshold: f32,
+    /// Where it places nothing.
+    pub exclude: List<PlaceExclusion>,
+    /// How far its instances lean with the ground: 0 upright, 1 along its normal.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub align: f32,
+    /// The smallest instance's uniform scale.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub minScale: f32,
+    /// The largest instance's uniform scale.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub maxScale: f32,
+}
+
+/// Instances placed by rules over a rectangle of the world's sample lattice: trees on gentle grass, rocks off the road. Sample [i, j] stands at (i · spacingX, j · spacingZ) metres; fields hold one value per sample of the rectangle and its halo. Candidates come from a grid fixed to the world, so a tile whose halo · spacing reaches at least the sum over its layers of 2 · rounds · (the larger radius + footprint) (PlaceResult.reach) places what its neighbours and any larger rectangle place, exactly. The same kernel places `file.scatter` layers in the cook.
+#[og::desc]
+pub struct PlaceDesc {
+    /// Metres between samples along x.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub spacingX: f64,
+    /// Metres between samples along z.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub spacingZ: f64,
+    /// The lattice column of the rectangle's first sample.
+    pub startX: f64,
+    /// The lattice row of the rectangle's first sample.
+    pub startZ: f64,
+    /// Samples along x, its halo not included.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(8193)]
+    pub columns: u32,
+    /// Samples along z, its halo not included.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(8193)]
+    pub rows: u32,
+    /// Samples beyond the rectangle on every side, which a neighbour owns.
+    #[og::max(4096)]
+    pub halo: u32,
+    /// The ground's height at each sample, (columns + 2 · halo) × (rows + 2 · halo), rows from -z, each from -x; instances stand on it and lean with its normal. Empty: y = 0, upright.
+    pub heights: Float32Array,
+    /// The fields bands, radiusField and masks read, each as many samples as heights, one after another.
+    pub fields: Float32Array,
+    /// The species, placed by priority.
+    pub layers: List<PlaceLayer>,
+}
+
+/// What og.procgen.place placed. Each instance is 32 bytes, little-endian: position as three f32, metres from (startX · spacingX, 0, startZ · spacingZ); rotation as a unit quaternion x, y, z, w in four i16, each round(q · 32767); scale x, y, z as three IEEE half floats; kind as a u16; tags as a u32. `file.scatter` cooks its instances in the same layout.
+pub struct PlaceResult {
+    /// The instances the rectangle owns (from its first sample up to, not including, its last along each axis), layer by layer in placement order.
+    pub instances: Uint8Array,
+    /// How many.
+    pub count: u32,
+    /// How far from an instance its decision reads, in metres: a halo at least this wide is seamless.
+    pub reach: f64,
+}
+
+/// Instances placed by rules (density from fields, variable-radius Poisson, species by priority and footprint, clusters, exclusions, alignment to the ground), seamless across tiles with a halo.
+#[og::aliases(
+    "place trees, scatter by rules, procedural placement, foliage placement, species, biome scatter, PCG, Houdini scatter, density map, exclusion zones, forest"
+)]
+#[og::returns(
+    "Refused for a field or height array of the wrong size, a band, radiusField or mask naming no field, a radius not above 0 or a maxRadius below it, a polygon under three points or a path under two, or a radius so small one layer needs more than 16,777,216 candidate cells."
+)]
+pub fn place(
+    /// The rectangle, its fields and the layers.
+    desc: PlaceDesc,
+) -> Result<PlaceResult> {
+}
+
 /// A rectangle of grid cells: column x, row y (from the top), width and height in cells.
 pub struct CellRect {
     /// The left column.

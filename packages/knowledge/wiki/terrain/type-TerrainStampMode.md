@@ -25,4 +25,4 @@ pub enum TerrainStampMode {
 }
 ```
 
-<sub>Module `terrain` line 44</sub>
+<sub>Module `terrain` line 52</sub>

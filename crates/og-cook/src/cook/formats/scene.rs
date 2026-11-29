@@ -13,7 +13,7 @@ use std::sync::Arc;
 mod input;
 mod scatter;
 pub use input::{Document, SourceSite};
-pub(crate) use scatter::expand;
+pub(crate) use scatter::{INSTANCES, expand, placement};
 
 /// Direct placements plus those inherited from every reached prefab.
 pub fn subscenes(doc: &Document, documents: &BTreeMap<String, Arc<Document>>) -> Vec<String> {
@@ -476,8 +476,33 @@ fn plan_scene<'a>(
         st,
         Box::new(SceneJob(s)),
     ));
+    if let Some(set) = &doc.instances {
+        let st = stamp(&[Area::Scene], &[b"instance-set", &hash, set.as_slice()]);
+        outs.push((
+            format!("{}#{}", s.rel, scatter::INSTANCES),
+            format::InstanceSet::NAME,
+            st,
+            Box::new(InstancesJob(set.clone())),
+        ));
+    }
     if s.kind == &SCENE {
         super::hlod::plan(cx, state, s, doc, outs);
+    }
+}
+
+/// A scatter's instance set into its `og.InstanceSet` blob.
+struct InstancesJob(std::sync::Arc<Vec<u8>>);
+impl Job for InstancesJob {
+    fn cook(&self, p: &Planned, _: &Exec) -> Result<(Vec<u8>, Vec<String>), CookError> {
+        let count = (self.0.len().saturating_sub(28) / 32) as u32;
+        let mut w = BlobWriter::new(format::InstanceSet::type_hash(), p.stamp);
+        w.table(
+            "meta",
+            &[format::InstanceSetMeta { count }],
+            row_hash::<format::InstanceSetMeta>(),
+        )
+        .raw("set", self.0.to_vec(), 8);
+        Ok((w.finish(), vec![format!("{count} instances")]))
     }
 }
 

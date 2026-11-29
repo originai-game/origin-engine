@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { og, type CaveDesc, type FractureDesc, type HeightmapDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainVolume } from "@origingame/engine";
+import { og, type CaveDesc, type FractureDesc, type HeightmapDesc, type PlaceDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainVolume } from "@origingame/engine";
 import { createEngine, type Engine, type GameToken } from "../../src/runtime.ts";
 import { readConfig } from "../../shell/page.ts";
 
@@ -138,6 +138,8 @@ if (which === "startup") {
   out.picks = picks;
   out.hash = engine.hash();
 } else if (which === "procgen") {
+  type Noise = { seed: number; frequency: number; amplitude?: number };
+  type PlacePin = Omit<PlaceDesc, "heights" | "fields"> & { heights: Noise; fields: Noise[]; columns: number; rows: number; halo: number; spacingX: number; spacingZ: number; startX: number; startZ: number };
   // One scenario for repeatability and cross-host comparisons. Only the
   // independent og.Rng vectors remain pinned in core.test.ts; generated
   // worlds need not match older engine versions.
@@ -145,6 +147,7 @@ if (which === "startup") {
     noise: { seed: number; octaves: number; frequency: number; grid: { width: number; height: number; x: number; y: number; step: number; z: number } };
     poisson: { seed: number; width: number; height: number; radius: number; attempts: number; maxPoints: number };
     bsp: { seed: number };
+    place: PlacePin;
     heightmap: { generated: HeightmapDesc; processed: HeightmapDesc };
     terrainVolume: { subdivide: number; step: number; volumes: TerrainVolume[] };
     plants: PlantDesc[];
@@ -194,6 +197,23 @@ if (which === "startup") {
     throw new Error("the 2D pin must find several cave regions, two doors in a solvable room graph and several patterns");
   }
   const poisson = must(og.procgen.poissonDisk({ ...pin.poisson }));
+  // Rule-based placement over noise fields on a haloed lattice tile: every
+  // stage (density bands, variable radius, priority and footprint,
+  // clusters, exclusions, alignment) and the 32-byte instances.
+  const lattice = (n: Noise): Float32Array => {
+    const { columns, rows, halo, spacingX, spacingZ, startX, startZ } = pin.place;
+    return must(og.procgen.noiseGrid({
+      noise: { seed: n.seed, kind: "perlin", octaves: 3, frequency: n.frequency },
+      width: columns + 2 * halo, height: rows + 2 * halo, x: (startX - halo) * spacingX, y: (startZ - halo) * spacingZ, step: spacingX,
+    })).map((v) => v * (n.amplitude ?? 1));
+  };
+  const { heights: heightNoise, fields: fieldNoise, ...place } = pin.place;
+  const placed = must(og.procgen.place({
+    ...place,
+    heights: lattice(heightNoise),
+    fields: Float32Array.from(fieldNoise.flatMap((n) => Array.from(lattice(n)))),
+  }));
+  if (placed.count < 50 || placed.instances.length !== placed.count * 32) throw new Error("the place pin must place 32-byte instances");
   // The terrain generator og cook shares: noise, island mask, erosion,
   // thermal, terraces, shore, rivers and biomes; then the same stages over
   // that field as authored heights, with a border kept and a channel carved.
@@ -245,6 +265,7 @@ if (which === "startup") {
     simplex2: fnv(f32s(grid("simplex", false))),
     simplex3: fnv(f32s(grid("simplex", true))),
     poisson: fnv(f32s(poisson.flatMap((p) => [p.x, p.y]))),
+    place: fnv(placed.instances),
     bsp: fnv(must(og.procgen.bsp({ seed: pin.bsp.seed })).cells),
     wfc: fnv(wfcBytes),
     wfcChunked: fnv(u32s(Array.from(wfcChunked.tiles, (t, i) => t * 4 + wfcChunked.rotations[i]!))),

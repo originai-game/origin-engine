@@ -33,7 +33,7 @@ pub fn caves(
 }
 ```
 
-<sub>Module `procgen` line 437</sub>
+<sub>Module `procgen` line 599</sub>
 #### Example: `content/tiles/caves.ts`
 
 A worked example `og api gen` cooks: `base/tiles/caves` (tilemap, 1 cooked output).

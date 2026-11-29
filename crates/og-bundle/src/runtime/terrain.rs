@@ -323,6 +323,22 @@ impl CookedTerrain {
 impl Bundle {
     /// Reads a terrain blob: its layout, layers and settings, and its tiles
     /// still compressed (each checked to lie inside the blob).
+    /// A cooked instance set (`og.InstanceSet`).
+    pub fn instance_set(
+        &self,
+        id: &str,
+        bytes: &[u8],
+    ) -> Result<og_render_data::instances::InstanceSet, LoadError> {
+        let blob = self.blob::<format::InstanceSet>(id, bytes)?;
+        let m = one::<format::InstanceSetMeta>(&blob)?;
+        let set = og_render_data::instances::InstanceSet::decode(blob.raw("set")?)
+            .map_err(|e| invalid(&blob, e))?;
+        if set.instances.len() != m.count as usize {
+            return Err(invalid(&blob, "the set's count is not its meta's"));
+        }
+        Ok(set)
+    }
+
     pub fn terrain(&self, id: &str, bytes: &[u8]) -> Result<CookedTerrain, LoadError> {
         let blob = self.blob::<format::Terrain>(id, bytes)?;
         let m = one::<format::TerrainMeta>(&blob)?;

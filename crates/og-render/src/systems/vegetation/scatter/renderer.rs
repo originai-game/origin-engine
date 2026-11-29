@@ -158,6 +158,7 @@ impl ScatterRenderer {
             slots: 4,
             group,
             chunks: HashMap::new(),
+            instance_buckets: HashMap::new(),
             shared: Vec::new(),
             stood: Vec::new(),
             frame: 0,

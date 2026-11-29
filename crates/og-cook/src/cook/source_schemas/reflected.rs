@@ -309,6 +309,7 @@ fn content_kinds(column: &str) -> Option<&'static [&'static str]> {
         "FlipbookSheet" => &["flipbook"],
         "VfxAsset" => &["vfx"],
         "TerrainData" => &["terrain"],
+        "InstanceSet" => &["instances"],
         "Video" => &["video"],
         "TilemapAsset" => &["tilemap"],
         "TimelineAsset" => &["timeline"],

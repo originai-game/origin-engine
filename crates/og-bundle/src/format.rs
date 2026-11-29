@@ -231,6 +231,7 @@ fn kinds() -> &'static [(&'static str, u64)] {
             Hlod,
             Lightmap,
             Terrain,
+            InstanceSet,
             EnvironmentMap,
             StreamPack,
         )

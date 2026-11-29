@@ -218,7 +218,7 @@ pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview
             }));
         }
     }
-    let scatters = scatters(&made, &id, &field)?;
+    let scatters = scatters(&made, &id)?;
     if !scatters.is_empty() {
         main.push(Image {
             file: "scatter.png".into(),
@@ -602,19 +602,9 @@ impl Scatter {
 }
 
 /// The scatters of `made` that project onto `terrain`, their points
-/// placed on `field` as the cook places them.
-fn scatters(
-    made: &crate::cook::Authored,
-    terrain: &str,
-    field: &Field,
-) -> Result<Vec<Scatter>, String> {
+/// placed as the cook places them.
+fn scatters(made: &crate::cook::Authored, terrain: &str) -> Result<Vec<Scatter>, String> {
     use crate::cook::source_schemas::procedural::ScatterTarget;
-    let sampler = og_render_data::terrain::TerrainSampler {
-        size: glam::Vec2::from_array(field.size),
-        columns: field.columns,
-        rows: field.rows,
-        sample: |c, r| field.heights[(r * field.columns + c) as usize],
-    };
     let mut out = Vec::new();
     for s in &made.sources {
         if made
@@ -633,31 +623,30 @@ fn scatters(
         if made.content.outputs[&project.id].asset != terrain {
             continue;
         }
-        let target = match &input.target {
-            ScatterTarget::Model { asset } | ScatterTarget::Prefab { asset } => asset.id.clone(),
-        };
-        let mut scatter = Scatter {
+        let target = input
+            .kinds
+            .iter()
+            .map(|k| match &k.target {
+                ScatterTarget::Model { asset } | ScatterTarget::Prefab { asset } => {
+                    asset.id.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let placed = crate::cook::formats::scene::placement(s, &made.content)?;
+        let scatter = Scatter {
             id: s.rel.clone(),
             target,
-            points: Vec::new(),
-            outside: 0,
-            holes: 0,
+            points: placed
+                .set
+                .instances
+                .iter()
+                .map(|i| [i.position[0], i.position[2]])
+                .chain(placed.entities.iter().map(|e| [e.1.x, e.1.z]))
+                .collect(),
+            outside: placed.outside.len(),
+            holes: placed.holes.len(),
         };
-        for p in input.positions.as_chunks::<3>().0 {
-            let xz = glam::Vec2::new(p[0], p[2]);
-            match sampler.cell_of(xz) {
-                None => scatter.outside += 1,
-                Some((c, r))
-                    if field
-                        .holes
-                        .as_ref()
-                        .is_some_and(|h| h[(r * (field.columns - 1) + c) as usize] != 0) =>
-                {
-                    scatter.holes += 1
-                }
-                Some(_) => scatter.points.push([p[0], p[2]]),
-            }
-        }
         out.push(scatter);
     }
     Ok(out)

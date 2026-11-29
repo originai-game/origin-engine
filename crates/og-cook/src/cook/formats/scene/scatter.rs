@@ -1,92 +1,533 @@
-//! Native point declarations become scene instances against the same terrain
-//! surface used by the terrain writer and navigation baker.
+//! A scatter's copies: its points and the copies its layers place by rules
+//! (og-worldgen's place stages, the kernel of og.procgen.place) over the
+//! projected terrain's cooked surface or a flat area. Drawn and colliding
+//! kinds cook to one instance set (`<id>#instances`, 32 bytes a copy) that
+//! an entity per kind draws (og.TerrainScatter) and collides with
+//! (og.Collider); an entity kind's copies are scene entities.
 use super::{Document, Source};
 use crate::cook::{
     source_content::Graph,
-    source_schemas::procedural::{ScatterInput, ScatterTarget},
+    source_schemas::procedural::{
+        ScatterCollider, ScatterField, ScatterInput, ScatterLayer, ScatterRole, ScatterShape,
+        ScatterTarget,
+    },
     systems::terrain,
 };
 use glam::{Quat, Vec2, Vec3};
+use og_render_data::instances::{Instance, InstanceSet};
+use og_worldgen::place::{self, Band, Cluster, Exclusion, Ground, Layer};
+use og_worldgen::{Field, Lattice, Region};
 use serde_json::json;
 
-fn make(s: &Source, graph: &Graph) -> Result<Document, String> {
-    let points: ScatterInput = s.input()?;
-    let (model, asset) = match &points.target {
-        ScatterTarget::Model { asset } => (true, &asset.id),
-        ScatterTarget::Prefab { asset } => (false, &asset.id),
+/// The derived output that holds a scatter's instance set.
+pub(crate) const INSTANCES: &str = "instances";
+
+/// Where a scatter's copies are, before they are written.
+pub(crate) struct Placement {
+    /// The drawn and colliding kinds' copies, in the terrain's (or the
+    /// area's) frame, its origin the centre.
+    pub set: InstanceSet,
+    /// The entity kinds' copies: kind, position, rotation, scale.
+    pub entities: Vec<(u32, Vec3, Quat, Vec3)>,
+    /// Points (by their index among all points) outside the projected
+    /// terrain, and in its holes.
+    pub outside: Vec<usize>,
+    pub holes: Vec<usize>,
+}
+
+/// The flat or projected ground layers are placed over, its samples on a
+/// lattice from the ground's (-x, -z) corner, `half` metres from its centre.
+struct Ground2 {
+    lattice: Lattice,
+    region: Region,
+    half: [f64; 2],
+    height: Field<f32>,
+    /// Degrees from level at each sample.
+    slope: Field<f32>,
+    /// Each terrain layer's control weight (0 to 1), when it has a control map.
+    weights: Vec<Field<f32>>,
+    holes: Option<(u32, Vec<u8>)>,
+}
+
+impl Ground2 {
+    fn of(field: &terrain::Field) -> Ground2 {
+        let (columns, rows) = (field.columns, field.rows);
+        let spacing = [
+            f64::from(field.size[0]) / f64::from(columns - 1).max(1.0),
+            f64::from(field.size[1]) / f64::from(rows - 1).max(1.0),
+        ];
+        let region = Region {
+            start: [0, 0],
+            size: [columns, rows],
+            halo: 0,
+        };
+        let height = Field {
+            region,
+            data: field.heights.clone(),
+        };
+        let weights = field.control.as_ref().map_or(Vec::new(), |control| {
+            let pages = control.pages() as usize;
+            let (w, h) = (control.width as usize, control.height as usize);
+            (0..pages * 4)
+                .map(|layer| {
+                    let (page, channel) = (layer / 4, layer % 4);
+                    Field::from_fn(region, |c, r| {
+                        let x = (c * (w - 1)) / (columns as usize - 1).max(1);
+                        let z = (r * (h - 1)) / (rows as usize - 1).max(1);
+                        f32::from(control.rgba[((page * h + z) * w + x) * 4 + channel]) / 255.0
+                    })
+                })
+                .collect()
+        });
+        Ground2::with(
+            spacing,
+            region,
+            height,
+            weights,
+            field.holes.clone().map(|h| (columns - 1, h)),
+        )
+    }
+
+    fn flat(area: [f32; 2], spacing: f32) -> Ground2 {
+        let n = |a: f32| ((f64::from(a) / f64::from(spacing)).ceil() as u32).max(1) + 1;
+        let (columns, rows) = (n(area[0]), n(area[1]));
+        let spacing = [
+            f64::from(area[0]) / f64::from(columns - 1),
+            f64::from(area[1]) / f64::from(rows - 1),
+        ];
+        let region = Region {
+            start: [0, 0],
+            size: [columns, rows],
+            halo: 0,
+        };
+        Ground2::with(
+            spacing,
+            region,
+            Field::from_fn(region, |_, _| 0.0),
+            Vec::new(),
+            None,
+        )
+    }
+
+    fn with(
+        spacing: [f64; 2],
+        region: Region,
+        height: Field<f32>,
+        weights: Vec<Field<f32>>,
+        holes: Option<(u32, Vec<u8>)>,
+    ) -> Ground2 {
+        let (columns, rows) = (region.columns(), region.rows());
+        let slope = Field::from_fn(region, |c, r| {
+            let at = |c: usize, r: usize| height.at(c, r);
+            let (c0, c1) = (c.saturating_sub(1), (c + 1).min(columns - 1));
+            let (r0, r1) = (r.saturating_sub(1), (r + 1).min(rows - 1));
+            let dx = (at(c1, r) - at(c0, r)) / ((c1 - c0).max(1) as f64 * spacing[0]) as f32;
+            let dz = (at(c, r1) - at(c, r0)) / ((r1 - r0).max(1) as f64 * spacing[1]) as f32;
+            (dx * dx + dz * dz).sqrt().atan().to_degrees()
+        });
+        Ground2 {
+            lattice: Lattice { spacing },
+            region,
+            half: [
+                spacing[0] * (columns - 1) as f64 * 0.5,
+                spacing[1] * (rows - 1) as f64 * 0.5,
+            ],
+            height,
+            slope,
+            weights,
+            holes,
+        }
+    }
+
+    fn field(&self, f: &ScatterField) -> Result<&Field<f32>, String> {
+        let layer = match f {
+            ScatterField::Height => return Ok(&self.height),
+            ScatterField::Slope => return Ok(&self.slope),
+            ScatterField::Layer0 => 0,
+            ScatterField::Layer1 => 1,
+            ScatterField::Layer2 => 2,
+            ScatterField::Layer3 => 3,
+            ScatterField::Layer4 => 4,
+            ScatterField::Layer5 => 5,
+            ScatterField::Layer6 => 6,
+            ScatterField::Layer7 => 7,
+            ScatterField::Layer8 => 8,
+            ScatterField::Layer9 => 9,
+            ScatterField::Layer10 => 10,
+            ScatterField::Layer11 => 11,
+            ScatterField::Layer12 => 12,
+            ScatterField::Layer13 => 13,
+            ScatterField::Layer14 => 14,
+            ScatterField::Layer15 => 15,
+        };
+        self.weights.get(layer).ok_or_else(|| {
+            format!("scatter: field layer{layer} needs a projected terrain whose control map has that layer")
+        })
+    }
+
+    /// Whether world-space `(x, z)` about the lattice corner is in a hole.
+    fn in_hole(&self, x: f64, z: f64) -> bool {
+        let Some((cells, holes)) = &self.holes else {
+            return false;
+        };
+        let c = ((x / self.lattice.spacing[0]).floor() as i64).clamp(0, *cells as i64 - 1);
+        let r = (z / self.lattice.spacing[1]).floor() as i64;
+        let r = r.clamp(0, (holes.len() / *cells as usize) as i64 - 1);
+        holes[(r * *cells as i64 + c) as usize] != 0
+    }
+}
+
+/// The place stage's layers, the fields the cook made for them and the
+/// ground fields they name.
+type Layers<'g> = (Vec<Layer>, Vec<Field<f32>>, Vec<&'g Field<f32>>);
+
+/// `layers` as the place stage takes them, with the fields they read.
+fn layers<'g>(ground: &'g Ground2, layers: &[ScatterLayer]) -> Result<Layers<'g>, String> {
+    let mut made: Vec<Field<f32>> = Vec::new();
+    let mut named: Vec<&'g Field<f32>> = Vec::new();
+    let index_of = |f: &ScatterField, named: &mut Vec<&'g Field<f32>>| -> Result<usize, String> {
+        let field = ground.field(f)?;
+        Ok(match named.iter().position(|n| std::ptr::eq(*n, field)) {
+            Some(i) => i,
+            None => {
+                named.push(field);
+                named.len() - 1
+            }
+        })
     };
-    let asset = &graph.outputs[asset].asset;
-    let count = points.positions.len() / 3;
-    if !points.positions.len().is_multiple_of(3)
-        || count > 1_000_000
-        || points
-            .quaternions
+    let mut out = Vec::new();
+    // Densities are made after every named field, so their indices follow.
+    let mut densities = Vec::new();
+    for (i, l) in layers.iter().enumerate() {
+        let kind =
+            u16::try_from(l.kind).map_err(|_| format!("scatter layer {i}: kind past 65535"))?;
+        let bands = l.density.iter().flatten();
+        let mut terms = Vec::new();
+        for b in bands {
+            terms.push((
+                index_of(&b.field, &mut named)?,
+                Band {
+                    min: b.min,
+                    max: b.max,
+                    fade: b.fade.unwrap_or(0.0),
+                },
+            ));
+        }
+        densities.push(terms);
+        let mut exclude = Vec::new();
+        for e in l.exclude.iter().flatten() {
+            let pt = |p: &[f32; 2]| {
+                [
+                    f64::from(p[0]) + ground.half[0],
+                    f64::from(p[1]) + ground.half[1],
+                ]
+            };
+            exclude.push(match (e.centre, &e.polygon, &e.path, &e.mask) {
+                (Some(c), None, None, None) => Exclusion::Circle {
+                    centre: pt(&c),
+                    radius: f64::from(e.radius.unwrap_or(0.0)),
+                },
+                (None, Some(p), None, None) => Exclusion::Polygon {
+                    points: p.iter().map(pt).collect(),
+                },
+                (None, None, Some(p), None) => Exclusion::Path {
+                    points: p.iter().map(pt).collect(),
+                    width: f64::from(e.width.unwrap_or(0.0)),
+                },
+                (None, None, None, Some(m)) => Exclusion::Mask {
+                    field: index_of(m, &mut named)?,
+                    threshold: e.threshold.unwrap_or(0.5),
+                },
+                _ => {
+                    return Err(format!(
+                        "scatter layer {i}: an exclusion names one of centre, polygon, path or mask"
+                    ));
+                }
+            });
+        }
+        let radius_field = l
+            .radius_field
             .as_ref()
-            .is_some_and(|q| q.len() != count * 4)
-        || points.scales.as_ref().is_some_and(|q| q.len() != count * 3)
-        || points
-            .positions
-            .iter()
-            .chain(points.quaternions.iter().flatten())
-            .chain(points.scales.iter().flatten())
-            .any(|v| !v.is_finite())
-    {
-        return Err("scatter needs finite xyz positions, optional xyzw quaternions and xyz scales, one each per point (at most 1,000,000)".into());
+            .map(|f| index_of(f, &mut named))
+            .transpose()?;
+        let scale = l.scale.unwrap_or([1.0, 1.0]);
+        out.push(Layer {
+            kind,
+            tags: l.tags.unwrap_or(0),
+            seed: l.seed.unwrap_or(0),
+            density: None,
+            radius: [
+                l.radius,
+                l.max_radius.filter(|r| *r > 0.0).unwrap_or(l.radius),
+            ],
+            radius_field,
+            rounds: l.rounds.unwrap_or(8),
+            priority: l.priority.unwrap_or(0),
+            footprint: l.footprint.unwrap_or(0.0),
+            cluster: l
+                .cluster_threshold
+                .filter(|t| *t > 0.0)
+                .map(|threshold| Cluster {
+                    scale: l.cluster_scale.unwrap_or(8.0),
+                    threshold,
+                }),
+            exclude,
+            align: l.align.unwrap_or(0.0),
+            scale,
+        });
     }
-    let align = points.align.unwrap_or(false);
-    if align && points.project.is_none() {
-        return Err("scatter align needs project".into());
+    for (l, terms) in out.iter_mut().zip(densities) {
+        if terms.is_empty() {
+            continue;
+        }
+        let terms: Vec<(&Field<f32>, Band)> = terms.iter().map(|(f, b)| (named[*f], *b)).collect();
+        made.push(place::density(ground.region, &terms)?);
+        l.density = Some(named.len() + made.len() - 1);
     }
-    let field = points
+    Ok((out, made, named))
+}
+
+/// Where `s`'s copies are (see [`Placement`]).
+pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> {
+    let input: ScatterInput = s.input()?;
+    let roles: Vec<ScatterRole> = input
+        .kinds
+        .iter()
+        .map(|k| k.role.unwrap_or(ScatterRole::Draw))
+        .collect();
+    let surface = input
         .project
         .as_ref()
         .map(|r| terrain::get(s, &graph.outputs[&r.id].asset)?.surface())
         .transpose()?;
-    let sampler = field
-        .as_ref()
-        .map(|f| og_render_data::terrain::TerrainSampler {
-            size: Vec2::from_array(f.size),
-            columns: f.columns,
-            rows: f.rows,
-            sample: |c, r| f.heights[(r * f.columns + c) as usize],
-        });
+    let kind_of = |k: u32, what: &str| {
+        roles.get(k as usize).ok_or_else(|| {
+            format!(
+                "scatter {what}: kind {k} is not among the {} kinds",
+                roles.len()
+            )
+        })
+    };
+    let mut out = Placement {
+        set: InstanceSet::default(),
+        entities: Vec::new(),
+        outside: Vec::new(),
+        holes: Vec::new(),
+    };
+    // Given points, dropped onto the terrain.
+    let align = input.align.unwrap_or(false);
+    if align && surface.is_none() {
+        return Err("scatter align needs project".into());
+    }
+    let sampler = surface.map(|f| og_render_data::terrain::TerrainSampler {
+        size: Vec2::from_array(f.size),
+        columns: f.columns,
+        rows: f.rows,
+        sample: |c, r| f.heights[(r * f.columns + c) as usize],
+    });
+    let mut index = 0;
+    for (g, points) in input.points.iter().flatten().enumerate() {
+        let role = kind_of(points.kind, "points")?;
+        let count = points.positions.len() / 3;
+        if !points.positions.len().is_multiple_of(3)
+            || points
+                .quaternions
+                .as_ref()
+                .is_some_and(|q| q.len() != count * 4)
+            || points.scales.as_ref().is_some_and(|q| q.len() != count * 3)
+            || points
+                .positions
+                .iter()
+                .chain(points.quaternions.iter().flatten())
+                .chain(points.scales.iter().flatten())
+                .any(|v| !v.is_finite())
+        {
+            return Err(format!(
+                "scatter points {g}: needs finite xyz positions, optional xyzw quaternions and xyz scales, one each per point"
+            ));
+        }
+        for (i, p) in points.positions.as_chunks::<3>().0.iter().enumerate() {
+            let at = index;
+            index += 1;
+            let mut p = Vec3::from_array(*p);
+            let mut q = points
+                .quaternions
+                .as_ref()
+                .map_or(Quat::IDENTITY, |v| Quat::from_slice(&v[i * 4..i * 4 + 4]));
+            if q.length_squared() < 1e-12 {
+                return Err(format!("scatter points {g}, point {i}: zero quaternion"));
+            }
+            q = q.normalize();
+            if let (Some(sampler), Some(field)) = (&sampler, surface) {
+                let xz = Vec2::new(p.x, p.z);
+                let Some((c, r)) = sampler.cell_of(xz) else {
+                    out.outside.push(at);
+                    continue;
+                };
+                if field
+                    .holes
+                    .as_ref()
+                    .is_some_and(|h| h[(r * (field.columns - 1) + c) as usize] != 0)
+                {
+                    out.holes.push(at);
+                    continue;
+                }
+                p.y += sampler.height(xz);
+                if align {
+                    q = Quat::from_rotation_arc(Vec3::Y, sampler.normal(xz)) * q;
+                }
+            }
+            let scale = points
+                .scales
+                .as_ref()
+                .map_or(Vec3::ONE, |v| Vec3::from_slice(&v[i * 3..i * 3 + 3]));
+            if *role == ScatterRole::Entity {
+                out.entities.push((points.kind, p, q, scale));
+            } else {
+                out.set
+                    .instances
+                    .push(Instance::new(p, q, scale, points.kind as u16, 0));
+            }
+        }
+    }
+    // Copies placed by rules.
+    let rules = input.layers.as_deref().unwrap_or_default();
+    if !rules.is_empty() {
+        let ground = match (surface, input.area) {
+            (Some(f), _) => Ground2::of(f),
+            (None, Some(area)) if area.iter().all(|a| a.is_finite() && *a > 0.0) => {
+                Ground2::flat(area, input.spacing.unwrap_or(1.0))
+            }
+            _ => return Err("scatter layers need project or an area above 0".into()),
+        };
+        for l in rules {
+            kind_of(l.kind, "layer")?;
+        }
+        let (layers, made, named) = layers(&ground, rules)?;
+        let fields: Vec<&Field<f32>> = named.into_iter().chain(made.iter()).collect();
+        let placed = place::place(
+            &Ground {
+                lattice: ground.lattice,
+                region: ground.region,
+                height: Some(&ground.height),
+                fields: &fields,
+            },
+            &layers,
+        )?;
+        for p in placed {
+            if ground.in_hole(p.at[0], p.at[2]) {
+                continue;
+            }
+            let at = Vec3::new(
+                (p.at[0] - ground.half[0]) as f32,
+                p.at[1] as f32,
+                (p.at[2] - ground.half[1]) as f32,
+            );
+            let q = Quat::from_array(p.rotation);
+            if roles[p.kind as usize] == ScatterRole::Entity {
+                out.entities
+                    .push((u32::from(p.kind), at, q, Vec3::splat(p.scale)));
+            } else {
+                out.set
+                    .instances
+                    .push(Instance::new(at, q, Vec3::splat(p.scale), p.kind, p.tags));
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn collider(c: &ScatterCollider) -> serde_json::Value {
+    let shape = match c.shape {
+        ScatterShape::Box => "box",
+        ScatterShape::Sphere => "sphere",
+        ScatterShape::Capsule => "capsule",
+        ScatterShape::Cylinder => "cylinder",
+        ScatterShape::Cone => "cone",
+    };
+    let mut v = json!({"shape": shape});
+    if let Some(size) = c.size {
+        v["size"] = json!(size);
+    }
+    if let Some(r) = c.radius {
+        v["radius"] = json!(r);
+    }
+    if let Some(h) = c.height {
+        v["height"] = json!(h);
+    }
+    if let Some(o) = c.offset {
+        v["offset"] = json!(o);
+    }
+    v
+}
+
+fn make(s: &Source, graph: &Graph) -> Result<Document, String> {
+    let input: ScatterInput = s.input()?;
+    let placed = placement(s, graph)?;
+    if let Some(i) = placed.outside.first() {
+        return Err(format!("scatter point {i}: outside projected terrain"));
+    }
+    if let Some(i) = placed.holes.first() {
+        return Err(format!("scatter point {i}: in a terrain hole"));
+    }
     let mut doc = s
         .scene
         .as_ref()
         .ok_or("scatter needs its checked record context")?
         .as_ref()
         .clone();
-    for (i, p) in points.positions.as_chunks::<3>().0.iter().enumerate() {
-        let mut p = Vec3::from_array(*p);
-        let mut q = points
-            .quaternions
-            .as_ref()
-            .map_or(Quat::IDENTITY, |v| Quat::from_slice(&v[i * 4..i * 4 + 4]));
-        if q.length_squared() < 1e-12 {
-            return Err(format!("scatter point {i}: zero quaternion"));
+    let set_ref = json!({"$ogRef": format!("{}#{INSTANCES}", s.rel)});
+    for (k, kind) in input.kinds.iter().enumerate() {
+        let (model, asset) = match &kind.target {
+            ScatterTarget::Model { asset } => (true, &graph.outputs[&asset.id].asset),
+            ScatterTarget::Prefab { asset } => (false, &graph.outputs[&asset.id].asset),
+        };
+        let role = kind.role.unwrap_or(ScatterRole::Draw);
+        if role != ScatterRole::Entity && !model {
+            return Err(format!(
+                "scatter kind {k}: a prefab's copies are entities (role entity)"
+            ));
         }
-        q = q.normalize();
-        if let (Some(sampler), Some(field)) = (&sampler, &field) {
-            let xz = Vec2::new(p.x, p.z);
-            let (c, r) = sampler
-                .cell_of(xz)
-                .ok_or_else(|| format!("scatter point {i}: outside projected terrain"))?;
-            if field
-                .holes
-                .as_ref()
-                .is_some_and(|h| h[(r * (field.columns - 1) + c) as usize] != 0)
-            {
-                return Err(format!("scatter point {i}: in a terrain hole"));
-            }
-            p.y += sampler.height(xz);
-            if align {
-                q = Quat::from_rotation_arc(Vec3::Y, sampler.normal(xz)) * q;
-            }
+        if (role == ScatterRole::Collide) != kind.collider.is_some() {
+            return Err(format!(
+                "scatter kind {k}: a collider is for role collide, which needs one"
+            ));
         }
-        let scale = points
-            .scales
-            .as_ref()
-            .map_or(Vec3::ONE, |v| Vec3::from_slice(&v[i * 3..i * 3 + 3]));
+        if role == ScatterRole::Entity
+            || !placed
+                .set
+                .instances
+                .iter()
+                .any(|i| usize::from(i.kind) == k)
+        {
+            continue;
+        }
+        let mut components = json!({
+            "og.Transform": {"position": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": [1, 1, 1]},
+            "og.TerrainScatter": {
+                "model": {"$ogRef": asset},
+                "instances": set_ref,
+                "kind": k,
+                "distance": kind.distance.unwrap_or(200.0),
+                "castShadows": kind.cast_shadows.unwrap_or(true),
+            },
+        });
+        if let Some(c) = &kind.collider {
+            let mut c = collider(c);
+            c["instances"] = set_ref.clone();
+            c["instanceKind"] = json!(k);
+            components["og.Collider"] = c;
+        }
+        doc.scene.entities.push(
+            serde_json::from_value(json!({"name": format!("kind-{k}"), "components": components}))
+                .map_err(|e| e.to_string())?,
+        );
+    }
+    for (i, (k, p, q, scale)) in placed.entities.iter().enumerate() {
+        let (model, asset) = match &input.kinds[*k as usize].target {
+            ScatterTarget::Model { asset } => (true, &graph.outputs[&asset.id].asset),
+            ScatterTarget::Prefab { asset } => (false, &graph.outputs[&asset.id].asset),
+        };
         doc.scene.entities.push(serde_json::from_value(json!({
             "name": format!("point-{i}"),
             "model": model.then(|| json!({"$ogRef": asset})),
@@ -108,6 +549,7 @@ fn make(s: &Source, graph: &Graph) -> Result<Document, String> {
             }
         }
     }
+    doc.instances = Some(std::sync::Arc::new(placed.set.encode()));
     Ok(doc)
 }
 

@@ -729,6 +729,11 @@ unsafe extern "C" fn og_procgen_poisson_disk(args: *const crate::OgValue, out: *
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_procgen_place(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProcgenApi>::og_procgen_place(&Host, unsafe { crate::arg(args, 0) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_procgen_bsp(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as ProcgenApi>::og_procgen_bsp(&Host, unsafe { crate::arg(args, 0) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -3692,6 +3697,7 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_procgen_worley", arity: 6, call: og_procgen_worley },
     crate::Symbol { name: c"og_procgen_noise_grid", arity: 1, call: og_procgen_noise_grid },
     crate::Symbol { name: c"og_procgen_poisson_disk", arity: 1, call: og_procgen_poisson_disk },
+    crate::Symbol { name: c"og_procgen_place", arity: 1, call: og_procgen_place },
     crate::Symbol { name: c"og_procgen_bsp", arity: 1, call: og_procgen_bsp },
     crate::Symbol { name: c"og_procgen_wfc", arity: 1, call: og_procgen_wfc },
     crate::Symbol { name: c"og_procgen_caves", arity: 1, call: og_procgen_caves },

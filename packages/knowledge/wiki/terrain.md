@@ -8,7 +8,7 @@ Load it with og.terrain.load, then place it with an og.Terrain and an og.Collide
 
 - **TypeScript**: functions are the namespace `og.terrain`; components, resources and events are tokens on `og`.
 - **Publish builds**: kept (members may override).
-- **Core** (what most games use): `og.Terrain`, `TerrainInfo`, `TerrainSampleDesc`, `TerrainSample`, `TerrainBrush`, `og.terrain.load`, `og.terrain.sample`, `og.terrain.edit`; 21 more are advanced (`og api show terrain --all`).
+- **Core** (what most games use): `og.Terrain`, `TerrainInfo`, `TerrainSampleDesc`, `TerrainSample`, `TerrainBrush`, `og.terrain.load`, `og.terrain.sample`, `og.terrain.edit`; 23 more are advanced (`og api show terrain --all`).
 - **Index**: [every module](index.md).
 
 ```rust
@@ -39,6 +39,8 @@ Load it with og.terrain.load, then place it with an og.Terrain and an og.Collide
 |---|---|---|---|
 | [`TerrainData`](terrain/type-TerrainData.md) | handle |  | A loaded terrain: its heights, control map and layers. |
 | [`TerrainData()`](#column-TerrainData) | column kind |  | A TerrainData handle field. |
+| [`InstanceSet`](terrain/type-InstanceSet.md) | handle |  | A cooked instance set: the copies a TS file.scatter places, 32 bytes each (og.procgen.place's layout), loaded with the scene that names it. |
+| [`InstanceSet()`](#column-InstanceSet) | column kind |  | An InstanceSet handle field. |
 | [`TerrainBrushMode`](terrain/type-TerrainBrushMode.md) | enum |  | What og.terrain.edit does under its brush. |
 | [`TerrainStampMode`](terrain/type-TerrainStampMode.md) | enum |  | What og.terrain.stamp does to the height field under a stamp's mesh. |
 | [`og.Terrain`](terrain/record-Terrain.md) | component |  | Draws a loaded terrain placed by the entity's world transform (centred on its position, turned and scaled with it), with its layers (as cooked, or as og.terrain.setLayer left them), casting shadows u… |
@@ -74,6 +76,7 @@ Each is a factory, `TerrainData(value?, options?)`, that makes one field of a co
 | Column | Value | Typed array | Stride | Doc |
 |---|---|---|---|---|
 | <a id="column-TerrainData"></a>`TerrainData` | `TerrainData` | `Uint32Array` | 2 | A TerrainData handle field. |
+| <a id="column-InstanceSet"></a>`InstanceSet` | `InstanceSet` | `Uint32Array` | 2 | An InstanceSet handle field. |
 
 ```rust
 /// A TerrainData handle field.
@@ -82,3 +85,11 @@ pub struct TerrainData;
 ```
 
 <sub>Module `terrain` line 22</sub>
+
+```rust
+/// An InstanceSet handle field.
+#[og::column(array = Uint32Array, stride = 2, value = InstanceSet)]
+pub struct InstanceSet;
+```
+
+<sub>Module `terrain` line 30</sub>

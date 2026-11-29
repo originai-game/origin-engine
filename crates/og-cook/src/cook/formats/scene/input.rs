@@ -27,6 +27,10 @@ pub struct Document {
     pub file: String,
     pub lines: BTreeMap<String, usize>,
     pub sites: BTreeMap<String, SourceSite>,
+    /// A scatter's instance set, encoded (`scatter.rs`): cooked as its
+    /// `#instances` output.
+    #[serde(skip)]
+    pub instances: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 impl Document {
@@ -39,6 +43,7 @@ impl Document {
             file: String::new(),
             lines: BTreeMap::new(),
             sites: BTreeMap::new(),
+            instances: None,
         }
     }
 
