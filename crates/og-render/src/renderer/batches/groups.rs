@@ -104,11 +104,39 @@ impl Renderer {
         self.sprite.sprite_normals.as_ref()?.group(t.index())
     }
 
-    /// The camera's background texture's sprite group, when the scene has
-    /// one and it is made (`prepare_sprite_groups`): the main pass draws it.
+    /// The under-scene plate's bind group, when active and prepared (`prepare_sprite_groups`).
     pub(crate) fn plate_group(&self, scene: &RenderScene) -> Option<&wgpu::BindGroup> {
-        let t = scene.frame.plate?;
-        self.cache.sprite_groups.get(t.index())?.as_ref()
+        let p = scene.frame.plate.filter(FramePlate::active)?;
+        let valid = p
+            .texture
+            .is_some_and(|t| t.index() < self.cache.textures.len())
+            || p.previous
+                .is_some_and(|t| t.index() < self.cache.textures.len());
+        valid.then(|| self.sprite.plate_under_group.as_ref().map(|(_, g)| g))?
+    }
+
+    /// The over-scene plate's bind group, when active and prepared (`prepare_sprite_groups`).
+    pub(crate) fn plate_over_group(&self, scene: &RenderScene) -> Option<&wgpu::BindGroup> {
+        let p = scene.frame.plate_over.filter(FramePlate::active)?;
+        let valid = p
+            .texture
+            .is_some_and(|t| t.index() < self.cache.textures.len())
+            || p.previous
+                .is_some_and(|t| t.index() < self.cache.textures.len());
+        valid.then(|| self.sprite.plate_over_group.as_ref().map(|(_, g)| g))?
+    }
+
+    /// Whether either an under-scene or over-scene plate is active this frame.
+    pub(crate) fn has_plate(&self, scene: &RenderScene) -> bool {
+        self.plate_group(scene).is_some() || self.plate_over_group(scene).is_some()
+    }
+
+    /// Whether an opaque over-scene plate completely covers the viewport this frame.
+    pub(crate) fn has_opaque_plate_over(&self, scene: &RenderScene) -> bool {
+        scene
+            .frame
+            .plate_over
+            .is_some_and(|p| p.active() && p.is_opaque_cover())
     }
 
     pub(crate) fn sprite_group(&mut self, texture: Option<TextureHandle>) -> &wgpu::BindGroup {

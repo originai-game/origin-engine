@@ -235,6 +235,32 @@ impl Renderer {
             // too: cull_gpu.rs `previous`).
             || (taa_on
                 && (skinned_motion == Some(true) || batches.iter().any(|b| b.simulated) || !skinned.garments.is_empty() || skinned.baked_moved || instances_moved));
+        if self.has_opaque_plate_over(scene) {
+            return FrameEffects {
+                ao: None,
+                gi: None,
+                ao_target: false,
+                contact: false,
+                bent: false,
+                outline: false,
+                outline_widest: 0.0,
+                dof: None,
+                motion_blur: None,
+                screen_blur,
+                god_rays: None,
+                lens_flare: None,
+                flare_sources_on: false,
+                fluids_3d: false,
+                depth_bands: None,
+                fog_of_war: false,
+                ssr: None,
+                custom_posts,
+                motion_read: false,
+                ui_depth,
+                prepass: ui_depth,
+                instances_moved: false,
+            };
+        }
         FrameEffects {
             ao,
             gi,

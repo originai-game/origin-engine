@@ -521,11 +521,11 @@ impl Renderer {
             Background::Procedural { .. } => self.sky.sky_look_pipeline.get(),
             Background::Color(_) => None,
         }
-        .filter(|_| scene.frame.plate.is_none());
+        .filter(|_| !scene.frame.plate.is_some_and(|p| p.active()));
         part!("main: sky");
-        // A camera's background texture in the sky's place: the cover sets
-        // every pixel's HDR alpha to 1, then the plate, at the far plane,
-        // writes 0 where nothing covers it (sprite.wgsl `fs_plate`), so
+        // A camera or flow's under-scene plate in the sky's place: the cover
+        // sets every pixel's HDR alpha to 1, then the plate, at the far plane,
+        // writes 0 where nothing covers it (plate.wgsl `fs_plate`), so
         // the sprites after it draw no cover of their own
         // (`frame_draw_sprites`).
         if let Some(group) = self.plate_group(scene)
@@ -911,6 +911,26 @@ impl Renderer {
             metaball_groups,
             false,
         );
+        // Over-scene video plate (fullscreen interactive film, keyed alpha video,
+        // or video <-> live-scene dissolve): drawn before Tonemap and Stylise so
+        // footage inherits colour grading, LUT, vignette, grain and Stylise.
+        if let Some(group) = self.plate_over_group(scene)
+            && let Some(plate_over) = self.sprite.plate_over_pipeline.get()
+        {
+            let already_covered = sprite_frame.untonemapped
+                || self.plate_group(scene).is_some()
+                || self.authored_environment(scene);
+            if !already_covered && let Some(cover) = self.sprite.sprite_cover_pipeline.get() {
+                pass.set_pipeline(cover);
+                pass.draw(0..3, 0..1);
+                stats.draw_calls += 1;
+            }
+            pass.set_pipeline(plate_over);
+            pass.set_bind_group(0, frame_bind_group, &[]);
+            pass.set_bind_group(1, group, &[]);
+            pass.draw(0..3, 0..1);
+            stats.draw_calls += 1;
+        }
         drop(pass);
         // After Main (including fused OIT resolve) has consumed exact OIT
         // revealage, multiply half-res additive/soft FX reactivity into

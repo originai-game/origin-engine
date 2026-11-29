@@ -28,4 +28,4 @@ pub fn FactsFn(
 }
 ```
 
-<sub>Module `game` line 65</sub>
+<sub>Module `game` line 68</sub>

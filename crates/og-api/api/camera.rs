@@ -2,6 +2,18 @@
 //! Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingCamera) on the entity the camera orbits, follows or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
 #![og::module(camera, core(Camera, Follow2D, shake))]
 
+/// How a camera or flow video plate fits the viewport.
+pub enum BackgroundFit {
+    /// Crop to fill the whole viewport without letterboxing (default).
+    cover,
+    /// Fit the whole picture inside the viewport with Camera.background bars.
+    contain,
+}
+
+/// A BackgroundFit field: the variant's index.
+#[og::column(array = Uint32Array, stride = 1, value = BackgroundFit)]
+pub struct BackgroundFit;
+
 /// The camera the frame is rendered from. Rendering reads it after the tick; it never feeds back into the simulation.
 #[og::aliases("main camera, view, PerspectiveCamera, Camera3D")]
 #[og::resource]
@@ -96,8 +108,10 @@ pub struct Camera {
     /// The clear colour, as three.js Scene.background. The default is the brand ink #14161b in linear RGB.
     #[og::default(0.00699, 0.00803, 0.01096)]
     pub background: Color,
-    /// A texture behind the scene in background's place, cropped to cover the view, as three.js Scene.background with a texture: a video plate (og.VideoPlayer.texture, or a video track's `layer under`). Drawn as it is: no exposure, bloom or tone curve touches it, and auto exposure ignores it. 0: none.
+    /// Texture behind the scene in background's place, fitted by backgroundFit (a video plate, og.VideoPlayer.texture, or `layer under`). Unexposed and untonemapped (auto exposure ignores it), while colour grading, post effects and Stylise apply. 0: none.
     pub backgroundTexture: Texture,
+    /// How backgroundTexture fits the viewport: `cover` crops to fill (default); `contain` fits whole with Camera.background bars.
+    pub backgroundFit: BackgroundFit,
     /// Exposure before tone mapping, as three.js toneMappingExposure.
     #[og::default(1)]
     #[og::min(0)]

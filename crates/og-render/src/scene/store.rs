@@ -131,6 +131,7 @@ impl RenderScene {
                 motion_camera: None,
                 camera_layers: 1,
                 plate: None,
+                plate_over: None,
                 views: Vec::new(),
                 origin: glam::Vec3::ZERO,
                 debug: DebugView::None,

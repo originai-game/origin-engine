@@ -32,4 +32,4 @@ pub fn punch(
 }
 ```
 
-<sub>Module `camera` line 818</sub>
+<sub>Module `camera` line 832</sub>

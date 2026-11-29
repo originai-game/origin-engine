@@ -132,8 +132,10 @@ input!(ProjectFlow {
     #[schemars(extend("x-og-ref-kinds" = ["dialogue"]))]
     source: ContentRef,
     screen: Option<FlowScreen>,
+    fit: Option<FlowFit>,
 });
 words!(FlowScreen { Engine => "engine", Game => "game" });
+words!(FlowFit { Cover => "cover", Contain => "contain" });
 
 input!(
     /// Creation metadata describes the chosen shell. No genre composition or

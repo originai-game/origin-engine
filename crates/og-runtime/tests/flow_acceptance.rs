@@ -5,10 +5,10 @@
 
 use og_runtime::{
     Dispatch, Fetch, Hooks, og_engine_create, og_engine_frame, og_engine_probe_dump,
-    og_flow_choose, og_flow_history, og_flow_inspect, og_flow_load, og_flow_set_music,
-    og_flow_set_speed, og_flow_start, og_flow_view, og_game_game, og_host_begin_bundle,
-    og_load_sound, og_story_load, og_system_define_system, og_world_events, og_world_find,
-    og_world_get, og_world_get_tick, og_world_restore, og_world_snapshot, set_hooks,
+    og_flow_choose, og_flow_history, og_flow_inspect, og_flow_load, og_flow_set_fit,
+    og_flow_set_music, og_flow_set_speed, og_flow_start, og_flow_view, og_game_game,
+    og_host_begin_bundle, og_load_sound, og_story_load, og_system_define_system, og_world_events,
+    og_world_find, og_world_get, og_world_get_tick, og_world_restore, og_world_snapshot, set_hooks,
 };
 use serde_json::{Value, json};
 use std::cell::RefCell;
@@ -377,6 +377,7 @@ fn flow_snapshot_restore_determinism() {
     let view_a = og_flow_view(a, flow).unwrap();
     let hist_a = og_flow_history(a, flow);
     assert!(view_a.ended && view_a.ending == "true_end", "{view_a:?}");
+    assert_eq!(view_a.dialogue, "film");
 
     // Restore snapshot into fresh engine B and advance the exact same 110 ticks.
     let ev_b = Rc::new(RefCell::new(Events::default()));
@@ -384,14 +385,18 @@ fn flow_snapshot_restore_determinism() {
     og_world_restore(b, snap, None).unwrap();
     // Immediate post-restore view must already be valid before the next tick.
     assert!(og_flow_view(b, flow).is_some());
+    // Viewport fit is presentation-only and must not perturb simulation determinism.
+    og_flow_set_fit(b, flow, "contain".into()).unwrap();
     ticks(b, 110);
 
     assert_eq!(og_world_get_tick(b), tick_a);
     assert_eq!(world_hash(b), hash_a, "restored flow world hash diverged");
     let view_b = og_flow_view(b, flow).unwrap();
+    assert_eq!(view_b.dialogue, view_a.dialogue);
     assert_eq!(view_b.node, view_a.node);
     assert_eq!(view_b.time, view_a.time);
     assert_eq!(view_b.ended, view_a.ended);
     assert_eq!(view_b.ending, view_a.ending);
+    assert_ne!(view_b.fit, view_a.fit);
     assert_eq!(og_flow_history(b, flow), hist_a);
 }

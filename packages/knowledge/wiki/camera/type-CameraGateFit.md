@@ -31,4 +31,4 @@ pub enum CameraGateFit {
 }
 ```
 
-<sub>Module `camera` line 231</sub>
+<sub>Module `camera` line 245</sub>

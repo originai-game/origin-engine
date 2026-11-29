@@ -40,4 +40,4 @@ pub struct FollowCamera {
 }
 ```
 
-<sub>Module `camera` line 371</sub>
+<sub>Module `camera` line 385</sub>

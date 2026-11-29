@@ -1646,6 +1646,7 @@ pub mod game {
     pub struct ProjectStartupFlow {
         pub dialogue: String,
         pub screen: Option<ProjectFlowScreen>,
+        pub fit: Option<BackgroundFit>,
     }
 
     impl Default for ProjectStartupFlow {
@@ -1653,6 +1654,7 @@ pub mod game {
             Self {
                 dialogue: Default::default(),
                 screen: Default::default(),
+                fit: Default::default(),
             }
         }
     }
@@ -1666,6 +1668,7 @@ pub mod game {
             Ok(Self {
                 dialogue: field(o, "dialogue", d.dialogue)?,
                 screen: field(o, "screen", d.screen)?,
+                fit: field(o, "fit", d.fit)?,
             })
         }
     }
@@ -1680,6 +1683,7 @@ pub mod game {
                 match r.read_key()? {
                     "dialogue" => out.dialogue = wire_field_over(r, "dialogue", out.dialogue)?,
                     "screen" => out.screen = wire_field_over(r, "screen", out.screen)?,
+                    "fit" => out.fit = wire_field_over(r, "fit", out.fit)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -1696,6 +1700,11 @@ pub mod game {
             n += 1;
             if let Some(x) = &self.screen {
                 w.write_key("screen");
+                x.to_wire(w);
+                n += 1;
+            }
+            if let Some(x) = &self.fit {
+                w.write_key("fit");
                 x.to_wire(w);
                 n += 1;
             }
@@ -1717,6 +1726,9 @@ pub mod game {
             o.insert("dialogue".into(), self.dialogue.to_json());
             if let Some(x) = &self.screen {
                 o.insert("screen".into(), x.to_json());
+            }
+            if let Some(x) = &self.fit {
+                o.insert("fit".into(), x.to_json());
             }
             Value::Object(o)
         }
@@ -20497,6 +20509,56 @@ pub use self::input::*;
 
 pub mod camera {
     use super::*;
+
+    /// `BackgroundFit`: packages/knowledge/wiki/camera.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum BackgroundFit {
+        #[default]
+        Cover,
+        Contain,
+    }
+
+    impl BackgroundFit {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["cover", "contain"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Cover, Self::Contain];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("BackgroundFit", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for BackgroundFit {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "BackgroundFit", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for BackgroundFit {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "BackgroundFit", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for BackgroundFit {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for BackgroundFit {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
 
     /// `CameraLensMode`: packages/knowledge/wiki/camera.md.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -68285,6 +68347,7 @@ pub mod flow {
     #[derive(Clone, Debug, PartialEq)]
     pub struct FlowView {
         pub flow: u64,
+        pub dialogue: String,
         pub node: String,
         pub segment: String,
         pub texture: u64,
@@ -68304,6 +68367,7 @@ pub mod flow {
         pub looping: bool,
         pub buffering: bool,
         pub buffer_progress: f32,
+        pub fit: BackgroundFit,
         pub chapter: String,
         pub ending: String,
         pub ended: bool,
@@ -68313,6 +68377,7 @@ pub mod flow {
         fn default() -> Self {
             Self {
                 flow: Default::default(),
+                dialogue: Default::default(),
                 node: Default::default(),
                 segment: Default::default(),
                 texture: Default::default(),
@@ -68332,6 +68397,7 @@ pub mod flow {
                 looping: Default::default(),
                 buffering: Default::default(),
                 buffer_progress: Default::default(),
+                fit: Default::default(),
                 chapter: Default::default(),
                 ending: Default::default(),
                 ended: Default::default(),
@@ -68347,6 +68413,7 @@ pub mod flow {
             let o = object(v)?;
             Ok(Self {
                 flow: field(o, "flow", d.flow)?,
+                dialogue: field(o, "dialogue", d.dialogue)?,
                 node: field(o, "node", d.node)?,
                 segment: field(o, "segment", d.segment)?,
                 texture: field(o, "texture", d.texture)?,
@@ -68366,6 +68433,7 @@ pub mod flow {
                 looping: field(o, "looping", d.looping)?,
                 buffering: field(o, "buffering", d.buffering)?,
                 buffer_progress: field(o, "bufferProgress", d.buffer_progress)?,
+                fit: field(o, "fit", d.fit)?,
                 chapter: field(o, "chapter", d.chapter)?,
                 ending: field(o, "ending", d.ending)?,
                 ended: field(o, "ended", d.ended)?,
@@ -68382,6 +68450,7 @@ pub mod flow {
             for _ in 0..count {
                 match r.read_key()? {
                     "flow" => out.flow = wire_field_over(r, "flow", out.flow)?,
+                    "dialogue" => out.dialogue = wire_field_over(r, "dialogue", out.dialogue)?,
                     "node" => out.node = wire_field_over(r, "node", out.node)?,
                     "segment" => out.segment = wire_field_over(r, "segment", out.segment)?,
                     "texture" => out.texture = wire_field_over(r, "texture", out.texture)?,
@@ -68401,6 +68470,7 @@ pub mod flow {
                     "looping" => out.looping = wire_field_over(r, "looping", out.looping)?,
                     "buffering" => out.buffering = wire_field_over(r, "buffering", out.buffering)?,
                     "bufferProgress" => out.buffer_progress = wire_field_over(r, "bufferProgress", out.buffer_progress)?,
+                    "fit" => out.fit = wire_field_over(r, "fit", out.fit)?,
                     "chapter" => out.chapter = wire_field_over(r, "chapter", out.chapter)?,
                     "ending" => out.ending = wire_field_over(r, "ending", out.ending)?,
                     "ended" => out.ended = wire_field_over(r, "ended", out.ended)?,
@@ -68417,6 +68487,9 @@ pub mod flow {
             let mut n = 0u32;
             w.write_key("flow");
             self.flow.to_wire(w);
+            n += 1;
+            w.write_key("dialogue");
+            self.dialogue.to_wire(w);
             n += 1;
             w.write_key("node");
             self.node.to_wire(w);
@@ -68475,6 +68548,9 @@ pub mod flow {
             w.write_key("bufferProgress");
             self.buffer_progress.to_wire(w);
             n += 1;
+            w.write_key("fit");
+            self.fit.to_wire(w);
+            n += 1;
             w.write_key("chapter");
             self.chapter.to_wire(w);
             n += 1;
@@ -68500,6 +68576,7 @@ pub mod flow {
         fn to_json(&self) -> Value {
             let mut o = Map::new();
             o.insert("flow".into(), self.flow.to_json());
+            o.insert("dialogue".into(), self.dialogue.to_json());
             o.insert("node".into(), self.node.to_json());
             o.insert("segment".into(), self.segment.to_json());
             o.insert("texture".into(), self.texture.to_json());
@@ -68519,6 +68596,7 @@ pub mod flow {
             o.insert("looping".into(), self.looping.to_json());
             o.insert("buffering".into(), self.buffering.to_json());
             o.insert("bufferProgress".into(), self.buffer_progress.to_json());
+            o.insert("fit".into(), self.fit.to_json());
             o.insert("chapter".into(), self.chapter.to_json());
             o.insert("ending".into(), self.ending.to_json());
             o.insert("ended".into(), self.ended.to_json());
@@ -72099,6 +72177,7 @@ pub mod record {
             pub post_shutter: Vec2,
             pub background: Color,
             pub background_texture: u64,
+            pub background_fit: BackgroundFit,
             pub exposure: f32,
             pub trauma: f32,
             pub trauma_decay: f32,
@@ -72150,6 +72229,7 @@ pub mod record {
                     post_shutter: Default::default(),
                     background: Color { r: 0.00699_f32, g: 0.00803_f32, b: 0.01096_f32 },
                     background_texture: Default::default(),
+                    background_fit: Default::default(),
                     exposure: 1.0_f32,
                     trauma: Default::default(),
                     trauma_decay: 1.5_f32,
@@ -72207,6 +72287,7 @@ pub mod record {
                     post_shutter: field(o, "postShutter", d.post_shutter)?,
                     background: field(o, "background", d.background)?,
                     background_texture: field(o, "backgroundTexture", d.background_texture)?,
+                    background_fit: field(o, "backgroundFit", d.background_fit)?,
                     exposure: field(o, "exposure", d.exposure)?,
                     trauma: field(o, "trauma", d.trauma)?,
                     trauma_decay: field(o, "traumaDecay", d.trauma_decay)?,
@@ -72265,6 +72346,7 @@ pub mod record {
                         "postShutter" => out.post_shutter = wire_field_over(r, "postShutter", out.post_shutter)?,
                         "background" => out.background = wire_field_over(r, "background", out.background)?,
                         "backgroundTexture" => out.background_texture = wire_field_over(r, "backgroundTexture", out.background_texture)?,
+                        "backgroundFit" => out.background_fit = wire_field_over(r, "backgroundFit", out.background_fit)?,
                         "exposure" => out.exposure = wire_field_over(r, "exposure", out.exposure)?,
                         "trauma" => out.trauma = wire_field_over(r, "trauma", out.trauma)?,
                         "traumaDecay" => out.trauma_decay = wire_field_over(r, "traumaDecay", out.trauma_decay)?,

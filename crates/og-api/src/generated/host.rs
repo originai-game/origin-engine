@@ -1549,6 +1549,8 @@ pub trait FlowApi: Wire {
     fn og_flow_pause(&self, world: u32, flow: f64) -> Self::Bytes;
     /// `og.flow.setSpeed`
     fn og_flow_set_speed(&self, world: u32, flow: f64, speed: f64) -> Self::Bytes;
+    /// `og.flow.setFit`
+    fn og_flow_set_fit(&self, world: u32, flow: f64, fit: String) -> Self::Bytes;
     /// `og.flow.seek`
     fn og_flow_seek(&self, world: u32, flow: f64, time: f64) -> Self::Bytes;
     /// `og.flow.inspect`
@@ -2263,6 +2265,7 @@ pub const SYMBOLS: &[&str] = &[
     "og_flow_play",
     "og_flow_pause",
     "og_flow_set_speed",
+    "og_flow_set_fit",
     "og_flow_seek",
     "og_flow_inspect",
     "og_flow_gesture",

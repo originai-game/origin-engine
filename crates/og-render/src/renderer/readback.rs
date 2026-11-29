@@ -128,6 +128,7 @@ impl Renderer {
                 &self.sprite.msdf_pipeline,
                 &self.sprite.sprite_cover_pipeline,
                 &self.sprite.plate_pipeline,
+                &self.sprite.plate_over_pipeline,
                 &self.sprite.sprite_untonemapped_pipeline,
                 &self.sprite.sprite_additive_pipeline,
                 &self.sprite.sprite_glow_pipeline,

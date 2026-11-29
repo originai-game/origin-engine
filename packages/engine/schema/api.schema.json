@@ -5254,6 +5254,8 @@
       "place": "namespace",
       "publish": true,
       "types": [
+        "BackgroundFit",
+        "BackgroundFit",
         "Camera",
         "CameraLensMode",
         "CameraLensMode",
@@ -17688,6 +17690,33 @@
           "publish": true
         },
         {
+          "name": "setFit",
+          "doc": "Presentation-only: set how this flow's video plate fits the viewport (`cover` crops to fill; `contain` letterboxes cleanly). Never affects simulation ticks or world hashes.",
+          "params": [
+            {
+              "name": "world",
+              "type": "World",
+              "optional": false,
+              "doc": "The world."
+            },
+            {
+              "name": "flow",
+              "type": "Entity",
+              "optional": false,
+              "doc": "The flow."
+            },
+            {
+              "name": "fit",
+              "type": "BackgroundFit",
+              "optional": false,
+              "doc": "Viewport fit mode (`cover` or `contain`)."
+            }
+          ],
+          "returns": "Result<Void>",
+          "returnsDoc": "Refused for an entity that is no flow or an unknown fit.",
+          "publish": true
+        },
+        {
           "name": "seek",
           "doc": "Seek within the current segment (0 to its cut time, e.g., -5s rewind). Systems may call it.",
           "params": [
@@ -19730,6 +19759,10 @@
         "screen": {
           "$ref": "#/$defs/ProjectFlowScreen",
           "description": "Who draws the flow; omitted means engine."
+        },
+        "fit": {
+          "$ref": "#/$defs/BackgroundFit",
+          "description": "How the flow's video plate fits the viewport (`cover` default, or `contain`)."
         }
       },
       "required": [
@@ -31419,6 +31452,20 @@
       ],
       "additionalProperties": false
     },
+    "BackgroundFit": {
+      "x-og-kind": "enum",
+      "x-og-module": "camera",
+      "description": "How a camera or flow video plate fits the viewport.",
+      "type": "string",
+      "enum": [
+        "cover",
+        "contain"
+      ],
+      "x-og-variants": {
+        "cover": "Crop to fill the whole viewport without letterboxing (default).",
+        "contain": "Fit the whole picture inside the viewport with Camera.background bars."
+      }
+    },
     "Camera": {
       "x-og-kind": "resource",
       "x-og-module": "camera",
@@ -31615,8 +31662,13 @@
         },
         "backgroundTexture": {
           "$ref": "#/$defs/Texture",
-          "description": "A texture behind the scene in background's place, cropped to cover the view, as three.js Scene.background with a texture: a video plate (og.VideoPlayer.texture, or a video track's `layer under`). Drawn as it is: no exposure, bloom or tone curve touches it, and auto exposure ignores it. 0: none.",
+          "description": "Texture behind the scene in background's place, fitted by backgroundFit (a video plate, og.VideoPlayer.texture, or `layer under`). Unexposed and untonemapped (auto exposure ignores it), while colour grading, post effects and Stylise apply. 0: none.",
           "default": 0
+        },
+        "backgroundFit": {
+          "$ref": "#/$defs/BackgroundFit",
+          "description": "How backgroundTexture fits the viewport: `cover` crops to fill (default); `contain` fits whole with Camera.background bars.",
+          "default": "cover"
         },
         "exposure": {
           "type": "number",
@@ -71313,6 +71365,10 @@
           "$ref": "#/$defs/Entity",
           "description": "The flow."
         },
+        "dialogue": {
+          "type": "string",
+          "description": "The dialogue name (`StoryAsset.name`, for og.flow.chart)."
+        },
         "node": {
           "type": "string",
           "description": "The flow node playing."
@@ -71323,7 +71379,7 @@
         },
         "texture": {
           "$ref": "#/$defs/Texture",
-          "description": "The current deck's picture (its og.VideoPlayer.texture): put it on a full-screen sprite or image. 0 while its footage plays under the scene (a video track's `layer under`), which og.Camera.backgroundTexture shows."
+          "description": "The current deck's picture (its og.VideoPlayer.texture). The main render pipeline composites active flow footage directly before Tonemap and Stylise so the project's look applies to footage and live scenes alike. 0 while its footage plays under the scene (`layer under`)."
         },
         "time": {
           "type": "number",
@@ -71413,6 +71469,10 @@
           "description": "Presentation-only: 0 to 1 download progress for the current stream's next needed chunk.",
           "x-og-unit": "ratio"
         },
+        "fit": {
+          "$ref": "#/$defs/BackgroundFit",
+          "description": "Presentation-only: current viewport fit (`cover` or `contain`, from `project.ts` `flow.fit` or `og.flow.setFit`)."
+        },
         "chapter": {
           "type": "string",
           "description": "The last chapter entered."
@@ -71428,6 +71488,7 @@
       },
       "required": [
         "flow",
+        "dialogue",
         "node",
         "segment",
         "texture",
@@ -71447,6 +71508,7 @@
         "looping",
         "buffering",
         "bufferProgress",
+        "fit",
         "chapter",
         "ending",
         "ended"

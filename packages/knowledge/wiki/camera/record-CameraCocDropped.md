@@ -29,4 +29,4 @@ pub struct CameraCocDropped {
 }
 ```
 
-<sub>Module `camera` line 281</sub>
+<sub>Module `camera` line 295</sub>

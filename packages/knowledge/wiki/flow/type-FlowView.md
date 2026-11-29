@@ -11,9 +11,10 @@ What a flow shows now.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `flow` | `Entity` | `0` | — | — | — | The flow. |
+| `dialogue` | `string` | `""` | — | — | — | The dialogue name (`StoryAsset.name`, for og.flow.chart). |
 | `node` | `string` | `""` | — | — | — | The flow node playing. |
 | `segment` | `string` | `""` | — | — | — | Its segment's asset id. |
-| `texture` | `Texture` | `0` | — | — | — | The current deck's picture (its og.VideoPlayer.texture): put it on a full-screen sprite or image. 0 while its footage plays under the scene (a video track's `layer under`), which og.Camera.backgroundTexture shows. |
+| `texture` | `Texture` | `0` | — | — | — | The current deck's picture (its og.VideoPlayer.texture). The main render pipeline composites active flow footage directly before Tonemap and Stylise so the project's look applies to footage and live scenes alike. 0 while its footage plays under the scene (`layer under`). |
 | `time` | `number` | `0` | — | `s` | — | Seconds into the segment. |
 | `cut` | `number` | `0` | — | `s` | — | When it cuts to the next: its flow.cut marker, else its duration. |
 | `speed` | `number` | `0` | — | — | — | Current playback speed (og.flow.setSpeed). |
@@ -30,6 +31,7 @@ What a flow shows now.
 | `looping` | `boolean` | `false` | — | — | — | Looping inside the segment's `flow.loopStart`..`flow.loopEnd` idle loop. |
 | `buffering` | `boolean` | `false` | — | — | — | Presentation-only: whether the current deck is waiting on stream download or decode. |
 | `bufferProgress` | `number` | `0` | — | `ratio` | — | Presentation-only: 0 to 1 download progress for the current stream's next needed chunk. |
+| `fit` | `BackgroundFit` | `"cover"` | — | — | — | Presentation-only: current viewport fit (`cover` or `contain`, from `project.ts` `flow.fit` or `og.flow.setFit`). |
 | `chapter` | `string` | `""` | — | — | — | The last chapter entered. |
 | `ending` | `string` | `""` | — | — | — | The ending reached, once ended. |
 | `ended` | `boolean` | `false` | — | — | — | It played to its end. |
@@ -39,11 +41,13 @@ What a flow shows now.
 pub struct FlowView {
     /// The flow.
     pub flow: Entity,
+    /// The dialogue name (`StoryAsset.name`, for og.flow.chart).
+    pub dialogue: String,
     /// The flow node playing.
     pub node: String,
     /// Its segment's asset id.
     pub segment: String,
-    /// The current deck's picture (its og.VideoPlayer.texture): put it on a full-screen sprite or image. 0 while its footage plays under the scene (a video track's `layer under`), which og.Camera.backgroundTexture shows.
+    /// The current deck's picture (its og.VideoPlayer.texture). The main render pipeline composites active flow footage directly before Tonemap and Stylise so the project's look applies to footage and live scenes alike. 0 while its footage plays under the scene (`layer under`).
     pub texture: Texture,
     /// Seconds into the segment.
     #[og::unit(s)]
@@ -81,6 +85,8 @@ pub struct FlowView {
     /// Presentation-only: 0 to 1 download progress for the current stream's next needed chunk.
     #[og::unit(ratio)]
     pub bufferProgress: f32,
+    /// Presentation-only: current viewport fit (`cover` or `contain`, from `project.ts` `flow.fit` or `og.flow.setFit`).
+    pub fit: BackgroundFit,
     /// The last chapter entered.
     pub chapter: String,
     /// The ending reached, once ended.

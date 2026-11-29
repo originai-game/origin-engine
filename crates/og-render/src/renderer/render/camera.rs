@@ -24,7 +24,8 @@ impl Renderer {
     ) -> (f32, bool, Camera, frame::CameraFrame, Frustum) {
         // Camera (with the shake), jitter, culling.
         let aspect = self.width as f32 / self.height as f32;
-        let taa = self.info.antialias.temporal();
+        let opaque_over = self.has_opaque_plate_over(scene);
+        let taa = self.info.antialias.temporal() && !opaque_over;
         let jitter = if taa {
             let px = self.taa_jitter();
             Vec2::new(

@@ -87,4 +87,4 @@ pub struct Follow2D {
 }
 ```
 
-<sub>Module `camera` line 392</sub>
+<sub>Module `camera` line 406</sub>

@@ -20,7 +20,11 @@ impl CloudsPass {
     /// (camera plate, flat colour) or a grounded sky draws clouds at full res.
     pub(super) fn runs(scene: &RenderScene) -> bool {
         scene.atmosphere.clouds.is_some()
-            && scene.frame.plate.is_none()
+            && !scene.frame.plate.is_some_and(|p| p.active())
+            && !scene
+                .frame
+                .plate_over
+                .is_some_and(|p| p.active() && p.is_opaque_cover())
             && !matches!(scene.lighting.environment.background, Background::Color(_))
             && !(matches!(scene.lighting.environment.background, Background::Sky)
                 && ground_heights::wanted(scene))

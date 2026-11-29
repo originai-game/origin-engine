@@ -1385,6 +1385,8 @@ export interface HostAbi<A, V> {
   og_flow_pause(world: number, flow: number): Uint8Array;
   /** `og.flow.setSpeed` */
   og_flow_set_speed(world: number, flow: number, speed: number): Uint8Array;
+  /** `og.flow.setFit` */
+  og_flow_set_fit(world: number, flow: number, fit: string): Uint8Array;
   /** `og.flow.seek` */
   og_flow_seek(world: number, flow: number, time: number): Uint8Array;
   /** `og.flow.inspect` */
@@ -2078,6 +2080,7 @@ export const SYMBOLS: readonly string[] = [
   "og_flow_play",
   "og_flow_pause",
   "og_flow_set_speed",
+  "og_flow_set_fit",
   "og_flow_seek",
   "og_flow_inspect",
   "og_flow_gesture",
@@ -2469,6 +2472,10 @@ export function checkEntities<A, V>(abi: HostAbi<A, V>): HostAbi<A, V> {
     og_flow_set_speed(world: number, flow: number, speed: number) {
       if (typeof flow !== "number") notEntity("og.flow.setSpeed", "flow", flow);
       return abi.og_flow_set_speed(world, flow, speed);
+    },
+    og_flow_set_fit(world: number, flow: number, fit: string) {
+      if (typeof flow !== "number") notEntity("og.flow.setFit", "flow", flow);
+      return abi.og_flow_set_fit(world, flow, fit);
     },
     og_flow_seek(world: number, flow: number, time: number) {
       if (typeof flow !== "number") notEntity("og.flow.seek", "flow", flow);

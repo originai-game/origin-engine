@@ -28,4 +28,4 @@ pub enum CameraExposureMode {
 }
 ```
 
-<sub>Module `camera` line 247</sub>
+<sub>Module `camera` line 261</sub>

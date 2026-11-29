@@ -143,6 +143,7 @@ readonly "name": (string);
 readonly "value": (InputDefinitions["Value"]);
 })) & { readonly "args"?: never; readonly "id"?: never; readonly "left"?: never; readonly "member"?: never; readonly "node"?: never; readonly "objective"?: never; readonly "op"?: never; readonly "quest"?: never; readonly "right"?: never; }));
 readonly "Fit": ("fill" | "letterbox") & (string);
+readonly "FlowFit": ("cover" | "contain") & (string);
 readonly "FlowScreen": ("engine" | "game") & (string);
 readonly "Form": ("2d" | "2.5d" | "3d") & (string);
 readonly "Fullscreen": ("off" | "gesture") & (string);
@@ -176,6 +177,7 @@ readonly "colorTextures"?: (((InputDefinitions["ColorEncoding"])) | ((null)));
 readonly "uses"?: (ReadonlyArray<(string)> | (number extends ((string)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 });
 readonly "ProjectFlow": ({
+readonly "fit"?: (((InputDefinitions["FlowFit"])) | ((null)));
 readonly "screen"?: (((InputDefinitions["FlowScreen"])) | ((null)));
 readonly "source": (InputDefinitions["ContentRef"]);
 });

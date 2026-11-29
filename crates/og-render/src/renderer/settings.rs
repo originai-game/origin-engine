@@ -209,6 +209,7 @@ impl Renderer {
             &self.sprite.sprite_untonemapped_pipeline,
             &self.sprite.sprite_cover_pipeline,
             &self.sprite.plate_pipeline,
+            &self.sprite.plate_over_pipeline,
             &self.sprite.msdf_pipeline,
         ]
         .into_iter()

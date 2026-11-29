@@ -3451,6 +3451,11 @@ unsafe extern "C" fn og_flow_set_speed(args: *const crate::OgValue, out: *mut cr
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_flow_set_fit(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as FlowApi>::og_flow_set_fit(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) }, unsafe { crate::arg(args, 2) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_flow_seek(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as FlowApi>::og_flow_seek(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) }, unsafe { crate::arg(args, 2) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -4314,6 +4319,7 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_flow_play", arity: 2, call: og_flow_play },
     crate::Symbol { name: c"og_flow_pause", arity: 2, call: og_flow_pause },
     crate::Symbol { name: c"og_flow_set_speed", arity: 3, call: og_flow_set_speed },
+    crate::Symbol { name: c"og_flow_set_fit", arity: 3, call: og_flow_set_fit },
     crate::Symbol { name: c"og_flow_seek", arity: 3, call: og_flow_seek },
     crate::Symbol { name: c"og_flow_inspect", arity: 3, call: og_flow_inspect },
     crate::Symbol { name: c"og_flow_gesture", arity: 3, call: og_flow_gesture },

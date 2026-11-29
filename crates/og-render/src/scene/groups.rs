@@ -414,6 +414,74 @@ pub struct SceneObjects {
     pub debris: Vec<crate::DebrisPiece>,
 }
 
+/// How a video or camera plate fits the viewport (`cover` crops to fill; `contain` letterboxes cleanly).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum PlateFit {
+    #[default]
+    Cover,
+    Contain,
+}
+
+/// A full-screen video or camera plate composited inside the main render pass
+/// (under the scene at the far plane, or over the scene before Tonemap and Stylise).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FramePlate {
+    /// Current picture (`None` when dissolving out of `previous` into the live scene).
+    pub texture: Option<TextureHandle>,
+    /// Previous picture dissolving out underneath (`None` without a dissolve).
+    pub previous: Option<TextureHandle>,
+    /// Dissolve progress `0..=1`: `0` shows `previous`, `1` shows `texture`.
+    pub mix: f32,
+    /// Viewport aspect fit (`Cover` or `Contain`).
+    pub fit: PlateFit,
+    /// Whether the picture carries alpha to composite over the scene (keyed footage).
+    pub alpha: bool,
+}
+
+impl Default for FramePlate {
+    fn default() -> Self {
+        Self {
+            texture: None,
+            previous: None,
+            mix: 1.0,
+            fit: PlateFit::Cover,
+            alpha: false,
+        }
+    }
+}
+
+impl FramePlate {
+    /// Single opaque texture with `Cover` fit (the classic `Camera.backgroundTexture`).
+    pub fn single(texture: TextureHandle, fit: PlateFit) -> Self {
+        Self {
+            texture: Some(texture),
+            previous: None,
+            mix: 1.0,
+            fit,
+            alpha: false,
+        }
+    }
+
+    /// Whether this plate draws anything this frame.
+    pub fn active(&self) -> bool {
+        (self.texture.is_some() && self.mix > 0.0) || (self.previous.is_some() && self.mix < 1.0)
+    }
+
+    /// Whether an over-scene plate completely covers the viewport with opaque
+    /// video/letterbox bars, hiding any 3D geometry behind it.
+    pub fn is_opaque_cover(&self) -> bool {
+        if self.alpha {
+            return false;
+        }
+        match (self.texture.is_some(), self.previous.is_some()) {
+            (true, true) => true,
+            (true, false) => self.mix >= 0.999,
+            (false, true) => self.mix <= 0.001,
+            (false, false) => false,
+        }
+    }
+}
+
 /// The frame's clock and view: its tick and rate, interpolation, the camera
 /// (its cut and layers), the viewport views, the world origin, the debug
 /// view, the quality, the camera shake and the CSS height.
@@ -446,14 +514,17 @@ pub struct SceneFrame {
     /// water, trails, text, tile layers and sprite meshes) draws on every
     /// camera.
     pub camera_layers: u32,
-    /// A texture behind the scene in the background's place
-    /// (og.Camera.backgroundTexture: a video plate), filling the view,
-    /// cropped to cover it, drawn as it is: display-referred, outside
-    /// exposure, bloom and the tone curve (the main pass writes its HDR
-    /// alpha 0, post.wgsl `tonemapped`), and out of the auto exposure's
-    /// meter. It replaces the drawn sky only: reflections, probes, views
-    /// and the image-based light keep the environment's.
-    pub plate: Option<TextureHandle>,
+    /// A plate behind the scene in the background's place
+    /// (og.Camera.backgroundTexture or a flow's `layer under` footage), drawn
+    /// at the far plane as display-referred (`HDR.a = 0`, outside exposure and
+    /// the tone curve, while still receiving bloom, grading and Stylise).
+    /// Supports dual-slot dissolves (`texture` over `previous` at `mix`) and
+    /// `cover` / `contain` aspect fitting. Replaces the drawn sky only.
+    pub plate: Option<FramePlate>,
+    /// A plate drawn over the scene after sprites and before Tonemap and
+    /// Stylise (a flow's `layer over` footage, fullscreen interactive film,
+    /// keyed alpha video, or a dissolve between video and a live scene).
+    pub plate_over: Option<FramePlate>,
     /// Secondary cameras drawn into render targets or viewports of the
     /// frame, before it in [`crate::View::order`] (`views.rs`).
     pub views: Vec<crate::View>,

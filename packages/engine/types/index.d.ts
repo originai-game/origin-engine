@@ -173,6 +173,8 @@ export interface ColumnKinds {
   Entity: { readonly array: Uint32Array; readonly stride: 2; readonly value: Entity };
   /** A WorldOriginPlane field: the variant's index. */
   WorldOriginPlane: { readonly array: Uint32Array; readonly stride: 1; readonly value: WorldOriginPlane };
+  /** A BackgroundFit field: the variant's index. */
+  BackgroundFit: { readonly array: Uint32Array; readonly stride: 1; readonly value: BackgroundFit };
   /** A CameraLensMode field. */
   CameraLensMode: { readonly array: Uint32Array; readonly stride: 1; readonly value: CameraLensMode };
   /** A CameraGateFit field. */
@@ -2289,6 +2291,8 @@ export interface ProjectStartupFlow {
   readonly dialogue: string;
   /** Who draws the flow; omitted means engine. */
   readonly screen?: ProjectFlowScreen;
+  /** How the flow's video plate fits the viewport (`cover` default, or `contain`). */
+  readonly fit?: BackgroundFit;
 }
 
 /**
@@ -9963,6 +9967,22 @@ export interface A11yAction {
 // Camera controllers are components (OrbitCamera, FollowCamera, Follow2D, FramingCamera) on the entity the camera orbits, follows or frames; the systems that drive them ship in TypeScript as og.systems.cameras.
 
 /**
+ * How a camera or flow video plate fits the viewport.
+ * - `"cover"`: Crop to fill the whole viewport without letterboxing (default).
+ * - `"contain"`: Fit the whole picture inside the viewport with Camera.background bars.
+ */
+export type BackgroundFit = "cover" | "contain";
+
+/**
+ * A BackgroundFit field: the variant's index.
+ *
+ * A `BackgroundFit` field: stored in a `Uint32Array` with stride 1.
+ * @param value The field's default; omitted, the column's zero value.
+ * @param options Range, unit, label, docs and the tunable flag.
+ */
+export declare function BackgroundFit(value?: BackgroundFit, options?: FieldOptions): FieldSpec<"BackgroundFit">;
+
+/**
  * The camera the frame is rendered from. Rendering reads it after the tick; it never feeds back into the simulation.
  *
  * The `Camera` resource (token `og.Camera`).
@@ -10118,9 +10138,13 @@ export interface Camera {
    */
   background: Color;
   /**
-   * A texture behind the scene in background's place, cropped to cover the view, as three.js Scene.background with a texture: a video plate (og.VideoPlayer.texture, or a video track's `layer under`). Drawn as it is: no exposure, bloom or tone curve touches it, and auto exposure ignores it. 0: none.
+   * Texture behind the scene in background's place, fitted by backgroundFit (a video plate, og.VideoPlayer.texture, or `layer under`). Unexposed and untonemapped (auto exposure ignores it), while colour grading, post effects and Stylise apply. 0: none.
    */
   backgroundTexture: Texture;
+  /**
+   * How backgroundTexture fits the viewport: `cover` crops to fill (default); `contain` fits whole with Camera.background bars.
+   */
+  backgroundFit: BackgroundFit;
   /**
    * Exposure before tone mapping, as three.js toneMappingExposure.
    *
@@ -40522,12 +40546,14 @@ export interface QteView {
 export interface FlowView {
   /** The flow. */
   readonly flow: Entity;
+  /** The dialogue name (`StoryAsset.name`, for og.flow.chart). */
+  readonly dialogue: string;
   /** The flow node playing. */
   readonly node: string;
   /** Its segment's asset id. */
   readonly segment: string;
   /**
-   * The current deck's picture (its og.VideoPlayer.texture): put it on a full-screen sprite or image. 0 while its footage plays under the scene (a video track's `layer under`), which og.Camera.backgroundTexture shows.
+   * The current deck's picture (its og.VideoPlayer.texture). The main render pipeline composites active flow footage directly before Tonemap and Stylise so the project's look applies to footage and live scenes alike. 0 while its footage plays under the scene (`layer under`).
    */
   readonly texture: Texture;
   /**
@@ -40586,6 +40612,10 @@ export interface FlowView {
    * @unit ratio (a fraction between 0 and 1)
    */
   readonly bufferProgress: number;
+  /**
+   * Presentation-only: current viewport fit (`cover` or `contain`, from `project.ts` `flow.fit` or `og.flow.setFit`).
+   */
+  readonly fit: BackgroundFit;
   /** The last chapter entered. */
   readonly chapter: string;
   /** The ending reached, once ended. */
@@ -40856,6 +40886,7 @@ export interface FlowQteResult {
   /** `perfect`, `good`, or `miss` (at most 63 bytes). */
   readonly grade: string;
 }
+
 
 
 
@@ -42984,7 +43015,7 @@ export declare namespace og {
   /**
    * The camera the frame is rendered from. Rendering reads it after the tick; it never feeds back into the simulation.
    */
-  const Camera: ResourceType<{ readonly position: FieldSpec<"Vector3">; readonly quaternion: FieldSpec<"Quaternion">; readonly fov: FieldSpec<"f32">; readonly near: FieldSpec<"f32">; readonly far: FieldSpec<"f32">; readonly zoom: FieldSpec<"f32">; readonly orthographic: FieldSpec<"bool">; readonly height: FieldSpec<"f32">; readonly lensMode: FieldSpec<"CameraLensMode">; readonly focalLength: FieldSpec<"f32">; readonly sensorSize: FieldSpec<"Vector2">; readonly gateFit: FieldSpec<"CameraGateFit">; readonly aperture: FieldSpec<"f32">; readonly focusDistance: FieldSpec<"f32">; readonly shutterSpeed: FieldSpec<"f32">; readonly iso: FieldSpec<"f32">; readonly exposureMode: FieldSpec<"CameraExposureMode">; readonly ev100: FieldSpec<"f32">; readonly lensShift: FieldSpec<"Vector2">; readonly lensBlending: FieldSpec<"bool">; readonly lensProjection: FieldSpec<"Vector3">; readonly lensStatus: FieldSpec<"CameraLensStatus">; readonly cocSources: ListSpec<"f32">; readonly postBlending: FieldSpec<"bool">; readonly postShutter: FieldSpec<"Vector2">; readonly background: FieldSpec<"Color">; readonly backgroundTexture: FieldSpec<"Texture">; readonly exposure: FieldSpec<"f32">; readonly trauma: FieldSpec<"f32">; readonly traumaDecay: FieldSpec<"f32">; readonly shakeOffset: FieldSpec<"f32">; readonly shakeRoll: FieldSpec<"f32">; readonly shakeFrequency: FieldSpec<"f32">; readonly punch: FieldSpec<"f32">; readonly punchDecay: FieldSpec<"f32">; readonly kick: FieldSpec<"Vector3">; readonly kickDecay: FieldSpec<"f32">; readonly zoneActive: FieldSpec<"bool">; readonly zoneMin: FieldSpec<"Vector2">; readonly zoneMax: FieldSpec<"Vector2">; readonly zoneFromActive: FieldSpec<"bool">; readonly zoneFromMin: FieldSpec<"Vector2">; readonly zoneFromMax: FieldSpec<"Vector2">; readonly zoneScroll: FieldSpec<"f32">; readonly zoneScrollTime: FieldSpec<"f32">; readonly layers: FieldSpec<"u32"> }, Camera>;
+  const Camera: ResourceType<{ readonly position: FieldSpec<"Vector3">; readonly quaternion: FieldSpec<"Quaternion">; readonly fov: FieldSpec<"f32">; readonly near: FieldSpec<"f32">; readonly far: FieldSpec<"f32">; readonly zoom: FieldSpec<"f32">; readonly orthographic: FieldSpec<"bool">; readonly height: FieldSpec<"f32">; readonly lensMode: FieldSpec<"CameraLensMode">; readonly focalLength: FieldSpec<"f32">; readonly sensorSize: FieldSpec<"Vector2">; readonly gateFit: FieldSpec<"CameraGateFit">; readonly aperture: FieldSpec<"f32">; readonly focusDistance: FieldSpec<"f32">; readonly shutterSpeed: FieldSpec<"f32">; readonly iso: FieldSpec<"f32">; readonly exposureMode: FieldSpec<"CameraExposureMode">; readonly ev100: FieldSpec<"f32">; readonly lensShift: FieldSpec<"Vector2">; readonly lensBlending: FieldSpec<"bool">; readonly lensProjection: FieldSpec<"Vector3">; readonly lensStatus: FieldSpec<"CameraLensStatus">; readonly cocSources: ListSpec<"f32">; readonly postBlending: FieldSpec<"bool">; readonly postShutter: FieldSpec<"Vector2">; readonly background: FieldSpec<"Color">; readonly backgroundTexture: FieldSpec<"Texture">; readonly backgroundFit: FieldSpec<"BackgroundFit">; readonly exposure: FieldSpec<"f32">; readonly trauma: FieldSpec<"f32">; readonly traumaDecay: FieldSpec<"f32">; readonly shakeOffset: FieldSpec<"f32">; readonly shakeRoll: FieldSpec<"f32">; readonly shakeFrequency: FieldSpec<"f32">; readonly punch: FieldSpec<"f32">; readonly punchDecay: FieldSpec<"f32">; readonly kick: FieldSpec<"Vector3">; readonly kickDecay: FieldSpec<"f32">; readonly zoneActive: FieldSpec<"bool">; readonly zoneMin: FieldSpec<"Vector2">; readonly zoneMax: FieldSpec<"Vector2">; readonly zoneFromActive: FieldSpec<"bool">; readonly zoneFromMin: FieldSpec<"Vector2">; readonly zoneFromMax: FieldSpec<"Vector2">; readonly zoneScroll: FieldSpec<"f32">; readonly zoneScrollTime: FieldSpec<"f32">; readonly layers: FieldSpec<"u32"> }, Camera>;
   /**
    * A camera CoC blend exceeded MAX_CAMERA_COC_SOURCES after identical-source coalescing. The lowest-weight primitive was dropped and survivors renormalised, producing a defined step rather than fitting a curve. CameraBrain also retains the latest drop and total count for probe and dump.
    */
@@ -47292,6 +47323,15 @@ export declare namespace og {
      * @returns Refused for an entity that is no flow, or a speed outside 0.25 to 4.0.
      */
     function setSpeed(world: World, flow: Entity, speed: number): Result<void>;
+    /**
+     * Presentation-only: set how this flow's video plate fits the viewport (`cover` crops to fill; `contain` letterboxes cleanly). Never affects simulation ticks or world hashes.
+     *
+     * @param world The world.
+     * @param flow The flow.
+     * @param fit Viewport fit mode (`cover` or `contain`).
+     * @returns Refused for an entity that is no flow or an unknown fit.
+     */
+    function setFit(world: World, flow: Entity, fit: BackgroundFit): Result<void>;
     /**
      * Seek within the current segment (0 to its cut time, e.g., -5s rewind). Systems may call it.
      *
