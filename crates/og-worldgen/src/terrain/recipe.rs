@@ -830,8 +830,14 @@ impl Stage for HeightsStage {
     fn params(&self, h: &mut StableHasher) {
         float(h, &self.0);
     }
+    /// The given samples over the terrain; a halo a later stage's reach
+    /// asks for holds the nearest edge sample, as the slope fields clamp.
     fn run(&self, cx: &Context, _: &[&Layer]) -> Result<Vec<Layer>, String> {
-        Ok(vec![heights(cx, self.0.to_vec())])
+        let r = cx.region;
+        let (w, h, halo) = (r.size[0] as usize, r.size[1] as usize, r.halo as usize);
+        let at = |i: usize, n: usize| i.saturating_sub(halo).min(n - 1);
+        let field = Field::from_fn(r, |c, row| self.0[at(row, h) * w + at(c, w)]);
+        Ok(vec![Layer::F32(field)])
     }
 }
 
