@@ -605,18 +605,21 @@ impl Recipe {
             wanted.extend([*m, *p]);
         }
         wanted.extend(out.water.iter().flatten());
+        let region = self.region();
         let eval = g.eval_observed(
             &self.lattice(),
-            self.region(),
+            region,
             self.seed,
             &wanted,
             store,
             &mut |node, layers| {
                 let s = g.stage(node);
-                if s.writes().first() == Some(&"heights")
-                    && let Layer::F32(f) = &layers[0]
-                {
-                    stage(s.kind(), &f.data);
+                if s.writes().first() == Some(&"heights") {
+                    // A step a Local stage reads runs over that stage's
+                    // halo too: `stage` sees the recipe's region alone.
+                    if let Layer::F32(f) = layers[0].crop(region.halo) {
+                        stage(s.kind(), &f.data);
+                    }
                 }
             },
         )?;

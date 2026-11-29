@@ -97,7 +97,7 @@ impl Layer {
     }
 
     /// The same layer with its halo cut to `halo` samples.
-    fn crop(&self, halo: u32) -> Layer {
+    pub(crate) fn crop(&self, halo: u32) -> Layer {
         fn cut<T: Copy>(f: &Field<T>, halo: u32) -> Field<T> {
             let skip = (f.region.halo - halo) as usize;
             Field::from_fn(f.region.with_halo(halo), |c, r| f.at(c + skip, r + skip))
