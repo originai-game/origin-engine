@@ -87,11 +87,12 @@ function pauseRows(props: PauseScreenProps): Entry[] {
  * The pause menu: Resume, Settings, Controls, Save (grey when not
  * allowed), Load, Quit to menu and Quit game, each drawn only when the game
  * passes its handler, and the game's own rows among them, with the current
- * objective and the time played beside it. Each reports its event.
+ * objective and the time played beside it. Each reports its event. Its words
+ * stand on the paused game, so it resolves in the dark scheme in both schemes.
  */
 export function PauseScreen(props: PauseScreenProps) {
   return (
-    <View class={`absolute inset-0 flex-row text-fg overflow-hidden ${packClass("Screen", "frame")} ${props.class ?? ""}`} onAction={{ back: (e) => props.onResume?.(e) }}>
+    <View class={`absolute inset-0 scheme-dark flex-row text-fg overflow-hidden ${packClass("Screen", "frame")} ${props.class ?? ""}`} onAction={{ back: (e) => props.onResume?.(e) }}>
       <Backdrop art={0} over veil="full" />
       <View class={`flex-col justify-center gap-6 w-130 max-w-full h-full pt-[calc(env(hud-inset-top)+3rem)] pb-[calc(env(hud-inset-bottom)+5rem)] pl-[calc(env(hud-inset-left)+5rem)] pr-6 transition duration-base ease-out starting:opacity-0 starting:-translate-x-6 portrait:w-full portrait:items-stretch portrait:pl-[calc(env(hud-inset-left)+2rem)] portrait:pr-[calc(env(hud-inset-right)+2rem)] compact:w-full compact:gap-4 compact:pt-[calc(env(hud-inset-top)+1.5rem)] compact:pb-[calc(env(hud-inset-bottom)+3.5rem)] compact:pl-[calc(env(hud-inset-left)+1.25rem)] compact:pr-[calc(env(hud-inset-right)+1.25rem)] short:gap-3 short:pt-3 short:pb-12`}>
         <Text class={`m-0 ${packClass("Screen", "heading")} portrait:self-center portrait:text-center portrait:text-display-xl compact:self-center compact:text-center`}>

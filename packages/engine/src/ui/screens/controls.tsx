@@ -102,7 +102,7 @@ export function ControlsScreen(props: ControlsScreenProps) {
       <View class="absolute bg-glass inset-0" />
       <View class="flex-row min-h-12 items-center gap-x-4 py-1 px-4 narrow:flex-wrap narrow:gap-y-1">
         <Show when={props.onBack}>
-          <Button class="text-fg-muted narrow:-ml-2 shrink" onPress={(e) => props.onBack?.(e)}>
+          <Button size="sm" class="narrow:-ml-2 shrink" onPress={(e) => props.onBack?.(e)}>
             <View class="flex-row items-center gap-x-1">
               <Icon class="size-4 rtl:-scale-x-100 shrink" name="back" />
               <Text class="shrink">{t("screen.common.back")}</Text>

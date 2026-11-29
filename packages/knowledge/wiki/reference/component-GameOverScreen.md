@@ -3,7 +3,7 @@
 <a id="component-GameOverScreen"></a>
 ### `GameOverScreen`
 
-Game over: the defeat's line, the run's score and the best, an optional revive offer with its price and the seconds it stays, and Retry, Checkpoint and Quit. The game decides the offer and what each choice costs.
+Game over: the defeat's line, the run's score and the best, an optional revive offer with its price and the seconds it stays, and Retry, Checkpoint and Quit. The game decides the offer and what each choice costs. Its words stand on the stopped game, so it resolves in the dark scheme in both schemes.
 
 `import { GameOverScreen } from "@origingame/engine/ui/components"` (kit `screens`, `packages/engine/src/ui/screens/game-over.tsx`).
 

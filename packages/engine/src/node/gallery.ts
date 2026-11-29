@@ -222,8 +222,8 @@ function page(world: World, n: number): void {
         {place === "screen" ? (
           <View class="absolute inset-0 p-6 grid grid-cols-1 grid-rows-1">{Component(withArt(world, { ...fixtures.default, ...fixtures[fixture] }, art))}</View>
         ) : (
-          <View class="absolute inset-0 p-6 items-center justify-center">
-            {/* A front end's piece (\`export const ground = "veil"\`) stands on the pack's side veil over the art, as a menu screen puts it. */}
+          <View class={\`absolute inset-0 p-6 items-center justify-center \${place === "veil" ? "scheme-dark" : ""}\`}>
+            {/* A front end's piece (\`export const ground = "veil"\`) stands on the pack's side veil over the art, in the dark scheme, as a menu screen puts it. */}
             {place === "veil" ? <View class={\`absolute inset-0 \${packClass("Screen", "veil", "side")}\`} /> : null}
             {place === "panel" ? (
               <View class={\`max-w-120 \${packClass("Panel", "frame")}\`}>

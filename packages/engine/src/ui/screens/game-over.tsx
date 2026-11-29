@@ -41,11 +41,12 @@ export interface GameOverScreenProps {
  * Game over: the defeat's line, the run's score and the best, an optional
  * revive offer with its price and the seconds it stays, and Retry,
  * Checkpoint and Quit. The game decides the offer and what each choice
- * costs.
+ * costs. Its words stand on the stopped game, so it resolves in the dark
+ * scheme in both schemes.
  */
 export function GameOverScreen(props: GameOverScreenProps) {
   return (
-    <View class={`absolute inset-0 flex-col justify-center items-center gap-8 pt-[calc(env(hud-inset-top)+2rem)] pb-[calc(env(hud-inset-bottom)+4.5rem)] px-8 text-fg portrait:justify-between portrait:pt-[calc(env(hud-inset-top)+14rem)] portrait:pb-[calc(env(hud-inset-bottom)+7rem)] compact:gap-5 compact:px-5 short:flex-row short:gap-10 short:pb-12 ${packClass("Screen", "frame")} ${props.class ?? ""}`}>
+    <View class={`absolute inset-0 scheme-dark flex-col justify-center items-center gap-8 pt-[calc(env(hud-inset-top)+2rem)] pb-[calc(env(hud-inset-bottom)+4.5rem)] px-8 text-fg portrait:justify-between portrait:pt-[calc(env(hud-inset-top)+14rem)] portrait:pb-[calc(env(hud-inset-bottom)+7rem)] compact:gap-5 compact:px-5 short:flex-row short:gap-10 short:pb-12 ${packClass("Screen", "frame")} ${props.class ?? ""}`}>
       <Backdrop art={0} over veil="full" />
       <View class="flex-col items-center gap-4 max-w-full transition duration-pulse ease-out starting:opacity-0 starting:scale-lift short:shrink short:basis-0 short:grow">
         <Text sound="error" class={`max-w-full text-center m-0 ${packClass("Screen", "heading")} text-display-3xl tracking-display-3xl compact:text-display-xl short:text-display-lg`}>

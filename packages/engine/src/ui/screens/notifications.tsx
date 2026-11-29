@@ -1,5 +1,6 @@
 import {For, Icon, Text, packClass, type UiEvent, View} from "@origingame/engine/ui";
 import { Button } from "../controls/button";
+import { IconButton } from "../controls/icon-button";
 
 export interface NotificationsScreenProps {
   /** The game's own notifications, newest last, a keyed collection of { id, title, body, tone (info, success, warn, danger) }; the game removes one when it is read or times out. The toasts follow them. */
@@ -40,9 +41,7 @@ export function NotificationsScreen(props: NotificationsScreenProps) {
             </Text>
             <Text class={`font-semibold m-0`}>{n().body}</Text>
           </View>
-          <Button class={`text-fg-subtle self-start`} onPress={(e) => props.onDismiss?.(e, n().id)} label={n().title}>
-            <Icon class="size-4" name="close" />
-          </Button>
+          <IconButton class="self-start" variant="ghost-muted" size="sm" icon="close" label={n().title} onPress={(e) => props.onDismiss?.(e, n().id)} />
         </View>
         )}
       </For>
@@ -50,7 +49,7 @@ export function NotificationsScreen(props: NotificationsScreenProps) {
         {(t) => (
         <View class={`relative group/frame flex-row pr-0 pl-1 items-center w-auto max-w-full py-0 gap-3 transition duration-base ease-in data-leaving:translate-x-8 data-leaving:opacity-0 compact:w-auto ${packClass("Plate", "frame")} disabled:text-fg-subtle`} data-leaving={t().leaving === true} data-tone-danger={(t().tone) === 'danger'} data-tone-success={(t().tone) === 'success'} data-tone-warn={(t().tone) === 'warn'}>
           <View class="absolute left-0 w-1 bg-info inset-y-0 group-data-tone-success/frame:bg-none group-data-tone-success/frame:bg-success group-data-tone-warn/frame:bg-none group-data-tone-warn/frame:bg-warn group-data-tone-danger/frame:bg-none group-data-tone-danger/frame:bg-danger" />
-          <Button class={`w-full text-start gap-1 shrink text-fg`} onPress={(e) => props.onDismissToast?.(e, t().id)}>
+          <Button variant="ghost" class={`w-full text-start gap-1 shrink text-fg`} onPress={(e) => props.onDismissToast?.(e, t().id)}>
             <Icon class="text-info size-4 group-data-tone-success/frame:text-success group-data-tone-warn/frame:text-warn group-data-tone-danger/frame:text-danger" name={t().tone === 'success' ? 'check' : t().tone === 'warn' ? 'bolt' : t().tone === 'danger' ? 'close' : 'star'} />
             <Text>{t().text}</Text>
           </Button>
@@ -63,6 +62,7 @@ export function NotificationsScreen(props: NotificationsScreenProps) {
 
 export const fixtures: Record<string, Partial<NotificationsScreenProps>> = {
   default: {"items":[{"id":"1","title":"Achievement","body":"First blood","tone":"success"}]},
+  toasts: {"items":[{"id":"1","title":"Connection lost","body":"Trying again in 5 s","tone":"danger"}],"toasts":[{"id":"t1","tone":"success","text":"Game saved"},{"id":"t2","tone":"warn","text":"Low battery"}]},
 };
 
 /** The input actions it answers, with the label a hint shows for each. */

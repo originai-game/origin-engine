@@ -33,11 +33,12 @@ export interface CreditsScreenProps {
 /**
  * The credits: the sections' titles and names rolling over the key art's
  * veil, the logo at the head, and the end and licences the caller supplies.
- * The game moves the roll (offset); it reports onBack and onFaster.
+ * The game moves the roll (offset); it reports onBack and onFaster. It
+ * sits over a picture, so it resolves in the dark scheme in both schemes.
  */
 export function CreditsScreen(props: CreditsScreenProps) {
   return (
-    <View class={`absolute inset-0 text-fg overflow-hidden ${packClass("Screen", "frame")} ${props.class ?? ""}`} onPress={(e) => props.onFaster?.(e)} onAction={{ confirm: (e) => props.onFaster?.(e), back: (e) => props.onBack?.(e) }}>
+    <View class={`absolute inset-0 scheme-dark text-fg overflow-hidden ${packClass("Screen", "frame")} ${props.class ?? ""}`} onPress={(e) => props.onFaster?.(e)} onAction={{ confirm: (e) => props.onFaster?.(e), back: (e) => props.onBack?.(e) }}>
       <Backdrop art={props.keyArt} veil="full" />
       <View class="grow shrink basis-0 overflow-hidden mask-[linear-gradient(to_bottom,transparent,black_6%,black_80%,transparent_90%)]">
         <View class="absolute top-0 inset-x-0 items-center gap-y-14 pt-24 pb-16 px-6 compact:gap-y-10 compact:pt-16" style={{ translate: `0 ${-props.offset}px` }}>

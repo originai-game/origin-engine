@@ -3,7 +3,7 @@
 <a id="component-PauseScreen"></a>
 ### `PauseScreen`
 
-The pause menu: Resume, Settings, Controls, Save (grey when not allowed), Load, Quit to menu and Quit game, each drawn only when the game passes its handler, and the game's own rows among them, with the current objective and the time played beside it. Each reports its event.
+The pause menu: Resume, Settings, Controls, Save (grey when not allowed), Load, Quit to menu and Quit game, each drawn only when the game passes its handler, and the game's own rows among them, with the current objective and the time played beside it. Each reports its event. Its words stand on the paused game, so it resolves in the dark scheme in both schemes.
 
 `import { PauseScreen } from "@origingame/engine/ui/components"` (kit `screens`, `packages/engine/src/ui/screens/pause.tsx`).
 

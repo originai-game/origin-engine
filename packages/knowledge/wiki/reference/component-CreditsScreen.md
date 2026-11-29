@@ -3,7 +3,7 @@
 <a id="component-CreditsScreen"></a>
 ### `CreditsScreen`
 
-The credits: the sections' titles and names rolling over the key art's veil, the logo at the head, and the end and licences the caller supplies. The game moves the roll (offset); it reports onBack and onFaster.
+The credits: the sections' titles and names rolling over the key art's veil, the logo at the head, and the end and licences the caller supplies. The game moves the roll (offset); it reports onBack and onFaster. It sits over a picture, so it resolves in the dark scheme in both schemes.
 
 `import { CreditsScreen } from "@origingame/engine/ui/components"` (kit `screens`, `packages/engine/src/ui/screens/credits.tsx`).
 

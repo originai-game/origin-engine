@@ -3,7 +3,7 @@
 <a id="component-SplashScreen"></a>
 ### `SplashScreen`
 
-The boot splash: the studio marks one after another (a texture, or the name set as type), boot progress and what is loading, and Skip. The game moves through the marks.
+The boot splash: the studio marks one after another (a texture, or the name set as type), boot progress and what is loading, and Skip, on the pack's designed ground: nothing is behind a game that is still starting. A pack's ground is a dark stage in both schemes, so the screen resolves in the dark scheme in both. The game moves through the marks.
 
 `import { SplashScreen } from "@origingame/engine/ui/components"` (kit `screens`, `packages/engine/src/ui/screens/splash.tsx`).
 

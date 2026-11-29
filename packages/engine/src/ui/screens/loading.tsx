@@ -37,12 +37,13 @@ export interface LoadingScreenProps {
  * the words: where the player is going (an eyebrow and the place), the tip
  * on a cut smoked-glass plate, and the progress as the HUD's leaning bar
  * with a spinner and the figure; once ready, Continue (or nothing, when the
- * game does not wait). A press anywhere asks for the next tip.
+ * game does not wait). A press anywhere asks for the next tip. It sits over
+ * a picture, so it resolves in the dark scheme in both schemes.
  */
 export function LoadingScreen(props: LoadingScreenProps) {
   const percent = () => (props.progress <= 0 ? 0 : props.progress >= 1 ? 1 : props.progress) * 100;
   return (
-    <View class={`absolute inset-0 text-fg overflow-hidden ${packClass("Screen", "frame")} ${props.class ?? ""}`} onPress={(e) => props.onNextTip?.(e)}>
+    <View class={`absolute inset-0 scheme-dark text-fg overflow-hidden ${packClass("Screen", "frame")} ${props.class ?? ""}`} onPress={(e) => props.onNextTip?.(e)}>
       <Backdrop art={props.keyArt} veil="foot" />
       <View class="absolute inset-x-0 bottom-0 flex-col gap-6 pb-[calc(env(hud-inset-bottom)+2rem)] pl-[calc(env(hud-inset-left)+5rem)] pr-[calc(env(hud-inset-right)+5rem)] portrait:gap-5 portrait:pl-[calc(env(hud-inset-left)+2rem)] portrait:pr-[calc(env(hud-inset-right)+2rem)] compact:gap-4 compact:pb-[calc(env(hud-inset-bottom)+1.25rem)] compact:pl-[calc(env(hud-inset-left)+1.25rem)] compact:pr-[calc(env(hud-inset-right)+1.25rem)]">
         <View class="flex-row items-end gap-10 portrait:flex-col portrait:items-stretch portrait:gap-5 compact:flex-col compact:items-stretch compact:gap-4">

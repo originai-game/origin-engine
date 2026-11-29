@@ -16,6 +16,6 @@ The notification stack in the HUD's top-right corner. A notification is a glass 
 
 Pack slots: `Plate.frame`.
 
-Fixtures: `default`.
+Fixtures: `default`, `toasts`.
 
 Actions: `dismiss` (Dismiss).

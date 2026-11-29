@@ -3,7 +3,7 @@
 <a id="component-LoadingScreen"></a>
 ### `LoadingScreen`
 
-The key art fills the screen. At its foot, over a shade that grows with the words: where the player is going (an eyebrow and the place), the tip on a cut smoked-glass plate, and the progress as the HUD's leaning bar with a spinner and the figure; once ready, Continue (or nothing, when the game does not wait). A press anywhere asks for the next tip.
+The key art fills the screen. At its foot, over a shade that grows with the words: where the player is going (an eyebrow and the place), the tip on a cut smoked-glass plate, and the progress as the HUD's leaning bar with a spinner and the figure; once ready, Continue (or nothing, when the game does not wait). A press anywhere asks for the next tip. It sits over a picture, so it resolves in the dark scheme in both schemes.
 
 `import { LoadingScreen } from "@origingame/engine/ui/components"` (kit `screens`, `packages/engine/src/ui/screens/loading.tsx`).
 

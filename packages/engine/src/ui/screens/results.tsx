@@ -57,7 +57,7 @@ export function ResultsScreen(props: ResultsScreenProps) {
       class={`absolute inset-0 bg-linear-to-r from-glass via-glass via-55% to-glass pt-[calc(env(hud-inset-top)+2rem)] pb-[calc(env(hud-inset-bottom)+2rem)] pl-[calc(env(hud-inset-left)+4rem)] pr-[calc(env(hud-inset-right)+4rem)] compact:pt-[calc(env(hud-inset-top)+0.75rem)] compact:pb-[calc(env(hud-inset-bottom)+0.75rem)] compact:pl-[calc(env(hud-inset-left)+0.75rem)] compact:pr-[calc(env(hud-inset-right)+0.75rem)] short:py-3 short:px-4 ${packClass("Screen", "frame")} ${props.class ?? ""}`}
       sound={props.won ? "reward" : "error"}
     >
-      <View class={`max-w-384 p-0 mx-auto gap-4 size-full disabled:text-fg-subtle short:flex-row compact:gap-3 compact:h-auto compact:max-h-full compact:my-auto shrink ${packClass("Panel", "frame")}`}>
+      <View class={`max-w-384 px-8 pt-7 pb-7 mx-auto gap-4 size-full disabled:text-fg-subtle short:flex-row compact:gap-3 compact:p-4 compact:h-auto compact:max-h-full compact:my-auto short:px-5 short:py-4 shrink ${packClass("Panel", "frame")}`}>
         <Scroll class="grow shrink basis-0 compact:grow-0 compact:basis-auto gap-6 compact:justify-start compact:gap-3 short:justify-start short:gap-2">
           <View class="flex-row items-end gap-6 compact:items-start compact:gap-3">
             <View class="grow shrink basis-0 gap-3 compact:gap-2">
@@ -87,7 +87,7 @@ export function ResultsScreen(props: ResultsScreenProps) {
             <Show when={props.grade !== ""}>
               <View class="items-center gap-1">
                 <View class="rounded-card bg-linear-to-b from-rim-strong via-rim via-45% to-rim-soft p-0.75">
-                  <Text class={`text-center leading-flat font-bold text-fg m-0 compact:leading-21.5 compact:w-18.75 compact:h-21.5 compact:text-display-xl short:leading-21.5 short:w-18.75 short:h-21.5 short:text-display-xl`} role="heading">
+                  <Text class={`text-center font-display font-bold text-fg m-0 leading-21.5 w-18.75 h-21.5 text-display-xl rounded-control bg-linear-to-b from-plate-hi to-plate-lo`} role="heading">
                     {props.grade}
                   </Text>
                 </View>
@@ -135,11 +135,11 @@ export function ResultsScreen(props: ResultsScreenProps) {
                       </Show>
                     </View>
                     <Show when={s().count} fallback={
-                        <Text class={`tabular-nums text-fg leading-flat font-bold whitespace-nowrap m-0 compact:text-4xl short:text-4xl ${packClass("Count", "roll")}`}>
+                        <Text class={`tabular-nums text-fg text-4xl leading-flat font-bold whitespace-nowrap m-0 ${packClass("Count", "roll")}`}>
                           {t("screen.results.StatValue", { format: s().format, value: s().format === 'percent' ? s().value * 100 : s().value })}
                         </Text>
                     }>
-                      <Counter class={`text-fg leading-flat font-bold compact:text-4xl short:text-4xl`} value={s().value} from="0" format={s().format === 'percent' ? 'percent' : 'grouped'} decimals={s().decimals} />
+                      <Counter class={`text-fg text-4xl leading-flat font-bold`} value={s().value} from="0" format={s().format === 'percent' ? 'percent' : 'grouped'} decimals={s().decimals} />
                     </Show>
                   </View>
                   )}
