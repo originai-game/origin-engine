@@ -123,6 +123,39 @@ fn saved_depth(at: vec2<i32>) -> f32 {
   return textureSampleLevel(previous_depth, depth_sampler, (vec2<f32>(q) + 0.5) / vec2<f32>(size), 0.0).r;
 }
 
+// Use the spatial reconstruction's same-surface depth allowance for history
+// too: a smooth surface's depth changes across a texel, but sky and an
+// unrelated foreground must not leak through a fractional motion tap.
+fn same_surface(a: f32, b: f32) -> bool {
+  return abs(a - b) <= max(b * 0.05, DEPTH_ROUNDOFF * 4.0);
+}
+
+// Moving geometry carries the previous depth of its own surface alongside
+// its velocity. Reject each unrelated bilinear history tap and renormalise,
+// rather than filtering background into the object's silhouette first.
+fn surface_history(uv: vec2<f32>, expected: f32, fallback: vec4<f32>) -> vec4<f32> {
+  let size = vec2<i32>(textureDimensions(history));
+  let p = uv * vec2<f32>(size) - 0.5;
+  let base = vec2<i32>(floor(p));
+  let f = fract(p);
+  var sum = vec4<f32>(0.0);
+  var weight = 0.0;
+  for (var y = 0; y < 2; y++) {
+    for (var x = 0; x < 2; x++) {
+      let q = clamp(base + vec2<i32>(x, y), vec2<i32>(0), size - 1);
+      let tap_uv = (vec2<f32>(q) + 0.5) / vec2<f32>(size);
+      let scene = vec2<i32>(floor(tap_uv * vec2<f32>(textureDimensions(previous_depth)) + taa.previous_jitter.xy));
+      let w = select(1.0 - f.x, f.x, x == 1) * select(1.0 - f.y, f.y, y == 1);
+      if (same_surface(saved_depth(scene), expected)) {
+        sum += textureLoad(history, q, 0) * w;
+        weight += w;
+      }
+    }
+  }
+  if (weight > 1e-5) { return sum / weight; }
+  return fallback;
+}
+
 // Blackman-Harris spatial window weight for squared distance `d2` (in scene
 // pixels squared, support radius 1.5): smooth anti-aliased spatial fallback
 // on disocclusion under TAAU without ringing.
@@ -235,8 +268,7 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
       }
       // Same-surface Blackman-Harris weight for disocclusion reconstruction.
       let delta = vec2<f32>(q) + 0.5 - bh_center;
-      let d_diff = abs(d - center_depth);
-      let surface_w = select(0.0, 1.0, d_diff <= max(center_depth * 0.05, DEPTH_ROUNDOFF * 4.0));
+      let surface_w = select(0.0, 1.0, same_surface(d, center_depth));
       let bw = blackman_harris(dot(delta, delta)) * select(surface_w, 1.0, x == 0 && y == 0);
       spatial += t * bw;
       spatial_w += bw;
@@ -288,7 +320,12 @@ fn resolve(in: VsOut, catmull_rom: bool, smaa: bool) -> vec4<f32> {
     if (any(prev_uv < vec2<f32>(0.0)) || any(prev_uv > vec2<f32>(1.0))) {
       return fallback;
     }
-    if (catmull_rom) {
+    if (own_motion && depth_valid) {
+      hist4 = surface_history(prev_uv, textureLoad(motion_depth, motion_at, 0).r, fallback);
+    } else if (catmull_rom || upscale) {
+      // Repeated bilinear reprojection diffuses thin geometry during a
+      // subpixel pan (the fractional-pan TAAU contract). Reconstruct the
+      // upscaled history; 1x TAA keeps the caller's history-filter choice.
       hist4 = history_catmull_rom(prev_uv);
     } else {
       hist4 = sample_exact(history, linear_sampler, prev_uv);

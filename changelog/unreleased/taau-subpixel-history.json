@@ -1,0 +1,9 @@
+{
+  "simulation": "unchanged",
+  "fixed": [
+    {
+      "member": "og.render TAAU",
+      "summary": "Temporal upscaling reconstructs history during fractional camera motion instead of repeatedly blurring thin geometry with bilinear reprojection. Moving surfaces reject individual history taps whose saved depth belongs to another surface, avoiding background leakage around moving silhouettes."
+    }
+  ]
+}
