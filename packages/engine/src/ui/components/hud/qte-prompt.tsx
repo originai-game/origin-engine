@@ -50,10 +50,10 @@ export function QtePrompt(props: QtePromptProps) {
     >
       <Text class="text-caption font-semibold text-shadow-xs">{(props.label ?? "") !== "" ? props.label : t("hud.qte-prompt.respond")}</Text>
       <View class="relative flex-row items-center justify-center gap-x-2 max-w-full">
-        <View class="relative shrink-0 size-10 items-center justify-center">
-          <View class="absolute inset-0 rounded-full nine-ring bg-track" />
+        <View class="relative shrink-0 min-w-10 h-10 items-center justify-center">
+          <View class="absolute size-10 rounded-full nine-ring bg-track" />
           <View
-            class="absolute inset-0 rounded-full nine-ring bg-accent transition-layout duration-fast ease-out"
+            class="absolute size-10 rounded-full nine-ring bg-accent transition-layout duration-fast ease-out"
             wipe={remaining()}
           />
           <Show

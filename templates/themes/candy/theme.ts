@@ -12,6 +12,7 @@ export default file.theme({
   "frame": "lipped", "selection": "sticker", "pattern": "stripes", "heading": "drop",
   "params": {
     "heading-ink": "text-part-on", "heading-stroke": "text-stroke-part-pink", "wordmark-stroke": "4",
+    "primary-ink": "text-part-on text-stroke-2 text-stroke-part-fg active:text-part-night active:text-stroke-part-on", "danger-ink": "text-part-on text-stroke-2 text-stroke-part-fg active:text-part-night active:text-stroke-part-on",
     "tab-on": "selected:text-part-on selected:text-stroke-2 selected:text-stroke-part-fg", "outline": "nine-button", "bar": "h-5 px-1 pt-1 pb-1.5", "row": "nine-entry", "ultimate": "size-27 compact:size-16"
   },
   "pack": {
@@ -20,7 +21,7 @@ export default file.theme({
       "colors": {
         "stage-hi": "#7b5cf0", "stage-lo": "#3a1f8c", "stage-glow": "#ff9ad5",
         "fg": { "light": "#2a1f5c", "dark": "#ffffff" }, "fg-muted": { "light": "#4e4486", "dark": "#d9d6f2" }, "fg-subtle": { "light": "#5d5691", "dark": "#a8a3d0" },
-        "part-fg": "#2a1f5c", "part-on": "#ffffff", "part-gold": "#ffd23a", "part-pink": "#c80f50",
+        "part-fg": "#2a1f5c", "part-on": "#ffffff", "part-gold": "#ffd23a", "part-pink": "#c80f50", "part-night": "#100b26",
         "accent": "#c80f50", "accent-fg": "#ffffff", "track": "#b4bae6"
       },
       "textShadow": { "wordmark": "0 4px 0 #98093c, 0 7px 0 #2a1f5c", "pop": "0 3px 0 #2a1f5c" },
