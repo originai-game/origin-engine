@@ -39,4 +39,4 @@ pub struct FracturePiece {
 }
 ```
 
-<sub>Module `procgen` line 1670</sub>
+<sub>Module `procgen` line 1973</sub>

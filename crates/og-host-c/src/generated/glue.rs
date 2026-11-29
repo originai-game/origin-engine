@@ -769,6 +769,21 @@ unsafe extern "C" fn og_procgen_terrain_volume(args: *const crate::OgValue, out:
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_procgen_spline_conform(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProcgenApi>::og_procgen_spline_conform(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_procgen_spline_along(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProcgenApi>::og_procgen_spline_along(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
+unsafe extern "C" fn og_procgen_spline_ribbon(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProcgenApi>::og_procgen_spline_ribbon(&Host, unsafe { crate::arg(args, 0) }, unsafe { crate::arg(args, 1) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_procgen_plant(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as ProcgenApi>::og_procgen_plant(&Host, unsafe { crate::arg(args, 0) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -3705,6 +3720,9 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_procgen_wfc_overlap", arity: 1, call: og_procgen_wfc_overlap },
     crate::Symbol { name: c"og_procgen_heightmap", arity: 3, call: og_procgen_heightmap },
     crate::Symbol { name: c"og_procgen_terrain_volume", arity: 1, call: og_procgen_terrain_volume },
+    crate::Symbol { name: c"og_procgen_spline_conform", arity: 2, call: og_procgen_spline_conform },
+    crate::Symbol { name: c"og_procgen_spline_along", arity: 2, call: og_procgen_spline_along },
+    crate::Symbol { name: c"og_procgen_spline_ribbon", arity: 2, call: og_procgen_spline_ribbon },
     crate::Symbol { name: c"og_procgen_plant", arity: 1, call: og_procgen_plant },
     crate::Symbol { name: c"og_procgen_fracture", arity: 1, call: og_procgen_fracture },
     crate::Symbol { name: c"og_input_intent", arity: 3, call: og_input_intent },

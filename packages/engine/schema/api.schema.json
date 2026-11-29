@@ -3839,6 +3839,16 @@
         "TerrainVolume",
         "TerrainVolumeDesc",
         "TerrainVolumeResult",
+        "SplineHeight",
+        "SplineProfile",
+        "SplineGround",
+        "SplineDesc",
+        "SplineSection",
+        "SplineConformResult",
+        "SplineFacing",
+        "SplineAlongDesc",
+        "SplineRibbonDesc",
+        "SplineMesh",
         "PlantGrowth",
         "PlantLeafShape",
         "PlantLevelDesc",
@@ -4160,6 +4170,69 @@
           ],
           "returns": "Result<TerrainVolumeResult>",
           "returnsDoc": "Refused for heights that do not match columns × rows, a volume without the points or radii its kind needs, non-finite values, or a voxel band over 33 million voxels.",
+          "publish": true
+        },
+        {
+          "name": "splineConform",
+          "doc": "Conform the ground to a spline: the section stamped along it, each sample taking the line's nearest point (spans left alone).",
+          "params": [
+            {
+              "name": "desc",
+              "type": "SplineDesc",
+              "optional": true,
+              "doc": "The line and its ground."
+            },
+            {
+              "name": "section",
+              "type": "SplineSection",
+              "optional": true,
+              "doc": "The cross-section."
+            }
+          ],
+          "returns": "Result<SplineConformResult>",
+          "returnsDoc": "Refused without a ground, for heights that do not match columns × rows, a curve og.path.create refuses, or a section value outside its range.",
+          "publish": true
+        },
+        {
+          "name": "splineAlong",
+          "doc": "Lay instances along a spline, in PlaceResult's 32-byte layout about (startX · spacingX, 0, startZ · spacingZ) of the ground (the world origin without one), ready for an instance set or og.procgen.place's exclusions.",
+          "params": [
+            {
+              "name": "desc",
+              "type": "SplineDesc",
+              "optional": true,
+              "doc": "The line and its ground."
+            },
+            {
+              "name": "along",
+              "type": "SplineAlongDesc",
+              "optional": true,
+              "doc": "What is laid and how."
+            }
+          ],
+          "returns": "Result<PlaceResult>",
+          "returnsDoc": "Refused for a curve og.path.create refuses, heights that do not match the ground, or a value outside its range.",
+          "publish": true
+        },
+        {
+          "name": "splineRibbon",
+          "doc": "Sweep a cross-section along a spline into a mesh: a road's surface with kerbs and verges, a river's water ribbon, a wall's cap.",
+          "params": [
+            {
+              "name": "desc",
+              "type": "SplineDesc",
+              "optional": true,
+              "doc": "The line and its ground."
+            },
+            {
+              "name": "ribbon",
+              "type": "SplineRibbonDesc",
+              "optional": true,
+              "doc": "The section and its texture coordinates."
+            }
+          ],
+          "returns": "Result<SplineMesh>",
+          "returnsDoc": "Refused for a profile under two points, a u list of another length, a curve og.path.create refuses, or a value outside its range.",
           "publish": true
         },
         {
@@ -23087,6 +23160,537 @@
         "indices",
         "holes",
         "cut"
+      ],
+      "additionalProperties": false
+    },
+    "SplineHeight": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "Where a spline's heights come from.",
+      "type": "string",
+      "enum": [
+        "spline",
+        "ground"
+      ],
+      "x-og-variants": {
+        "spline": "The curve's own y.",
+        "ground": "The ground under it (the curve's y where the ground has no sample), smoothed and graded by the profile."
+      }
+    },
+    "SplineProfile": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A spline's height profile: where its heights come from, then smoothed and held to a greatest grade.",
+      "type": "object",
+      "properties": {
+        "height": {
+          "$ref": "#/$defs/SplineHeight",
+          "description": "Where the heights come from."
+        },
+        "smooth": {
+          "type": "number",
+          "description": "Metres the heights are averaged over along the line (about a Gaussian this wide); 0 keeps them.",
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "grade": {
+          "type": "number",
+          "description": "The greatest rise per metre along the line (0.08 is an 8 % road); 0 sets none.",
+          "minimum": 0,
+          "x-og-unit": "ratio"
+        },
+        "lift": {
+          "type": "number",
+          "description": "Metres added to every height.",
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "height",
+        "smooth",
+        "grade",
+        "lift"
+      ],
+      "additionalProperties": false
+    },
+    "SplineGround": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "The ground a spline lies on: heights over a rectangle of the world's sample lattice, as og.procgen.place's (sample [i, j] at (i · spacingX, j · spacingZ) metres; rows from -z, each from -x).",
+      "type": "object",
+      "properties": {
+        "spacingX": {
+          "type": "number",
+          "description": "Metres between samples along x.",
+          "default": 1,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "spacingZ": {
+          "type": "number",
+          "description": "Metres between samples along z.",
+          "default": 1,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "startX": {
+          "type": "number",
+          "description": "The lattice column of the first sample."
+        },
+        "startZ": {
+          "type": "number",
+          "description": "The lattice row of the first sample."
+        },
+        "columns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples along x.",
+          "default": 2,
+          "minimum": 2,
+          "maximum": 8193
+        },
+        "rows": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Samples along z.",
+          "default": 2,
+          "minimum": 2,
+          "maximum": 8193
+        },
+        "heights": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "columns × rows metres."
+        }
+      },
+      "required": [
+        "spacingX",
+        "spacingZ",
+        "startX",
+        "startZ",
+        "columns",
+        "rows",
+        "heights"
+      ],
+      "additionalProperties": false
+    },
+    "SplineDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "A spline over the ground: the curve (an og.path's CurveDesc, in world metres of the ground's lattice), its stations and its height profile. One line serves conform, along and ribbon, so a road's cut, its posts and its surface agree.",
+      "type": "object",
+      "properties": {
+        "curve": {
+          "$ref": "#/$defs/CurveDesc",
+          "description": "The curve.",
+          "default": {}
+        },
+        "step": {
+          "type": "number",
+          "description": "The most metres between two stations; they close up where the curve turns.",
+          "default": 1,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "profile": {
+          "$ref": "#/$defs/SplineProfile",
+          "description": "Its heights.",
+          "default": {
+            "height": "spline",
+            "smooth": 0,
+            "grade": 0,
+            "lift": 0
+          }
+        },
+        "spans": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "Distance ranges along the line [from, to] that a ground profile runs straight across (a bridge's deck between its abutments) and that conform leaves alone.",
+          "default": [],
+          "x-og-unit": "m"
+        },
+        "ground": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SplineGround"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The ground; absent, the line keeps the curve's heights, conform has nothing to change and along and ribbon stand at the line.",
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
+    "SplineSection": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "A cross-section stamped into the ground along a spline: a bed, a level shoulder, then banks that cut down into ground above the line and fill up from ground below it.",
+      "type": "object",
+      "properties": {
+        "width": {
+          "type": "number",
+          "description": "The bed's full width.",
+          "default": 6,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "shoulder": {
+          "type": "number",
+          "description": "Metres either side of the bed kept level with the line.",
+          "default": 1,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "depth": {
+          "type": "number",
+          "description": "Metres the bed lies below the line (a river's bed, a road's box).",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "bowl": {
+          "type": "boolean",
+          "description": "The bed is a bowl: depth at its centre, 0 at its edges (a river); otherwise flat (a road).",
+          "default": false
+        },
+        "cutSlope": {
+          "type": "number",
+          "description": "The cut bank's rise per metre where the ground stands above the line (1 is 45°, 0.5 is 2:1).",
+          "default": 1,
+          "minimum": 0.001,
+          "x-og-unit": "ratio"
+        },
+        "fillSlope": {
+          "type": "number",
+          "description": "The fill bank's fall per metre where the ground lies below the line.",
+          "default": 0.5,
+          "minimum": 0.001,
+          "x-og-unit": "ratio"
+        },
+        "reach": {
+          "type": "number",
+          "description": "The widest a bank reaches past the shoulder; past it the ground is left, a bank that has not met the ground fading out over `round`.",
+          "default": 24,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "round": {
+          "type": "number",
+          "description": "Metres the bank's top and toe are rounded over.",
+          "default": 2,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "lower": {
+          "type": "boolean",
+          "description": "It may lower the ground (cuts, a bed below the ground).",
+          "default": true
+        },
+        "raise": {
+          "type": "boolean",
+          "description": "It may raise the ground (fills, embankments).",
+          "default": true
+        }
+      },
+      "additionalProperties": false
+    },
+    "SplineConformResult": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "The ground after a conform, and where it lies under the line.",
+      "type": "object",
+      "properties": {
+        "heights": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "columns × rows metres, as the ground's."
+        },
+        "weight": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "columns × rows in 0..1: 1 on the bed, falling to 0 across the shoulder (a road's material weight, a placement exclusion mask)."
+        }
+      },
+      "required": [
+        "heights",
+        "weight"
+      ],
+      "additionalProperties": false
+    },
+    "SplineFacing": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "Which way an instance laid along a spline faces (its +Z).",
+      "type": "string",
+      "enum": [
+        "along",
+        "outward",
+        "inward",
+        "random"
+      ],
+      "x-og-variants": {
+        "along": "Along the direction of travel.",
+        "outward": "Away from the line (right of it for an offset at or past 0, left below).",
+        "inward": "Toward the line.",
+        "random": "Any turn about y."
+      }
+    },
+    "SplineAlongDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Instances laid along a spline: posts, lamps, rocks, kerb stones; with `stretch`, a panel between each two stations (a fence's rails, a wall's run).",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Their kind, 0 to 65535.",
+          "default": 0,
+          "maximum": 65535
+        },
+        "tags": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Bits every one carries.",
+          "default": 0
+        },
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The stream's seed: `world.resource(og.Rng)`'s value `.fork(\"lamps\").seed`.",
+          "default": 0
+        },
+        "spacing": {
+          "type": "number",
+          "description": "Metres between two along the line.",
+          "default": 10,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "from": {
+          "type": "number",
+          "description": "Distance along the line the first stands at.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "to": {
+          "type": "number",
+          "description": "Distance along the line they stop at; 0 its end.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "offsets": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Lateral offsets, right positive: each station lays one at each (none: one on the line).",
+          "default": [],
+          "x-og-unit": "m"
+        },
+        "jitter": {
+          "type": "number",
+          "description": "How far each moves along the line at random (half of it either way).",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "lateralJitter": {
+          "type": "number",
+          "description": "How far each moves across the line at random (half of it either way).",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "chance": {
+          "type": "number",
+          "description": "The chance each is kept.",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        },
+        "facing": {
+          "$ref": "#/$defs/SplineFacing",
+          "description": "Which way they face.",
+          "default": "along"
+        },
+        "lean": {
+          "type": "number",
+          "description": "How far they lean with the ground: 0 upright, 1 along its normal.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        },
+        "minScale": {
+          "type": "number",
+          "description": "The smallest uniform scale.",
+          "default": 1,
+          "minimum": 0
+        },
+        "maxScale": {
+          "type": "number",
+          "description": "The largest uniform scale.",
+          "default": 1,
+          "minimum": 0
+        },
+        "stretch": {
+          "type": "number",
+          "description": "A panel's length along its own +Z: each is laid at the middle of two stations, stretched and pitched along their chord. 0: posts.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "onGround": {
+          "type": "boolean",
+          "description": "Stand on the ground; otherwise at the line's heights (a bridge's railing).",
+          "default": true
+        },
+        "skip": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "Distance ranges along the line [from, to] laid nothing in.",
+          "default": [],
+          "x-og-unit": "m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SplineRibbonDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "A cross-section swept along a spline.",
+      "type": "object",
+      "properties": {
+        "profile": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "The section's points, left to right seen along the line: x metres to the right, y metres up. A point given twice makes a hard edge (a kerb's face).",
+          "default": [],
+          "x-og-unit": "m"
+        },
+        "u": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Each point's u; empty is metres across from the first over uScale.",
+          "default": []
+        },
+        "uScale": {
+          "type": "number",
+          "description": "Metres across per unit of u when u is empty.",
+          "default": 1,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "vScale": {
+          "type": "number",
+          "description": "Metres along the line per unit of v.",
+          "default": 1,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "from": {
+          "type": "number",
+          "description": "Distance along the line it starts at.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "to": {
+          "type": "number",
+          "description": "Distance along the line it ends at; 0 its end.",
+          "default": 0,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "drape": {
+          "type": "boolean",
+          "description": "Lay each point on the ground plus its y and lift (a road on conformed ground); otherwise at the line's height plus its y.",
+          "default": true
+        },
+        "lift": {
+          "type": "number",
+          "description": "Metres a draped point stands above the ground (against z-fighting).",
+          "default": 0.03,
+          "x-og-unit": "m"
+        },
+        "follow": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "Distance ranges [from, to] that keep the line's heights though draped (a bridge's deck over the river).",
+          "default": [],
+          "x-og-unit": "m"
+        }
+      },
+      "additionalProperties": false
+    },
+    "SplineMesh": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A swept mesh, as og.render.bufferGeometry takes it (world metres of the ground's lattice).",
+      "type": "object",
+      "properties": {
+        "positions": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "x y z per vertex."
+        },
+        "normals": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Unit normals, x y z per vertex."
+        },
+        "uvs": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "u v per vertex: u across, v along."
+        },
+        "indices": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Triangles, counter-clockwise seen from above."
+        }
+      },
+      "required": [
+        "positions",
+        "normals",
+        "uvs",
+        "indices"
       ],
       "additionalProperties": false
     },

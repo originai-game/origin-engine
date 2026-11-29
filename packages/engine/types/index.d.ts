@@ -4822,6 +4822,446 @@ export interface TerrainVolumeResult {
 
 
 /**
+ * Where a spline's heights come from.
+ * - `"spline"`: The curve's own y.
+ * - `"ground"`: The ground under it (the curve's y where the ground has no sample), smoothed and graded by the profile.
+ */
+export type SplineHeight = "spline" | "ground";
+
+/**
+ * A spline's height profile: where its heights come from, then smoothed and held to a greatest grade.
+ */
+export interface SplineProfile {
+  /** Where the heights come from. */
+  readonly height: SplineHeight;
+  /**
+   * Metres the heights are averaged over along the line (about a Gaussian this wide); 0 keeps them.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly smooth: number;
+  /**
+   * The greatest rise per metre along the line (0.08 is an 8 % road); 0 sets none.
+   *
+   * @range 0..
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly grade: number;
+  /**
+   * Metres added to every height.
+   *
+   * @unit m (metres)
+   */
+  readonly lift: number;
+}
+
+/**
+ * The ground a spline lies on: heights over a rectangle of the world's sample lattice, as og.procgen.place's (sample [i, j] at (i · spacingX, j · spacingZ) metres; rows from -z, each from -x).
+ */
+export interface SplineGround {
+  /**
+   * Metres between samples along x.
+   *
+   * @default 1
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly spacingX: number;
+  /**
+   * Metres between samples along z.
+   *
+   * @default 1
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly spacingZ: number;
+  /** The lattice column of the first sample. */
+  readonly startX: number;
+  /** The lattice row of the first sample. */
+  readonly startZ: number;
+  /**
+   * Samples along x.
+   *
+   * @default 2
+   * @range 2..8193
+   */
+  readonly columns: number;
+  /**
+   * Samples along z.
+   *
+   * @default 2
+   * @range 2..8193
+   */
+  readonly rows: number;
+  /** columns × rows metres. */
+  readonly heights: Float32Array;
+}
+
+/**
+ * A spline over the ground: the curve (an og.path's CurveDesc, in world metres of the ground's lattice), its stations and its height profile. One line serves conform, along and ribbon, so a road's cut, its posts and its surface agree.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface SplineDesc {
+  /**
+   * The curve.
+   *
+   * @default {}
+   */
+  readonly curve?: CurveDesc;
+  /**
+   * The most metres between two stations; they close up where the curve turns.
+   *
+   * @default 1
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly step?: number;
+  /**
+   * Its heights.
+   *
+   * @default { height: "spline", smooth: 0, grade: 0, lift: 0 }
+   */
+  readonly profile?: SplineProfile;
+  /**
+   * Distance ranges along the line [from, to] that a ground profile runs straight across (a bridge's deck between its abutments) and that conform leaves alone.
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly spans?: readonly Vector2[];
+  /**
+   * The ground; absent, the line keeps the curve's heights, conform has nothing to change and along and ribbon stand at the line.
+   *
+   * @default null
+   */
+  readonly ground?: SplineGround | null;
+}
+
+/**
+ * A cross-section stamped into the ground along a spline: a bed, a level shoulder, then banks that cut down into ground above the line and fill up from ground below it.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface SplineSection {
+  /**
+   * The bed's full width.
+   *
+   * @default 6
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly width?: number;
+  /**
+   * Metres either side of the bed kept level with the line.
+   *
+   * @default 1
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly shoulder?: number;
+  /**
+   * Metres the bed lies below the line (a river's bed, a road's box).
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly depth?: number;
+  /**
+   * The bed is a bowl: depth at its centre, 0 at its edges (a river); otherwise flat (a road).
+   *
+   * @default false
+   */
+  readonly bowl?: boolean;
+  /**
+   * The cut bank's rise per metre where the ground stands above the line (1 is 45°, 0.5 is 2:1).
+   *
+   * @default 1
+   * @range 0.001..
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly cutSlope?: number;
+  /**
+   * The fill bank's fall per metre where the ground lies below the line.
+   *
+   * @default 0.5
+   * @range 0.001..
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly fillSlope?: number;
+  /**
+   * The widest a bank reaches past the shoulder; past it the ground is left, a bank that has not met the ground fading out over `round`.
+   *
+   * @default 24
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly reach?: number;
+  /**
+   * Metres the bank's top and toe are rounded over.
+   *
+   * @default 2
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly round?: number;
+  /**
+   * It may lower the ground (cuts, a bed below the ground).
+   *
+   * @default true
+   */
+  readonly lower?: boolean;
+  /**
+   * It may raise the ground (fills, embankments).
+   *
+   * @default true
+   */
+  readonly raise?: boolean;
+}
+
+/** The ground after a conform, and where it lies under the line. */
+export interface SplineConformResult {
+  /** columns × rows metres, as the ground's. */
+  readonly heights: Float32Array;
+  /**
+   * columns × rows in 0..1: 1 on the bed, falling to 0 across the shoulder (a road's material weight, a placement exclusion mask).
+   */
+  readonly weight: Float32Array;
+}
+
+
+/**
+ * Which way an instance laid along a spline faces (its +Z).
+ * - `"along"`: Along the direction of travel.
+ * - `"outward"`: Away from the line (right of it for an offset at or past 0, left below).
+ * - `"inward"`: Toward the line.
+ * - `"random"`: Any turn about y.
+ */
+export type SplineFacing = "along" | "outward" | "inward" | "random";
+
+/**
+ * Instances laid along a spline: posts, lamps, rocks, kerb stones; with `stretch`, a panel between each two stations (a fence's rails, a wall's run).
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface SplineAlongDesc {
+  /**
+   * Their kind, 0 to 65535.
+   *
+   * @default 0
+   * @range ..65535
+   */
+  readonly kind?: number;
+  /**
+   * Bits every one carries.
+   *
+   * @default 0
+   */
+  readonly tags?: number;
+  /**
+   * The stream's seed: `world.resource(og.Rng)`'s value `.fork("lamps").seed`.
+   *
+   * @default 0
+   */
+  readonly seed?: number;
+  /**
+   * Metres between two along the line.
+   *
+   * @default 10
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly spacing?: number;
+  /**
+   * Distance along the line the first stands at.
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly from?: number;
+  /**
+   * Distance along the line they stop at; 0 its end.
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly to?: number;
+  /**
+   * Lateral offsets, right positive: each station lays one at each (none: one on the line).
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly offsets?: readonly number[];
+  /**
+   * How far each moves along the line at random (half of it either way).
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly jitter?: number;
+  /**
+   * How far each moves across the line at random (half of it either way).
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly lateralJitter?: number;
+  /**
+   * The chance each is kept.
+   *
+   * @default 1
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly chance?: number;
+  /**
+   * Which way they face.
+   *
+   * @default "along"
+   */
+  readonly facing?: SplineFacing;
+  /**
+   * How far they lean with the ground: 0 upright, 1 along its normal.
+   *
+   * @default 0
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly lean?: number;
+  /**
+   * The smallest uniform scale.
+   *
+   * @default 1
+   * @range 0..
+   */
+  readonly minScale?: number;
+  /**
+   * The largest uniform scale.
+   *
+   * @default 1
+   * @range 0..
+   */
+  readonly maxScale?: number;
+  /**
+   * A panel's length along its own +Z: each is laid at the middle of two stations, stretched and pitched along their chord. 0: posts.
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly stretch?: number;
+  /**
+   * Stand on the ground; otherwise at the line's heights (a bridge's railing).
+   *
+   * @default true
+   */
+  readonly onGround?: boolean;
+  /**
+   * Distance ranges along the line [from, to] laid nothing in.
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly skip?: readonly Vector2[];
+}
+
+
+/**
+ * A cross-section swept along a spline.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface SplineRibbonDesc {
+  /**
+   * The section's points, left to right seen along the line: x metres to the right, y metres up. A point given twice makes a hard edge (a kerb's face).
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly profile?: readonly Vector2[];
+  /**
+   * Each point's u; empty is metres across from the first over uScale.
+   *
+   * @default []
+   */
+  readonly u?: readonly number[];
+  /**
+   * Metres across per unit of u when u is empty.
+   *
+   * @default 1
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly uScale?: number;
+  /**
+   * Metres along the line per unit of v.
+   *
+   * @default 1
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly vScale?: number;
+  /**
+   * Distance along the line it starts at.
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly from?: number;
+  /**
+   * Distance along the line it ends at; 0 its end.
+   *
+   * @default 0
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly to?: number;
+  /**
+   * Lay each point on the ground plus its y and lift (a road on conformed ground); otherwise at the line's height plus its y.
+   *
+   * @default true
+   */
+  readonly drape?: boolean;
+  /**
+   * Metres a draped point stands above the ground (against z-fighting).
+   *
+   * @default 0.03
+   * @unit m (metres)
+   */
+  readonly lift?: number;
+  /**
+   * Distance ranges [from, to] that keep the line's heights though draped (a bridge's deck over the river).
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly follow?: readonly Vector2[];
+}
+
+/**
+ * A swept mesh, as og.render.bufferGeometry takes it (world metres of the ground's lattice).
+ */
+export interface SplineMesh {
+  /** x y z per vertex. */
+  readonly positions: Float32Array;
+  /** Unit normals, x y z per vertex. */
+  readonly normals: Float32Array;
+  /** u v per vertex: u across, v along. */
+  readonly uvs: Float32Array;
+  /** Triangles, counter-clockwise seen from above. */
+  readonly indices: Uint32Array;
+}
+
+
+/**
  * Branching architecture of a procedural plant.
  * - `"deciduous"`: Broadleaf branching: every branch continues into deeper child levels.
  * - `"evergreen"`: Conifer branching: tapered stem with whorls shortening towards the apex.
@@ -39669,6 +40109,30 @@ export declare namespace og {
      * @returns Refused for heights that do not match columns × rows, a volume without the points or radii its kind needs, non-finite values, or a voxel band over 33 million voxels.
      */
     function terrainVolume(desc?: TerrainVolumeDesc): Result<TerrainVolumeResult>;
+    /**
+     * Conform the ground to a spline: the section stamped along it, each sample taking the line's nearest point (spans left alone).
+     *
+     * @param desc The line and its ground.
+     * @param section The cross-section.
+     * @returns Refused without a ground, for heights that do not match columns × rows, a curve og.path.create refuses, or a section value outside its range.
+     */
+    function splineConform(desc?: SplineDesc, section?: SplineSection): Result<SplineConformResult>;
+    /**
+     * Lay instances along a spline, in PlaceResult's 32-byte layout about (startX · spacingX, 0, startZ · spacingZ) of the ground (the world origin without one), ready for an instance set or og.procgen.place's exclusions.
+     *
+     * @param desc The line and its ground.
+     * @param along What is laid and how.
+     * @returns Refused for a curve og.path.create refuses, heights that do not match the ground, or a value outside its range.
+     */
+    function splineAlong(desc?: SplineDesc, along?: SplineAlongDesc): Result<PlaceResult>;
+    /**
+     * Sweep a cross-section along a spline into a mesh: a road's surface with kerbs and verges, a river's water ribbon, a wall's cap.
+     *
+     * @param desc The line and its ground.
+     * @param ribbon The section and its texture coordinates.
+     * @returns Refused for a profile under two points, a u list of another length, a curve og.path.create refuses, or a value outside its range.
+     */
+    function splineRibbon(desc?: SplineDesc, ribbon?: SplineRibbonDesc): Result<SplineMesh>;
     /**
      * Grow a deterministic procedural tree, shrub or flower into GPU-ready TypedArray mesh buffers (pass directly to og.render.bufferGeometry).
      *

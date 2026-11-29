@@ -769,6 +769,21 @@ pub fn og_procgen_terrain_volume(desc: Option<Vec<u8>>) -> Vec<u8> {
 }
 
 #[wasm_bindgen]
+pub fn og_procgen_spline_conform(desc: Option<Vec<u8>>, section: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProcgenApi>::og_procgen_spline_conform(&Host, desc, section)
+}
+
+#[wasm_bindgen]
+pub fn og_procgen_spline_along(desc: Option<Vec<u8>>, along: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProcgenApi>::og_procgen_spline_along(&Host, desc, along)
+}
+
+#[wasm_bindgen]
+pub fn og_procgen_spline_ribbon(desc: Option<Vec<u8>>, ribbon: Option<Vec<u8>>) -> Vec<u8> {
+    <Host as ProcgenApi>::og_procgen_spline_ribbon(&Host, desc, ribbon)
+}
+
+#[wasm_bindgen]
 pub fn og_procgen_plant(desc: Option<Vec<u8>>) -> Vec<u8> {
     <Host as ProcgenApi>::og_procgen_plant(&Host, desc)
 }

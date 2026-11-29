@@ -404,6 +404,36 @@ macro_rules! __og_host_bindings_assets {
                     desc.as_deref(),
                 ))
             }
+            fn og_procgen_spline_conform(
+                &self,
+                desc: Option<Self::Bytes>,
+                section: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_spline_conform(
+                    desc.as_deref(),
+                    section.as_deref(),
+                ))
+            }
+            fn og_procgen_spline_along(
+                &self,
+                desc: Option<Self::Bytes>,
+                along: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_spline_along(
+                    desc.as_deref(),
+                    along.as_deref(),
+                ))
+            }
+            fn og_procgen_spline_ribbon(
+                &self,
+                desc: Option<Self::Bytes>,
+                ribbon: Option<Self::Bytes>,
+            ) -> Self::Bytes {
+                $crate::host_impl::answer::<Self, _>($crate::og_procgen_spline_ribbon(
+                    desc.as_deref(),
+                    ribbon.as_deref(),
+                ))
+            }
             fn og_procgen_plant(&self, desc: Option<Self::Bytes>) -> Self::Bytes {
                 $crate::host_impl::answer::<Self, _>($crate::og_procgen_plant(desc.as_deref()))
             }

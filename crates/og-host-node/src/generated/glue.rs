@@ -921,6 +921,24 @@ pub fn og_procgen_terrain_volume(env: Env, desc: Option<crate::NodeBytes>) -> cr
     <Host as ProcgenApi>::og_procgen_terrain_volume(&Host, desc)
 }
 
+#[napi(js_name = "og_procgen_spline_conform")]
+pub fn og_procgen_spline_conform(env: Env, desc: Option<crate::NodeBytes>, section: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ProcgenApi>::og_procgen_spline_conform(&Host, desc, section)
+}
+
+#[napi(js_name = "og_procgen_spline_along")]
+pub fn og_procgen_spline_along(env: Env, desc: Option<crate::NodeBytes>, along: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ProcgenApi>::og_procgen_spline_along(&Host, desc, along)
+}
+
+#[napi(js_name = "og_procgen_spline_ribbon")]
+pub fn og_procgen_spline_ribbon(env: Env, desc: Option<crate::NodeBytes>, ribbon: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ProcgenApi>::og_procgen_spline_ribbon(&Host, desc, ribbon)
+}
+
 #[napi(js_name = "og_procgen_plant")]
 pub fn og_procgen_plant(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);

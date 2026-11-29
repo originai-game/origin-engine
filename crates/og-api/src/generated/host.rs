@@ -367,6 +367,12 @@ pub trait ProcgenApi: Wire {
     fn og_procgen_heightmap(&self, desc: Option<Self::Bytes>, heights: Option<Self::Bytes>, preserve: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.terrainVolume`
     fn og_procgen_terrain_volume(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.procgen.splineConform`
+    fn og_procgen_spline_conform(&self, desc: Option<Self::Bytes>, section: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.procgen.splineAlong`
+    fn og_procgen_spline_along(&self, desc: Option<Self::Bytes>, along: Option<Self::Bytes>) -> Self::Bytes;
+    /// `og.procgen.splineRibbon`
+    fn og_procgen_spline_ribbon(&self, desc: Option<Self::Bytes>, ribbon: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.plant`
     fn og_procgen_plant(&self, desc: Option<Self::Bytes>) -> Self::Bytes;
     /// `og.procgen.fracture`
@@ -1722,6 +1728,9 @@ pub const SYMBOLS: &[&str] = &[
     "og_procgen_wfc_overlap",
     "og_procgen_heightmap",
     "og_procgen_terrain_volume",
+    "og_procgen_spline_conform",
+    "og_procgen_spline_along",
+    "og_procgen_spline_ribbon",
     "og_procgen_plant",
     "og_procgen_fracture",
     "og_input_intent",

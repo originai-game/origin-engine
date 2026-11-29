@@ -1348,6 +1348,309 @@ pub fn terrainVolume(
 ) -> Result<TerrainVolumeResult> {
 }
 
+/// Where a spline's heights come from.
+pub enum SplineHeight {
+    /// The curve's own y.
+    spline,
+    /// The ground under it (the curve's y where the ground has no sample), smoothed and graded by the profile.
+    ground,
+}
+
+/// A spline's height profile: where its heights come from, then smoothed and held to a greatest grade.
+pub struct SplineProfile {
+    /// Where the heights come from.
+    pub height: SplineHeight,
+    /// Metres the heights are averaged over along the line (about a Gaussian this wide); 0 keeps them.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub smooth: f32,
+    /// The greatest rise per metre along the line (0.08 is an 8 % road); 0 sets none.
+    #[og::min(0)]
+    #[og::unit(ratio)]
+    pub grade: f32,
+    /// Metres added to every height.
+    #[og::unit(m)]
+    pub lift: f32,
+}
+
+/// The ground a spline lies on: heights over a rectangle of the world's sample lattice, as og.procgen.place's (sample [i, j] at (i · spacingX, j · spacingZ) metres; rows from -z, each from -x).
+pub struct SplineGround {
+    /// Metres between samples along x.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub spacingX: f64,
+    /// Metres between samples along z.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub spacingZ: f64,
+    /// The lattice column of the first sample.
+    pub startX: f64,
+    /// The lattice row of the first sample.
+    pub startZ: f64,
+    /// Samples along x.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(8193)]
+    pub columns: u32,
+    /// Samples along z.
+    #[og::default(2)]
+    #[og::min(2)]
+    #[og::max(8193)]
+    pub rows: u32,
+    /// columns × rows metres.
+    pub heights: Float32Array,
+}
+
+/// A spline over the ground: the curve (an og.path's CurveDesc, in world metres of the ground's lattice), its stations and its height profile. One line serves conform, along and ribbon, so a road's cut, its posts and its surface agree.
+#[og::desc]
+pub struct SplineDesc {
+    /// The curve.
+    pub curve: CurveDesc,
+    /// The most metres between two stations; they close up where the curve turns.
+    #[og::default(1)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub step: f32,
+    /// Its heights.
+    pub profile: SplineProfile,
+    /// Distance ranges along the line [from, to] that a ground profile runs straight across (a bridge's deck between its abutments) and that conform leaves alone.
+    #[og::unit(m)]
+    pub spans: List<Vector2>,
+    /// The ground; absent, the line keeps the curve's heights, conform has nothing to change and along and ribbon stand at the line.
+    pub ground: Option<SplineGround>,
+}
+
+/// A cross-section stamped into the ground along a spline: a bed, a level shoulder, then banks that cut down into ground above the line and fill up from ground below it.
+#[og::desc]
+pub struct SplineSection {
+    /// The bed's full width.
+    #[og::default(6)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub width: f32,
+    /// Metres either side of the bed kept level with the line.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub shoulder: f32,
+    /// Metres the bed lies below the line (a river's bed, a road's box).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub depth: f32,
+    /// The bed is a bowl: depth at its centre, 0 at its edges (a river); otherwise flat (a road).
+    pub bowl: bool,
+    /// The cut bank's rise per metre where the ground stands above the line (1 is 45°, 0.5 is 2:1).
+    #[og::default(1)]
+    #[og::min(0.001)]
+    #[og::unit(ratio)]
+    pub cutSlope: f32,
+    /// The fill bank's fall per metre where the ground lies below the line.
+    #[og::default(0.5)]
+    #[og::min(0.001)]
+    #[og::unit(ratio)]
+    pub fillSlope: f32,
+    /// The widest a bank reaches past the shoulder; past it the ground is left, a bank that has not met the ground fading out over `round`.
+    #[og::default(24)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub reach: f32,
+    /// Metres the bank's top and toe are rounded over.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub round: f32,
+    /// It may lower the ground (cuts, a bed below the ground).
+    #[og::default(true)]
+    pub lower: bool,
+    /// It may raise the ground (fills, embankments).
+    #[og::default(true)]
+    pub raise: bool,
+}
+
+/// The ground after a conform, and where it lies under the line.
+pub struct SplineConformResult {
+    /// columns × rows metres, as the ground's.
+    pub heights: Float32Array,
+    /// columns × rows in 0..1: 1 on the bed, falling to 0 across the shoulder (a road's material weight, a placement exclusion mask).
+    pub weight: Float32Array,
+}
+
+/// Conform the ground to a spline: the section stamped along it, each sample taking the line's nearest point (spans left alone).
+#[og::aliases(
+    "conform terrain to spline, carve road, road cut and fill, embankment, river bed, flatten along path, terrain spline stamp"
+)]
+#[og::returns(
+    "Refused without a ground, for heights that do not match columns × rows, a curve og.path.create refuses, or a section value outside its range."
+)]
+pub fn splineConform(
+    /// The line and its ground.
+    desc: SplineDesc,
+    /// The cross-section.
+    section: SplineSection,
+) -> Result<SplineConformResult> {
+}
+
+/// Which way an instance laid along a spline faces (its +Z).
+pub enum SplineFacing {
+    /// Along the direction of travel.
+    along,
+    /// Away from the line (right of it for an offset at or past 0, left below).
+    outward,
+    /// Toward the line.
+    inward,
+    /// Any turn about y.
+    random,
+}
+
+/// Instances laid along a spline: posts, lamps, rocks, kerb stones; with `stretch`, a panel between each two stations (a fence's rails, a wall's run).
+#[og::desc]
+pub struct SplineAlongDesc {
+    /// Their kind, 0 to 65535.
+    #[og::max(65535)]
+    pub kind: u32,
+    /// Bits every one carries.
+    pub tags: u32,
+    /// The stream's seed: `world.resource(og.Rng)`'s value `.fork("lamps").seed`.
+    pub seed: u32,
+    /// Metres between two along the line.
+    #[og::default(10)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub spacing: f32,
+    /// Distance along the line the first stands at.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub from: f32,
+    /// Distance along the line they stop at; 0 its end.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub to: f32,
+    /// Lateral offsets, right positive: each station lays one at each (none: one on the line).
+    #[og::unit(m)]
+    pub offsets: List<f32>,
+    /// How far each moves along the line at random (half of it either way).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub jitter: f32,
+    /// How far each moves across the line at random (half of it either way).
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub lateralJitter: f32,
+    /// The chance each is kept.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub chance: f32,
+    /// Which way they face.
+    pub facing: SplineFacing,
+    /// How far they lean with the ground: 0 upright, 1 along its normal.
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub lean: f32,
+    /// The smallest uniform scale.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub minScale: f32,
+    /// The largest uniform scale.
+    #[og::default(1)]
+    #[og::min(0)]
+    pub maxScale: f32,
+    /// A panel's length along its own +Z: each is laid at the middle of two stations, stretched and pitched along their chord. 0: posts.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub stretch: f32,
+    /// Stand on the ground; otherwise at the line's heights (a bridge's railing).
+    #[og::default(true)]
+    pub onGround: bool,
+    /// Distance ranges along the line [from, to] laid nothing in.
+    #[og::unit(m)]
+    pub skip: List<Vector2>,
+}
+
+/// Lay instances along a spline, in PlaceResult's 32-byte layout about (startX · spacingX, 0, startZ · spacingZ) of the ground (the world origin without one), ready for an instance set or og.procgen.place's exclusions.
+#[og::aliases(
+    "place along spline, fence posts, street lamps along road, scatter along path, railing, wall along curve, kerb stones, rocks along river"
+)]
+#[og::returns(
+    "Refused for a curve og.path.create refuses, heights that do not match the ground, or a value outside its range."
+)]
+pub fn splineAlong(
+    /// The line and its ground.
+    desc: SplineDesc,
+    /// What is laid and how.
+    along: SplineAlongDesc,
+) -> Result<PlaceResult> {
+}
+
+/// A cross-section swept along a spline.
+#[og::desc]
+pub struct SplineRibbonDesc {
+    /// The section's points, left to right seen along the line: x metres to the right, y metres up. A point given twice makes a hard edge (a kerb's face).
+    #[og::unit(m)]
+    pub profile: List<Vector2>,
+    /// Each point's u; empty is metres across from the first over uScale.
+    pub u: List<f32>,
+    /// Metres across per unit of u when u is empty.
+    #[og::default(1)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub uScale: f32,
+    /// Metres along the line per unit of v.
+    #[og::default(1)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub vScale: f32,
+    /// Distance along the line it starts at.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub from: f32,
+    /// Distance along the line it ends at; 0 its end.
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub to: f32,
+    /// Lay each point on the ground plus its y and lift (a road on conformed ground); otherwise at the line's height plus its y.
+    #[og::default(true)]
+    pub drape: bool,
+    /// Metres a draped point stands above the ground (against z-fighting).
+    #[og::default(0.03)]
+    #[og::unit(m)]
+    pub lift: f32,
+    /// Distance ranges [from, to] that keep the line's heights though draped (a bridge's deck over the river).
+    #[og::unit(m)]
+    pub follow: List<Vector2>,
+}
+
+/// A swept mesh, as og.render.bufferGeometry takes it (world metres of the ground's lattice).
+pub struct SplineMesh {
+    /// x y z per vertex.
+    pub positions: Float32Array,
+    /// Unit normals, x y z per vertex.
+    pub normals: Float32Array,
+    /// u v per vertex: u across, v along.
+    pub uvs: Float32Array,
+    /// Triangles, counter-clockwise seen from above.
+    pub indices: Uint32Array,
+}
+
+/// Sweep a cross-section along a spline into a mesh: a road's surface with kerbs and verges, a river's water ribbon, a wall's cap.
+#[og::aliases(
+    "road mesh, ribbon mesh, sweep along spline, extrude profile along path, loft, river ribbon, spline mesh"
+)]
+#[og::returns(
+    "Refused for a profile under two points, a u list of another length, a curve og.path.create refuses, or a value outside its range."
+)]
+pub fn splineRibbon(
+    /// The line and its ground.
+    desc: SplineDesc,
+    /// The section and its texture coordinates.
+    ribbon: SplineRibbonDesc,
+) -> Result<SplineMesh> {
+}
+
 /// Branching architecture of a procedural plant.
 pub enum PlantGrowth {
     /// Broadleaf branching: every branch continues into deeper child levels.

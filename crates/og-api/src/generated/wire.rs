@@ -7866,6 +7866,1060 @@ pub mod procgen {
         }
     }
 
+    /// `SplineHeight`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum SplineHeight {
+        #[default]
+        Spline,
+        Ground,
+    }
+
+    impl SplineHeight {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["spline", "ground"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Spline, Self::Ground];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("SplineHeight", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for SplineHeight {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "SplineHeight", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for SplineHeight {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "SplineHeight", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for SplineHeight {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for SplineHeight {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `SplineProfile`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SplineProfile {
+        pub height: SplineHeight,
+        pub smooth: f32,
+        pub grade: f32,
+        pub lift: f32,
+    }
+
+    impl Default for SplineProfile {
+        fn default() -> Self {
+            Self {
+                height: Default::default(),
+                smooth: Default::default(),
+                grade: Default::default(),
+                lift: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for SplineProfile {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                height: field(o, "height", d.height)?,
+                smooth: field(o, "smooth", d.smooth)?,
+                grade: field(o, "grade", d.grade)?,
+                lift: field(o, "lift", d.lift)?,
+            })
+        }
+    }
+
+    impl FromWire for SplineProfile {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "smooth" => out.smooth = wire_field_over(r, "smooth", out.smooth)?,
+                    "grade" => out.grade = wire_field_over(r, "grade", out.grade)?,
+                    "lift" => out.lift = wire_field_over(r, "lift", out.lift)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl SplineProfile {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("smooth");
+            self.smooth.to_wire(w);
+            n += 1;
+            w.write_key("grade");
+            self.grade.to_wire(w);
+            n += 1;
+            w.write_key("lift");
+            self.lift.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for SplineProfile {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for SplineProfile {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("height".into(), self.height.to_json());
+            o.insert("smooth".into(), self.smooth.to_json());
+            o.insert("grade".into(), self.grade.to_json());
+            o.insert("lift".into(), self.lift.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `SplineGround`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SplineGround {
+        pub spacing_x: f64,
+        pub spacing_z: f64,
+        pub start_x: f64,
+        pub start_z: f64,
+        pub columns: u32,
+        pub rows: u32,
+        pub heights: Vec<f32>,
+    }
+
+    impl Default for SplineGround {
+        fn default() -> Self {
+            Self {
+                spacing_x: 1.0_f64,
+                spacing_z: 1.0_f64,
+                start_x: Default::default(),
+                start_z: Default::default(),
+                columns: 2,
+                rows: 2,
+                heights: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for SplineGround {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                spacing_x: field(o, "spacingX", d.spacing_x)?,
+                spacing_z: field(o, "spacingZ", d.spacing_z)?,
+                start_x: field(o, "startX", d.start_x)?,
+                start_z: field(o, "startZ", d.start_z)?,
+                columns: field(o, "columns", d.columns)?,
+                rows: field(o, "rows", d.rows)?,
+                heights: field(o, "heights", d.heights)?,
+            })
+        }
+    }
+
+    impl FromWire for SplineGround {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "spacingX" => out.spacing_x = wire_field_over(r, "spacingX", out.spacing_x)?,
+                    "spacingZ" => out.spacing_z = wire_field_over(r, "spacingZ", out.spacing_z)?,
+                    "startX" => out.start_x = wire_field_over(r, "startX", out.start_x)?,
+                    "startZ" => out.start_z = wire_field_over(r, "startZ", out.start_z)?,
+                    "columns" => out.columns = wire_field_over(r, "columns", out.columns)?,
+                    "rows" => out.rows = wire_field_over(r, "rows", out.rows)?,
+                    "heights" => out.heights = wire_field_over(r, "heights", out.heights)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl SplineGround {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("spacingX");
+            self.spacing_x.to_wire(w);
+            n += 1;
+            w.write_key("spacingZ");
+            self.spacing_z.to_wire(w);
+            n += 1;
+            w.write_key("startX");
+            self.start_x.to_wire(w);
+            n += 1;
+            w.write_key("startZ");
+            self.start_z.to_wire(w);
+            n += 1;
+            w.write_key("columns");
+            self.columns.to_wire(w);
+            n += 1;
+            w.write_key("rows");
+            self.rows.to_wire(w);
+            n += 1;
+            w.write_key("heights");
+            write_typed_f32(w, &self.heights);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for SplineGround {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for SplineGround {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("spacingX".into(), self.spacing_x.to_json());
+            o.insert("spacingZ".into(), self.spacing_z.to_json());
+            o.insert("startX".into(), self.start_x.to_json());
+            o.insert("startZ".into(), self.start_z.to_json());
+            o.insert("columns".into(), self.columns.to_json());
+            o.insert("rows".into(), self.rows.to_json());
+            o.insert("heights".into(), self.heights.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `SplineDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SplineDesc {
+        pub curve: CurveDesc,
+        pub step: f32,
+        pub profile: SplineProfile,
+        pub spans: Vec<Vec2>,
+        pub ground: Option<SplineGround>,
+    }
+
+    impl Default for SplineDesc {
+        fn default() -> Self {
+            Self {
+                curve: Default::default(),
+                step: 1.0_f32,
+                profile: Default::default(),
+                spans: Default::default(),
+                ground: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for SplineDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                curve: field(o, "curve", d.curve)?,
+                step: field(o, "step", d.step)?,
+                profile: field(o, "profile", d.profile)?,
+                spans: field(o, "spans", d.spans)?,
+                ground: field(o, "ground", d.ground)?,
+            })
+        }
+    }
+
+    impl FromWire for SplineDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "curve" => out.curve = wire_field_over(r, "curve", out.curve)?,
+                    "step" => out.step = wire_field_over(r, "step", out.step)?,
+                    "profile" => out.profile = wire_field_over(r, "profile", out.profile)?,
+                    "spans" => out.spans = wire_field_over(r, "spans", out.spans)?,
+                    "ground" => out.ground = wire_field_over(r, "ground", out.ground)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl SplineDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("curve");
+            self.curve.to_wire(w);
+            n += 1;
+            w.write_key("step");
+            self.step.to_wire(w);
+            n += 1;
+            w.write_key("profile");
+            self.profile.to_wire(w);
+            n += 1;
+            w.write_key("spans");
+            self.spans.to_wire(w);
+            n += 1;
+            w.write_key("ground");
+            self.ground.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for SplineDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for SplineDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("curve".into(), self.curve.to_json());
+            o.insert("step".into(), self.step.to_json());
+            o.insert("profile".into(), self.profile.to_json());
+            o.insert("spans".into(), self.spans.to_json());
+            o.insert("ground".into(), self.ground.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `SplineSection`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SplineSection {
+        pub width: f32,
+        pub shoulder: f32,
+        pub depth: f32,
+        pub bowl: bool,
+        pub cut_slope: f32,
+        pub fill_slope: f32,
+        pub reach: f32,
+        pub round: f32,
+        pub lower: bool,
+        pub raise: bool,
+    }
+
+    impl Default for SplineSection {
+        fn default() -> Self {
+            Self {
+                width: 6.0_f32,
+                shoulder: 1.0_f32,
+                depth: Default::default(),
+                bowl: Default::default(),
+                cut_slope: 1.0_f32,
+                fill_slope: 0.5_f32,
+                reach: 24.0_f32,
+                round: 2.0_f32,
+                lower: true,
+                raise: true,
+            }
+        }
+    }
+
+    impl FromJson for SplineSection {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                width: field(o, "width", d.width)?,
+                shoulder: field(o, "shoulder", d.shoulder)?,
+                depth: field(o, "depth", d.depth)?,
+                bowl: field(o, "bowl", d.bowl)?,
+                cut_slope: field(o, "cutSlope", d.cut_slope)?,
+                fill_slope: field(o, "fillSlope", d.fill_slope)?,
+                reach: field(o, "reach", d.reach)?,
+                round: field(o, "round", d.round)?,
+                lower: field(o, "lower", d.lower)?,
+                raise: field(o, "raise", d.raise)?,
+            })
+        }
+    }
+
+    impl FromWire for SplineSection {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "shoulder" => out.shoulder = wire_field_over(r, "shoulder", out.shoulder)?,
+                    "depth" => out.depth = wire_field_over(r, "depth", out.depth)?,
+                    "bowl" => out.bowl = wire_field_over(r, "bowl", out.bowl)?,
+                    "cutSlope" => out.cut_slope = wire_field_over(r, "cutSlope", out.cut_slope)?,
+                    "fillSlope" => out.fill_slope = wire_field_over(r, "fillSlope", out.fill_slope)?,
+                    "reach" => out.reach = wire_field_over(r, "reach", out.reach)?,
+                    "round" => out.round = wire_field_over(r, "round", out.round)?,
+                    "lower" => out.lower = wire_field_over(r, "lower", out.lower)?,
+                    "raise" => out.raise = wire_field_over(r, "raise", out.raise)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl SplineSection {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("shoulder");
+            self.shoulder.to_wire(w);
+            n += 1;
+            w.write_key("depth");
+            self.depth.to_wire(w);
+            n += 1;
+            w.write_key("bowl");
+            self.bowl.to_wire(w);
+            n += 1;
+            w.write_key("cutSlope");
+            self.cut_slope.to_wire(w);
+            n += 1;
+            w.write_key("fillSlope");
+            self.fill_slope.to_wire(w);
+            n += 1;
+            w.write_key("reach");
+            self.reach.to_wire(w);
+            n += 1;
+            w.write_key("round");
+            self.round.to_wire(w);
+            n += 1;
+            w.write_key("lower");
+            self.lower.to_wire(w);
+            n += 1;
+            w.write_key("raise");
+            self.raise.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for SplineSection {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for SplineSection {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("width".into(), self.width.to_json());
+            o.insert("shoulder".into(), self.shoulder.to_json());
+            o.insert("depth".into(), self.depth.to_json());
+            o.insert("bowl".into(), self.bowl.to_json());
+            o.insert("cutSlope".into(), self.cut_slope.to_json());
+            o.insert("fillSlope".into(), self.fill_slope.to_json());
+            o.insert("reach".into(), self.reach.to_json());
+            o.insert("round".into(), self.round.to_json());
+            o.insert("lower".into(), self.lower.to_json());
+            o.insert("raise".into(), self.raise.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `SplineConformResult`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SplineConformResult {
+        pub heights: Vec<f32>,
+        pub weight: Vec<f32>,
+    }
+
+    impl Default for SplineConformResult {
+        fn default() -> Self {
+            Self {
+                heights: Default::default(),
+                weight: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for SplineConformResult {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                heights: field(o, "heights", d.heights)?,
+                weight: field(o, "weight", d.weight)?,
+            })
+        }
+    }
+
+    impl FromWire for SplineConformResult {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "heights" => out.heights = wire_field_over(r, "heights", out.heights)?,
+                    "weight" => out.weight = wire_field_over(r, "weight", out.weight)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl SplineConformResult {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("heights");
+            write_typed_f32(w, &self.heights);
+            n += 1;
+            w.write_key("weight");
+            write_typed_f32(w, &self.weight);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for SplineConformResult {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for SplineConformResult {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("heights".into(), self.heights.to_json());
+            o.insert("weight".into(), self.weight.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `SplineFacing`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum SplineFacing {
+        #[default]
+        Along,
+        Outward,
+        Inward,
+        Random,
+    }
+
+    impl SplineFacing {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["along", "outward", "inward", "random"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Along, Self::Outward, Self::Inward, Self::Random];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("SplineFacing", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for SplineFacing {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "SplineFacing", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for SplineFacing {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "SplineFacing", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for SplineFacing {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for SplineFacing {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `SplineAlongDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SplineAlongDesc {
+        pub kind: u32,
+        pub tags: u32,
+        pub seed: u32,
+        pub spacing: f32,
+        pub from: f32,
+        pub to: f32,
+        pub offsets: Vec<f32>,
+        pub jitter: f32,
+        pub lateral_jitter: f32,
+        pub chance: f32,
+        pub facing: SplineFacing,
+        pub lean: f32,
+        pub min_scale: f32,
+        pub max_scale: f32,
+        pub stretch: f32,
+        pub on_ground: bool,
+        pub skip: Vec<Vec2>,
+    }
+
+    impl Default for SplineAlongDesc {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                tags: Default::default(),
+                seed: Default::default(),
+                spacing: 10.0_f32,
+                from: Default::default(),
+                to: Default::default(),
+                offsets: Default::default(),
+                jitter: Default::default(),
+                lateral_jitter: Default::default(),
+                chance: 1.0_f32,
+                facing: Default::default(),
+                lean: Default::default(),
+                min_scale: 1.0_f32,
+                max_scale: 1.0_f32,
+                stretch: Default::default(),
+                on_ground: true,
+                skip: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for SplineAlongDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                tags: field(o, "tags", d.tags)?,
+                seed: field(o, "seed", d.seed)?,
+                spacing: field(o, "spacing", d.spacing)?,
+                from: field(o, "from", d.from)?,
+                to: field(o, "to", d.to)?,
+                offsets: field(o, "offsets", d.offsets)?,
+                jitter: field(o, "jitter", d.jitter)?,
+                lateral_jitter: field(o, "lateralJitter", d.lateral_jitter)?,
+                chance: field(o, "chance", d.chance)?,
+                facing: field(o, "facing", d.facing)?,
+                lean: field(o, "lean", d.lean)?,
+                min_scale: field(o, "minScale", d.min_scale)?,
+                max_scale: field(o, "maxScale", d.max_scale)?,
+                stretch: field(o, "stretch", d.stretch)?,
+                on_ground: field(o, "onGround", d.on_ground)?,
+                skip: field(o, "skip", d.skip)?,
+            })
+        }
+    }
+
+    impl FromWire for SplineAlongDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "tags" => out.tags = wire_field_over(r, "tags", out.tags)?,
+                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
+                    "spacing" => out.spacing = wire_field_over(r, "spacing", out.spacing)?,
+                    "from" => out.from = wire_field_over(r, "from", out.from)?,
+                    "to" => out.to = wire_field_over(r, "to", out.to)?,
+                    "offsets" => out.offsets = wire_field_over(r, "offsets", out.offsets)?,
+                    "jitter" => out.jitter = wire_field_over(r, "jitter", out.jitter)?,
+                    "lateralJitter" => out.lateral_jitter = wire_field_over(r, "lateralJitter", out.lateral_jitter)?,
+                    "chance" => out.chance = wire_field_over(r, "chance", out.chance)?,
+                    "facing" => out.facing = wire_field_over(r, "facing", out.facing)?,
+                    "lean" => out.lean = wire_field_over(r, "lean", out.lean)?,
+                    "minScale" => out.min_scale = wire_field_over(r, "minScale", out.min_scale)?,
+                    "maxScale" => out.max_scale = wire_field_over(r, "maxScale", out.max_scale)?,
+                    "stretch" => out.stretch = wire_field_over(r, "stretch", out.stretch)?,
+                    "onGround" => out.on_ground = wire_field_over(r, "onGround", out.on_ground)?,
+                    "skip" => out.skip = wire_field_over(r, "skip", out.skip)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl SplineAlongDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("tags");
+            self.tags.to_wire(w);
+            n += 1;
+            w.write_key("seed");
+            self.seed.to_wire(w);
+            n += 1;
+            w.write_key("spacing");
+            self.spacing.to_wire(w);
+            n += 1;
+            w.write_key("from");
+            self.from.to_wire(w);
+            n += 1;
+            w.write_key("to");
+            self.to.to_wire(w);
+            n += 1;
+            w.write_key("offsets");
+            self.offsets.to_wire(w);
+            n += 1;
+            w.write_key("jitter");
+            self.jitter.to_wire(w);
+            n += 1;
+            w.write_key("lateralJitter");
+            self.lateral_jitter.to_wire(w);
+            n += 1;
+            w.write_key("chance");
+            self.chance.to_wire(w);
+            n += 1;
+            w.write_key("facing");
+            self.facing.to_wire(w);
+            n += 1;
+            w.write_key("lean");
+            self.lean.to_wire(w);
+            n += 1;
+            w.write_key("minScale");
+            self.min_scale.to_wire(w);
+            n += 1;
+            w.write_key("maxScale");
+            self.max_scale.to_wire(w);
+            n += 1;
+            w.write_key("stretch");
+            self.stretch.to_wire(w);
+            n += 1;
+            w.write_key("onGround");
+            self.on_ground.to_wire(w);
+            n += 1;
+            w.write_key("skip");
+            self.skip.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for SplineAlongDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for SplineAlongDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("tags".into(), self.tags.to_json());
+            o.insert("seed".into(), self.seed.to_json());
+            o.insert("spacing".into(), self.spacing.to_json());
+            o.insert("from".into(), self.from.to_json());
+            o.insert("to".into(), self.to.to_json());
+            o.insert("offsets".into(), self.offsets.to_json());
+            o.insert("jitter".into(), self.jitter.to_json());
+            o.insert("lateralJitter".into(), self.lateral_jitter.to_json());
+            o.insert("chance".into(), self.chance.to_json());
+            o.insert("facing".into(), self.facing.to_json());
+            o.insert("lean".into(), self.lean.to_json());
+            o.insert("minScale".into(), self.min_scale.to_json());
+            o.insert("maxScale".into(), self.max_scale.to_json());
+            o.insert("stretch".into(), self.stretch.to_json());
+            o.insert("onGround".into(), self.on_ground.to_json());
+            o.insert("skip".into(), self.skip.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `SplineRibbonDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SplineRibbonDesc {
+        pub profile: Vec<Vec2>,
+        pub u: Vec<f32>,
+        pub u_scale: f32,
+        pub v_scale: f32,
+        pub from: f32,
+        pub to: f32,
+        pub drape: bool,
+        pub lift: f32,
+        pub follow: Vec<Vec2>,
+    }
+
+    impl Default for SplineRibbonDesc {
+        fn default() -> Self {
+            Self {
+                profile: Default::default(),
+                u: Default::default(),
+                u_scale: 1.0_f32,
+                v_scale: 1.0_f32,
+                from: Default::default(),
+                to: Default::default(),
+                drape: true,
+                lift: 0.03_f32,
+                follow: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for SplineRibbonDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                profile: field(o, "profile", d.profile)?,
+                u: field(o, "u", d.u)?,
+                u_scale: field(o, "uScale", d.u_scale)?,
+                v_scale: field(o, "vScale", d.v_scale)?,
+                from: field(o, "from", d.from)?,
+                to: field(o, "to", d.to)?,
+                drape: field(o, "drape", d.drape)?,
+                lift: field(o, "lift", d.lift)?,
+                follow: field(o, "follow", d.follow)?,
+            })
+        }
+    }
+
+    impl FromWire for SplineRibbonDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "profile" => out.profile = wire_field_over(r, "profile", out.profile)?,
+                    "u" => out.u = wire_field_over(r, "u", out.u)?,
+                    "uScale" => out.u_scale = wire_field_over(r, "uScale", out.u_scale)?,
+                    "vScale" => out.v_scale = wire_field_over(r, "vScale", out.v_scale)?,
+                    "from" => out.from = wire_field_over(r, "from", out.from)?,
+                    "to" => out.to = wire_field_over(r, "to", out.to)?,
+                    "drape" => out.drape = wire_field_over(r, "drape", out.drape)?,
+                    "lift" => out.lift = wire_field_over(r, "lift", out.lift)?,
+                    "follow" => out.follow = wire_field_over(r, "follow", out.follow)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl SplineRibbonDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("profile");
+            self.profile.to_wire(w);
+            n += 1;
+            w.write_key("u");
+            self.u.to_wire(w);
+            n += 1;
+            w.write_key("uScale");
+            self.u_scale.to_wire(w);
+            n += 1;
+            w.write_key("vScale");
+            self.v_scale.to_wire(w);
+            n += 1;
+            w.write_key("from");
+            self.from.to_wire(w);
+            n += 1;
+            w.write_key("to");
+            self.to.to_wire(w);
+            n += 1;
+            w.write_key("drape");
+            self.drape.to_wire(w);
+            n += 1;
+            w.write_key("lift");
+            self.lift.to_wire(w);
+            n += 1;
+            w.write_key("follow");
+            self.follow.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for SplineRibbonDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for SplineRibbonDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("profile".into(), self.profile.to_json());
+            o.insert("u".into(), self.u.to_json());
+            o.insert("uScale".into(), self.u_scale.to_json());
+            o.insert("vScale".into(), self.v_scale.to_json());
+            o.insert("from".into(), self.from.to_json());
+            o.insert("to".into(), self.to.to_json());
+            o.insert("drape".into(), self.drape.to_json());
+            o.insert("lift".into(), self.lift.to_json());
+            o.insert("follow".into(), self.follow.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `SplineMesh`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SplineMesh {
+        pub positions: Vec<f32>,
+        pub normals: Vec<f32>,
+        pub uvs: Vec<f32>,
+        pub indices: Vec<u32>,
+    }
+
+    impl Default for SplineMesh {
+        fn default() -> Self {
+            Self {
+                positions: Default::default(),
+                normals: Default::default(),
+                uvs: Default::default(),
+                indices: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for SplineMesh {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                positions: field(o, "positions", d.positions)?,
+                normals: field(o, "normals", d.normals)?,
+                uvs: field(o, "uvs", d.uvs)?,
+                indices: field(o, "indices", d.indices)?,
+            })
+        }
+    }
+
+    impl FromWire for SplineMesh {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "positions" => out.positions = wire_field_over(r, "positions", out.positions)?,
+                    "normals" => out.normals = wire_field_over(r, "normals", out.normals)?,
+                    "uvs" => out.uvs = wire_field_over(r, "uvs", out.uvs)?,
+                    "indices" => out.indices = wire_field_over(r, "indices", out.indices)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl SplineMesh {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("positions");
+            write_typed_f32(w, &self.positions);
+            n += 1;
+            w.write_key("normals");
+            write_typed_f32(w, &self.normals);
+            n += 1;
+            w.write_key("uvs");
+            write_typed_f32(w, &self.uvs);
+            n += 1;
+            w.write_key("indices");
+            write_typed_u32(w, &self.indices);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for SplineMesh {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for SplineMesh {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("positions".into(), self.positions.to_json());
+            o.insert("normals".into(), self.normals.to_json());
+            o.insert("uvs".into(), self.uvs.to_json());
+            o.insert("indices".into(), self.indices.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `PlantGrowth`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
     pub enum PlantGrowth {

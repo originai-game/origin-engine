@@ -91,6 +91,19 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`TerrainVolumeDesc`](procgen/type-TerrainVolumeDesc.md) | desc struct |  | A terrain's heights and the volumes carved into or added onto them, in order. |
 | [`TerrainVolumeResult`](procgen/type-TerrainVolumeResult.md) | struct |  | The surface the volumes make, and the terrain cells it replaces. |
 | [`og.procgen.terrainVolume`](procgen/fn-terrainVolume.md) | function | `(desc?: TerrainVolumeDesc): Result<TerrainVolumeResult>` | Caves, arches and overhangs on a heightfield: the volumes become signed distances in a voxel band around the ground they reach, and their surface is extracted by marching tetrahedra. |
+| [`SplineHeight`](procgen/type-SplineHeight.md) | enum |  | Where a spline's heights come from. |
+| [`SplineProfile`](procgen/type-SplineProfile.md) | struct |  | A spline's height profile: where its heights come from, then smoothed and held to a greatest grade. |
+| [`SplineGround`](procgen/type-SplineGround.md) | struct |  | The ground a spline lies on: heights over a rectangle of the world's sample lattice, as og.procgen.place's (sample [i, j] at (i · spacingX, j · spacingZ) metres; rows from -z, each from -x). |
+| [`SplineDesc`](procgen/type-SplineDesc.md) | desc struct |  | A spline over the ground: the curve (an og.path's CurveDesc, in world metres of the ground's lattice), its stations and its height profile. |
+| [`SplineSection`](procgen/type-SplineSection.md) | desc struct |  | A cross-section stamped into the ground along a spline: a bed, a level shoulder, then banks that cut down into ground above the line and fill up from ground below it. |
+| [`SplineConformResult`](procgen/type-SplineConformResult.md) | struct |  | The ground after a conform, and where it lies under the line. |
+| [`og.procgen.splineConform`](procgen/fn-splineConform.md) | function | `(desc?: SplineDesc, section?: SplineSection): Result<SplineConformResult>` | Conform the ground to a spline: the section stamped along it, each sample taking the line's nearest point (spans left alone). |
+| [`SplineFacing`](procgen/type-SplineFacing.md) | enum |  | Which way an instance laid along a spline faces (its +Z). |
+| [`SplineAlongDesc`](procgen/type-SplineAlongDesc.md) | desc struct |  | Instances laid along a spline: posts, lamps, rocks, kerb stones; with `stretch`, a panel between each two stations (a fence's rails, a wall's run). |
+| [`og.procgen.splineAlong`](procgen/fn-splineAlong.md) | function | `(desc?: SplineDesc, along?: SplineAlongDesc): Result<PlaceResult>` | Lay instances along a spline, in PlaceResult's 32-byte layout about (startX · spacingX, 0, startZ · spacingZ) of the ground (the world origin without one), ready for an instance set or og.procgen.pla… |
+| [`SplineRibbonDesc`](procgen/type-SplineRibbonDesc.md) | desc struct |  | A cross-section swept along a spline. |
+| [`SplineMesh`](procgen/type-SplineMesh.md) | struct |  | A swept mesh, as og.render.bufferGeometry takes it (world metres of the ground's lattice). |
+| [`og.procgen.splineRibbon`](procgen/fn-splineRibbon.md) | function | `(desc?: SplineDesc, ribbon?: SplineRibbonDesc): Result<SplineMesh>` | Sweep a cross-section along a spline into a mesh: a road's surface with kerbs and verges, a river's water ribbon, a wall's cap. |
 | [`PlantGrowth`](procgen/type-PlantGrowth.md) | enum |  | Branching architecture of a procedural plant. |
 | [`PlantLeafShape`](procgen/type-PlantLeafShape.md) | enum |  | Geometry built for each leaf. |
 | [`PlantLevelDesc`](procgen/type-PlantLevelDesc.md) | desc struct |  | Growth parameters for one branch level (level 0 is the trunk). |
