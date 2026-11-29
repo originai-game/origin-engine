@@ -87,6 +87,15 @@ pub struct InstanceSet {
 }
 
 impl InstanceSet {
+    /// The box its instances' positions span, from its origin; `None`
+    /// without instances.
+    pub fn extent(&self) -> Option<(Vec3, Vec3)> {
+        self.instances.iter().fold(None, |b, i| {
+            let p = Vec3::from_array(i.position);
+            Some(b.map_or((p, p), |(lo, hi): (Vec3, Vec3)| (lo.min(p), hi.max(p))))
+        })
+    }
+
     /// Its blob (see the module's doc).
     pub fn encode(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(28 + self.instances.len() * 32);

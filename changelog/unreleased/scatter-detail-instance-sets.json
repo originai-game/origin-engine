@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "og.TerrainScatter",
+      "summary": "An og.Terrain keeps its finest tiles out to the distance of the scatters drawing a cooked instance set over it (instances), as it did for those it places, so their copies no longer float or sink over coarser tiles."
+    }
+  ]
+}

@@ -250,12 +250,47 @@ impl RenderScene {
     }
 
     /// How far from the camera terrain `index` (of [`RenderScene::terrains`])
-    /// needs its finest tiles for the copies scattered over it.
+    /// needs its finest tiles for the copies scattered over it: those it
+    /// places, and those of an instance set whose extent overlaps its own.
     pub fn scatter_detail(&self, index: usize) -> f32 {
+        let Some(t) = self.world.terrains.get(index) else {
+            return 0.0;
+        };
+        let size = self
+            .terrain_data
+            .get(t.terrain.index())
+            .and_then(|s| s.layout().ok())
+            .map(|l| l.size);
+        let to_terrain = t.transform.inverse();
+        let over = |inst: &crate::ScatterInstances| {
+            let (Some(size), Some(set)) = (size, self.world.instance_sets.get(inst.set)) else {
+                return false;
+            };
+            let Some((lo, hi)) = set.extent() else {
+                return false;
+            };
+            let origin = glam::Vec3::from_array(set.origin.map(|o| o as f32));
+            let m = to_terrain * inst.transform * glam::Mat4::from_translation(origin);
+            let (mut a, mut b) = (glam::Vec2::splat(f32::MAX), glam::Vec2::splat(f32::MIN));
+            for k in 0..8 {
+                let c = glam::Vec3::select(
+                    glam::BVec3::new(k & 1 != 0, k & 2 != 0, k & 4 != 0),
+                    hi,
+                    lo,
+                );
+                let p = m.transform_point3(c);
+                (a, b) = (
+                    a.min(glam::Vec2::new(p.x, p.z)),
+                    b.max(glam::Vec2::new(p.x, p.z)),
+                );
+            }
+            let half = size * 0.5;
+            a.cmple(half).all() && b.cmpge(-half).all()
+        };
         self.world
             .scatters
             .iter()
-            .filter(|s| s.terrain == index)
+            .filter(|s| s.terrain == index || s.instances.as_ref().is_some_and(over))
             .map(|s| s.scatter.distance)
             .fold(0.0, f32::max)
     }
