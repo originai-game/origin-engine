@@ -4,6 +4,7 @@
 // `definePrimitive` rather than ejecting a built-in or hand-writing focus.
 
 export { definePrimitive } from "./primitive.ts";
+export { TouchPrimitive } from "./touch.ts";
 export type {
   AgentSpec, HostOut, Instance, PartElement, PartInfo, PartProps, Primitive, PrimitiveContext, PrimitiveDef, RootOptions,
   SlotContext, SlotDef, SlotEvents, SlotFactory, SlotFocus, SlotHandler, SlotInfo, SlotPiece, Store,

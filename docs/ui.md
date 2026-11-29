@@ -59,6 +59,19 @@ so it remains readable over both light and dark map content without a fill.
 markers, retaining their kind colours and shapes over map details.
 Alert rings exist only for the supplied keyed pings; the game removes them.
 
+`TouchControls` and `ActionButton` compose `TouchPrimitive`. Sticks and d-pads
+publish `vector` (`"x y"`, normalized deflection before their dead zone,
+x right/y up) and `release`; look pads take CSS pixels per tick instead.
+Buttons publish `hold` and `release`, not click activation. Inputs stay held
+until release, hiding, disabling, unmounting, action/kind replacement or modal
+blocking. A real pointer holding the same zone takes precedence; semantic
+release clears only the semantic source. Values flow through the normal action
+map, including dead zones, d-pad quantization, contexts and held timing.
+Current sampled vectors and button pressed states are semantic readouts.
+With `TouchControls id="thumbs"`, child IDs are `thumbs-move`, `thumbs-look`
+and `thumbs-action-<action.id>`; a standalone ActionButton accepts its own ID.
+All controls retain the existing Touch pack slots and physical feedback.
+
 `SplitView` reports `(event, ratio)` for pointer, keyboard and semantic
 `set`/`increment`/`decrement`; the game passes the requested ratio back.
 Its separator range is 0..1 of the pane room excluding the divider, with

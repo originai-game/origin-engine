@@ -1,6 +1,6 @@
 import { og } from "@origingame/engine";
-import { createSignal, For, Match, Switch, Text, View, type UiChild, type UiEvent, type ViewportValue } from "@origingame/engine/ui";
-import { Button, CardCollection, DataGrid, FlowChartScreen, HoldButton, IconButton, IdlePurchases, MinimapView, NodeGraph, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, RpgWorldMap, SplitView, StrategyMinimap, Table, TextArea, TextField } from "@origingame/engine/ui/components";
+import { createSignal, For, Match, Show, Switch, Text, View, type UiChild, type UiEvent, type ViewportValue } from "@origingame/engine/ui";
+import { ActionButton, Button, CardCollection, DataGrid, FlowChartScreen, HoldButton, IconButton, IdlePurchases, MinimapView, NodeGraph, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, RpgWorldMap, SplitView, StrategyMinimap, Table, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
 
 /** Pages driven by semantic-ui.test.ts, with game-owned callbacks made observable. */
 export function SemanticCatalogue(props: { children: () => UiChild }) {
@@ -18,6 +18,11 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const splitEnabled = createSignal(true);
   const viewport = createSignal({ x: 0, y: 0, zoom: 1 });
   const viewportEnabled = createSignal(true);
+  const touchDisabled = createSignal(false);
+  const touchHidden = createSignal(false);
+  const touchMounted = createSignal(true);
+  const touchRemapped = createSignal(false);
+  const touchModal = createSignal(false);
   const moveViewport = (_event: UiEvent, value: ViewportValue) => {
     viewport.set(value);
     intent.set(`viewport:${value.x},${value.y},${value.zoom}`);
@@ -28,14 +33,39 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
     intent.set(`${kind}:${confirmations()}`);
   };
   return (
-    <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show disableHold scale"
+    <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show disableHold scale sampleTouch touchDisabled touchHidden touchMounted touchRemapped touchModal"
       onAgent={(e) => {
         if (e.key === "show") { intent.set("none"); viewport.set({ x: 0, y: 0, zoom: 1 }); viewportEnabled.set(true); page.set(e.value); }
         if (e.key === "disableHold") holdDisabled.set(true);
         if (e.key === "scale") og.ui.configure(e.world, { unitScale: Number(e.value) });
+        if (e.key === "touchDisabled") touchDisabled.set(e.value === "true");
+        if (e.key === "touchHidden") touchHidden.set(e.value === "true");
+        if (e.key === "touchMounted") touchMounted.set(e.value === "true");
+        if (e.key === "touchRemapped") touchRemapped.set(e.value === "true");
+        if (e.key === "touchModal") touchModal.set(e.value === "true");
+        if (e.key === "sampleTouch") {
+          const vector = og.input.actionVector(e.world, e.value);
+          const state = og.input.action(e.world, e.value);
+          intent.set(`${vector.x.toFixed(3)},${vector.y.toFixed(3)}:${state?.down}:${state?.held}`);
+        }
       }}>
       <View class="grow shrink min-h-0">
         <Switch fallback={props.children()}>
+          <Match when={page() === "touch"}>
+            <View class={touchHidden() ? "hidden" : "flex-col gap-4"}>
+              <Switch><Match when={touchMounted()}>
+                <TouchControls id="thumbs" move={touchRemapped() ? "touch-remap" : "touch-move"} look="touch-look" always deadZone={0.2} disabled={touchDisabled()}
+                  actions={[{ id: "fire", action: "touch-fire", label: "Fire", primary: true }]} />
+                <TouchControls id="dpad" move="touch-pad" look="touch-drag" pad lookPad always disabled={touchDisabled()} />
+                <ActionButton id="standalone-fire" action="touch-fire" label="Alternate fire" disabled={touchDisabled()} />
+              </Match></Switch>
+            </View>
+            <Show when={touchModal()}>
+              <View modal role="dialog" label="Touch barrier" class="absolute inset-0">
+                <Button onPress={() => touchModal.set(false)}><Text>Close touch barrier</Text></Button>
+              </View>
+            </Show>
+          </Match>
           <Match when={page() === "layout"}>
             <View class="absolute opacity-0" style={{ left: "11px", top: "17px", width: "123px", height: "47px" }} onLayout={(e) => {
               const b = e.bounds;

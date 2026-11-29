@@ -20,4 +20,4 @@ pub struct UiStoreCheckpoint {
 }
 ```
 
-<sub>Module `ui` line 936</sub>
+<sub>Module `ui` line 947</sub>

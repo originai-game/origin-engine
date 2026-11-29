@@ -1,4 +1,4 @@
-import { For, Show, View, packClass, t } from "@origingame/engine/ui";
+import { For, Show, TouchPrimitive, View, packClass, t } from "@origingame/engine/ui";
 import { ActionButton } from "./action-button";
 import "./touch-controls.en.strings.ts";
 
@@ -15,6 +15,8 @@ export interface TouchAction {
 }
 
 export interface TouchControlsProps {
+  /** Semantic scope. Child targets are #id-move, #id-look and #id-action-key. */
+  id?: string | undefined;
   /** The two-axis og-input action the stick at the start side feeds (move); empty leaves the stick out. */
   move?: string;
   /** A d-pad in the stick's place: eight ways, each axis -1, 0 or 1. */
@@ -54,25 +56,22 @@ export interface TouchControlsProps {
 const ENGINE_DEAD_ZONE = 0.15;
 
 /** A touch stick: its ring and its knob, whose box is the action's stick zone. */
-function Stick(props: { action: string; deadZone: number; disabled: boolean; label: string; floating?: boolean; lookPad?: boolean }) {
+function Stick(props: { id?: string | undefined; action: string; deadZone: number; disabled: boolean; label: string; floating?: boolean; lookPad?: boolean }) {
   return (
-    <View
+    <TouchPrimitive.Root
+      id={props.id}
+      kind={props.lookPad ? "look" : "stick"}
+      action={props.action}
       class={`relative shrink-0 ${packClass("Touch", "base")}`}
-      role={props.lookPad ? "group" : "slider"}
       label={props.label}
-      valueMin={-1}
-      valueMax={1}
-      valueText={props.label}
       disabled={props.disabled}
-      touchStick={props.lookPad ? "" : props.action}
-      touchLook={props.lookPad ? props.action : ""}
-      floatingStick={props.floating}
+      floating={props.floating}
       deadZone={props.deadZone}
     >
       <Show when={!props.lookPad}>
         <View knob class={`absolute -translate-x-1/2 -translate-y-1/2 left-1/2 top-1/2 ${packClass("Touch", "knob")}`} />
       </Show>
-    </View>
+    </TouchPrimitive.Root>
   );
 }
 
@@ -84,16 +83,16 @@ function Stick(props: { action: string; deadZone: number; disabled: boolean; lab
  * pad reads that way: the zone carries it as
  * `data-dir-up|right|down|left`, two on a diagonal.
  */
-function Pad(props: { action: string; disabled: boolean; label: string }) {
+function Pad(props: { id?: string | undefined; action: string; disabled: boolean; label: string }) {
   const arm = "absolute inset-0 nine-cross-arm bg-transparent";
   return (
-    <View class={`group/pad relative shrink-0 nine-cross ${packClass("Touch", "pad")}`} role="group" label={props.label} disabled={props.disabled} touchPad={props.action}>
+    <TouchPrimitive.Root id={props.id} kind="pad" action={props.action} class={`group/pad relative shrink-0 nine-cross ${packClass("Touch", "pad")}`} label={props.label} disabled={props.disabled}>
       <View class={`${arm} group-data-dir-up/pad:bg-accent`} />
       <View class={`${arm} rotate-90 group-data-dir-right/pad:bg-accent`} />
       <View class={`${arm} rotate-180 group-data-dir-down/pad:bg-accent`} />
       <View class={`${arm} -rotate-90 group-data-dir-left/pad:bg-accent`} />
       <View class="absolute inset-0 nine-cross-rim bg-rim-soft" />
-    </View>
+    </TouchPrimitive.Root>
   );
 }
 
@@ -113,12 +112,13 @@ export function TouchControls(props: TouchControlsProps) {
       data-left-handed={props.leftHanded === true}
       role="group"
       label={t("component.touch-controls.name")}
+      agentId={props.id}
     >
       <Show when={(props.move ?? "") !== ""}>
         <Show when={props.pad === true} fallback={
-          <Stick action={props.move ?? ""} deadZone={dz()} disabled={props.disabled === true} floating={props.floatingStick === true} label={t("component.touch-controls.move")} />
+          <Stick id={props.id ? `${props.id}-move` : undefined} action={props.move ?? ""} deadZone={dz()} disabled={props.disabled === true} floating={props.floatingStick === true} label={t("component.touch-controls.move")} />
         }>
-          <Pad action={props.move ?? ""} disabled={props.disabled === true} label={t("component.touch-controls.move")} />
+          <Pad id={props.id ? `${props.id}-move` : undefined} action={props.move ?? ""} disabled={props.disabled === true} label={t("component.touch-controls.move")} />
         </Show>
       </Show>
       <View class={`${props.leftHanded ? "flex-row-reverse" : "flex-row"} items-end justify-end gap-4 min-w-0`}>
@@ -127,6 +127,7 @@ export function TouchControls(props: TouchControlsProps) {
             <For each={actions()} key={(a) => a.id}>
               {(a) => (
                 <ActionButton
+                  id={props.id ? `${props.id}-action-${a().id}` : undefined}
                   action={a().action}
                   label={a().label}
                   icon={(a().icon ?? "") !== "" ? a().icon : undefined}
@@ -139,7 +140,7 @@ export function TouchControls(props: TouchControlsProps) {
           </View>
         </Show>
         <Show when={(props.look ?? "") !== ""}>
-          <Stick action={props.look ?? ""} deadZone={dz()} disabled={props.disabled === true} lookPad={props.lookPad === true} label={t("component.touch-controls.look")} />
+          <Stick id={props.id ? `${props.id}-look` : undefined} action={props.look ?? ""} deadZone={dz()} disabled={props.disabled === true} lookPad={props.lookPad === true} label={t("component.touch-controls.look")} />
         </Show>
       </View>
     </View>

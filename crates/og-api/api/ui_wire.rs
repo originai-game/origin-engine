@@ -141,6 +141,15 @@ pub struct UiNodeOp {
     /// Renderer node ID.
     pub id: u32,
 }
+/// Drive one retained touch control through its normal action-map zone.
+pub struct UiControlOp {
+    /// Renderer node ID of a touchStick, touchPad, touchLook or touchButton.
+    pub id: u32,
+    /// Held input, or null to release. Stick/pad coordinates are normalized
+    /// deflection before the zone's dead zone, x right and y up. Look values
+    /// are CSS pixels per tick; a button holds while a value is present.
+    pub value: Option<Vector2>,
+}
 /// A component string table.
 pub struct UiStringsOp {
     /// String table bundle ID.
@@ -164,6 +173,8 @@ pub enum UiOp {
     setProp(UiPropOp),
     /// Set a custom material without a nested value encoding.
     setMaterial(UiMaterialOp),
+    /// Hold, move or release a touch control's semantic input source.
+    control(UiControlOp),
     /// Change an event subscription.
     listen(UiListenOp),
     /// Attach a child.

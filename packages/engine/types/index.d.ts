@@ -33152,6 +33152,18 @@ export interface UiNodeOp {
   readonly id: number;
 }
 
+/** Drive one retained touch control through its normal action-map zone. */
+export interface UiControlOp {
+  /** Renderer node ID of a touchStick, touchPad, touchLook or touchButton. */
+  readonly id: number;
+  /**
+   * Held input, or null to release. Stick/pad coordinates are normalized
+   * deflection before the zone's dead zone, x right and y up. Look values
+   * are CSS pixels per tick; a button holds while a value is present.
+   */
+  readonly value: Vector2 | null;
+}
+
 /** A component string table. */
 export interface UiStringsOp {
   /** String table bundle ID. */
@@ -33176,6 +33188,8 @@ export type UiOp =
   | ({ readonly op: "setProp" } & UiPropOp)
   /** Set a custom material without a nested value encoding. */
   | ({ readonly op: "setMaterial" } & UiMaterialOp)
+  /** Hold, move or release a touch control's semantic input source. */
+  | ({ readonly op: "control" } & UiControlOp)
   /** Change an event subscription. */
   | ({ readonly op: "listen" } & UiListenOp)
   /** Attach a child. */

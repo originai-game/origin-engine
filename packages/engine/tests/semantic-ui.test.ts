@@ -195,6 +195,83 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     const show = (page: string) => act("#catalogue", "act", "show", page);
     const intent = () => ui().nodes.find((n) => n.name === "Last intent")?.value;
 
+    // Semantic held input is sampled through the game's action map, not a click.
+    show("touch");
+    const sampleTouch = (name: string) => { act("#catalogue", "act", "sampleTouch", name); return intent(); };
+    const touchNode = (id: string) => ui().nodes.find((n) => n.id === id)!;
+    expect(touchNode("thumbs-move")).toMatchObject({ role: "group", agent: ["vector", "release"] });
+    expect(touchNode("thumbs-action-fire")).toMatchObject({ role: "button", agent: ["hold", "release"] });
+    expect(touchNode("thumbs-action-fire").actions).not.toContain("activate");
+    act("#thumbs-move", "act", "vector", "-0.3 0.4");
+    expect(sampleTouch("touch-move")).toBe("-0.225,0.300:false:false");
+    for (const value of ["0.8", "0.2 0.4 0.6", "NaN 1", "Infinity 0"]) {
+      act("#thumbs-move", "act", "vector", value);
+      expect(sampleTouch("touch-move")).toBe("-0.225,0.300:false:false");
+    }
+    act("#thumbs-move", "act", "vector", "3 -4");
+    expect(sampleTouch("touch-move")).toBe("0.600,-0.800:true:false");
+    expect(touchNode("thumbs-move").value).toBe("0.6 -0.8");
+    act("#thumbs-move", "act", "vector", "0.1 0");
+    expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
+    act("#dpad-move", "act", "vector", "0.2 0.8");
+    expect(sampleTouch("touch-pad")).toBe("0.000,1.000:true:false");
+    act("#dpad-look", "act", "vector", "-7 11");
+    expect(sampleTouch("touch-drag")).toBe("-7.000,11.000:true:false");
+    expect(sampleTouch("touch-drag")).toBe("-7.000,11.000:true:false");
+    act("#dpad-look", "act", "release");
+    expect(sampleTouch("touch-drag")).toBe("0.000,0.000:false:false");
+    act("#thumbs-action-fire", "act", "hold");
+    expect(sampleTouch("touch-fire")).toBe("1.000,0.000:true:true");
+    expect(touchNode("thumbs-action-fire").states).toContain("pressed");
+    act("#standalone-fire", "act", "hold");
+    act("#thumbs-action-fire", "act", "release");
+    expect(sampleTouch("touch-fire")).toBe("1.000,0.000:true:true");
+    act("#standalone-fire", "act", "release");
+    expect(sampleTouch("touch-fire")).toBe("0.000,0.000:false:false");
+    expect(touchNode("standalone-fire").states).not.toContain("pressed");
+
+    // A real finger owns its zone while held; semantic release never lifts it.
+    const stick = touchNode("thumbs-move").rect;
+    const radius = Math.min(stick.width, stick.height) / 2;
+    const fingerX = stick.x + stick.width / 2 + radius * 0.8;
+    const fingerY = stick.y + stick.height / 2 + radius * 0.6;
+    step(`0:touch_move:${fingerX},${fingerY};0.02:touch_start`);
+    act("#thumbs-move", "act", "vector", "-1 0");
+    expect(sampleTouch("touch-move")).toBe("0.800,-0.600:true:false");
+    act("#thumbs-move", "act", "release");
+    expect(sampleTouch("touch-move")).toBe("0.800,-0.600:true:false");
+    step("0:touch_end");
+    expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
+
+    // Disabling, hiding or unmounting clears sources rather than rearming later.
+    for (const flag of ["touchDisabled", "touchHidden", "touchMounted"]) {
+      act("#thumbs-move", "act", "vector", "1 0");
+      act("#thumbs-action-fire", "act", "hold");
+      act("#catalogue", "act", flag, flag === "touchMounted" ? "false" : "true");
+      expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
+      expect(sampleTouch("touch-fire")).toBe("0.000,0.000:false:false");
+      if (flag === "touchDisabled") expect(touchNode("thumbs-move").agent ?? []).toEqual([]);
+      act("#catalogue", "act", flag, flag === "touchMounted" ? "true" : "false");
+      expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
+      expect(sampleTouch("touch-fire")).toBe("0.000,0.000:false:false");
+    }
+
+    // Remapping and opening a modal do not transfer or resurrect a held source.
+    act("#thumbs-move", "act", "vector", "1 0");
+    act("#catalogue", "act", "touchRemapped", "true");
+    expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
+    expect(sampleTouch("touch-remap")).toBe("0.000,0.000:false:false");
+    act("#thumbs-move", "act", "vector", "0 1");
+    expect(sampleTouch("touch-remap")).toBe("0.000,1.000:true:false");
+    act("#catalogue", "act", "touchRemapped", "false");
+    expect(sampleTouch("touch-remap")).toBe("0.000,0.000:false:false");
+    act("#thumbs-move", "act", "vector", "1 0");
+    act("#thumbs-action-fire", "act", "hold");
+    act("#catalogue", "act", "touchModal", "true");
+    act("button/Close touch barrier", "activate");
+    expect(sampleTouch("touch-move")).toBe("0.000,0.000:false:false");
+    expect(sampleTouch("touch-fire")).toBe("0.000,0.000:false:false");
+
     // Layout handlers update the first painted frame, even under opacity 0.
     expect(probe("ui_act", { target: "#catalogue", action: "act", name: "show", value: "layout" })).toMatchObject({ ok: true });
     probe("advance", { steps: 1 });

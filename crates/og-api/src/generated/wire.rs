@@ -50526,6 +50526,83 @@ pub mod ui {
         }
     }
 
+    /// `UiControlOp`: packages/knowledge/wiki/ui.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct UiControlOp {
+        pub id: u32,
+        pub value: Option<Vec2>,
+    }
+
+    impl Default for UiControlOp {
+        fn default() -> Self {
+            Self {
+                id: Default::default(),
+                value: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for UiControlOp {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                id: field(o, "id", d.id)?,
+                value: field(o, "value", d.value)?,
+            })
+        }
+    }
+
+    impl FromWire for UiControlOp {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "id" => out.id = wire_field_over(r, "id", out.id)?,
+                    "value" => out.value = wire_field_over(r, "value", out.value)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl UiControlOp {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("id");
+            self.id.to_wire(w);
+            n += 1;
+            w.write_key("value");
+            self.value.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for UiControlOp {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for UiControlOp {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("id".into(), self.id.to_json());
+            o.insert("value".into(), self.value.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `UiStringsOp`: packages/knowledge/wiki/ui.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct UiStringsOp {
@@ -50605,6 +50682,7 @@ pub mod ui {
         SetStyle(UiTextOp),
         SetProp(UiPropOp),
         SetMaterial(UiMaterialOp),
+        Control(UiControlOp),
         Listen(UiListenOp),
         Insert(UiInsertOp),
         Remove(UiRemoveOp),
@@ -50622,7 +50700,7 @@ pub mod ui {
     impl UiOp {
         /// The tag key and the cases' tags, in order.
         pub const TAG: &'static str = "op";
-        pub const TAGS: &'static [&'static str] = &["create", "createText", "setText", "setClass", "setStyle", "setProp", "setMaterial", "listen", "insert", "remove", "release", "placeholder", "strings"];
+        pub const TAGS: &'static [&'static str] = &["create", "createText", "setText", "setClass", "setStyle", "setProp", "setMaterial", "control", "listen", "insert", "remove", "release", "placeholder", "strings"];
         /// This case's tag.
         pub fn tag(&self) -> &'static str {
             match self {
@@ -50633,6 +50711,7 @@ pub mod ui {
                 Self::SetStyle(_) => "setStyle",
                 Self::SetProp(_) => "setProp",
                 Self::SetMaterial(_) => "setMaterial",
+                Self::Control(_) => "control",
                 Self::Listen(_) => "listen",
                 Self::Insert(_) => "insert",
                 Self::Remove(_) => "remove",
@@ -50658,6 +50737,7 @@ pub mod ui {
                 "setStyle" => Self::SetStyle(UiTextOp::from_json(v)?),
                 "setProp" => Self::SetProp(UiPropOp::from_json(v)?),
                 "setMaterial" => Self::SetMaterial(UiMaterialOp::from_json(v)?),
+                "control" => Self::Control(UiControlOp::from_json(v)?),
                 "listen" => Self::Listen(UiListenOp::from_json(v)?),
                 "insert" => Self::Insert(UiInsertOp::from_json(v)?),
                 "remove" => Self::Remove(UiRemoveOp::from_json(v)?),
@@ -50680,6 +50760,7 @@ pub mod ui {
                 "setStyle" => Self::SetStyle(UiTextOp::from_wire(r)?),
                 "setProp" => Self::SetProp(UiPropOp::from_wire(r)?),
                 "setMaterial" => Self::SetMaterial(UiMaterialOp::from_wire(r)?),
+                "control" => Self::Control(UiControlOp::from_wire(r)?),
                 "listen" => Self::Listen(UiListenOp::from_wire(r)?),
                 "insert" => Self::Insert(UiInsertOp::from_wire(r)?),
                 "remove" => Self::Remove(UiRemoveOp::from_wire(r)?),
@@ -50702,6 +50783,7 @@ pub mod ui {
                 Self::SetStyle(p) => p.write_wire_fields(w),
                 Self::SetProp(p) => p.write_wire_fields(w),
                 Self::SetMaterial(p) => p.write_wire_fields(w),
+                Self::Control(p) => p.write_wire_fields(w),
                 Self::Listen(p) => p.write_wire_fields(w),
                 Self::Insert(p) => p.write_wire_fields(w),
                 Self::Remove(p) => p.write_wire_fields(w),
@@ -50725,6 +50807,7 @@ pub mod ui {
                 Self::SetStyle(p) => p.to_json(),
                 Self::SetProp(p) => p.to_json(),
                 Self::SetMaterial(p) => p.to_json(),
+                Self::Control(p) => p.to_json(),
                 Self::Listen(p) => p.to_json(),
                 Self::Insert(p) => p.to_json(),
                 Self::Remove(p) => p.to_json(),

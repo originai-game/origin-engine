@@ -9,6 +9,7 @@ On-screen controls for touch: a stick (or a d-pad) at the start side feeding a m
 
 | Prop | Type | What |
 |---|---|---|
+| `id?` | `string \| undefined` | Semantic scope. Child targets are #id-move, #id-look and #id-action-key. |
 | `move?` | `string` | The two-axis og-input action the stick at the start side feeds (move); empty leaves the stick out. |
 | `pad?` | `boolean` | A d-pad in the stick's place: eight ways, each axis -1, 0 or 1. |
 | `look?` | `string` | A second stick at the end side and the two-axis action it feeds (look); empty leaves it out. |

@@ -82,6 +82,7 @@ Lengths are CSS pixels of the play surface (origin top left, y down), the unit o
 | [`UiInsertOp`](ui/type-UiInsertOp.md) | struct |  | Attach a child; before 4294967295 appends it. |
 | [`UiRemoveOp`](ui/type-UiRemoveOp.md) | struct |  | Detach a child. |
 | [`UiNodeOp`](ui/type-UiNodeOp.md) | struct |  | A node identity. |
+| [`UiControlOp`](ui/type-UiControlOp.md) | struct |  | Drive one retained touch control through its normal action-map zone. |
 | [`UiStringsOp`](ui/type-UiStringsOp.md) | struct |  | A component string table. |
 | [`UiOp`](ui/type-UiOp.md) | union |  | An ordered mutation of the retained tree. |
 | [`UiFiredEvent`](ui/type-UiFiredEvent.md) | struct |  | A UI input event, dispatched by node identity. |

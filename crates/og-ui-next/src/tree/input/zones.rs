@@ -22,16 +22,24 @@ impl Tree {
                 continue;
             };
             let Some(&(x, y, true, _)) = self.abs.get(e) else {
+                self.input.per[e].zone_input = None;
                 continue;
             };
             let b = self.arena.box_of(self.els[e].node);
-            if self.els[e].dead || p.states & DISABLED != 0 || b.w <= 0.0 || b.h <= 0.0 {
+            if self.els[e].dead
+                || self.disabled(e as u32)
+                || !self.reachable(e as u32)
+                || b.w <= 0.0
+                || b.h <= 0.0
+            {
+                self.input.per[e].zone_input = None;
                 continue;
             }
             let same = |z: &og_input::ControlZone| {
                 z.kind == *kind
                     && *z.action == **action
                     && z.floating == p.floating_stick
+                    && z.input == p.zone_input
                     && [z.x, z.y, z.width, z.height, z.dead_zone] == [x, y, b.w, b.h, p.dead_zone]
             };
             let next = || og_input::ControlZone {
@@ -43,6 +51,7 @@ impl Tree {
                 height: b.h,
                 dead_zone: p.dead_zone,
                 floating: p.floating_stick,
+                input: p.zone_input,
             };
             match self.input.zone_from.get_mut(k) {
                 Some(f) => *f = e as u32,
@@ -94,7 +103,7 @@ impl Tree {
             let zone = &self.input.zones[k];
             let (held, knob, value, centre) = match states.next() {
                 Some(s) => (
-                    s.pointer.is_some(),
+                    s.pointer.is_some() || zone.input.is_some(),
                     [s.knob.x / scale, s.knob.y / scale],
                     [s.value.x, s.value.y],
                     if s.pointer.is_some() && zone.floating {
@@ -124,6 +133,17 @@ impl Tree {
     /// knob in tree units and the value it gives its action (y up).
     fn zone_state(&mut self, e: u32, held: bool, knob: [f32; 2], value: [f32; 2]) {
         self.set_state(e, PRESSED, held);
+        let node = self.els[e as usize].node;
+        if matches!(
+            self.input.per[e as usize].zone,
+            Some((og_input::ZoneKind::Button, _))
+        ) {
+            self.sem
+                .prop(node, "pressed", if held { "true" } else { "false" });
+        } else {
+            self.sem
+                .prop(node, "valueText", &format!("{} {}", value[0], value[1]));
+        }
         let p = &mut self.input.per[e as usize];
         if !held && p.stick_centre != [0.0; 2] {
             p.stick_centre = [0.0; 2];

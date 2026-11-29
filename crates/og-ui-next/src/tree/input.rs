@@ -14,7 +14,7 @@
 
 use super::ops::{Event as OpEvent, Fired};
 use super::*;
-use crate::classes::state::{DISABLED, FOCUS_VISIBLE, FOCUS_WITHIN, FOCUSED, HOVERED, PRESSED};
+use crate::classes::state::{FOCUS_VISIBLE, FOCUS_WITHIN, FOCUSED, HOVERED, PRESSED};
 use nsh_input::input as nsh;
 
 /// A press that travelled further than this (px) is no click of a double
@@ -100,6 +100,8 @@ pub(super) struct Per {
     /// with `deadZone` a stick's dead zone.
     pub zone: Option<(og_input::ZoneKind, Box<str>)>,
     pub dead_zone: f32,
+    /// A semantic source held on this control, independent of real pointers.
+    pub zone_input: Option<og_core::glam::Vec2>,
     pub floating_stick: bool,
     /// Floating stick's centre relative to the zone's centre, tree units.
     pub stick_centre: [f32; 2],

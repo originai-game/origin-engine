@@ -19,6 +19,7 @@ Tagged by `op`.
 | `op: "setStyle"` | [`UiTextOp`](../ui/type-UiTextOp.md#type-UiTextOp) | Set inline style. |
 | `op: "setProp"` | [`UiPropOp`](../ui/type-UiPropOp.md#type-UiPropOp) | Set a property. |
 | `op: "setMaterial"` | [`UiMaterialOp`](../ui/type-UiMaterialOp.md#type-UiMaterialOp) | Set a custom material without a nested value encoding. |
+| `op: "control"` | [`UiControlOp`](../ui/type-UiControlOp.md#type-UiControlOp) | Hold, move or release a touch control's semantic input source. |
 | `op: "listen"` | [`UiListenOp`](../ui/type-UiListenOp.md#type-UiListenOp) | Change an event subscription. |
 | `op: "insert"` | [`UiInsertOp`](../ui/type-UiInsertOp.md#type-UiInsertOp) | Attach a child. |
 | `op: "remove"` | [`UiRemoveOp`](../ui/type-UiRemoveOp.md#type-UiRemoveOp) | Detach a child. |
@@ -44,6 +45,8 @@ pub enum UiOp {
     setProp(UiPropOp),
     /// Set a custom material without a nested value encoding.
     setMaterial(UiMaterialOp),
+    /// Hold, move or release a touch control's semantic input source.
+    control(UiControlOp),
     /// Change an event subscription.
     listen(UiListenOp),
     /// Attach a child.
@@ -59,4 +62,4 @@ pub enum UiOp {
 }
 ```
 
-<sub>Module `ui` line 857</sub>
+<sub>Module `ui` line 866</sub>

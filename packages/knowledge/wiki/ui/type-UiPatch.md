@@ -26,4 +26,4 @@ pub struct UiPatch {
 }
 ```
 
-<sub>Module `ui` line 906</sub>
+<sub>Module `ui` line 917</sub>

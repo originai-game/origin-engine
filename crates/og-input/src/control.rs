@@ -362,6 +362,10 @@ pub struct ControlZone {
     /// A stick whose centre is where its finger landed, not the zone's
     /// middle: a floating stick over a part of the screen.
     pub floating: bool,
+    /// Semantic input held on this zone, sampled like a touch when no
+    /// physical pointer holds it. Stick/pad: normalized deflection before
+    /// the dead zone; look: CSS px per tick. None releases the source.
+    pub input: Option<Vec2>,
 }
 
 /// What an on-screen control shows this tick: what the UI draws it from
@@ -436,16 +440,31 @@ impl Reader<'_> {
             centre: z.centre(),
             ..ZoneState::default()
         };
-        let Some(id) = (0..MAX_POINTERS as u32)
-            .find(|&id| self.pointers.down(id) && z.contains(self.pointers.start(id)))
-        else {
+        let pointer = (0..MAX_POINTERS as u32)
+            .find(|&id| self.pointers.down(id) && z.contains(self.pointers.start(id)));
+        if pointer.is_none() && z.input.is_none() {
             return (r, state);
-        };
+        }
         let radius = z.radius();
-        if z.floating && z.kind == ZoneKind::Stick {
+        if let Some(id) = pointer
+            && z.floating
+            && z.kind == ZoneKind::Stick
+        {
             state.centre = self.pointers.start(id);
         }
-        let off = self.pointers.position(id) - state.centre;
+        let off = pointer.map_or_else(
+            || {
+                z.input
+                    .filter(|_| matches!(z.kind, ZoneKind::Stick | ZoneKind::Pad))
+                    .map_or(Vec2::ZERO, |v| {
+                        // Keep huge finite semantic deflections finite before the
+                        // radius multiplication; the normal radial clamp still applies.
+                        let v = v / v.abs().max_element().max(1.0);
+                        Vec2::new(v.x, -v.y) * radius
+                    })
+            },
+            |id| self.pointers.position(id) - state.centre,
+        );
         let d = Vec2::new(off.x, -off.y) / radius;
         let dz = |default: f32| {
             if z.dead_zone > 0.0 {
@@ -456,7 +475,13 @@ impl Reader<'_> {
         };
         r.value = match z.kind {
             ZoneKind::Button => Vec2::new(1.0, 0.0),
-            ZoneKind::Look => Vec2::ZERO,
+            ZoneKind::Look => {
+                if pointer.is_none() {
+                    z.input.unwrap_or_default()
+                } else {
+                    Vec2::ZERO
+                }
+            }
             ZoneKind::Stick => {
                 let len = d.length();
                 let dz = dz(0.15);
@@ -484,13 +509,13 @@ impl Reader<'_> {
                 }
             }
         };
-        r.pressed = self.pointers.is_pressed(id);
-        r.device = Some(if id == 0 && !self.surface.coarse {
+        r.pressed = pointer.is_some_and(|id| self.pointers.is_pressed(id));
+        r.device = Some(if pointer == Some(0) && !self.surface.coarse {
             Device::KeyboardMouse
         } else {
             Device::Touch
         });
-        state.pointer = Some(id);
+        state.pointer = pointer;
         state.knob = if off.length() > radius {
             off.normalize() * radius
         } else {

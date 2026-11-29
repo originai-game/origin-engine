@@ -208,9 +208,17 @@ impl Tree {
                             let action = value.trim();
                             let per = &mut self.input.per[e as usize];
                             if !action.is_empty() {
+                                if per
+                                    .zone
+                                    .as_ref()
+                                    .is_none_or(|z| z.0 != kind || &*z.1 != action)
+                                {
+                                    per.zone_input = None;
+                                }
                                 per.zone = Some((kind, action.into()));
                             } else if per.zone.as_ref().is_some_and(|z| z.0 == kind) {
                                 per.zone = None;
+                                per.zone_input = None;
                             }
                             let zone = per.zone.is_some();
                             self.input.zone_els.retain(|&z| z != e);
@@ -670,6 +678,22 @@ impl Tree {
                         // The rest are read by their own heads: roles and
                         // labels by a11y.
                         _ => {}
+                    }
+                }
+                UiOp::Control(op) => {
+                    let e = self.op(op.id)?;
+                    if op.value.is_some_and(|v| !v.is_finite()) {
+                        return Err("a touch control vector must be finite".into());
+                    }
+                    if self.input.per[e as usize].zone.is_none() {
+                        return Err("semantic input needs a touch control".into());
+                    }
+                    // Never arm a hidden, disabled or modal-blocked control for later.
+                    let shown = self.abs.get(e as usize).is_some_and(|a| a.2);
+                    if op.value.is_none()
+                        || shown && !self.els[e as usize].disabled && self.reachable(e)
+                    {
+                        self.input.per[e as usize].zone_input = op.value;
                     }
                 }
                 // listen

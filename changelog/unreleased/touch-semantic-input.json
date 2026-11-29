@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "TouchControls, ActionButton, TouchPrimitive, UiOp",
+      "change": "Touch controls publish explicit vector/release or hold/release agent operations through a shared TouchPrimitive and IDL-generated control op. Sticks are two-axis semantic groups, not scalar sliders; held buttons do not pretend to click. Sampled vectors and button pressed states are readable. Hidden, disabled, removed, remapped and modal-blocked controls clear held sources.",
+      "fix": "Use ui_act act vector with two finite numbers for normalized pre-dead-zone stick/d-pad deflection, or CSS pixels per tick on look pads; use hold on ActionButton and release to let go. Real pointers take precedence and semantic release never lifts a real finger. Supply IDs to address TouchControls children as #id-move, #id-look and #id-action-key. Keep existing Touch pack slots for all art. Regenerate OGWire consumers for the added UiOp.control member."
+    }
+  ]
+}

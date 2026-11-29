@@ -13481,6 +13481,7 @@
         "UiInsertOp",
         "UiRemoveOp",
         "UiNodeOp",
+        "UiControlOp",
         "UiStringsOp",
         "UiOp",
         "UiFiredEvent",
@@ -59620,6 +59621,36 @@
       ],
       "additionalProperties": false
     },
+    "UiControlOp": {
+      "x-og-kind": "struct",
+      "x-og-module": "ui",
+      "description": "Drive one retained touch control through its normal action-map zone.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Renderer node ID of a touchStick, touchPad, touchLook or touchButton."
+        },
+        "value": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Vector2"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Held input, or null to release. Stick/pad coordinates are normalized\ndeflection before the zone's dead zone, x right and y up. Look values\nare CSS pixels per tick; a button holds while a value is present."
+        }
+      },
+      "required": [
+        "id",
+        "value"
+      ],
+      "additionalProperties": false
+    },
     "UiStringsOp": {
       "x-og-kind": "struct",
       "x-og-module": "ui",
@@ -59835,6 +59866,39 @@
           ],
           "additionalProperties": false,
           "x-og-payload": "UiMaterialOp"
+        },
+        {
+          "description": "Hold, move or release a touch control's semantic input source.",
+          "type": "object",
+          "properties": {
+            "op": {
+              "const": "control"
+            },
+            "id": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Renderer node ID of a touchStick, touchPad, touchLook or touchButton."
+            },
+            "value": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Vector2"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Held input, or null to release. Stick/pad coordinates are normalized\ndeflection before the zone's dead zone, x right and y up. Look values\nare CSS pixels per tick; a button holds while a value is present."
+            }
+          },
+          "required": [
+            "op",
+            "id",
+            "value"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "UiControlOp"
         },
         {
           "description": "Change an event subscription.",

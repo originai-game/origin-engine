@@ -181,6 +181,9 @@ export class Renderer {
   setMaterial(node: UiNode, material: UiMaterialBinding | undefined): void {
     this.ops.push({ op: "setMaterial", id: node.id, material: material ?? null });
   }
+  control(id: number, value: { x: number; y: number } | null): void {
+    this.ops.push({ op: "control", id, value });
+  }
   setProp(node: UiNode, name: string, value: string): void {
     const bar = name === "scrollbar" ? this.bars.get(node.id) : undefined;
     if (bar !== undefined) {

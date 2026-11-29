@@ -9,6 +9,7 @@ A touch disc: an action a finger holds, the primary one larger, an optional char
 
 | Prop | Type | What |
 |---|---|---|
+| `id?` | `string \| undefined` | A stable semantic target for this held input. |
 | `action` | `string` | The og-input action it feeds while a touch holds it (jump). |
 | `label` | `string` | Its words, its accessible name; shown when it has no icon. |
 | `icon?` | `string \| undefined` | An icon of the atlas on its face; empty shows the label. |
