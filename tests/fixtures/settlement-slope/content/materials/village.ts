@@ -54,4 +54,8 @@ export default file.materials({ materials: [
   { name: "glass", labels: ["glass"], surface: { color: [0.03, 0.04, 0.05], roughness: 0.05, metalness: 0.3 } },
   { name: "door", labels: ["leaf"], tile: [1.8, 1.8], vary: { value: 0.2, warmth: 0.1 },
     surface: { ...maps("boards"), color: [0.55, 0.35, 0.25] } },
+  // The roads' strips (content/scatter/roads.ts): a carriageway and its
+  // gravel verges.
+  { name: "asphalt", labels: ["road"], tile: [4, 4], surface: maps("asphalt") },
+  { name: "gravel", labels: ["verge"], tile: [3, 3], surface: maps("gravel") },
 ] });

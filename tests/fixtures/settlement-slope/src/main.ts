@@ -33,6 +33,10 @@ export default og.game({
     if (!terrain.ok) throw new Error(terrain.reason);
     const collider = world.insert(ground.value, og.Collider, { shape: "heightfield", mesh: land.value.geometry });
     if (!collider.ok) throw new Error(collider.reason);
+    const roads = og.load.scene(world, "base/scatter/roads");
+    if (!roads.ok) throw new Error(roads.reason);
+    const placed = world.instantiate(roads.value);
+    if (!placed.ok) throw new Error(placed.reason);
     const sky = world.resource(og.PhysicalSky);
     if (sky.ok) {
       sky.value.enabled = true;

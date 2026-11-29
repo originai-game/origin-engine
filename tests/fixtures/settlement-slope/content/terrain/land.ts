@@ -1,4 +1,4 @@
-import { file } from "@origingame/engine/author";
+import { file, ref } from "@origingame/engine/author";
 
 // Rolling ground with a village laid on it: one site, roads to two given
 // places, plots along them. The plots keep their slope (level false), so
@@ -14,15 +14,23 @@ export default file.terrain({
           slope: { min: 0, max: 14, fade: 6 }, height: { min: -100, max: 100, fade: 0 },
           water: { min: 0, max: 1e9, fade: 0 } },
         section: { width: 5, shoulder: 1.5, depth: 0.3, cutSlope: 1, fillSlope: 1.5 },
+        layer: 2,
       },
       { kind: "plots", seed: 3, radius: 110, minWidth: 11, maxWidth: 16, minDepth: 15,
-        maxDepth: 22, setback: 6, gap: 3, slope: 16, level: false },
+        maxDepth: 22, setback: 6, gap: 3, slope: 16, level: false, layer: 2 },
+      { kind: "materials", rules: [
+        { layer: 0, bands: [{ input: "slope", max: 26, fade: 6, breakup: 4 }] },
+        { layer: 1, bands: [{ input: "slope", min: 26, max: 90, fade: 6, breakup: 4 }] },
+      ] },
     ],
   },
   tile: 120,
   layers: [
-    { color: [0.2, 0.25, 0.11], roughness: 0.95, tile: 8 },
-    { color: [0.33, 0.3, 0.25], roughness: 0.9, tile: 6 },
-    { color: [0.24, 0.27, 0.13], roughness: 0.95, tile: 8 },
+    { albedo: ref("base/terrain/textures/aerial_grass_rock_diff_1k"), normal: ref("base/terrain/textures/aerial_grass_rock_nor_gl_1k"),
+      color: [0.62, 0.74, 0.5], roughness: 0.95, tile: 7, antiTiling: 0.7, macroVariation: 0.6, far: 4 },
+    { albedo: ref("base/terrain/textures/rock_face_03_grey_1k"), normal: ref("base/terrain/textures/rock_face_03_nor_gl_1k"),
+      color: [0.78, 0.78, 0.8], roughness: 0.9, tile: 12, antiTiling: 0.5, normalStrength: 1.4, triplanar: true, macroVariation: 0.5, far: 4 },
+    { albedo: ref("base/terrain/textures/forest_ground_04_diff_1k"), normal: ref("base/terrain/textures/forest_ground_04_nor_gl_1k"),
+      color: [0.9, 0.8, 0.66], roughness: 1, tile: 3, antiTiling: 0.6, macroVariation: 0.3, far: 4 },
   ],
 });
