@@ -620,6 +620,24 @@ impl Fbm {
         if norm > 0.0 { sum / norm } else { 0.0 }
     }
 
+    /// The 2D fractal sum at world position `(x, y)`, `frequency` in cycles
+    /// per unit. Each octave's coordinate is formed in `f64` and rounded to
+    /// `f32` once, so a sample depends on its world position alone: two
+    /// tiles that sample one position get the same value.
+    pub fn at_world(&self, x: f64, y: f64) -> f32 {
+        let (mut sum, mut amp, mut norm) = (0.0f32, 1.0f32, 0.0f32);
+        let mut f = f64::from(self.frequency);
+        for o in 0..self.octaves.clamp(1, 16) {
+            let s = self.seed.wrapping_add(o.wrapping_mul(0x9e37_79b9));
+            let n = self.sample_one(s, (x * f) as f32, (y * f) as f32, 0.0, true);
+            sum += n * amp;
+            norm += amp;
+            amp *= self.gain;
+            f *= f64::from(self.lacunarity);
+        }
+        if norm > 0.0 { sum / norm } else { 0.0 }
+    }
+
     /// Domain-warped fractal sum: offsets the input coordinate by a secondary
     /// noise field scaled by `warp_strength` and `warp_scale` before evaluating.
     #[allow(clippy::too_many_arguments)]
