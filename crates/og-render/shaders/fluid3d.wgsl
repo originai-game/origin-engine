@@ -165,7 +165,15 @@ fn tangent(px: vec2<i32>, rel: vec3<f32>, d: f32, step: vec2<i32>) -> vec3<f32> 
 // infinite slope; the refraction's path is read from it, and read per pixel it shifted what is seen through the
 // fluid by a different length every few pixels: the edges of anything under it drew as rows of teeth. Taps off the
 // fluid count as none, so the column also thins smoothly to the silhouette.
-fn thickness_at(pos: vec2<f32>, d: f32) -> vec4<f32> {
+//
+// With it, how much of a disc about the pixel lies on the fluid (its smoothed depth set), which the composite cuts at a
+// half (fs_composite): the spheres' union drew the outline as a ring of scallops a particle's spacing wide.
+struct Thickness {
+  thick: vec4<f32>,
+  cover: f32,
+};
+
+fn thickness_at(pos: vec2<f32>, d: f32) -> Thickness {
   var r = fluid.right.w * fluid.look.w;
   if (fluid.look.y < 0.5) { r /= max(d, 1e-3); }
   r = clamp(r, 1.0, 24.0);
@@ -181,7 +189,20 @@ fn thickness_at(pos: vec2<f32>, d: f32) -> vec4<f32> {
     sum += textureSampleLevel(fluid_thick, fluid_sampler, at * fluid.screen.zw, 0.0) * w;
     wsum += w;
   }
-  return sum / wsum;
+  // The coverage: the share of a disc twice the reach about the pixel that lies on the fluid, three rings of eight
+  // taps each weighed by the area it stands for. Its half level is the outline with every scallop of the spheres'
+  // union narrower than the disc taken off (a centre-weighted share stood over a half at the union's own edge, and
+  // the scallops stayed).
+  var on = 0.0;
+  var all = 0.0;
+  for (var k = 0; k < 24; k++) {
+    let ring = f32(k / 8) + 1.0;
+    let a = (f32(k % 8) + 0.5 * f32(k / 8 % 2)) * (PI / 4.0);
+    let at = pos + vec2<f32>(cos(a), sin(a)) * (2.0 * r * ring / 3.0);
+    on += select(0.0, ring, depth_at(vec2<i32>(floor(at))) < NONE);
+    all += ring;
+  }
+  return Thickness(sum / wsum, on / all);
 }
 
 struct CompositeOut {
@@ -193,7 +214,12 @@ struct CompositeOut {
 fn fs_composite(in: FullOut) -> CompositeOut {
   let px = vec2<i32>(in.pos.xy);
   let d = depth_at(px);
-  if (d >= NONE) { discard; }
+  // The outline: where the coverage passes a half, over about a pixel. A pixel off the fluid has none; one discard
+  // only (Metal miscompiles fragments with several).
+  var smoothed = Thickness(vec4<f32>(0.0), 0.0);
+  if (d < NONE) { smoothed = thickness_at(in.pos.xy, d); }
+  let edge = smoothstep(0.42, 0.58, smoothed.cover);
+  if (edge <= 0.0) { discard; }
   let rel = from_eye(in.pos.xy, d);
   let p = frame.view_pos.xyz + rel;
   let tx = tangent(px, rel, d, vec2<i32>(1, 0));
@@ -206,7 +232,7 @@ fn fs_composite(in: FullOut) -> CompositeOut {
   let nc = cross(ty, tx);
   let n = select(v, nc * inverseSqrt(max(dot(nc, nc), 1e-30)), dot(nc, nc) > 1e-20);
 
-  let thick = thickness_at(in.pos.xy, d);
+  let thick = smoothed.thick;
   let a = max(thick.a, 1e-5);
   let color = clamp(thick.rgb / a, vec3<f32>(0.0), vec3<f32>(1.0));
   // Beer-Lambert per channel: the colour is the light left after a unit
@@ -278,7 +304,8 @@ fn fs_composite(in: FullOut) -> CompositeOut {
 
   let c = frame.view_proj * vec4<f32>(p, 1.0);
   var o: CompositeOut;
-  o.color = vec4<f32>(apply_fog(out, p), 1.0);
+  let behind_here = textureSampleLevel(scene_color, fluid_sampler, in.pos.xy * fluid.screen.zw, 0.0).rgb;
+  o.color = vec4<f32>(mix(behind_here, apply_fog(out, p), edge), 1.0);
   o.depth = clamp(c.z / c.w, 0.0, 1.0);
   if (frame.light_color.w > 0.5) { o.color = debug_unsupported(in.pos.xy); }
   return o;
