@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "HudEditorScreen, AmmoCounter",
+      "change": "HUD editor regions publish normalized position operations and current centre values; a screen ID scopes stable region targets. AmmoCounter exposes its active reload fill as a named progressbar with a 0..1 range. Existing pack art is unchanged.",
+      "fix": "Use ui_act act position with two finite x/y fractions on a HUD region. The existing onRegionChange receives the clamped, drag-grid-snapped request; pass it back in regions to apply it. Omitting the callback withdraws position. Address regions as #<screen-id>-region-<region-id>. Read Reloading progress from the progressbar's min/max/now; negative or omitted reloading means no bar."
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { createSignal, For, Icon, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
+import { apiEvent, createSignal, definePrimitive, For, Icon, Show, Text, View, formatNumber, packClass, t, type UiEvent } from "@origingame/engine/ui";
 import { Button } from "../controls/button";
 import { Slider } from "../controls/slider";
 import { Switch } from "../controls/switch";
@@ -26,6 +26,8 @@ export interface HudRegion {
 }
 
 export interface HudEditorScreenProps {
+  /** Semantic scope; region targets are #id-region-<region.id>. */
+  id?: string | undefined;
   /** Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. */
   class?: string | undefined;
   /** The hint at the top shows (false once the player has moved something). */
@@ -40,7 +42,7 @@ export interface HudEditorScreenProps {
   gridSize?: number | undefined;
   /** Called when a region is selected (or cleared with ""). */
   onSelect?: ((e: UiEvent, id: string) => void) | undefined;
-  /** Called whenever a region is dragged, nudged, scaled, faded or toggled. */
+  /** Called whenever a region is dragged, nudged, positioned semantically, scaled, faded or toggled. The game passes the region back; position takes normalized safe-area coordinates with the drag snap rules. */
   onRegionChange?: ((e: UiEvent, region: HudRegion) => void) | undefined;
   /** Called when the player presses Reset. */
   onReset?: ((e: UiEvent) => void) | undefined;
@@ -69,6 +71,20 @@ function snapCoord(fraction: number, extent: number, grid: number): number {
   return clamped;
 }
 
+const RegionPrimitive = definePrimitive({
+  name: "HudRegion",
+  options: { onPosition: "callback" },
+  state: (_o: { onPosition?: ((e: UiEvent, x: number, y: number) => void) | undefined }) => ({}),
+  api: (ctx) => ({
+    available: (): "position"[] => ctx.options().onPosition ? ["position"] : [],
+    position: ([x, y]: [number, number]) => ctx.options().onPosition?.(apiEvent(ctx.world, "position"), x, y),
+  }),
+  slots: (slot) => ({ root: slot({
+    role: "button", focus: "self", keys: ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"],
+  }) }),
+  agent: { actions: (api) => api.available(), args: { position: "point" } },
+});
+
 /**
  * The HUD editor's frame: a hint at the top until the player moves something,
  * an interactive safe-area stage with pointer-draggable and keyboard-nudgeable
@@ -80,6 +96,8 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
   const dragging = createSignal<string | null>(null);
   let grabOffsetX = 0;
   let grabOffsetY = 0;
+  let stageWidth = 0;
+  let stageHeight = 0;
 
   const regions = () => props.regions ?? [];
   const hasRegions = () => regions().length > 0;
@@ -97,6 +115,11 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
     props.onRegionChange?.(e, { ...region, ...patch });
   };
 
+  const position = (e: UiEvent, region: HudRegion, x: number, y: number, width: number, height: number) => {
+    if (width <= 0 || height <= 0) return;
+    emitChange(e, region, { x: snapCoord(x, width, grid()), y: snapCoord(y, height, grid()) });
+  };
+
   const startDrag = (e: UiEvent, region: HudRegion) => {
     select(e, region.id);
     const [bx, by, bw, bh] = parseBox(e.value);
@@ -111,10 +134,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
     const region = regions().find((r) => r.id === id);
     if (!region) return;
     const [sx, sy, sw, sh] = parseBox(e.value);
-    if (sw <= 0 || sh <= 0) return;
-    const x = snapCoord((e.x - grabOffsetX - sx) / sw, sw, grid());
-    const y = snapCoord((e.y - grabOffsetY - sy) / sh, sh, grid());
-    emitChange(e, region, { x, y });
+    position(e, region, (e.x - grabOffsetX - sx) / sw, (e.y - grabOffsetY - sy) / sh, sw, sh);
   };
 
   const endDrag = () => {
@@ -141,12 +161,14 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
       class={`absolute inset-0 ${packClass("Screen", "frame")} ${props.class ?? ""}`}
       role="region"
       label={t("screen.hud-editor.stage")}
+      agentId={props.id}
       onAction={{ back: (e) => props.onDone?.(e) }}
     >
       <Show when={hasRegions() || showSafe()}>
         <View class="absolute inset-0 pt-[calc(env(hud-inset-top)+1rem)] pb-[calc(env(hud-inset-bottom)+1rem)] pl-[calc(env(hud-inset-left)+1rem)] pr-[calc(env(hud-inset-right)+1rem)]">
           <View
             class="relative size-full"
+            onLayout={(e) => { if (e.bounds) { stageWidth = e.bounds.width; stageHeight = e.bounds.height; } }}
             onPointerDown={(e) => {
               dragging.set(null);
               select(e, "");
@@ -167,9 +189,11 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                 const scale = () => r().scale ?? 1;
                 const opacity = () => r().opacity ?? 1;
                 return (
-                  <View
-                    role="button"
+                  <RegionPrimitive.Root
+                    id={props.id ? `${props.id}-region-${r().id}` : undefined}
+                    onPosition={props.onRegionChange ? (e, x, y) => position(e, r(), x, y, stageWidth, stageHeight) : undefined}
                     label={r().label}
+                    valueText={`${Math.min(1, Math.max(0, r().x))} ${Math.min(1, Math.max(0, r().y))}`}
                     selected={isSelected()}
                     data-selected={isSelected()}
                     data-dragging={isDragging()}
@@ -203,7 +227,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                         ? t("screen.hud-editor.hidden")
                         : `${formatNumber(Math.round(scale() * 100))}% · ${formatNumber(Math.round(opacity() * 100))}%`}
                     </Text>
-                  </View>
+                  </RegionPrimitive.Root>
                 );
               }}
             </For>

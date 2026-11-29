@@ -37,6 +37,7 @@ export interface AmmoCounterProps {
 export function AmmoCounter(props: AmmoCounterProps) {
   const low = () => props.magazine > 0 && props.magazine <= props.capacity * (props.low ?? 0.25);
   const empty = () => props.magazine <= 0;
+  const reload = () => Math.min(Math.max(props.reloading ?? 0, 0), 1);
   const lit = (i: number) =>
     (props.mode ?? "auto") == "auto" || ((props.mode ?? "auto") == "burst" && i < 2) || ((props.mode ?? "auto") == "single" && i < 1);
   return (
@@ -101,8 +102,8 @@ export function AmmoCounter(props: AmmoCounterProps) {
       <Show when={(props.reloading ?? -1) >= 0}>
         <View class={`flex-row items-center gap-1 w-full py-0.5 px-1.5 ${packClass("Plate", "frame")}`}>
           <Text class="text-xs font-semibold tracking-label uppercase text-fg whitespace-nowrap">{t("shooter.ammo.reloading")}</Text>
-          <View class="flex-1 h-1.5 rounded-capsule overflow-hidden bg-track inset-shadow-lit inset-ring-hairline inset-ring-border">
-            <View class="h-full rounded-capsule bg-hud-accent transition-layout duration-fast ease-out" style={{ width: `${Math.min(Math.max(props.reloading ?? 0, 0), 1) * 100}%` }} />
+          <View role="progressbar" label={t("shooter.ammo.reloading")} valueMin={0} valueMax={1} valueNow={reload()} class="flex-1 h-1.5 rounded-capsule overflow-hidden bg-track inset-shadow-lit inset-ring-hairline inset-ring-border">
+            <View class="h-full rounded-capsule bg-hud-accent transition-layout duration-fast ease-out" style={{ width: `${reload() * 100}%` }} />
           </View>
         </View>
       </Show>

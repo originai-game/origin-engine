@@ -195,6 +195,63 @@ test("a composed primitive answers keys, pad, pointer and role/name through the 
     const show = (page: string) => act("#catalogue", "act", "show", page);
     const intent = () => ui().nodes.find((n) => n.name === "Last intent")?.value;
 
+    // HUD positioning is a controlled, normalized intent with the drag grid.
+    show("hud-editor");
+    const hudRegion = (id = "vitals") => ui().nodes.find(n => n.id === `hud-layout-region-${id}`)!;
+    expect(hudRegion()).toMatchObject({ role: "button", name: "Vitals", value: "0.2 0.3", agent: ["position"] });
+    const first = hudRegion().rect, anchor = hudRegion("anchor").rect;
+    const stageWidth = (anchor.x + anchor.width / 2 - first.x - first.width / 2) / 0.6;
+    const stageHeight = (anchor.y + anchor.height / 2 - first.y - first.height / 2) / 0.4;
+    act("#hud-layout-region-vitals", "act", "position", "0.342 0.663");
+    expect(intent()).toBe("hud:position:vitals:0.3000,0.7000:1.1:0.8");
+    expect(hudRegion("anchor").value).toBe("0.8 0.7");
+    act("#hud-layout-region-vitals", "act", "position", "-1 2");
+    expect(hudRegion().value).toBe("0 1");
+    act("#catalogue", "act", "hudGrid", "0");
+    act("#hud-layout-region-vitals", "act", "position", "0.342 0.663");
+    expect(hudRegion().value).toBe("0.342 0.663");
+    act("#catalogue", "act", "hudAccept", "false");
+    act("#hud-layout-region-vitals", "act", "position", "0.9 0.1");
+    expect(intent()).toBe("hud:position:vitals:0.9000,0.1000:1.1:0.8");
+    expect(hudRegion().value).toBe("0.342 0.663");
+    act("#catalogue", "act", "hudAccept", "true");
+    act("#catalogue", "act", "hudEditable", "false");
+    expect(hudRegion().agent ?? []).toEqual([]);
+    expect(probe("ui_act", { target: "#hud-layout-region-vitals", action: "act", name: "position", value: "0.4 0.6" }).ok).toBe(false);
+    act("#catalogue", "act", "hudEditable", "true");
+    act("#catalogue", "act", "hudGrid", "40");
+    act("#hud-layout-region-vitals", "act", "position", "0.443 0.637");
+    const [pixelX, pixelY] = hudRegion().value.split(" ").map(Number);
+    // The stage is inferred from two painted tiles; allow one layout pixel.
+    expect(Math.abs(pixelX! * stageWidth - Math.round(0.443 * stageWidth / 40) * 40)).toBeLessThan(1);
+    expect(Math.abs(pixelY! * stageHeight - Math.round(0.637 * stageHeight / 40) * 40)).toBeLessThan(1);
+    act("#catalogue", "act", "hudGrid", "0.1");
+    act("#hud-layout-region-vitals", "focus");
+    step("0:key_down:ArrowRight;0.02:key_up:ArrowRight");
+    expect(hudRegion().value.split(" ").map(Number)[0]).toBeCloseTo(Math.round((pixelX! + 0.1) * 1000) / 1000, 5);
+    act("#hud-layout-region-vitals", "act", "position", "0.3 0.4");
+    const tile = hudRegion().rect;
+    const cx = tile.x + tile.width / 2, cy = tile.y + tile.height / 2;
+    step(`0:touch_move:${cx},${cy};0.02:touch_start;0.04:touch_move:${cx + stageWidth * 0.2},${cy + stageHeight * 0.1};0.06:touch_end`);
+    const [dragX, dragY] = hudRegion().value.split(" ").map(Number);
+    expect(dragX).toBeCloseTo(0.5, 5);
+    expect(dragY).toBeCloseTo(0.5, 5);
+
+    // Reload progress is reachable within the ammunition group, not just paint.
+    show("ammo");
+    const reloadBar = () => ui().nodes.find(n => n.role === "progressbar" && n.name === "Reloading");
+    expect(reloadBar()).toBeUndefined();
+    for (const [input, now] of [[0, 0], [0.37, 0.37], [1, 1], [1.4, 1]]) {
+      act("#catalogue", "act", "reload", String(input));
+      const nodes = ui().nodes;
+      const bar = nodes.find(n => n.role === "progressbar" && n.name === "Reloading");
+      expect(bar).toMatchObject({ min: 0, max: 1, now });
+      expect(bar?.actions).not.toContain("activate");
+      expect(nodes.find(n => n.name === "Ammunition")?.value).toBe("0 of 6, 42 in reserve");
+    }
+    act("#catalogue", "act", "reload", "-1");
+    expect(reloadBar()).toBeUndefined();
+
     // Semantic held input is sampled through the game's action map, not a click.
     show("touch");
     const sampleTouch = (name: string) => { act("#catalogue", "act", "sampleTouch", name); return intent(); };

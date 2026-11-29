@@ -9,6 +9,7 @@ The HUD editor's frame: a hint at the top until the player moves something, an i
 
 | Prop | Type | What |
 |---|---|---|
+| `id?` | `string \| undefined` | Semantic scope; region targets are #id-region-<region.id>. |
 | `class?` | `string \| undefined` | Classes after the screen's own (a placement, an inset): the root fills the layer it is mounted in by default. |
 | `showHint?` | `boolean` | The hint at the top shows (false once the player has moved something). |
 | `regions?` | `ReadonlyArray<HudRegion> \| undefined` | Editable HUD regions; when provided, renders interactive draggable boxes and an inspector dock. |
@@ -16,7 +17,7 @@ The HUD editor's frame: a hint at the top until the player moves something, an i
 | `safeMargin?` | `boolean \| undefined` | Draw the safe-area guide frame around the editable stage (default true when regions are given). |
 | `gridSize?` | `number \| undefined` | Snap step for dragging and keyboard nudging: values >= 1 snap in CSS px; values in (0, 1) snap in normalized fraction; 0 disables snapping. Default 0.025. |
 | `onSelect?` | `((e: UiEvent, id: string) => void) \| undefined` | Called when a region is selected (or cleared with ""). |
-| `onRegionChange?` | `((e: UiEvent, region: HudRegion) => void) \| undefined` | Called whenever a region is dragged, nudged, scaled, faded or toggled. |
+| `onRegionChange?` | `((e: UiEvent, region: HudRegion) => void) \| undefined` | Called whenever a region is dragged, nudged, positioned semantically, scaled, faded or toggled. The game passes the region back; position takes normalized safe-area coordinates with the drag snap rules. |
 | `onReset?` | `((e: UiEvent) => void) \| undefined` | Called when the player presses Reset. |
 | `onDone?` | `((e: UiEvent) => void) \| undefined` | Called when the player presses Done or the `back` action. |
 | `editorEditor?` | `(() => JSX.Element) \| undefined` | Content the caller supplies (was the editorEditor snippet). |

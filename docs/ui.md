@@ -72,6 +72,17 @@ With `TouchControls id="thumbs"`, child IDs are `thumbs-move`, `thumbs-look`
 and `thumbs-action-<action.id>`; a standalone ActionButton accepts its own ID.
 All controls retain the existing Touch pack slots and physical feedback.
 
+`HudEditorScreen` regions publish `position` with normalized safe-area
+centre coordinates (`"x y"`, x right/y down), clamped to 0..1 and snapped
+with the drag grid. Pixel grids use the measured safe-area size. The operation
+requests `onRegionChange`; the game must pass the updated region back.
+Without that callback, regions remain selectable but publish no position
+operation. Their semantic value is the current normalized centre, not a pending
+request. With screen `id="layout"`, a region target is `layout-region-<id>`.
+`AmmoCounter`'s active reload bar is a named progressbar with range 0..1,
+matching its clamped fill; negative or absent reload progress removes the bar.
+Neither semantic surface changes the existing pack art.
+
 `SplitView` reports `(event, ratio)` for pointer, keyboard and semantic
 `set`/`increment`/`decrement`; the game passes the requested ratio back.
 Its separator range is 0..1 of the pane room excluding the divider, with

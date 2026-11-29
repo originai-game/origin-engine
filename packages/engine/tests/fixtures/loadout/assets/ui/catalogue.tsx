@@ -1,6 +1,7 @@
 import { og } from "@origingame/engine";
 import { createSignal, For, Match, Show, Switch, Text, View, type UiChild, type UiEvent, type ViewportValue } from "@origingame/engine/ui";
-import { ActionButton, Button, CardCollection, DataGrid, FlowChartScreen, HoldButton, IconButton, IdlePurchases, MinimapView, NodeGraph, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, RpgWorldMap, SplitView, StrategyMinimap, Table, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
+import { ActionButton, AmmoCounter, Button, CardCollection, DataGrid, FlowChartScreen, HoldButton, HudEditorScreen, IconButton, IdlePurchases, MinimapView, NodeGraph, PuzzleLevelPath, QtePrompt, RpgCharacter, RpgQuestLog, RpgWorldMap, SplitView, StrategyMinimap, Table, TextArea, TextField, TouchControls } from "@origingame/engine/ui/components";
+import type { HudRegion } from "@origingame/engine/ui/components";
 
 /** Pages driven by semantic-ui.test.ts, with game-owned callbacks made observable. */
 export function SemanticCatalogue(props: { children: () => UiChild }) {
@@ -23,6 +24,11 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
   const touchMounted = createSignal(true);
   const touchRemapped = createSignal(false);
   const touchModal = createSignal(false);
+  const hudRegions = createSignal<readonly HudRegion[]>([{ id: "vitals", label: "Vitals", x: 0.2, y: 0.3, scale: 1.1, opacity: 0.8 }, { id: "anchor", label: "Anchor", x: 0.8, y: 0.7 }]);
+  const hudGrid = createSignal(0.1);
+  const hudEditable = createSignal(true);
+  const hudAccept = createSignal(true);
+  const reload = createSignal(-1);
   const moveViewport = (_event: UiEvent, value: ViewportValue) => {
     viewport.set(value);
     intent.set(`viewport:${value.x},${value.y},${value.zoom}`);
@@ -33,7 +39,7 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
     intent.set(`${kind}:${confirmations()}`);
   };
   return (
-    <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show disableHold scale sampleTouch touchDisabled touchHidden touchMounted touchRemapped touchModal"
+    <View class="absolute inset-0 p-4 gap-2" role="group" label="Semantic catalogue" agentId="catalogue" agentActions="show disableHold scale sampleTouch touchDisabled touchHidden touchMounted touchRemapped touchModal hudGrid hudEditable hudAccept reload"
       onAgent={(e) => {
         if (e.key === "show") { intent.set("none"); viewport.set({ x: 0, y: 0, zoom: 1 }); viewportEnabled.set(true); page.set(e.value); }
         if (e.key === "disableHold") holdDisabled.set(true);
@@ -43,6 +49,10 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
         if (e.key === "touchMounted") touchMounted.set(e.value === "true");
         if (e.key === "touchRemapped") touchRemapped.set(e.value === "true");
         if (e.key === "touchModal") touchModal.set(e.value === "true");
+        if (e.key === "hudGrid") hudGrid.set(Number(e.value));
+        if (e.key === "hudEditable") hudEditable.set(e.value === "true");
+        if (e.key === "hudAccept") hudAccept.set(e.value === "true");
+        if (e.key === "reload") reload.set(Number(e.value));
         if (e.key === "sampleTouch") {
           const vector = og.input.actionVector(e.world, e.value);
           const state = og.input.action(e.world, e.value);
@@ -51,6 +61,16 @@ export function SemanticCatalogue(props: { children: () => UiChild }) {
       }}>
       <View class="grow shrink min-h-0">
         <Switch fallback={props.children()}>
+          <Match when={page() === "hud-editor"}>
+            <HudEditorScreen id="hud-layout" regions={hudRegions()} gridSize={hudGrid()}
+              onRegionChange={hudEditable() ? (e, region) => {
+                intent.set(`hud:${e.key}:${region.id}:${region.x.toFixed(4)},${region.y.toFixed(4)}:${region.scale}:${region.opacity}`);
+                if (hudAccept()) hudRegions.set(hudRegions().map(r => r.id === region.id ? region : r));
+              } : undefined} />
+          </Match>
+          <Match when={page() === "ammo"}>
+            <AmmoCounter weapon="Wren Revolver" magazine={0} capacity={6} reserve={42} reloading={reload()} />
+          </Match>
           <Match when={page() === "touch"}>
             <View class={touchHidden() ? "hidden" : "flex-col gap-4"}>
               <Switch><Match when={touchMounted()}>
