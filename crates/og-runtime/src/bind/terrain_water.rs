@@ -1,33 +1,37 @@
-//! og.Water.terrain: a generated terrain's rivers and lakes (its file's
-//! `water` stage, cooked into its blob) as water, for both the tick
-//! (og-physics' `WaterBody`, which og.Buoyancy and og.physics.waterHeight
-//! read) and the frame (og-render's `Water`). Both read them through
-//! [`waters_of`], from the same components the same way, so a floater
-//! drifts down the river that is drawn. Derived state: made from the cooked
-//! terrain and the entities' poses, cached by what made it.
+//! og.Water.terrain: a generated terrain's rivers, lakes (its file's `water`
+//! stage, cooked into its blob) and sea level (`sea`, carried on
+//! `LoadedTerrain::sea_level`) as water, for both the tick (og-physics'
+//! `WaterBody`) and the frame (og-render's `Water`). Both read them through
+//! [`waters_of`], directly from packed component bytes with zero JSON
+//! decoding, so a floater rides the exact rivers, lakes and sea drawn.
 
 use crate::bind::physics_ext::Reader;
 use crate::bind::terrain::TerrainState;
-use crate::host::codec::Layout;
-use crate::host::wire::{FromJson, record};
-use glam::{Mat4, Vec3};
+use crate::host::codec::{Layout, Rec, Row};
+use glam::{Mat4, Quat, Vec2, Vec3};
 use og_ecs::Entity;
 use og_env::river::{River, Station};
-use serde_json::Value;
 use std::cell::RefCell;
 use std::sync::Arc;
 
-/// A terrain's rivers and lakes placed in the world.
+/// A terrain's rivers, lakes and optional sea placed in the world.
 #[derive(Debug)]
 pub(crate) struct TerrainWaters {
     /// The terrain's load index, whose lakes' meshes the frame draws.
     pub index: usize,
     /// World from the terrain's frame (its og.Terrain entity's pose).
     pub model: Mat4,
+    /// The terrain entity's world centre and rotation.
+    pub centre: Vec3,
+    pub rotation: Quat,
+    /// World xz size of the terrain (its layout size scaled by entity scale).
+    pub size: Vec2,
+    /// World-space y of the terrain's generated `sea` level, if any.
+    pub sea_level: Option<f32>,
     /// Each river in world space, with its deepest point (m).
     pub rivers: Vec<(Arc<River>, f32)>,
     /// Each lake's surface in world space, with its deepest point (m).
-    pub lakes: Vec<(Arc<og_physics::WaterMesh>, f32)>,
+    pub lakes: Vec<(Arc<og_env::WaterMesh>, f32)>,
 }
 
 /// A placement's terrain index and its pose's bits.
@@ -42,24 +46,23 @@ pub(crate) struct Placed(RefCell<Vec<(Key, Arc<TerrainWaters>)>>);
 /// terrains' water).
 const KEEP: usize = 8;
 
-/// The rivers and lakes of the og.Terrain the og.Water `v` names
-/// (og.Water.terrain), placed by that entity's world pose, its rows read
-/// with `r` by `terrain_layout`. `None` without a terrain, or one with no
-/// water stage.
+/// The rivers, lakes and sea level of the og.Terrain `terrain_entity`,
+/// placed by that entity's world pose, reading packed bytes directly.
+/// `None` without a terrain, or one with neither rivers, lakes nor a sea level.
 pub(crate) fn waters_of(
     terrains: &TerrainState,
     terrain_layout: Option<&Layout>,
     r: &Reader<'_>,
-    v: &Value,
+    terrain_entity: u64,
 ) -> Option<Arc<TerrainWaters>> {
-    let w = record::Water::from_json(v).ok()?;
-    if w.terrain == 0 {
+    if terrain_entity == 0 {
         return None;
     }
-    let e = Entity::from_bits(w.terrain);
-    let rows = r.rows(terrain_layout).ok()?;
-    let (_, tv) = rows.into_iter().find(|(id, _)| *id == e.to_bits())?;
-    let index = crate::world::assets::index_of(record::Terrain::from_json(&tv).ok()?.data as f64)?;
+    let layout = terrain_layout?;
+    let e = Entity::from_bits(terrain_entity);
+    let bytes = r.row_bytes(Some(layout), e)?;
+    let data = Row::new(layout, &bytes).uint("data")?;
+    let index = crate::world::assets::index_of(data as f64)?;
     let (at, q, scale) = r.pose(e)?;
     let model = Mat4::from_scale_rotation_translation(scale, q, at);
     let key = (index, model.to_cols_array().map(f32::to_bits));
@@ -73,48 +76,68 @@ pub(crate) fn waters_of(
     {
         return Some(p);
     }
-    let cooked = terrains.loaded.get(index)?.cooked.as_ref()?;
-    let water = &cooked.water;
-    if water.rivers.is_empty() && water.lakes.is_empty() {
+    let loaded = terrains.loaded.get(index)?;
+    let sea_level = loaded
+        .sea_level
+        .map(|y| model.transform_point3(Vec3::new(0.0, y, 0.0)).y);
+    let water = loaded.cooked.as_ref().map(|c| &c.water);
+    let has_rivers = water.is_some_and(|w| !w.rivers.is_empty());
+    let has_lakes = water.is_some_and(|w| !w.lakes.is_empty());
+    if !has_rivers && !has_lakes && sea_level.is_none() {
         return None;
     }
     // Widths scale with the terrain across, depths with it upright.
     let across = (scale.x.abs() + scale.z.abs()) * 0.5;
     let rivers = water
-        .rivers
-        .iter()
-        .filter_map(|points| {
-            let stations: Vec<Station> = points
+        .map(|w| {
+            w.rivers
                 .iter()
-                .map(|p| Station {
-                    at: model.transform_point3(Vec3::new(p.x, p.level, p.z)),
-                    width: p.width * across,
-                    speed: p.speed,
-                    white: p.white,
+                .filter_map(|points| {
+                    let stations: Vec<Station> = points
+                        .iter()
+                        .map(|p| Station {
+                            at: model.transform_point3(Vec3::new(p.x, p.level, p.z)),
+                            width: p.width * across,
+                            speed: p.speed,
+                            white: p.white,
+                        })
+                        .collect();
+                    let deepest =
+                        points.iter().map(|p| p.depth).fold(0.0, f32::max) * scale.y.abs();
+                    Some((Arc::new(River::stations(&stations)?), deepest))
                 })
-                .collect();
-            let deepest = points.iter().map(|p| p.depth).fold(0.0, f32::max) * scale.y.abs();
-            Some((Arc::new(River::stations(&stations)?), deepest))
+                .collect()
         })
-        .collect();
+        .unwrap_or_default();
     let lakes = water
-        .lakes
-        .iter()
-        .filter_map(|l| {
-            let at = |i: u32| model.transform_point3(Vec3::from(l.positions[i as usize]));
-            let mesh = og_physics::WaterMesh::new(
-                l.indices
-                    .as_chunks::<3>()
-                    .0
-                    .iter()
-                    .map(|&[a, b, c]| [at(a), at(b), at(c)]),
-            )?;
-            Some((Arc::new(mesh), l.depth * scale.y.abs()))
+        .map(|w| {
+            w.lakes
+                .iter()
+                .filter_map(|l| {
+                    let at = |i: u32| model.transform_point3(Vec3::from(l.positions[i as usize]));
+                    let mesh = og_env::WaterMesh::new(
+                        l.indices
+                            .as_chunks::<3>()
+                            .0
+                            .iter()
+                            .map(|&[a, b, c]| [at(a), at(b), at(c)]),
+                    )?;
+                    Some((Arc::new(mesh), l.depth * scale.y.abs()))
+                })
+                .collect()
         })
-        .collect();
+        .unwrap_or_default();
+    let size = Vec2::new(
+        loaded.layout.size.x * scale.x.abs(),
+        loaded.layout.size.y * scale.z.abs(),
+    );
     let made = Arc::new(TerrainWaters {
         index,
         model,
+        centre: at,
+        rotation: q,
+        size,
+        sea_level,
         rivers,
         lakes,
     });

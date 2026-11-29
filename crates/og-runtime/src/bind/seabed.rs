@@ -1,22 +1,21 @@
 //! og.Water.seabed (W1): the sea's floor from an og.Terrain, as
 //! `og_env::shore::Shore` (its depth under the water's rest level and the
-//! distance to the waterline), the trains rolling in on it, for both the
-//! tick (og-physics' `WaterBody::shore`, which og.Buoyancy and
+//! distance to the waterline), and the trains rolling in on it, for both the
+//! tick (og-physics' `WaterShape::Sea`/`Plane` shore, which og.Buoyancy and
 //! og.physics.waterHeight read) and the frame (og-render's `Water::shore`).
-//! Both read it through [`coast`], from the same components the same way,
-//! so a floater rides the sea that is drawn. Derived state: it is made from
-//! the terrain (cooked, and its edits, which are world state) and the
-//! water's components, so the world hash already covers what it is; it is
-//! cached by what made it and rebuilt only when that changes.
+//! Both read it through [`shore_of`], from the same packed
+//! component bytes the same way, so a floater rides the sea that is drawn.
+//! Derived state: it is made from the terrain (cooked, and its edits, which
+//! are world state) and the water's components, so the world hash already
+//! covers what it is; it is cached by what made it and rebuilt only when
+//! that changes.
 
 use crate::bind::physics_ext::Reader;
 use crate::bind::terrain::{SeabedGrid, TerrainState};
-use crate::host::codec::Layout;
-use crate::host::wire::{FromJson, record};
+use crate::host::codec::{Layout, Rec, Row};
 use glam::{Mat4, Vec2, Vec3};
 use og_ecs::Entity;
-use og_env::ocean::{Ocean, Shore, ShoreTrains};
-use serde_json::Value;
+use og_env::ocean::Shore;
 use std::cell::RefCell;
 use std::sync::Arc;
 
@@ -29,41 +28,37 @@ pub(crate) struct Shores(RefCell<Vec<(u64, f32, Arc<Shore>)>>);
 /// How many fields are kept (a world rarely has more than one sea).
 const KEEP: usize = 4;
 
-/// The coast of the og.Water `v` at `position` (its rest level's world
-/// point) over its sea `sea`: its seabed (og.Water.seabed's og.Terrain, of
-/// the `terrains` loaded, its rows read with `r` by `terrain_layout`, placed
-/// by that entity's world pose and its own scale) and the trains
-/// (og.Water.shore, shoreWaveLength). `None` without a seabed, a sea, or a
-/// terrain under the water.
-pub(crate) fn coast(
+/// The seabed `Shore` field under a water surface at `position` (its rest
+/// level's world point) with horizontal extent (`size`, `endless`), backed by
+/// the `og.Terrain` entity `seabed_entity`. Zero JSON decoding: reads packed
+/// bytes directly in O(1).
+pub(crate) fn shore_of(
     terrains: &TerrainState,
     terrain_layout: Option<&Layout>,
     r: &Reader<'_>,
-    v: &Value,
+    seabed_entity: u64,
     position: Vec3,
-    sea: Option<&Ocean>,
-) -> Option<(Arc<Shore>, ShoreTrains)> {
-    let sea = sea?;
-    let w = record::Water::from_json(v).ok()?;
-    if w.seabed == 0 {
+    size: Vec2,
+    endless: bool,
+) -> Option<Arc<Shore>> {
+    if seabed_entity == 0 {
         return None;
     }
-    let e = Entity::from_bits(w.seabed);
-    let rows = r.rows(terrain_layout).ok()?;
-    let (_, tv) = rows.into_iter().find(|(id, _)| *id == e.to_bits())?;
-    let index = crate::world::assets::index_of(record::Terrain::from_json(&tv).ok()?.data as f64)?;
+    let layout = terrain_layout?;
+    let e = Entity::from_bits(seabed_entity);
+    let bytes = r.row_bytes(Some(layout), e)?;
+    let data = Row::new(layout, &bytes).uint("data")?;
+    let index = crate::world::assets::index_of(data as f64)?;
     let (at, q, scale) = r.pose(e)?;
     let m = Mat4::from_scale_rotation_translation(scale, q, at);
-    let (lo, hi) = if w.endless {
+    let (lo, hi) = if endless {
         (Vec2::splat(-1e9), Vec2::splat(1e9))
     } else {
         let centre = Vec2::new(position.x, position.z);
-        (centre - w.size * 0.5, centre + w.size * 0.5)
+        (centre - size * 0.5, centre + size * 0.5)
     };
     let grid = crate::bind::terrain::seabed_grid(terrains, index, m, lo, hi)?;
-    let shore = shore(terrains, &grid, position.y)?;
-    let trains = ShoreTrains::new(sea.significant_height(), w.shore, w.shore_wave_length);
-    Some((shore, trains))
+    shore(terrains, &grid, position.y)
 }
 
 /// The seabed's field under a rest level of `level`: cached, or made from

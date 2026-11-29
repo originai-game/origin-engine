@@ -15,6 +15,7 @@ pub struct WaterSurface {
     #[og::tunable]
     pub size: f32,
     /// Vertical depth below the surface; zero disables the water volume.
+    #[og::default(10)]
     #[og::min(0)]
     #[og::unit(m)]
     #[og::tunable]

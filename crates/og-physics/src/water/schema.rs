@@ -21,7 +21,7 @@ pub struct WaterSurface {
     #[reflect(min = 0.1, unit = "m", default = 16, tunable)]
     pub size: f32,
     /// Vertical water depth; zero disables the volume.
-    #[reflect(min = 0, unit = "m", tunable)]
+    #[reflect(min = 0, unit = "m", default = 10, tunable)]
     pub depth: f32,
     /// How fast waves travel.
     #[reflect(name = "waveSpeed", min = 0, unit = "m/s", default = 3, tunable)]
@@ -51,7 +51,7 @@ impl Default for WaterSurface {
         WaterSurface {
             resolution: 64,
             size: 16.0,
-            depth: 0.0,
+            depth: 10.0,
             wave_speed: 3.0,
             damping: 0.9,
             sponge_width: 0.0,
