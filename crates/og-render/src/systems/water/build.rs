@@ -67,9 +67,19 @@ impl WaterRenderer {
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
-                // The frame's screen-space AO (white without): the reflection is darkened by it as
-                // the scene behind already is (water.wgsl).
-                tex(8, true),
+                // The frame's screen-space AO (the lit passes' two-layer `ao`, white without; its
+                // first layer): the reflection is darkened by it as the scene behind already is
+                // (water.wgsl).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 8,
+                    visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2Array,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
                 // The flow map (Water::flow_map; the fallback without).
                 tex(9, true),
                 // The seabed (Water::shore; one sample without), read by the vertices and the height probe too.

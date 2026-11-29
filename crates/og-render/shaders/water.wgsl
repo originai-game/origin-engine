@@ -115,8 +115,9 @@ const SUN_DISC: f32 = 5.5e-6;
 // The ripples' tangent-space normal map (Water::normal_map).
 @group(1) @binding(6) var normal_tex: texture_2d<f32>;
 @group(1) @binding(7) var ripple_sampler: sampler;
-// The frame's screen-space AO (white without one).
-@group(1) @binding(8) var ao_tex: texture_2d<f32>;
+// The frame's screen-space AO (fx.wgsl `ssao_tex`: its first layer; white
+// without one).
+@group(1) @binding(8) var ao_tex: texture_2d_array<f32>;
 // The flow map (Water::flow_map): rg the flow's direction * 0.5 + 0.5.
 @group(1) @binding(9) var flow_tex: texture_2d<f32>;
 // The seabed (Water::shore, og_env::shore): per sample its depth under the rest level, the signed distance to the
@@ -337,7 +338,7 @@ fn ssr(origin: vec3<f32>, r: vec3<f32>) -> vec4<f32> {
       // The scene colour there was already darkened by its own screen AO (the whole colour × mix(0.35, 1, ao) by
       // aoDirect, pbr_fs.wgsl): taken back out, so that `fs` darkens the reflection once, by the AO at the water (as
       // a mirror drawn without AO and darkened as a whole by three.js-era post AO). aoDirect 0 or no AO: no change.
-      let k_hit = mix(1.0, mix(0.35, 1.0, textureSampleLevel(ao_tex, water_sampler, hit.xy, 0.0).r), water.ao.x);
+      let k_hit = mix(1.0, mix(0.35, 1.0, textureSampleLevel(ao_tex, water_sampler, hit.xy, 0, 0.0).r), water.ao.x);
       return vec4<f32>(textureSampleLevel(scene_color, water_sampler, hit.xy, 0.0).rgb / k_hit, fade);
     }
     last = t;
@@ -740,7 +741,7 @@ if (sea) {
   // water's own, darkened here the same way (the whole colour × mix(0.35, 1, ao), as pbr_fs with aoDirect 1 and as
   // three.js-era post AO, which darkened the water's pixel whole), by PostEffects.aoDirect (water.ao.x): at the
   // default 0 the water, like every opaque surface's direct light, is not darkened by the screen AO.
-  let ao_raw = textureSampleLevel(ao_tex, water_sampler, uv, 0.0).r;
+  let ao_raw = textureSampleLevel(ao_tex, water_sampler, uv, 0, 0.0).r;
   // Debug (DebugView::AmbientOcclusion): the ambient occlusion here, as pbr_fs.wgsl and scatter.wgsl.
   if (frame.light_color.w > 1.5 && frame.light_color.w < 2.5) { return vec4<f32>(vec3<f32>(ao_raw), 1.0); }
   let ao_k = mix(1.0, mix(0.35, 1.0, ao_raw), water.ao.x);

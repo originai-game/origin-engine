@@ -73,7 +73,7 @@ impl Renderer {
                 if ao_target {
                     self.graph.view("ao")
                 } else {
-                    &self.post.white
+                    &self.post.white_ao
                 },
                 ao.map_or(0.0, |a| a.direct),
                 scene.atmosphere.adaptation,
