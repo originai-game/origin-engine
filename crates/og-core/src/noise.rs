@@ -788,3 +788,96 @@ impl Fbm {
         out
     }
 }
+
+/// An integer hash of a lattice point (murmur3's finaliser over a mix).
+fn hash(ix: i32, iy: i32, seed: u32) -> u32 {
+    let mut h = seed ^ 0x9e37_79b9;
+    h ^= (ix as u32).wrapping_mul(0x85eb_ca6b);
+    h = h.rotate_left(13).wrapping_mul(0xc2b2_ae35);
+    h ^= (iy as u32).wrapping_mul(0x27d4_eb2f);
+    h = h.rotate_left(15).wrapping_mul(0x1656_67b1);
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x85eb_ca6b);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0xc2b2_ae35);
+    h ^ (h >> 16)
+}
+
+const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
+const GRADIENTS: [(f32, f32); 8] = [
+    (1.0, 0.0),
+    (-1.0, 0.0),
+    (0.0, 1.0),
+    (0.0, -1.0),
+    (D, D),
+    (-D, D),
+    (D, -D),
+    (-D, -D),
+];
+
+fn fade(t: f32) -> f32 {
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
+
+/// 2D gradient noise, about -1..1.
+fn perlin(x: f32, y: f32, seed: u32) -> f32 {
+    let (x0, y0) = (x.floor(), y.floor());
+    let (fx, fy) = (x - x0, y - y0);
+    let (ix, iy) = (x0 as i32, y0 as i32);
+    let corner = |dx: i32, dy: i32| {
+        let g = GRADIENTS[(hash(ix.wrapping_add(dx), iy.wrapping_add(dy), seed) & 7) as usize];
+        g.0 * (fx - dx as f32) + g.1 * (fy - dy as f32)
+    };
+    let (u, v) = (fade(fx), fade(fy));
+    let a = lerp(corner(0, 0), corner(1, 0), u);
+    let b = lerp(corner(0, 1), corner(1, 1), u);
+    lerp(a, b, v) * std::f32::consts::SQRT_2
+}
+
+/// Fractal noise in -1..1 (and, with `ridged`, ridged noise in 0..1).
+fn fbm(g: &Generate, x: f32, y: f32, seed: u32, octaves: u32) -> (f32, f32) {
+    let (mut v, mut r, mut amp, mut f, mut total) = (0.0, 0.0, 1.0, 1.0, 0.0);
+    for o in 0..octaves {
+        let n = perlin(x * f, y * f, seed.wrapping_add(o.wrapping_mul(1013)));
+        v += n * amp;
+        let k = 1.0 - n.abs().min(1.0);
+        r += k * k * amp;
+        total += amp;
+        f *= g.lacunarity;
+        amp *= g.gain;
+    }
+    if total > 0.0 {
+        (v / total, r / total)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+/// Value noise over the lattice of `seed`, three octaves turned off the
+/// axes, normalised to 0..1 (the clusters of `TerrainScatter::noise_threshold`).
+fn cluster_noise(p: Vec2, seed: u32) -> f32 {
+    let lattice = |q: Vec2, salt: u32| {
+        let i = q.floor();
+        let f = q - i;
+        let u = f * f * (Vec2::splat(3.0) - 2.0 * f);
+        let at = |dx: i32, dz: i32| {
+            let x = (i.x as i32).wrapping_add(dx) as u32;
+            let z = (i.y as i32).wrapping_add(dz) as u32;
+            unit(hash(
+                hash(x ^ salt).wrapping_add(z.wrapping_mul(0x9e37_79b9)) ^ seed,
+            ))
+        };
+        let a = at(0, 0) + (at(1, 0) - at(0, 0)) * u.x;
+        let b = at(0, 1) + (at(1, 1) - at(0, 1)) * u.x;
+        a + (b - a) * u.y
+    };
+    let turn = Mat3::from_rotation_z(0.6);
+    let (mut q, mut amp, mut sum, mut total) = (p, 1.0, 0.0, 0.0);
+    for octave in 0..3u32 {
+        sum += amp * lattice(q, octave.wrapping_mul(0x632b_e5ab));
+        total += amp;
+        q = turn.transform_vector2(q) * 2.03;
+        amp *= 0.5;
+    }
+    sum / total
+}

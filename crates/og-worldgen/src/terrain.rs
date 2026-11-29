@@ -345,36 +345,6 @@ impl Pcg32 {
     }
 }
 
-/// An integer hash of a lattice point (murmur3's finaliser over a mix).
-fn hash(ix: i32, iy: i32, seed: u32) -> u32 {
-    let mut h = seed ^ 0x9e37_79b9;
-    h ^= (ix as u32).wrapping_mul(0x85eb_ca6b);
-    h = h.rotate_left(13).wrapping_mul(0xc2b2_ae35);
-    h ^= (iy as u32).wrapping_mul(0x27d4_eb2f);
-    h = h.rotate_left(15).wrapping_mul(0x1656_67b1);
-    h ^= h >> 16;
-    h = h.wrapping_mul(0x85eb_ca6b);
-    h ^= h >> 13;
-    h = h.wrapping_mul(0xc2b2_ae35);
-    h ^ (h >> 16)
-}
-
-const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
-const GRADIENTS: [(f32, f32); 8] = [
-    (1.0, 0.0),
-    (-1.0, 0.0),
-    (0.0, 1.0),
-    (0.0, -1.0),
-    (D, D),
-    (-D, D),
-    (D, -D),
-    (-D, -D),
-];
-
-fn fade(t: f32) -> f32 {
-    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
-}
-
 fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
@@ -382,40 +352,6 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 fn smoothstep(t: f32) -> f32 {
     let t = t.clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
-}
-
-/// 2D gradient noise, about -1..1.
-fn perlin(x: f32, y: f32, seed: u32) -> f32 {
-    let (x0, y0) = (x.floor(), y.floor());
-    let (fx, fy) = (x - x0, y - y0);
-    let (ix, iy) = (x0 as i32, y0 as i32);
-    let corner = |dx: i32, dy: i32| {
-        let g = GRADIENTS[(hash(ix.wrapping_add(dx), iy.wrapping_add(dy), seed) & 7) as usize];
-        g.0 * (fx - dx as f32) + g.1 * (fy - dy as f32)
-    };
-    let (u, v) = (fade(fx), fade(fy));
-    let a = lerp(corner(0, 0), corner(1, 0), u);
-    let b = lerp(corner(0, 1), corner(1, 1), u);
-    lerp(a, b, v) * std::f32::consts::SQRT_2
-}
-
-/// Fractal noise in -1..1 (and, with `ridged`, ridged noise in 0..1).
-fn fbm(g: &Generate, x: f32, y: f32, seed: u32, octaves: u32) -> (f32, f32) {
-    let (mut v, mut r, mut amp, mut f, mut total) = (0.0, 0.0, 1.0, 1.0, 0.0);
-    for o in 0..octaves {
-        let n = perlin(x * f, y * f, seed.wrapping_add(o.wrapping_mul(1013)));
-        v += n * amp;
-        let k = 1.0 - n.abs().min(1.0);
-        r += k * k * amp;
-        total += amp;
-        f *= g.lacunarity;
-        amp *= g.gain;
-    }
-    if total > 0.0 {
-        (v / total, r / total)
-    } else {
-        (0.0, 0.0)
-    }
 }
 
 /// arctan(x) in degrees, x ≥ 0: two half-angle reductions to |x| ≤

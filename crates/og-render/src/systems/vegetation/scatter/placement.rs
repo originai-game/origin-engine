@@ -1,34 +1,5 @@
 use super::*;
 
-/// Value noise over the lattice of `seed`, three octaves turned off the
-/// axes, normalised to 0..1 (the clusters of `TerrainScatter::noise_threshold`).
-fn cluster_noise(p: Vec2, seed: u32) -> f32 {
-    let lattice = |q: Vec2, salt: u32| {
-        let i = q.floor();
-        let f = q - i;
-        let u = f * f * (Vec2::splat(3.0) - 2.0 * f);
-        let at = |dx: i32, dz: i32| {
-            let x = (i.x as i32).wrapping_add(dx) as u32;
-            let z = (i.y as i32).wrapping_add(dz) as u32;
-            unit(hash(
-                hash(x ^ salt).wrapping_add(z.wrapping_mul(0x9e37_79b9)) ^ seed,
-            ))
-        };
-        let a = at(0, 0) + (at(1, 0) - at(0, 0)) * u.x;
-        let b = at(0, 1) + (at(1, 1) - at(0, 1)) * u.x;
-        a + (b - a) * u.y
-    };
-    let turn = Mat3::from_rotation_z(0.6);
-    let (mut q, mut amp, mut sum, mut total) = (p, 1.0, 0.0, 0.0);
-    for octave in 0..3u32 {
-        sum += amp * lattice(q, octave.wrapping_mul(0x632b_e5ab));
-        total += amp;
-        q = turn.transform_vector2(q) * 2.03;
-        amp *= 0.5;
-    }
-    sum / total
-}
-
 /// The placement's hash (scatter_place.wgsl draws from the same one).
 use og_core::hash::{lowbias32 as hash, unit24 as unit};
 
