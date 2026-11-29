@@ -1,5 +1,77 @@
 use super::*;
 
+/// Checkout commands read source docs despite a staged package copy; games
+/// read their installed package even when they live under an engine checkout.
+#[test]
+fn api_reference_uses_checkout_sources_or_the_games_installed_package() {
+    let root = scratch_root();
+    let engine = root.join("packages/engine");
+    let game = root.join("game");
+    let installed = game.join("node_modules/@origingame/engine");
+    let source = root.join(og_idl::WIKI_DIR);
+    let staged = engine.join("knowledge/wiki");
+    let override_dir = root.join("override");
+    for (dir, name) in [
+        (&source, "source"),
+        (&staged, "staged"),
+        (&installed.join("knowledge/wiki"), "installed"),
+        (&override_dir, "override"),
+    ] {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(
+            dir.join("index.md"),
+            format!("<a id=\"file-{name}\"></a>\n### `file:{name}`\n\nTerrain documentation from {name}.\n"),
+        )
+        .unwrap();
+    }
+    for package in [&engine, &installed] {
+        std::fs::create_dir_all(package.join("src/node")).unwrap();
+        std::fs::write(package.join("src/node/run.ts"), "").unwrap();
+    }
+    std::fs::write(
+        game.join("og-project.json"),
+        r#"{"name":"wiki","engine":"0.9.0"}"#,
+    )
+    .unwrap();
+    for (cwd, package, explicit, expected) in [
+        (root.as_path(), Some(&engine), None, "source"),
+        (game.as_path(), None, None, "installed"),
+        (
+            root.as_path(),
+            Some(&engine),
+            Some(&override_dir),
+            "override",
+        ),
+    ] {
+        for args in [
+            vec!["api", "find", "terrain", "--json"],
+            vec!["api", "list", "--json"],
+            vec!["api", "show", &format!("file:{expected}"), "--json"],
+        ] {
+            let mut cmd = og();
+            cmd.args(&args)
+                .current_dir(cwd)
+                .env_remove("OG_ENGINE_PACKAGE")
+                .env_remove("OG_WIKI_DIR");
+            if let Some(package) = package {
+                cmd.env("OG_ENGINE_PACKAGE", package);
+            }
+            if let Some(dir) = explicit {
+                cmd.env("OG_WIKI_DIR", dir);
+            }
+            let out = cmd.output().unwrap();
+            assert!(out.status.success(), "{args:?}: {}", text(&out));
+            let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+            let rows = if args[1] == "list" {
+                "files"
+            } else {
+                "entries"
+            };
+            assert_eq!(value[rows][0]["name"], format!("file:{expected}"));
+        }
+    }
+}
+
 /// `og upgrade` against the repository's engine package and its
 /// changelog.json: a patch is done (exit 0), crossing 0.3.0 rewrites
 /// `og.load.skin` and lists the `ThemeColor` line to edit by hand (exit 3),

@@ -322,15 +322,19 @@ fn list_value(ix: &SearchIndex, kind: Option<&str>) -> serde_json::Value {
     serde_json::json!({ "modules": rows("module"), "files": rows("file"), "components": rows("component"), "behaviors": rows("behavior") })
 }
 
-/// The wiki directory: `OG_WIKI_DIR`, the engine package's `knowledge/wiki`,
-/// or `packages/knowledge/wiki` of the engine checkout.
+/// The wiki directory: `OG_WIKI_DIR`, then the source wiki for a checkout's
+/// engine package or `knowledge/wiki` of an installed package.
 fn wiki_dir() -> Option<PathBuf> {
     if let Ok(d) = std::env::var("OG_WIKI_DIR") {
         return Some(PathBuf::from(d));
     }
     let cwd = std::env::current_dir().ok();
     if let Some(pkg) = crate::project::engine_package(cwd.as_deref()) {
-        for d in [pkg.join("knowledge/wiki"), pkg.join("../knowledge/wiki")] {
+        let source = pkg.canonicalize().ok().and_then(|pkg| {
+            let root = crate::find_root(&pkg)?;
+            (pkg == root.join("packages/engine")).then(|| root.join(og_idl::WIKI_DIR))
+        });
+        for d in source.into_iter().chain([pkg.join("knowledge/wiki")]) {
             if d.join("index.md").is_file() {
                 return Some(d);
             }
