@@ -183,7 +183,7 @@ pub fn reach(layers: &[Layer]) -> f64 {
 
 /// A field's value at world `(x, z)`, bilinear between its samples, with
 /// its slope along x and z. `None` outside the field.
-fn sample(lattice: &Lattice, f: &Field<f32>, x: f64, z: f64) -> Option<(f32, f32, f32)> {
+pub fn sample(lattice: &Lattice, f: &Field<f32>, x: f64, z: f64) -> Option<(f32, f32, f32)> {
     let region = f.region;
     let (columns, rows) = (region.columns(), region.rows());
     let first = region.index(0, 0);

@@ -18,6 +18,7 @@ pub mod place;
 pub mod region;
 pub mod sample;
 pub mod simulate;
+pub mod spline;
 pub mod terrain;
 pub mod volume;
 

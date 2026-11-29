@@ -10,6 +10,8 @@ autotests = false
 [dependencies]
 og-core = { path = "../og-core" }
 og-lanes = { path = "../og-lanes" }
+# Splines are its arc-length paths.
+og-timeline = { path = "../og-timeline" }
 # The control map's layer count is the cooked terrain format's.
 og-render-data = { path = "../og-render-data" }
 
