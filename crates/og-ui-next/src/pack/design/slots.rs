@@ -425,13 +425,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "NumberInput.field",
-        "a number input's text",
-        "grow min-w-0 px-2 text-center text-base font-semibold tabular-nums text-fg",
+        "a number input's figure; the frame's rim is the one focus ring, and the part the keys are on (the figure, a stepper) takes the hover wash",
+        "grow min-w-0 px-2 text-center text-base font-semibold tabular-nums text-fg focus-visible:bg-hover",
     ),
     (
         "NumberInput.step",
         "a number input's decrement and increment buttons",
-        "flex items-center justify-center size-11 shrink-0 rounded-control text-lg font-bold text-fg-muted transition duration-instant hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg focus-visible:inset-ring-regular focus-visible:inset-ring-focus active:bg-pressed disabled:text-fg-subtle disabled:opacity-40",
+        "flex items-center justify-center size-11 shrink-0 rounded-control text-lg font-bold text-fg-muted transition duration-instant hover:bg-hover hover:text-fg focus-visible:bg-hover focus-visible:text-fg active:bg-pressed disabled:text-fg-subtle disabled:opacity-40",
     ),
     (
         "Dialog.frame",

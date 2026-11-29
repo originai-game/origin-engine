@@ -53,7 +53,7 @@ export default file.theme({
         "stage-hi": "#7b5cf0", "stage-lo": "#3a1f8c", "stage-glow": "#ff9ad5",
         "fg": { "light": "#2a1f5c", "dark": "#ffffff" }, "fg-muted": { "light": "#4e4486", "dark": "#d9d6f2" }, "fg-subtle": { "light": "#5d5691", "dark": "#a8a3d0" },
         "part-fg": "#2a1f5c", "part-on": "#ffffff", "part-gold": "#ffd23a", "part-pink": "#c80f50", "part-night": "#100b26",
-        "accent": "#c80f50", "accent-fg": "#ffffff", "track": "#b4bae6"
+        "accent": "#c80f50", "accent-fg": "#ffffff", "track": "#b4bae6", "focus": { "light": "#9c1068", "dark": "#ffd23a" }
       },
       "textShadow": { "wordmark": "0 4px 0 #98093c, 0 7px 0 #2a1f5c", "pop": "0 3px 0 #2a1f5c" },
       "duration": { "ready-pulse": 900, "flash": 320, "damage": 1000, "damage-stagger": 80, "trail-hold": 400, "trail": 700, "hit": 500, "arc": 800 },

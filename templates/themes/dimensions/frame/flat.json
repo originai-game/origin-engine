@@ -41,7 +41,7 @@
     "Select.trigger": "flex-row items-center justify-between gap-2 min-h-11 {field-pad} {field} aria-expanded:outline-regular aria-expanded:outline-focus aria-invalid:outline-regular aria-invalid:outline-danger {disabled}",
     "Select.list": "flex-col {pop-pad} nine-plate scheme-{scheme} text-part-fg transition duration-instant ease-out starting:opacity-0 starting:-translate-y-1 exit:opacity-0",
     "NumberInput.frame": "flex-row items-center {field} focus-within:outline-regular focus-within:outline-focus {disabled}",
-    "NumberInput.step": "flex items-center justify-center size-11 shrink-0 rounded-control text-lg font-bold text-part-fg transition duration-instant hover:bg-hover focus-visible:bg-hover focus-visible:inset-ring-regular focus-visible:inset-ring-focus active:bg-pressed disabled:opacity-40",
+    "NumberInput.step": "flex items-center justify-center size-11 shrink-0 rounded-control text-lg font-bold text-part-fg transition duration-instant hover:bg-hover focus-visible:bg-hover active:bg-pressed disabled:opacity-40",
     "Toolbar.frame": "flex-row items-center gap-1 p-1 {toolbar}",
     "Sheet.frame": "flex-col gap-3 w-full max-h-[85%] mt-auto mb-[env(hud-inset-bottom)] {panel-pad} nine-panel scheme-{scheme} text-part-fg transition ease-out duration-base starting:translate-y-12 starting:opacity-0 exit:translate-y-12 exit:opacity-0 exit:duration-fast exit:ease-exit",
     "Menu.frame": "flex-col min-w-52 max-w-80 {pop-pad} nine-plate scheme-{scheme} text-part-fg transition duration-instant ease-out starting:opacity-0 starting:scale-95 exit:opacity-0 exit:duration-90",
