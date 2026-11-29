@@ -43,6 +43,7 @@ Token `og.Grass`, registered under the schema name `og.Grass`; its value type is
 | `typeMap` | `Texture` | `0` | — | — | — | Where each of `types` grows, over the terrain's extent (its top row along the terrain's -z edge, as the control map; loaded linear): red, green and blue the share of the first, second and third of `types` at each point, the rest the field's own kind. 0: every kind everywhere, by its share. |
 | `densityMap` | `Texture` | `0` | — | — | — | Multiplies the blades' density over the terrain's extent (its red channel, laid out as typeMap; loaded linear): black grows none, a path through the meadow. 0: none. |
 | `heightMap` | `Texture` | `0` | — | — | — | Multiplies the blades' height over the terrain's extent (its red channel, laid out as typeMap; loaded linear): short grass by a path, tall in the hollows. 0: none. |
+| `avoidWater` | `number` | `0` | 0 … 100 | `m` | tunable | Grows no blade whose ground stands less than this above an og.Water surface over it (planar waters, endless seas, rivers and lakes), nor under it: grass stops short of the waterline. 0: anywhere. |
 
 ```rust
 /// A field of grass over a loaded terrain where one of its layers shows, generated on the GPU every frame out to `distance`: curved blades on a blue-noise pattern fixed to the terrain, growing where the layer's weight is, never over holes, in clumps sharing tint and height; thinning with distance, the terrain under and past them taking `farTint`. Bent by og.Wind. Visual only: nothing in the simulation reads it, and the same tick draws the same blades on every run. It grows over the og.Terrain drawing the same data (a visible one).
@@ -208,6 +209,12 @@ pub struct Grass {
     pub densityMap: Texture,
     /// Multiplies the blades' height over the terrain's extent (its red channel, laid out as typeMap; loaded linear): short grass by a path, tall in the hollows. 0: none.
     pub heightMap: Texture,
+    /// Grows no blade whose ground stands less than this above an og.Water surface over it (planar waters, endless seas, rivers and lakes), nor under it: grass stops short of the waterline. 0: anywhere.
+    #[og::min(0)]
+    #[og::max(100)]
+    #[og::unit(m)]
+    #[og::tunable]
+    pub avoidWater: f32,
 }
 ```
 

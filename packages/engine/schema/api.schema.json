@@ -43709,6 +43709,15 @@
           "x-og-unit": "newton",
           "x-og-tunable": true
         },
+        "waterSpeed": {
+          "type": "number",
+          "description": "The share of `maxSpeed` it reaches fully under water, with og.Buoyancy beside it: wading and swimming slow it by how much of it is under.",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio",
+          "x-og-tunable": true
+        },
         "grounded": {
           "type": "boolean",
           "description": "Written: standing on ground after the step.",
@@ -45681,7 +45690,7 @@
         "depth": {
           "type": "number",
           "description": "Vertical depth below the surface; zero disables the water volume.",
-          "default": 0,
+          "default": 10,
           "minimum": 0,
           "x-og-unit": "m",
           "x-og-tunable": true
@@ -48203,8 +48212,8 @@
         },
         "depth": {
           "type": "number",
-          "description": "Vertical depth below the water surface for physics queries and buoyancy. Zero disables the volume.",
-          "default": 0,
+          "description": "Vertical depth below the water surface for physics queries and buoyancy. Zero disables the volume; with `seabed` (or a `terrain` with a sea level), the seabed bounds the floor inside the terrain.",
+          "default": 10,
           "minimum": 0,
           "x-og-unit": "m",
           "x-og-tunable": true
@@ -48221,7 +48230,7 @@
         },
         "terrain": {
           "$ref": "#/$defs/Entity",
-          "description": "An og.Terrain entity whose generated rivers and lakes (its `water` stage) this water draws and floats bodies on, with this water's look, in place of size, geometry and river: lakes still at their level, rivers flowing as fast and as white as the stage made them. 0: none.",
+          "description": "An og.Terrain entity whose generated rivers, lakes (`water` stage) and sea (`sea` level, using that terrain as seabed) this water draws and floats bodies on, sharing this water's look. 0: none.",
           "default": 0
         },
         "riverWidth": {
@@ -64894,6 +64903,15 @@
           "$ref": "#/$defs/Texture",
           "description": "Multiplies the blades' height over the terrain's extent (its red channel, laid out as typeMap; loaded linear): short grass by a path, tall in the hollows. 0: none.",
           "default": 0
+        },
+        "avoidWater": {
+          "type": "number",
+          "description": "Grows no blade whose ground stands less than this above an og.Water surface over it (planar waters, endless seas, rivers and lakes), nor under it: grass stops short of the waterline. 0: anywhere.",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 100,
+          "x-og-unit": "m",
+          "x-og-tunable": true
         }
       },
       "additionalProperties": false

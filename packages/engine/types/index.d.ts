@@ -20631,6 +20631,15 @@ export interface PlatformerController {
    */
   pushStrength: number;
   /**
+   * The share of `maxSpeed` it reaches fully under water, with og.Buoyancy beside it: wading and swimming slow it by how much of it is under.
+   *
+   * @default 0.5
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   * @tunable
+   */
+  waterSpeed: number;
+  /**
    * Written: standing on ground after the step.
    *
    * @readonly written by the engine
@@ -22449,6 +22458,7 @@ export interface WaterSurface {
   /**
    * Vertical depth below the surface; zero disables the water volume.
    *
+   * @default 10
    * @range 0..
    * @unit m (metres)
    * @tunable
@@ -24672,8 +24682,9 @@ export interface Water {
    */
   size: Vector2;
   /**
-   * Vertical depth below the water surface for physics queries and buoyancy. Zero disables the volume.
+   * Vertical depth below the water surface for physics queries and buoyancy. Zero disables the volume; with `seabed` (or a `terrain` with a sea level), the seabed bounds the floor inside the terrain.
    *
+   * @default 10
    * @range 0..
    * @unit m (metres)
    * @tunable
@@ -24688,7 +24699,7 @@ export interface Water {
    */
   river: Path;
   /**
-   * An og.Terrain entity whose generated rivers and lakes (its `water` stage) this water draws and floats bodies on, with this water's look, in place of size, geometry and river: lakes still at their level, rivers flowing as fast and as white as the stage made them. 0: none.
+   * An og.Terrain entity whose generated rivers, lakes (`water` stage) and sea (`sea` level, using that terrain as seabed) this water draws and floats bodies on, sharing this water's look. 0: none.
    */
   terrain: Entity;
   /**
@@ -35729,6 +35740,14 @@ export interface Grass {
    * Multiplies the blades' height over the terrain's extent (its red channel, laid out as typeMap; loaded linear): short grass by a path, tall in the hollows. 0: none.
    */
   heightMap: Texture;
+  /**
+   * Grows no blade whose ground stands less than this above an og.Water surface over it (planar waters, endless seas, rivers and lakes), nor under it: grass stops short of the waterline. 0: anywhere.
+   *
+   * @range 0..100
+   * @unit m (metres)
+   * @tunable
+   */
+  avoidWater: number;
 }
 
 /**
@@ -44152,7 +44171,7 @@ export declare namespace og {
   /**
    * A 2D platformer character (the 2D profile): run, jump and fall with designer units (jump height and time to apex, not gravity), coyote time, jump buffering, variable jump height, apex hang, air jumps, wall slide and wall jump, one-way platforms (`oneWayMask`; hold `down` to drop through), moving platforms and corner correction. What blocks it is every solid collider its og.Collider's `layers` and `mask` interact with, as for bodies. It needs an og.Transform and an og.Collider (a box or capsule); it becomes a kinematic body that pushes dynamic bodies (`pushBodies`, `pushStrength`).
    */
-  const PlatformerController: ComponentType<{ readonly mass: FieldSpec<"f32">; readonly platformInherit: FieldSpec<"f32">; readonly wallCoyoteTime: FieldSpec<"f32">; readonly wallCoyote: FieldSpec<"f32">; readonly lastWall: FieldSpec<"i32">; readonly groundBody: FieldSpec<"Entity">; readonly groundPoint: FieldSpec<"Vector3">; readonly groundPosition: FieldSpec<"Vector3">; readonly groundQuaternion: FieldSpec<"Quaternion">; readonly droppingThrough: FieldSpec<"Entity">; readonly run: FieldSpec<"f32">; readonly jump: FieldSpec<"bool">; readonly down: FieldSpec<"bool">; readonly addVelocity: FieldSpec<"Vector2">; readonly maxSpeed: FieldSpec<"f32">; readonly acceleration: FieldSpec<"f32">; readonly deceleration: FieldSpec<"f32">; readonly airAcceleration: FieldSpec<"f32">; readonly airDeceleration: FieldSpec<"f32">; readonly jumpHeight: FieldSpec<"f32">; readonly timeToApex: FieldSpec<"f32">; readonly fallGravity: FieldSpec<"f32">; readonly jumpCut: FieldSpec<"f32">; readonly apexGravity: FieldSpec<"f32">; readonly apexThreshold: FieldSpec<"f32">; readonly maxFallSpeed: FieldSpec<"f32">; readonly coyoteTime: FieldSpec<"f32">; readonly jumpBuffer: FieldSpec<"f32">; readonly airJumps: FieldSpec<"u32">; readonly wallJumps: FieldSpec<"bool">; readonly wallSlideSpeed: FieldSpec<"f32">; readonly wallJump: FieldSpec<"Vector2">; readonly wallJumpLock: FieldSpec<"f32">; readonly oneWayMask: FieldSpec<"u32">; readonly cornerCorrection: FieldSpec<"f32">; readonly maxSlope: FieldSpec<"f32">; readonly snapDistance: FieldSpec<"f32">; readonly skin: FieldSpec<"f32">; readonly pushBodies: FieldSpec<"bool">; readonly pushStrength: FieldSpec<"f32">; readonly grounded: FieldSpec<"bool">; readonly onWall: FieldSpec<"i32">; readonly facing: FieldSpec<"i32">; readonly velocity: FieldSpec<"Vector3">; readonly jumping: FieldSpec<"bool">; readonly airJumpsLeft: FieldSpec<"u32">; readonly coyote: FieldSpec<"f32">; readonly buffer: FieldSpec<"f32">; readonly wallLock: FieldSpec<"f32">; readonly jumpWasHeld: FieldSpec<"bool">; readonly ground: FieldSpec<"Entity"> }, PlatformerController>;
+  const PlatformerController: ComponentType<{ readonly mass: FieldSpec<"f32">; readonly platformInherit: FieldSpec<"f32">; readonly wallCoyoteTime: FieldSpec<"f32">; readonly wallCoyote: FieldSpec<"f32">; readonly lastWall: FieldSpec<"i32">; readonly groundBody: FieldSpec<"Entity">; readonly groundPoint: FieldSpec<"Vector3">; readonly groundPosition: FieldSpec<"Vector3">; readonly groundQuaternion: FieldSpec<"Quaternion">; readonly droppingThrough: FieldSpec<"Entity">; readonly run: FieldSpec<"f32">; readonly jump: FieldSpec<"bool">; readonly down: FieldSpec<"bool">; readonly addVelocity: FieldSpec<"Vector2">; readonly maxSpeed: FieldSpec<"f32">; readonly acceleration: FieldSpec<"f32">; readonly deceleration: FieldSpec<"f32">; readonly airAcceleration: FieldSpec<"f32">; readonly airDeceleration: FieldSpec<"f32">; readonly jumpHeight: FieldSpec<"f32">; readonly timeToApex: FieldSpec<"f32">; readonly fallGravity: FieldSpec<"f32">; readonly jumpCut: FieldSpec<"f32">; readonly apexGravity: FieldSpec<"f32">; readonly apexThreshold: FieldSpec<"f32">; readonly maxFallSpeed: FieldSpec<"f32">; readonly coyoteTime: FieldSpec<"f32">; readonly jumpBuffer: FieldSpec<"f32">; readonly airJumps: FieldSpec<"u32">; readonly wallJumps: FieldSpec<"bool">; readonly wallSlideSpeed: FieldSpec<"f32">; readonly wallJump: FieldSpec<"Vector2">; readonly wallJumpLock: FieldSpec<"f32">; readonly oneWayMask: FieldSpec<"u32">; readonly cornerCorrection: FieldSpec<"f32">; readonly maxSlope: FieldSpec<"f32">; readonly snapDistance: FieldSpec<"f32">; readonly skin: FieldSpec<"f32">; readonly pushBodies: FieldSpec<"bool">; readonly pushStrength: FieldSpec<"f32">; readonly waterSpeed: FieldSpec<"f32">; readonly grounded: FieldSpec<"bool">; readonly onWall: FieldSpec<"i32">; readonly facing: FieldSpec<"i32">; readonly velocity: FieldSpec<"Vector3">; readonly jumping: FieldSpec<"bool">; readonly airJumpsLeft: FieldSpec<"u32">; readonly coyote: FieldSpec<"f32">; readonly buffer: FieldSpec<"f32">; readonly wallLock: FieldSpec<"f32">; readonly jumpWasHeld: FieldSpec<"bool">; readonly ground: FieldSpec<"Entity"> }, PlatformerController>;
   /**
    * Something a CharacterController or PlatformerController did this step: the hooks for dust, squash, sounds and camera kicks. Read the next tick: the controllers move in the physics step, after the game's systems, so a jump pressed in tick T moves the character in T and its CHARACTER_JUMPED is read in T + 1.
    */
@@ -46152,7 +46171,7 @@ export declare namespace og {
   /**
    * A field of grass over a loaded terrain where one of its layers shows, generated on the GPU every frame out to `distance`: curved blades on a blue-noise pattern fixed to the terrain, growing where the layer's weight is, never over holes, in clumps sharing tint and height; thinning with distance, the terrain under and past them taking `farTint`. Bent by og.Wind. Visual only: nothing in the simulation reads it, and the same tick draws the same blades on every run. It grows over the og.Terrain drawing the same data (a visible one).
    */
-  const Grass: ComponentType<{ readonly data: FieldSpec<"TerrainData">; readonly layer: FieldSpec<"u32">; readonly density: FieldSpec<"f32">; readonly distance: FieldSpec<"f32">; readonly farTint: FieldSpec<"bool">; readonly height: FieldSpec<"f32">; readonly heightVariation: FieldSpec<"f32">; readonly width: FieldSpec<"f32">; readonly curve: FieldSpec<"f32">; readonly lean: FieldSpec<"f32">; readonly clumpSize: FieldSpec<"f32">; readonly clumpLean: FieldSpec<"f32">; readonly tufts: FieldSpec<"f32">; readonly baseColor: FieldSpec<"Color">; readonly tipColor: FieldSpec<"Color">; readonly dryColor: FieldSpec<"Color">; readonly colorVariation: FieldSpec<"f32">; readonly dryness: FieldSpec<"f32">; readonly translucency: FieldSpec<"f32">; readonly sheen: FieldSpec<"f32">; readonly roughness: FieldSpec<"f32">; readonly sway: FieldSpec<"f32">; readonly stiffness: FieldSpec<"f32">; readonly flutter: FieldSpec<"f32">; readonly castShadows: FieldSpec<"bool">; readonly seed: FieldSpec<"u32">; readonly recovery: FieldSpec<"f32">; readonly types: ListSpec<"Entity">; readonly typeMap: FieldSpec<"Texture">; readonly densityMap: FieldSpec<"Texture">; readonly heightMap: FieldSpec<"Texture"> }, Grass>;
+  const Grass: ComponentType<{ readonly data: FieldSpec<"TerrainData">; readonly layer: FieldSpec<"u32">; readonly density: FieldSpec<"f32">; readonly distance: FieldSpec<"f32">; readonly farTint: FieldSpec<"bool">; readonly height: FieldSpec<"f32">; readonly heightVariation: FieldSpec<"f32">; readonly width: FieldSpec<"f32">; readonly curve: FieldSpec<"f32">; readonly lean: FieldSpec<"f32">; readonly clumpSize: FieldSpec<"f32">; readonly clumpLean: FieldSpec<"f32">; readonly tufts: FieldSpec<"f32">; readonly baseColor: FieldSpec<"Color">; readonly tipColor: FieldSpec<"Color">; readonly dryColor: FieldSpec<"Color">; readonly colorVariation: FieldSpec<"f32">; readonly dryness: FieldSpec<"f32">; readonly translucency: FieldSpec<"f32">; readonly sheen: FieldSpec<"f32">; readonly roughness: FieldSpec<"f32">; readonly sway: FieldSpec<"f32">; readonly stiffness: FieldSpec<"f32">; readonly flutter: FieldSpec<"f32">; readonly castShadows: FieldSpec<"bool">; readonly seed: FieldSpec<"u32">; readonly recovery: FieldSpec<"f32">; readonly types: ListSpec<"Entity">; readonly typeMap: FieldSpec<"Texture">; readonly densityMap: FieldSpec<"Texture">; readonly heightMap: FieldSpec<"Texture">; readonly avoidWater: FieldSpec<"f32"> }, Grass>;
   /**
    * Another kind of blade for og.Grass fields that list this entity in their `types`: its shape and colours replace the field's for the clumps that grow it, the rest (density, wind, lighting, dryness) is the field's.
    */

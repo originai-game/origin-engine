@@ -1,0 +1,51 @@
+{
+  "simulation": "changed",
+  "breaking": [
+    {
+      "member": "og.Water.depth",
+      "change": "Default changed from 0 to 10 m so a plain og.Water body participates in buoyancy, splashes and og.physics.waterHeight out of the box without requiring an explicit depth.",
+      "fix": "Set depth: 0 explicitly on decorative og.Water surfaces that should not enclose a physics volume."
+    },
+    {
+      "member": "og.WaterSurface.depth",
+      "change": "Default changed from 0 to 10 m so an og.WaterSurface encloses a physics volume out of the box.",
+      "fix": "Set depth: 0 explicitly on an og.WaterSurface that should disable its physics volume."
+    }
+  ],
+  "added": [
+    {
+      "member": "og.Grass.avoidWater",
+      "summary": "Rejects generated grass blades below or within avoidWater metres of planar waters, endless seas, rivers and mesh lakes."
+    },
+    {
+      "member": "og.PlatformerController.waterSpeed",
+      "summary": "2D PlatformerController with og.Buoyancy now wades, floats, drifts with current and swims in og.WaterLine with configurable waterSpeed."
+    },
+    {
+      "member": "NavTerrain.waterArea / NavTerrain.waterDepth",
+      "summary": "Automatically marks terrain sea, rivers and lakes deeper than waterDepth (default 0.3 m) with waterArea when cooking a navmesh."
+    },
+    {
+      "member": "og.Water.terrain",
+      "summary": "Now also exposes a generated terrain's sea level as a seabed-backed ocean alongside its cooked rivers and lakes."
+    },
+    {
+      "member": "og.SoftBody / og.Cloth / og.Garment / og.Rope",
+      "summary": "Respond to enclosing water with deterministic hydrodynamic buoyancy, current drift and exponential drag."
+    }
+  ],
+  "fixed": [
+    {
+      "member": "og.Water / og.physics.waterHeight / og.Splash",
+      "summary": "Unified WaterShape in og-env, fixed multi-body terrain water queries and per-(entity, sub_id) splash tracking, eliminated JSON round-trips on the water runtime hot path, cached JONSWAP oceans and WaterBody snapshots, and preserved parent scale in world poses."
+    },
+    {
+      "member": "og.Water rendering & post-processing",
+      "summary": "Made underwater fog, waterline meniscus, caustics and TerrainScatter aware of rivers and mesh lakes; added multi-sea FFT cascades (up to 4 seas), river pipeline precompile and reflection probe draws, coastal ocean-connected shore_wetness masking rejecting inland basins, front-depth alignment for DoF/DepthBands/FogOfWar/MotionBlur/Stylise, and hardware-vs-prepass depth guards in TAA, FSR and MotionBlur."
+    },
+    {
+      "member": "og.CharacterController wakes",
+      "summary": "Swimming CharacterController entities with og.Buoyancy now emit WaterCut wakes."
+    }
+  ]
+}

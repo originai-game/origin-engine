@@ -15,10 +15,10 @@ Token `og.Water`, registered under the schema name `og.Water`; its value type is
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `size` | `Vector2` | `{ x: 16, y: 16 }` | — | `m` | tunable | The extent along the entity's x and z. |
-| `depth` | `number` | `0` | ≥ 0 | `m` | tunable | Vertical depth below the water surface for physics queries and buoyancy. Zero disables the volume. |
+| `depth` | `number` | `10` | ≥ 0 | `m` | tunable | Vertical depth below the water surface for physics queries and buoyancy. Zero disables the volume; with `seabed` (or a `terrain` with a sea level), the seabed bounds the floor inside the terrain. |
 | `geometry` | `Geometry` | `0` | — | — | — | Draw the water over this mesh (its vertices in the entity's frame) instead of the size × size grid: a stream, channel or pool of any outline. Still water, with no wave heights. 0: the grid. |
 | `river` | `Path` | `0` | — | — | — | A river along this path (og.path; its heights the water's level): a ribbon riverWidth across in place of the grid, its current riverSpeed mid-stream, slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where it drops steeper than 45 degrees it falls. 0: none. |
-| `terrain` | `Entity` | `0` | — | — | — | An og.Terrain entity whose generated rivers and lakes (its `water` stage) this water draws and floats bodies on, with this water's look, in place of size, geometry and river: lakes still at their level, rivers flowing as fast and as white as the stage made them. 0: none. |
+| `terrain` | `Entity` | `0` | — | — | — | An og.Terrain entity whose generated rivers, lakes (`water` stage) and sea (`sea` level, using that terrain as seabed) this water draws and floats bodies on, sharing this water's look. 0: none. |
 | `riverWidth` | `number` | `6` | ≥ 0 | `m` | tunable | The river's width across. |
 | `riverSpeed` | `number` | `1.5` | ≥ 0 | `mps` | tunable | The river's current mid-stream; it slows to nothing at the banks. |
 | `segments` | `number` | `64` | 1 … 256 | — | — | Grid cells per side (the height field's detail). |
@@ -126,7 +126,8 @@ pub struct Water {
     #[og::unit(m)]
     #[og::tunable]
     pub size: Vector2,
-    /// Vertical depth below the water surface for physics queries and buoyancy. Zero disables the volume.
+    /// Vertical depth below the water surface for physics queries and buoyancy. Zero disables the volume; with `seabed` (or a `terrain` with a sea level), the seabed bounds the floor inside the terrain.
+    #[og::default(10)]
     #[og::min(0)]
     #[og::unit(m)]
     #[og::tunable]
@@ -135,7 +136,7 @@ pub struct Water {
     pub geometry: Geometry,
     /// A river along this path (og.path; its heights the water's level): a ribbon riverWidth across in place of the grid, its current riverSpeed mid-stream, slowing to nothing at the banks; og.Buoyancy bodies drift with it in the tick. Where it drops steeper than 45 degrees it falls. 0: none.
     pub river: Path,
-    /// An og.Terrain entity whose generated rivers and lakes (its `water` stage) this water draws and floats bodies on, with this water's look, in place of size, geometry and river: lakes still at their level, rivers flowing as fast and as white as the stage made them. 0: none.
+    /// An og.Terrain entity whose generated rivers, lakes (`water` stage) and sea (`sea` level, using that terrain as seabed) this water draws and floats bodies on, sharing this water's look. 0: none.
     pub terrain: Entity,
     /// The river's width across.
     #[og::default(6)]

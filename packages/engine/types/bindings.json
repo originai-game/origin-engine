@@ -4013,6 +4013,12 @@
           "tunable": true
         },
         {
+          "name": "waterSpeed",
+          "column": "f32",
+          "default": 0.5,
+          "tunable": true
+        },
+        {
           "name": "grounded",
           "column": "bool",
           "default": false,
@@ -5501,7 +5507,7 @@
         {
           "name": "depth",
           "column": "f32",
-          "default": 0,
+          "default": 10,
           "tunable": true
         },
         {
@@ -5721,7 +5727,7 @@
         {
           "name": "depth",
           "column": "f32",
-          "default": 0,
+          "default": 10,
           "tunable": true
         },
         {
@@ -8723,6 +8729,12 @@
           "name": "heightMap",
           "column": "Texture",
           "default": 0
+        },
+        {
+          "name": "avoidWater",
+          "column": "f32",
+          "default": 0,
+          "tunable": true
         }
       ]
     },

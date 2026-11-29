@@ -77771,6 +77771,7 @@ pub mod record {
             pub skin: f32,
             pub push_bodies: bool,
             pub push_strength: f32,
+            pub water_speed: f32,
             pub grounded: bool,
             pub on_wall: i32,
             pub facing: i32,
@@ -77827,6 +77828,7 @@ pub mod record {
                     skin: 0.01_f32,
                     push_bodies: true,
                     push_strength: 1000.0_f32,
+                    water_speed: 0.5_f32,
                     grounded: Default::default(),
                     on_wall: Default::default(),
                     facing: 1,
@@ -77889,6 +77891,7 @@ pub mod record {
                     skin: field(o, "skin", d.skin)?,
                     push_bodies: field(o, "pushBodies", d.push_bodies)?,
                     push_strength: field(o, "pushStrength", d.push_strength)?,
+                    water_speed: field(o, "waterSpeed", d.water_speed)?,
                     grounded: field(o, "grounded", d.grounded)?,
                     on_wall: field(o, "onWall", d.on_wall)?,
                     facing: field(o, "facing", d.facing)?,
@@ -77952,6 +77955,7 @@ pub mod record {
                         "skin" => out.skin = wire_field_over(r, "skin", out.skin)?,
                         "pushBodies" => out.push_bodies = wire_field_over(r, "pushBodies", out.push_bodies)?,
                         "pushStrength" => out.push_strength = wire_field_over(r, "pushStrength", out.push_strength)?,
+                        "waterSpeed" => out.water_speed = wire_field_over(r, "waterSpeed", out.water_speed)?,
                         "grounded" => out.grounded = wire_field_over(r, "grounded", out.grounded)?,
                         "onWall" => out.on_wall = wire_field_over(r, "onWall", out.on_wall)?,
                         "facing" => out.facing = wire_field_over(r, "facing", out.facing)?,
@@ -79250,7 +79254,7 @@ pub mod record {
                 Self {
                     resolution: 64,
                     size: 16.0_f32,
-                    depth: Default::default(),
+                    depth: 10.0_f32,
                     wave_speed: 3.0_f32,
                     damping: 0.9_f32,
                     sponge_width: Default::default(),
@@ -80585,7 +80589,7 @@ pub mod record {
             fn default() -> Self {
                 Self {
                     size: Vec2::new(16.0_f32, 16.0_f32),
-                    depth: Default::default(),
+                    depth: 10.0_f32,
                     geometry: Default::default(),
                     river: Default::default(),
                     terrain: Default::default(),
@@ -85158,6 +85162,7 @@ pub mod record {
             pub type_map: u64,
             pub density_map: u64,
             pub height_map: u64,
+            pub avoid_water: f32,
         }
 
         impl Default for Grass {
@@ -85194,6 +85199,7 @@ pub mod record {
                     type_map: Default::default(),
                     density_map: Default::default(),
                     height_map: Default::default(),
+                    avoid_water: Default::default(),
                 }
             }
         }
@@ -85236,6 +85242,7 @@ pub mod record {
                     type_map: field(o, "typeMap", d.type_map)?,
                     density_map: field(o, "densityMap", d.density_map)?,
                     height_map: field(o, "heightMap", d.height_map)?,
+                    avoid_water: field(o, "avoidWater", d.avoid_water)?,
                 })
             }
         }
@@ -85279,6 +85286,7 @@ pub mod record {
                         "typeMap" => out.type_map = wire_field_over(r, "typeMap", out.type_map)?,
                         "densityMap" => out.density_map = wire_field_over(r, "densityMap", out.density_map)?,
                         "heightMap" => out.height_map = wire_field_over(r, "heightMap", out.height_map)?,
+                        "avoidWater" => out.avoid_water = wire_field_over(r, "avoidWater", out.avoid_water)?,
                         _ => r.skip_value()?,
                     }
                 }

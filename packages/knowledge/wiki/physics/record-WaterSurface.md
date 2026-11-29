@@ -14,7 +14,7 @@ Token `og.WaterSurface`, registered under the schema name `og.WaterSurface`; its
 |---|---|---|---|---|---|---|
 | `resolution` | `number` | `64` | 8 … 256 | — | — | Grid points along each side. |
 | `size` | `number` | `16` | ≥ 0.1 | `m` | tunable | The side of the square of water. |
-| `depth` | `number` | `0` | ≥ 0 | `m` | tunable | Vertical depth below the surface; zero disables the water volume. |
+| `depth` | `number` | `10` | ≥ 0 | `m` | tunable | Vertical depth below the surface; zero disables the water volume. |
 | `waveSpeed` | `number` | `3` | ≥ 0 | `mps` | tunable | How fast waves travel. |
 | `damping` | `number` | `0.9` | 0 … 100 | `perSecond` | tunable | Exponential wave velocity damping per second; zero preserves motion. |
 | `spongeWidth` | `number` | `0` | ≥ 0 | `m` | tunable | Width of the absorbing border; zero disables it. |
@@ -39,6 +39,7 @@ pub struct WaterSurface {
     #[og::tunable]
     pub size: f32,
     /// Vertical depth below the surface; zero disables the water volume.
+    #[og::default(10)]
     #[og::min(0)]
     #[og::unit(m)]
     #[og::tunable]
@@ -85,4 +86,4 @@ pub struct WaterSurface {
 }
 ```
 
-<sub>Module `physics` line 2156</sub>
+<sub>Module `physics` line 2163</sub>

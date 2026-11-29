@@ -101,6 +101,11 @@ readonly "position"?: ((ReadonlyArray<(number)> & { readonly length: 3 }) | (nul
 /** Sampling stride; normalization clamps to >=1 and truncates; omitted: 1. */
 readonly "step"?: ((number) | (null));
 readonly "terrain": (InputDefinitions["ContentRef"]);
+/** Area id (1..63) automatically painted over this terrain's cooked rivers,
+lakes and sea where water depth reaches `waterDepth`. */
+readonly "waterArea"?: ((number) | (null));
+/** Minimum water depth (m) before a terrain water body marks `waterArea` (omitted: 0.3 m). */
+readonly "waterDepth"?: ((number) | (null));
 });
 readonly "Reflected_og_cook::cook::source_schemas::world::geometry::Transform": ({
 /** The position, as three.js Object3D.position. */
