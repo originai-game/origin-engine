@@ -10,7 +10,7 @@ import { buildSky } from "./sky.ts";
 import { buildWanderer, Clips } from "./wanderer.ts";
 import { buildPlayer, Player, Walk } from "./player.ts";
 import { buildQuest, mountHud, Play, Quest, questCommands } from "./quest.ts";
-import { CAMERA } from "./layout.ts";
+import { CAMERA } from "../lib/layout.ts";
 import { must } from "./must.ts";
 import { Burn, loadReel, mountReel, ReelAssets, reelCommands } from "./reel.ts";
 

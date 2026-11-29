@@ -5,7 +5,7 @@
 // script of key presses replays to the same frames.
 import { defineResource, defineSystem, f64, math, og, quat } from "@origingame/engine";
 import type { ClipAsset, Vector3, World } from "@origingame/engine";
-import { CAMERA, PATH } from "./layout.ts";
+import { CAMERA, PATH } from "../lib/layout.ts";
 import { LAST, Quest } from "./quest.ts";
 import { must } from "./must.ts";
 import { CARRY, Clips, LANTERN, START_HEADING } from "./wanderer.ts";

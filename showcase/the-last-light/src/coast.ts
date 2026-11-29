@@ -2,7 +2,7 @@
 // and the sea.
 import { og } from "@origingame/engine";
 import type { Entity, TerrainData, World } from "@origingame/engine";
-import { COTTAGE, LIGHTHOUSE, RUIN } from "./layout.ts";
+import { COTTAGE, LIGHTHOUSE, RUIN } from "../lib/layout.ts";
 import { must } from "./must.ts";
 
 export interface Coast {

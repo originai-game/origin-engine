@@ -4,7 +4,7 @@
 import { defineResource, f64, math, og, quat } from "@origingame/engine";
 import type { ClipAsset, World } from "@origingame/engine";
 import type { Coast } from "./coast.ts";
-import { WANDERER } from "./layout.ts";
+import { WANDERER } from "../lib/layout.ts";
 import { must } from "./must.ts";
 
 /** The rig's right hand, among its skin's joints. */

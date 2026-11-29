@@ -6,7 +6,7 @@ import { defineResource, defineSystem, math, og, u32 } from "@origingame/engine"
 import type { World } from "@origingame/engine";
 import { mount, useStore } from "@origingame/engine/ui";
 import { Hud as HudView } from "../assets/ui/hud.tsx";
-import { LIGHTHOUSE } from "./layout.ts";
+import { LIGHTHOUSE } from "../lib/layout.ts";
 import { must } from "./must.ts";
 
 /** The stretch of the path walk:path takes: PATH[FIRST] to PATH[LAST], its bends past the crag and down the shelf. */

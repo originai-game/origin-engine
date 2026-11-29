@@ -11,7 +11,7 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { HEADLAND, HEIGHT_RANGE, PATH, SAMPLES, SIZE, coastX } from "../src/layout.ts";
+import { HEADLAND, HEIGHT_RANGE, PATH, SAMPLES, SIZE, coastX } from "../lib/layout.ts";
 
 const out = join(import.meta.dir, "..", "assets", "terrain");
 mkdirSync(out, { recursive: true });
