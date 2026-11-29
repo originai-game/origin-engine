@@ -42,6 +42,8 @@ export default og.game({
     const info = must(og.terrain.load(world, "base/terrain/valley"));
     const entity = must(world.spawn({ name: "terrain", position: { x: 3000, y: 0, z: 0 } }));
     world.insert(entity, og.Terrain, { data: info.data });
+    // The terrain's stream and pools, from its water stage.
+    world.insert(must(world.spawn({ name: "water" })), og.Water, { terrain: entity });
     aim(world, must(world.resource(og.Camera)), info.data, 0);
   },
 });

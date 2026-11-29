@@ -1,9 +1,9 @@
 import { file, ref } from "@origingame/engine/author";
 
 // A 256 m valley: ridged hills worn by water into valleys and spurs,
-// slumped where steep, a path routed up from the valley floor, and its
-// layers placed by the ground (sand low by the water, rock on the steep,
-// grass elsewhere).
+// slumped where steep, a path routed up from the valley floor, the stream
+// and pools its drainage makes, and its layers placed by the ground (sand
+// by the water, rock on the steep, grass elsewhere).
 export default file.terrain({
   generate: {
     size: { x: 256, y: 256 }, columns: 257, rows: 257, seed: 4, sea: 1,
@@ -14,10 +14,13 @@ export default file.terrain({
       { kind: "shore", width: 1.5 },
       { kind: "flow" },
       { kind: "roads", points: [{ x: -40, y: 36 }, { x: 50, y: -60 }], cost: { grade: 0.12 }, smooth: 12, section: { width: 3, reach: 6, cutSlope: 1.5 }, layer: 1 },
+      { kind: "flow" },
+      { kind: "water", source: 3000, width: 1.2, maxWidth: 6, depth: 0.3, maxDepth: 1.2, bank: 2, minLength: 20, lakeArea: 200, lakeDepth: 0.5 },
       { kind: "materials", breakup: { wavelength: 24 }, rules: [
         { layer: 0, bands: [{ input: "height", min: 3.4, fade: 0.8, breakup: 0.5 }, { input: "slope", max: 30, fade: 4, breakup: 3 }] },
         { layer: 2, bands: [{ input: "slope", min: 32, max: 90, fade: 4, breakup: 3 }] },
         { layer: 3, bands: [{ input: "height", max: 3.6, fade: 0.8, breakup: 0.5 }, { input: "slope", max: 36, fade: 4 }] },
+        { layer: 3, bands: [{ input: "water", max: 1.5, fade: 1, breakup: 0.5 }, { input: "slope", max: 36, fade: 4 }] },
       ] },
     ],
   },
