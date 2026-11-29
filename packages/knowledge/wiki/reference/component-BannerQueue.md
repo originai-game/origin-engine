@@ -26,6 +26,6 @@ Each `BannerItem`:
 | `tone?` | `BannerTone` | The kicker's and icon's colour. |
 | `leaving?` | `boolean` | Set while the banner plays its exit, before the game removes it. |
 
-Pack slots: `BannerQueue.item`.
+Pack slots: `BannerQueue.item`, `Plate.frame`.
 
 Fixtures: `default`, `stack`, `long`.

@@ -25,6 +25,6 @@ One slot of a HUD's skill bar, a block a bar is built from: the art in an octago
 | `charge?` | `number` | An ultimate's charge, 0 to 1: its ring's lit arc and, under 1, the percent on it. |
 | `class?` | `string` | Extra classes for the root, to size it (NSH style). |
 
-Pack slots: `Slot.frame`.
+Pack slots: `Slot.face`, `Slot.face.ready`, `Slot.face.ultimate`, `Slot.frame`, `Slot.frame.ultimate`, `Slot.glyph`.
 
 Fixtures: `default`, `cooling`, `item`, `ultimate`, `unaffordable`, `empty`, `overflow`.

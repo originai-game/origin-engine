@@ -29,7 +29,7 @@ export function Combo(props: ComboProps) {
   return (
     <Show when={!hidden()}>
       <View
-        class={`group/combo flex-col max-w-full data-idle:opacity-muted ${packClass("Combo", "plate")}`}
+        class={`group/combo flex-col max-w-full ${packClass("Plate", "frame")} ${packClass("Combo", "plate")}`}
         role="status"
         data-active={state() === "active"}
         data-broken={state() === "broken"}

@@ -794,6 +794,31 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "rounded-card bg-well text-fg shadow-sunk inset-ring-hairline inset-ring-border",
     ),
     (
+        "Slot.frame.ultimate",
+        "an ultimate's slot under its charge ring; a pack whose slot is drawn drops the art here",
+        "",
+    ),
+    (
+        "Slot.face",
+        "the ground a slot's icon sits on, inside its frame; a pack whose drawn slot is that ground clears it",
+        "bg-tile",
+    ),
+    (
+        "Slot.face.ultimate",
+        "an ultimate's face inside its charge ring",
+        "",
+    ),
+    (
+        "Slot.face.ready",
+        "a ready slot's face: lit",
+        "bg-linear-to-b from-hud-accent-hi to-hud-accent",
+    ),
+    (
+        "Slot.glyph",
+        "the ground under a slot's glyph when it has no picture",
+        "bg-linear-to-b from-raised-lo to-surface",
+    ),
+    (
         "Ability.box",
         "an ability's side on a HUD's ability bar (combat HUD design §4.1)",
         "size-13 compact:size-9",
@@ -1139,23 +1164,23 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Combo.plate",
-        "the combo readout's plate",
-        "gap-y-1 p-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-plate inset-ring-hairline inset-ring-border",
+        "the combo readout's room and rhythm on its plate (Plate.frame): the room a quest tracker takes, so a pack's drawn frame clears its lines",
+        "gap-y-1 px-3 py-2.5",
     ),
     (
         "Combo.count",
-        "the combo count, popping as it rises",
-        "text-2xl font-bold tabular-nums text-fg text-shadow-tag",
+        "the combo count, popping as it rises; muted while the combo idles",
+        "text-2xl font-bold tabular-nums text-fg text-shadow-tag group-data-idle/combo:text-fg-muted",
     ),
     (
         "Combo.multiplier",
-        "the combo's multiplier",
-        "text-lg font-bold tabular-nums text-gold text-shadow-tag",
+        "the combo's multiplier; muted while the combo idles",
+        "text-lg font-bold tabular-nums text-gold text-shadow-tag group-data-idle/combo:text-fg-muted",
     ),
     (
         "Feed.row",
-        "a row of a killfeed or pickup feed over the scene",
-        "gap-x-1.5 rounded-control bg-glass text-fg inset-ring-hairline inset-ring-border transition duration-base ease-out starting:opacity-0 starting:translate-x-4 exit:opacity-0",
+        "a row of a killfeed over the scene, on the pack's plate (Plate.frame): its gap, its tighter corner and how it comes and goes",
+        "gap-x-1.5 rounded-control transition duration-base ease-out starting:opacity-0 starting:translate-x-4 exit:opacity-0",
     ),
     (
         "Feed.row.self",
@@ -1174,8 +1199,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Feed.plate",
-        "a pickup feed's plate",
-        "gap-y-1 p-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-plate inset-ring-hairline inset-ring-border",
+        "a pickup feed's room and rhythm on its plate (Plate.frame): the room a quest tracker takes, so a pack's drawn frame clears its lines",
+        "gap-y-1 px-3 py-2.5",
     ),
     (
         "Celebrate.heading",
@@ -1516,8 +1541,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "CastBar.frame",
-        "a cast or channel bar's plate",
-        "flex-col gap-1 py-1.5 px-2 rounded-card bg-glass backdrop-blur-regular text-fg inset-ring-hairline inset-ring-border",
+        "a cast or channel bar's layout and room on its plate (Plate.frame)",
+        "flex-col gap-1 py-2 px-3",
     ),
     (
         "CastBar.track",
@@ -1531,8 +1556,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "BannerQueue.item",
-        "a non-blocking banner (an achievement, a milestone, a quest unlocked)",
-        "flex-row items-center gap-3 py-2.5 pl-2.5 pr-4 min-w-72 max-w-120 rounded-panel bg-glass backdrop-blur-regular text-fg shadow-overlay inset-ring-hairline inset-ring-border transition duration-base ease-out starting:opacity-0 starting:-translate-y-3 data-leaving:opacity-0 data-leaving:-translate-y-3",
+        "a non-blocking banner (an achievement, a milestone, a quest unlocked) on the pack's plate (Plate.frame): its layout, room and how it comes and goes",
+        "flex-row items-center gap-3 py-2.5 pl-2.5 pr-4 min-w-72 max-w-120 transition duration-base ease-out starting:opacity-0 starting:-translate-y-3 data-leaving:opacity-0 data-leaving:-translate-y-3",
     ),
     (
         "HudLayout.region",

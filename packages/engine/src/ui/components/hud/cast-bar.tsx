@@ -42,7 +42,7 @@ export function CastBar(props: CastBarProps) {
   const name = () => props.name || t("hud.cast-bar.casting");
   return (
     <View
-      class={`min-w-56 ${packClass("CastBar", "frame")} ${props.class ?? ""}`}
+      class={`min-w-56 ${packClass("Plate", "frame")} ${packClass("CastBar", "frame")} ${props.class ?? ""}`}
       role="progressbar"
       label={name()}
       valueMin={0}

@@ -16,6 +16,6 @@ The combo readout on its HUD plate: the heading, the count and its multiplier as
 | `label?` | `string` | A custom heading; empty uses Combo. Default "". |
 | `hideWhenIdle?` | `boolean` | Hide the plate completely while idle with zero combo. Default false. |
 
-Pack slots: `Combo.count`, `Combo.multiplier`, `Combo.plate`, `Count.roll`.
+Pack slots: `Combo.count`, `Combo.multiplier`, `Combo.plate`, `Count.roll`, `Plate.frame`.
 
 Fixtures: `default`, `idle`, `broken`, `overflow`.

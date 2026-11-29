@@ -20,6 +20,6 @@ A cast or channel bar: icon, name and remaining time over a track whose fill fol
 | `hideTime?` | `boolean \| undefined` | Hide the remaining time. |
 | `class?` | `string \| undefined` | Classes after its own (a width, a placement). |
 
-Pack slots: `CastBar.fill`, `CastBar.frame`, `CastBar.track`.
+Pack slots: `CastBar.fill`, `CastBar.frame`, `CastBar.track`, `Plate.frame`.
 
 Fixtures: `default`, `channel`, `locked`, `interrupted`, `long`.

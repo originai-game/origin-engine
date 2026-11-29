@@ -33,7 +33,7 @@ export interface BannerQueueProps {
 
 const toneText: Record<BannerTone, string> = {
   neutral: "text-fg-muted",
-  accent: "text-hud-accent",
+  accent: "text-hud-accent-ink",
   success: "text-success",
   warn: "text-warn",
   danger: "text-danger",
@@ -58,7 +58,7 @@ export function BannerQueue(props: BannerQueueProps) {
       <For each={props.items ?? []} key={(item) => item.id}>
         {(item) => (
           <View
-            class={packClass("BannerQueue", "item")}
+            class={`${packClass("Plate", "frame")} ${packClass("BannerQueue", "item")}`}
             data-leaving={item().leaving === true}
             sound={props.sound === false ? undefined : "unlock"}
             role="status"

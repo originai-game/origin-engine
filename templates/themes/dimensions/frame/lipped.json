@@ -1,9 +1,14 @@
 {
-  "about": "Controls on drawn parts with a lip or a drop under their face (toy plastic, thick cartoon outlines): roomy pads with extra room at the bottom for the lip, display labels, a press that sinks the label. Holes (params): panel-pad, title, dialog-title, dialog-body, button-ink, button-type, button-pad, button-hover, button-press, disabled, primary-ink, danger-ink, warning-ink, plain (what a ghost or outline button drops of the plate's ink), ghost-hover, outline, outline-down (the art an outline button keeps under a press), tab-gap, tab-pad, tab-art, tab-type, tab-ink, tab-on, track, inset, thumb, switch, switch-art, knob, switch-motion (a motion refines it), check, bar, tip-pad, small-size, small, toast-pad, row, prompt-pad, prompt-art, prompt-ink, prompt-type, ability, ultimate, radio (a radio's disc and rim), radio-dot, toggle-pad, toggle-art (an idle toggle's or segment's art and ink), toggle-on-art (the art of a pressed toggle or the chosen segment), toggle-on (its ink), toggle-gap, toolbar (the tray a toolbar's items sit in), field-pad, field (the well a text field, a select and a number input sit in), pop-pad (a menu's or a select list's pad), chip-pad (a chip's room inside the plate's outline and lip), ghost-on (a ghost button's ink on the pressed plate it takes while selected).",
+  "about": "Controls on drawn parts with a lip or a drop under their face (toy plastic, thick cartoon outlines): roomy pads with extra room at the bottom for the lip, display labels, a press that sinks the label. Holes (params): panel-pad, title, dialog-title, dialog-body, button-ink, button-type, button-pad, button-hover, button-press, disabled, primary-ink, danger-ink, warning-ink, plain (what a ghost or outline button drops of the plate's ink), ghost-hover, outline, outline-down (the art an outline button keeps under a press), tab-gap, tab-pad, tab-art, tab-type, tab-ink, tab-on, track, inset, thumb, switch, switch-art, knob, switch-motion (a motion refines it), check, bar, tip-pad, small-size, small, toast-pad, row, prompt-pad, prompt-art, prompt-ink, prompt-type, ability, ultimate, ability-art (the art an ability's slot stands on, the pack's slot), radio (a radio's disc and rim), radio-dot, toggle-pad, toggle-art (an idle toggle's or segment's art and ink), toggle-on-art (the art of a pressed toggle or the chosen segment), toggle-on (its ink), toggle-gap, toolbar (the tray a toolbar's items sit in), field-pad, field (the well a text field, a select and a number input sit in), pop-pad (a menu's or a select list's pad), chip-pad (a chip's room inside the plate's outline and lip), ghost-on (a ghost button's ink on the pressed plate it takes while selected).",
   "variants": {
     "Panel.frame": "nine-panel scheme-{scheme} text-part-fg",
     "Plate.frame": "nine-plate scheme-{scheme} text-part-fg",
     "Slot.frame": "nine-slot scheme-{scheme} text-part-fg",
+    "Slot.frame.ultimate": "nine-none rounded-full",
+    "Slot.face": "",
+    "Slot.face.ultimate": "bg-plate-hi",
+    "Slot.face.ready": "inset-shadow-glow",
+    "Slot.glyph": "",
     "Chip.frame": "nine-plate scheme-{scheme} text-part-fg {chip-pad}",
     "Panel.body": "gap-4 {panel-pad}",
     "Panel.title": "{title}",
@@ -57,7 +62,12 @@
     "Screen.prompt": "flex-row items-center gap-x-3 {prompt-pad} {prompt-art} scheme-{scheme} {prompt-ink} font-display {prompt-type}",
     "Screen.veil.full": "bg-scrim",
     "Ability.box": "{ability}",
-    "Ability.box.ultimate": "{ultimate}"
+    "Ability.box.ultimate": "{ultimate}",
+    "Ability.frame": "{ability-art} transition duration-control",
+    "Ability.frame.ultimate": "nine-none rounded-full transition duration-control",
+    "Ability.frame.ready": "inset-shadow-glow shadow-glow animate-breathe",
+    "Ability.face": "inset-1 rounded-block overflow-hidden",
+    "Ability.face.ultimate": "inset-1/8 rounded-full bg-plate-hi"
   },
   "params": {
     "panel-pad": "px-8 pt-7 pb-10",
@@ -104,6 +114,7 @@
     "prompt-type": "text-xl",
     "ability": "size-18 compact:size-12",
     "ultimate": "size-26 compact:size-15",
+    "ability-art": "nine-slot rounded-card scheme-{scheme} text-part-fg",
     "warning-ink": "text-part-fg text-stroke-0",
     "radio": "bg-part-on inset-ring-thick inset-ring-track group-hover/radio:inset-ring-accent",
     "radio-dot": "size-3.5",

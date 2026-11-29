@@ -1,9 +1,14 @@
 {
-  "about": "Controls on frames drawn as lines over a dark glass (luminous, technical): no tab plate, wide capital labels, the accent lighting what is under the pointer. Holes (params): panel-pad, title, dialog-title, dialog-body, button-ink, button-type, button-pad, button-hover, button-press, disabled, primary-ink, danger-ink, warning-ink, plain (what a ghost or outline button drops of the plate's ink), ghost-hover, outline, outline-down (the art an outline button keeps under a press), primary-hover (the primary button under the pointer: its own ink kept, since the accent button-hover lights a label with is the colour of its plate, and the button a step larger), tab-gap, tab-pad, tab-art, tab-type, tab-ink, tab-on, track, inset, thumb, switch, switch-art, knob, switch-motion (a motion refines it), check, bar, tip-pad, small-size, small, toast-pad, row, prompt-pad, prompt-art, prompt-ink, prompt-type, ability, ultimate, radio (a radio's disc and rim), radio-dot, toggle-pad, toggle-art (an idle toggle's or segment's art and ink), toggle-on-art (the art of a pressed toggle or the chosen segment), toggle-on (its ink), toggle-gap, toolbar (the tray a toolbar's items sit in), field-pad, field (the well a text field, a select and a number input sit in), pop-pad (a menu's or a select list's pad), chip (a chip's art and ink: a line in the accent on the dark glass, where the plate's border outgrows a one-line tag). label: the label treatment buttons, tabs and small text share; lit: the glow on a lit label, ghost-on (a ghost button's ink on the pressed plate it takes while selected).",
+  "about": "Controls on frames drawn as lines over a dark glass (luminous, technical): no tab plate, wide capital labels, the accent lighting what is under the pointer. Holes (params): panel-pad, title, dialog-title, dialog-body, button-ink, button-type, button-pad, button-hover, button-press, disabled, primary-ink, danger-ink, warning-ink, plain (what a ghost or outline button drops of the plate's ink), ghost-hover, outline, outline-down (the art an outline button keeps under a press), primary-hover (the primary button under the pointer: its own ink kept, since the accent button-hover lights a label with is the colour of its plate, and the button a step larger), tab-gap, tab-pad, tab-art, tab-type, tab-ink, tab-on, track, inset, thumb, switch, switch-art, knob, switch-motion (a motion refines it), check, bar, tip-pad, small-size, small, toast-pad, row, prompt-pad, prompt-art, prompt-ink, prompt-type, ability, ultimate, ability-art (the art an ability's slot stands on, the pack's slot), radio (a radio's disc and rim), radio-dot, toggle-pad, toggle-art (an idle toggle's or segment's art and ink), toggle-on-art (the art of a pressed toggle or the chosen segment), toggle-on (its ink), toggle-gap, toolbar (the tray a toolbar's items sit in), field-pad, field (the well a text field, a select and a number input sit in), pop-pad (a menu's or a select list's pad), chip (a chip's art and ink: a line in the accent on the dark glass, where the plate's border outgrows a one-line tag). label: the label treatment buttons, tabs and small text share; lit: the glow on a lit label, ghost-on (a ghost button's ink on the pressed plate it takes while selected).",
   "variants": {
     "Panel.frame": "nine-panel scheme-{scheme} text-part-fg",
     "Plate.frame": "nine-plate scheme-{scheme} text-part-fg",
     "Slot.frame": "nine-slot scheme-{scheme} text-part-fg",
+    "Slot.frame.ultimate": "nine-none rounded-full",
+    "Slot.face": "",
+    "Slot.face.ultimate": "bg-plate-hi",
+    "Slot.face.ready": "inset-shadow-glow",
+    "Slot.glyph": "",
     "Chip.frame": "{chip}",
     "Panel.body": "gap-4 {panel-pad}",
     "Panel.title": "{title}",
@@ -57,7 +62,12 @@
     "Screen.prompt": "flex-row items-center gap-x-3 {prompt-pad} {prompt-art} scheme-{scheme} {prompt-ink} font-display {prompt-type}",
     "Screen.veil.full": "bg-scrim",
     "Ability.box": "{ability}",
-    "Ability.box.ultimate": "{ultimate}"
+    "Ability.box.ultimate": "{ultimate}",
+    "Ability.frame": "{ability-art} transition duration-control",
+    "Ability.frame.ultimate": "nine-none rounded-full transition duration-control",
+    "Ability.frame.ready": "inset-shadow-glow shadow-glow animate-breathe",
+    "Ability.face": "inset-1 rounded-block overflow-hidden",
+    "Ability.face.ultimate": "inset-1/8 rounded-full bg-plate-hi"
   },
   "params": {
     "label": "font-bold uppercase tracking-label",
@@ -106,6 +116,7 @@
     "prompt-type": "font-bold text-lg uppercase tracking-label",
     "ability": "size-15 compact:size-10",
     "ultimate": "size-22 compact:size-13",
+    "ability-art": "nine-slot rounded-card scheme-{scheme} text-part-fg",
     "warning-ink": "{button-ink}",
     "radio": "bg-part-on inset-ring-regular inset-ring-accent",
     "radio-dot": "size-3",

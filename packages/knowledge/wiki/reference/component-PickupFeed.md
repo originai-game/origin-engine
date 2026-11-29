@@ -24,6 +24,6 @@ Each `PickupFeedItem`:
 | `quantity?` | `number` | A signed change. |
 | `detail?` | `string` | Its caption (Crafting material); empty is none. |
 
-Pack slots: `Feed.plate`.
+Pack slots: `Feed.plate`, `Plate.frame`.
 
 Fixtures: `default`, `loading`, `overflow`.

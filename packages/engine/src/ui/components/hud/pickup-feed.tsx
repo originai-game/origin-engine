@@ -35,7 +35,7 @@ export function PickupFeed(props: PickupFeedProps) {
   const hidden = () => (props.hideWhenEmpty ?? false) && !(props.loading ?? false) && (props.items ?? []).length === 0;
   return (
     <Show when={!hidden()}>
-      <View class={`flex-col max-w-full ${packClass("Feed", "plate")}`} label={(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")} busy={props.loading}>
+      <View class={`flex-col max-w-full ${packClass("Plate", "frame")} ${packClass("Feed", "plate")}`} label={(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")} busy={props.loading}>
         <Text class="text-xs font-semibold tracking-label uppercase text-fg-muted text-shadow-tag">{(props.label ?? "") !== "" ? props.label : t("hud.pickup-feed.name")}</Text>
         <Show when={props.loading} fallback={
           <>

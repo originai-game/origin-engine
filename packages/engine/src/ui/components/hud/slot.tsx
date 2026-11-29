@@ -91,7 +91,7 @@ export function HudSlot(props: HudSlotProps) {
         </View>
       </Show>
       <View
-        class={`relative size-12.75 ${ready() ? "shadow-glow" : ""} ${ready() && ultimate() ? "shadow-glow shadow-gold" : ""} ${packClass("Slot", "frame")}`}
+        class={`relative size-12.75 rounded-card ${ready() ? "shadow-glow" : ""} ${ready() && ultimate() ? "shadow-glow shadow-gold" : ""} ${ultimate() ? packClass("Slot", "frame", "ultimate") : packClass("Slot", "frame")}`}
       >
         <Show when={ultimate()}>
           <View
@@ -106,11 +106,11 @@ export function HudSlot(props: HudSlotProps) {
           </View>
         </Show>
         <View
-          class={`absolute inset-0.5 rounded-field data-ultimate:inset-1.5 data-ultimate:rounded-capsule overflow-hidden ${ready() ? "bg-linear-to-b from-hud-accent-hi to-hud-accent" : "bg-tile"}`}
+          class={`absolute inset-0.5 rounded-field data-ultimate:inset-1.5 data-ultimate:rounded-capsule overflow-hidden ${ultimate() ? packClass("Slot", "face", "ultimate") : packClass("Slot", "face")} ${ready() ? packClass("Slot", "face", "ready") : ""}`}
           data-ultimate={ultimate()}
         >
           <Show when={(props.icon ?? 0) > 0} fallback={
-            <View class="absolute inset-0 flex-col items-center justify-center bg-linear-to-b from-raised-lo to-surface">
+            <View class={`absolute inset-0 flex-col items-center justify-center ${packClass("Slot", "glyph")}`}>
               <Show when={(props.glyph ?? "") !== ""}>
                 <Icon class={`size-1/2 text-fg text-shadow-tag ${worded() ? "opacity-faint" : cooling() || unaffordable() ? "opacity-dim" : ""}`} name={props.glyph} />
               </Show>
@@ -131,7 +131,7 @@ export function HudSlot(props: HudSlotProps) {
           </Show>
           <Show when={unaffordable() && (props.reason ?? "") !== "" && cooldown() <= 0}>
             <View class="absolute inset-0 flex-row items-center justify-center px-0.5">
-              <Text class="max-w-full max-h-21/25 text-center text-xs leading-none font-bold tracking-normal uppercase overflow-hidden text-mana text-stroke-3 text-stroke-bg text-shadow-tag">{props.reason}</Text>
+              <Text class="max-w-full max-h-21/25 py-0.5 text-center text-xs leading-none font-bold tracking-normal uppercase overflow-hidden rounded-control bg-well text-mana">{props.reason}</Text>
             </View>
           </Show>
           <Show when={ultimate() && charge() < 1}>

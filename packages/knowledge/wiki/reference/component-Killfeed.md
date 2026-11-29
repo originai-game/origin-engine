@@ -24,6 +24,6 @@ Each `KillfeedRow`:
 | `self?` | `boolean` | The player took part (the row's edge is lit and the player's name takes the HUD's accent). |
 | `team?` | `string` | Ally or enemy, the killer's side (the victim takes the other); empty for FFA neutral ink. |
 
-Pack slots: `Chip.frame`, `Feed.name`, `Feed.row`, `Feed.row.self`, `Feed.weapon`.
+Pack slots: `Chip.frame`, `Feed.name`, `Feed.row`, `Feed.row.self`, `Feed.weapon`, `Plate.frame`.
 
 Fixtures: `default`, `words`, `long`.
