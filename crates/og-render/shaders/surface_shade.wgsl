@@ -41,6 +41,9 @@ struct Gathered {
   lut: vec2<f32>,
   // The screen's occlusion at the pixel.
   occlusion: ScreenOcclusion,
+  // The probe GI's share of the diffuse light (its gather's weight, 0
+  // without it), which traced what stands around the point.
+  probes: f32,
 };
 
 // The static lights' far field (static_far.wgsl) is in a pipeline only
@@ -86,6 +89,7 @@ fn surface_gather(at: ShadeAt, around: vec3<f32>, facet: vec3<f32>, roughness: f
   // The probe GI's one gather, for the diffuse light along the ambient
   // normal and the reflections' occlusion.
   let gi = gi_sample_at(at.p, ambient_n);
+  o.probes = gi.w;
   o.irradiance = surface_irradiance(at, ambient_n, gi);
   // three.js's getIBLRadiance (r170): the reflection bent towards the
   // normal by roughness squared before the prefiltered map is read (a
@@ -111,6 +115,8 @@ struct Ambient {
   specular: vec3<f32>,
   // The screen's occlusion at the pixel.
   occlusion: ScreenOcclusion,
+  // The probe GI's share of the diffuse light (Gathered's).
+  probes: f32,
 };
 
 // Lagarde & de Rousiers 2014 specular occlusion from diffuse AO, N.V and roughness.
@@ -153,6 +159,7 @@ fn surface_ambient(s: Surface, at: ShadeAt, facet: vec3<f32>) -> Ambient {
   let spec_ao = specular_occlusion(n_dot_v, g.occlusion.ambient, s.roughness);
   o.specular *= spec_ao / max(g.occlusion.ambient, 1e-4);
   o.occlusion = g.occlusion;
+  o.probes = g.probes;
   return o;
 }
 

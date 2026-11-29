@@ -1,0 +1,9 @@
+{
+  "simulation": "unchanged",
+  "fixed": [
+    {
+      "member": "og.TerrainStamp",
+      "summary": "Under probe GI, a terrain stamp's faces (an og.procgen.terrainVolume cave, an arch, an overhang) now receive the light bounced inside them. The probes now trace the stamps, with the albedo of the terrain layers that are not surface-only, so a cave's rock rather than the grass over it. The height field's sky occlusion now darkens only the share of the light that comes from the sky, not the probes' bounce, which already traced those occluders. Before, a cave lit by a lamp drew every face turned from the lamp pure black: the probes under the hill saw only the height field's back faces, and the bounce was multiplied by the shut sky's zero."
+    }
+  ]
+}

@@ -251,7 +251,7 @@ fn rotation(frame: u64) -> Mat3 {
 }
 
 /// The instances the GI traces: every opaque mesh instance that casts
-/// shadows and every terrain with its heights on the CPU, the nearest
+/// shadows, every terrain with its heights on the CPU and its stamps, the nearest
 /// [`crate::gi_scene::MAX_INSTANCES`] to `eye`.
 fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> Vec<Placed> {
     let mut out = Vec::with_capacity(scene.objects.instances.len() + scene.world.terrains.len());
@@ -285,23 +285,58 @@ fn placed(scene: &crate::RenderScene, gi: &mut GiScene, eye: Vec3) -> Vec<Placed
             two_sided: m.side != 0,
         });
     }
+    let layer_albedo = |gi: &mut GiScene, l: &crate::TerrainLayer| {
+        l.color
+            * l.albedo.map_or(Vec3::ONE, |h| {
+                gi.texture_mean(h.index(), scene.texture_revision(h.index()), || {
+                    scene.texture(h)
+                })
+            })
+    };
+    let terrain_albedo = |gi: &mut GiScene, t: &crate::Terrain| {
+        t.layers
+            .first()
+            .map_or(Vec3::splat(0.5), |l| layer_albedo(gi, l))
+            .clamp(Vec3::ZERO, Vec3::ONE)
+    };
     for t in &scene.world.terrains {
         if !t.visible || scene.terrain(t.terrain).is_none() {
             continue;
         }
-        let albedo = t.layers.first().map_or(Vec3::splat(0.5), |l| {
-            l.color
-                * l.albedo.map_or(Vec3::ONE, |h| {
-                    gi.texture_mean(h.index(), scene.texture_revision(h.index()), || {
-                        scene.texture(h)
-                    })
-                })
-        });
         let index = t.terrain.index();
         out.push(Placed {
             source: Source::Terrain(index, scene.terrain_revision(index)),
             transform: t.transform,
-            albedo: albedo.clamp(Vec3::ZERO, Vec3::ONE),
+            albedo: terrain_albedo(gi, t),
+            emissive: Vec3::ZERO,
+            two_sided: false,
+        });
+    }
+    // A terrain's stamps are its ground where its holes are cut (a cave,
+    // an arch, an overhang): without them the probes under the holes see
+    // the heightfield's back faces and nothing of the light in the cave.
+    for st in &scene.world.terrain_stamps {
+        let Some(t) = scene.world.terrains.get(st.terrain) else {
+            continue;
+        };
+        if !t.visible || scene.mesh(st.mesh).is_none_or(|d| d.indices.is_empty()) {
+            continue;
+        }
+        // Its faces under the ground take the layers that are not the
+        // surface's alone (a cave's rock, not the grass over it).
+        let under: Vec<_> = t.layers.iter().filter(|l| !l.surface_only).collect();
+        let albedo = if under.is_empty() {
+            terrain_albedo(gi, t)
+        } else {
+            let sum = under
+                .iter()
+                .fold(Vec3::ZERO, |a, l| a + layer_albedo(gi, l));
+            (sum / under.len() as f32).clamp(Vec3::ZERO, Vec3::ONE)
+        };
+        out.push(Placed {
+            source: Source::Mesh(st.mesh.index(), scene.mesh_revision(st.mesh.index())),
+            transform: st.transform,
+            albedo,
             emissive: Vec3::ZERO,
             two_sided: false,
         });

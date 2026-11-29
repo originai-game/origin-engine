@@ -614,7 +614,7 @@ fn fs(in: TerrainOut) -> @location(0) vec4<f32> {
   // and an interpolated normal is neither (its faces turned to a low sun
   // shadowed themselves in squares of shadow texels).
   let n_shade = terrain_tilt(point, look.normal, in.relief.zw);
-  return terrain_shade(in.clip.xy, p, first, 1.0, grass, n_shade, roughness, n_geo, n_face, look.height);
+  return terrain_shade(in.clip.xy, p, first, 1.0, grass, n_shade, roughness, n_geo, n_face, look.height, 1.0);
 }
 
 // The terrain's shading of a fragment at world `p` (the ground or one of
@@ -627,8 +627,10 @@ fn fs(in: TerrainOut) -> @location(0) vec4<f32> {
 // the surface's normal for weathering, `n_shadow` the geometry's own for
 // the shadow lookup's offset (a stamp's blended foot takes the ground's
 // normal, but its wall still faces out: offset along the ground's, the
-// wall shadowed itself in a dark strip along its foot).
-fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, grass: GrassFar, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_shadow: vec3<f32>, height: f32) -> vec4<f32> {
+// wall shadowed itself in a dark strip along its foot); `open` the sky
+// the height field leaves it before the horizon map (1 for the ground,
+// `stamp_sky` for a stamp's own faces).
+fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, grass: GrassFar, normal: vec3<f32>, roughness: f32, n_geo: vec3<f32>, n_shadow: vec3<f32>, height: f32, open: f32) -> vec4<f32> {
   var n = normalize(normal);
   var s: Surface;
   s.albedo = grass.albedo;
@@ -676,7 +678,7 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, gr
   // reads) widened to half the spread of the four texels the point lies
   // between, so the terminator fades over the bake's footprint instead of
   // following its bilinear facets; and the sky its horizon hides.
-  var sky = grass.light.y;
+  var sky = open;
   if (terrain.params.w > 0.5) {
     let h = terrain_horizon_from(reads);
     if (h.ok) {
@@ -716,7 +718,12 @@ fn terrain_shade(clip: vec2<f32>, p: vec3<f32>, reads: Resident, ground: f32, gr
   var around = surface_ambient(s, at, n);
   let r_base = normalize(mix(reflect(-v, n), n, s.roughness * s.roughness));
   around.specular *= specular_horizon_occlusion(r_base, n_geo);
-  let lit = surface_sum(s, direct, around, decal_emissive, 1.0, sky * sun.keep);
+  // The height field's occlusion darkens the sky's light alone: where the
+  // probe GI holds, its gather traced the ground and the stamps and is
+  // already the light that comes past them (a cave's walls see the lamp's
+  // bounce, not the shut sky's nothing).
+  let kept = grass.light.y * mix(sky, 1.0, around.probes);
+  let lit = surface_sum(s, direct, around, decal_emissive, 1.0, kept * sun.keep);
   let view = u32(frame.light_color.w);
   if (view > 3u) { return vec4<f32>(shaded_debug(lit, s.albedo, view), 1.0); }
   if (view == 1u) { return vec4<f32>(cascade_tint(cascade_index(p)) * 4.0, 1.0); }
@@ -902,8 +909,8 @@ fn fs_stamp(in: StampOut) -> @location(0) vec4<f32> {
   grass.through *= g.ground;
   // Its own faces see the sky the height field leaves them (`stamp_sky`;
   // within the band the ground's horizon map, terrain_shade).
-  grass.light.y *= mix(stamp_sky(g.local), 1.0, g.ground);
-  return terrain_shade(in.clip.xy, p, resident_from(0u, (g.reads.xz - terrain_min()) / terrain_cell()), g.ground, grass, look.normal, look.roughness, g.normal, normalize(in.normal), look.height);
+  let open = mix(stamp_sky(g.local), 1.0, g.ground);
+  return terrain_shade(in.clip.xy, p, resident_from(0u, (g.reads.xz - terrain_min()) / terrain_cell()), g.ground, grass, look.normal, look.roughness, g.normal, normalize(in.normal), look.height, open);
 }
 
 @fragment
