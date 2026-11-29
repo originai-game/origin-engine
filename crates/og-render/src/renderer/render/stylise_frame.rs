@@ -71,6 +71,7 @@ impl Renderer {
             }
         }
         if st.chain_bits() != 0
+            || self.plate_ink(scene)
             || lens.is_some()
             || upscale > 0
             || self.history_size() != (self.out_width, self.out_height)

@@ -220,8 +220,10 @@ pub(crate) fn settings(world: &World, rs: &mut RenderState) {
         textures,
     );
     // Painted 2D (crate::present::art::texel_paint): the cook painted and washed
-    // each texture in its own texels, and the frame draws neither pass.
-    if art.texel_paint {
+    // each texture in its own texels, so sprites draw without the fullscreen paint
+    // pass; video plates are uncooked footage and still keep the look's paint pass.
+    art.saved_paint = scene.look.stylise.paint;
+    if art.texel_paint && !scene.frame.plate.is_some_and(|p| p.active()) {
         scene.look.stylise.paint = None;
     }
     if let Some(p) = resource(world, layouts.lens_flare.as_ref())

@@ -92,8 +92,11 @@ pub(crate) fn mesh_line(art: &ArtFrame, style: &mut og_render::MaterialStyle) {
 pub(crate) struct ArtState {
     /// The project names its look: the defaults apply.
     pub contract: bool,
-    /// Painted 2D ([`texel_paint`]): the frame draws no paint pass.
+    /// Painted 2D ([`texel_paint`]): the frame draws no paint pass on cooked
+    /// 2D sprites alone, but preserves the look's paint pass for video plates.
     pub texel_paint: bool,
+    /// `Stylise.paint` before `texel_paint` cleared it, restored when a flow plate is active.
+    pub saved_paint: Option<og_render::Paint>,
     pub frame: ArtFrame,
     /// A texture's index texture (the cook's `<id>#index`), by the render
     /// handle of the texture; an index texture loaded by its own id maps
