@@ -4696,6 +4696,176 @@ export interface RoadCostDesc {
 }
 
 /**
+ * A band of one terrain measure for site scoring: 1 from `min` to `max`, falling to 0 over `fade` past either end.
+ */
+export interface SiteBand {
+  /** Where the band starts. */
+  readonly min: number;
+  /** Where it ends. */
+  readonly max: number;
+  /**
+   * How far past either end it fades out; 0 is a hard edge.
+   *
+   * @range 0..
+   */
+  readonly fade: number;
+}
+
+/**
+ * Settlement sites chosen from the terrain: every sample scored by the product of its bands, then the best picked no closer than `spacing` to each other, best first (the flatter ground among equal scores). The roads stage joins them with its points.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface SitesDesc {
+  /**
+   * The most sites.
+   *
+   * @default 4
+   */
+  readonly count?: number;
+  /**
+   * The least distance between two sites.
+   *
+   * @default 300
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly spacing?: number;
+  /**
+   * The least score a site may have (0 to 1).
+   *
+   * @default 0.5
+   * @range 0..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly least?: number;
+  /**
+   * Degrees from level of the ground averaged over `flatness`.
+   *
+   * @default { min: 0, max: 0, fade: 0 }
+   */
+  readonly slope?: SiteBand;
+  /**
+   * Metres the ground is averaged over before its slope is read (a settlement's breadth).
+   *
+   * @default 60
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly flatness?: number;
+  /**
+   * The ground's height in metres.
+   *
+   * @default { min: 0, max: 0, fade: 0 }
+   */
+  readonly height?: SiteBand;
+  /**
+   * Metres to the nearest water: a river past the roads stage's `ford` flow, or the sea. With no water every sample is 1e9 m from it.
+   *
+   * @default { min: 0, max: 0, fade: 0 }
+   */
+  readonly water?: SiteBand;
+}
+
+/**
+ * Plots laid along the latest roads stage's roads within `radius` of its sites: rectangles against the road, a drawn frontage set back from its centre line and a drawn depth away from it. A plot is kept when its ground is dry, off every road and earlier plot, and no steeper than `slope`; `level` levels it to its mean height, blending back to the ground over `bank`.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface PlotsDesc {
+  /**
+   * Seeds the drawn widths and depths.
+   *
+   * @default 0
+   */
+  readonly seed?: number;
+  /**
+   * Metres from a site within which its roads take plots.
+   *
+   * @default 120
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly radius?: number;
+  /**
+   * The narrowest frontage along the road.
+   *
+   * @default 9
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly minWidth?: number;
+  /**
+   * The widest frontage.
+   *
+   * @default 16
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly maxWidth?: number;
+  /**
+   * The shallowest depth away from the road.
+   *
+   * @default 14
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly minDepth?: number;
+  /**
+   * The deepest.
+   *
+   * @default 24
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly maxDepth?: number;
+  /**
+   * Metres from the road's centre line to the frontage (more than its half width and shoulder).
+   *
+   * @default 6
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly setback?: number;
+  /**
+   * Metres between two plots along a road.
+   *
+   * @default 2
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly gap?: number;
+  /**
+   * The steepest a plot's ground may be.
+   *
+   * @default 18
+   * @range 0..90
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly slope?: number;
+  /**
+   * Level each plot to its mean height.
+   *
+   * @default true
+   */
+  readonly level?: boolean;
+  /**
+   * Metres a levelled plot blends back to the ground over.
+   *
+   * @default 6
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly bank?: number;
+  /**
+   * The control-map layer the plots paint, over what the biomes painted (0 to 15); absent paints none.
+   *
+   * @default null
+   */
+  readonly layer?: number | null;
+}
+
+/**
  * A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the latest flow stage, the sea from the terrain's sea level.
  *
  * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
@@ -4708,6 +4878,12 @@ export interface RoadsDesc {
    * @unit m (metres)
    */
   readonly points?: readonly Vector2[];
+  /**
+   * Sites chosen from the terrain and joined with the points; absent chooses none.
+   *
+   * @default null
+   */
+  readonly sites?: SitesDesc | null;
   /**
    * Roads given as the points their spline passes through, terrain-local x and z.
    *
@@ -4798,7 +4974,9 @@ export type TerrainStage =
   /** The biome control map, from the latest flow. */
   | ({ readonly kind: "biomes" } & BiomesDesc)
   /** Roads routed over the heights and conformed into them. */
-  | ({ readonly kind: "roads" } & RoadsDesc);
+  | ({ readonly kind: "roads" } & RoadsDesc)
+  /** Plots along the latest roads stage's roads, near its sites. */
+  | ({ readonly kind: "plots" } & PlotsDesc);
 
 /**
  * A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). Each stage is cached by its parameters and its inputs, so editing a late stage re-runs only the stages from it on.
@@ -4888,6 +5066,62 @@ export interface HeightmapResult {
   readonly control: Uint8Array | null;
   /** The roads its roads stages laid, in stage order. */
   readonly roads: readonly TerrainRoad[];
+  /** The sites its roads stages chose, in stage order. */
+  readonly sites: readonly TerrainSite[];
+  /** The plots its plots stages laid. */
+  readonly plots: readonly TerrainPlot[];
+}
+
+/** A settlement site a roads stage chose. */
+export interface TerrainSite {
+  /**
+   * Terrain-local x and z (a Vector2's y is z).
+   *
+   * @unit m (metres)
+   */
+  readonly position: Vector2;
+  /** Its score, 0 to 1. */
+  readonly score: number;
+}
+
+/**
+ * A plot a plots stage laid: the ground a building, a yard or placement fills. Terrain-local metres.
+ */
+export interface TerrainPlot {
+  /**
+   * Four corners, x and z (a Vector2's y is z), counter-clockwise seen from above; footprint[0] → footprint[1] is the frontage on the road.
+   *
+   * @unit m (metres)
+   */
+  readonly footprint: readonly Vector2[];
+  /**
+   * The ground's mean height inside it (its pad's height when levelled).
+   *
+   * @unit m (metres)
+   */
+  readonly height: number;
+  /**
+   * The ground's lowest height inside it.
+   *
+   * @unit m (metres)
+   */
+  readonly minHeight: number;
+  /**
+   * The ground's highest height inside it.
+   *
+   * @unit m (metres)
+   */
+  readonly maxHeight: number;
+  /**
+   * The ground's slope inside it (a least-squares plane).
+   *
+   * @unit deg (degrees: a field of view (the full angle), a slope, the sky's angles (the sun's path, disc sizes, the aurora), camera roll, and the angles of post effects, styles and the art contract)
+   */
+  readonly slope: number;
+  /** The site it belongs to: an index into HeightmapResult.sites. */
+  readonly site: number;
+  /** The road it fronts: an index into HeightmapResult.roads. */
+  readonly road: number;
 }
 
 /**

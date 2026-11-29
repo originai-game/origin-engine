@@ -13,6 +13,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | Field | Type | Default | Range | Unit | Notes | Doc |
 |---|---|---|---|---|---|---|
 | `points` | `readonly Vector2[]` | `[]` | — | `m` | — | Places to join, terrain-local x and z metres (a Vector2's y is z). |
+| `sites` | `SitesDesc \| null` | `null` | — | — | — | Sites chosen from the terrain and joined with the points; absent chooses none. |
 | `paths` | `readonly (readonly Vector2[])[]` | `[]` | — | `m` | — | Roads given as the points their spline passes through, terrain-local x and z. |
 | `cost` | `RoadCostDesc` | `{}` | — | — | — | What routing costs. |
 | `loops` | `number` | `0` | 0 … 8 | `ratio` | — | Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree). |
@@ -30,6 +31,8 @@ pub struct RoadsDesc {
     /// Places to join, terrain-local x and z metres (a Vector2's y is z).
     #[og::unit(m)]
     pub points: List<Vector2>,
+    /// Sites chosen from the terrain and joined with the points; absent chooses none.
+    pub sites: Option<SitesDesc>,
     /// Roads given as the points their spline passes through, terrain-local x and z.
     #[og::unit(m)]
     pub paths: List<List<Vector2>>,
@@ -63,4 +66,4 @@ pub struct RoadsDesc {
 }
 ```
 
-<sub>Module `procgen` line 1208</sub>
+<sub>Module `procgen` line 1307</sub>

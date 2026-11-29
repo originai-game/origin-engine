@@ -83,10 +83,15 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`PreserveDesc`](procgen/type-PreserveDesc.md) | desc struct |  | Blends the heights back toward the source's: by the preserve weights given beside the desc (columns × rows in 0..1: 0 free, 1 the source's exact bits) and fully within `border` samples of the edge. |
 | [`BiomesDesc`](procgen/type-BiomesDesc.md) | desc struct |  | The biome control map: moisture, then each rule's weight on its layer's channel (the most any rule gives). |
 | [`RoadCostDesc`](procgen/type-RoadCostDesc.md) | desc struct |  | What a road costs to route: a move steeper than `grade` is never taken, so a climb goes across the slope and up a narrow valley as switchbacks; fordable water costs more per metre; water too deep to … |
+| [`SiteBand`](procgen/type-SiteBand.md) | struct |  | A band of one terrain measure for site scoring: 1 from `min` to `max`, falling to 0 over `fade` past either end. |
+| [`SitesDesc`](procgen/type-SitesDesc.md) | desc struct |  | Settlement sites chosen from the terrain: every sample scored by the product of its bands, then the best picked no closer than `spacing` to each other, best first (the flatter ground among equal scor… |
+| [`PlotsDesc`](procgen/type-PlotsDesc.md) | desc struct |  | Plots laid along the latest roads stage's roads within `radius` of its sites: rectangles against the road, a drawn frontage set back from its centre line and a drawn depth away from it. |
 | [`RoadsDesc`](procgen/type-RoadsDesc.md) | desc struct |  | A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are gi… |
 | [`TerrainStage`](procgen/type-TerrainStage.md) | union |  | One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote. |
 | [`TerrainDesc`](procgen/type-TerrainDesc.md) | desc struct |  | A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). |
 | [`HeightmapResult`](procgen/type-HeightmapResult.md) | struct |  | Generated procedural heightfield and optional biome control map, ready for og.terrain.create. |
+| [`TerrainSite`](procgen/type-TerrainSite.md) | struct |  | A settlement site a roads stage chose. |
+| [`TerrainPlot`](procgen/type-TerrainPlot.md) | struct |  | A plot a plots stage laid: the ground a building, a yard or placement fills. |
 | [`TerrainRoad`](procgen/type-TerrainRoad.md) | struct |  | A road a roads stage laid, in terrain-local metres. |
 | [`og.procgen.heightmap`](procgen/fn-heightmap.md) | function | `(desc?: TerrainDesc, heights?: Float32Array \| null, preserve?: Float32Array \| null): Result<HeightmapResult>` | Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create). |
 | [`TerrainVolumeKind`](procgen/type-TerrainVolumeKind.md) | enum |  | What a terrain volume does to the ground. |

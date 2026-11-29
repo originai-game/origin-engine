@@ -1205,12 +1205,113 @@ pub struct RoadCostDesc {
     pub bridgeCost: f32,
 }
 
+/// A band of one terrain measure for site scoring: 1 from `min` to `max`, falling to 0 over `fade` past either end.
+pub struct SiteBand {
+    /// Where the band starts.
+    pub min: f32,
+    /// Where it ends.
+    pub max: f32,
+    /// How far past either end it fades out; 0 is a hard edge.
+    #[og::min(0)]
+    pub fade: f32,
+}
+
+/// Settlement sites chosen from the terrain: every sample scored by the product of its bands, then the best picked no closer than `spacing` to each other, best first (the flatter ground among equal scores). The roads stage joins them with its points.
+#[og::desc]
+pub struct SitesDesc {
+    /// The most sites.
+    #[og::default(4)]
+    pub count: u32,
+    /// The least distance between two sites.
+    #[og::default(300)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub spacing: f32,
+    /// The least score a site may have (0 to 1).
+    #[og::default(0.5)]
+    #[og::min(0)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub least: f32,
+    /// Degrees from level of the ground averaged over `flatness`.
+    pub slope: SiteBand,
+    /// Metres the ground is averaged over before its slope is read (a settlement's breadth).
+    #[og::default(60)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub flatness: f32,
+    /// The ground's height in metres.
+    pub height: SiteBand,
+    /// Metres to the nearest water: a river past the roads stage's `ford` flow, or the sea. With no water every sample is 1e9 m from it.
+    pub water: SiteBand,
+}
+
+/// Plots laid along the latest roads stage's roads within `radius` of its sites: rectangles against the road, a drawn frontage set back from its centre line and a drawn depth away from it. A plot is kept when its ground is dry, off every road and earlier plot, and no steeper than `slope`; `level` levels it to its mean height, blending back to the ground over `bank`.
+#[og::desc]
+pub struct PlotsDesc {
+    /// Seeds the drawn widths and depths.
+    pub seed: u32,
+    /// Metres from a site within which its roads take plots.
+    #[og::default(120)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub radius: f32,
+    /// The narrowest frontage along the road.
+    #[og::default(9)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub minWidth: f32,
+    /// The widest frontage.
+    #[og::default(16)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub maxWidth: f32,
+    /// The shallowest depth away from the road.
+    #[og::default(14)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub minDepth: f32,
+    /// The deepest.
+    #[og::default(24)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub maxDepth: f32,
+    /// Metres from the road's centre line to the frontage (more than its half width and shoulder).
+    #[og::default(6)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub setback: f32,
+    /// Metres between two plots along a road.
+    #[og::default(2)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub gap: f32,
+    /// The steepest a plot's ground may be.
+    #[og::default(18)]
+    #[og::min(0)]
+    #[og::max(90)]
+    #[og::unit(deg)]
+    pub slope: f32,
+    /// Level each plot to its mean height.
+    #[og::default(true)]
+    pub level: bool,
+    /// Metres a levelled plot blends back to the ground over.
+    #[og::default(6)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub bank: f32,
+    /// The control-map layer the plots paint, over what the biomes painted (0 to 15); absent paints none.
+    pub layer: Option<u32>,
+}
+
 /// A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the latest flow stage, the sea from the terrain's sea level.
 #[og::desc]
 pub struct RoadsDesc {
     /// Places to join, terrain-local x and z metres (a Vector2's y is z).
     #[og::unit(m)]
     pub points: List<Vector2>,
+    /// Sites chosen from the terrain and joined with the points; absent chooses none.
+    pub sites: Option<SitesDesc>,
     /// Roads given as the points their spline passes through, terrain-local x and z.
     #[og::unit(m)]
     pub paths: List<List<Vector2>>,
@@ -1268,6 +1369,8 @@ pub enum TerrainStage {
     biomes(BiomesDesc),
     /// Roads routed over the heights and conformed into them.
     roads(RoadsDesc),
+    /// Plots along the latest roads stage's roads, near its sites.
+    plots(PlotsDesc),
 }
 
 /// A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). Each stage is cached by its parameters and its inputs, so editing a late stage re-runs only the stages from it on.
@@ -1320,6 +1423,42 @@ pub struct HeightmapResult {
     pub control: Option<Uint8Array>,
     /// The roads its roads stages laid, in stage order.
     pub roads: List<TerrainRoad>,
+    /// The sites its roads stages chose, in stage order.
+    pub sites: List<TerrainSite>,
+    /// The plots its plots stages laid.
+    pub plots: List<TerrainPlot>,
+}
+
+/// A settlement site a roads stage chose.
+pub struct TerrainSite {
+    /// Terrain-local x and z (a Vector2's y is z).
+    #[og::unit(m)]
+    pub position: Vector2,
+    /// Its score, 0 to 1.
+    pub score: f32,
+}
+
+/// A plot a plots stage laid: the ground a building, a yard or placement fills. Terrain-local metres.
+pub struct TerrainPlot {
+    /// Four corners, x and z (a Vector2's y is z), counter-clockwise seen from above; footprint[0] → footprint[1] is the frontage on the road.
+    #[og::unit(m)]
+    pub footprint: List<Vector2>,
+    /// The ground's mean height inside it (its pad's height when levelled).
+    #[og::unit(m)]
+    pub height: f32,
+    /// The ground's lowest height inside it.
+    #[og::unit(m)]
+    pub minHeight: f32,
+    /// The ground's highest height inside it.
+    #[og::unit(m)]
+    pub maxHeight: f32,
+    /// The ground's slope inside it (a least-squares plane).
+    #[og::unit(deg)]
+    pub slope: f32,
+    /// The site it belongs to: an index into HeightmapResult.sites.
+    pub site: u32,
+    /// The road it fronts: an index into HeightmapResult.roads.
+    pub road: u32,
 }
 
 /// A road a roads stage laid, in terrain-local metres. A linear og.path through its stations is the road as conformed: hand it to og.procgen.splineRibbon for its surface and splineAlong for its posts and lamps.

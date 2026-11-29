@@ -25,4 +25,4 @@ pub enum SplineHeight {
 }
 ```
 
-<sub>Module `procgen` line 1467</sub>
+<sub>Module `procgen` line 1606</sub>

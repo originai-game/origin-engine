@@ -3833,10 +3833,15 @@
         "PreserveDesc",
         "BiomesDesc",
         "RoadCostDesc",
+        "SiteBand",
+        "SitesDesc",
+        "PlotsDesc",
         "RoadsDesc",
         "TerrainStage",
         "TerrainDesc",
         "HeightmapResult",
+        "TerrainSite",
+        "TerrainPlot",
         "TerrainRoad",
         "TerrainVolumeKind",
         "TerrainVolume",
@@ -22556,6 +22561,197 @@
       },
       "additionalProperties": false
     },
+    "SiteBand": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A band of one terrain measure for site scoring: 1 from `min` to `max`, falling to 0 over `fade` past either end.",
+      "type": "object",
+      "properties": {
+        "min": {
+          "type": "number",
+          "description": "Where the band starts."
+        },
+        "max": {
+          "type": "number",
+          "description": "Where it ends."
+        },
+        "fade": {
+          "type": "number",
+          "description": "How far past either end it fades out; 0 is a hard edge.",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "min",
+        "max",
+        "fade"
+      ],
+      "additionalProperties": false
+    },
+    "SitesDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Settlement sites chosen from the terrain: every sample scored by the product of its bands, then the best picked no closer than `spacing` to each other, best first (the flatter ground among equal scores). The roads stage joins them with its points.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The most sites.",
+          "default": 4
+        },
+        "spacing": {
+          "type": "number",
+          "description": "The least distance between two sites.",
+          "default": 300,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "least": {
+          "type": "number",
+          "description": "The least score a site may have (0 to 1).",
+          "default": 0.5,
+          "minimum": 0,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        },
+        "slope": {
+          "$ref": "#/$defs/SiteBand",
+          "description": "Degrees from level of the ground averaged over `flatness`.",
+          "default": {
+            "min": 0,
+            "max": 0,
+            "fade": 0
+          }
+        },
+        "flatness": {
+          "type": "number",
+          "description": "Metres the ground is averaged over before its slope is read (a settlement's breadth).",
+          "default": 60,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "height": {
+          "$ref": "#/$defs/SiteBand",
+          "description": "The ground's height in metres.",
+          "default": {
+            "min": 0,
+            "max": 0,
+            "fade": 0
+          }
+        },
+        "water": {
+          "$ref": "#/$defs/SiteBand",
+          "description": "Metres to the nearest water: a river past the roads stage's `ford` flow, or the sea. With no water every sample is 1e9 m from it.",
+          "default": {
+            "min": 0,
+            "max": 0,
+            "fade": 0
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "PlotsDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "Plots laid along the latest roads stage's roads within `radius` of its sites: rectangles against the road, a drawn frontage set back from its centre line and a drawn depth away from it. A plot is kept when its ground is dry, off every road and earlier plot, and no steeper than `slope`; `level` levels it to its mean height, blending back to the ground over `bank`.",
+      "type": "object",
+      "properties": {
+        "seed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Seeds the drawn widths and depths.",
+          "default": 0
+        },
+        "radius": {
+          "type": "number",
+          "description": "Metres from a site within which its roads take plots.",
+          "default": 120,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "minWidth": {
+          "type": "number",
+          "description": "The narrowest frontage along the road.",
+          "default": 9,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "maxWidth": {
+          "type": "number",
+          "description": "The widest frontage.",
+          "default": 16,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "minDepth": {
+          "type": "number",
+          "description": "The shallowest depth away from the road.",
+          "default": 14,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "maxDepth": {
+          "type": "number",
+          "description": "The deepest.",
+          "default": 24,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "setback": {
+          "type": "number",
+          "description": "Metres from the road's centre line to the frontage (more than its half width and shoulder).",
+          "default": 6,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "gap": {
+          "type": "number",
+          "description": "Metres between two plots along a road.",
+          "default": 2,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "slope": {
+          "type": "number",
+          "description": "The steepest a plot's ground may be.",
+          "default": 18,
+          "minimum": 0,
+          "maximum": 90,
+          "x-og-unit": "deg"
+        },
+        "level": {
+          "type": "boolean",
+          "description": "Level each plot to its mean height.",
+          "default": true
+        },
+        "bank": {
+          "type": "number",
+          "description": "Metres a levelled plot blends back to the ground over.",
+          "default": 6,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The control-map layer the plots paint, over what the biomes painted (0 to 15); absent paints none.",
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
     "RoadsDesc": {
       "x-og-kind": "desc",
       "x-og-module": "procgen",
@@ -22570,6 +22766,18 @@
           "description": "Places to join, terrain-local x and z metres (a Vector2's y is z).",
           "default": [],
           "x-og-unit": "m"
+        },
+        "sites": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SitesDesc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Sites chosen from the terrain and joined with the points; absent chooses none.",
+          "default": null
         },
         "paths": {
           "type": "array",
@@ -22979,6 +23187,18 @@
               "default": [],
               "x-og-unit": "m"
             },
+            "sites": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/SitesDesc"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Sites chosen from the terrain and joined with the points; absent chooses none.",
+              "default": null
+            },
             "paths": {
               "type": "array",
               "items": {
@@ -23055,6 +23275,110 @@
           ],
           "additionalProperties": false,
           "x-og-payload": "RoadsDesc"
+        },
+        {
+          "description": "Plots along the latest roads stage's roads, near its sites.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "plots"
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "Seeds the drawn widths and depths.",
+              "default": 0
+            },
+            "radius": {
+              "type": "number",
+              "description": "Metres from a site within which its roads take plots.",
+              "default": 120,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "minWidth": {
+              "type": "number",
+              "description": "The narrowest frontage along the road.",
+              "default": 9,
+              "minimum": 0.001,
+              "x-og-unit": "m"
+            },
+            "maxWidth": {
+              "type": "number",
+              "description": "The widest frontage.",
+              "default": 16,
+              "minimum": 0.001,
+              "x-og-unit": "m"
+            },
+            "minDepth": {
+              "type": "number",
+              "description": "The shallowest depth away from the road.",
+              "default": 14,
+              "minimum": 0.001,
+              "x-og-unit": "m"
+            },
+            "maxDepth": {
+              "type": "number",
+              "description": "The deepest.",
+              "default": 24,
+              "minimum": 0.001,
+              "x-og-unit": "m"
+            },
+            "setback": {
+              "type": "number",
+              "description": "Metres from the road's centre line to the frontage (more than its half width and shoulder).",
+              "default": 6,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "gap": {
+              "type": "number",
+              "description": "Metres between two plots along a road.",
+              "default": 2,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "slope": {
+              "type": "number",
+              "description": "The steepest a plot's ground may be.",
+              "default": 18,
+              "minimum": 0,
+              "maximum": 90,
+              "x-og-unit": "deg"
+            },
+            "level": {
+              "type": "boolean",
+              "description": "Level each plot to its mean height.",
+              "default": true
+            },
+            "bank": {
+              "type": "number",
+              "description": "Metres a levelled plot blends back to the ground over.",
+              "default": 6,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "layer": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The control-map layer the plots paint, over what the biomes painted (0 to 15); absent paints none.",
+              "default": null
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "PlotsDesc"
         }
       ]
     },
@@ -23194,6 +23518,20 @@
             "$ref": "#/$defs/TerrainRoad"
           },
           "description": "The roads its roads stages laid, in stage order."
+        },
+        "sites": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TerrainSite"
+          },
+          "description": "The sites its roads stages chose, in stage order."
+        },
+        "plots": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TerrainPlot"
+          },
+          "description": "The plots its plots stages laid."
         }
       },
       "required": [
@@ -23204,7 +23542,89 @@
         "riverLength",
         "heights",
         "control",
-        "roads"
+        "roads",
+        "sites",
+        "plots"
+      ],
+      "additionalProperties": false
+    },
+    "TerrainSite": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A settlement site a roads stage chose.",
+      "type": "object",
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/Vector2",
+          "description": "Terrain-local x and z (a Vector2's y is z).",
+          "x-og-unit": "m"
+        },
+        "score": {
+          "type": "number",
+          "description": "Its score, 0 to 1."
+        }
+      },
+      "required": [
+        "position",
+        "score"
+      ],
+      "additionalProperties": false
+    },
+    "TerrainPlot": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A plot a plots stage laid: the ground a building, a yard or placement fills. Terrain-local metres.",
+      "type": "object",
+      "properties": {
+        "footprint": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "Four corners, x and z (a Vector2's y is z), counter-clockwise seen from above; footprint[0] → footprint[1] is the frontage on the road.",
+          "x-og-unit": "m"
+        },
+        "height": {
+          "type": "number",
+          "description": "The ground's mean height inside it (its pad's height when levelled).",
+          "x-og-unit": "m"
+        },
+        "minHeight": {
+          "type": "number",
+          "description": "The ground's lowest height inside it.",
+          "x-og-unit": "m"
+        },
+        "maxHeight": {
+          "type": "number",
+          "description": "The ground's highest height inside it.",
+          "x-og-unit": "m"
+        },
+        "slope": {
+          "type": "number",
+          "description": "The ground's slope inside it (a least-squares plane).",
+          "x-og-unit": "deg"
+        },
+        "site": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The site it belongs to: an index into HeightmapResult.sites."
+        },
+        "road": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The road it fronts: an index into HeightmapResult.roads."
+        }
+      },
+      "required": [
+        "footprint",
+        "height",
+        "minHeight",
+        "maxHeight",
+        "slope",
+        "site",
+        "road"
       ],
       "additionalProperties": false
     },

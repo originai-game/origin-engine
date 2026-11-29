@@ -580,6 +580,22 @@ pub fn terrain_recipe(
             },
             wire::TerrainStage::Roads(r) => Step::Roads {
                 roads: og_worldgen::road::Roads {
+                    sites: r.sites.as_ref().map(|t| {
+                        let band = |b: &wire::SiteBand| og_worldgen::place::Band {
+                            min: b.min,
+                            max: b.max,
+                            fade: b.fade,
+                        };
+                        og_worldgen::settle::Sites {
+                            count: t.count,
+                            spacing: t.spacing,
+                            least: t.least,
+                            slope: band(&t.slope),
+                            flatness: t.flatness,
+                            height: band(&t.height),
+                            water: band(&t.water),
+                        }
+                    }),
                     points: r
                         .points
                         .iter()
@@ -614,6 +630,20 @@ pub fn terrain_recipe(
                     smooth: r.smooth,
                 },
                 layer: r.layer,
+            },
+            wire::TerrainStage::Plots(p) => Step::Plots {
+                plots: og_worldgen::settle::Plots {
+                    seed: p.seed,
+                    radius: p.radius,
+                    width: [p.min_width, p.max_width],
+                    depth: [p.min_depth, p.max_depth],
+                    setback: p.setback,
+                    gap: p.gap,
+                    slope: p.slope,
+                    level: p.level,
+                    bank: p.bank,
+                },
+                layer: p.layer,
             },
             wire::TerrainStage::Biomes(b) => Step::Biomes {
                 moisture: Moisture {
@@ -681,6 +711,15 @@ pub fn og_procgen_heightmap(
         heights: out.heights,
         control: out.control,
         roads: out.roads.iter().map(terrain_road).collect(),
+        sites: out
+            .sites
+            .iter()
+            .map(|s| wire::TerrainSite {
+                position: Vec2::new(s[0], s[1]),
+                score: s[2],
+            })
+            .collect(),
+        plots: out.plots.iter().map(terrain_plot).collect(),
     })
 }
 
@@ -1502,5 +1541,18 @@ pub fn terrain_road(r: &og_worldgen::terrain::Road) -> wire::TerrainRoad {
         distances: r.stations.iter().map(|s| s[3]).collect(),
         bridges: range(&r.bridges),
         fords: range(&r.fords),
+    }
+}
+
+/// A laid plot on the wire.
+pub fn terrain_plot(p: &og_worldgen::terrain::Plot) -> wire::TerrainPlot {
+    wire::TerrainPlot {
+        footprint: p.footprint.iter().map(|q| Vec2::new(q[0], q[1])).collect(),
+        height: p.height,
+        min_height: p.low,
+        max_height: p.high,
+        slope: p.slope,
+        site: p.site,
+        road: p.road,
     }
 }

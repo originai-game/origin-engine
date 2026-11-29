@@ -7234,10 +7234,370 @@ pub mod procgen {
         }
     }
 
+    /// `SiteBand`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SiteBand {
+        pub min: f32,
+        pub max: f32,
+        pub fade: f32,
+    }
+
+    impl Default for SiteBand {
+        fn default() -> Self {
+            Self {
+                min: Default::default(),
+                max: Default::default(),
+                fade: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for SiteBand {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                min: field(o, "min", d.min)?,
+                max: field(o, "max", d.max)?,
+                fade: field(o, "fade", d.fade)?,
+            })
+        }
+    }
+
+    impl FromWire for SiteBand {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "min" => out.min = wire_field_over(r, "min", out.min)?,
+                    "max" => out.max = wire_field_over(r, "max", out.max)?,
+                    "fade" => out.fade = wire_field_over(r, "fade", out.fade)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl SiteBand {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("min");
+            self.min.to_wire(w);
+            n += 1;
+            w.write_key("max");
+            self.max.to_wire(w);
+            n += 1;
+            w.write_key("fade");
+            self.fade.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for SiteBand {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for SiteBand {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("min".into(), self.min.to_json());
+            o.insert("max".into(), self.max.to_json());
+            o.insert("fade".into(), self.fade.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `SitesDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct SitesDesc {
+        pub count: u32,
+        pub spacing: f32,
+        pub least: f32,
+        pub slope: SiteBand,
+        pub flatness: f32,
+        pub height: SiteBand,
+        pub water: SiteBand,
+    }
+
+    impl Default for SitesDesc {
+        fn default() -> Self {
+            Self {
+                count: 4,
+                spacing: 300.0_f32,
+                least: 0.5_f32,
+                slope: Default::default(),
+                flatness: 60.0_f32,
+                height: Default::default(),
+                water: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for SitesDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                count: field(o, "count", d.count)?,
+                spacing: field(o, "spacing", d.spacing)?,
+                least: field(o, "least", d.least)?,
+                slope: field(o, "slope", d.slope)?,
+                flatness: field(o, "flatness", d.flatness)?,
+                height: field(o, "height", d.height)?,
+                water: field(o, "water", d.water)?,
+            })
+        }
+    }
+
+    impl FromWire for SitesDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "count" => out.count = wire_field_over(r, "count", out.count)?,
+                    "spacing" => out.spacing = wire_field_over(r, "spacing", out.spacing)?,
+                    "least" => out.least = wire_field_over(r, "least", out.least)?,
+                    "slope" => out.slope = wire_field_over(r, "slope", out.slope)?,
+                    "flatness" => out.flatness = wire_field_over(r, "flatness", out.flatness)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "water" => out.water = wire_field_over(r, "water", out.water)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl SitesDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("count");
+            self.count.to_wire(w);
+            n += 1;
+            w.write_key("spacing");
+            self.spacing.to_wire(w);
+            n += 1;
+            w.write_key("least");
+            self.least.to_wire(w);
+            n += 1;
+            w.write_key("slope");
+            self.slope.to_wire(w);
+            n += 1;
+            w.write_key("flatness");
+            self.flatness.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("water");
+            self.water.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for SitesDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for SitesDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("count".into(), self.count.to_json());
+            o.insert("spacing".into(), self.spacing.to_json());
+            o.insert("least".into(), self.least.to_json());
+            o.insert("slope".into(), self.slope.to_json());
+            o.insert("flatness".into(), self.flatness.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("water".into(), self.water.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `PlotsDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlotsDesc {
+        pub seed: u32,
+        pub radius: f32,
+        pub min_width: f32,
+        pub max_width: f32,
+        pub min_depth: f32,
+        pub max_depth: f32,
+        pub setback: f32,
+        pub gap: f32,
+        pub slope: f32,
+        pub level: bool,
+        pub bank: f32,
+        pub layer: Option<u32>,
+    }
+
+    impl Default for PlotsDesc {
+        fn default() -> Self {
+            Self {
+                seed: Default::default(),
+                radius: 120.0_f32,
+                min_width: 9.0_f32,
+                max_width: 16.0_f32,
+                min_depth: 14.0_f32,
+                max_depth: 24.0_f32,
+                setback: 6.0_f32,
+                gap: 2.0_f32,
+                slope: 18.0_f32,
+                level: true,
+                bank: 6.0_f32,
+                layer: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlotsDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                seed: field(o, "seed", d.seed)?,
+                radius: field(o, "radius", d.radius)?,
+                min_width: field(o, "minWidth", d.min_width)?,
+                max_width: field(o, "maxWidth", d.max_width)?,
+                min_depth: field(o, "minDepth", d.min_depth)?,
+                max_depth: field(o, "maxDepth", d.max_depth)?,
+                setback: field(o, "setback", d.setback)?,
+                gap: field(o, "gap", d.gap)?,
+                slope: field(o, "slope", d.slope)?,
+                level: field(o, "level", d.level)?,
+                bank: field(o, "bank", d.bank)?,
+                layer: field(o, "layer", d.layer)?,
+            })
+        }
+    }
+
+    impl FromWire for PlotsDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
+                    "radius" => out.radius = wire_field_over(r, "radius", out.radius)?,
+                    "minWidth" => out.min_width = wire_field_over(r, "minWidth", out.min_width)?,
+                    "maxWidth" => out.max_width = wire_field_over(r, "maxWidth", out.max_width)?,
+                    "minDepth" => out.min_depth = wire_field_over(r, "minDepth", out.min_depth)?,
+                    "maxDepth" => out.max_depth = wire_field_over(r, "maxDepth", out.max_depth)?,
+                    "setback" => out.setback = wire_field_over(r, "setback", out.setback)?,
+                    "gap" => out.gap = wire_field_over(r, "gap", out.gap)?,
+                    "slope" => out.slope = wire_field_over(r, "slope", out.slope)?,
+                    "level" => out.level = wire_field_over(r, "level", out.level)?,
+                    "bank" => out.bank = wire_field_over(r, "bank", out.bank)?,
+                    "layer" => out.layer = wire_field_over(r, "layer", out.layer)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlotsDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("seed");
+            self.seed.to_wire(w);
+            n += 1;
+            w.write_key("radius");
+            self.radius.to_wire(w);
+            n += 1;
+            w.write_key("minWidth");
+            self.min_width.to_wire(w);
+            n += 1;
+            w.write_key("maxWidth");
+            self.max_width.to_wire(w);
+            n += 1;
+            w.write_key("minDepth");
+            self.min_depth.to_wire(w);
+            n += 1;
+            w.write_key("maxDepth");
+            self.max_depth.to_wire(w);
+            n += 1;
+            w.write_key("setback");
+            self.setback.to_wire(w);
+            n += 1;
+            w.write_key("gap");
+            self.gap.to_wire(w);
+            n += 1;
+            w.write_key("slope");
+            self.slope.to_wire(w);
+            n += 1;
+            w.write_key("level");
+            self.level.to_wire(w);
+            n += 1;
+            w.write_key("bank");
+            self.bank.to_wire(w);
+            n += 1;
+            w.write_key("layer");
+            self.layer.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlotsDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlotsDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("seed".into(), self.seed.to_json());
+            o.insert("radius".into(), self.radius.to_json());
+            o.insert("minWidth".into(), self.min_width.to_json());
+            o.insert("maxWidth".into(), self.max_width.to_json());
+            o.insert("minDepth".into(), self.min_depth.to_json());
+            o.insert("maxDepth".into(), self.max_depth.to_json());
+            o.insert("setback".into(), self.setback.to_json());
+            o.insert("gap".into(), self.gap.to_json());
+            o.insert("slope".into(), self.slope.to_json());
+            o.insert("level".into(), self.level.to_json());
+            o.insert("bank".into(), self.bank.to_json());
+            o.insert("layer".into(), self.layer.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `RoadsDesc`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct RoadsDesc {
         pub points: Vec<Vec2>,
+        pub sites: Option<SitesDesc>,
         pub paths: Vec<Vec<Vec2>>,
         pub cost: RoadCostDesc,
         pub loops: f32,
@@ -7253,6 +7613,7 @@ pub mod procgen {
         fn default() -> Self {
             Self {
                 points: Default::default(),
+                sites: Default::default(),
                 paths: Default::default(),
                 cost: Default::default(),
                 loops: Default::default(),
@@ -7274,6 +7635,7 @@ pub mod procgen {
             let o = object(v)?;
             Ok(Self {
                 points: field(o, "points", d.points)?,
+                sites: field(o, "sites", d.sites)?,
                 paths: field(o, "paths", d.paths)?,
                 cost: field(o, "cost", d.cost)?,
                 loops: field(o, "loops", d.loops)?,
@@ -7296,6 +7658,7 @@ pub mod procgen {
             for _ in 0..count {
                 match r.read_key()? {
                     "points" => out.points = wire_field_over(r, "points", out.points)?,
+                    "sites" => out.sites = wire_field_over(r, "sites", out.sites)?,
                     "paths" => out.paths = wire_field_over(r, "paths", out.paths)?,
                     "cost" => out.cost = wire_field_over(r, "cost", out.cost)?,
                     "loops" => out.loops = wire_field_over(r, "loops", out.loops)?,
@@ -7318,6 +7681,9 @@ pub mod procgen {
             let mut n = 0u32;
             w.write_key("points");
             self.points.to_wire(w);
+            n += 1;
+            w.write_key("sites");
+            self.sites.to_wire(w);
             n += 1;
             w.write_key("paths");
             self.paths.to_wire(w);
@@ -7362,6 +7728,7 @@ pub mod procgen {
         fn to_json(&self) -> Value {
             let mut o = Map::new();
             o.insert("points".into(), self.points.to_json());
+            o.insert("sites".into(), self.sites.to_json());
             o.insert("paths".into(), self.paths.to_json());
             o.insert("cost".into(), self.cost.to_json());
             o.insert("loops".into(), self.loops.to_json());
@@ -7389,6 +7756,7 @@ pub mod procgen {
         Preserve(PreserveDesc),
         Biomes(BiomesDesc),
         Roads(RoadsDesc),
+        Plots(PlotsDesc),
     }
 
     impl Default for TerrainStage {
@@ -7400,7 +7768,7 @@ pub mod procgen {
     impl TerrainStage {
         /// The tag key and the cases' tags, in order.
         pub const TAG: &'static str = "kind";
-        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "rivers", "clamp", "channels", "preserve", "biomes", "roads"];
+        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "rivers", "clamp", "channels", "preserve", "biomes", "roads", "plots"];
         /// This case's tag.
         pub fn tag(&self) -> &'static str {
             match self {
@@ -7415,6 +7783,7 @@ pub mod procgen {
                 Self::Preserve(_) => "preserve",
                 Self::Biomes(_) => "biomes",
                 Self::Roads(_) => "roads",
+                Self::Plots(_) => "plots",
             }
         }
     }
@@ -7438,6 +7807,7 @@ pub mod procgen {
                 "preserve" => Self::Preserve(PreserveDesc::from_json(v)?),
                 "biomes" => Self::Biomes(BiomesDesc::from_json(v)?),
                 "roads" => Self::Roads(RoadsDesc::from_json(v)?),
+                "plots" => Self::Plots(PlotsDesc::from_json(v)?),
                 t => return Err(at(Self::TAG, unknown_variant("TerrainStage", t, Self::TAGS))),
             })
         }
@@ -7461,6 +7831,7 @@ pub mod procgen {
                 "preserve" => Self::Preserve(PreserveDesc::from_wire(r)?),
                 "biomes" => Self::Biomes(BiomesDesc::from_wire(r)?),
                 "roads" => Self::Roads(RoadsDesc::from_wire(r)?),
+                "plots" => Self::Plots(PlotsDesc::from_wire(r)?),
                 t => return Err(at(Self::TAG, wire_unknown_variant("TerrainStage", t, Self::TAGS))),
             })
         }
@@ -7481,6 +7852,7 @@ pub mod procgen {
                 Self::Preserve(p) => p.write_wire_fields(w),
                 Self::Biomes(p) => p.write_wire_fields(w),
                 Self::Roads(p) => p.write_wire_fields(w),
+                Self::Plots(p) => p.write_wire_fields(w),
             };
             w.write_key(Self::TAG);
             w.write_str(self.tag());
@@ -7502,6 +7874,7 @@ pub mod procgen {
                 Self::Preserve(p) => p.to_json(),
                 Self::Biomes(p) => p.to_json(),
                 Self::Roads(p) => p.to_json(),
+                Self::Plots(p) => p.to_json(),
             };
             if let Value::Object(o) = &mut v {
                 o.insert(Self::TAG.into(), Value::String(self.tag().into()));
@@ -7638,6 +8011,8 @@ pub mod procgen {
         pub heights: Vec<f32>,
         pub control: Option<Vec<u8>>,
         pub roads: Vec<TerrainRoad>,
+        pub sites: Vec<TerrainSite>,
+        pub plots: Vec<TerrainPlot>,
     }
 
     impl Default for HeightmapResult {
@@ -7651,6 +8026,8 @@ pub mod procgen {
                 heights: Default::default(),
                 control: Default::default(),
                 roads: Default::default(),
+                sites: Default::default(),
+                plots: Default::default(),
             }
         }
     }
@@ -7670,6 +8047,8 @@ pub mod procgen {
                 heights: field(o, "heights", d.heights)?,
                 control: field(o, "control", d.control)?,
                 roads: field(o, "roads", d.roads)?,
+                sites: field(o, "sites", d.sites)?,
+                plots: field(o, "plots", d.plots)?,
             })
         }
     }
@@ -7690,6 +8069,8 @@ pub mod procgen {
                     "heights" => out.heights = wire_field_over(r, "heights", out.heights)?,
                     "control" => out.control = wire_field_over(r, "control", out.control)?,
                     "roads" => out.roads = wire_field_over(r, "roads", out.roads)?,
+                    "sites" => out.sites = wire_field_over(r, "sites", out.sites)?,
+                    "plots" => out.plots = wire_field_over(r, "plots", out.plots)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -7725,6 +8106,12 @@ pub mod procgen {
             w.write_key("roads");
             self.roads.to_wire(w);
             n += 1;
+            w.write_key("sites");
+            self.sites.to_wire(w);
+            n += 1;
+            w.write_key("plots");
+            self.plots.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -7748,6 +8135,202 @@ pub mod procgen {
             o.insert("heights".into(), self.heights.to_json());
             o.insert("control".into(), self.control.to_json());
             o.insert("roads".into(), self.roads.to_json());
+            o.insert("sites".into(), self.sites.to_json());
+            o.insert("plots".into(), self.plots.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerrainSite`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainSite {
+        pub position: Vec2,
+        pub score: f32,
+    }
+
+    impl Default for TerrainSite {
+        fn default() -> Self {
+            Self {
+                position: Default::default(),
+                score: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for TerrainSite {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                position: field(o, "position", d.position)?,
+                score: field(o, "score", d.score)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainSite {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "position" => out.position = wire_field_over(r, "position", out.position)?,
+                    "score" => out.score = wire_field_over(r, "score", out.score)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainSite {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("position");
+            self.position.to_wire(w);
+            n += 1;
+            w.write_key("score");
+            self.score.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainSite {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainSite {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("position".into(), self.position.to_json());
+            o.insert("score".into(), self.score.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerrainPlot`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainPlot {
+        pub footprint: Vec<Vec2>,
+        pub height: f32,
+        pub min_height: f32,
+        pub max_height: f32,
+        pub slope: f32,
+        pub site: u32,
+        pub road: u32,
+    }
+
+    impl Default for TerrainPlot {
+        fn default() -> Self {
+            Self {
+                footprint: Default::default(),
+                height: Default::default(),
+                min_height: Default::default(),
+                max_height: Default::default(),
+                slope: Default::default(),
+                site: Default::default(),
+                road: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for TerrainPlot {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                footprint: field(o, "footprint", d.footprint)?,
+                height: field(o, "height", d.height)?,
+                min_height: field(o, "minHeight", d.min_height)?,
+                max_height: field(o, "maxHeight", d.max_height)?,
+                slope: field(o, "slope", d.slope)?,
+                site: field(o, "site", d.site)?,
+                road: field(o, "road", d.road)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainPlot {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "footprint" => out.footprint = wire_field_over(r, "footprint", out.footprint)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "minHeight" => out.min_height = wire_field_over(r, "minHeight", out.min_height)?,
+                    "maxHeight" => out.max_height = wire_field_over(r, "maxHeight", out.max_height)?,
+                    "slope" => out.slope = wire_field_over(r, "slope", out.slope)?,
+                    "site" => out.site = wire_field_over(r, "site", out.site)?,
+                    "road" => out.road = wire_field_over(r, "road", out.road)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainPlot {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("footprint");
+            self.footprint.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("minHeight");
+            self.min_height.to_wire(w);
+            n += 1;
+            w.write_key("maxHeight");
+            self.max_height.to_wire(w);
+            n += 1;
+            w.write_key("slope");
+            self.slope.to_wire(w);
+            n += 1;
+            w.write_key("site");
+            self.site.to_wire(w);
+            n += 1;
+            w.write_key("road");
+            self.road.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainPlot {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainPlot {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("footprint".into(), self.footprint.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("minHeight".into(), self.min_height.to_json());
+            o.insert("maxHeight".into(), self.max_height.to_json());
+            o.insert("slope".into(), self.slope.to_json());
+            o.insert("site".into(), self.site.to_json());
+            o.insert("road".into(), self.road.to_json());
             Value::Object(o)
         }
     }
