@@ -422,9 +422,14 @@ pub fn og_procgen_heightmap(desc: Option<&[u8]>) -> Result<wire::HeightmapResult
         {
             return Err("desc.heights must contain columns × rows finite metre samples".into());
         }
-        process(&spec, [d.size.x, d.size.y], None, heights)
+        process(&spec, [d.size.x, d.size.y], None, heights, &mut |_, _| {})
     } else {
-        generate(&spec, [d.size.x, d.size.y], [d.min_height, d.max_height])
+        generate(
+            &spec,
+            [d.size.x, d.size.y],
+            [d.min_height, d.max_height],
+            &mut |_, _| {},
+        )
     };
     let (mut lo, mut hi) = (f32::INFINITY, f32::NEG_INFINITY);
     for &h in &out.heights {

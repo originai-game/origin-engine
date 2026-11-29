@@ -26,19 +26,35 @@ impl Prepared {
     /// immutable surface, computed on their worker, never a quantized reload.
     pub(crate) fn surface(&self) -> Result<&Field, String> {
         self.field
-            .get_or_init(|| {
-                let mut field = field(&self.doc, &self.inputs, &self.fields)?;
-                super::district::terrain::apply(&self.carves, &self.id, &mut field)?;
-                Ok(field)
-            })
+            .get_or_init(|| self.make(&mut |_, _| {}))
             .as_ref()
-            .map_err(|message| {
-                crate::cook::generator::source::Diagnostic {
-                    message: message.clone(),
-                    ..self.origin.clone()
-                }
-                .to_string()
-            })
+            .map_err(|message| self.diagnostic(message))
+    }
+
+    /// The surface made again, uncached, with `stage` seeing the heights
+    /// after each stage that ran, by its name: the generator's
+    /// ([`og_render_data::terrain::generate::process`]), then `edits` and
+    /// `districts` when the terrain has them.
+    pub(crate) fn staged(&self, stage: &mut dyn FnMut(&str, &[f32])) -> Result<Field, String> {
+        self.make(stage)
+            .map_err(|message| self.diagnostic(&message))
+    }
+
+    fn make(&self, stage: &mut dyn FnMut(&str, &[f32])) -> Result<Field, String> {
+        let mut field = field(&self.doc, &self.inputs, &self.fields, stage)?;
+        if self.carves.iter().any(|c| c.terrain == self.id) {
+            super::district::terrain::apply(&self.carves, &self.id, &mut field)?;
+            stage("districts", &field.heights);
+        }
+        Ok(field)
+    }
+
+    fn diagnostic(&self, message: &str) -> String {
+        crate::cook::generator::source::Diagnostic {
+            message: message.to_owned(),
+            ..self.origin.clone()
+        }
+        .to_string()
     }
 }
 
@@ -365,11 +381,12 @@ pub(crate) struct Field {
     pub generated: Option<(Option<f32>, f32)>,
 }
 
-/// Reads (or makes) a terrain file's samples.
+/// Reads (or makes) a terrain file's samples; `stage` as [`Prepared::staged`].
 pub(crate) fn field(
     doc: &TerrainDoc,
     inputs: &std::collections::BTreeMap<String, Vec<u8>>,
     fields: &super::field::Fields,
+    stage: &mut dyn FnMut(&str, &[f32]),
 ) -> Result<Field, String> {
     // The control maps, one page each, all of the first's size.
     let control = || -> Result<Option<og_render_data::TerrainControl>, String> {
@@ -460,9 +477,10 @@ pub(crate) fn field(
                     heights: map.values,
                 };
                 field.validate()?;
-                super::terrain_generate::process(&g, size, None, field.heights)
+                stage("source", &field.heights);
+                super::terrain_generate::process(&g, size, None, field.heights, stage)
             }
-            None => super::terrain_generate::generate(&g, size, doc.height),
+            None => super::terrain_generate::generate(&g, size, doc.height, stage),
         };
         if made.heights.iter().any(|h| !h.is_finite()) {
             return Err("terrain processing produced non-finite heights; reduce the input magnitude or stage parameters".into());
@@ -481,7 +499,7 @@ pub(crate) fn field(
             }
             None => control()?,
         };
-        return super::terrain_edit::apply(
+        return edited(
             Field {
                 columns: g.columns,
                 rows: g.rows,
@@ -493,10 +511,12 @@ pub(crate) fn field(
                 generated: Some((g.sea, made.river_length)),
             },
             &doc.edits,
+            stage,
         );
     }
     let map = base.expect("typed source supplies an image, heightfield or noise");
-    super::terrain_edit::apply(
+    stage("source", &map.values);
+    edited(
         Field {
             columns: map.columns,
             rows: map.rows,
@@ -508,7 +528,22 @@ pub(crate) fn field(
             generated: None,
         },
         &doc.edits,
+        stage,
     )
+}
+
+/// `field` with the terrain's edits applied, which `stage` sees as `edits`.
+fn edited(
+    field: Field,
+    edits: &[super::terrain_edit::Step],
+    stage: &mut dyn FnMut(&str, &[f32]),
+) -> Result<Field, String> {
+    if edits.is_empty() {
+        return Ok(field);
+    }
+    let field = super::terrain_edit::apply(field, edits)?;
+    stage("edits", &field.heights);
+    Ok(field)
 }
 
 pub(crate) fn cook_terrain(

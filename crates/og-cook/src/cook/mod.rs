@@ -18,7 +18,7 @@
 mod pipeline;
 pub use pipeline::author::project_assets;
 pub use pipeline::delivery::PackReport;
-pub use pipeline::{asset_move, assets, cache, graph, stats, ts_refs};
+pub use pipeline::{asset_move, assets, cache, graph, preview, stats, ts_refs};
 use pipeline::{
     execute, imports, index, kinds, options, output, plan, provided, report, scan, stage, stream,
 };
@@ -384,78 +384,27 @@ pub fn cook_project_with_texture_cache(
         std::fs::remove_file(&look_report)
             .map_err(|e| CookError(format!("{}: {e}", look_report.display())))?;
     }
-    let mut project = Project::read(root)?;
-    if let Some(roots) = &options.roots {
-        project.source.selection = Some(
-            source_content::Content::selection(root, &project.source, roots, options.progress)
-                .map_err(|e| CookError(e.to_string()))?,
-        );
-        project.boot = None;
-        project.flow = None;
-        // Preview assets are not conformed to the game's look. An explicit
-        // preview look is an ordinary selected declaration for the stage.
-        project.source.metadata.look = None;
-    }
-    laps.lap("project");
-    let assets_dir = &project.assets_dir;
-    let cooked_dir = &project.cooked_dir;
-    let threads = if options.threads == 0 {
-        std::thread::available_parallelism().map_or(4, |n| n.get())
-    } else {
-        options.threads
-    };
-    let texture_encoder = texture::encoder_name(&options.texture);
-    let Scanned {
+    let Authored {
+        project,
         mut sources,
         mut ignored,
         mut early_errors,
-        mut consumed,
-        warnings: scan_warnings,
-        mut prepared,
-    } = scan_sources(&project, &cook_index, threads, &options.code)?;
-    laps.lap("scan");
-    let (rig_content, rigs) = pipeline::author::rigs(root, &project.source)?;
-    prepared.extend(rig_content);
-    materials::prepare(root, &project.source, &mut sources, &mut prepared)?;
-    imports::prepare(root, &project.source, &mut sources, &mut prepared)?;
-    pipeline::author::models(root, &project.source, &mut sources, &mut prepared)?;
-    let model_bindings = pipeline::author::bindings(root, &project.source, &sources)?;
-    let mut imported = import(
-        &mut sources,
-        &mut consumed,
-        texture_cache,
+        consumed,
+        scan_warnings,
+        imported,
+        content,
+        rigs,
         threads,
-        &rigs,
-        &model_bindings,
-    );
-    laps.lap("import");
-    let before_author = sources.len();
-    let content = pipeline::author::sources(
-        root,
-        &project.source,
-        &project.story_functions,
-        &mut sources,
-        &mut consumed,
-        &project.provided,
-        prepared,
-    )?;
-    // Districts expanded after TS terrain discovery can add model sources.
-    // Import only those new sources; never re-import the captured originals.
-    let added = import(
-        &mut sources[before_author..],
-        &mut consumed,
-        texture_cache,
-        threads,
-        &rigs,
-        &model_bindings,
-    );
-    imported.reused_fractures.extend(added.reused_fractures);
+    } = authored(root, options, &cook_index, texture_cache, &mut laps)?;
     // Projected scatter needs both resolved mesh operands and the checked
     // TS field snapshot, just like the terrain writer and navmesh baker.
     scene::expand(&mut sources, &content);
     for s in sources.iter_mut().filter(|s| s.kind == &scene::SCENE) {
         s.hash = stage::source_hash(s);
     }
+    let assets_dir = &project.assets_dir;
+    let cooked_dir = &project.cooked_dir;
+    let texture_encoder = texture::encoder_name(&options.texture);
     navmesh::bind(&mut sources, &content)?;
     if options.entry_only {
         stage::reachable_sources(&mut sources, &content, &project.source, &options.code)?;
@@ -666,6 +615,107 @@ pub fn cook_project_with_texture_cache(
     laps.lap("save");
     report.stages = laps.stages;
     Ok(report)
+}
+
+/// The cook's sources through authoring: the project read (only
+/// `options.roots`' closure when given), its sources scanned and imported
+/// and its content evaluated: what the cook plans from, and what a
+/// generation preview reads.
+struct Authored {
+    project: Project,
+    sources: Vec<Source>,
+    ignored: Vec<String>,
+    early_errors: Vec<EarlyError>,
+    consumed: BTreeSet<String>,
+    scan_warnings: Vec<String>,
+    imported: stage::Imported,
+    content: source_content::Graph,
+    rigs: anim::Rigs,
+    threads: usize,
+}
+
+fn authored(
+    root: &Path,
+    options: &CookOptions,
+    cook_index: &index::Index,
+    texture_cache: Option<&Path>,
+    laps: &mut Laps,
+) -> Result<Authored, CookError> {
+    let mut project = Project::read(root)?;
+    if let Some(roots) = &options.roots {
+        project.source.selection = Some(
+            source_content::Content::selection(root, &project.source, roots, options.progress)
+                .map_err(|e| CookError(e.to_string()))?,
+        );
+        project.boot = None;
+        project.flow = None;
+        // Preview assets are not conformed to the game's look. An explicit
+        // preview look is an ordinary selected declaration for the stage.
+        project.source.metadata.look = None;
+    }
+    laps.lap("project");
+    let threads = if options.threads == 0 {
+        std::thread::available_parallelism().map_or(4, |n| n.get())
+    } else {
+        options.threads
+    };
+    let Scanned {
+        mut sources,
+        ignored,
+        early_errors,
+        mut consumed,
+        warnings: scan_warnings,
+        mut prepared,
+    } = scan_sources(&project, cook_index, threads, &options.code)?;
+    laps.lap("scan");
+    let (rig_content, rigs) = pipeline::author::rigs(root, &project.source)?;
+    prepared.extend(rig_content);
+    materials::prepare(root, &project.source, &mut sources, &mut prepared)?;
+    imports::prepare(root, &project.source, &mut sources, &mut prepared)?;
+    pipeline::author::models(root, &project.source, &mut sources, &mut prepared)?;
+    let model_bindings = pipeline::author::bindings(root, &project.source, &sources)?;
+    let mut imported = import(
+        &mut sources,
+        &mut consumed,
+        texture_cache,
+        threads,
+        &rigs,
+        &model_bindings,
+    );
+    laps.lap("import");
+    let before_author = sources.len();
+    let content = pipeline::author::sources(
+        root,
+        &project.source,
+        &project.story_functions,
+        &mut sources,
+        &mut consumed,
+        &project.provided,
+        prepared,
+    )?;
+    // Districts expanded after TS terrain discovery can add model sources.
+    // Import only those new sources; never re-import the captured originals.
+    let added = import(
+        &mut sources[before_author..],
+        &mut consumed,
+        texture_cache,
+        threads,
+        &rigs,
+        &model_bindings,
+    );
+    imported.reused_fractures.extend(added.reused_fractures);
+    Ok(Authored {
+        project,
+        sources,
+        ignored,
+        early_errors,
+        consumed,
+        scan_warnings,
+        imported,
+        content,
+        rigs,
+        threads,
+    })
 }
 
 /// `f` of every item, on up to `threads` threads; the answers in the

@@ -484,8 +484,14 @@ const RIVER_EPS: f32 = 1.0e-3;
 // ── stages ───────────────────────────────────────────────────────────────
 
 /// Makes the field of `g` for a terrain of `size` metres whose samples
-/// stand for `height` (`[low, high]` metres).
-pub fn generate(g: &Generate, size: [f32; 2], height: [f32; 2]) -> Generated {
+/// stand for `height` (`[low, high]` metres). `stage` sees the heights
+/// after each stage that ran, by its name ([`process`]; first `noise`).
+pub fn generate(
+    g: &Generate,
+    size: [f32; 2],
+    height: [f32; 2],
+    stage: &mut dyn FnMut(&str, &[f32]),
+) -> Generated {
     let cols = g.columns.clamp(2, 4097) as usize;
     let rows = g.rows.clamp(2, 4097) as usize;
     let sx = size[0].max(1e-3);
@@ -532,18 +538,23 @@ pub fn generate(g: &Generate, size: [f32; 2], height: [f32; 2]) -> Generated {
             lo + t * (hi - lo)
         })
         .collect();
-    process(g, size, Some(height), h)
+    stage("noise", &h);
+    process(g, size, Some(height), h, stage)
 }
 
 /// Applies the terrain stages to a row-major field in metres. The caller
 /// validates dimensions and finite samples; this never normalises the input.
 /// A noise source supplies a clipping range; an authored field passes None
 /// (terraces then anchor at zero) so erosion can leave its original extrema.
+/// `stage` sees the heights after each stage that ran, by its name:
+/// `erosion`, `thermal`, `terraces`, `shore`, `rivers`, `channels`,
+/// `preserve`, then `biomes` (heights unchanged; the control map made).
 pub fn process(
     g: &Generate,
     size: [f32; 2],
     height: Option<[f32; 2]>,
     mut h: Vec<f32>,
+    stage: &mut dyn FnMut(&str, &[f32]),
 ) -> Generated {
     let cols = g.columns.clamp(2, 4097) as usize;
     let rows = g.rows.clamp(2, 4097) as usize;
@@ -558,9 +569,11 @@ pub fn process(
 
     if let Some(e) = &g.erosion {
         hydraulic(&mut h, cols, rows, (cell[0] + cell[1]) * 0.5, e, g.seed);
+        stage("erosion", &h);
     }
     if let Some(t) = &g.thermal {
         thermal(&mut h, cols, rows, cell, t);
+        stage("thermal", &h);
     }
     if let Some([step, blend]) = g.terraces
         && step > 0.0
@@ -576,6 +589,7 @@ pub fn process(
             };
             *x = lo + (k + ramp) * step;
         }
+        stage("terraces", &h);
     }
     if let Some(sea) = g.sea
         && g.shore > 0.0
@@ -595,6 +609,7 @@ pub fn process(
                 };
             }
         }
+        stage("shore", &h);
     }
 
     // The flow: routed over the depressions filled (priority flood with ε)
@@ -682,9 +697,16 @@ pub fn process(
             *x = x.clamp(a.min(b), a.max(b));
         }
     }
+    if g.rivers.is_some() {
+        stage("rivers", &h);
+    }
     river_length += constraints::carve(g, [sx, sz], &mut h);
+    if !g.channels.is_empty() {
+        stage("channels", &h);
+    }
     if let Some(original) = original {
         constraints::preserve(g, &original, &mut h);
+        stage("preserve", &h);
     }
     // Biomes must see drainage on the constrained surface, not on the
     // unconstrained intermediate used by automatic river carving.
@@ -697,6 +719,9 @@ pub fn process(
     };
     let control =
         (!g.biomes.is_empty()).then(|| biomes(g, &h, &gathered, cols, rows, cell, longer));
+    if control.is_some() {
+        stage("biomes", &h);
+    }
     Generated {
         heights: h,
         control,
