@@ -121,7 +121,11 @@ Platform contracts implemented here:
   intermediary. Scene/prefab/scatter consume captured native TS data;
   Inspector/Tune changes memory only, while `og set` edits checked TS literals.
   Looks consume checked TS and native binary values, including embedded presets.
-  Host ABI calls cross on the unified `OGWire` binary codec.
+- **One wire.** Every structured value crossing TS and Rust is `OGWire`, its
+  readers and writers generated from the IDL on both sides. Batched command
+  streams (such as UI ops) declare their layout in the IDL and are generated
+  the same way. No hand-written codec, second value format or JSON on the
+  boundary; external JSON is only the probe and platform documents.
 - **The API is for a reader who has never seen it.** Zero-value desc structs,
   no hidden state, errors as values, the three.js vocabulary where it fits.
 - **Structure rules** (`docs/design.md` §2.1): a runtime module is built
