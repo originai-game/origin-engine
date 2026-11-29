@@ -29,6 +29,7 @@
 //! textures the library names are read by each model, as a glTF's are.
 
 mod build;
+pub(crate) mod buildings;
 pub(crate) mod glb;
 pub(crate) mod grammar;
 pub(crate) mod parse;
@@ -263,3 +264,4 @@ pub(crate) fn expand(
     sources.extend(extra);
     Ok(())
 }
+

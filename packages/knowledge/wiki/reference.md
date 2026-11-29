@@ -4,6 +4,7 @@
 
 - [`file:animgraph`](reference/file-animgraph.md)
 - [`file:behaviour`](reference/file-behaviour.md)
+- [`file:buildings`](reference/file-buildings.md)
 - [`file:dialogue`](reference/file-dialogue.md)
 - [`file:district`](reference/file-district.md)
 - [`file:effect`](reference/file-effect.md)

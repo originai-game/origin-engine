@@ -264,6 +264,65 @@ input! {
 }
 impl Cooked for ScatterAlong {}
 input! {
+    /// Buildings on a terrain's plots: each plot its plots stage laid
+    /// (`settled.plots` of the cooked terrain, never regenerated) draws a
+    /// rule by weight among those whose bounds accept it, and its building
+    /// (og.procgen.building's mechanism) is built on the cooked heights;
+    /// when it does not fit, the other accepting rules are tried in order,
+    /// and a plot none fits stays empty. Every building cooks into one
+    /// drawn model (`<id>#model`, a primitive per material, each part's
+    /// material drawn by label from `materials`) and one collision model
+    /// (`<id>#collision`: every solid surface, floors and treads included,
+    /// which the scene's trimesh og.Collider names and a file.navmesh
+    /// walks); the pieces its
+    /// openings and corners place are one instance set
+    /// (`<id>#instances`) drawn and collided per kind, as a scatter's.
+    /// Everything is terrain-local: place this scene where the terrain's
+    /// entity stands.
+    #[schemars(extend("x-og-output-kind" = "scene", "x-og-aliases" = "fill plots with buildings, settlement buildings, village houses, town on terrain, procedural houses, building generator, facades, roofs, interiors"))]
+    BuildingsInput {
+        /// The terrain whose plots the buildings fill.
+        #[schemars(extend("x-og-ref-kinds" = ["terrain"]))]
+        terrain: ContentRef,
+        /// Seeds the draws (a plot's rule, its building's seed).
+        seed: Option<u32>,
+        /// The rules, in order.
+        #[schemars(length(min = 1, max = 4096))]
+        rules: Vec<BuildingsRule>,
+        /// Each piece kind (an opening's or corner's `kind`), by index;
+        /// absent, no pieces are placed.
+        #[schemars(length(max = 65_536))]
+        pieces: Option<Vec<ScatterKind>>,
+        /// The material library each part's label draws its material from.
+        #[schemars(extend("x-og-ref-kinds" = ["materials"]))]
+        materials: ContentRef,
+    }
+}
+input! {
+    /// A rule: which plots it takes and the building it puts on one.
+    BuildingsRule {
+        /// Its share among the rules that accept a plot (default 1).
+        #[schemars(range(min = 0))]
+        weight: Option<f64>,
+        /// The plot areas it takes, least and most.
+        #[schemars(extend("x-og-unit" = "m²"))]
+        area: Option<[f64; 2]>,
+        /// The road frontages it takes (the plot's first edge), least and most.
+        #[schemars(extend("x-og-unit" = "m"))]
+        frontage: Option<[f64; 2]>,
+        /// The steepest plot it takes, in degrees.
+        #[schemars(range(min = 0, max = 90), extend("x-og-unit" = "deg"))]
+        slope: Option<f64>,
+        /// Metres the footprint stands in from the plot's front, sides and back.
+        #[schemars(extend("x-og-unit" = "m"))]
+        setback: Option<[f64; 3]>,
+        /// The building: og.procgen.building's BuildingDesc. Its
+        /// footprint and ground are the plot's (left out here) and its
+        /// seed is drawn per plot.
+        building: Desc<wire::BuildingDesc>,
+    }
+}
+input! {
     /// One kind of copy: what it is and what it is at run time.
     ScatterKind {
         target: ScatterTarget,
@@ -1072,6 +1131,10 @@ pub(super) const KINDS: &[Kind] = &[
     Kind {
         name: "scatter",
         schema: || ScatterInput::schema(),
+    },
+    Kind {
+        name: "buildings",
+        schema: || BuildingsInput::schema(),
     },
     Kind {
         name: "effect",

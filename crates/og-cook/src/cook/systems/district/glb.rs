@@ -14,7 +14,7 @@ use super::parse::Material;
 use crate::cook::model_text;
 use crate::cook::vox::Bin;
 
-fn primitive(bin: &mut Bin, m: &Mesh, material: usize) -> serde_json::Value {
+pub(super) fn primitive(bin: &mut Bin, m: &Mesh, material: usize) -> serde_json::Value {
     let count = m.positions.len();
     let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
     for p in &m.positions {

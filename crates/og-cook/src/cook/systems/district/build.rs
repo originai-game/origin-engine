@@ -64,13 +64,13 @@ impl Draw {
 }
 
 /// Each label's materials, and what a building drew for it.
-struct Library<'a> {
+pub(super) struct Library<'a> {
     materials: &'a [Material],
     by_label: BTreeMap<&'a str, Vec<usize>>,
 }
 
 impl<'a> Library<'a> {
-    fn new(materials: &'a [Material]) -> Library<'a> {
+    pub(super) fn new(materials: &'a [Material]) -> Library<'a> {
         let mut by_label: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
         for (i, m) in materials.iter().enumerate() {
             for l in &m.labels {
@@ -84,7 +84,7 @@ impl<'a> Library<'a> {
     }
 
     /// The material `seed` draws for `label`, with its colour and phase.
-    fn draw(&self, label: &str, seed: u64, whose: &str) -> Result<Look, String> {
+    pub(super) fn draw(&self, label: &str, seed: u64, whose: &str) -> Result<Look, String> {
         let Some(options) = self.by_label.get(label) else {
             return Err(format!(
                 "{whose} makes parts labelled `{label}`, which no material of the library covers; it covers {}",
@@ -128,8 +128,8 @@ impl<'a> Library<'a> {
 }
 
 /// A part's material as one building draws it.
-struct Look {
-    material: String,
+pub(super) struct Look {
+    pub(super) material: String,
     tile: DVec2,
     phase: DVec2,
     color: [f32; 4],
@@ -137,7 +137,7 @@ struct Look {
 
 /// Appends a mesh whose uvs are in metres, as `look` draws it, moved by
 /// `-origin`.
-fn add_mesh(acc: &mut Acc, look: &Look, detail: u32, m: &Mesh, origin: DVec3) {
+pub(super) fn add_mesh(acc: &mut Acc, look: &Look, detail: u32, m: &Mesh, origin: DVec3) {
     let out = acc.entry((look.material.clone(), detail)).or_default();
     let first = out.positions.len() as u32;
     let o = origin.as_vec3();

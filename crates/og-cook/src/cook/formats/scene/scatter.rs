@@ -781,7 +781,7 @@ fn gpu_layer(
     })
 }
 
-fn collider(c: &ScatterCollider) -> serde_json::Value {
+pub(crate) fn collider(c: &ScatterCollider) -> serde_json::Value {
     let shape = match c.shape {
         ScatterShape::Box => "box",
         ScatterShape::Sphere => "sphere",

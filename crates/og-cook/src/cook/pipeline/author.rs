@@ -40,6 +40,7 @@ pub(crate) const KINDS: &[(&str, Kind)] = &[
     ("scene", &scene::SCENE),
     ("prefab", &scene::PREFAB),
     ("scatter", &scene::SCENE),
+    ("buildings", &scene::SCENE),
     ("model", &model::MODEL),
     ("model-program", &model::MODEL),
     ("table", &table::TABLE),
@@ -530,10 +531,10 @@ pub(crate) fn sources(
                 source.rig2d = Some(prepared);
                 Ok(derived)
             }
-            "scene" | "prefab" | "scatter" => {
+            "scene" | "prefab" | "scatter" | "buildings" => {
                 let mut doc = if entry.factory == "scene" {
                     scene::Document::scene(source.input()?)
-                } else if entry.factory == "scatter" {
+                } else if entry.factory == "scatter" || entry.factory == "buildings" {
                     scene::Document::scene(Default::default())
                 } else {
                     scene::Document::prefab(source.input()?)
@@ -555,6 +556,8 @@ pub(crate) fn sources(
                                 .then(|| (scene::ROADS.into(), "model".into())),
                         )
                         .collect()
+                } else if entry.factory == "buildings" {
+                    district::buildings::outputs()
                 } else {
                     BTreeMap::new()
                 })
@@ -865,8 +868,10 @@ pub(crate) fn sources(
         );
     }
     let prepared = std::sync::Arc::new(prepared);
-    for source in sources {
+    for source in sources.iter_mut() {
         source.terrains = prepared.clone();
     }
+    // Buildings read the terrains' cooked plots, so they expand last.
+    district::buildings::expand(root, sources, &graph, consumed).map_err(CookError)?;
     Ok(graph)
 }
