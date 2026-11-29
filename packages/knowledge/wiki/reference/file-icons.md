@@ -3,6 +3,8 @@
 <a id="file-icons"></a>
 ### `file:icons`
 
+An icon declaration; SVG validation and distance-field baking stay native.
+
 Checked `file["icons"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

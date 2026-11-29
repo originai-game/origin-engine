@@ -3,6 +3,8 @@
 <a id="file-vfx"></a>
 ### `file:vfx`
 
+A composed effect timeline. Element end times, parameter identities and duplicate event names are checked by the domain validator.
+
 Checked `file["vfx"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

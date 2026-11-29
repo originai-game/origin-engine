@@ -20,7 +20,7 @@ pub(crate) static KINDS: &[&KindDef] = &[&TEXTURE];
 /// Offline texture transport input; all appearance values are explicit.
 /// Atlas dimensions, total work and nonzero light direction are domain checks.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "texture"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "texture", "x-og-aliases" = "procedural texture, noise texture, smoke flipbook, fire simulation, Worley texture, curl noise texture, EmberGen"))]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     /// Density/heat transport, or the shared noise/Worley/curl kernels; no preset.

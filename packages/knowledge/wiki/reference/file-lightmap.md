@@ -3,6 +3,8 @@
 <a id="file-lightmap"></a>
 ### `file:lightmap`
 
+A `lightmap` content declaration, checked against the input below.
+
 Checked `file["lightmap"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

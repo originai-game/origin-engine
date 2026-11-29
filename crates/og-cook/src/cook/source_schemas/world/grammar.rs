@@ -8,6 +8,7 @@ use std::{collections::BTreeMap, sync::OnceLock};
 
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
+#[schemars(extend("x-og-aliases" = "shape grammar, procedural building, facade, CGA, split grammar, house generator, roof, windows"))]
 #[serde(deny_unknown_fields)]
 pub struct GrammarInput {
     #[serde(default)]

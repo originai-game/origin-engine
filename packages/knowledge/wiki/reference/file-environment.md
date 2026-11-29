@@ -3,6 +3,8 @@
 <a id="file-environment"></a>
 ### `file:environment`
 
+Sky source and explicit overrides. Omission is retained, not replaced by normalized defaults: e.g. LDR extracts the sun while HDR keeps it. Source compatibility, prefilter/sample conflicts, hemisphere/ground relationships, image dimensions and power-of-two size remain environment domain checks.
+
 Checked `file["environment"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

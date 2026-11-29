@@ -3,6 +3,8 @@
 <a id="file-pack"></a>
 ### `file:pack`
 
+One style layer. Class resolution, CSS parsing, scheme-pair semantics, slot names and referenced content are checked by the pack domain validator.
+
 Checked `file["pack"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

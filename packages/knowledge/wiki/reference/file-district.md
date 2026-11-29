@@ -3,6 +3,29 @@
 <a id="file-district"></a>
 ### `file:district`
 
+A `district` content declaration, checked against the input below.
+
+Also known as: procedural city, town generation, village, street grid, city blocks, lots, buildings, settlement, urban layout, CityEngine
+
+#### Example: `content/districts/village.ts`
+
+A worked example `og api gen` cooks: `base/districts/village` (scene, 8 cooked outputs).
+
+```ts
+import { file, ref } from "@origingame/engine/author";
+
+// A generated village block: a street grid over a 60 × 40 m area, lots
+// along the streets and a house grown on most lots by the house grammar.
+export default file.district({
+  seed: 2,
+  region: { kind: "area", points: [[0, 0], [60, 0], [60, 40], [0, 40]] },
+  streets: { grid: { size: [30, 40], width: 8, sidewalk: 2 }, kerb: 0.15 },
+  lots: { width: [8, 12], depth: [10, 14] },
+  buildings: { density: 0.8, height: [6, 9], rules: [{ grammar: ref("base/grammars/house") }] },
+  materials: ref("base/materials/town"),
+});
+```
+
 Checked `file["district"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

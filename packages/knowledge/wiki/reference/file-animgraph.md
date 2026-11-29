@@ -3,6 +3,8 @@
 <a id="file-animgraph"></a>
 ### `file:animgraph`
 
+A `animgraph` content declaration, checked against the input below.
+
 Checked `file["animgraph"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

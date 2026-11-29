@@ -3,6 +3,8 @@
 <a id="file-vector"></a>
 ### `file:vector`
 
+Exactly one SVG source. SVG syntax/element support belongs to the vector domain validator.
+
 Checked `file["vector"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

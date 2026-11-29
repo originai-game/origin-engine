@@ -3,6 +3,8 @@
 <a id="file-strings"></a>
 ### `file:strings`
 
+A `strings` content declaration, checked against the input below.
+
 Checked `file["strings"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

@@ -3,6 +3,8 @@
 <a id="file-effect"></a>
 ### `file:effect`
 
+Effect material input, not text containing another author language.
+
 Checked `file["effect"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

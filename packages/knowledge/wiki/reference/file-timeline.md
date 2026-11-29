@@ -3,6 +3,8 @@
 <a id="file-timeline"></a>
 ### `file:timeline`
 
+A `timeline` content declaration, checked against the input below.
+
 Checked `file["timeline"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

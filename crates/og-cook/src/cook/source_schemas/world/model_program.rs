@@ -29,7 +29,7 @@ pub mod profiles;
 input!(
 /// Operations use Z up and the declared model unit (mm by default); cooking
 /// converts the result to metres/Y up. Angles are radians, times seconds.
-#[schemars(extend("x-og-output-kind" = "model"))]
+#[schemars(extend("x-og-output-kind" = "model", "x-og-aliases" = "parametric model, procedural mesh, CAD, code modelling, OpenSCAD, CadQuery, generated prop"))]
 ModelProgramInput {
     /// Omitted: the shared kernel's model name.
     name: Option<String>,

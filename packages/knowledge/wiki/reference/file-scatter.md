@@ -3,11 +3,37 @@
 <a id="file-scatter"></a>
 ### `file:scatter`
 
+Copies of a model or prefab at the given positions, optionally dropped onto a terrain. Array counts, nonzero quaternions and terrain surface/holes are checked when the scatter is expanded.
+
+Also known as: place trees, scatter objects, foliage placement, forest, rocks on terrain, instances on the ground, procedural placement, populate a world, Poisson scatter, Unreal PCG, Houdini scatter
+
+#### Example: `content/scatter/pines.ts`
+
+A worked example `og api gen` cooks: `base/scatter/pines` (scatter, 1 cooked output).
+
+```ts
+import { file, procgen, ref } from "@origingame/engine/author";
+
+// Trees placed over the island: Poisson-disk points at least 12 m apart,
+// dropped onto the terrain's surface and turned up to its normal.
+const points = procgen.poissonDisk({ width: 240, height: 240, radius: 12, seed: 5 });
+if (!points.ok) throw new Error(points.reason);
+const positions = points.value.flatMap(p => [p.x - 120, 0, p.y - 120]);
+
+export default file.scatter({
+  target: { kind: "model", asset: ref("base/models/pine") },
+  positions,
+  project: ref("base/terrain/island"),
+  align: true,
+});
+```
+
 Checked `file["scatter"](input)` declaration from `@origingame/engine/author`.
 
 ```ts
-/** Ordered instance transforms. Array counts, nonzero quaternions and
-terrain surface/holes are checked when the scatter is expanded. */
+/** Copies of a model or prefab at the given positions, optionally dropped
+onto a terrain. Array counts, nonzero quaternions and terrain
+surface/holes are checked when the scatter is expanded. */
 export type Input = ({
 /** Rotate up to the projected normal before the authored quaternion. */
 readonly "align"?: ((boolean) | (null));

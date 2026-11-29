@@ -3,6 +3,8 @@
 <a id="file-import"></a>
 ### `file:import`
 
+A `import` content declaration, checked against the input below.
+
 Checked `file["import"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

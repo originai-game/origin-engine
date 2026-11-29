@@ -3,6 +3,8 @@
 <a id="file-texture-array"></a>
 ### `file:texture-array`
 
+An ordered array of equally-sized external images. File resolution, dimensions and encoder compatibility remain texture-array domain checks.
+
 Checked `file["texture-array"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

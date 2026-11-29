@@ -3,6 +3,8 @@
 <a id="file-theme"></a>
 ### `file:theme`
 
+A recipe selects dimensions and overlays a complete structured pack patch. Dimension names are data read by the domain, not a schema-maintained list.
+
 Checked `file["theme"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

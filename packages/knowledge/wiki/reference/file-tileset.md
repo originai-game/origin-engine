@@ -3,6 +3,21 @@
 <a id="file-tileset"></a>
 ### `file:tileset`
 
+A `tileset` content declaration, checked against the input below.
+
+Also known as: tile atlas, tile sheet, autotile, tile collision, 2D tiles
+
+#### Example: `content/tiles/dungeon-set.ts`
+
+A worked example `og api gen` cooks: `base/tiles/dungeon-set` (tileset, 1 cooked output).
+
+```ts
+import { file } from "@origingame/engine/author";
+
+// The dungeon's three tiles: wall, room floor, corridor floor.
+export default file.tileset({ tileWidth: 16, tileHeight: 16, columns: 3, rows: 1, filter: "nearest" });
+```
+
 Checked `file["tileset"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

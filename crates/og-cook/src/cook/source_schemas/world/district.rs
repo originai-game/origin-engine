@@ -7,7 +7,7 @@ use serde::Deserialize;
 use std::sync::OnceLock;
 
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene"))]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-output-kind" = "scene", "x-og-aliases" = "procedural city, town generation, village, street grid, city blocks, lots, buildings, settlement, urban layout, CityEngine"))]
 #[serde(deny_unknown_fields)]
 pub struct DistrictInput {
     pub seed: Option<u32>,

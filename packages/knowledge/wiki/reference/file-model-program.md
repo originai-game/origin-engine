@@ -3,6 +3,29 @@
 <a id="file-model-program"></a>
 ### `file:model-program`
 
+Operations use Z up and the declared model unit (mm by default); cooking converts the result to metres/Y up. Angles are radians, times seconds.
+
+Also known as: parametric model, procedural mesh, CAD, code modelling, OpenSCAD, CadQuery, generated prop
+
+#### Example: `content/models/crate.ts`
+
+A worked example `og api gen` cooks: `base/models/crate` (model, 1 cooked output).
+
+```ts
+import { file } from "@origingame/engine/author";
+
+// A parametric crate (model units mm, Z up): a box sized by `size`,
+// its edges chamfered.
+export default file["model-program"]({
+  name: "crate",
+  params: { size: 800 },
+  ops: [
+    { op: "box", name: "crate", width: "$size", depth: "$size", height: "$size" },
+    { op: "chamfer", id: 0, distance: 20 },
+  ],
+});
+```
+
 Checked `file["model-program"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

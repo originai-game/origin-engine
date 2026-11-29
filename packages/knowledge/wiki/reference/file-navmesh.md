@@ -3,6 +3,8 @@
 <a id="file-navmesh"></a>
 ### `file:navmesh`
 
+A `navmesh` content declaration, checked against the input below.
+
 Checked `file["navmesh"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

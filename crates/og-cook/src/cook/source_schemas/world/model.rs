@@ -32,6 +32,7 @@ pub mod process;
     rename_all = "camelCase",
     deny_unknown_fields
 )]
+#[schemars(extend("x-og-aliases" = "procedural tree, plant, foliage, vegetation, generated model, mesh asset"))]
 pub enum ModelInput {
     Geometry(Box<GeometryModel>),
     Program(Box<ProgramModel>),

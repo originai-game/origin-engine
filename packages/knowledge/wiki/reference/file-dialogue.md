@@ -3,6 +3,8 @@
 <a id="file-dialogue"></a>
 ### `file:dialogue`
 
+A `dialogue` content declaration, checked against the input below.
+
 Checked `file["dialogue"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

@@ -7,7 +7,7 @@ use serde::Deserialize;
 /// ascending bands, channels, layer indices and projected edits remain domain
 /// validation; this does not run or replace the existing terrain cooker.
 #[derive(Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
+#[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, landscape, world generation, Unity Terrain, Gaea, World Machine"))]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct TerrainInput {
     pub source: TerrainSource,

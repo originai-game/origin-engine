@@ -3,6 +3,8 @@
 <a id="file-particles"></a>
 ### `file:particles`
 
+Emitter declaration. Rendering-mode relationships, curve ordering and child-emitter cycles require the existing domain/graph validators.
+
 Checked `file["particles"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

@@ -3,6 +3,8 @@
 <a id="file-behaviour"></a>
 ### `file:behaviour`
 
+A `behaviour` content declaration, checked against the input below.
+
 Checked `file["behaviour"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

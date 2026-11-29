@@ -3,6 +3,8 @@
 <a id="file-video"></a>
 ### `file:video`
 
+A `video` content declaration, checked against the input below.
+
 Checked `file["video"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

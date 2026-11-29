@@ -3,6 +3,8 @@
 <a id="file-ui-material"></a>
 ### `file:ui-material`
 
+A `ui-material` content declaration, checked against the input below.
+
 Checked `file["ui-material"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

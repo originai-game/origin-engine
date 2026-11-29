@@ -3,6 +3,8 @@
 <a id="file-quest"></a>
 ### `file:quest`
 
+A `quest` content declaration, checked against the input below.
+
 Checked `file["quest"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

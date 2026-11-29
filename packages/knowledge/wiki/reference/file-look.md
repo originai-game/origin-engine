@@ -3,6 +3,8 @@
 <a id="file-look"></a>
 ### `file:look`
 
+A look overlays reflected resource patches on explicitly named bases. Inheritance order/cycles, preset variants and asset identities are domain checks.
+
 Checked `file["look"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

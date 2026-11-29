@@ -3,6 +3,8 @@
 <a id="file-sound"></a>
 ### `file:sound`
 
+A `sound` content declaration, checked against the input below.
+
 Checked `file["sound"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

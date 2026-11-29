@@ -3,6 +3,8 @@
 <a id="file-rig"></a>
 ### `file:rig`
 
+A `rig` content declaration, checked against the input below.
+
 Checked `file["rig"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

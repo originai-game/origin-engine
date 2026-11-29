@@ -3,6 +3,8 @@
 <a id="file-rig2d"></a>
 ### `file:rig2d`
 
+A `rig2d` content declaration, checked against the input below.
+
 Checked `file["rig2d"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

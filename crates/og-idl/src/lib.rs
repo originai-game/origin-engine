@@ -256,7 +256,8 @@ pub fn generate_wiki(api: &Api) -> Vec<Generated> {
     wiki_pages(&Index::new(api))
 }
 
-/// Add schema/source-backed reference pages and rebuild the shipped index.
+/// Add schema/source-backed reference pages, replacing a generated page of
+/// the same path, and rebuild the shipped index.
 /// Generation and drift checking use the same combined page set.
 pub fn extend(files: &mut Vec<Generated>, extra: &[Generated]) {
     if extra
@@ -270,7 +271,13 @@ pub fn extend(files: &mut Vec<Generated>, extra: &[Generated]) {
             .contents
             .push_str("\n[File and component reference](reference.md)\n");
     }
-    files.extend(extra.iter().cloned());
+    // A page given again (a generated page with its examples) replaces it.
+    for page in extra {
+        match files.iter_mut().find(|f| f.path == page.path) {
+            Some(f) => f.contents.clone_from(&page.contents),
+            None => files.push(page.clone()),
+        }
+    }
     let index_path = format!("{WIKI_DIR}/{}", search::INDEX_FILE);
     let prefix = format!("{WIKI_DIR}/");
     let mut pages: Vec<_> = files

@@ -3,6 +3,21 @@
 <a id="file-sfx"></a>
 ### `file:sfx`
 
+Procedural sound: optional preset plus explicit oscillator/sample layers. At least one preset/layer and maximum rendered duration are domain checks.
+
+Also known as: procedural sound effect, sfxr, jsfxr, synthesised sound, coin sound, jump sound, game sfx
+
+#### Example: `content/sfx/coin.ts`
+
+A worked example `og api gen` cooks: `base/sfx/coin` (sound, 1 cooked output).
+
+```ts
+import { file } from "@origingame/engine/author";
+
+// A synthesised pickup sound: the coin preset, seeded, a little higher and shorter.
+export default file.sfx({ preset: "coin", seed: 3, pitch: 1.1, length: 0.8, volume: 0.8 });
+```
+
 Checked `file["sfx"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

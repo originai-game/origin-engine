@@ -3,6 +3,8 @@
 <a id="file-vfx2d"></a>
 ### `file:vfx2d`
 
+A `vfx2d` content declaration, checked against the input below.
+
 Checked `file["vfx2d"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

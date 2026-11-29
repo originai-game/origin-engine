@@ -1,0 +1,15 @@
+{
+  "simulation": "unchanged",
+  "fixed": [
+    {
+      "member": "og api find",
+      "summary": "The procedural content kinds are found by what they make: `og api find \"generate terrain mountains valley erosion\"` lists file:terrain first, \"dungeon\" lists file:tilemap, \"procedural city buildings\" lists file:district. Each kind's entry leads with its input's description and the words it is asked for by, and og.terrain.create and og.procgen.heightmap are now asked for as run-time terrain."
+    }
+  ],
+  "added": [
+    {
+      "member": "og api show",
+      "summary": "file:terrain, file:scatter, file:tilemap, file:tileset, file:district, file:grammar, file:materials, file:field, file:sfx, file:effect-texture, file:model and file:model-program show a worked example before their declaration, and og.procgen.bsp, og.procgen.wfc, og.procgen.noiseGrid and og.procgen.poissonDisk show the examples that call them. Every example is a content file `og api gen` cooks, so each one is known to cook."
+    }
+  ]
+}

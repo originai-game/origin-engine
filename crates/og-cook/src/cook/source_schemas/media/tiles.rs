@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
+#[schemars(extend("x-og-aliases" = "tile atlas, tile sheet, autotile, tile collision, 2D tiles"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Tileset {
     #[schemars(extend("x-og-ref-kinds" = ["texture"]))]
@@ -101,6 +102,7 @@ pub enum TerrainMode {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
+#[schemars(extend("x-og-aliases" = "tile map, level grid, procedural tilemap, generated dungeon, dungeon map, cave map, roguelike level, rooms and corridors, BSP dungeon tiles, wave function collapse tiles, Tiled map, 2D level"))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Tilemap {
     pub orientation: Option<Orientation>,

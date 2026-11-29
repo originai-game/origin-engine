@@ -766,7 +766,7 @@ pub fn load(
 }
 
 /// Create a procedural terrain at run time from height, control and hole TypedArrays, ready for og.Terrain, og.Collider (shape heightfield), og.Grass, og.TerrainScatter, og.terrain.sample, edit and stamp.
-#[og::aliases("procedural terrain, runtime heightmap, generate terrain, create heightfield")]
+#[og::aliases("runtime terrain, terrain at run time, heightfield from arrays, create heightfield")]
 #[og::returns(
     "Refused for invalid dimensions, mismatched array lengths, non-finite heights or more than 16 layers."
 )]

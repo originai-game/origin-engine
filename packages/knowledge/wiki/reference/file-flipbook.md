@@ -3,6 +3,8 @@
 <a id="file-flipbook"></a>
 ### `file:flipbook`
 
+A `flipbook` content declaration, checked against the input below.
+
 Checked `file["flipbook"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

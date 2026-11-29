@@ -3,6 +3,8 @@
 <a id="file-motion-action"></a>
 ### `file:motion-action`
 
+A `motion-action` content declaration, checked against the input below.
+
 Checked `file["motion-action"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

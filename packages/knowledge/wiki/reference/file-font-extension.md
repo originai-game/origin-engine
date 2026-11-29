@@ -3,6 +3,8 @@
 <a id="file-font-extension"></a>
 ### `file:font-extension`
 
+Pack membership does not change another face's own import settings or charset. Coverage and script/language validity are checked from actual fonts.
+
 Checked `file["font-extension"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

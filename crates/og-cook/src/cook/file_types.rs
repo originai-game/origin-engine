@@ -7,13 +7,28 @@ use og_core::reflect::source::{InputSchema, typescript};
 pub fn entries() -> Result<Vec<(String, String)>, String> {
     let mut out = Vec::new();
     for kind in source_schemas::all() {
+        let document = (kind.schema)().document();
+        // The schema's own doc and the words it is asked for by
+        // (`x-og-aliases`) lead the entry, so `og api find` meets the kind
+        // by what it makes and `og api show` says it before the types.
+        let mut lead = String::new();
+        match document.get("description").and_then(|d| d.as_str()) {
+            Some(doc) => lead.push_str(&doc.split_whitespace().collect::<Vec<_>>().join(" ")),
+            None => lead.push_str(&format!(
+                "A `{}` content declaration, checked against the input below.",
+                kind.name
+            )),
+        }
+        lead.push_str("\n\n");
+        if let Some(aliases) = document.get("x-og-aliases").and_then(|a| a.as_str()) {
+            lead.push_str(&format!("Also known as: {aliases}\n\n"));
+        }
         out.push((
             kind.name.to_string(),
             format!(
-                "Checked `file[{:?}](input)` declaration from `@origingame/engine/author`.\n\n```ts\n{}```\n",
+                "{lead}Checked `file[{:?}](input)` declaration from `@origingame/engine/author`.\n\n```ts\n{}```\n",
                 kind.name,
-                typescript((kind.schema)().document(), "Input")
-                    .map_err(|e| format!("file:{}: {e}", kind.name))?
+                typescript(document, "Input").map_err(|e| format!("file:{}: {e}", kind.name))?
             ),
         ));
     }

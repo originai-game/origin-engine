@@ -3,6 +3,8 @@
 <a id="file-post"></a>
 ### `file:post`
 
+A `post` content declaration, checked against the input below.
+
 Checked `file["post"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

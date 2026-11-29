@@ -3,6 +3,8 @@
 <a id="file-shader"></a>
 ### `file:shader`
 
+A `shader` content declaration, checked against the input below.
+
 Checked `file["shader"](input)` declaration from `@origingame/engine/author`.
 
 ```ts

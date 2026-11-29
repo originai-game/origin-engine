@@ -9,7 +9,10 @@ use serde::{Deserialize, Serialize};
 )]
 #[cfg_attr(
     feature = "source",
-    schemars(crate = "og_core::reflect::source::schemars")
+    schemars(
+        crate = "og_core::reflect::source::schemars",
+        extend("x-og-aliases" = "noise field, mask, density map, data grid, 3D volume, moisture map, lattice")
+    )
 )]
 #[serde(deny_unknown_fields)]
 pub struct FieldData {

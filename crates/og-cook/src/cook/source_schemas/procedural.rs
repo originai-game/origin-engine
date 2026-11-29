@@ -50,7 +50,7 @@ pub struct Pcm(#[schemars(range(min = -1, max = 1))] pub f32);
 input! {
     /// Procedural sound: optional preset plus explicit oscillator/sample layers.
     /// At least one preset/layer and maximum rendered duration are domain checks.
-    #[schemars(extend("x-og-output-kind" = "sound"))]
+    #[schemars(extend("x-og-output-kind" = "sound", "x-og-aliases" = "procedural sound effect, sfxr, jsfxr, synthesised sound, coin sound, jump sound, game sfx"))]
     SfxInput {
         preset: Option<SfxPreset>,
         seed: Option<u32>,
@@ -164,8 +164,10 @@ pub enum SampleInput {
 }
 
 input! {
-    /// Ordered instance transforms. Array counts, nonzero quaternions and
-    /// terrain surface/holes are checked when the scatter is expanded.
+    /// Copies of a model or prefab at the given positions, optionally dropped
+    /// onto a terrain. Array counts, nonzero quaternions and terrain
+    /// surface/holes are checked when the scatter is expanded.
+    #[schemars(extend("x-og-aliases" = "place trees, scatter objects, foliage placement, forest, rocks on terrain, instances on the ground, procedural placement, populate a world, Poisson scatter, Unreal PCG, Houdini scatter"))]
     ScatterInput {
         target: ScatterTarget,
         #[schemars(length(max = 3_000_000), extend("x-og-unit" = "m"))]

@@ -5037,8 +5037,9 @@ readonly "influences": (ReadonlyArray<(Input_rig2dDefinitions["Influence"])> | (
 readonly "uv": (ReadonlyArray<(number)> & { readonly length: 2 });
 });
 }
-/** Ordered instance transforms. Array counts, nonzero quaternions and
-terrain surface/holes are checked when the scatter is expanded. */
+/** Copies of a model or prefab at the given positions, optionally dropped
+onto a terrain. Array counts, nonzero quaternions and terrain
+surface/holes are checked when the scatter is expanded. */
 export type Input_scatter = ({
 /** Rotate up to the projected normal before the authored quaternion. */
 readonly "align"?: ((boolean) | (null));

@@ -117,7 +117,7 @@ fn api_gen(root: &Path, wiki: bool) -> ExitCode {
     } else {
         og_idl::generate(&api)
     };
-    match reference_pages(root) {
+    match reference_pages(root, &files) {
         Ok(extra) => og_idl::extend(&mut files, &extra),
         Err(e) => {
             eprintln!("og api gen: {e}");
@@ -268,8 +268,38 @@ fn presets(root: &Path) -> Result<Presets, String> {
 
 /// Small reference pages, not author manuals: fields come from the checked
 /// input schemas and props from the components' own TypeScript declarations.
-fn reference_pages(root: &Path) -> Result<Vec<og_idl::Generated>, String> {
+/// Every worked example ([`examples`]) is added to its file kind's page and
+/// to the page of each function in `idl` (the IDL's generated wiki) it calls;
+/// a function page with an example is returned in full, replacing the IDL's.
+fn reference_pages(
+    root: &Path,
+    idl: &[og_idl::Generated],
+) -> Result<Vec<og_idl::Generated>, String> {
+    let examples = examples(root)?;
     let mut files = Vec::new();
+    let prefix = format!("{}/", og_idl::WIKI_DIR);
+    for page in idl {
+        let Some((module, name)) = page
+            .path
+            .strip_prefix(&prefix)
+            .and_then(|p| p.strip_suffix(".md"))
+            .and_then(|p| p.split_once("/fn-"))
+        else {
+            continue;
+        };
+        let call = format!("{module}.{name}(");
+        let shown: String = examples
+            .iter()
+            .filter(|e| e.source.contains(&call))
+            .map(|e| e.text.as_str())
+            .collect();
+        if !shown.is_empty() {
+            files.push(og_idl::Generated {
+                path: page.path.clone(),
+                contents: format!("{}\n{shown}", page.contents.trim_end()),
+            });
+        }
+    }
     let mut index = String::from(
         "<!-- Generated from crates/og-api/api/ and checked input/component declarations by og api gen. -->\n\n# File and component reference\n\n",
     );
@@ -278,7 +308,15 @@ fn reference_pages(root: &Path) -> Result<Vec<og_idl::Generated>, String> {
         ("component", crate::ui_components::entries(root)?),
         ("behavior", crate::ui_components::behaviors(root)?),
     ] {
-        for (name, body) in entries {
+        for (name, mut body) in entries {
+            if kind == "file" {
+                let shown: String = examples
+                    .iter()
+                    .filter(|e| e.factory == name)
+                    .map(|e| e.text.as_str())
+                    .collect();
+                body = body.replacen("Checked `file[", &format!("{shown}Checked `file["), 1);
+            }
             let query = if kind == "file" {
                 format!("file:{name}")
             } else {
@@ -339,6 +377,106 @@ fn reference_pages(root: &Path) -> Result<Vec<og_idl::Generated>, String> {
         contents: index,
     });
     Ok(files)
+}
+
+/// The worked examples' project: one content file per example.
+const EXAMPLES_DIR: &str = "crates/og-api/examples";
+
+/// One worked example: the factory its file declares, its source, and the
+/// section `og api show` prints for it.
+struct Example {
+    factory: String,
+    source: String,
+    text: String,
+}
+
+/// Every content file of [`EXAMPLES_DIR`], cooked: a copy of the project is
+/// cooked in a scratch directory, and an example that does not cook fails
+/// generation and the drift check. Each section names what its cook made.
+fn examples(root: &Path) -> Result<Vec<Example>, String> {
+    fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        for e in std::fs::read_dir(from)? {
+            let e = e?;
+            let name = e.file_name();
+            if matches!(name.to_str(), Some("cooked" | ".og" | "og-out")) {
+                continue;
+            }
+            if e.file_type()?.is_dir() {
+                copy(&e.path(), &to.join(&name))?;
+            } else if e.file_type()?.is_file() {
+                std::fs::copy(e.path(), to.join(&name))?;
+            }
+        }
+        Ok(())
+    }
+    let scratch = std::env::temp_dir().join(format!("og-api-examples-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&scratch);
+    let result = copy(&root.join(EXAMPLES_DIR), &scratch)
+        .map_err(|e| format!("{EXAMPLES_DIR}: {e}"))
+        .and_then(|()| cooked_examples(&scratch));
+    let _ = std::fs::remove_dir_all(&scratch);
+    result
+}
+
+fn cooked_examples(dir: &Path) -> Result<Vec<Example>, String> {
+    let fail = |e: String| format!("{EXAMPLES_DIR}: {e}");
+    let project =
+        og_cook::cook::source_project::Project::open(dir).map_err(|e| fail(e.to_string()))?;
+    let index =
+        og_cook::cook::source_index::Index::open(dir, &project).map_err(|e| fail(e.to_string()))?;
+    let report =
+        crate::cook::cook_roots(dir, index.entries.keys().cloned().collect()).map_err(fail)?;
+    let mut sources = std::collections::BTreeMap::new();
+    for entry in index.entries.values() {
+        let source = std::fs::read_to_string(dir.join(&entry.file))
+            .map_err(|e| fail(format!("{}: {e}", entry.file)))?;
+        sources.insert(entry.id.clone(), source);
+    }
+    let mut out = Vec::new();
+    for entry in index.entries.values() {
+        let source = sources[&entry.id].clone();
+        let sub = format!("{}#", entry.id);
+        let outputs: usize = report
+            .assets
+            .iter()
+            .filter(|a| a.source == entry.id || a.source.starts_with(&sub))
+            .map(|a| a.outputs.len())
+            .sum();
+        // Source-only content (a grammar, a material library) makes no blob
+        // of its own: it is checked by the cooks of the examples that read it.
+        let cooked = if outputs > 0 {
+            format!(
+                "{outputs} cooked output{}",
+                if outputs == 1 { "" } else { "s" }
+            )
+        } else {
+            let readers: Vec<String> = sources
+                .iter()
+                .filter(|(_, s)| s.contains(&format!("ref(\"{}\")", entry.id)))
+                .map(|(id, _)| format!("`{id}`"))
+                .collect();
+            if readers.is_empty() {
+                return Err(fail(format!(
+                    "{} cooked no output and no example reads it",
+                    entry.file
+                )));
+            }
+            format!("read by the cook of {}", readers.join(", "))
+        };
+        out.push(Example {
+            factory: entry.factory.clone(),
+            text: format!(
+                "#### Example: `{}`\n\nA worked example `og api gen` cooks: `{}` ({}, {cooked}).\n\n```ts\n{}\n```\n\n",
+                entry.file,
+                entry.id,
+                entry.kind,
+                source.trim_end()
+            ),
+            source,
+        });
+    }
+    Ok(out)
 }
 
 /// The description budget (`og_idl::budget`): a summary, or with `--budget`
@@ -416,7 +554,14 @@ fn api_check(root: &Path) -> ExitCode {
             return ExitCode::FAILURE;
         }
     }
-    match reference_pages(root) {
+    let idl = match og_idl::read(&root.join(og_idl::IDL_PATH)) {
+        Ok(api) => og_idl::generate_wiki(&api),
+        Err(e) => {
+            eprint!("og api check: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match reference_pages(root, &idl) {
         Ok(files) => ui.extend(files),
         Err(e) => {
             eprintln!("og api check: {e}");
