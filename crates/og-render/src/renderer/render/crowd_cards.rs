@@ -158,6 +158,11 @@ impl Renderer {
                     },
                 );
                 let white = wgpu::BindingResource::TextureView(&self.default_white);
+                let stochastic = self
+                    .cache
+                    .stochastic
+                    .get_or_init(|| crate::shading::stochastic::Prepare::new(&self.device))
+                    .lookup(&self.device, &self.queue, None);
                 bind_group(
                     &self.device,
                     "crowd card",
@@ -173,6 +178,7 @@ impl Renderer {
                         wgpu::BindingResource::Sampler(&self.material_sampler),
                         white.clone(),
                         white,
+                        stochastic.as_entire_binding(),
                     ],
                 )
             });
