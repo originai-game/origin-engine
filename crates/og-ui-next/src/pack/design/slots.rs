@@ -345,8 +345,13 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Switch.track",
-        "a switch's track; checked: follows the switch",
-        "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press checked:bg-accent checked:inset-ring-0 disabled:opacity-50",
+        "a switch's track, retaining its edge around the checked fill; checked: follows the switch",
+        "relative h-6 w-11 shrink-0 rounded-capsule bg-fill-strong inset-ring-hairline inset-ring-rim-strong transition duration-200 group-hover/switch:inset-ring-accent group-active/switch:scale-press disabled:opacity-50",
+    ),
+    (
+        "Switch.range",
+        "the checked fill inside a switch's track, behind its thumb; checked: follows the switch",
+        "absolute inset-0.5 rounded-capsule bg-accent opacity-0 checked:opacity-100 transition-opacity duration-200",
     ),
     (
         "Switch.thumb",

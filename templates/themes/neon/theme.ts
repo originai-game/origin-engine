@@ -10,7 +10,7 @@ export default file.theme({
   "material": "glass", "shape": "cut4", "type": "techno", "motion": "snappy", "ornament": "none", "effects": "glow", "sound": "arcade", "icons": "glow",
   "frame": "line", "selection": "underline", "pattern": "grid", "heading": "glow",
   "params": {
-    "lit": "text-shadow-neon", "lit-hot": "text-shadow-neon-hot", "switch-art": "nine-track checked:nine-button-primary",
+    "lit": "text-shadow-neon", "lit-hot": "text-shadow-neon-hot", "switch-art": "nine-track", "switch-fill": "nine-button-primary",
     "dialog-title": "font-display font-bold text-xl leading-tight uppercase tracking-label text-part-magenta text-shadow-neon-hot"
   },
   "pack": {

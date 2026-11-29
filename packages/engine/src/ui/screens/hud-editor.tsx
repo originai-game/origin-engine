@@ -243,7 +243,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
       </Show>
       <View class={`absolute w-max max-w-full bottom-6 mx-auto inset-x-0 flex-col items-center gap-2 px-4 narrow:left-4 narrow:right-4 narrow:w-auto narrow:bottom-8 narrow:mx-0 short:left-24 short:right-0 short:w-auto short:mx-0`}>
         <Show when={hasRegions()}>
-          <View class={`min-w-0 max-w-full flex-row flex-wrap items-center justify-center gap-x-4 gap-y-2 py-2.5 px-4 narrow:py-4 narrow:px-6 short:py-4 short:w-full short:flex-col short:flex-nowrap ${packClass("Panel", "frame")}`}>
+          <View class={`min-w-0 max-w-full flex-row flex-wrap items-center justify-center gap-x-4 gap-y-2 py-7 px-6 short:w-full short:flex-col short:flex-nowrap ${packClass("Panel", "frame")}`}>
             <Show
               when={activeRegion()}
               fallback={
@@ -257,7 +257,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                   <Text class="text-caption font-bold uppercase tracking-label text-hud-accent-ink whitespace-nowrap narrow:whitespace-normal short:w-full short:whitespace-normal">
                     {selected().label}
                   </Text>
-                  <View class="flex-row items-center gap-2 narrow:gap-4 short:gap-4">
+                  <View class="flex-row items-center gap-6">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.scale")}</Text>
                     <Slider
                       class="w-28 compact:w-20 narrow:flex-1 narrow:min-w-0"
@@ -273,7 +273,7 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                       {`${formatNumber(Math.round((selected().scale ?? 1) * 100))}%`}
                     </Text>
                   </View>
-                  <View class="flex-row items-center gap-2 narrow:gap-4 short:gap-4">
+                  <View class="flex-row items-center gap-6">
                     <Text class="text-xs font-semibold text-fg-muted whitespace-nowrap">{t("screen.hud-editor.opacity")}</Text>
                     <Slider
                       class="w-28 compact:w-20 narrow:flex-1 narrow:min-w-0"
@@ -290,7 +290,6 @@ export function HudEditorScreen(props: HudEditorScreenProps) {
                     </Text>
                   </View>
                   <Switch
-                    class="min-h-11 narrow:mx-0 narrow:px-0"
                     label={t("screen.hud-editor.visible")}
                     checked={selected().hidden !== true}
                     onCheckedChange={(on, d) => emitChange(d.event!, selected(), { hidden: !on })}

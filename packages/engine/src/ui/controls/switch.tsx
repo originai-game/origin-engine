@@ -11,7 +11,7 @@ export interface SwitchOptions {
 
 /**
  * The switch's primitive (ui-sdk's `switchPrimitive`): `Root` (role
- * switch, the press target), `Track` and `Thumb`, built on `createToggle`.
+ * switch, the press target), `Track`, `Range` and `Thumb`, built on `createToggle`.
  * Compose a switch of another shape from it; `Switch` is the built-in.
  */
 export const SwitchPrimitive = definePrimitive({
@@ -32,11 +32,12 @@ export const SwitchPrimitive = definePrimitive({
     root: slot({
       role: "switch",
       focus: "self",
-      class: "group/switch flex-row items-center justify-between gap-3 min-h-11 px-2 -mx-2 rounded-control",
+      class: "group/switch flex-row items-center justify-between gap-3 min-h-11 px-3 rounded-control",
       attrs: () => ({ haptic: "tick" }),
       use: (api) => [api.control],
     }),
     track: slot({ attrs: (s) => ({ checked: s.checked, disabled: s.disabled, hidden: true }) }),
+    range: slot({ attrs: (s) => ({ checked: s.checked }) }),
     thumb: slot({ attrs: (s) => ({ checked: s.checked, disabled: s.disabled }) }),
   }),
   agent: { actions: ["setChecked", "toggle"], args: { setChecked: "boolean" } },
@@ -57,14 +58,15 @@ export interface SwitchProps extends SwitchOptions {
 /**
  * A setting that is on or off and takes effect at once (NSH base's
  * `Switch`), the `SwitchPrimitive` dressed by the pack: its track
- * (`Switch.track`) and the thumb that moves along it (`Switch.thumb`),
- * whose `checked:` and `disabled:` follow the switch.
+ * (`Switch.track`), checked fill (`Switch.range`) and the thumb that moves
+ * along it (`Switch.thumb`). The track keeps its edge in both states.
  */
 export function Switch(props: SwitchProps): UiChild {
   return (
     <SwitchPrimitive.Root {...props}>
       {props.children}
       <SwitchPrimitive.Track>
+        <SwitchPrimitive.Range />
         <SwitchPrimitive.Thumb />
       </SwitchPrimitive.Track>
     </SwitchPrimitive.Root>

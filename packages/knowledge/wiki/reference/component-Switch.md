@@ -3,7 +3,7 @@
 <a id="component-Switch"></a>
 ### `Switch`
 
-A setting that is on or off and takes effect at once (NSH base's `Switch`), the `SwitchPrimitive` dressed by the pack: its track (`Switch.track`) and the thumb that moves along it (`Switch.thumb`), whose `checked:` and `disabled:` follow the switch.
+A setting that is on or off and takes effect at once (NSH base's `Switch`), the `SwitchPrimitive` dressed by the pack: its track (`Switch.track`), checked fill (`Switch.range`) and the thumb that moves along it (`Switch.thumb`). The track keeps its edge in both states.
 
 `import { Switch } from "@origingame/engine/ui/components"` (kit `controls`, `packages/engine/src/ui/controls/switch.tsx`).
 

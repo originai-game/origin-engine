@@ -83,6 +83,10 @@ The HUD inspector stays within its dock; narrow layouts stack the selected
 region's controls and let sliders fill their rows. Its empty-selection hint
 wraps within the panel. Short layouts give the heading and footer their own
 rows. Pack slots still own all inspector treatment.
+The inspector leaves room around slider thumbs, readouts and focused controls.
+`SwitchPrimitive.Range` paints `Switch.range` inside `Switch.track`, behind
+`Switch.thumb`; checked fill never replaces the track's edge. Theme frame
+dimensions separate `switch-art` (the frame) from `switch-fill` (checked ink).
 `AmmoCounter`'s active reload bar is a named progressbar with range 0..1,
 matching its clamped fill; negative or absent reload progress removes the bar.
 Neither semantic surface changes the existing pack art.
