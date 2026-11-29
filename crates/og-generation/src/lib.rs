@@ -1989,3 +1989,94 @@ pub fn og_procgen_building(desc: Option<&[u8]>) -> Result<wire::BuildingResult, 
         top: built.top,
     })
 }
+
+pub fn og_procgen_modular(desc: Option<&[u8]>) -> Result<wire::ModularResult, String> {
+    use og_shape::generators::building::modular as m;
+    let d: wire::ModularDesc = wire::decode(desc, "desc")?;
+    let at = |a: &wire::ModularAt| match a {
+        wire::ModularAt::Floor => m::At::Floor,
+        wire::ModularAt::Ceiling => m::At::Ceiling,
+        wire::ModularAt::Wall => m::At::Wall,
+        wire::ModularAt::CornerIn => m::At::CornerIn,
+        wire::ModularAt::CornerOut => m::At::CornerOut,
+        wire::ModularAt::Threshold => m::At::Threshold,
+        wire::ModularAt::Stairs => m::At::Stairs,
+    };
+    let laid = m::lay(&m::Grid {
+        seed: d.seed as u64,
+        width: d.width,
+        depth: d.depth,
+        levels: d.levels,
+        cells: d.cells.iter().map(|&v| v as u32).collect(),
+        turns: d.turns,
+        size: d.size,
+        storey: d.storey,
+        space: d.space,
+        stairs: d.stairs,
+        rules: d
+            .rules
+            .iter()
+            .map(|r| m::Rule {
+                at: at(&r.at),
+                inside: r.inside.clone(),
+                outside: r.outside.clone(),
+                pieces: r
+                    .pieces
+                    .iter()
+                    .map(|p| m::Pick {
+                        kind: p.kind,
+                        weight: p.weight,
+                    })
+                    .collect(),
+            })
+            .collect(),
+        shell: d.shell.as_ref().map(|s| m::Shell {
+            slab: s.slab,
+            riser: s.riser,
+        }),
+    })?;
+    let flat3 = |v: &[[f32; 3]]| v.iter().flatten().copied().collect::<Vec<f32>>();
+    let shape = |m: &og_shape::generators::Mesh| wire::BuildingShape {
+        positions: flat3(&m.positions),
+        indices: m.indices.clone(),
+    };
+    Ok(wire::ModularResult {
+        pieces: laid
+            .pieces
+            .iter()
+            .map(|p| wire::ModularPiece {
+                kind: p.kind,
+                at: match p.at {
+                    m::At::Floor => wire::ModularAt::Floor,
+                    m::At::Ceiling => wire::ModularAt::Ceiling,
+                    m::At::Wall => wire::ModularAt::Wall,
+                    m::At::CornerIn => wire::ModularAt::CornerIn,
+                    m::At::CornerOut => wire::ModularAt::CornerOut,
+                    m::At::Threshold => wire::ModularAt::Threshold,
+                    m::At::Stairs => wire::ModularAt::Stairs,
+                },
+                position: p.position.as_vec3(),
+                yaw: -(p.turns as f64) * std::f64::consts::FRAC_PI_2,
+                turns: p.turns as u32,
+                level: p.level,
+                x: p.cell[0],
+                z: p.cell[1],
+            })
+            .collect(),
+        parts: laid
+            .parts
+            .iter()
+            .map(|(label, m)| wire::BuildingPart {
+                label: label.clone(),
+                mesh: wire::SplineMesh {
+                    positions: flat3(&m.positions),
+                    normals: flat3(&m.normals),
+                    uvs: m.uvs.iter().flatten().copied().collect(),
+                    indices: m.indices.clone(),
+                },
+            })
+            .collect(),
+        collision: shape(&laid.collision),
+        walkable: shape(&laid.walkable),
+    })
+}

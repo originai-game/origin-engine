@@ -148,6 +148,14 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`BuildingDoor`](procgen/type-BuildingDoor.md) | struct |  | A door: the rooms it joins (4294967295 the outside), its threshold's middle and width. |
 | [`BuildingResult`](procgen/type-BuildingResult.md) | struct |  | What og.procgen.building made. |
 | [`og.procgen.building`](procgen/fn-building.md) | function | `(desc?: BuildingDesc): Result<BuildingResult>` | Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors an… |
+| [`ModularAt`](procgen/type-ModularAt.md) | enum |  | Where a modular rule places its piece. |
+| [`ModularPick`](procgen/type-ModularPick.md) | struct |  | One piece a modular rule may draw. |
+| [`ModularRule`](procgen/type-ModularRule.md) | struct |  | Which piece goes where: the first rule at a place whose `inside` holds the space cell's value and `outside` the other cell's (each empty: any; cells beyond the grid match only an empty `outside`) dra… |
+| [`ModularShell`](procgen/type-ModularShell.md) | struct |  | The grid's surfaces built as meshes: `floor`, `ceiling` (and a stair hole's rim), `wall`, `cap` (the top level's solid cells beside space) and `stairs`. |
+| [`ModularDesc`](procgen/type-ModularDesc.md) | desc struct |  | A modular kit over a 3D grid: levels of cells stacked from the bottom, each cell the game's value (stack og.procgen.bsp's, roomGraph's or caves' cells, or wfc tiles mapped to values, one level after … |
+| [`ModularPiece`](procgen/type-ModularPiece.md) | struct |  | A piece placed by og.procgen.modular. |
+| [`ModularResult`](procgen/type-ModularResult.md) | struct |  | What og.procgen.modular made. |
+| [`og.procgen.modular`](procgen/fn-modular.md) | function | `(desc?: ModularDesc): Result<ModularResult>` | Lay a modular kit over a 3D grid of cells: every floor, ceiling, wall face, inner and outer corner, doorway between two kinds of space and flight of stairs gets the piece the game's rules draw, turne… |
 | [`PlantGrowth`](procgen/type-PlantGrowth.md) | enum |  | Branching architecture of a procedural plant. |
 | [`PlantLeafShape`](procgen/type-PlantLeafShape.md) | enum |  | Geometry built for each leaf. |
 | [`PlantLevelDesc`](procgen/type-PlantLevelDesc.md) | desc struct |  | Growth parameters for one branch level (level 0 is the trunk). |

@@ -951,6 +951,12 @@ pub fn og_procgen_building(env: Env, desc: Option<crate::NodeBytes>) -> crate::N
     <Host as ProcgenApi>::og_procgen_building(&Host, desc)
 }
 
+#[napi(js_name = "og_procgen_modular")]
+pub fn og_procgen_modular(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
+    let _env = crate::EnvScope::enter(&env);
+    <Host as ProcgenApi>::og_procgen_modular(&Host, desc)
+}
+
 #[napi(js_name = "og_procgen_plant")]
 pub fn og_procgen_plant(env: Env, desc: Option<crate::NodeBytes>) -> crate::NodeBytes {
     let _env = crate::EnvScope::enter(&env);

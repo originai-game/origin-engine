@@ -13150,6 +13150,683 @@ pub mod procgen {
         }
     }
 
+    /// `ModularAt`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum ModularAt {
+        #[default]
+        Floor,
+        Ceiling,
+        Wall,
+        CornerIn,
+        CornerOut,
+        Threshold,
+        Stairs,
+    }
+
+    impl ModularAt {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["floor", "ceiling", "wall", "cornerIn", "cornerOut", "threshold", "stairs"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Floor, Self::Ceiling, Self::Wall, Self::CornerIn, Self::CornerOut, Self::Threshold, Self::Stairs];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("ModularAt", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for ModularAt {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "ModularAt", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for ModularAt {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "ModularAt", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for ModularAt {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for ModularAt {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `ModularPick`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ModularPick {
+        pub kind: u32,
+        pub weight: f64,
+    }
+
+    impl Default for ModularPick {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                weight: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for ModularPick {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                weight: field(o, "weight", d.weight)?,
+            })
+        }
+    }
+
+    impl FromWire for ModularPick {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "weight" => out.weight = wire_field_over(r, "weight", out.weight)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl ModularPick {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("weight");
+            self.weight.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for ModularPick {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for ModularPick {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("weight".into(), self.weight.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `ModularRule`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ModularRule {
+        pub at: ModularAt,
+        pub inside: Vec<u32>,
+        pub outside: Vec<u32>,
+        pub pieces: Vec<ModularPick>,
+    }
+
+    impl Default for ModularRule {
+        fn default() -> Self {
+            Self {
+                at: Default::default(),
+                inside: Default::default(),
+                outside: Default::default(),
+                pieces: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for ModularRule {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                at: field(o, "at", d.at)?,
+                inside: field(o, "inside", d.inside)?,
+                outside: field(o, "outside", d.outside)?,
+                pieces: field(o, "pieces", d.pieces)?,
+            })
+        }
+    }
+
+    impl FromWire for ModularRule {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "at" => out.at = wire_field_over(r, "at", out.at)?,
+                    "inside" => out.inside = wire_field_over(r, "inside", out.inside)?,
+                    "outside" => out.outside = wire_field_over(r, "outside", out.outside)?,
+                    "pieces" => out.pieces = wire_field_over(r, "pieces", out.pieces)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl ModularRule {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("at");
+            self.at.to_wire(w);
+            n += 1;
+            w.write_key("inside");
+            self.inside.to_wire(w);
+            n += 1;
+            w.write_key("outside");
+            self.outside.to_wire(w);
+            n += 1;
+            w.write_key("pieces");
+            self.pieces.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for ModularRule {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for ModularRule {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("at".into(), self.at.to_json());
+            o.insert("inside".into(), self.inside.to_json());
+            o.insert("outside".into(), self.outside.to_json());
+            o.insert("pieces".into(), self.pieces.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `ModularShell`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ModularShell {
+        pub slab: f64,
+        pub riser: f64,
+    }
+
+    impl Default for ModularShell {
+        fn default() -> Self {
+            Self {
+                slab: Default::default(),
+                riser: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for ModularShell {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                slab: field(o, "slab", d.slab)?,
+                riser: field(o, "riser", d.riser)?,
+            })
+        }
+    }
+
+    impl FromWire for ModularShell {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "slab" => out.slab = wire_field_over(r, "slab", out.slab)?,
+                    "riser" => out.riser = wire_field_over(r, "riser", out.riser)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl ModularShell {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("slab");
+            self.slab.to_wire(w);
+            n += 1;
+            w.write_key("riser");
+            self.riser.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for ModularShell {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for ModularShell {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("slab".into(), self.slab.to_json());
+            o.insert("riser".into(), self.riser.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `ModularDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ModularDesc {
+        pub seed: u32,
+        pub width: u32,
+        pub depth: u32,
+        pub levels: u32,
+        pub cells: Vec<u8>,
+        pub turns: Vec<u8>,
+        pub size: f64,
+        pub storey: f64,
+        pub space: Vec<u32>,
+        pub stairs: Vec<u32>,
+        pub rules: Vec<ModularRule>,
+        pub shell: Option<ModularShell>,
+    }
+
+    impl Default for ModularDesc {
+        fn default() -> Self {
+            Self {
+                seed: Default::default(),
+                width: Default::default(),
+                depth: Default::default(),
+                levels: 1,
+                cells: Default::default(),
+                turns: Default::default(),
+                size: Default::default(),
+                storey: Default::default(),
+                space: Default::default(),
+                stairs: Default::default(),
+                rules: Default::default(),
+                shell: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for ModularDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                seed: field(o, "seed", d.seed)?,
+                width: field(o, "width", d.width)?,
+                depth: field(o, "depth", d.depth)?,
+                levels: field(o, "levels", d.levels)?,
+                cells: field(o, "cells", d.cells)?,
+                turns: field(o, "turns", d.turns)?,
+                size: field(o, "size", d.size)?,
+                storey: field(o, "storey", d.storey)?,
+                space: field(o, "space", d.space)?,
+                stairs: field(o, "stairs", d.stairs)?,
+                rules: field(o, "rules", d.rules)?,
+                shell: field(o, "shell", d.shell)?,
+            })
+        }
+    }
+
+    impl FromWire for ModularDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "depth" => out.depth = wire_field_over(r, "depth", out.depth)?,
+                    "levels" => out.levels = wire_field_over(r, "levels", out.levels)?,
+                    "cells" => out.cells = wire_field_over(r, "cells", out.cells)?,
+                    "turns" => out.turns = wire_field_over(r, "turns", out.turns)?,
+                    "size" => out.size = wire_field_over(r, "size", out.size)?,
+                    "storey" => out.storey = wire_field_over(r, "storey", out.storey)?,
+                    "space" => out.space = wire_field_over(r, "space", out.space)?,
+                    "stairs" => out.stairs = wire_field_over(r, "stairs", out.stairs)?,
+                    "rules" => out.rules = wire_field_over(r, "rules", out.rules)?,
+                    "shell" => out.shell = wire_field_over(r, "shell", out.shell)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl ModularDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("seed");
+            self.seed.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("depth");
+            self.depth.to_wire(w);
+            n += 1;
+            w.write_key("levels");
+            self.levels.to_wire(w);
+            n += 1;
+            w.write_key("cells");
+            write_typed_u8(w, &self.cells);
+            n += 1;
+            w.write_key("turns");
+            write_typed_u8(w, &self.turns);
+            n += 1;
+            w.write_key("size");
+            self.size.to_wire(w);
+            n += 1;
+            w.write_key("storey");
+            self.storey.to_wire(w);
+            n += 1;
+            w.write_key("space");
+            self.space.to_wire(w);
+            n += 1;
+            w.write_key("stairs");
+            self.stairs.to_wire(w);
+            n += 1;
+            w.write_key("rules");
+            self.rules.to_wire(w);
+            n += 1;
+            w.write_key("shell");
+            self.shell.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for ModularDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for ModularDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("seed".into(), self.seed.to_json());
+            o.insert("width".into(), self.width.to_json());
+            o.insert("depth".into(), self.depth.to_json());
+            o.insert("levels".into(), self.levels.to_json());
+            o.insert("cells".into(), self.cells.to_json());
+            o.insert("turns".into(), self.turns.to_json());
+            o.insert("size".into(), self.size.to_json());
+            o.insert("storey".into(), self.storey.to_json());
+            o.insert("space".into(), self.space.to_json());
+            o.insert("stairs".into(), self.stairs.to_json());
+            o.insert("rules".into(), self.rules.to_json());
+            o.insert("shell".into(), self.shell.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `ModularPiece`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ModularPiece {
+        pub kind: u32,
+        pub at: ModularAt,
+        pub position: Vec3,
+        pub yaw: f64,
+        pub turns: u32,
+        pub level: u32,
+        pub x: u32,
+        pub z: u32,
+    }
+
+    impl Default for ModularPiece {
+        fn default() -> Self {
+            Self {
+                kind: Default::default(),
+                at: Default::default(),
+                position: Default::default(),
+                yaw: Default::default(),
+                turns: Default::default(),
+                level: Default::default(),
+                x: Default::default(),
+                z: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for ModularPiece {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                kind: field(o, "kind", d.kind)?,
+                at: field(o, "at", d.at)?,
+                position: field(o, "position", d.position)?,
+                yaw: field(o, "yaw", d.yaw)?,
+                turns: field(o, "turns", d.turns)?,
+                level: field(o, "level", d.level)?,
+                x: field(o, "x", d.x)?,
+                z: field(o, "z", d.z)?,
+            })
+        }
+    }
+
+    impl FromWire for ModularPiece {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "kind" => out.kind = wire_field_over(r, "kind", out.kind)?,
+                    "at" => out.at = wire_field_over(r, "at", out.at)?,
+                    "position" => out.position = wire_field_over(r, "position", out.position)?,
+                    "yaw" => out.yaw = wire_field_over(r, "yaw", out.yaw)?,
+                    "turns" => out.turns = wire_field_over(r, "turns", out.turns)?,
+                    "level" => out.level = wire_field_over(r, "level", out.level)?,
+                    "x" => out.x = wire_field_over(r, "x", out.x)?,
+                    "z" => out.z = wire_field_over(r, "z", out.z)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl ModularPiece {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("kind");
+            self.kind.to_wire(w);
+            n += 1;
+            w.write_key("at");
+            self.at.to_wire(w);
+            n += 1;
+            w.write_key("position");
+            self.position.to_wire(w);
+            n += 1;
+            w.write_key("yaw");
+            self.yaw.to_wire(w);
+            n += 1;
+            w.write_key("turns");
+            self.turns.to_wire(w);
+            n += 1;
+            w.write_key("level");
+            self.level.to_wire(w);
+            n += 1;
+            w.write_key("x");
+            self.x.to_wire(w);
+            n += 1;
+            w.write_key("z");
+            self.z.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for ModularPiece {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for ModularPiece {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("kind".into(), self.kind.to_json());
+            o.insert("at".into(), self.at.to_json());
+            o.insert("position".into(), self.position.to_json());
+            o.insert("yaw".into(), self.yaw.to_json());
+            o.insert("turns".into(), self.turns.to_json());
+            o.insert("level".into(), self.level.to_json());
+            o.insert("x".into(), self.x.to_json());
+            o.insert("z".into(), self.z.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `ModularResult`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ModularResult {
+        pub pieces: Vec<ModularPiece>,
+        pub parts: Vec<BuildingPart>,
+        pub collision: BuildingShape,
+        pub walkable: BuildingShape,
+    }
+
+    impl Default for ModularResult {
+        fn default() -> Self {
+            Self {
+                pieces: Default::default(),
+                parts: Default::default(),
+                collision: Default::default(),
+                walkable: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for ModularResult {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                pieces: field(o, "pieces", d.pieces)?,
+                parts: field(o, "parts", d.parts)?,
+                collision: field(o, "collision", d.collision)?,
+                walkable: field(o, "walkable", d.walkable)?,
+            })
+        }
+    }
+
+    impl FromWire for ModularResult {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "pieces" => out.pieces = wire_field_over(r, "pieces", out.pieces)?,
+                    "parts" => out.parts = wire_field_over(r, "parts", out.parts)?,
+                    "collision" => out.collision = wire_field_over(r, "collision", out.collision)?,
+                    "walkable" => out.walkable = wire_field_over(r, "walkable", out.walkable)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl ModularResult {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("pieces");
+            self.pieces.to_wire(w);
+            n += 1;
+            w.write_key("parts");
+            self.parts.to_wire(w);
+            n += 1;
+            w.write_key("collision");
+            self.collision.to_wire(w);
+            n += 1;
+            w.write_key("walkable");
+            self.walkable.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for ModularResult {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for ModularResult {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("pieces".into(), self.pieces.to_json());
+            o.insert("parts".into(), self.parts.to_json());
+            o.insert("collision".into(), self.collision.to_json());
+            o.insert("walkable".into(), self.walkable.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `PlantGrowth`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
     pub enum PlantGrowth {

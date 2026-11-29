@@ -794,6 +794,11 @@ unsafe extern "C" fn og_procgen_building(args: *const crate::OgValue, out: *mut 
     unsafe { crate::IntoC::into_c(r, out) }
 }
 
+unsafe extern "C" fn og_procgen_modular(args: *const crate::OgValue, out: *mut crate::OgValue) {
+    let r = <Host as ProcgenApi>::og_procgen_modular(&Host, unsafe { crate::arg(args, 0) });
+    unsafe { crate::IntoC::into_c(r, out) }
+}
+
 unsafe extern "C" fn og_procgen_plant(args: *const crate::OgValue, out: *mut crate::OgValue) {
     let r = <Host as ProcgenApi>::og_procgen_plant(&Host, unsafe { crate::arg(args, 0) });
     unsafe { crate::IntoC::into_c(r, out) }
@@ -3735,6 +3740,7 @@ pub static SYMBOLS: &[crate::Symbol] = &[
     crate::Symbol { name: c"og_procgen_spline_along", arity: 2, call: og_procgen_spline_along },
     crate::Symbol { name: c"og_procgen_spline_ribbon", arity: 2, call: og_procgen_spline_ribbon },
     crate::Symbol { name: c"og_procgen_building", arity: 1, call: og_procgen_building },
+    crate::Symbol { name: c"og_procgen_modular", arity: 1, call: og_procgen_modular },
     crate::Symbol { name: c"og_procgen_plant", arity: 1, call: og_procgen_plant },
     crate::Symbol { name: c"og_procgen_fracture", arity: 1, call: og_procgen_fracture },
     crate::Symbol { name: c"og_input_intent", arity: 3, call: og_input_intent },

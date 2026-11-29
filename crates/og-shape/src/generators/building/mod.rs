@@ -34,6 +34,7 @@
 //! bytes.
 
 mod acc;
+pub mod modular;
 mod rooms;
 mod trim;
 

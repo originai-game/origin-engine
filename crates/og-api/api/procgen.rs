@@ -2651,6 +2651,137 @@ pub fn building(
 ) -> Result<BuildingResult> {
 }
 
+/// Where a modular rule places its piece. A piece's +z faces the space it serves.
+pub enum ModularAt {
+    /// A space cell's floor, at its centre (`outside`: the cell below).
+    floor,
+    /// A space cell's ceiling, at its centre under the slab above (`outside`: the cell above).
+    ceiling,
+    /// The face between a space cell and a solid one, at the edge's middle (`outside`: the solid cell).
+    wall,
+    /// A lattice point with one space cell of four (a room's corner); its +x+z quadrant is that cell.
+    cornerIn,
+    /// A lattice point with three space cells of four (a wall's end); its +x+z quadrant is opposite the solid one.
+    cornerOut,
+    /// The edge between two space cells of different values (a doorway), facing `inside`'s cell.
+    threshold,
+    /// A stairs cell, at its centre on its floor, facing up the flight (`outside`: the cell above).
+    stairs,
+}
+
+/// One piece a modular rule may draw.
+pub struct ModularPick {
+    /// The piece's kind (the game's model index).
+    pub kind: u32,
+    /// Its share among the rule's pieces.
+    #[og::min(0)]
+    pub weight: f64,
+}
+
+/// Which piece goes where: the first rule at a place whose `inside` holds the space cell's value and `outside` the other cell's (each empty: any; cells beyond the grid match only an empty `outside`) draws one of its pieces by weight; with no pieces the place stays bare.
+pub struct ModularRule {
+    /// The place.
+    pub at: ModularAt,
+    /// The space cell's values it accepts.
+    pub inside: List<u32>,
+    /// The other cell's values it accepts.
+    pub outside: List<u32>,
+    /// The pieces it draws from.
+    pub pieces: List<ModularPick>,
+}
+
+/// The grid's surfaces built as meshes: `floor`, `ceiling` (and a stair hole's rim), `wall`, `cap` (the top level's solid cells beside space) and `stairs`.
+pub struct ModularShell {
+    /// Metres of slab under each level's floor: a ceiling hangs this far under the floor above.
+    #[og::unit(m)]
+    #[og::min(0)]
+    pub slab: f64,
+    /// The greatest height of a step, metres; a flight takes as many as it needs.
+    #[og::unit(m)]
+    pub riser: f64,
+}
+
+/// A modular kit over a 3D grid: levels of cells stacked from the bottom, each cell the game's value (stack og.procgen.bsp's, roomGraph's or caves' cells, or wfc tiles mapped to values, one level after another).
+#[og::desc]
+pub struct ModularDesc {
+    /// Seeds the piece draws: `world.resource(og.Rng)`'s value `.fork("kit").seed`.
+    pub seed: u32,
+    /// Columns, along x (at least 1).
+    #[og::max(4096)]
+    pub width: u32,
+    /// Rows, along z (at least 1).
+    #[og::max(4096)]
+    pub depth: u32,
+    /// Levels, from the bottom.
+    #[og::default(1)]
+    #[og::min(1)]
+    #[og::max(256)]
+    pub levels: u32,
+    /// width × depth × levels values: level 0 first, each level row-major from the top (row r at z = r · size), as the 2D generators write them.
+    pub cells: Uint8Array,
+    /// Each cell's quarter turns clockwise seen from above (empty: none): a floor's, a ceiling's and a flight's.
+    pub turns: Uint8Array,
+    /// A cell's side.
+    #[og::unit(m)]
+    pub size: f64,
+    /// A level's height, floor to floor.
+    #[og::unit(m)]
+    pub storey: f64,
+    /// The values that are space (rooms, corridors, doors); every other value is solid.
+    pub space: List<u32>,
+    /// The values that are a flight rising one level up its turned +z, into the space above; a run of them with one turn is one flight.
+    pub stairs: List<u32>,
+    /// The rules, first match wins.
+    pub rules: List<ModularRule>,
+    /// The surfaces as meshes (absent: pieces only).
+    pub shell: Option<ModularShell>,
+}
+
+/// A piece placed by og.procgen.modular.
+pub struct ModularPiece {
+    /// Its kind.
+    pub kind: u32,
+    /// The place it fills.
+    pub at: ModularAt,
+    /// Its foot (a ceiling's: under the slab).
+    pub position: Vector3,
+    /// Radians about +y turning its +z to face its space.
+    pub yaw: f64,
+    /// The same as quarter turns clockwise seen from above.
+    pub turns: u32,
+    /// Its level.
+    pub level: u32,
+    /// The column of the cell it serves (a corner's odd cell).
+    pub x: u32,
+    /// That cell's row.
+    pub z: u32,
+}
+
+/// What og.procgen.modular made.
+pub struct ModularResult {
+    /// The pieces, level by level: each cell's floor, ceiling, walls and thresholds, then the corners.
+    pub pieces: List<ModularPiece>,
+    /// The shell's meshes by label, in label order (empty without a shell).
+    pub parts: List<BuildingPart>,
+    /// The shell's solid surfaces (a static mesh collider).
+    pub collision: BuildingShape,
+    /// The shell's floors and treads (a navmesh bake's input).
+    pub walkable: BuildingShape,
+}
+
+/// Lay a modular kit over a 3D grid of cells: every floor, ceiling, wall face, inner and outer corner, doorway between two kinds of space and flight of stairs gets the piece the game's rules draw, turned to face its space; with a shell, those surfaces are built as meshes with a collider and walkable floors.
+#[og::aliases(
+    "modular kit, tile kit, dungeon kit, modular dungeon, 3D dungeon, interior generator, multi-level dungeon, dungeon tiles, auto tiling, wall corner pieces, blockout"
+)]
+#[og::returns(
+    "Refused for cells or turns that are not one per cell, a size or storey not above 0, a negative weight, a shell whose slab is not under a storey or whose riser is not above 0, or stairs with no space above them."
+)]
+pub fn modular(
+    /// The grid, its values, the rules and the shell.
+    desc: ModularDesc,
+) -> Result<ModularResult> {
+}
+
 /// Branching architecture of a procedural plant.
 pub enum PlantGrowth {
     /// Broadleaf branching: every branch continues into deeper child levels.

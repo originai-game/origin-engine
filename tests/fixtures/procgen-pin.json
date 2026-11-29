@@ -150,5 +150,23 @@
       { "weight": 1, "sockets": [1, 1, 0, 0], "rotations": true }
     ],
     "chunked": { "seed": 9, "width": 70, "height": 45, "chunk": 16, "attempts": 10 }
+  },
+  "modular": {
+    "upper": { "seed": 11 },
+    "desc": {
+      "seed": 5, "size": 3, "storey": 4, "space": [1, 2], "stairs": [9],
+      "rules": [
+        { "at": "floor", "inside": [2], "outside": [], "pieces": [{ "kind": 1, "weight": 1 }] },
+        { "at": "floor", "inside": [], "outside": [], "pieces": [{ "kind": 0, "weight": 3 }, { "kind": 2, "weight": 1 }] },
+        { "at": "ceiling", "inside": [], "outside": [], "pieces": [{ "kind": 3, "weight": 1 }] },
+        { "at": "wall", "inside": [1], "outside": [], "pieces": [{ "kind": 4, "weight": 4 }, { "kind": 5, "weight": 1 }] },
+        { "at": "wall", "inside": [], "outside": [], "pieces": [{ "kind": 6, "weight": 1 }] },
+        { "at": "cornerIn", "inside": [], "outside": [], "pieces": [{ "kind": 7, "weight": 1 }] },
+        { "at": "cornerOut", "inside": [], "outside": [], "pieces": [{ "kind": 8, "weight": 1 }] },
+        { "at": "threshold", "inside": [1], "outside": [2], "pieces": [{ "kind": 9, "weight": 1 }] },
+        { "at": "stairs", "inside": [], "outside": [], "pieces": [{ "kind": 10, "weight": 1 }] }
+      ],
+      "shell": { "slab": 0.3, "riser": 0.2 }
+    }
   }
 }

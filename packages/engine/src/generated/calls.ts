@@ -531,6 +531,7 @@ export const og = Object.freeze({
     splineAlong: (desc?: unknown, along?: unknown): unknown => decodeWire(abi().og_procgen_spline_along(encodeWireOpt(desc), encodeWireOpt(along))),
     splineRibbon: (desc?: unknown, ribbon?: unknown): unknown => decodeWire(abi().og_procgen_spline_ribbon(encodeWireOpt(desc), encodeWireOpt(ribbon))),
     building: (desc?: unknown): unknown => decodeWire(abi().og_procgen_building(encodeWireOpt(desc))),
+    modular: (desc?: unknown): unknown => decodeWire(abi().og_procgen_modular(encodeWireOpt(desc))),
     plant: (desc?: unknown): unknown => decodeWire(abi().og_procgen_plant(encodeWireOpt(desc))),
     fracture: (desc?: unknown): unknown => decodeWire(abi().og_procgen_fracture(encodeWireOpt(desc))),
   }),

@@ -14,7 +14,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { og, type BuildingDesc, type BuildingRoof, type CaveDesc, type FractureDesc, type PlaceDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainDesc, type TerrainVolume } from "@origingame/engine";
+import { og, type BuildingDesc, type BuildingRoof, type CaveDesc, type FractureDesc, type ModularDesc, type PlaceDesc, type WfcOverlapDesc, type RoomGraphDesc, type PlantDesc, type PlantMeshPart, type Sound, type TerrainDesc, type TerrainVolume } from "@origingame/engine";
 import { createEngine, type Engine, type GameToken } from "../../src/runtime.ts";
 import { readConfig } from "../../shell/page.ts";
 
@@ -164,6 +164,7 @@ if (which === "startup") {
       roofs: Partial<BuildingRoof>[];
       desc: Omit<BuildingDesc, "ground" | "roof">;
     };
+    modular: { upper: { seed: number }; desc: Omit<ModularDesc, "width" | "depth" | "levels" | "cells" | "turns"> };
   };
   const f32s = (v: ArrayLike<number>) =>
     v instanceof Float32Array
@@ -266,6 +267,28 @@ if (which === "startup") {
       ...f32s([b.floor, b.top]),
     ];
   });
+  // A modular kit over two stacked BSP levels joined by a flight: the
+  // first room cell over a room cell, with a room cell ahead below, becomes
+  // the flight's foot.
+  const lower = must(og.procgen.bsp({ seed: pin.bsp.seed }));
+  const upper = must(og.procgen.bsp({ seed: pin.modular.upper.seed }));
+  const [kw, kd] = [48, 32];
+  const cells = new Uint8Array(kw * kd * 2);
+  cells.set(lower.cells, 0);
+  cells.set(upper.cells, kw * kd);
+  const foot = Array.from(lower.cells).findIndex((v, i) => v === 1 && i + kw < kw * kd && lower.cells[i + kw] === 1 && upper.cells[i] === 1);
+  if (foot < 0) throw new Error("the modular pin's levels must overlap at a room");
+  cells[foot] = 9;
+  const kit = must(og.procgen.modular({ ...pin.modular.desc, width: kw, depth: kd, levels: 2, cells, turns: new Uint8Array(0) } as ModularDesc));
+  const placedAt = new Set(kit.pieces.map((p) => p.at));
+  if (placedAt.size !== 7 || kit.walkable.indices.length === 0 || kit.collision.indices.length === 0) {
+    throw new Error("the modular pin must place every kind of piece and make colliders and floors");
+  }
+  const modularBytes = [
+    ...kit.pieces.flatMap((p) => [...new TextEncoder().encode(p.at), ...u32s([p.kind, p.turns, p.level, p.x, p.z]), ...f32s([p.position.x, p.position.y, p.position.z, p.yaw])]),
+    ...kit.parts.flatMap((p) => [...new TextEncoder().encode(p.label), ...f32s(p.mesh.positions), ...f32s(p.mesh.normals), ...f32s(p.mesh.uvs), ...u32s(p.mesh.indices)]),
+    ...f32s(kit.collision.positions), ...u32s(kit.collision.indices), ...f32s(kit.walkable.positions), ...u32s(kit.walkable.indices),
+  ];
   // Plant growth (broadleaf, conifer with flowers) and the Voronoi fracture
   // of a unit cube, every buffer and count in the hash.
   const part = (m: PlantMeshPart) => [
@@ -320,6 +343,7 @@ if (which === "startup") {
     terrainTile: fnv([...f32s(tile.heights), ...(tile.control ?? [])]),
     terrainVolume: fnv([...f32s(carved.positions), ...f32s(carved.normals), ...u32s(carved.indices), ...carved.holes, ...u32s([carved.cut])]),
     building: fnv(buildings.flat()),
+    modular: fnv(modularBytes),
     plantBroadleaf: fnv(plants[0]!),
     plantConifer: fnv(plants[1]!),
     fracture: fnv(fractureBytes),

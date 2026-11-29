@@ -6795,6 +6795,179 @@ export interface BuildingResult {
 
 
 /**
+ * Where a modular rule places its piece. A piece's +z faces the space it serves.
+ * - `"floor"`: A space cell's floor, at its centre (`outside`: the cell below).
+ * - `"ceiling"`: A space cell's ceiling, at its centre under the slab above (`outside`: the cell above).
+ * - `"wall"`: The face between a space cell and a solid one, at the edge's middle (`outside`: the solid cell).
+ * - `"cornerIn"`: A lattice point with one space cell of four (a room's corner); its +x+z quadrant is that cell.
+ * - `"cornerOut"`: A lattice point with three space cells of four (a wall's end); its +x+z quadrant is opposite the solid one.
+ * - `"threshold"`: The edge between two space cells of different values (a doorway), facing `inside`'s cell.
+ * - `"stairs"`: A stairs cell, at its centre on its floor, facing up the flight (`outside`: the cell above).
+ */
+export type ModularAt = "floor" | "ceiling" | "wall" | "cornerIn" | "cornerOut" | "threshold" | "stairs";
+
+/** One piece a modular rule may draw. */
+export interface ModularPick {
+  /** The piece's kind (the game's model index). */
+  readonly kind: number;
+  /**
+   * Its share among the rule's pieces.
+   *
+   * @range 0..
+   */
+  readonly weight: number;
+}
+
+/**
+ * Which piece goes where: the first rule at a place whose `inside` holds the space cell's value and `outside` the other cell's (each empty: any; cells beyond the grid match only an empty `outside`) draws one of its pieces by weight; with no pieces the place stays bare.
+ */
+export interface ModularRule {
+  /** The place. */
+  readonly at: ModularAt;
+  /** The space cell's values it accepts. */
+  readonly inside: readonly number[];
+  /** The other cell's values it accepts. */
+  readonly outside: readonly number[];
+  /** The pieces it draws from. */
+  readonly pieces: readonly ModularPick[];
+}
+
+/**
+ * The grid's surfaces built as meshes: `floor`, `ceiling` (and a stair hole's rim), `wall`, `cap` (the top level's solid cells beside space) and `stairs`.
+ */
+export interface ModularShell {
+  /**
+   * Metres of slab under each level's floor: a ceiling hangs this far under the floor above.
+   *
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly slab: number;
+  /**
+   * The greatest height of a step, metres; a flight takes as many as it needs.
+   *
+   * @unit m (metres)
+   */
+  readonly riser: number;
+}
+
+/**
+ * A modular kit over a 3D grid: levels of cells stacked from the bottom, each cell the game's value (stack og.procgen.bsp's, roomGraph's or caves' cells, or wfc tiles mapped to values, one level after another).
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface ModularDesc {
+  /**
+   * Seeds the piece draws: `world.resource(og.Rng)`'s value `.fork("kit").seed`.
+   *
+   * @default 0
+   */
+  readonly seed?: number;
+  /**
+   * Columns, along x (at least 1).
+   *
+   * @default 0
+   * @range ..4096
+   */
+  readonly width?: number;
+  /**
+   * Rows, along z (at least 1).
+   *
+   * @default 0
+   * @range ..4096
+   */
+  readonly depth?: number;
+  /**
+   * Levels, from the bottom.
+   *
+   * @default 1
+   * @range 1..256
+   */
+  readonly levels?: number;
+  /**
+   * width × depth × levels values: level 0 first, each level row-major from the top (row r at z = r · size), as the 2D generators write them.
+   */
+  readonly cells?: Uint8Array;
+  /**
+   * Each cell's quarter turns clockwise seen from above (empty: none): a floor's, a ceiling's and a flight's.
+   */
+  readonly turns?: Uint8Array;
+  /**
+   * A cell's side.
+   *
+   * @default 0
+   * @unit m (metres)
+   */
+  readonly size?: number;
+  /**
+   * A level's height, floor to floor.
+   *
+   * @default 0
+   * @unit m (metres)
+   */
+  readonly storey?: number;
+  /**
+   * The values that are space (rooms, corridors, doors); every other value is solid.
+   *
+   * @default []
+   */
+  readonly space?: readonly number[];
+  /**
+   * The values that are a flight rising one level up its turned +z, into the space above; a run of them with one turn is one flight.
+   *
+   * @default []
+   */
+  readonly stairs?: readonly number[];
+  /**
+   * The rules, first match wins.
+   *
+   * @default []
+   */
+  readonly rules?: readonly ModularRule[];
+  /**
+   * The surfaces as meshes (absent: pieces only).
+   *
+   * @default null
+   */
+  readonly shell?: ModularShell | null;
+}
+
+/** A piece placed by og.procgen.modular. */
+export interface ModularPiece {
+  /** Its kind. */
+  readonly kind: number;
+  /** The place it fills. */
+  readonly at: ModularAt;
+  /** Its foot (a ceiling's: under the slab). */
+  readonly position: Vector3;
+  /** Radians about +y turning its +z to face its space. */
+  readonly yaw: number;
+  /** The same as quarter turns clockwise seen from above. */
+  readonly turns: number;
+  /** Its level. */
+  readonly level: number;
+  /** The column of the cell it serves (a corner's odd cell). */
+  readonly x: number;
+  /** That cell's row. */
+  readonly z: number;
+}
+
+/** What og.procgen.modular made. */
+export interface ModularResult {
+  /**
+   * The pieces, level by level: each cell's floor, ceiling, walls and thresholds, then the corners.
+   */
+  readonly pieces: readonly ModularPiece[];
+  /** The shell's meshes by label, in label order (empty without a shell). */
+  readonly parts: readonly BuildingPart[];
+  /** The shell's solid surfaces (a static mesh collider). */
+  readonly collision: BuildingShape;
+  /** The shell's floors and treads (a navmesh bake's input). */
+  readonly walkable: BuildingShape;
+}
+
+
+/**
  * Branching architecture of a procedural plant.
  * - `"deciduous"`: Broadleaf branching: every branch continues into deeper child levels.
  * - `"evergreen"`: Conifer branching: tapered stem with whorls shortening towards the apex.
@@ -41742,6 +41915,13 @@ export declare namespace og {
      * @returns Refused for a footprint that has no area or crosses itself, a storey, opening or facade value outside its range, an index naming nothing, an opening wider than its part or above its ceiling, a storey too small for its rooms, or stairs that fit along no wall of their room.
      */
     function building(desc?: BuildingDesc): Result<BuildingResult>;
+    /**
+     * Lay a modular kit over a 3D grid of cells: every floor, ceiling, wall face, inner and outer corner, doorway between two kinds of space and flight of stairs gets the piece the game's rules draw, turned to face its space; with a shell, those surfaces are built as meshes with a collider and walkable floors.
+     *
+     * @param desc The grid, its values, the rules and the shell.
+     * @returns Refused for cells or turns that are not one per cell, a size or storey not above 0, a negative weight, a shell whose slab is not under a storey or whose riser is not above 0, or stairs with no space above them.
+     */
+    function modular(desc?: ModularDesc): Result<ModularResult>;
     /**
      * Grow a deterministic procedural tree, shrub or flower into GPU-ready TypedArray mesh buffers (pass directly to og.render.bufferGeometry).
      *
