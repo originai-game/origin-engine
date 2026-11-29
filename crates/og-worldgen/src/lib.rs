@@ -9,6 +9,7 @@
 
 pub mod graph;
 pub mod grid;
+pub mod place;
 pub mod region;
 pub mod sample;
 pub mod simulate;

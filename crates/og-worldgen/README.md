@@ -4,6 +4,10 @@ World generation on the CPU, deterministic on native and wasm.
 
 - `region`: the world's sample lattice, regions of it with a halo, and
   fields over a region (one value per sample).
+- `place`: the place stages (density from fields, variable-radius
+  Poisson by rounds of Matérn II thinning, species by priority and
+  footprint, clusters, exclusions, alignment) and their `place.density`
+  and `place` stages; instance sets come out as `Layer::Instances`.
 - `sample`: sources sampled in the world frame, so adjacent regions and a
   region's halo agree with their neighbours by construction.
 - `simulate`: the erosion stages `erode.fluvial` (stream power with lakes

@@ -13,7 +13,8 @@
 //!   CPU bake, feature `bake`); [`light`]: the directional and local
 //!   lights; [`terrain`] and [`terrain_tiles`]: height
 //!   fields, layers and the tile pyramid; [`particles`], [`effect`],
-//!   [`effects`]: emitters, effect materials and colour tables.
+//!   [`effects`]: emitters, effect materials and colour tables;
+//!   [`instances`]: instance sets at 32 bytes an instance.
 //! - The CPU builders whose output is cooked data: [`shapes`],
 //!   [`geometry`] (primitives and the triangle BVH), [`meshlet`] clusters,
 //!   [`foliage`] vertices, the [`impostor`] frame layout, [`gltf`]'s
@@ -44,6 +45,7 @@ pub mod gltf;
 pub mod hooks;
 pub mod ibl;
 pub mod impostor;
+pub mod instances;
 pub mod light;
 pub mod lightmap;
 pub mod lod;

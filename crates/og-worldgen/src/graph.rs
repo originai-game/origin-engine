@@ -32,6 +32,10 @@ pub enum Layer {
     Mesh(Mesh),
     /// Records off the grid (rooms, doors, graph edges), row-major.
     Table(Table),
+    /// Placed copies, 32 bytes each, about an origin in the lattice's
+    /// world frame (`place.rs`). Like a mesh, never cropped: a stage
+    /// writes the copies its region's interior owns.
+    Instances(Arc<og_render_data::instances::InstanceSet>),
 }
 
 /// A triangle mesh in the lattice's world frame. The graph never crops a
@@ -67,7 +71,7 @@ impl Layer {
     /// The field's region, or None for a number.
     pub fn region(&self) -> Option<Region> {
         match self {
-            Layer::Number(_) | Layer::Mesh(_) | Layer::Table(_) => None,
+            Layer::Number(_) | Layer::Mesh(_) | Layer::Table(_) | Layer::Instances(_) => None,
             Layer::F32(f) => Some(f.region),
             Layer::U32(f) => Some(f.region),
             Layer::U8(f) => Some(f.region),
@@ -98,7 +102,9 @@ impl Layer {
             Field::from_fn(f.region.with_halo(halo), |c, r| f.at(c + skip, r + skip))
         }
         match self {
-            Layer::Number(_) | Layer::Mesh(_) | Layer::Table(_) => self.clone(),
+            Layer::Number(_) | Layer::Mesh(_) | Layer::Table(_) | Layer::Instances(_) => {
+                self.clone()
+            }
             Layer::F32(f) => Layer::F32(cut(f, halo)),
             Layer::U32(f) => Layer::U32(cut(f, halo)),
             Layer::U8(f) => Layer::U8(cut(f, halo)),

@@ -6,6 +6,8 @@
 
 mod grid;
 
+mod place;
+
 use og_core::noise::{Fbm, NoiseKind};
 use og_worldgen::sample::{self, Noise};
 use og_worldgen::{Lattice, Region};
