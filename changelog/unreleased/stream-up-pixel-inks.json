@@ -1,0 +1,15 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "themes pixel: fg-muted, fg-subtle",
+      "change": "Its light-scheme muted ink is #4e2e12 (was #6e3d18) and its subtle ink #5c3a1c (was #7a4e28), so a row's secondary and dimmed words hold 4.5:1 on the pack's tan rows, which take the light scheme in both (the design's subtle read 3.6:1 there and its muted 4.5:1 exactly: a locked upgrade, an unavailable item, a reward's count).",
+      "fix": "A game on the theme that wants other values sets them in its style's `theme.colors`.",
+      "find": [
+        "@themes/pixel",
+        "text-fg-muted",
+        "text-fg-subtle"
+      ]
+    }
+  ]
+}
