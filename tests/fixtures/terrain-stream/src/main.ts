@@ -21,12 +21,12 @@ function groundAt(world: World, data: TerrainData, x: number, z: number): number
   return must(og.terrain.sample(world, { data, origin: { x: 3000, y: 0, z: 0 }, x, z })).height;
 }
 
-// The camera dives from far above to 4 m over the valley floor, so finer
+// The camera dives from above the whole valley to 4 m over the valley floor, so finer
 // tiles stream in and fade over their parents as it comes down (the
 // presentation checkpoint's terrain fade:
 // packages/engine/tests/web/presentation-fork.ts).
 function aim(world: World, camera: Camera, data: TerrainData, k: number) {
-  camera.position = { x: 2962, y: groundAt(world, data, 2962, 64) + 4 + 2400 * k * k, z: 64 + 1200 * k * k };
+  camera.position = { x: 2962, y: groundAt(world, data, 2962, 64) + 4 + 480 * k * k, z: 64 + 360 * k * k };
   camera.quaternion = og.transform.lookAt(camera.position, { x: 2992, y: groundAt(world, data, 2992, -16) + 2, z: -16 });
 }
 
