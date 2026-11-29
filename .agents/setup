@@ -142,7 +142,7 @@ if [[ -e $userns ]]; then
   [[ $(cat "$userns") == 0 ]] || echo 0 | sudo tee "$userns" >/dev/null
 fi
 # shellcheck disable=SC2016 # Expand CHROME in the new login shell, not setup.
-step bash -lc 'command -v cargo bun sccache og-sccache-wrap wasm-bindgen node; test -x "$CHROME" && "$CHROME" --headless=new --version'
+step bash -lc 'command -v cargo bun og-repro-rustc wasm-bindgen node; test -x "$CHROME" && "$CHROME" --headless=new --version'
 
 # No prewarm build (the owner, 2026-11-24: orbs started too slowly). main
 # moves many times a day, so most new orbs restore a stale snapshot and rerun

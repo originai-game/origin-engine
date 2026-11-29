@@ -78,7 +78,7 @@ const LAYERS: &[(&str, &[&str])] = &[
         ],
     ),
     ("assembly", &["og-runtime"]),
-    ("tools", &["og-cli", "og-cook", "og-sccache-wrap"]),
+    ("tools", &["og-cli", "og-cook", "og-repro-rustc"]),
     (
         "hosts",
         &[

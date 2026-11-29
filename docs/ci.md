@@ -146,10 +146,7 @@ their compressed-size budgets from `scripts/budgets.txt`. Size reductions must
 not remove features; an intentional budget change needs its measurement.
 Release archives and publication are specified in [release](release.md).
 
-### The compiler cache
-
-`.cargo/config.toml` selects `scripts/rustc-wrapper`, which uses
-`og-sccache-wrap` and sccache when installed and otherwise runs rustc directly.
-The cache is local and shared by checkouts on a host. `RUSTC_WRAPPER=` bypasses
-it for debugging, but reproducible release wasm requires the wrapper and its
-path/identity remapping. Do not stop or clean another checkout's active work.
+Ordinary Cargo builds call rustc directly. Only release wasm builds set
+`RUSTC_WRAPPER=og-repro-rustc` in `scripts/release-wasm.sh`; the wrapper
+normalizes wasm crate identities and paths for host-independent bytes.
+`scripts/install-tools.sh` installs it from this checkout on every host.

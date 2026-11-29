@@ -10,11 +10,8 @@
 #   bun               the TypeScript packages' test runner, pinned by BUN_VERSION
 #   ShellCheck        the gate scripts' linter, pinned by SHELLCHECK_VERSION (an
 #                     older one, Ubuntu's 0.9, reports what 0.11 does not)
-#   sccache           the compiler cache, pinned by SCCACHE_VERSION (first: the
-#                     cargo installs below go through it)
-#   og-sccache-wrap   the rustc wrapper .cargo/config.toml names
-#                     (crates/og-sccache-wrap): starts sccache's server without
-#                     a build's jobserver; built here from this checkout
+#   og-repro-rustc    release wasm's path/identity remapper, built from this
+#                     checkout (crates/og-repro-rustc)
 #   zig, cargo-zigbuild  `build.sh --linux-x64`'s cross build against glibc
 #                     2.31 (release packing), pinned by ZIG_VERSION and
 #                     CARGO_ZIGBUILD_VERSION with their sha256; Linux x86_64 only
@@ -40,7 +37,6 @@ set -eu -o pipefail
 . "$(dirname "$0")/lib.sh"
 
 BUN_VERSION="${BUN_VERSION:-1.4.5}"
-SCCACHE_VERSION="${SCCACHE_VERSION:-0.19.0}"
 SHELLCHECK_VERSION="${SHELLCHECK_VERSION:-0.11.0}"
 RUSTFILT_VERSION="${RUSTFILT_VERSION:-0.2.1}"
 TSRS_VERSION="${TSRS_VERSION:-7.1.0-beta.tsrs5}"
@@ -69,52 +65,18 @@ if [ "$os" = Linux ] && ! command -v mold >/dev/null; then
   else sudo apt-get update -qq && sudo apt-get install -y -qq mold; fi
 fi
 
-# sccache, before anything cargo builds here: .cargo/config.toml makes it
-# the rustc wrapper (RUSTC_WRAPPER= turns it off, as CI does).
-if command -v sccache >/dev/null && [ "$(sccache --version | awk '{print $2}')" = "$SCCACHE_VERSION" ]; then
-  og_say "sccache: present ($(sccache --version))"
-else
-  # A running server keeps the old executable and protocol after replacement.
-  if command -v sccache >/dev/null; then sccache --stop-server >/dev/null 2>&1 || true; fi
-  og_say "sccache $SCCACHE_VERSION: installing"
-  case "$os-$arch" in
-    Linux-x86_64)   triple=x86_64-unknown-linux-musl ;;
-    Linux-aarch64)  triple=aarch64-unknown-linux-musl ;;
-    Darwin-x86_64)  triple=x86_64-apple-darwin ;;
-    Darwin-aarch64) triple=aarch64-apple-darwin ;;
-    *) triple="" ;;
-  esac
-  url="https://github.com/mozilla/sccache/releases/download/v$SCCACHE_VERSION/sccache-v$SCCACHE_VERSION-$triple.tar.gz"
-  if [ -n "$triple" ] && fetch "$url" "$tmp/sccache.tgz" && tar -xzf "$tmp/sccache.tgz" -C "$tmp"; then
-    cp "$tmp/sccache-v$SCCACHE_VERSION-$triple/sccache" "$BIN/"
-  else
-    og_say "sccache: no release binary for $os-$arch; cargo install"
-    RUSTC_WRAPPER="" cargo install --locked --version "$SCCACHE_VERSION" sccache --root "$tmp/cargo"
-    cp "$tmp/cargo/bin/sccache" "$BIN/"
-  fi
-  sccache --version
-fi
-
-# og-sccache-wrap, built from this checkout without itself (RUSTC_WRAPPER=)
-# every time (a std-only crate: seconds), and moved into place by a rename,
-# so a compile running the old one keeps it (docs/ci.md, The compiler cache).
-og_say "og-sccache-wrap: installing from crates/og-sccache-wrap"
-RUSTC_WRAPPER="" cargo install --locked --quiet --path "$(dirname "$0")/../crates/og-sccache-wrap" --root "$tmp/wrap"
-for exe in "$tmp/wrap/bin/og-sccache-wrap" "$tmp/wrap/bin/og-sccache-wrap.exe"; do
+# Release-only wrapper, rebuilt from this checkout and renamed into place so
+# a running compiler keeps its executable. Windows uses the .exe on PATH;
+# ordinary Cargo builds need no wrapper in the checkout.
+og_say "og-repro-rustc: installing from crates/og-repro-rustc"
+cargo install --locked --quiet --path "$(dirname "$0")/../crates/og-repro-rustc" --root "$tmp/wrap"
+for exe in "$tmp/wrap/bin/og-repro-rustc" "$tmp/wrap/bin/og-repro-rustc.exe"; do
   [ -f "$exe" ] || continue
   name="$(basename "$exe")"
   cp "$exe" "$BIN/.$name.new"
   mv -f "$BIN/.$name.new" "$BIN/$name"
 done
-command -v og-sccache-wrap >/dev/null || { og_err "og-sccache-wrap: $BIN is not on PATH"; exit 1; }
-# Windows runs only an .exe as cargo's wrapper: .cargo/config.toml's
-# scripts/rustc-wrapper is found there as scripts/rustc-wrapper.exe
-# (ignored by Git), this same wrapper, renamed into place like the above.
-if [ -f "$tmp/wrap/bin/og-sccache-wrap.exe" ]; then
-  wrapper="$(dirname "$0")/rustc-wrapper.exe"
-  cp "$tmp/wrap/bin/og-sccache-wrap.exe" "$wrapper.new"
-  mv -f "$wrapper.new" "$wrapper"
-fi
+command -v og-repro-rustc >/dev/null || { og_err "og-repro-rustc: $BIN is not on PATH"; exit 1; }
 
 # wasm-bindgen-cli
 wb="$(og_lock_version wasm-bindgen)"

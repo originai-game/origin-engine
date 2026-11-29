@@ -30,8 +30,6 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
-  # .cargo/config.toml's sccache is for the shared local machine.
-  RUSTC_WRAPPER: ""
   # One build per runner: no machine-wide queue to wait in (scripts/lock.sh).
   OG_GATE_MACHINE_LOCK: "0"
 
@@ -134,8 +132,6 @@ jobs:
         with:
           tool: cargo-zigbuild@0.23.4
       - name: Pack the wasm, linux-x64, the engine and create-game
-        env:
-          RUSTC_WRAPPER: og-sccache-wrap
         run: scripts/release.sh pack --target linux-x64 ${{ inputs.dev && '--dry-run' || '' }}
       - name: Version
         id: version

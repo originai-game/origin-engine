@@ -51,7 +51,7 @@ step_clippy() {
 # variants sharing target/wasm32-unknown-unknown found each other's features
 # on every run and recompiled and relinked og-host-web, og-runtime and
 # og-probe both times (about 29 s on an unrelated change). The variant's
-# dependencies come from sccache (or CI's cached target/) the first time.
+# dependencies are compiled on the first build or restored with target/.
 # A VARIANT lanes* builds through scripts/wasm-lanes.sh
 # (wasm atomics, std rebuilt), which keeps its own target dir
 # (target/wasm-mt) for the same reason; the lanes variants share it as the
@@ -76,9 +76,6 @@ wasm_build() {
     lanes*) cargo=("$OG_ROOT/scripts/wasm-lanes.sh") ;;
     *) ;;
   esac
-  # sccache's shared store covers ordinary wasm and the lanes build-std.
-  # Normalize this checkout's prefix; do not share Cargo's mutable target.
-  export SCCACHE_BASEDIRS="$OG_ROOT"
   "${cargo[@]}" --profile "${OG_WASM_PROFILE:-$WASM_PROFILE_DEFAULT}" "${args[@]}" --lib \
       --message-format=json-render-diagnostics > "$OG_WASM_OUT/cargo${variant:+-$variant}.json" || return 1
   mkdir -p "$OG_WASM_OUT/raw"
@@ -132,8 +129,6 @@ require_wasm() {
 # bound on a pipeline cell once broke every lanes module while quick
 # passed. Part of step_wasm_check (one wasm32 step, one closure), keeping
 # its own input record so a variant regime change cannot stale-skip it.
-# Without sccache: a check makes only metadata, which the shared store
-# gains little from, and the step then never waits on the shared server.
 # Cold it takes about 3 minutes, after an og-render change 20 to 50 s a
 # variant.
 lanes_check() {
@@ -169,8 +164,7 @@ EOF_LANES
 # The crates that compile only for wasm32 type-checked there: natively they
 # are empty, so the workspace's check and clippy never see them
 # (og-tests-web once stopped compiling for weeks while quick passed). The
-# single-threaded wasm32 target directory wasm-build uses; without sccache,
-# as a check makes only metadata.
+# single-threaded wasm32 target directory wasm-build uses.
 step_wasm_check() {
   # The one wasm32 type check of quick: the wasm-only crates below and the
   # lanes variants (lanes_check), one step over one
@@ -181,7 +175,6 @@ step_wasm_check() {
   # quick passed) — so this step reruns only when a crate in the closure
   # changed.
   skip_unchanged wasm-check "wasm-check" "$(bun scripts/gate/inputs.ts crates og-tests-web og-host-web og-render)" && return $SKIP
-  export RUSTC_WRAPPER=
   local profile="${OG_WASM_PROFILE:-$WASM_PROFILE_DEFAULT}"
   # Preserve the removed nested test's standalone default-feature dev graph.
   og_say "wasm check: standalone og-render ($WASM_TRIPLE)"
@@ -786,7 +779,6 @@ step_web_reference() {
 step_shape_wasm32() {
   skip_unchanged shape-wasm32 "shape-wasm32" "$(bun scripts/gate/inputs.ts crates og-shape)" && return $SKIP
   command -v wasmtime >/dev/null || { og_err "shape-wasm32: no wasmtime; run scripts/install-tools.sh"; return 1; }
-  export RUSTC_WRAPPER=
   CARGO_TARGET_WASM32_WASIP1_RUNNER=wasmtime \
     cargo test --locked --release --target wasm32-wasip1 -p og-shape --test tests determinism
 }

@@ -1,11 +1,11 @@
 [package]
-name = "og-sccache-wrap"
+name = "og-repro-rustc"
 version = "0.9.0"
 edition.workspace = true
 license.workspace = true
 rust-version.workspace = true
 publish = false
-description = "The rustc wrapper .cargo/config.toml names: starts the shared sccache server without the jobserver of the cargo that happens to need it first, then runs sccache (docs/ci.md, The compiler cache)"
+description = "Release-only rustc wrapper for host-independent wasm crate identities and paths"
 
 [dependencies]
 og-core = { path = "../og-core" }
