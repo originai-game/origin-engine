@@ -141,11 +141,50 @@ impl Rgb {
     }
 }
 
+/// Texels a relief's joints are measured against: the luminance with its
+/// waves longer than this (about a stone, a board or a tile across at the
+/// 512 to 1024 texels a map is made at) taken out first, so a lit or
+/// shadowed side of the image is not read as a slope.
+pub(crate) const RELIEF_WAVE: f64 = 48.0;
+
+/// The relief, 0 (a joint's bottom) to 1 (a face), the image's luminance
+/// reads: its local contrast (luminance less its low pass at
+/// [`RELIEF_WAVE`], in standard deviations) kept as it is below the
+/// mean, where the dark joints, cracks and pores between faces lie, and
+/// saturated above it (`x / (1 + x)`), so each face stands level at its
+/// top with its edges falling into the joints. Brightness taken as height
+/// as it was raised every bright face into a dome: a stone's highlight,
+/// pale mottle or lighter albedo read as its crown (gravel, setts and rock
+/// cooked as fields of pillows). A negative relief inverts the luminance
+/// first (light mortar below dark brick).
+pub(crate) fn relief_height(lum: &[f64], width: usize, height: usize, relief: f64) -> Vec<f64> {
+    let lum: Vec<f64> = if relief < 0.0 {
+        lum.iter().map(|l| 1.0 - l).collect()
+    } else {
+        lum.to_vec()
+    };
+    let wave = RELIEF_WAVE.min(width.min(height) as f64 / 2.0);
+    let low = low_pass(&lum, width, height, [wave, wave]);
+    let detail: Vec<f64> = lum.iter().zip(&low).map(|(l, m)| l - m).collect();
+    let n = detail.len() as f64;
+    let sd = (detail.iter().map(|d| d * d).sum::<f64>() / n)
+        .sqrt()
+        .max(1e-6);
+    // -3 sd to the joints' bottom, the faces' tops saturating towards +1.
+    detail
+        .iter()
+        .map(|d| {
+            let x = d / sd;
+            let x = if x > 0.0 { x / (1.0 + x) } else { x.max(-3.0) };
+            (x + 3.0) / 4.0
+        })
+        .collect()
+}
+
 /// A tangent-space normal map (glTF: red right, green up the image, blue
-/// out) of the height `relief × luminance` metres (a negative relief
-/// sinks the lighter), the image covering
-/// `tile` metres across and up. Across always wraps; up wraps with
-/// `wrap_y`, else the edge rows take one-sided steps.
+/// out) of the height `|relief| × relief_height` metres, the image
+/// covering `tile` metres across and up. Across always wraps; up wraps
+/// with `wrap_y`, else the edge rows take one-sided steps.
 pub(crate) fn normal_map(
     lum: &[f64],
     width: usize,
@@ -154,7 +193,8 @@ pub(crate) fn normal_map(
     relief: f64,
     wrap_y: bool,
 ) -> Vec<u8> {
-    let h = |x: usize, y: usize| lum[y * width + x] * relief;
+    let relief_h = relief_height(lum, width, height, relief);
+    let h = |x: usize, y: usize| relief_h[y * width + x] * relief.abs();
     let (dx, dy) = (tile[0] / width as f64, tile[1] / height as f64);
     let mut out = Vec::with_capacity(width * height * 3);
     for y in 0..height {
@@ -180,9 +220,10 @@ pub(crate) fn normal_map(
 }
 
 /// A local cavity approximation, not measured AO: darken a texel below
-/// the mean of eight samples on a ring, by the game's strength. Height
-/// sign follows relief, so light mortar can be below dark brick. Radius
-/// is in texels; nothing is inferred from the subject's name or taste.
+/// the mean of eight samples on a ring, by the game's strength, over the
+/// same height as the normal map ([`relief_height`]), so light mortar can
+/// be below dark brick. Radius is in texels; nothing is inferred from the
+/// subject's name or taste.
 pub(crate) fn occlusion_map(
     lum: &[f64],
     width: usize,
@@ -191,6 +232,7 @@ pub(crate) fn occlusion_map(
     [strength, radius]: [f64; 2],
     wrap_y: bool,
 ) -> Vec<u8> {
+    let heights = relief_height(lum, width, height, relief);
     let radius = radius as isize;
     let at = |x: isize, y: isize| {
         let x = x.rem_euclid(width as isize) as usize;
@@ -199,11 +241,7 @@ pub(crate) fn occlusion_map(
         } else {
             y.clamp(0, height as isize - 1)
         } as usize;
-        if relief < 0.0 {
-            1.0 - lum[y * width + x]
-        } else {
-            lum[y * width + x]
-        }
+        heights[y * width + x]
     };
     let mut out = Vec::with_capacity(width * height * 3);
     for y in 0..height as isize {

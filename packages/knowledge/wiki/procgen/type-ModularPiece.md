@@ -41,4 +41,4 @@ pub struct ModularPiece {
 }
 ```
 
-<sub>Module `procgen` line 3150</sub>
+<sub>Module `procgen` line 3182</sub>

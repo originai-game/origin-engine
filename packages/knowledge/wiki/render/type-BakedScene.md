@@ -41,4 +41,4 @@ pub struct BakedScene {
 }
 ```
 
-<sub>Module `render` line 4970</sub>
+<sub>Module `render` line 5055</sub>

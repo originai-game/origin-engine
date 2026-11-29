@@ -37,4 +37,4 @@ pub fn building(
 }
 ```
 
-<sub>Module `procgen` line 3051</sub>
+<sub>Module `procgen` line 3083</sub>

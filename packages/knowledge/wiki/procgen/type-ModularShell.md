@@ -26,4 +26,4 @@ pub struct ModularShell {
 }
 ```
 
-<sub>Module `procgen` line 3103</sub>
+<sub>Module `procgen` line 3135</sub>

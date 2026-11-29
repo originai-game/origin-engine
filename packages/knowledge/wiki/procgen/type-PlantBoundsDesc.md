@@ -26,4 +26,4 @@ pub struct PlantBoundsDesc {
 }
 ```
 
-<sub>Module `procgen` line 3397</sub>
+<sub>Module `procgen` line 3429</sub>

@@ -6,7 +6,7 @@ What is drawn: meshes with materials. Draws are instanced by (geometry, material
 
 - **TypeScript**: functions are the namespace `og.render`; components, resources and events are tokens on `og`.
 - **Publish builds**: kept (members may override).
-- **Core** (what most games use): `RenderOptions`, `StandardMaterialDesc`, `og.Mesh`, `og.DirectionalLight`, `og.SpotLight`, `og.RenderSettings`, `og.PostEffects`, `og.Lighting2D`, `og.Light2D`, `og.Occluder2D`, `og.LightMask2D`, `og.Decal`, `og.ParticleSystem`, `og.Sprite`, `BoxGeometryDesc`, `PlaneGeometryDesc`, `SphereGeometryDesc`, `og.render.boxGeometry`, `og.render.planeGeometry`, `og.render.sphereGeometry`, `og.render.standardMaterial`, `CylinderGeometryDesc`, `og.render.cylinderGeometry`; 201 more are advanced (`og api show render --all`).
+- **Core** (what most games use): `RenderOptions`, `StandardMaterialDesc`, `og.Mesh`, `og.DirectionalLight`, `og.SpotLight`, `og.RenderSettings`, `og.PostEffects`, `og.Lighting2D`, `og.Light2D`, `og.Occluder2D`, `og.LightMask2D`, `og.Decal`, `og.ParticleSystem`, `og.Sprite`, `BoxGeometryDesc`, `PlaneGeometryDesc`, `SphereGeometryDesc`, `og.render.boxGeometry`, `og.render.planeGeometry`, `og.render.sphereGeometry`, `og.render.standardMaterial`, `CylinderGeometryDesc`, `og.render.cylinderGeometry`; 203 more are advanced (`og api show render --all`).
 - **Index**: [every module](index.md).
 
 ```rust
@@ -221,6 +221,7 @@ What is drawn: meshes with materials. Draws are instanced by (geometry, material
 | [`ExtrudeGeometryDesc`](render/type-ExtrudeGeometryDesc.md) | desc struct |  | Shapes pushed along +Z, or along a path, as three.js ExtrudeGeometry(shapes, options) with its option names and defaults: a closed solid, its lids from earcut and its walls ring by ring, rounded by a… |
 | [`LatheGeometryDesc`](render/type-LatheGeometryDesc.md) | desc struct |  | A profile turned round +Y, as three.js LatheGeometry(points, segments, phiStart, phiLength): vases, bottles, columns, wheels. |
 | [`PolyhedronGeometryDesc`](render/type-PolyhedronGeometryDesc.md) | desc struct |  | A polyhedron from vertices and faces, every face subdivided `detail` times and every vertex pushed onto the sphere of `radius`, as three.js PolyhedronGeometry(vertices, indices, radius, detail): unin… |
+| [`RockGeometryDesc`](render/type-RockGeometryDesc.md) | desc struct |  | A rock as stone breaks, built by exact plane cuts (the fracture kernel's): a faceted ellipsoid blank cut to the anisotropic Voronoi cell of its centre (joints long across the bedding, short through i… |
 | [`SolidGeometryDesc`](render/type-SolidGeometryDesc.md) | desc struct |  | A regular solid, as three.js IcosahedronGeometry, DodecahedronGeometry, OctahedronGeometry and TetrahedronGeometry(radius, detail): PolyhedronGeometryDesc with the solid's own vertices and faces. |
 | [`SweepKey`](render/type-SweepKey.md) | struct |  | A value at a fraction of a sweep's path: linear between keys, held before the first and past the last. |
 | [`SweepGeometryDesc`](render/type-SweepGeometryDesc.md) | desc struct |  | A section swept along a path, scaled and twisted over it: horns, tusks, handles, blades, tapered pipes, twisted columns (img2threejs's tapered sweep; three.js has no class for it). |
@@ -237,6 +238,7 @@ What is drawn: meshes with materials. Draws are instanced by (geometry, material
 | [`og.render.dodecahedronGeometry`](render/fn-dodecahedronGeometry.md) | function | `(world: World, desc?: SolidGeometryDesc): Result<Geometry>` | Make a dodecahedron (twelve pentagons, thirty-six triangles) for og.Mesh. |
 | [`og.render.octahedronGeometry`](render/fn-octahedronGeometry.md) | function | `(world: World, desc?: SolidGeometryDesc): Result<Geometry>` | Make an octahedron (eight faces) for og.Mesh. |
 | [`og.render.tetrahedronGeometry`](render/fn-tetrahedronGeometry.md) | function | `(world: World, desc?: SolidGeometryDesc): Result<Geometry>` | Make a tetrahedron (four faces) for og.Mesh. |
+| [`og.render.rockGeometry`](render/fn-rockGeometry.md) | function | `(world: World, desc?: RockGeometryDesc): Result<Geometry>` | Make a rock for og.Mesh: planar joints, bedding ledges and chipped edges, never a sphere. |
 | [`og.render.sweepGeometry`](render/fn-sweepGeometry.md) | function | `(world: World, desc?: SweepGeometryDesc): Result<Geometry>` | Make a section swept along a path for og.Mesh, tapered and twisted by keys. |
 | [`og.render.csgGeometry`](render/fn-csgGeometry.md) | function | `(world: World, desc?: CsgGeometryDesc): Result<Geometry>` | Make the union, difference or intersection of two placed geometries for og.Mesh. |
 | [`og.render.mergeGeometries`](render/fn-mergeGeometries.md) | function | `(world: World, desc?: MergeGeometriesDesc): Result<Geometry>` | Make one geometry of several placed ones for og.Mesh: one draw instead of many, mirrored halves, arrays. |
@@ -569,7 +571,7 @@ pub struct Shader;
 pub struct LineMode;
 ```
 
-<sub>Module `render` line 4460</sub>
+<sub>Module `render` line 4545</sub>
 
 ```rust
 /// A RenderTargetFormat field: the variant's index.
@@ -577,7 +579,7 @@ pub struct LineMode;
 pub struct RenderTargetFormat;
 ```
 
-<sub>Module `render` line 4706</sub>
+<sub>Module `render` line 4791</sub>
 
 ```rust
 /// A RenderTarget handle field (0 is none).
@@ -585,7 +587,7 @@ pub struct RenderTargetFormat;
 pub struct RenderTarget;
 ```
 
-<sub>Module `render` line 4714</sub>
+<sub>Module `render` line 4799</sub>
 
 ```rust
 /// A Post handle field (0 is none).
@@ -593,7 +595,7 @@ pub struct RenderTarget;
 pub struct Post;
 ```
 
-<sub>Module `render` line 4867</sub>
+<sub>Module `render` line 4952</sub>
 
 ## Constants
 
