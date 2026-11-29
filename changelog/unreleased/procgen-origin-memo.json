@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "og.Water (river, mesh)",
+      "summary": "A river's or a water mesh's surface is built once, not again every frame, while the camera is far from the world's zero (the floating origin moved its record each frame, and the renderer took it for a new one)."
+    }
+  ]
+}

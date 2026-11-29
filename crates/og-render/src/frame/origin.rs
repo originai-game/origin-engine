@@ -16,6 +16,62 @@
 use crate::RenderScene;
 use crate::particles::SceneCollider;
 use glam::{Mat4, Vec2, Vec3};
+use og_env::WaterMesh;
+use og_env::river::River;
+use std::sync::Arc;
+
+/// The water records a rebase moved, kept across frames: each one's
+/// source, the move and the moved copy. While the origin holds, the scene
+/// hands the same source to every frame and gets the same moved copy back,
+/// so whatever the renderer keeps by a record's identity (a river's mesh
+/// and flow map) is kept, and a lake's triangles are not copied every
+/// frame. Copied afresh each frame, every river's mesh and flow map was
+/// rebuilt every frame away from the world's zero.
+#[derive(Default)]
+pub struct OriginMemo {
+    rivers: Vec<Moved<River>>,
+    meshes: Vec<Moved<WaterMesh>>,
+}
+
+struct Moved<T> {
+    source: Arc<T>,
+    by: [u32; 3],
+    moved: Arc<T>,
+    used: bool,
+}
+
+/// `source` moved by `d`: the copy made for it in an earlier frame, or a
+/// new one.
+fn moved_copy<T>(
+    kept: &mut Vec<Moved<T>>,
+    source: &Arc<T>,
+    d: Vec3,
+    make: impl FnOnce(&T) -> T,
+) -> Arc<T> {
+    let by = d.to_array().map(f32::to_bits);
+    if let Some(k) = kept
+        .iter_mut()
+        .find(|k| k.by == by && Arc::ptr_eq(&k.source, source))
+    {
+        k.used = true;
+        return k.moved.clone();
+    }
+    let moved = Arc::new(make(source));
+    kept.push(Moved {
+        source: source.clone(),
+        by,
+        moved: moved.clone(),
+        used: true,
+    });
+    moved
+}
+
+fn sweep<T>(kept: &mut Vec<Moved<T>>) {
+    kept.retain(|k| k.used);
+    for k in kept.iter_mut() {
+        k.used = false;
+    }
+}
 
 fn moved(m: &mut Mat4, d: Vec3) {
     m.w_axis += d.extend(0.0) * m.w_axis.w;
@@ -30,9 +86,12 @@ impl RenderScene {
     /// lights and fluids, wind motors, grass pushers) and adds it to [`RenderScene::origin`]. Screen
     /// lines, screen points and the overlay are screen space and stay.
     /// `origin` should lie on a grid coarse enough that `p - origin` is
-    /// exact for the positions near it (og-runtime uses 4096 m).
-    pub fn rebase(&mut self, origin: Vec3) {
+    /// exact for the positions near it (og-runtime uses 4096 m). `memo`
+    /// carries the moved water records from frame to frame ([`OriginMemo`]).
+    pub fn rebase(&mut self, origin: Vec3, memo: &mut OriginMemo) {
         if origin == Vec3::ZERO {
+            sweep(&mut memo.rivers);
+            sweep(&mut memo.meshes);
             return;
         }
         self.frame.origin += origin;
@@ -225,10 +284,10 @@ impl RenderScene {
                 s.origin += Vec2::new(d.x, d.z);
             }
             if let Some(r) = &mut w.river {
-                *r = std::sync::Arc::new(r.translated(d));
+                *r = moved_copy(&mut memo.rivers, r, d, |r| r.translated(d));
             }
             if let Some(m) = &mut w.mesh_field {
-                *m = std::sync::Arc::new(m.translated(d));
+                *m = moved_copy(&mut memo.meshes, m, d, |m| m.translated(d));
             }
         }
         for t in &mut self.world.terrain_stamps {
@@ -252,6 +311,8 @@ impl RenderScene {
                 v.sink = v.sink.map(|(lo, hi)| (lo + d, hi + d));
             }
         }
+        sweep(&mut memo.rivers);
+        sweep(&mut memo.meshes);
     }
 }
 

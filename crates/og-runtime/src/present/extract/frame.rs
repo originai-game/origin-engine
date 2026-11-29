@@ -530,7 +530,7 @@ fn finish(
     #[cfg(not(feature = "publish"))]
     crate::author::inspector::emit(rs);
     super::interpolate::end(rs, &mut h);
-    rebase(&mut rs.scene, origin, look_along);
+    rebase(&mut rs.scene, &mut rs.origin_memo, origin, look_along);
     // What the renderer need not compare of the list (`kept.rs`).
     rs.scene.objects.kept = rs.kept_models.promise(origin, previous);
     // The frame's zero is the grid point, in the absolute world.

@@ -31,15 +31,21 @@ pub(crate) fn render_origin(position: Vec3, zero: glam::DVec3) -> Vec3 {
 /// rotation, exact) rather than at the target `position + forward`, which
 /// was rounded at the camera's distance from the world's zero, unless
 /// something since turned it (the review camera).
-pub(super) fn rebase(scene: &mut og_render::RenderScene, origin: Vec3, forward: Option<Vec3>) {
+pub(super) fn rebase(
+    scene: &mut og_render::RenderScene,
+    memo: &mut og_render::OriginMemo,
+    origin: Vec3,
+    forward: Option<Vec3>,
+) {
     if origin == Vec3::ZERO {
+        scene.rebase(origin, memo);
         return;
     }
     let cam = scene.frame.camera;
     let look = cam.target - cam.position;
     // What rounding position + forward at this distance can do to it.
     let rounding = 4.0 * cam.position.abs().max_element() * f32::EPSILON + 1e-4;
-    scene.rebase(origin);
+    scene.rebase(origin, memo);
     if let Some(f) = forward
         && (look - f).length() <= rounding
     {

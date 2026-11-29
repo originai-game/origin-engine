@@ -150,6 +150,8 @@ pub(crate) struct RenderState {
     pub lod_fades: IdMap<u64, (u8, f64)>,
     /// The last frame's models, copied by a frame where they hold (`kept.rs`).
     pub kept_models: KeptModels,
+    /// The water records rebased in earlier frames (`og_render::OriginMemo`).
+    pub origin_memo: og_render::OriginMemo,
     /// The models and proxies fading in (`crate::present::reveal`).
     pub reveal: crate::present::reveal::Reveal,
     /// og.render.compile asked for the renderer's pipelines, and some are
@@ -307,6 +309,7 @@ impl RenderState {
             lod_drawn: IdMap::new(),
             lod_fades: IdMap::new(),
             kept_models: KeptModels::default(),
+            origin_memo: og_render::OriginMemo::default(),
             reveal: Default::default(),
             compile: false,
             warm_tick: false,

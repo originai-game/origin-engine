@@ -111,6 +111,7 @@ use debug::id_pass;
 use frame::fx;
 pub use frame::graph;
 use frame::origin;
+pub use frame::origin::OriginMemo;
 use frame::quality;
 pub use gi_probes::ProbeGlobalIllumination;
 use gpu::mips;
