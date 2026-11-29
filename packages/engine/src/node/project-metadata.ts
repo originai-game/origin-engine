@@ -47,7 +47,9 @@ export function parseProjectMetadata(text: string): ProjectMetadata {
     if (typeof ui !== "object" || ui === null || Array.isArray(ui)) return invalid("ui must be an object {pack?, seeds?}");
     const u = ui as Record<string, unknown>;
     if (Object.keys(u).some((key) => !["pack", "seeds"].includes(key))) invalid("unknown ui field");
-    if (!Object.hasOwn(u, "pack") && !Object.hasOwn(u, "seeds")) invalid("ui names neither a pack nor seeds: leave it out for the default pack");
+    // As og-cook's Metadata::parse: a ui without a pack and with no seeds (absent or {}) says nothing.
+    const noSeeds = !Object.hasOwn(u, "seeds") || (typeof u.seeds === "object" && u.seeds !== null && !Array.isArray(u.seeds) && Object.keys(u.seeds).length === 0);
+    if (!Object.hasOwn(u, "pack") && noSeeds) invalid("ui names neither a pack nor seeds: leave it out for the default pack");
     if (Object.hasOwn(u, "pack")) {
       const pack = u.pack;
       if (typeof pack === "string") {
