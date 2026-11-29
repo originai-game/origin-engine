@@ -12,7 +12,9 @@
 //   79 tiles to its period: clouds_shape.wgsl cloud_detail_at):
 //     r: fine multi-octave Worley billows
 //     g: divergence-free curl-warped billows (Nubis³ wispy edges)
-//     b: inverted Worley web at 8 and 16 cells
+//     b: inverted smooth-minimum Worley web at 8 and 16 cells (no crease
+//        where two cells meet: a cloud's base eroded by a hard F1 web
+//        drew its cell walls as dark veins)
 //     a: fine ridged streaks for wispy high edges
 //   map, 512² rgba16float (the whole cloud field: four tiles of the scale):
 //     r: macro cloud coverage field (curl-warped C2 gradient + cellular banks),
@@ -224,7 +226,7 @@ fn detail(@builtin(global_invocation_id) id: vec3<u32>) {
   let p = (vec3<f32>(id) + 0.5) / vec3<f32>(n);
   // Divergence-free 3D curl warp for organic wispy detail (Nubis³).
   let warp = curl3_periodic(p, 4, 50u);
-  let web = 1.0 - 0.60 * cell_distance(p, 8.0, 60u) - 0.40 * cell_distance(p, 16.0, 63u);
+  let web = 1.0 - 0.60 * cell_distance_smooth(p, 8.0, 60u) - 0.40 * cell_distance_smooth(p, 16.0, 63u);
   let fine_streak = 0.60 * ridged3(p, 4, 66u) + 0.40 * ridged3(p, 8, 67u);
   textureStore(volume_out, vec3<i32>(id), vec4<f32>(
     billows(p, 4.0, 40u),
