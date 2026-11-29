@@ -23,8 +23,9 @@ export default file.theme({
     },
     "variants": {
       "Celebrate.badge": "animate-[zoom_440ms]",
-      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-gold text-stroke-1 text-stroke-part-night text-shadow-wordmark animate-[zoom_360ms_280ms]",
-      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-gold text-shadow-wordmark -translate-y-2",
+      "Celebrate.heading": "nine-header px-10 py-3 animate-[zoom_360ms_280ms]",
+      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-gold text-stroke-1 text-stroke-part-night text-shadow-wordmark animate-[fade-out_100ms_1300ms]",
+      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-gold text-shadow-wordmark -translate-y-2 animate-[fade-out_100ms_1300ms]",
       "Hold.track": "w-full h-3 shrink-0 rounded-capsule bg-part-well ring-regular ring-part-gold overflow-hidden pointer-events-none"
     },
     "theme": {

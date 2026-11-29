@@ -103,7 +103,10 @@ suppresses particles. `Celebrate.confetti`, `.embers`, `.sparks` and `.firework`
 select Celebration's resources. Each built-in pack supplies its own emitters
 and `celebrate-light` material. `Celebrate.backlight` and `.impact` dress the
 radial light. `.badge`, `.value`, `.crest` and `.title` dress the protected
-foreground and its staged entrance. `.crest` selects the shaped opaque artwork
+foreground. `.heading` owns the heading's entrance and optional plate; `.title`
+and `.value` clear their text before the crest and scene dim exit. Pixel,
+Fantasy and Cartoon protect the heading with their pack's header artwork.
+`.crest` selects the shaped opaque artwork
 (`nine-celebrate-crest`), not an icon. `.light` stages the backlight's entrance,
 `.flash` and `.shockwave` select the impact emitters, `.scrim` dims the scene
 and `.stage` holds and exits the composition. All light and particles draw

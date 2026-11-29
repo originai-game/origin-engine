@@ -22,8 +22,9 @@ export default file.theme({
     },
     "variants": {
       "Celebrate.badge": "animate-[zoom_360ms]",
-      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-magenta text-stroke-1 text-stroke-part-on text-shadow-neon-hot animate-[zoom_280ms_260ms]",
-      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-fg text-shadow-neon",
+      "Celebrate.heading": "animate-[zoom_280ms_260ms]",
+      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-magenta text-stroke-1 text-stroke-part-on text-shadow-neon-hot animate-[fade-out_100ms_1300ms]",
+      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-fg text-shadow-neon animate-[fade-out_100ms_1300ms]",
       "Plate.frame": "nine-plate scheme-dark px-4 py-3 text-part-fg"
     },
     "theme": {

@@ -53,8 +53,8 @@ export function Celebration(props: CelebrationProps) {
               <View class={`absolute inset-0 items-center justify-center ${packClass("Celebrate", "stage")}`}>
                 <View class={`absolute inset-0 ${packClass("Celebrate", "scrim")}`} />
                 <View class="relative w-160 max-w-full flex-col items-center justify-center">
-                  <View class="relative size-48 compact:size-40 items-center justify-center">
-                    <View class={`absolute -inset-48 compact:-inset-32 ${packClass("Celebrate", "light")}`}>
+                  <View class="relative size-64 compact:size-48 items-center justify-center">
+                    <View class={`absolute size-160 compact:size-[min(24rem,48vh)] ${packClass("Celebrate", "light")}`}>
                       <View class={`absolute inset-0 ${packClass("Celebrate", "backlight")}`} />
                     </View>
                     <View class="absolute size-2">
@@ -70,9 +70,11 @@ export function Celebration(props: CelebrationProps) {
                       </Show>
                     </View>
                   </View>
-                  <Text class={`relative max-w-full mt-6 text-center ${packClass("Celebrate", "title")}`}>
-                    {props.title || t("component.celebration.level-up")}
-                  </Text>
+                  <View class={`relative max-w-full mt-6 items-center ${packClass("Celebrate", "heading")}`}>
+                    <Text class={`relative max-w-full text-center ${packClass("Celebrate", "title")}`}>
+                      {props.title || t("component.celebration.level-up")}
+                    </Text>
+                  </View>
                 </View>
               </View>
             </Show>

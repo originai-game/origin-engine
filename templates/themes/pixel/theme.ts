@@ -20,8 +20,9 @@ export default file.theme({
     },
     "variants": {
       "Celebrate.badge": "animate-[zoom_320ms]",
-      "Celebrate.title": "font-display text-display-2xl compact:text-display-lg font-bold uppercase leading-flat text-part-gold text-stroke-2 text-stroke-part-night text-shadow-tag animate-[zoom_240ms_280ms]",
-      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-gold text-shadow-none -translate-y-2",
+      "Celebrate.heading": "nine-header px-10 py-3 animate-[zoom_240ms_280ms]",
+      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-gold text-stroke-2 text-stroke-part-night text-shadow-tag animate-[fade-out_100ms_1300ms]",
+      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-gold text-shadow-none -translate-y-2 animate-[fade-out_100ms_1300ms]",
       "Plate.frame": "nine-plate scheme-light px-4 py-3 text-part-fg"
     },
     "theme": {

@@ -31,8 +31,9 @@ export default file.theme({
     },
     "variants": {
       "Celebrate.badge": "animate-[zoom_400ms]",
-      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-on text-stroke-3 text-stroke-part-fg text-shadow-pop -rotate-3 animate-[zoom_360ms_280ms]",
-      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-fg text-shadow-none",
+      "Celebrate.heading": "nine-header px-10 py-4 -rotate-3 animate-[zoom_360ms_280ms]",
+      "Celebrate.title": "font-display text-display-3xl compact:text-display-xl font-bold uppercase leading-flat text-part-on text-stroke-3 text-stroke-part-fg text-shadow-pop animate-[fade-out_100ms_1300ms]",
+      "Celebrate.value": "font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-part-fg text-shadow-none animate-[fade-out_100ms_1300ms]",
     },
     "theme": {
       "colors": {

@@ -14,6 +14,6 @@ A reward over the HUD, replayed for each new shot id. The level badge is an opaq
 | `title?` | `string` | levelUp: the big word; empty is Level up. |
 | `value?` | `string` | levelUp: the new level (12); empty is none. |
 
-Pack slots: `Celebrate.backlight`, `Celebrate.badge`, `Celebrate.confetti`, `Celebrate.crest`, `Celebrate.embers`, `Celebrate.firework`, `Celebrate.flash`, `Celebrate.impact`, `Celebrate.light`, `Celebrate.scrim`, `Celebrate.shockwave`, `Celebrate.sparks`, `Celebrate.stage`, `Celebrate.title`, `Celebrate.value`.
+Pack slots: `Celebrate.backlight`, `Celebrate.badge`, `Celebrate.confetti`, `Celebrate.crest`, `Celebrate.embers`, `Celebrate.firework`, `Celebrate.flash`, `Celebrate.heading`, `Celebrate.impact`, `Celebrate.light`, `Celebrate.scrim`, `Celebrate.shockwave`, `Celebrate.sparks`, `Celebrate.stage`, `Celebrate.title`, `Celebrate.value`.
 
 Fixtures: `default`, `confetti`, `burst`, `fireworks`.

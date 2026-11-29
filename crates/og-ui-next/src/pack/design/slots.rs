@@ -969,9 +969,14 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "gap-y-1 p-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-plate inset-ring-hairline inset-ring-border",
     ),
     (
+        "Celebrate.heading",
+        "the heading's optional plate and entrance after the level badge",
+        "scheme-dark animate-[zoom_320ms_280ms]",
+    ),
+    (
         "Celebrate.title",
-        "the reward heading, arriving after the level badge",
-        "scheme-dark text-display-3xl compact:text-display-xl font-display font-bold uppercase leading-flat text-gold-hi text-stroke-2 text-stroke-raised-lo text-shadow-tag animate-[zoom_320ms_280ms]",
+        "the reward heading, clearing before the crest's exit",
+        "scheme-dark text-display-3xl compact:text-display-xl font-display font-bold uppercase leading-flat text-gold-hi text-stroke-2 text-stroke-raised-lo text-shadow-tag animate-[fade-out_100ms_1300ms]",
     ),
     (
         "Celebrate.stage",
@@ -1015,8 +1020,8 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     ),
     (
         "Celebrate.value",
-        "the protected level number, still after impact",
-        "scheme-dark font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-gold-hi text-shadow-tag",
+        "the protected level number, clearing before the crest's exit",
+        "scheme-dark font-display text-display-4xl compact:text-display-3xl font-bold leading-flat text-gold-hi text-shadow-tag animate-[fade-out_100ms_1300ms]",
     ),
     (
         "Celebrate.crest",
