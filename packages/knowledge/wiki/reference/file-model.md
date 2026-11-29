@@ -9,7 +9,7 @@ Also known as: procedural tree, plant, foliage, vegetation, generated model, mes
 
 #### Example: `content/models/pine.ts`
 
-A worked example `og api gen` cooks: `base/models/pine` (model, 4 cooked outputs).
+A worked example `og api gen` cooks: `base/models/pine` (model, 5 cooked outputs).
 
 ```ts
 import { file } from "@origingame/engine/author";
@@ -310,7 +310,7 @@ readonly "time": (number);
 Cubic spline keys contain in-tangent, value, out-tangent (per second). */
 readonly "values": (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 });
-readonly "LeafShape": ("blade" | "card" | "cross" | "needles") & (string);
+readonly "LeafShape": ("blade" | "card" | "cross" | "needles" | "tuft") & (string);
 readonly "Leaves": ({
 readonly "angle"?: ((number) | (null));
 readonly "autumnColor"?: ((ReadonlyArray<(number)> & { readonly length: 3 }) | (null));

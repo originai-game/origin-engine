@@ -529,7 +529,7 @@ pub fn bake(
                 q.dot(d) / radius,
             )
         };
-        for t in &tris {
+        for (ti, t) in tris.iter().enumerate() {
             let s = t.p.map(to_px);
             let area =
                 (s[1].x - s[0].x) * (s[2].y - s[0].y) - (s[1].y - s[0].y) * (s[2].x - s[0].x);
@@ -571,8 +571,13 @@ pub fn bake(
                     let uv = t.uv[0] * w.x + t.uv[1] * w.y + t.uv[2] * w.z;
                     let vc = t.color[0] * w.x + t.color[1] * w.y + t.color[2] * w.z;
                     let c = t.base * sample(t.texture, true, uv) * vc;
-                    // A cut-out texel (alpha under half) leaves it uncovered.
-                    if c.w < 0.5 {
+                    // A texel of a cut-out texture covers the fine pixel
+                    // as often as its alpha says (stochastic transparency,
+                    // Enderton et al. 2010): a needle texture's mips, under
+                    // half where its needles thin out, keep their share of
+                    // the frame's texels instead of losing it to a cut.
+                    let hash = og_core::hash::pcg(at as u32 ^ og_core::hash::pcg(ti as u32));
+                    if c.w <= (hash >> 8) as f32 / (1u32 << 24) as f32 {
                         continue;
                     }
                     depth[at] = z;

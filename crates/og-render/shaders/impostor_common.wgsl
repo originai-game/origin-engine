@@ -468,7 +468,11 @@ fn imp_set_level(uv: vec2<f32>) {
   imp_level = max(log2(max(d, 1e-6)), 0.0);
 }
 
-// The cut: the material's alpha test, half coverage without one.
-fn imp_cutoff() -> f32 {
-  return select(0.5, material.emissive.w, material.emissive.w >= 0.0);
+// Whether the pixel at `pixel` leaves the card's blended coverage `alpha`
+// out. The atlas's alpha is the share of the model's samples its texel
+// covers (the cook's bake), so the card covers that share of pixels, by a
+// dither turned off the fade's, rather than every pixel past a cut, which
+// fills thin foliage into a blob.
+fn imp_cut(alpha: f32, pixel: vec2<f32>, turn: u32) -> bool {
+  return dither_cut(1.0 - clamp(alpha, 0.0, 1.0), pixel, turn + 29u);
 }

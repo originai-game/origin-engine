@@ -208,8 +208,14 @@ readonly "ScatterKind": ({
 readonly "castShadows"?: ((boolean) | (null));
 /** The shape a collide kind's copies stand, in the model's space. */
 readonly "collider"?: (((InputDefinitions["ScatterCollider"])) | ((null)));
+/** How much each drawn copy's brightness varies, as
+og.TerrainScatter.colorVariation (default 0). */
+readonly "colorVariation"?: ((number) | (null));
 /** How far from the camera drawn copies show (default 200). */
 readonly "distance"?: ((number) | (null));
+/** How far each drawn copy's colour turns warmer or cooler, as
+og.TerrainScatter.hueVariation (default 0). */
+readonly "hueVariation"?: ((number) | (null));
 /** draw (the default; a model): drawn only, by og.TerrainScatter.
 collide (a model): drawn, and `collider` stands at each copy.
 entity: each copy a scene entity of the target. */
@@ -256,6 +262,8 @@ maxRadius. */
 readonly "radiusField"?: (((InputDefinitions["ScatterField"])) | ((null)));
 /** Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk. */
 readonly "rounds"?: (number);
+/** How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. */
+readonly "scaleSkew"?: (number);
 /** The stream's seed: `world.resource(og.Rng)`'s value `.fork("pines").seed`. */
 readonly "seed"?: (number);
 /** Bits every one of its instances carries. */
@@ -412,6 +420,8 @@ readonly "radius"?: (number);
 readonly "radiusField"?: (((number)) | ((null)));
 /** Poisson rounds: each fills the gaps the last left. 8 fills about as tight as og.procgen.poissonDisk. */
 readonly "rounds"?: (number);
+/** How their scales lean between minScale and maxScale: 0 evenly; above 0 most stand small and a few large, the median at 0.5^(2^scaleSkew) of the way (at 1 a quarter: a wood's many young trees under few old ones); below 0 most stand large. */
+readonly "scaleSkew"?: (number);
 /** The stream's seed: `world.resource(og.Rng)`'s value `.fork("pines").seed`. */
 readonly "seed"?: (number);
 /** Bits every one of its instances carries. */

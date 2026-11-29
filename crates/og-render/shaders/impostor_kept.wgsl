@@ -7,7 +7,9 @@
 // The card's colour where the prepass kept the surface it stands for: that
 // point rebuilt from the view depth along the pixel's ray, each frame read
 // where it sees the point, and the pixel kept only where the frames cover it
-// at that depth (another surface won the prepass there otherwise).
+// at that depth (another surface won the prepass there otherwise). The
+// prepass's dither (imp_cut) already chose the covered share: dithering
+// again here, on coverage rebuilt a little apart, would hole what it kept.
 @fragment
 fn fs_impostor_kept(in: ImpostorOut) -> @location(0) vec4<f32> {
   imp_set_level(in.uv01.xy);
@@ -31,7 +33,7 @@ fn fs_impostor_kept(in: ImpostorOut) -> @location(0) vec4<f32> {
   ) * 2.0 - 1.0;
   let pd = vec3<f32>(dot(x, imp_frame_dir(in.frames.x)), dot(x, imp_frame_dir(in.frames.y)), dot(x, imp_frame_dir(in.frames.z)));
   let off = abs(dot(d - pd, c.wa)) / total;
-  if (is_sky_depth(t) || c.alpha < imp_cutoff() || off > IMP_AGREE || dot(x, x) > 1.21 || dither_cut(in.fade, in.clip.xy, frame.drawn.w)) {
+  if (is_sky_depth(t) || c.alpha <= 0.0 || off > IMP_AGREE || dot(x, x) > 1.21 || dither_cut(in.fade, in.clip.xy, frame.drawn.w)) {
     discard;
   }
   // The prepass cut the fallen leaves; this pass draws only what it kept.

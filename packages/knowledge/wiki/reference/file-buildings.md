@@ -79,8 +79,14 @@ readonly "ScatterKind": ({
 readonly "castShadows"?: ((boolean) | (null));
 /** The shape a collide kind's copies stand, in the model's space. */
 readonly "collider"?: (((InputDefinitions["ScatterCollider"])) | ((null)));
+/** How much each drawn copy's brightness varies, as
+og.TerrainScatter.colorVariation (default 0). */
+readonly "colorVariation"?: ((number) | (null));
 /** How far from the camera drawn copies show (default 200). */
 readonly "distance"?: ((number) | (null));
+/** How far each drawn copy's colour turns warmer or cooler, as
+og.TerrainScatter.hueVariation (default 0). */
+readonly "hueVariation"?: ((number) | (null));
 /** draw (the default; a model): drawn only, by og.TerrainScatter.
 collide (a model): drawn, and `collider` stands at each copy.
 entity: each copy a scene entity of the target. */

@@ -1,0 +1,12 @@
+{
+  "breaking": [
+    {
+      "member": "og.TerrainScatter",
+      "change": "An impostor card covers the share of each pixel its baked coverage says, dithered without MSAA, instead of every pixel past its material's alpha cut-off; the bake keeps a cut-out texture's partial coverage (stochastically, per sample) rather than dropping texels under half. Thin foliage cards no longer fill out into blobs, and their shadows thin the same way. The impostor material's alpha cut-off is no longer read.",
+      "fix": "Nothing to change; a card that looked too sparse is a model whose leaves cover too little, so grow denser leaves.",
+      "find": [
+        "impostor: true"
+      ]
+    }
+  ]
+}

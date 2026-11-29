@@ -10,8 +10,8 @@
 // world's) and the depth, which places the lit point and the depth
 // written on the surface rather than the card, so ground in front of the
 // model's centre does not cut it. Shaded as scatter.wgsl shades a copy,
-// without a material shader's hooks, normal maps or effects. Its edge is
-// alpha to coverage, as a cut-out copy's.
+// without a material shader's hooks, normal maps or effects. It covers
+// the share of each pixel its coverage says (imp_cut).
 
 struct ImpostorOut {
   @builtin(position) clip: vec4<f32>,
@@ -133,7 +133,7 @@ fn imp_surface_of(in: ImpostorOut, c: ImpCoverage, world: vec3<f32>) -> ImpSurfa
     + imp_normal(in.frames.z, c.a2) * c.wa.z;
   var s: ImpSurface;
   s.coverage = c;
-  s.albedo = material.base_color.rgb * rgb / total;
+  s.albedo = material.base_color.rgb * rgb / total * scatter_copy_tint(in.root_extent.xyz);
   s.normal = normalize(m3 * nd.xyz + vec3<f32>(0.0, 1e-6, 0.0));
   s.agree = clamp(length(nd.xyz) / total, 0.0, 1.0);
   s.world = world;
@@ -298,16 +298,16 @@ fn fs_impostor(in: ImpostorOut) -> ImpostorLit {
   imp_set_level(in.uv01.xy);
   let surface = imp_surface(in);
   let alpha = surface.coverage.alpha;
-  // Alpha to coverage under MSAA: the blended coverage past the cut over
-  // one pixel's change of it is the share of the samples covered. Without
-  // MSAA (the pipeline then has none) the edge is the cut, as a cut-out
-  // copy's is (scatter.wgsl).
+  // The blended coverage is the share of the pixel covered: under MSAA
+  // alpha to coverage takes that share of its samples; without MSAA (the
+  // pipeline then has none) the dither of imp_cut takes it of the pixels,
+  // as the prepass does.
   let a2c = scatter.impostor_grid.z > 0.5;
-  let coverage = clamp((alpha - imp_cutoff()) / max(fwidthFine(alpha), 1e-4) + 0.5, 0.0, 1.0);
+  let coverage = clamp(alpha, 0.0, 1.0);
   // Its leaves fallen this year are cut by the one dither (common.wgsl
   // dither_cut), as a fade is.
   let leaf = imp_leaf(in, surface);
-  if (select(alpha < imp_cutoff(), coverage <= 0.0, a2c) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w)) {
+  if (select(imp_cut(alpha, in.clip.xy, frame.drawn.w), coverage <= 0.0, a2c) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w)) {
     discard;
   }
   var o: ImpostorLit;
@@ -415,7 +415,7 @@ fn fs_impostor_prepass(in: ImpostorOut) -> ImpostorPrepass {
   imp_set_level(in.uv01.xy);
   let surface = imp_surface(in);
   let leaf = imp_leaf(in, surface);
-  if (surface.coverage.alpha < imp_cutoff() || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w)) {
+  if (imp_cut(surface.coverage.alpha, in.clip.xy, frame.drawn.w) || dither_cut(in.fade, in.clip.xy, frame.drawn.w) || dither_cut(1.0 - leaf.leaf.kept, in.clip.xy, frame.drawn.w)) {
     discard;
   }
   let v = toward_eye(surface.world);
