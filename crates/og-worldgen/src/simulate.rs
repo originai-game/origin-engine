@@ -515,6 +515,11 @@ fn solve(mut h: Vec<f32>, cols: usize, rows: usize, at: [f32; 2], sea: f32, p: &
         }
 
         // Sediment carried downstream, deposited on the way and in lakes.
+        // Under a lake it runs on to the lake's pit, which fills the lake
+        // floor flat (Lakes::fill); filling each submerged sample on the
+        // way to the water's surface would build the deposit along the
+        // receiver chains alone, a delta of one-sample fingers with fronts
+        // as high as the lake is deep.
         flux.fill(0.0);
         for &i in d.stack.iter().rev() {
             let i = i as usize;
@@ -522,26 +527,26 @@ fn solve(mut h: Vec<f32>, cols: usize, rows: usize, at: [f32; 2], sea: f32, p: &
             if outlet[i] {
                 continue;
             }
-            let mut dep = 0.0f32;
+            // Metres kept on this sample, and m³ kept on its lake's floor.
+            let (mut dep, mut lake) = (0.0f32, 0.0f32);
             if inflow > 0.0 {
-                let most = inflow / cell;
-                dep = if h[i] < water[i] {
-                    (water[i] - h[i]).min(most)
-                } else {
+                if let Some(b) = lakes.pit_basin(i, &pits) {
+                    lake = lakes.fill(b, &mut h, &mut sediment, inflow / cell) * cell;
+                } else if h[i] >= water[i] {
                     // Never above a donor, so no new pit opens upstream.
                     let top = d
                         .donors_of(i)
                         .iter()
                         .fold(f32::INFINITY, |m, &j| m.min(h[j as usize]));
-                    (p.deposition * inflow / area[i])
-                        .min(most)
-                        .min((top - h[i]).max(0.0))
-                };
+                    dep = (p.deposition * inflow / area[i])
+                        .min(inflow / cell)
+                        .min((top - h[i]).max(0.0));
+                }
             }
             h[i] += dep;
             sediment[i] += dep;
             wear[i] += worn[i];
-            flux[d.rcv[i] as usize] += (inflow + (worn[i] - dep) * cell).max(0.0);
+            flux[d.rcv[i] as usize] += (inflow + (worn[i] - dep) * cell - lake).max(0.0);
         }
 
         // Hillslope diffusion, explicit over the four axis neighbours, the
@@ -590,6 +595,10 @@ struct Lakes {
     basin: Vec<u32>,
     /// The samples of the pits' basins, by basin.
     members: Vec<u32>,
+    /// Where each basin's samples start in `members`, and one past the last.
+    first: Vec<u32>,
+    /// The heights a fill sorts.
+    floor: Vec<f32>,
     edges: Vec<(u32, u32, u32)>,
     parent: Vec<u32>,
     tree: Vec<(u32, u32, u32, u32, f32)>,
@@ -607,6 +616,8 @@ impl Lakes {
         Lakes {
             basin: vec![Self::DRAINED; n],
             members: Vec::new(),
+            first: Vec::new(),
+            floor: Vec::new(),
             edges: Vec::new(),
             parent: Vec::new(),
             tree: Vec::new(),
@@ -648,8 +659,10 @@ impl Lakes {
             return;
         }
         let np = pits.len();
+        self.first.clear();
         for (b, &p) in pits.iter().enumerate() {
             let first = self.members.len();
+            self.first.push(first as u32);
             self.members.push(p);
             let mut j = first;
             while j < self.members.len() {
@@ -659,6 +672,7 @@ impl Lakes {
                 j += 1;
             }
         }
+        self.first.push(self.members.len() as u32);
 
         // Every link out of a pit's basin, by its pass height (the higher
         // of its two samples), once: a link between two pits' basins from
@@ -753,6 +767,54 @@ impl Lakes {
         for &i in &self.members {
             water[i as usize] = self.level[self.basin[i as usize] as usize];
         }
+    }
+
+    /// The basin whose pit `i` is, if it is one.
+    fn pit_basin(&self, i: usize, pits: &[u32]) -> Option<usize> {
+        let b = self.basin[i];
+        (b != Self::DRAINED && pits[b as usize] as usize == i).then_some(b as usize)
+    }
+
+    /// Lays up to `amount` metres-of-a-sample of sediment on basin `b`'s
+    /// lake floor, the lowest samples first, so the floor rises flat to at
+    /// most the lake's surface. Returns what it laid; the rest spills on.
+    fn fill(&mut self, b: usize, h: &mut [f32], sediment: &mut [f32], amount: f32) -> f32 {
+        let level = self.level[b];
+        if !level.is_finite() {
+            return 0.0;
+        }
+        let members = &self.members[self.first[b] as usize..self.first[b + 1] as usize];
+        self.floor.clear();
+        self.floor.extend(
+            members
+                .iter()
+                .map(|&i| h[i as usize])
+                .filter(|&y| y < level),
+        );
+        self.floor.sort_unstable_by(f32::total_cmp);
+        // The flat top: raise the k lowest samples together until the
+        // amount is spent or the next sample (or the surface) is reached.
+        let (mut top, mut below) = (level, 0.0f32);
+        for (k, &y) in self.floor.iter().enumerate() {
+            let next = self.floor.get(k + 1).copied().unwrap_or(level);
+            below += y;
+            let n = (k + 1) as f32;
+            let t = (amount + below) / n;
+            if t <= next {
+                top = t;
+                break;
+            }
+        }
+        let mut laid = 0.0f32;
+        for &i in members {
+            let i = i as usize;
+            if h[i] < top {
+                laid += top - h[i];
+                sediment[i] += top - h[i];
+                h[i] = top;
+            }
+        }
+        laid
     }
 }
 
