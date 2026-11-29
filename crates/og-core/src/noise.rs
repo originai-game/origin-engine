@@ -788,81 +788,9 @@ impl Fbm {
     }
 }
 
-// ── the terrain generator's lattice noise and the scatter's clusters ─────
-// Algorithms of their own, kept bit for bit while cooked terrains and
-// placed scatters depend on them (the terrain's is merged with Perlin when
-// stream H replaces the generator's erosion).
-
-/// An integer hash of a lattice point (murmur3's finaliser over a mix).
-fn lattice_hash(ix: i32, iy: i32, seed: u32) -> u32 {
-    let mut h = seed ^ 0x9e37_79b9;
-    h ^= (ix as u32).wrapping_mul(0x85eb_ca6b);
-    h = h.rotate_left(13).wrapping_mul(0xc2b2_ae35);
-    h ^= (iy as u32).wrapping_mul(0x27d4_eb2f);
-    h = h.rotate_left(15).wrapping_mul(0x1656_67b1);
-    h ^= h >> 16;
-    h = h.wrapping_mul(0x85eb_ca6b);
-    h ^= h >> 13;
-    h = h.wrapping_mul(0xc2b2_ae35);
-    h ^ (h >> 16)
-}
-
-const D: f32 = std::f32::consts::FRAC_1_SQRT_2;
-/// [`lattice2`]'s eight gradients (axes and diagonals), which the terrain
-/// generator's drops also pick their direction from on flat ground.
-pub const LATTICE_GRADIENTS: [(f32, f32); 8] = [
-    (1.0, 0.0),
-    (-1.0, 0.0),
-    (0.0, 1.0),
-    (0.0, -1.0),
-    (D, D),
-    (-D, D),
-    (D, -D),
-    (-D, -D),
-];
-
-/// 2D gradient noise over [`LATTICE_GRADIENTS`] and a murmur3-finalised
-/// lattice hash, about -1..1: the terrain generator's noise.
-pub fn lattice2(seed: u32, x: f32, y: f32) -> f32 {
-    let (x0, y0) = (x.floor(), y.floor());
-    let (fx, fy) = (x - x0, y - y0);
-    let (ix, iy) = (x0 as i32, y0 as i32);
-    let corner = |dx: i32, dy: i32| {
-        let g = LATTICE_GRADIENTS
-            [(lattice_hash(ix.wrapping_add(dx), iy.wrapping_add(dy), seed) & 7) as usize];
-        g.0 * (fx - dx as f32) + g.1 * (fy - dy as f32)
-    };
-    let (u, v) = (fade(fx), fade(fy));
-    let a = lerp(corner(0, 0), corner(1, 0), u);
-    let b = lerp(corner(0, 1), corner(1, 1), u);
-    lerp(a, b, v) * SQRT_2
-}
-
-/// [`lattice2`]'s fractal sum in -1..1, and its ridged sum in 0..1.
-pub fn lattice_fbm2(
-    seed: u32,
-    x: f32,
-    y: f32,
-    octaves: u32,
-    lacunarity: f32,
-    gain: f32,
-) -> (f32, f32) {
-    let (mut v, mut r, mut amp, mut f, mut total) = (0.0, 0.0, 1.0, 1.0, 0.0);
-    for o in 0..octaves {
-        let n = lattice2(seed.wrapping_add(o.wrapping_mul(1013)), x * f, y * f);
-        v += n * amp;
-        let k = 1.0 - n.abs().min(1.0);
-        r += k * k * amp;
-        total += amp;
-        f *= lacunarity;
-        amp *= gain;
-    }
-    if total > 0.0 {
-        (v / total, r / total)
-    } else {
-        (0.0, 0.0)
-    }
-}
+// ── the scatter's clusters ───────────────────────────────────────────────
+// An algorithm of its own, kept bit for bit while placed scatters depend
+// on it (scatter_place.wgsl evaluates the same).
 
 /// Value noise over the lattice of `seed`, three octaves turned off the
 /// axes, normalised to 0..1 (the clusters of og-render's

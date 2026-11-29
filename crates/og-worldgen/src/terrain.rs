@@ -1,5 +1,5 @@
 //! Procedural terrain heightfield and biome control-map generator:
-//! fractal gradient noise with domain warp, island or ridge mask, fluvial
+//! fractal Perlin noise with domain warp, island or ridge mask, fluvial
 //! and thermal erosion ([`crate::simulate`]), terraces, a sea level with its shore flattened, rivers carved
 //! where flow gathers, and biome rules writing the control map.
 //!
@@ -12,7 +12,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
-use og_core::noise::lattice_fbm2;
+use og_core::noise::perlin2;
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
 
 use crate::region::{Field, Lattice, Region};
@@ -283,6 +283,27 @@ fn atan_degrees(x: f32) -> f32 {
     a * (180.0 / std::f32::consts::PI)
 }
 
+/// og-core's Perlin fractal sum (`Fbm::at` at frequency 1, its octaves'
+/// seeds and normalisation) in -1..1, and the ridged sum of the same
+/// octaves, `(1 - |n|)²`, in 0..1.
+fn fbm(seed: u32, x: f32, y: f32, octaves: u32, g: &Generate) -> (f32, f32) {
+    let (mut sum, mut ridge, mut amp, mut norm, mut f) = (0.0f32, 0.0f32, 1.0f32, 0.0f32, 1.0f32);
+    for o in 0..octaves {
+        let n = perlin2(seed.wrapping_add(o.wrapping_mul(0x9e37_79b9)), x * f, y * f);
+        sum += n * amp;
+        let k = 1.0 - n.abs().min(1.0);
+        ridge += k * k * amp;
+        norm += amp;
+        amp *= g.gain;
+        f *= g.lacunarity;
+    }
+    if norm > 0.0 {
+        (sum / norm, ridge / norm)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
 /// Orders f32 as their values (for the flood's queue and sorts).
 fn key(f: f32) -> u32 {
     let b = f.to_bits();
@@ -339,27 +360,12 @@ pub fn generate(
             let mut y = w * sz / longer * g.frequency;
             if g.warp > 0.0 {
                 let o = g.octaves.clamp(1, 4);
-                let (qx, _) = lattice_fbm2(
-                    g.seed ^ 0x5bd1_e995,
-                    x + 5.2,
-                    y + 1.3,
-                    o,
-                    g.lacunarity,
-                    g.gain,
-                );
-                let (qy, _) = lattice_fbm2(
-                    g.seed ^ 0x1b87_3593,
-                    x + 1.7,
-                    y + 9.2,
-                    o,
-                    g.lacunarity,
-                    g.gain,
-                );
+                let (qx, _) = fbm(g.seed ^ 0x5bd1_e995, x + 5.2, y + 1.3, o, g);
+                let (qy, _) = fbm(g.seed ^ 0x1b87_3593, x + 1.7, y + 9.2, o, g);
                 x += g.warp * qx;
                 y += g.warp * qy;
             }
-            let (f, ridged) =
-                lattice_fbm2(g.seed, x, y, g.octaves.clamp(1, 12), g.lacunarity, g.gain);
+            let (f, ridged) = fbm(g.seed, x, y, g.octaves.clamp(1, 12), g);
             let mut h = 0.5 + 0.5 * f;
             match g.mask {
                 Mask::None => {}
@@ -703,8 +709,7 @@ fn biomes(
                 c as f32 * cell[0] / longer * m.frequency,
                 r as f32 * cell[1] / longer * m.frequency,
             );
-            let noise =
-                0.5 + 0.5 * lattice_fbm2(g.seed ^ 0x6d6f_6973, x, y, 4, g.lacunarity, g.gain).0;
+            let noise = 0.5 + 0.5 * fbm(g.seed ^ 0x6d6f_6973, x, y, 4, g).0;
             let weights = m.flow + m.noise;
             let moisture = if weights > 0.0 {
                 ((m.flow * flow + m.noise * noise) / weights).clamp(0.0, 1.0)
