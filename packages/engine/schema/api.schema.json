@@ -3897,6 +3897,7 @@
         "PlantBoundsDesc",
         "PlantDesc",
         "PlantMeshPart",
+        "PlantMeshLevel",
         "PlantMeshResult",
         "FractureDesc",
         "FracturePiece",
@@ -26427,6 +26428,34 @@
       ],
       "additionalProperties": false
     },
+    "PlantMeshLevel": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "One coarser level of a generated plant: fewer limbs and fewer, larger leaves.",
+      "type": "object",
+      "properties": {
+        "wood": {
+          "$ref": "#/$defs/PlantMeshPart",
+          "description": "Trunk and branch geometry."
+        },
+        "leaves": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlantMeshPart"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Leaves and flowers geometry, or null if none grew."
+        }
+      },
+      "required": [
+        "wood",
+        "leaves"
+      ],
+      "additionalProperties": false
+    },
     "PlantMeshResult": {
       "x-og-kind": "struct",
       "x-og-module": "procgen",
@@ -26465,6 +26494,13 @@
           "minimum": 0,
           "maximum": 4294967295,
           "description": "Total flower count generated."
+        },
+        "levels": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlantMeshLevel"
+          },
+          "description": "Its coarser levels, finest first, as a file.model plant cooks them (every leaf as a kite, then far levels down to a few hundred triangles); draw each past the distance where its leaves cover a pixel."
         }
       },
       "required": [
@@ -26472,7 +26508,8 @@
         "leaves",
         "branches",
         "leafCount",
-        "flowerCount"
+        "flowerCount",
+        "levels"
       ],
       "additionalProperties": false
     },

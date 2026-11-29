@@ -15,6 +15,7 @@ Generated procedural plant meshes and statistics.
 | `branches` | `number` | `0` | — | — | — | Total branch count generated. |
 | `leafCount` | `number` | `0` | — | — | — | Total leaf count generated. |
 | `flowerCount` | `number` | `0` | — | — | — | Total flower count generated. |
+| `levels` | `readonly PlantMeshLevel[]` | `[]` | — | — | — | Its coarser levels, finest first, as a file.model plant cooks them (every leaf as a kite, then far levels down to a few hundred triangles); draw each past the distance where its leaves cover a pixel. |
 
 ```rust
 /// Generated procedural plant meshes and statistics.
@@ -29,7 +30,9 @@ pub struct PlantMeshResult {
     pub leafCount: u32,
     /// Total flower count generated.
     pub flowerCount: u32,
+    /// Its coarser levels, finest first, as a file.model plant cooks them (every leaf as a kite, then far levels down to a few hundred triangles); draw each past the distance where its leaves cover a pixel.
+    pub levels: List<PlantMeshLevel>,
 }
 ```
 
-<sub>Module `procgen` line 2740</sub>
+<sub>Module `procgen` line 2750</sub>

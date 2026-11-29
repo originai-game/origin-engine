@@ -13642,6 +13642,83 @@ pub mod procgen {
         }
     }
 
+    /// `PlantMeshLevel`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct PlantMeshLevel {
+        pub wood: PlantMeshPart,
+        pub leaves: Option<PlantMeshPart>,
+    }
+
+    impl Default for PlantMeshLevel {
+        fn default() -> Self {
+            Self {
+                wood: Default::default(),
+                leaves: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for PlantMeshLevel {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                wood: field(o, "wood", d.wood)?,
+                leaves: field(o, "leaves", d.leaves)?,
+            })
+        }
+    }
+
+    impl FromWire for PlantMeshLevel {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "wood" => out.wood = wire_field_over(r, "wood", out.wood)?,
+                    "leaves" => out.leaves = wire_field_over(r, "leaves", out.leaves)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl PlantMeshLevel {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("wood");
+            self.wood.to_wire(w);
+            n += 1;
+            w.write_key("leaves");
+            self.leaves.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for PlantMeshLevel {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for PlantMeshLevel {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("wood".into(), self.wood.to_json());
+            o.insert("leaves".into(), self.leaves.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `PlantMeshResult`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
     pub struct PlantMeshResult {
@@ -13650,6 +13727,7 @@ pub mod procgen {
         pub branches: u32,
         pub leaf_count: u32,
         pub flower_count: u32,
+        pub levels: Vec<PlantMeshLevel>,
     }
 
     impl Default for PlantMeshResult {
@@ -13660,6 +13738,7 @@ pub mod procgen {
                 branches: Default::default(),
                 leaf_count: Default::default(),
                 flower_count: Default::default(),
+                levels: Default::default(),
             }
         }
     }
@@ -13676,6 +13755,7 @@ pub mod procgen {
                 branches: field(o, "branches", d.branches)?,
                 leaf_count: field(o, "leafCount", d.leaf_count)?,
                 flower_count: field(o, "flowerCount", d.flower_count)?,
+                levels: field(o, "levels", d.levels)?,
             })
         }
     }
@@ -13693,6 +13773,7 @@ pub mod procgen {
                     "branches" => out.branches = wire_field_over(r, "branches", out.branches)?,
                     "leafCount" => out.leaf_count = wire_field_over(r, "leafCount", out.leaf_count)?,
                     "flowerCount" => out.flower_count = wire_field_over(r, "flowerCount", out.flower_count)?,
+                    "levels" => out.levels = wire_field_over(r, "levels", out.levels)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -13719,6 +13800,9 @@ pub mod procgen {
             w.write_key("flowerCount");
             self.flower_count.to_wire(w);
             n += 1;
+            w.write_key("levels");
+            self.levels.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -13739,6 +13823,7 @@ pub mod procgen {
             o.insert("branches".into(), self.branches.to_json());
             o.insert("leafCount".into(), self.leaf_count.to_json());
             o.insert("flowerCount".into(), self.flower_count.to_json());
+            o.insert("levels".into(), self.levels.to_json());
             Value::Object(o)
         }
     }

@@ -152,6 +152,7 @@ Weighted picks and shuffles are og.Rng's own; og.tilemap.fill writes Int32Array 
 | [`PlantBoundsDesc`](procgen/type-PlantBoundsDesc.md) | desc struct |  | Optional centreline growth box in local metres, min < max on every axis. |
 | [`PlantDesc`](procgen/type-PlantDesc.md) | desc struct |  | Deterministic procedural tree, shrub or flower mesh specification (og-shape's growth engine). |
 | [`PlantMeshPart`](procgen/type-PlantMeshPart.md) | struct |  | One mesh part of a procedural plant (wood or foliage) with vertex and foliage-wind TypedArrays ready for og.render.bufferGeometry. |
+| [`PlantMeshLevel`](procgen/type-PlantMeshLevel.md) | struct |  | One coarser level of a generated plant: fewer limbs and fewer, larger leaves. |
 | [`PlantMeshResult`](procgen/type-PlantMeshResult.md) | struct |  | Generated procedural plant meshes and statistics. |
 | [`og.procgen.plant`](procgen/fn-plant.md) | function | `(desc?: PlantDesc): Result<PlantMeshResult>` | Grow a deterministic procedural tree, shrub or flower into GPU-ready TypedArray mesh buffers (pass directly to og.render.bufferGeometry). |
 | [`FractureDesc`](procgen/type-FractureDesc.md) | desc struct |  | Deterministic 3D Voronoi fracture of a closed triangle mesh into solid pieces and Blast-style contact bonds. |

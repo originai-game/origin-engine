@@ -1052,17 +1052,23 @@ pub fn og_procgen_plant(desc: Option<&[u8]>) -> Result<wire::PlantMeshResult, St
         };
     }
     let out = plant(&spec, 1.0)?;
-    let leaves = if out.leaves.positions.is_empty() {
-        None
-    } else {
-        Some(flatten_plant_part(&out.leaves, &out.leaf_wind))
+    let leaves = |m: &og_shape::generators::PlantMesh| {
+        (!m.leaves.positions.is_empty()).then(|| flatten_plant_part(&m.leaves, &m.leaf_wind))
     };
+    let levels = og_shape::generators::plant_chain(&spec, 1.0, &out)?
+        .iter()
+        .map(|l| wire::PlantMeshLevel {
+            wood: flatten_plant_part(&l.wood, &l.wood_wind),
+            leaves: leaves(l),
+        })
+        .collect();
     Ok(wire::PlantMeshResult {
         wood: flatten_plant_part(&out.wood, &out.wood_wind),
-        leaves,
+        leaves: leaves(&out),
         branches: out.branches as u32,
         leaf_count: out.leaf_count as u32,
         flower_count: out.flower_count as u32,
+        levels,
     })
 }
 

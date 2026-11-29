@@ -2739,6 +2739,14 @@ pub struct PlantMeshPart {
     pub windLeaf: Float32Array,
 }
 
+/// One coarser level of a generated plant: fewer limbs and fewer, larger leaves.
+pub struct PlantMeshLevel {
+    /// Trunk and branch geometry.
+    pub wood: PlantMeshPart,
+    /// Leaves and flowers geometry, or null if none grew.
+    pub leaves: Option<PlantMeshPart>,
+}
+
 /// Generated procedural plant meshes and statistics.
 pub struct PlantMeshResult {
     /// Trunk and branch geometry.
@@ -2751,6 +2759,8 @@ pub struct PlantMeshResult {
     pub leafCount: u32,
     /// Total flower count generated.
     pub flowerCount: u32,
+    /// Its coarser levels, finest first, as a file.model plant cooks them (every leaf as a kite, then far levels down to a few hundred triangles); draw each past the distance where its leaves cover a pixel.
+    pub levels: List<PlantMeshLevel>,
 }
 
 /// Grow a deterministic procedural tree, shrub or flower into GPU-ready TypedArray mesh buffers (pass directly to og.render.bufferGeometry).

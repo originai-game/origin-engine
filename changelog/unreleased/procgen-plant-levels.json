@@ -1,0 +1,8 @@
+{
+  "added": [
+    {
+      "member": "og.procgen.plant",
+      "summary": "PlantMeshResult.levels: the plant's coarser levels, finest first, the same chain a file.model plant cooks (every leaf as a kite, then far levels down to a few hundred triangles)."
+    }
+  ]
+}

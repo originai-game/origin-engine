@@ -6988,6 +6988,14 @@ export interface PlantMeshPart {
   readonly windLeaf: Float32Array;
 }
 
+/** One coarser level of a generated plant: fewer limbs and fewer, larger leaves. */
+export interface PlantMeshLevel {
+  /** Trunk and branch geometry. */
+  readonly wood: PlantMeshPart;
+  /** Leaves and flowers geometry, or null if none grew. */
+  readonly leaves: PlantMeshPart | null;
+}
+
 /** Generated procedural plant meshes and statistics. */
 export interface PlantMeshResult {
   /** Trunk and branch geometry. */
@@ -7000,6 +7008,10 @@ export interface PlantMeshResult {
   readonly leafCount: number;
   /** Total flower count generated. */
   readonly flowerCount: number;
+  /**
+   * Its coarser levels, finest first, as a file.model plant cooks them (every leaf as a kite, then far levels down to a few hundred triangles); draw each past the distance where its leaves cover a pixel.
+   */
+  readonly levels: readonly PlantMeshLevel[];
 }
 
 

@@ -3,15 +3,6 @@ use super::*;
 use crate::cook::formats::geometry;
 use crate::cook::source_schemas::world::model as input;
 
-/// A plant's coarser levels, by the detail each is grown at
-/// (og_shape::generators::plant_level): every leaf as a kite, then a
-/// thirty-second and a sixty-fourth of its limbs and leaves; a pine of
-/// 48k triangles draws 31k, 654 and 330. The kites weld onto the
-/// blades' corners, so only the far levels add vertices (some 2k of a
-/// default pine's 63k: thinner far levels keep a plant in its project's
-/// vertex budget).
-const PLANT_LEVELS: [f64; 3] = [1.0, 1.0 / 32.0, 1.0 / 64.0];
-
 pub(crate) fn build(
     input: &input::GeometryModel,
     detail: f64,
@@ -212,17 +203,10 @@ pub(crate) fn build(
                 // kite, then far levels of fewer limbs and fewer, larger
                 // kites down to a few hundred triangles, each kept only
                 // when it draws fewer than the one before.
-                let mut drawn_level = grown.wood.triangle_count() + grown.leaves.triangle_count();
+                let chain = og_shape::generators::plant_chain(&desc, detail, &grown)
+                    .map_err(|e| format!("plant '{name}': {e}"))?;
                 let mut ids = Vec::new();
-                for share in PLANT_LEVELS {
-                    let level = og_shape::generators::plant_level(&desc, detail * share)
-                        .map_err(|e| format!("plant '{name}': {e}"))?;
-                    let tris = level.wood.triangle_count() + level.leaves.triangle_count();
-                    // Each level draws the same parts as the mesh.
-                    if tris >= drawn_level || (leaf.is_some() && level.leaves.indices.is_empty()) {
-                        continue;
-                    }
-                    drawn_level = tris;
+                for level in chain {
                     let label = format!("{name} lod {}", ids.len() + 1);
                     let mut prims = vec![write_primitive(
                         &mut bin,

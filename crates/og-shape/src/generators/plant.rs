@@ -447,6 +447,33 @@ pub fn plant_level(p: &Plant, detail: f64) -> Result<PlantMesh, String> {
     grow(p, detail, Leafing::Kites)
 }
 
+/// A plant's coarser levels, by the share of its detail each is grown at
+/// ([`plant_level`]): every leaf as a kite, then a thirty-second and a
+/// sixty-fourth of its limbs and leaves; a pine of 48k triangles draws
+/// 31k, 654 and 330. Thinner far levels keep a plant in a model's vertex
+/// budget (1/8 put a default pine past 65,536).
+pub const PLANT_LEVELS: [f64; 3] = [1.0, 1.0 / 32.0, 1.0 / 64.0];
+
+/// The coarser levels of `full` (grown from `p` at `detail`), finest
+/// first: each of [`PLANT_LEVELS`] kept only when it draws fewer triangles
+/// than the one before and keeps leaves where `full` has them. The cook's
+/// `file.model` chain and og.procgen.plant's `levels` are this list.
+pub fn plant_chain(p: &Plant, detail: f64, full: &PlantMesh) -> Result<Vec<PlantMesh>, String> {
+    let tris = |m: &PlantMesh| m.wood.triangle_count() + m.leaves.triangle_count();
+    let leafy = !full.leaves.indices.is_empty();
+    let mut drawn = tris(full);
+    let mut out = Vec::new();
+    for share in PLANT_LEVELS {
+        let level = plant_level(p, detail * share)?;
+        if tris(&level) >= drawn || (leafy && level.leaves.indices.is_empty()) {
+            continue;
+        }
+        drawn = tris(&level);
+        out.push(level);
+    }
+    Ok(out)
+}
+
 /// How a level draws the leaves and petals.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Leafing {
