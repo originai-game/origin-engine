@@ -1,0 +1,886 @@
+//! A terrain as a stage list: a source, then steps in the order the game
+//! lists them, each a node of the stage graph, so a cache skips every step
+//! before the first one that changed.
+
+use super::{
+    Biome, Generated, Mask, Moisture, NoiseSource, Rivers, biome_page, constraints, flow, moisture,
+    noise, rivers, shore, terraces,
+};
+use crate::graph::{Context, Graph, Layer, Port, Reach, Stage, Store};
+use crate::region::{Field, Lattice, Region};
+use crate::simulate::{self, Fluvial, Thermal};
+use og_core::hash::StableHasher;
+use og_render_data::terrain::MAX_TERRAIN_LAYERS;
+use std::sync::Arc;
+
+/// A terrain: `columns` × `rows` samples over `size` metres, made by its
+/// source and then each step in order.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Recipe {
+    pub columns: u32,
+    pub rows: u32,
+    /// Extent along x and z in metres; the samples span it edge to edge.
+    pub size: [f32; 2],
+    /// Seeds the noise, the erosion's drops and the moisture noise.
+    pub seed: u32,
+    /// The sea level: shore flattens around it, flow drains into it and
+    /// rivers stop at it.
+    pub sea: Option<f32>,
+    pub source: Source,
+    pub steps: Vec<Step>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Source {
+    Noise(NoiseSource),
+    /// Row-major metres, `columns` × `rows`, used as they are.
+    Heights(Arc<[f32]>),
+}
+
+/// One step of a recipe. Each reads the heights the step before it wrote;
+/// `Rivers` and `Biomes` also read the flow of the latest `Flow` step.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Step {
+    /// Fluvial erosion over the whole terrain (its edge and the sea are
+    /// the outlets; the recipe's sea level is its `sea`).
+    Erosion(Fluvial),
+    Thermal(Thermal),
+    /// Steps `step` metres tall counted from `base`, each rising over the
+    /// last `blend` of its step.
+    Terraces {
+        base: f32,
+        step: f32,
+        blend: f32,
+    },
+    /// Flattens the band `width` metres either side of the sea level.
+    Shore {
+        width: f32,
+    },
+    /// Routes the heights as they stand to the edge and the sea.
+    Flow,
+    Rivers(Rivers),
+    /// Limits the heights to `[low, high]` metres.
+    Clamp([f32; 2]),
+    Channels(Vec<constraints::Channel>),
+    /// Blends toward the source's heights: `weights` (empty: none) per
+    /// sample, 1 within `border` samples of the edge.
+    Preserve {
+        weights: Arc<[f32]>,
+        border: u32,
+    },
+    /// The control map: moisture from the flow and noise, then each rule.
+    Biomes {
+        moisture: Moisture,
+        rules: Vec<Biome>,
+    },
+}
+
+impl Step {
+    pub fn kind(&self) -> &'static str {
+        match self {
+            Step::Erosion(_) => "erosion",
+            Step::Thermal(_) => "thermal",
+            Step::Terraces { .. } => "terraces",
+            Step::Shore { .. } => "shore",
+            Step::Flow => "flow",
+            Step::Rivers(_) => "rivers",
+            Step::Clamp(_) => "clamp",
+            Step::Channels(_) => "channels",
+            Step::Preserve { .. } => "preserve",
+            Step::Biomes { .. } => "biomes",
+        }
+    }
+}
+
+/// The ports a recipe's graph answers.
+pub struct Outputs {
+    pub heights: Port,
+    /// One RGBA8 page per four layers, up to the highest layer a rule
+    /// writes; empty without biomes.
+    pub control: Vec<Port>,
+    /// River lengths in metres, summed in order as `f32`.
+    pub lengths: Vec<Port>,
+}
+
+impl Recipe {
+    /// The lattice its samples stand on: the f32 cell size, widened.
+    pub fn lattice(&self) -> Lattice {
+        let [sx, sz] = self.extent();
+        Lattice {
+            spacing: [
+                f64::from(sx / (self.columns - 1) as f32),
+                f64::from(sz / (self.rows - 1) as f32),
+            ],
+        }
+    }
+
+    /// Its samples: one tile from the lattice's origin, no halo.
+    pub fn region(&self) -> Region {
+        Region {
+            start: [0, 0],
+            size: [self.columns, self.rows],
+            halo: 0,
+        }
+    }
+
+    fn extent(&self) -> [f32; 2] {
+        [self.size[0].max(1e-3), self.size[1].max(1e-3)]
+    }
+
+    /// Refuses what the stages would not run as stated: dimensions, ranges,
+    /// a step whose sea or flow is missing, and sample arrays of the wrong
+    /// size, instead of clamping one host's copy.
+    pub fn check(&self) -> Result<(), String> {
+        fn number(name: &str, v: f32, lo: f32, hi: f32) -> Result<(), String> {
+            if v.is_finite() && (lo..=hi).contains(&v) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{name}: expected a finite number in {lo}..={hi}, got {v}"
+                ))
+            }
+        }
+        fn whole(name: &str, v: u32, lo: u32, hi: u32) -> Result<(), String> {
+            if (lo..=hi).contains(&v) {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{name}: expected an integer in {lo}..={hi}, got {v}"
+                ))
+            }
+        }
+        fn range(name: &str, [a, b]: [f32; 2]) -> Result<(), String> {
+            if a.is_finite() && b.is_finite() && a <= b {
+                Ok(())
+            } else {
+                Err(format!("{name}: expected an ascending finite range"))
+            }
+        }
+        whole("columns", self.columns, 2, 4097)?;
+        whole("rows", self.rows, 2, 4097)?;
+        for (key, v) in [("size.x", self.size[0]), ("size.y", self.size[1])] {
+            if !(v.is_finite() && v > 0.0) {
+                return Err(format!("{key}: expected a finite number above 0, got {v}"));
+            }
+        }
+        if self.sea.is_some_and(|s| !s.is_finite()) {
+            return Err("sea must be finite".into());
+        }
+        let n = u64::from(self.columns) * u64::from(self.rows);
+        match &self.source {
+            Source::Noise(s) => {
+                range("noise height", s.height)?;
+                whole("noise.octaves", s.octaves, 1, 12)?;
+                number("noise.frequency", s.frequency, 1e-3, 1e4)?;
+                number("noise.lacunarity", s.lacunarity, 1.0, 8.0)?;
+                number("noise.gain", s.gain, 0.0, 1.0)?;
+                number("noise.warp", s.warp, 0.0, 100.0)?;
+                match s.mask {
+                    Mask::None => {}
+                    Mask::Island(v) if v > 0.0 => number("mask.falloff", v, 0.0, 1.0)?,
+                    Mask::Island(_) => return Err("mask.falloff must be above zero".into()),
+                    Mask::Ridge(v) => number("mask.strength", v, 0.0, 1.0)?,
+                }
+            }
+            Source::Heights(h) => {
+                if h.len() as u64 != n || h.iter().any(|v| !v.is_finite()) {
+                    return Err("heights: needs columns × rows finite metres".into());
+                }
+            }
+        }
+        let mut flowed = false;
+        for (i, step) in self.steps.iter().enumerate() {
+            let at = |key: &str| format!("stages[{i}].{key}");
+            match step {
+                Step::Erosion(e) => e.check().map_err(|e| format!("stages[{i}]: {e}"))?,
+                Step::Thermal(t) => {
+                    whole(&at("iterations"), t.iterations, 0, 10_000)?;
+                    number(&at("talus"), t.talus, 0.0, 89.0)?;
+                    number(&at("rate"), t.rate, 0.0, 1.0)?;
+                }
+                Step::Terraces { base, step, blend } => {
+                    number(&at("base"), *base, -1e9, 1e9)?;
+                    number(&at("step"), *step, 1e-3, 1e6)?;
+                    number(&at("blend"), *blend, 0.0, 1.0)?;
+                }
+                Step::Shore { width } => {
+                    if self.sea.is_none() {
+                        return Err(format!("stages[{i}]: shore needs the sea level"));
+                    }
+                    number(&at("width"), *width, 0.0, 1e6)?;
+                }
+                Step::Flow => flowed = true,
+                Step::Rivers(r) => {
+                    if !flowed {
+                        return Err(format!(
+                            "stages[{i}]: rivers read flow; list a flow stage before them"
+                        ));
+                    }
+                    whole(&at("threshold"), r.threshold, 1, u32::MAX)?;
+                    number(&at("depth"), r.depth, 0.0, 1e6)?;
+                    number(&at("width"), r.width, 0.0, 1e6)?;
+                }
+                Step::Clamp(r) => range(&at("minHeight..maxHeight"), *r)?,
+                Step::Channels(c) => {
+                    constraints::check_channels(c).map_err(|e| format!("stages[{i}]: {e}"))?
+                }
+                Step::Preserve { weights, border } => {
+                    constraints::check_preserve(weights, *border, self.columns, self.rows)
+                        .map_err(|e| format!("stages[{i}]: {e}"))?
+                }
+                Step::Biomes { moisture: m, rules } => {
+                    if !flowed {
+                        return Err(format!(
+                            "stages[{i}]: biomes read flow; list a flow stage before them"
+                        ));
+                    }
+                    for (key, v, lo, hi) in [
+                        ("moisture.flow", m.flow, 0.0, 1e6),
+                        ("moisture.scale", m.scale, 1e-3, 1e9),
+                        ("moisture.noise", m.noise, 0.0, 1e6),
+                        ("moisture.frequency", m.frequency, 1e-3, 1e4),
+                        ("moisture.lacunarity", m.lacunarity, 1.0, 8.0),
+                        ("moisture.gain", m.gain, 0.0, 1.0),
+                    ] {
+                        number(&at(key), v, lo, hi)?;
+                    }
+                    for (j, b) in rules.iter().enumerate() {
+                        let at = |key: &str| format!("stages[{i}].rules[{j}].{key}");
+                        whole(&at("layer"), b.layer, 0, MAX_TERRAIN_LAYERS as u32 - 1)?;
+                        for (key, v, hi) in [
+                            ("weight", b.weight, 1.0),
+                            ("altitudeFade", b.altitude_fade, 1e6),
+                            ("slopeFade", b.slope_fade, 90.0),
+                            ("moistureFade", b.moisture_fade, 1.0),
+                        ] {
+                            number(&at(key), v, 0.0, hi)?;
+                        }
+                        range(&at("altitude"), b.altitude)?;
+                        range(&at("slope"), b.slope)?;
+                        range(&at("moisture"), b.moisture)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The stage graph: one node per step (biomes: moisture, then a node
+    /// per control page).
+    pub fn graph(&self) -> Result<(Graph, Outputs), String> {
+        let mut g = Graph::new();
+        let size = self.extent();
+        let source = match &self.source {
+            Source::Noise(n) => g.add(NoiseStage { noise: *n, size }, &[])?,
+            Source::Heights(h) => {
+                if h.len() as u64 != u64::from(self.columns) * u64::from(self.rows) {
+                    return Err("heights: needs columns × rows samples".into());
+                }
+                g.add(HeightsStage(h.clone()), &[])?
+            }
+        };
+        let original = g.port(source, "heights")?;
+        let mut heights = original;
+        let mut flowed: Option<[Port; 4]> = None;
+        let mut control = Vec::new();
+        let mut lengths = Vec::new();
+        let sea = self.sea;
+        for step in &self.steps {
+            let needs_flow = || {
+                flowed.ok_or_else(|| {
+                    format!("{}: reads flow; list a flow step before it", step.kind())
+                })
+            };
+            let node = match step {
+                Step::Erosion(e) => g.add(ErosionStage(Fluvial { sea, ..*e }), &[heights])?,
+                Step::Thermal(t) => g.add(ThermalStage(*t), &[heights])?,
+                Step::Terraces { base, step, blend } => g.add(
+                    TerracesStage {
+                        base: *base,
+                        step: *step,
+                        blend: *blend,
+                    },
+                    &[heights],
+                )?,
+                Step::Shore { width } => {
+                    let sea = sea.ok_or("shore: needs the sea level")?;
+                    g.add(ShoreStage { sea, width: *width }, &[heights])?
+                }
+                Step::Flow => {
+                    let at = g.add(FlowStage { sea }, &[heights])?;
+                    flowed = Some([
+                        g.port(at, "downstream")?,
+                        g.port(at, "order")?,
+                        g.port(at, "gathered")?,
+                        g.port(at, "filled")?,
+                    ]);
+                    continue;
+                }
+                Step::Rivers(r) => {
+                    let [d, o, a, f] = needs_flow()?;
+                    let at = g.add(RiversStage { sea, rivers: *r }, &[heights, d, o, a, f])?;
+                    lengths.push(g.port(at, "length")?);
+                    at
+                }
+                Step::Clamp(range) => g.add(ClampStage(*range), &[heights])?,
+                Step::Channels(c) => {
+                    let at = g.add(
+                        ChannelsStage {
+                            size,
+                            channels: c.clone(),
+                        },
+                        &[heights],
+                    )?;
+                    lengths.push(g.port(at, "length")?);
+                    at
+                }
+                Step::Preserve { weights, border } => g.add(
+                    PreserveStage {
+                        weights: weights.clone(),
+                        border: *border,
+                    },
+                    &[heights, original],
+                )?,
+                Step::Biomes { moisture, rules } => {
+                    let [_, _, a, _] = needs_flow()?;
+                    let m = g.add(
+                        MoistureStage {
+                            moisture: *moisture,
+                            longer: size[0].max(size[1]),
+                        },
+                        &[a],
+                    )?;
+                    let m = g.port(m, "moisture")?;
+                    let pages = rules
+                        .iter()
+                        .map(|b| (b.layer as usize).min(MAX_TERRAIN_LAYERS - 1) / 4 + 1)
+                        .max()
+                        .unwrap_or(1);
+                    for page in 0..pages {
+                        let at = g.add(
+                            BiomesStage {
+                                page: page as u32,
+                                rules: rules.clone(),
+                            },
+                            &[heights, m],
+                        )?;
+                        control.push(g.port(at, "control")?);
+                    }
+                    continue;
+                }
+            };
+            heights = g.port(node, "heights")?;
+        }
+        Ok((
+            g,
+            Outputs {
+                heights,
+                control,
+                lengths,
+            },
+        ))
+    }
+
+    /// Runs the recipe, reading and keeping finished steps in `store`.
+    /// `stage` sees the heights after each step that writes them, by its
+    /// kind (first the source's), then `biomes` with the final heights
+    /// once the control map is made.
+    pub fn run(
+        &self,
+        store: &mut dyn Store,
+        stage: &mut dyn FnMut(&str, &[f32]),
+    ) -> Result<Generated, String> {
+        self.check()?;
+        let (g, out) = self.graph()?;
+        let mut wanted = vec![out.heights];
+        wanted.extend(&out.control);
+        wanted.extend(&out.lengths);
+        let eval = g.eval_observed(
+            &self.lattice(),
+            self.region(),
+            self.seed,
+            &wanted,
+            store,
+            &mut |node, layers| {
+                let s = g.stage(node);
+                if s.writes().first() == Some(&"heights")
+                    && let Layer::F32(f) = &layers[0]
+                {
+                    stage(s.kind(), &f.data);
+                }
+            },
+        )?;
+        let mut layers = eval.layers.into_iter();
+        let heights = match layers.next() {
+            Some(Layer::F32(f)) => f.data,
+            _ => return Err("the recipe's heights are not a field".into()),
+        };
+        let mut control: Option<Vec<u8>> = None;
+        for _ in &out.control {
+            let Some(Layer::Rgba8(page)) = layers.next() else {
+                return Err("a control page is not an RGBA8 field".into());
+            };
+            control
+                .get_or_insert_with(Vec::new)
+                .extend(page.data.iter().flatten());
+        }
+        let mut river_length = 0.0f32;
+        for layer in layers {
+            river_length += layer.number()? as f32;
+        }
+        if control.is_some() {
+            stage("biomes", &heights);
+        }
+        Ok(Generated {
+            heights,
+            control,
+            river_length,
+        })
+    }
+}
+
+// ── stages ───────────────────────────────────────────────────────────────
+
+fn float(h: &mut StableHasher, values: &[f32]) {
+    for v in values {
+        h.write_u32(v.to_bits());
+    }
+}
+
+fn option(h: &mut StableHasher, v: Option<f32>) {
+    match v {
+        Some(v) => {
+            h.write_u32(1);
+            float(h, &[v]);
+        }
+        None => h.write_u32(0),
+    }
+}
+
+/// The cell size in metres, as f32 (the lattice holds it exactly).
+fn cell(cx: &Context) -> [f32; 2] {
+    [cx.lattice.spacing[0] as f32, cx.lattice.spacing[1] as f32]
+}
+
+fn heights(cx: &Context, data: Vec<f32>) -> Layer {
+    Layer::F32(Field {
+        region: cx.region,
+        data,
+    })
+}
+
+fn u32s<'a>(layer: &'a Layer, what: &str) -> Result<&'a [u32], String> {
+    match layer {
+        Layer::U32(f) => Ok(&f.data),
+        _ => Err(format!("{what}: expected a u32 field")),
+    }
+}
+
+macro_rules! slots {
+    ($kind:literal, [$($r:literal),*], [$($w:literal),*], $reach:expr) => {
+        fn kind(&self) -> &'static str {
+            $kind
+        }
+        fn reads(&self) -> &'static [&'static str] {
+            &[$($r),*]
+        }
+        fn writes(&self) -> &'static [&'static str] {
+            &[$($w),*]
+        }
+        fn reach(&self) -> Reach {
+            $reach
+        }
+    };
+}
+
+struct NoiseStage {
+    noise: NoiseSource,
+    size: [f32; 2],
+}
+
+impl Stage for NoiseStage {
+    // Normalised over the whole field, so global.
+    slots!("noise", [], ["heights"], Reach::Global);
+    fn params(&self, h: &mut StableHasher) {
+        let NoiseSource {
+            height,
+            octaves,
+            frequency,
+            lacunarity,
+            gain,
+            warp,
+            mask,
+        } = self.noise;
+        float(h, &self.size);
+        float(h, &height);
+        h.write_u32(octaves);
+        float(h, &[frequency, lacunarity, gain, warp]);
+        match mask {
+            Mask::None => h.write_u32(0),
+            Mask::Island(v) => {
+                h.write_u32(1);
+                float(h, &[v]);
+            }
+            Mask::Ridge(v) => {
+                h.write_u32(2);
+                float(h, &[v]);
+            }
+        }
+    }
+    fn run(&self, cx: &Context, _: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let (cols, rows) = (cx.region.columns(), cx.region.rows());
+        let v = noise(&self.noise, cx.seed, cols, rows, self.size);
+        Ok(vec![heights(cx, v)])
+    }
+}
+
+struct HeightsStage(Arc<[f32]>);
+
+impl Stage for HeightsStage {
+    slots!("source", [], ["heights"], Reach::Global);
+    fn params(&self, h: &mut StableHasher) {
+        float(h, &self.0);
+    }
+    fn run(&self, cx: &Context, _: &[&Layer]) -> Result<Vec<Layer>, String> {
+        Ok(vec![heights(cx, self.0.to_vec())])
+    }
+}
+
+/// [`Fluvial`] over the region it is given: unlike `erode.fluvial`, the
+/// terrain's own edge is an outlet, so it is global.
+struct ErosionStage(Fluvial);
+
+impl Stage for ErosionStage {
+    slots!("erosion", ["heights"], ["heights"], Reach::Global);
+    fn params(&self, h: &mut StableHasher) {
+        // Every field, so a new one cannot be left out of the key.
+        let Fluvial {
+            steps,
+            erosion,
+            deposition,
+            uplift,
+            diffusion,
+            tile,
+            overlap,
+            sea,
+        } = self.0;
+        h.write_u32(steps);
+        h.write_u32(tile);
+        h.write_u32(overlap);
+        float(h, &[erosion, deposition, uplift, diffusion]);
+        option(h, sea);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let e = simulate::fluvial(i[0].f32()?, cx.lattice, &self.0).0;
+        Ok(vec![heights(cx, e.height.data)])
+    }
+}
+
+/// [`Thermal`] over the region it is given, its edge closed: global.
+struct ThermalStage(Thermal);
+
+impl Stage for ThermalStage {
+    slots!("thermal", ["heights"], ["heights"], Reach::Global);
+    fn params(&self, h: &mut StableHasher) {
+        let Thermal {
+            talus,
+            iterations,
+            rate,
+        } = self.0;
+        h.write_u32(iterations);
+        float(h, &[talus, rate]);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let e = simulate::thermal(i[0].f32()?, cx.lattice, &self.0);
+        Ok(vec![heights(cx, e.height.data)])
+    }
+}
+
+struct TerracesStage {
+    base: f32,
+    step: f32,
+    blend: f32,
+}
+
+impl Stage for TerracesStage {
+    slots!("terraces", ["heights"], ["heights"], Reach::Local(0));
+    fn params(&self, h: &mut StableHasher) {
+        float(h, &[self.base, self.step, self.blend]);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let mut v = i[0].f32()?.data.clone();
+        terraces(&mut v, self.base, self.step, self.blend);
+        Ok(vec![heights(cx, v)])
+    }
+}
+
+struct ShoreStage {
+    sea: f32,
+    width: f32,
+}
+
+impl Stage for ShoreStage {
+    slots!("shore", ["heights"], ["heights"], Reach::Local(0));
+    fn params(&self, h: &mut StableHasher) {
+        float(h, &[self.sea, self.width]);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let mut v = i[0].f32()?.data.clone();
+        if self.width > 0.0 {
+            shore(&mut v, self.sea, self.width);
+        }
+        Ok(vec![heights(cx, v)])
+    }
+}
+
+struct FlowStage {
+    sea: Option<f32>,
+}
+
+impl Stage for FlowStage {
+    slots!(
+        "flow",
+        ["heights"],
+        ["downstream", "order", "gathered", "filled"],
+        Reach::Global
+    );
+    fn params(&self, h: &mut StableHasher) {
+        option(h, self.sea);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let v = &i[0].f32()?.data;
+        let (cols, rows) = (cx.region.columns(), cx.region.rows());
+        let (d, o, a, f) = flow(v, cols, rows, cell(cx), self.sea);
+        let field = |data| {
+            Layer::U32(Field {
+                region: cx.region,
+                data,
+            })
+        };
+        Ok(vec![field(d), field(o), heights(cx, a), heights(cx, f)])
+    }
+}
+
+struct RiversStage {
+    sea: Option<f32>,
+    rivers: Rivers,
+}
+
+impl Stage for RiversStage {
+    slots!(
+        "rivers",
+        ["heights", "downstream", "order", "gathered", "filled"],
+        ["heights", "length"],
+        Reach::Global
+    );
+    fn params(&self, h: &mut StableHasher) {
+        option(h, self.sea);
+        let Rivers {
+            threshold,
+            depth,
+            width,
+        } = self.rivers;
+        h.write_u32(threshold);
+        float(h, &[depth, width]);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let mut v = i[0].f32()?.data.clone();
+        let (cols, rows) = (cx.region.columns(), cx.region.rows());
+        let routed = (
+            u32s(i[1], "downstream")?,
+            u32s(i[2], "order")?,
+            i[3].f32()?.data.as_slice(),
+            i[4].f32()?.data.as_slice(),
+        );
+        let length = rivers(&mut v, cols, rows, cell(cx), self.sea, &self.rivers, routed);
+        Ok(vec![heights(cx, v), Layer::Number(f64::from(length))])
+    }
+}
+
+struct ClampStage([f32; 2]);
+
+impl Stage for ClampStage {
+    slots!("clamp", ["heights"], ["heights"], Reach::Local(0));
+    fn params(&self, h: &mut StableHasher) {
+        float(h, &self.0);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let [a, b] = self.0;
+        let v = i[0].f32()?.data.iter().map(|x| x.clamp(a.min(b), a.max(b)));
+        Ok(vec![heights(cx, v.collect())])
+    }
+}
+
+struct ChannelsStage {
+    size: [f32; 2],
+    channels: Vec<constraints::Channel>,
+}
+
+impl Stage for ChannelsStage {
+    // Terrain-centred coordinates, so global.
+    slots!(
+        "channels",
+        ["heights"],
+        ["heights", "length"],
+        Reach::Global
+    );
+    fn params(&self, h: &mut StableHasher) {
+        float(h, &self.size);
+        h.write_u64(self.channels.len() as u64);
+        for constraints::Channel {
+            points,
+            width,
+            depth,
+            river,
+        } in &self.channels
+        {
+            h.write_u64(points.len() as u64);
+            for p in points {
+                float(h, p);
+            }
+            float(h, &[*width, *depth]);
+            h.write_u32(u32::from(*river));
+        }
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let mut v = i[0].f32()?.data.clone();
+        let (cols, rows) = (cx.region.columns() as u32, cx.region.rows() as u32);
+        let length = constraints::carve(&self.channels, cols, rows, self.size, &mut v);
+        Ok(vec![heights(cx, v), Layer::Number(f64::from(length))])
+    }
+}
+
+struct PreserveStage {
+    weights: Arc<[f32]>,
+    border: u32,
+}
+
+impl Stage for PreserveStage {
+    // The border is the region's edge, so global.
+    slots!(
+        "preserve",
+        ["heights", "original"],
+        ["heights"],
+        Reach::Global
+    );
+    fn params(&self, h: &mut StableHasher) {
+        h.write_u32(self.border);
+        h.write_u64(self.weights.len() as u64);
+        float(h, &self.weights);
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let mut v = i[0].f32()?.data.clone();
+        let (cols, rows) = (cx.region.columns() as u32, cx.region.rows() as u32);
+        constraints::preserve(
+            &self.weights,
+            self.border,
+            cols,
+            rows,
+            &i[1].f32()?.data,
+            &mut v,
+        );
+        Ok(vec![heights(cx, v)])
+    }
+}
+
+struct MoistureStage {
+    moisture: Moisture,
+    /// The terrain's longer extent, which the noise's frequency spans.
+    longer: f32,
+}
+
+impl Stage for MoistureStage {
+    slots!("moisture", ["gathered"], ["moisture"], Reach::Local(0));
+    fn params(&self, h: &mut StableHasher) {
+        let Moisture {
+            flow,
+            scale,
+            noise,
+            frequency,
+            lacunarity,
+            gain,
+        } = self.moisture;
+        float(
+            h,
+            &[self.longer, flow, scale, noise, frequency, lacunarity, gain],
+        );
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let a = &i[0].f32()?.data;
+        let (cols, rows) = (cx.region.columns(), cx.region.rows());
+        let v = moisture(
+            &self.moisture,
+            a,
+            cols,
+            rows,
+            cell(cx),
+            self.longer,
+            cx.seed,
+        );
+        Ok(vec![Layer::F32(Field {
+            region: cx.region,
+            data: v,
+        })])
+    }
+}
+
+struct BiomesStage {
+    page: u32,
+    rules: Vec<Biome>,
+}
+
+impl Stage for BiomesStage {
+    // Slopes clamp at the region's edge, so global.
+    slots!(
+        "biomes",
+        ["heights", "moisture"],
+        ["control"],
+        Reach::Global
+    );
+    fn params(&self, h: &mut StableHasher) {
+        h.write_u32(self.page);
+        h.write_u64(self.rules.len() as u64);
+        for &Biome {
+            layer,
+            weight,
+            altitude,
+            altitude_fade,
+            slope,
+            slope_fade,
+            moisture,
+            moisture_fade,
+            ..
+        } in &self.rules
+        {
+            h.write_u32(layer);
+            float(
+                h,
+                &[
+                    weight,
+                    altitude[0],
+                    altitude[1],
+                    altitude_fade,
+                    slope[0],
+                    slope[1],
+                    slope_fade,
+                    moisture[0],
+                    moisture[1],
+                    moisture_fade,
+                ],
+            );
+        }
+    }
+    fn run(&self, cx: &Context, i: &[&Layer]) -> Result<Vec<Layer>, String> {
+        let page = biome_page(
+            &self.rules,
+            self.page as usize,
+            i[0].f32()?,
+            i[1].f32()?,
+            cell(cx),
+        );
+        Ok(vec![Layer::Rgba8(Field {
+            region: cx.region,
+            data: page,
+        })])
+    }
+}

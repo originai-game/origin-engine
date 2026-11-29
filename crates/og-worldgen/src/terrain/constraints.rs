@@ -13,18 +13,32 @@ pub struct Channel {
 }
 
 pub(super) fn check(g: &Generate) -> Result<(), String> {
-    if !g.preserve.is_empty()
-        && (g.preserve.len() as u64 != u64::from(g.columns) * u64::from(g.rows)
-            || g.preserve
+    check_preserve(&g.preserve, g.preserve_border, g.columns, g.rows)?;
+    check_channels(&g.channels)
+}
+
+pub(super) fn check_preserve(
+    weights: &[f32],
+    border: u32,
+    columns: u32,
+    rows: u32,
+) -> Result<(), String> {
+    if !weights.is_empty()
+        && (weights.len() as u64 != u64::from(columns) * u64::from(rows)
+            || weights
                 .iter()
                 .any(|v| !v.is_finite() || !(0.0..=1.0).contains(v)))
     {
         return Err("preserve needs columns × rows finite weights in 0..1".into());
     }
-    if g.preserve_border > 4097 {
+    if border > 4097 {
         return Err("preserveBorder must be 0..4097 samples".into());
     }
-    for c in &g.channels {
+    Ok(())
+}
+
+pub(super) fn check_channels(channels: &[Channel]) -> Result<(), String> {
+    for c in channels {
         if c.points.len() < 2
             || c.points.len() > 65_536
             || c.points.iter().flatten().any(|v| !v.is_finite())
@@ -54,19 +68,22 @@ pub(super) fn check(g: &Generate) -> Result<(), String> {
     Ok(())
 }
 
-pub(super) fn carve(g: &Generate, size: [f32; 2], heights: &mut [f32]) -> f32 {
-    let cols = g.columns as usize;
-    let cell = [
-        size[0] / (g.columns - 1) as f32,
-        size[1] / (g.rows - 1) as f32,
-    ];
-    let ground = if g.channels.is_empty() {
+pub(super) fn carve(
+    channels: &[Channel],
+    columns: u32,
+    rows: u32,
+    size: [f32; 2],
+    heights: &mut [f32],
+) -> f32 {
+    let cols = columns as usize;
+    let cell = [size[0] / (columns - 1) as f32, size[1] / (rows - 1) as f32];
+    let ground = if channels.is_empty() {
         Vec::new()
     } else {
         heights.to_vec()
     };
     let mut river_length = 0.0;
-    for channel in &g.channels {
+    for channel in channels {
         let half = channel.width * 0.5;
         for p in channel.points.windows(2) {
             let [a, b] = [p[0], p[1]];
@@ -80,13 +97,13 @@ pub(super) fn carve(g: &Generate, size: [f32; 2], heights: &mut [f32]) -> f32 {
                 .max(0.0) as usize;
             let c1 = ((a[0].max(b[0]) + half + size[0] * 0.5) / cell[0])
                 .floor()
-                .min((g.columns - 1) as f32);
+                .min((columns - 1) as f32);
             let r0 = ((a[2].min(b[2]) - half + size[1] * 0.5) / cell[1])
                 .ceil()
                 .max(0.0) as usize;
             let r1 = ((a[2].max(b[2]) + half + size[1] * 0.5) / cell[1])
                 .floor()
-                .min((g.rows - 1) as f32);
+                .min((rows - 1) as f32);
             if c1 < 0.0 || r1 < 0.0 {
                 continue;
             }
@@ -110,14 +127,21 @@ pub(super) fn carve(g: &Generate, size: [f32; 2], heights: &mut [f32]) -> f32 {
     river_length
 }
 
-pub(super) fn preserve(g: &Generate, original: &[f32], heights: &mut [f32]) {
+pub(super) fn preserve(
+    weights: &[f32],
+    band: u32,
+    columns: u32,
+    rows: u32,
+    original: &[f32],
+    heights: &mut [f32],
+) {
     for (k, h) in heights.iter_mut().enumerate() {
-        let [c, r] = [k as u32 % g.columns, k as u32 / g.columns];
-        let border = c.min(g.columns - 1 - c).min(r).min(g.rows - 1 - r) < g.preserve_border;
+        let [c, r] = [k as u32 % columns, k as u32 / columns];
+        let border = c.min(columns - 1 - c).min(r).min(rows - 1 - r) < band;
         let w = if border {
             1.0
         } else {
-            g.preserve.get(k).copied().unwrap_or(0.0)
+            weights.get(k).copied().unwrap_or(0.0)
         };
         // Exact endpoints matter: a fully protected sample keeps its bits.
         if w == 1.0 {

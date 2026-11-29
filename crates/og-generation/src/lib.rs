@@ -593,6 +593,7 @@ pub fn og_procgen_heightmap(desc: Option<&[u8]>) -> Result<wire::HeightmapResult
             scale: d.moisture.scale,
             noise: d.moisture.noise,
             frequency: d.moisture.frequency,
+            ..Moisture::default()
         },
         biomes,
     };

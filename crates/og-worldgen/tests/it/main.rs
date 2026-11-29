@@ -558,4 +558,82 @@ fn biomes_blend_without_steps_and_agree_across_tiles() {
     }
 }
 
+/// The terrain generator's recipe as a graph: editing the biomes'
+/// rules re-runs only the control map's nodes, and gives what a run
+/// from nothing gives.
+#[test]
+fn a_biome_edit_reruns_only_the_biomes() {
+    use og_worldgen::graph::MemoryStore;
+    use og_worldgen::simulate::{Fluvial, Thermal};
+    use og_worldgen::terrain::{Biome, Mask, Moisture, NoiseSource, Recipe, Rivers, Source, Step};
+    let recipe = |slope: f32| Recipe {
+        columns: 65,
+        rows: 49,
+        size: [256.0, 192.0],
+        seed: 9,
+        sea: Some(4.0),
+        source: Source::Noise(NoiseSource {
+            height: [-6.0, 40.0],
+            octaves: 5,
+            frequency: 3.0,
+            lacunarity: 2.0,
+            gain: 0.5,
+            warp: 0.3,
+            mask: Mask::Island(0.4),
+        }),
+        steps: vec![
+            Step::Erosion(Fluvial {
+                steps: 20,
+                tile: 32,
+                overlap: 8,
+                ..Default::default()
+            }),
+            Step::Thermal(Thermal::default()),
+            Step::Shore { width: 2.0 },
+            Step::Flow,
+            Step::Rivers(Rivers {
+                threshold: 40,
+                ..Default::default()
+            }),
+            Step::Clamp([-6.0, 40.0]),
+            Step::Biomes {
+                moisture: Moisture::default(),
+                rules: vec![
+                    Biome::default(),
+                    Biome {
+                        layer: 5,
+                        slope: [slope, 90.0],
+                        ..Default::default()
+                    },
+                ],
+            },
+        ],
+    };
+    let run = |r: &Recipe, store: &mut MemoryStore| {
+        let (g, out) = r.graph().unwrap();
+        let mut wanted = vec![out.heights];
+        wanted.extend(&out.control);
+        let e = g
+            .eval(&r.lattice(), r.region(), r.seed, &wanted, store)
+            .unwrap();
+        let kinds: Vec<_> = e.ran.iter().map(|&n| g.stage(n).kind()).collect();
+        (kinds, e.layers)
+    };
+    let mut store = MemoryStore::default();
+    let (first, _) = run(&recipe(30.0), &mut store);
+    assert_eq!(
+        first,
+        [
+            "noise", "erosion", "thermal", "shore", "flow", "rivers", "clamp", "moisture",
+            "biomes", "biomes"
+        ]
+    );
+    let (edited, layers) = run(&recipe(25.0), &mut store);
+    // Page 0's rule is unchanged but the page's node holds every rule.
+    assert_eq!(edited, ["biomes", "biomes"]);
+    let (_, fresh) = run(&recipe(25.0), &mut MemoryStore::default());
+    assert_eq!(layers, fresh);
+    assert_ne!(layers, run(&recipe(30.0), &mut store).1);
+}
+
 mod volume;

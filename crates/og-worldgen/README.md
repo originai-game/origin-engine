@@ -23,10 +23,12 @@ World generation on the CPU, deterministic on native and wasm.
 - `classify`: biome weights from an authored table of smooth bands over
   any fields, material weights from each biome's palette, and blend maps
   (the four strongest ids packed in a `u32` and their weights in 255ths).
-- `terrain`: the terrain generator's stages (noise and mask, erosion
-  through `simulate`, terraces, shore, rivers, channels, preservation and
-  biome control maps painted through `classify`), which `file.terrain`
-  cooks and `og.procgen.heightmap` runs.
+- `terrain`: the terrain generator as a `Recipe`: a source (noise and
+  mask, or given heights) and steps in the game's order (erosion and
+  thermal through `simulate` over the terrain's own region, terraces,
+  shore, flow, rivers, clamp, channels, preservation and biome control
+  maps painted through `classify`), each a node of the stage graph.
+  `file.terrain` cooks it and `og.procgen.heightmap` runs it.
 - `grid`: 2D generators over integer grids, each a plain function and a
   stage: cellular caves (chunks join by cell index), room graphs of
   prefab rooms with lock-and-key data, and the overlapping WFC model;
@@ -71,3 +73,6 @@ names it, hashes its parameters and unwraps its layers.
 store)` runs only the nodes the wanted ports need whose key is not in the
 `Store`; a key covers the kind, parameters, lattice, region, seed and the
 keys of its inputs, so editing a stage re-runs it and what follows it.
+`Graph::eval_observed` also shows each node's outputs as they are ready,
+for previews and timings; the graph keeps a node's outputs only until its
+last reader has run.
