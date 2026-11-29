@@ -204,8 +204,14 @@ const STEP_REACH: f32 = 3.0;
 /// Wolman 1990: 1 to 4 widths; Chin 1999: L ∝ S^-1.2), jittered ±30 %, each
 /// as high as `1.5 S L` (Abrahams, Li & Atkinson 1995: H/L between S and
 /// 2S at the most resistant arrangement). Below each the plunging water is
-/// white over `1.5 H` plus a quarter width of roil, easing out as (1-t)²;
-/// a step under some 0.3 m only flecks. Between them the pool runs clear.
+/// white over `1.5 H` plus a quarter width of roil. The white rises over a
+/// fifth of a width above the lip, where the water quickens over the crest
+/// and starts to break, and eases out as a smoothstep: rising at the lip
+/// itself and easing out as (1-t)², each step drew a hard line across the
+/// river trailing a long thin tail, a row of white teeth up a hillside
+/// stream. It reaches 0.85 at the most, the plunge's own boil, a tall
+/// step's; a step under some 0.3 m only flecks. Between them the pool runs
+/// clear.
 fn steps(points: &mut [RiverPoint], along: &[f32], river: u64) {
     let m = points.len();
     let mut slope = vec![0.0f32; m];
@@ -231,22 +237,41 @@ fn steps(points: &mut [RiverPoint], along: &[f32], river: u64) {
     };
     let mut k = 0u64;
     let mut next = along[0] + spacing(0, k) * 0.5;
-    // The latest step: where, how long its white runs and how white.
-    let mut last: Option<(f32, f32, f32)> = None;
+    // Each step: where its lip is, how far above it the white begins, how
+    // long it runs below and how white.
+    let mut at: Vec<[f32; 4]> = Vec::new();
     for j in 0..m {
         while along[j] >= next {
             let l = spacing(j, k);
             k += 1;
-            last = (slope[j] > STEP_SLOPE).then(|| {
+            if slope[j] > STEP_SLOPE {
                 let h = 1.5 * slope[j] * l;
-                (next, 1.5 * h + 0.25 * widths[j], (h / 0.3).min(1.0))
-            });
+                at.push([
+                    next,
+                    0.2 * widths[j],
+                    1.5 * h + 0.25 * widths[j],
+                    0.85 * (h / 0.3).min(1.0),
+                ]);
+            }
             next += spacing(j, k);
         }
-        if let Some((at, run, peak)) = last {
-            let t = ((along[j] - at) / run.max(1e-3)).clamp(0.0, 1.0);
-            let w = &mut points[j].white;
-            *w = w.max(peak * (1.0 - t) * (1.0 - t));
+    }
+    let ease = |t: f32| {
+        let t = t.clamp(0.0, 1.0);
+        t * t * (3.0 - 2.0 * t)
+    };
+    let reach = at.iter().map(|s| s[2]).fold(0.0f32, f32::max);
+    for (j, p) in points.iter_mut().enumerate() {
+        let a = along[j];
+        let first = at.partition_point(|s| s[0] + reach < a);
+        for s in at[first..].iter().take_while(|s| s[0] - s[1] <= a) {
+            let d = a - s[0];
+            let w = if d < 0.0 {
+                ease(1.0 + d / s[1].max(1e-3))
+            } else {
+                1.0 - ease(d / s[2].max(1e-3))
+            };
+            p.white = p.white.max(s[3] * w);
         }
     }
 }
@@ -1013,6 +1038,16 @@ pub(super) fn water(
                 }
             })
             .collect();
+        // A fall's sheet hangs free of its banks, its sides seen: drawn at
+        // its waterline from the lip to the foot (drawn past it, the sheet
+        // and the pool's edge at the lip stood out over the cliff as a
+        // board wider than its notch).
+        for j in 1..m {
+            if points[j - 1].level - points[j].level > dist(line[j - 1].at, line[j].at) {
+                points[j - 1].width = 2.0 * line[j - 1].half;
+                points[j].width = 2.0 * line[j].half;
+            }
+        }
         steps(&mut points, &along, river as u64);
         rivers.push(points);
     }

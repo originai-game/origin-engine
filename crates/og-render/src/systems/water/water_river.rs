@@ -8,7 +8,8 @@
 //!
 //! Where the course drops steeper than 45 degrees the ribbon hangs: the
 //! water falls there, drawn as a sheet of falling water (water.wgsl), and
-//! the pool below churns white: wholly at the fall's foot, fading to clear
+//! the pool below churns white, the spray closing over the sheet's last
+//! fifth: wholly at the fall's foot, fading to clear
 //! water by [`churn_length`] downstream (the flow map's b). Rapids the
 //! river's own course names white churn the same way.
 //!
@@ -90,7 +91,8 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
     // Where each course point lies between the river's own points: the
     // segment and how far along it, for its width, speed and whiteness.
     let mut station: Vec<(usize, f32)> = vec![(0, 0.0)];
-    let is_fall = |w: &[Vec3]| w[0].y - w[1].y > FALL_SLOPE * w[0].xz().distance(w[1].xz());
+    let steeper = |w: &[Vec3], slope: f32| w[0].y - w[1].y > slope * w[0].xz().distance(w[1].xz());
+    let is_fall = |w: &[Vec3]| steeper(w, FALL_SLOPE);
     let segments: Vec<&[Vec3]> = points.windows(2).collect();
     let mut seg = 0;
     while seg < segments.len() {
@@ -99,9 +101,12 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
             // fall: one arc from its first lip to its last foot, over their
             // runs together. Arced segment by segment, each restarted level
             // at its own lip and its air again from glass: the sheet drew
-            // as a stack of falls, banded across.
+            // as a stack of falls, banded across. Below its lip it runs on
+            // down every segment still steeper than half a fall's slope (the
+            // cliff's foot, eased by its talus): the water has left the rock
+            // there, and drawn lying on that slope the sheet stopped short.
             let last = (seg..segments.len())
-                .take_while(|&i| is_fall(segments[i]))
+                .take_while(|&i| i == seg || steeper(segments[i], 0.5 * FALL_SLOPE))
                 .last()
                 .unwrap_or(seg);
             let runs: Vec<f32> = (seg..=last)
@@ -197,8 +202,13 @@ pub(crate) fn ribbon(river: &River, inverse: Mat4) -> Ribbon {
             }
         }
         // The pool churns, not the sheet above it (white all down its
-        // arc, the sheet drew as one flat sheet of foam).
+        // arc, the sheet drew as one flat sheet of foam), but for the
+        // sheet's last fifth, where the spray it throws up off the pool
+        // closes around it: churning only below its foot, the sheet ended
+        // at a hard line over the pool.
         if fallen[i] > 0.0 && fallen[i] < 1.0 {
+            let t = ((fallen[i] - 0.8) / 0.2).clamp(0.0, 1.0);
+            churn[i] = t * t * (3.0 - 2.0 * t);
             continue;
         }
         churn[i] = since.map_or(0.0, |(d, drop)| {
