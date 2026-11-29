@@ -7093,6 +7093,288 @@ pub mod procgen {
         }
     }
 
+    /// `RoadCostDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RoadCostDesc {
+        pub step: u32,
+        pub reach: u32,
+        pub grade: f32,
+        pub slope_cost: f32,
+        pub turn_cost: f32,
+        pub hairpin_cost: f32,
+        pub reuse: f32,
+        pub ford_cost: f32,
+        pub bridge: f32,
+        pub bridge_cost: f32,
+    }
+
+    impl Default for RoadCostDesc {
+        fn default() -> Self {
+            Self {
+                step: 2,
+                reach: 4,
+                grade: 0.08_f32,
+                slope_cost: 4.0_f32,
+                turn_cost: 6.0_f32,
+                hairpin_cost: 30.0_f32,
+                reuse: 0.3_f32,
+                ford_cost: 3.0_f32,
+                bridge: 40.0_f32,
+                bridge_cost: 8.0_f32,
+            }
+        }
+    }
+
+    impl FromJson for RoadCostDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                step: field(o, "step", d.step)?,
+                reach: field(o, "reach", d.reach)?,
+                grade: field(o, "grade", d.grade)?,
+                slope_cost: field(o, "slopeCost", d.slope_cost)?,
+                turn_cost: field(o, "turnCost", d.turn_cost)?,
+                hairpin_cost: field(o, "hairpinCost", d.hairpin_cost)?,
+                reuse: field(o, "reuse", d.reuse)?,
+                ford_cost: field(o, "fordCost", d.ford_cost)?,
+                bridge: field(o, "bridge", d.bridge)?,
+                bridge_cost: field(o, "bridgeCost", d.bridge_cost)?,
+            })
+        }
+    }
+
+    impl FromWire for RoadCostDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "step" => out.step = wire_field_over(r, "step", out.step)?,
+                    "reach" => out.reach = wire_field_over(r, "reach", out.reach)?,
+                    "grade" => out.grade = wire_field_over(r, "grade", out.grade)?,
+                    "slopeCost" => out.slope_cost = wire_field_over(r, "slopeCost", out.slope_cost)?,
+                    "turnCost" => out.turn_cost = wire_field_over(r, "turnCost", out.turn_cost)?,
+                    "hairpinCost" => out.hairpin_cost = wire_field_over(r, "hairpinCost", out.hairpin_cost)?,
+                    "reuse" => out.reuse = wire_field_over(r, "reuse", out.reuse)?,
+                    "fordCost" => out.ford_cost = wire_field_over(r, "fordCost", out.ford_cost)?,
+                    "bridge" => out.bridge = wire_field_over(r, "bridge", out.bridge)?,
+                    "bridgeCost" => out.bridge_cost = wire_field_over(r, "bridgeCost", out.bridge_cost)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RoadCostDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("step");
+            self.step.to_wire(w);
+            n += 1;
+            w.write_key("reach");
+            self.reach.to_wire(w);
+            n += 1;
+            w.write_key("grade");
+            self.grade.to_wire(w);
+            n += 1;
+            w.write_key("slopeCost");
+            self.slope_cost.to_wire(w);
+            n += 1;
+            w.write_key("turnCost");
+            self.turn_cost.to_wire(w);
+            n += 1;
+            w.write_key("hairpinCost");
+            self.hairpin_cost.to_wire(w);
+            n += 1;
+            w.write_key("reuse");
+            self.reuse.to_wire(w);
+            n += 1;
+            w.write_key("fordCost");
+            self.ford_cost.to_wire(w);
+            n += 1;
+            w.write_key("bridge");
+            self.bridge.to_wire(w);
+            n += 1;
+            w.write_key("bridgeCost");
+            self.bridge_cost.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RoadCostDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RoadCostDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("step".into(), self.step.to_json());
+            o.insert("reach".into(), self.reach.to_json());
+            o.insert("grade".into(), self.grade.to_json());
+            o.insert("slopeCost".into(), self.slope_cost.to_json());
+            o.insert("turnCost".into(), self.turn_cost.to_json());
+            o.insert("hairpinCost".into(), self.hairpin_cost.to_json());
+            o.insert("reuse".into(), self.reuse.to_json());
+            o.insert("fordCost".into(), self.ford_cost.to_json());
+            o.insert("bridge".into(), self.bridge.to_json());
+            o.insert("bridgeCost".into(), self.bridge_cost.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `RoadsDesc`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct RoadsDesc {
+        pub points: Vec<Vec2>,
+        pub paths: Vec<Vec<Vec2>>,
+        pub cost: RoadCostDesc,
+        pub loops: f32,
+        pub simplify: f32,
+        pub ford: f32,
+        pub deep: f32,
+        pub section: SplineSection,
+        pub smooth: f32,
+        pub layer: Option<u32>,
+    }
+
+    impl Default for RoadsDesc {
+        fn default() -> Self {
+            Self {
+                points: Default::default(),
+                paths: Default::default(),
+                cost: Default::default(),
+                loops: Default::default(),
+                simplify: 1.5_f32,
+                ford: Default::default(),
+                deep: Default::default(),
+                section: Default::default(),
+                smooth: 40.0_f32,
+                layer: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for RoadsDesc {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                points: field(o, "points", d.points)?,
+                paths: field(o, "paths", d.paths)?,
+                cost: field(o, "cost", d.cost)?,
+                loops: field(o, "loops", d.loops)?,
+                simplify: field(o, "simplify", d.simplify)?,
+                ford: field(o, "ford", d.ford)?,
+                deep: field(o, "deep", d.deep)?,
+                section: field(o, "section", d.section)?,
+                smooth: field(o, "smooth", d.smooth)?,
+                layer: field(o, "layer", d.layer)?,
+            })
+        }
+    }
+
+    impl FromWire for RoadsDesc {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "points" => out.points = wire_field_over(r, "points", out.points)?,
+                    "paths" => out.paths = wire_field_over(r, "paths", out.paths)?,
+                    "cost" => out.cost = wire_field_over(r, "cost", out.cost)?,
+                    "loops" => out.loops = wire_field_over(r, "loops", out.loops)?,
+                    "simplify" => out.simplify = wire_field_over(r, "simplify", out.simplify)?,
+                    "ford" => out.ford = wire_field_over(r, "ford", out.ford)?,
+                    "deep" => out.deep = wire_field_over(r, "deep", out.deep)?,
+                    "section" => out.section = wire_field_over(r, "section", out.section)?,
+                    "smooth" => out.smooth = wire_field_over(r, "smooth", out.smooth)?,
+                    "layer" => out.layer = wire_field_over(r, "layer", out.layer)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl RoadsDesc {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("points");
+            self.points.to_wire(w);
+            n += 1;
+            w.write_key("paths");
+            self.paths.to_wire(w);
+            n += 1;
+            w.write_key("cost");
+            self.cost.to_wire(w);
+            n += 1;
+            w.write_key("loops");
+            self.loops.to_wire(w);
+            n += 1;
+            w.write_key("simplify");
+            self.simplify.to_wire(w);
+            n += 1;
+            w.write_key("ford");
+            self.ford.to_wire(w);
+            n += 1;
+            w.write_key("deep");
+            self.deep.to_wire(w);
+            n += 1;
+            w.write_key("section");
+            self.section.to_wire(w);
+            n += 1;
+            w.write_key("smooth");
+            self.smooth.to_wire(w);
+            n += 1;
+            w.write_key("layer");
+            self.layer.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for RoadsDesc {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for RoadsDesc {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("points".into(), self.points.to_json());
+            o.insert("paths".into(), self.paths.to_json());
+            o.insert("cost".into(), self.cost.to_json());
+            o.insert("loops".into(), self.loops.to_json());
+            o.insert("simplify".into(), self.simplify.to_json());
+            o.insert("ford".into(), self.ford.to_json());
+            o.insert("deep".into(), self.deep.to_json());
+            o.insert("section".into(), self.section.to_json());
+            o.insert("smooth".into(), self.smooth.to_json());
+            o.insert("layer".into(), self.layer.to_json());
+            Value::Object(o)
+        }
+    }
+
     /// `TerrainStage`: packages/knowledge/wiki/procgen.md.
     #[derive(Clone, Debug, PartialEq)]
     pub enum TerrainStage {
@@ -7106,6 +7388,7 @@ pub mod procgen {
         Channels(ChannelsDesc),
         Preserve(PreserveDesc),
         Biomes(BiomesDesc),
+        Roads(RoadsDesc),
     }
 
     impl Default for TerrainStage {
@@ -7117,7 +7400,7 @@ pub mod procgen {
     impl TerrainStage {
         /// The tag key and the cases' tags, in order.
         pub const TAG: &'static str = "kind";
-        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "rivers", "clamp", "channels", "preserve", "biomes"];
+        pub const TAGS: &'static [&'static str] = &["erosion", "thermal", "terraces", "shore", "flow", "rivers", "clamp", "channels", "preserve", "biomes", "roads"];
         /// This case's tag.
         pub fn tag(&self) -> &'static str {
             match self {
@@ -7131,6 +7414,7 @@ pub mod procgen {
                 Self::Channels(_) => "channels",
                 Self::Preserve(_) => "preserve",
                 Self::Biomes(_) => "biomes",
+                Self::Roads(_) => "roads",
             }
         }
     }
@@ -7153,6 +7437,7 @@ pub mod procgen {
                 "channels" => Self::Channels(ChannelsDesc::from_json(v)?),
                 "preserve" => Self::Preserve(PreserveDesc::from_json(v)?),
                 "biomes" => Self::Biomes(BiomesDesc::from_json(v)?),
+                "roads" => Self::Roads(RoadsDesc::from_json(v)?),
                 t => return Err(at(Self::TAG, unknown_variant("TerrainStage", t, Self::TAGS))),
             })
         }
@@ -7175,6 +7460,7 @@ pub mod procgen {
                 "channels" => Self::Channels(ChannelsDesc::from_wire(r)?),
                 "preserve" => Self::Preserve(PreserveDesc::from_wire(r)?),
                 "biomes" => Self::Biomes(BiomesDesc::from_wire(r)?),
+                "roads" => Self::Roads(RoadsDesc::from_wire(r)?),
                 t => return Err(at(Self::TAG, wire_unknown_variant("TerrainStage", t, Self::TAGS))),
             })
         }
@@ -7194,6 +7480,7 @@ pub mod procgen {
                 Self::Channels(p) => p.write_wire_fields(w),
                 Self::Preserve(p) => p.write_wire_fields(w),
                 Self::Biomes(p) => p.write_wire_fields(w),
+                Self::Roads(p) => p.write_wire_fields(w),
             };
             w.write_key(Self::TAG);
             w.write_str(self.tag());
@@ -7214,6 +7501,7 @@ pub mod procgen {
                 Self::Channels(p) => p.to_json(),
                 Self::Preserve(p) => p.to_json(),
                 Self::Biomes(p) => p.to_json(),
+                Self::Roads(p) => p.to_json(),
             };
             if let Value::Object(o) = &mut v {
                 o.insert(Self::TAG.into(), Value::String(self.tag().into()));
@@ -7349,6 +7637,7 @@ pub mod procgen {
         pub river_length: f32,
         pub heights: Vec<f32>,
         pub control: Option<Vec<u8>>,
+        pub roads: Vec<TerrainRoad>,
     }
 
     impl Default for HeightmapResult {
@@ -7361,6 +7650,7 @@ pub mod procgen {
                 river_length: Default::default(),
                 heights: Default::default(),
                 control: Default::default(),
+                roads: Default::default(),
             }
         }
     }
@@ -7379,6 +7669,7 @@ pub mod procgen {
                 river_length: field(o, "riverLength", d.river_length)?,
                 heights: field(o, "heights", d.heights)?,
                 control: field(o, "control", d.control)?,
+                roads: field(o, "roads", d.roads)?,
             })
         }
     }
@@ -7398,6 +7689,7 @@ pub mod procgen {
                     "riverLength" => out.river_length = wire_field_over(r, "riverLength", out.river_length)?,
                     "heights" => out.heights = wire_field_over(r, "heights", out.heights)?,
                     "control" => out.control = wire_field_over(r, "control", out.control)?,
+                    "roads" => out.roads = wire_field_over(r, "roads", out.roads)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -7430,6 +7722,9 @@ pub mod procgen {
             w.write_key("control");
             match &self.control { Some(v) => write_typed_u8(w, v), None => w.write_null() };
             n += 1;
+            w.write_key("roads");
+            self.roads.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -7452,6 +7747,100 @@ pub mod procgen {
             o.insert("riverLength".into(), self.river_length.to_json());
             o.insert("heights".into(), self.heights.to_json());
             o.insert("control".into(), self.control.to_json());
+            o.insert("roads".into(), self.roads.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `TerrainRoad`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TerrainRoad {
+        pub stations: Vec<Vec3>,
+        pub distances: Vec<f32>,
+        pub bridges: Vec<Vec2>,
+        pub fords: Vec<Vec2>,
+    }
+
+    impl Default for TerrainRoad {
+        fn default() -> Self {
+            Self {
+                stations: Default::default(),
+                distances: Default::default(),
+                bridges: Default::default(),
+                fords: Default::default(),
+            }
+        }
+    }
+
+    impl FromJson for TerrainRoad {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                stations: field(o, "stations", d.stations)?,
+                distances: field(o, "distances", d.distances)?,
+                bridges: field(o, "bridges", d.bridges)?,
+                fords: field(o, "fords", d.fords)?,
+            })
+        }
+    }
+
+    impl FromWire for TerrainRoad {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "stations" => out.stations = wire_field_over(r, "stations", out.stations)?,
+                    "distances" => out.distances = wire_field_over(r, "distances", out.distances)?,
+                    "bridges" => out.bridges = wire_field_over(r, "bridges", out.bridges)?,
+                    "fords" => out.fords = wire_field_over(r, "fords", out.fords)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl TerrainRoad {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("stations");
+            self.stations.to_wire(w);
+            n += 1;
+            w.write_key("distances");
+            self.distances.to_wire(w);
+            n += 1;
+            w.write_key("bridges");
+            self.bridges.to_wire(w);
+            n += 1;
+            w.write_key("fords");
+            self.fords.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for TerrainRoad {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for TerrainRoad {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("stations".into(), self.stations.to_json());
+            o.insert("distances".into(), self.distances.to_json());
+            o.insert("bridges".into(), self.bridges.to_json());
+            o.insert("fords".into(), self.fords.to_json());
             Value::Object(o)
         }
     }

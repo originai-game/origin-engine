@@ -1,0 +1,66 @@
+<!-- Generated from crates/og-api/api/ by `og api gen`. Do not edit: `og api check` fails on any difference; change crates/og-api/api/ and regenerate. -->
+
+Module [`procgen`](../procgen.md) · [index](../index.md)
+
+<a id="type-RoadsDesc"></a>
+
+### `RoadsDesc` (desc struct)
+
+A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the latest flow stage, the sea from the terrain's sea level.
+
+A desc: every field may be omitted and takes its default; `{}` is valid.
+
+| Field | Type | Default | Range | Unit | Notes | Doc |
+|---|---|---|---|---|---|---|
+| `points` | `readonly Vector2[]` | `[]` | — | `m` | — | Places to join, terrain-local x and z metres (a Vector2's y is z). |
+| `paths` | `readonly (readonly Vector2[])[]` | `[]` | — | `m` | — | Roads given as the points their spline passes through, terrain-local x and z. |
+| `cost` | `RoadCostDesc` | `{}` | — | — | — | What routing costs. |
+| `loops` | `number` | `0` | 0 … 8 | `ratio` | — | Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree). |
+| `simplify` | `number` | `1.5` | ≥ 0 | `m` | — | Metres a routed road's points may stray before its spline drops them. |
+| `ford` | `number` | `0` | ≥ 0 | — | — | Samples of gathered flow at which a river is water a road fords; 0: rivers are not water. |
+| `deep` | `number` | `0` | ≥ 0 | — | — | Samples of gathered flow past which a river must be bridged; 0: never. |
+| `section` | `SplineSection` | `{}` | — | — | — | The road's cross-section conformed into the ground. |
+| `smooth` | `number` | `40` | ≥ 0 | `m` | — | Metres the road's height is smoothed over along it. |
+| `layer` | `number \| null` | `null` | — | — | — | The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15. |
+
+```rust
+/// A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the latest flow stage, the sea from the terrain's sea level.
+#[og::desc]
+pub struct RoadsDesc {
+    /// Places to join, terrain-local x and z metres (a Vector2's y is z).
+    #[og::unit(m)]
+    pub points: List<Vector2>,
+    /// Roads given as the points their spline passes through, terrain-local x and z.
+    #[og::unit(m)]
+    pub paths: List<List<Vector2>>,
+    /// What routing costs.
+    pub cost: RoadCostDesc,
+    /// Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree).
+    #[og::min(0)]
+    #[og::max(8)]
+    #[og::unit(ratio)]
+    pub loops: f32,
+    /// Metres a routed road's points may stray before its spline drops them.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub simplify: f32,
+    /// Samples of gathered flow at which a river is water a road fords; 0: rivers are not water.
+    #[og::min(0)]
+    pub ford: f32,
+    /// Samples of gathered flow past which a river must be bridged; 0: never.
+    #[og::min(0)]
+    pub deep: f32,
+    /// The road's cross-section conformed into the ground.
+    pub section: SplineSection,
+    /// Metres the road's height is smoothed over along it.
+    #[og::default(40)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub smooth: f32,
+    /// The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15.
+    pub layer: Option<u32>,
+}
+```
+
+<sub>Module `procgen` line 1208</sub>

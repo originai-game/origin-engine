@@ -4613,6 +4613,167 @@ export interface BiomesDesc {
 }
 
 /**
+ * What a road costs to route: a move steeper than `grade` is never taken, so a climb goes across the slope and up a narrow valley as switchbacks; fordable water costs more per metre; water too deep to ford is crossed only by a bridge.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface RoadCostDesc {
+  /**
+   * Lattice samples between two router nodes.
+   *
+   * @default 2
+   * @range 1..64
+   */
+  readonly step?: number;
+  /**
+   * The farthest move in router nodes: 1 is the eight neighbours, 4 takes a slope at 14° to its contours.
+   *
+   * @default 4
+   * @range 1..8
+   */
+  readonly reach?: number;
+  /**
+   * The greatest rise per metre of the road (0.08 is 8 %).
+   *
+   * @default 0.08
+   * @range 0.001..10
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly grade?: number;
+  /**
+   * Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit.
+   *
+   * @default 4
+   * @range 0..
+   */
+  readonly slopeCost?: number;
+  /**
+   * Metres of cost per 90° of turn.
+   *
+   * @default 6
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly turnCost?: number;
+  /**
+   * Metres of cost for a turn past 90° (a hairpin).
+   *
+   * @default 30
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly hairpinCost?: number;
+  /**
+   * Cost factor along a road already laid, so later roads join earlier ones as trunks.
+   *
+   * @default 0.3
+   * @range 0.01..1
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly reuse?: number;
+  /**
+   * Cost factor per metre of ford.
+   *
+   * @default 3
+   * @range 1..
+   */
+  readonly fordCost?: number;
+  /**
+   * The longest bridge; 0 builds none.
+   *
+   * @default 40
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly bridge?: number;
+  /**
+   * Cost factor per metre of bridge.
+   *
+   * @default 8
+   * @range 1..
+   */
+  readonly bridgeCost?: number;
+}
+
+/**
+ * A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the latest flow stage, the sea from the terrain's sea level.
+ *
+ * A desc: every field may be omitted and then takes its documented default; `{}` is valid.
+ */
+export interface RoadsDesc {
+  /**
+   * Places to join, terrain-local x and z metres (a Vector2's y is z).
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly points?: readonly Vector2[];
+  /**
+   * Roads given as the points their spline passes through, terrain-local x and z.
+   *
+   * @default []
+   * @unit m (metres)
+   */
+  readonly paths?: readonly (readonly Vector2[])[];
+  /**
+   * What routing costs.
+   *
+   * @default {}
+   */
+  readonly cost?: RoadCostDesc;
+  /**
+   * Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree).
+   *
+   * @default 0
+   * @range 0..8
+   * @unit ratio (a fraction between 0 and 1)
+   */
+  readonly loops?: number;
+  /**
+   * Metres a routed road's points may stray before its spline drops them.
+   *
+   * @default 1.5
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly simplify?: number;
+  /**
+   * Samples of gathered flow at which a river is water a road fords; 0: rivers are not water.
+   *
+   * @default 0
+   * @range 0..
+   */
+  readonly ford?: number;
+  /**
+   * Samples of gathered flow past which a river must be bridged; 0: never.
+   *
+   * @default 0
+   * @range 0..
+   */
+  readonly deep?: number;
+  /**
+   * The road's cross-section conformed into the ground.
+   *
+   * @default {}
+   */
+  readonly section?: SplineSection;
+  /**
+   * Metres the road's height is smoothed over along it.
+   *
+   * @default 40
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly smooth?: number;
+  /**
+   * The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15.
+   *
+   * @default null
+   */
+  readonly layer?: number | null;
+}
+
+/**
  * One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
  */
 export type TerrainStage =
@@ -4635,7 +4796,9 @@ export type TerrainStage =
   /** Blends back toward the source. */
   | ({ readonly kind: "preserve" } & PreserveDesc)
   /** The biome control map, from the latest flow. */
-  | ({ readonly kind: "biomes" } & BiomesDesc);
+  | ({ readonly kind: "biomes" } & BiomesDesc)
+  /** Roads routed over the heights and conformed into them. */
+  | ({ readonly kind: "roads" } & RoadsDesc);
 
 /**
  * A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). Each stage is cached by its parameters and its inputs, so editing a late stage re-runs only the stages from it on.
@@ -4723,6 +4886,38 @@ export interface HeightmapResult {
    * RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given.
    */
   readonly control: Uint8Array | null;
+  /** The roads its roads stages laid, in stage order. */
+  readonly roads: readonly TerrainRoad[];
+}
+
+/**
+ * A road a roads stage laid, in terrain-local metres. A linear og.path through its stations is the road as conformed: hand it to og.procgen.splineRibbon for its surface and splineAlong for its posts and lamps.
+ */
+export interface TerrainRoad {
+  /**
+   * Its stations: x, the road's height, z.
+   *
+   * @unit m (metres)
+   */
+  readonly stations: readonly Vector3[];
+  /**
+   * Each station's distance along it.
+   *
+   * @unit m (metres)
+   */
+  readonly distances: readonly number[];
+  /**
+   * Distance ranges [from, to] it bridges (spans for its spline and ribbon).
+   *
+   * @unit m (metres)
+   */
+  readonly bridges: readonly Vector2[];
+  /**
+   * Distance ranges [from, to] it fords.
+   *
+   * @unit m (metres)
+   */
+  readonly fords: readonly Vector2[];
 }
 
 

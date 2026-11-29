@@ -1151,6 +1151,98 @@ pub struct BiomesDesc {
     pub rules: List<BiomeRuleDesc>,
 }
 
+/// What a road costs to route: a move steeper than `grade` is never taken, so a climb goes across the slope and up a narrow valley as switchbacks; fordable water costs more per metre; water too deep to ford is crossed only by a bridge.
+#[og::desc]
+pub struct RoadCostDesc {
+    /// Lattice samples between two router nodes.
+    #[og::default(2)]
+    #[og::min(1)]
+    #[og::max(64)]
+    pub step: u32,
+    /// The farthest move in router nodes: 1 is the eight neighbours, 4 takes a slope at 14° to its contours.
+    #[og::default(4)]
+    #[og::min(1)]
+    #[og::max(8)]
+    pub reach: u32,
+    /// The greatest rise per metre of the road (0.08 is 8 %).
+    #[og::default(0.08)]
+    #[og::min(0.001)]
+    #[og::max(10)]
+    #[og::unit(ratio)]
+    pub grade: f32,
+    /// Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit.
+    #[og::default(4)]
+    #[og::min(0)]
+    pub slopeCost: f32,
+    /// Metres of cost per 90° of turn.
+    #[og::default(6)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub turnCost: f32,
+    /// Metres of cost for a turn past 90° (a hairpin).
+    #[og::default(30)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub hairpinCost: f32,
+    /// Cost factor along a road already laid, so later roads join earlier ones as trunks.
+    #[og::default(0.3)]
+    #[og::min(0.01)]
+    #[og::max(1)]
+    #[og::unit(ratio)]
+    pub reuse: f32,
+    /// Cost factor per metre of ford.
+    #[og::default(3)]
+    #[og::min(1)]
+    pub fordCost: f32,
+    /// The longest bridge; 0 builds none.
+    #[og::default(40)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub bridge: f32,
+    /// Cost factor per metre of bridge.
+    #[og::default(8)]
+    #[og::min(1)]
+    pub bridgeCost: f32,
+}
+
+/// A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the latest flow stage, the sea from the terrain's sea level.
+#[og::desc]
+pub struct RoadsDesc {
+    /// Places to join, terrain-local x and z metres (a Vector2's y is z).
+    #[og::unit(m)]
+    pub points: List<Vector2>,
+    /// Roads given as the points their spline passes through, terrain-local x and z.
+    #[og::unit(m)]
+    pub paths: List<List<Vector2>>,
+    /// What routing costs.
+    pub cost: RoadCostDesc,
+    /// Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree).
+    #[og::min(0)]
+    #[og::max(8)]
+    #[og::unit(ratio)]
+    pub loops: f32,
+    /// Metres a routed road's points may stray before its spline drops them.
+    #[og::default(1.5)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub simplify: f32,
+    /// Samples of gathered flow at which a river is water a road fords; 0: rivers are not water.
+    #[og::min(0)]
+    pub ford: f32,
+    /// Samples of gathered flow past which a river must be bridged; 0: never.
+    #[og::min(0)]
+    pub deep: f32,
+    /// The road's cross-section conformed into the ground.
+    pub section: SplineSection,
+    /// Metres the road's height is smoothed over along it.
+    #[og::default(40)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub smooth: f32,
+    /// The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15.
+    pub layer: Option<u32>,
+}
+
 /// One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
 #[og::union(tag = "kind")]
 pub enum TerrainStage {
@@ -1174,6 +1266,8 @@ pub enum TerrainStage {
     preserve(PreserveDesc),
     /// The biome control map, from the latest flow.
     biomes(BiomesDesc),
+    /// Roads routed over the heights and conformed into them.
+    roads(RoadsDesc),
 }
 
 /// A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). Each stage is cached by its parameters and its inputs, so editing a late stage re-runs only the stages from it on.
@@ -1224,6 +1318,24 @@ pub struct HeightmapResult {
     pub heights: Float32Array,
     /// RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given.
     pub control: Option<Uint8Array>,
+    /// The roads its roads stages laid, in stage order.
+    pub roads: List<TerrainRoad>,
+}
+
+/// A road a roads stage laid, in terrain-local metres. A linear og.path through its stations is the road as conformed: hand it to og.procgen.splineRibbon for its surface and splineAlong for its posts and lamps.
+pub struct TerrainRoad {
+    /// Its stations: x, the road's height, z.
+    #[og::unit(m)]
+    pub stations: List<Vector3>,
+    /// Each station's distance along it.
+    #[og::unit(m)]
+    pub distances: List<f32>,
+    /// Distance ranges [from, to] it bridges (spans for its spline and ribbon).
+    #[og::unit(m)]
+    pub bridges: List<Vector2>,
+    /// Distance ranges [from, to] it fords.
+    #[og::unit(m)]
+    pub fords: List<Vector2>,
 }
 
 /// Run a terrain's stages (the same TerrainDesc as `file.terrain`) and answer its heightmap and biome control map as native TypedArrays (hand directly to og.terrain.create).

@@ -1,0 +1,12 @@
+{
+  "added": [
+    {
+      "member": "TerrainDesc.stages roads",
+      "summary": "A `roads` stage routes roads over the heights as they stand and conforms them into the ground, in `file.terrain` and og.procgen.heightmap alike. It joins `points` by a spanning tree plus `loops`, shortest first, each later road reusing the earlier ones as trunks, and lays the given `paths`. Routing is A* over headings, with moves out to `cost.reach` nodes so it can climb across a slope, and never steeper than `cost.grade`, so steep ground gets switchbacks. Slope, turns and hairpins have their costs. Rivers from the latest flow are forded from `ford` samples of gathered flow and bridged past `deep` (and below the sea), up to `cost.bridge` metres. Each road's profile follows the ground, smoothed and graded, and its `section` is stamped with cut and fill banks that steepen where needed to meet the ground within their reach (bridges left alone). `layer` paints the roads onto the biomes' control map."
+    },
+    {
+      "member": "HeightmapResult.roads",
+      "summary": "The roads a terrain's roads stages laid: stations in terrain-local metres with their distances, and the ranges they bridge and ford, ready for og.procgen.splineRibbon and splineAlong."
+    }
+  ]
+}

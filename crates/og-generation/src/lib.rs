@@ -578,6 +578,43 @@ pub fn terrain_recipe(
                 weights: weights.clone(),
                 border: p.border,
             },
+            wire::TerrainStage::Roads(r) => Step::Roads {
+                roads: og_worldgen::road::Roads {
+                    points: r
+                        .points
+                        .iter()
+                        .map(|p| [f64::from(p.x), f64::from(p.y)])
+                        .collect(),
+                    paths: r
+                        .paths
+                        .iter()
+                        .map(|p| p.iter().map(|q| [f64::from(q.x), f64::from(q.y)]).collect())
+                        .collect(),
+                    network: og_worldgen::road::Network {
+                        cost: og_worldgen::road::Cost {
+                            step: r.cost.step,
+                            reach: r.cost.reach,
+                            grade: r.cost.grade,
+                            slope: r.cost.slope_cost,
+                            turn: r.cost.turn_cost,
+                            hairpin: r.cost.hairpin_cost,
+                            reuse: r.cost.reuse,
+                            ford: r.cost.ford_cost,
+                            bridge: r.cost.bridge,
+                            bridge_cost: r.cost.bridge_cost,
+                        },
+                        loops: r.loops,
+                        simplify: r.simplify,
+                    },
+                    ford_at: r.ford,
+                    deep_at: r.deep,
+                    // The recipe's sea level.
+                    sea: None,
+                    section: spline_section(&r.section),
+                    smooth: r.smooth,
+                },
+                layer: r.layer,
+            },
             wire::TerrainStage::Biomes(b) => Step::Biomes {
                 moisture: Moisture {
                     flow: b.moisture.flow,
@@ -643,6 +680,7 @@ pub fn og_procgen_heightmap(
         river_length: out.river_length,
         heights: out.heights,
         control: out.control,
+        roads: out.roads.iter().map(terrain_road).collect(),
     })
 }
 
@@ -1234,6 +1272,21 @@ pub fn og_procgen_place(desc: Option<&[u8]>) -> Result<wire::PlaceResult, String
     })
 }
 
+fn spline_section(s: &wire::SplineSection) -> og_worldgen::spline::Section {
+    og_worldgen::spline::Section {
+        width: s.width,
+        shoulder: s.shoulder,
+        depth: s.depth,
+        bowl: s.bowl,
+        cut: s.cut_slope,
+        fill: s.fill_slope,
+        reach: s.reach,
+        round: s.round,
+        lower: s.lower,
+        raise: s.raise,
+    }
+}
+
 /// A spline's ground: its lattice and heights.
 type SplineGround = (og_worldgen::Lattice, og_worldgen::Field<f32>);
 
@@ -1347,18 +1400,7 @@ pub fn og_procgen_spline_conform(
         &mut heights,
         Some(&mut weight),
         &line,
-        &og_worldgen::spline::Section {
-            width: s.width,
-            shoulder: s.shoulder,
-            depth: s.depth,
-            bowl: s.bowl,
-            cut: s.cut_slope,
-            fill: s.fill_slope,
-            reach: s.reach,
-            round: s.round,
-            lower: s.lower,
-            raise: s.raise,
-        },
+        &spline_section(&s),
         &ranges(&d.spans, "spans")?,
     )?;
     Ok(wire::SplineConformResult {
@@ -1446,4 +1488,19 @@ pub fn og_procgen_spline_ribbon(
         uvs: mesh.uvs,
         indices: mesh.indices,
     })
+}
+
+/// A laid road on the wire.
+pub fn terrain_road(r: &og_worldgen::terrain::Road) -> wire::TerrainRoad {
+    let range = |v: &[[f32; 2]]| v.iter().map(|&[a, b]| Vec2::new(a, b)).collect();
+    wire::TerrainRoad {
+        stations: r
+            .stations
+            .iter()
+            .map(|s| Vec3::new(s[0], s[1], s[2]))
+            .collect(),
+        distances: r.stations.iter().map(|s| s[3]).collect(),
+        bridges: range(&r.bridges),
+        fords: range(&r.fords),
+    }
 }

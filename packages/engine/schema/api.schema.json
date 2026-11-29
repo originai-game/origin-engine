@@ -3832,9 +3832,12 @@
         "ChannelsDesc",
         "PreserveDesc",
         "BiomesDesc",
+        "RoadCostDesc",
+        "RoadsDesc",
         "TerrainStage",
         "TerrainDesc",
         "HeightmapResult",
+        "TerrainRoad",
         "TerrainVolumeKind",
         "TerrainVolume",
         "TerrainVolumeDesc",
@@ -22471,6 +22474,176 @@
       },
       "additionalProperties": false
     },
+    "RoadCostDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "What a road costs to route: a move steeper than `grade` is never taken, so a climb goes across the slope and up a narrow valley as switchbacks; fordable water costs more per metre; water too deep to ford is crossed only by a bridge.",
+      "type": "object",
+      "properties": {
+        "step": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Lattice samples between two router nodes.",
+          "default": 2,
+          "minimum": 1,
+          "maximum": 64
+        },
+        "reach": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The farthest move in router nodes: 1 is the eight neighbours, 4 takes a slope at 14° to its contours.",
+          "default": 4,
+          "minimum": 1,
+          "maximum": 8
+        },
+        "grade": {
+          "type": "number",
+          "description": "The greatest rise per metre of the road (0.08 is 8 %).",
+          "default": 0.08,
+          "minimum": 0.001,
+          "maximum": 10,
+          "x-og-unit": "ratio"
+        },
+        "slopeCost": {
+          "type": "number",
+          "description": "Extra cost per metre at the full grade, quadratic in the grade: higher keeps the road flatter than its limit.",
+          "default": 4,
+          "minimum": 0
+        },
+        "turnCost": {
+          "type": "number",
+          "description": "Metres of cost per 90° of turn.",
+          "default": 6,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "hairpinCost": {
+          "type": "number",
+          "description": "Metres of cost for a turn past 90° (a hairpin).",
+          "default": 30,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "reuse": {
+          "type": "number",
+          "description": "Cost factor along a road already laid, so later roads join earlier ones as trunks.",
+          "default": 0.3,
+          "minimum": 0.01,
+          "maximum": 1,
+          "x-og-unit": "ratio"
+        },
+        "fordCost": {
+          "type": "number",
+          "description": "Cost factor per metre of ford.",
+          "default": 3,
+          "minimum": 1
+        },
+        "bridge": {
+          "type": "number",
+          "description": "The longest bridge; 0 builds none.",
+          "default": 40,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "bridgeCost": {
+          "type": "number",
+          "description": "Cost factor per metre of bridge.",
+          "default": 8,
+          "minimum": 1
+        }
+      },
+      "additionalProperties": false
+    },
+    "RoadsDesc": {
+      "x-og-kind": "desc",
+      "x-og-module": "procgen",
+      "description": "A road network routed over the heights as they stand and conformed into them: the places in `points` joined by a spanning tree of roads (plus `loops`), and the roads in `paths` laid where they are given. Rivers come from the latest flow stage, the sea from the terrain's sea level.",
+      "type": "object",
+      "properties": {
+        "points": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "Places to join, terrain-local x and z metres (a Vector2's y is z).",
+          "default": [],
+          "x-og-unit": "m"
+        },
+        "paths": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/Vector2"
+            }
+          },
+          "description": "Roads given as the points their spline passes through, terrain-local x and z.",
+          "default": [],
+          "x-og-unit": "m"
+        },
+        "cost": {
+          "$ref": "#/$defs/RoadCostDesc",
+          "description": "What routing costs.",
+          "default": {}
+        },
+        "loops": {
+          "type": "number",
+          "description": "Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree).",
+          "default": 0,
+          "minimum": 0,
+          "maximum": 8,
+          "x-og-unit": "ratio"
+        },
+        "simplify": {
+          "type": "number",
+          "description": "Metres a routed road's points may stray before its spline drops them.",
+          "default": 1.5,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "ford": {
+          "type": "number",
+          "description": "Samples of gathered flow at which a river is water a road fords; 0: rivers are not water.",
+          "default": 0,
+          "minimum": 0
+        },
+        "deep": {
+          "type": "number",
+          "description": "Samples of gathered flow past which a river must be bridged; 0: never.",
+          "default": 0,
+          "minimum": 0
+        },
+        "section": {
+          "$ref": "#/$defs/SplineSection",
+          "description": "The road's cross-section conformed into the ground.",
+          "default": {}
+        },
+        "smooth": {
+          "type": "number",
+          "description": "Metres the road's height is smoothed over along it.",
+          "default": 40,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "layer": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15.",
+          "default": null
+        }
+      },
+      "additionalProperties": false
+    },
     "TerrainStage": {
       "x-og-kind": "union",
       "x-og-module": "procgen",
@@ -22789,6 +22962,99 @@
           ],
           "additionalProperties": false,
           "x-og-payload": "BiomesDesc"
+        },
+        {
+          "description": "Roads routed over the heights and conformed into them.",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "const": "roads"
+            },
+            "points": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Vector2"
+              },
+              "description": "Places to join, terrain-local x and z metres (a Vector2's y is z).",
+              "default": [],
+              "x-og-unit": "m"
+            },
+            "paths": {
+              "type": "array",
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/$defs/Vector2"
+                }
+              },
+              "description": "Roads given as the points their spline passes through, terrain-local x and z.",
+              "default": [],
+              "x-og-unit": "m"
+            },
+            "cost": {
+              "$ref": "#/$defs/RoadCostDesc",
+              "description": "What routing costs.",
+              "default": {}
+            },
+            "loops": {
+              "type": "number",
+              "description": "Further pairs joined beyond the spanning tree, as a share of its edges (0: a tree).",
+              "default": 0,
+              "minimum": 0,
+              "maximum": 8,
+              "x-og-unit": "ratio"
+            },
+            "simplify": {
+              "type": "number",
+              "description": "Metres a routed road's points may stray before its spline drops them.",
+              "default": 1.5,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "ford": {
+              "type": "number",
+              "description": "Samples of gathered flow at which a river is water a road fords; 0: rivers are not water.",
+              "default": 0,
+              "minimum": 0
+            },
+            "deep": {
+              "type": "number",
+              "description": "Samples of gathered flow past which a river must be bridged; 0: never.",
+              "default": 0,
+              "minimum": 0
+            },
+            "section": {
+              "$ref": "#/$defs/SplineSection",
+              "description": "The road's cross-section conformed into the ground.",
+              "default": {}
+            },
+            "smooth": {
+              "type": "number",
+              "description": "Metres the road's height is smoothed over along it.",
+              "default": 40,
+              "minimum": 0,
+              "x-og-unit": "m"
+            },
+            "layer": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 4294967295
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The control-map layer the roads paint (1 on the road, fading across its shoulder), over what the biomes painted; absent paints none. 0 to 15.",
+              "default": null
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "additionalProperties": false,
+          "x-og-payload": "RoadsDesc"
         }
       ]
     },
@@ -22921,6 +23187,13 @@
             }
           ],
           "description": "RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given."
+        },
+        "roads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/TerrainRoad"
+          },
+          "description": "The roads its roads stages laid, in stage order."
         }
       },
       "required": [
@@ -22930,7 +23203,55 @@
         "maxHeight",
         "riverLength",
         "heights",
-        "control"
+        "control",
+        "roads"
+      ],
+      "additionalProperties": false
+    },
+    "TerrainRoad": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "A road a roads stage laid, in terrain-local metres. A linear og.path through its stations is the road as conformed: hand it to og.procgen.splineRibbon for its surface and splineAlong for its posts and lamps.",
+      "type": "object",
+      "properties": {
+        "stations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector3"
+          },
+          "description": "Its stations: x, the road's height, z.",
+          "x-og-unit": "m"
+        },
+        "distances": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "Each station's distance along it.",
+          "x-og-unit": "m"
+        },
+        "bridges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "Distance ranges [from, to] it bridges (spans for its spline and ribbon).",
+          "x-og-unit": "m"
+        },
+        "fords": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Vector2"
+          },
+          "description": "Distance ranges [from, to] it fords.",
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "stations",
+        "distances",
+        "bridges",
+        "fords"
       ],
       "additionalProperties": false
     },

@@ -22,6 +22,7 @@ Tagged by `kind`.
 | `kind: "channels"` | [`ChannelsDesc`](../procgen/type-ChannelsDesc.md#type-ChannelsDesc) | Authored channels. |
 | `kind: "preserve"` | [`PreserveDesc`](../procgen/type-PreserveDesc.md#type-PreserveDesc) | Blends back toward the source. |
 | `kind: "biomes"` | [`BiomesDesc`](../procgen/type-BiomesDesc.md#type-BiomesDesc) | The biome control map, from the latest flow. |
+| `kind: "roads"` | [`RoadsDesc`](../procgen/type-RoadsDesc.md#type-RoadsDesc) | Roads routed over the heights and conformed into them. |
 
 ```rust
 /// One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote.
@@ -47,7 +48,9 @@ pub enum TerrainStage {
     preserve(PreserveDesc),
     /// The biome control map, from the latest flow.
     biomes(BiomesDesc),
+    /// Roads routed over the heights and conformed into them.
+    roads(RoadsDesc),
 }
 ```
 
-<sub>Module `procgen` line 1154</sub>
+<sub>Module `procgen` line 1246</sub>

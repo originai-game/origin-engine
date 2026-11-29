@@ -17,6 +17,7 @@ Generated procedural heightfield and optional biome control map, ready for og.te
 | `riverLength` | `number` | `0` | — | `m` | — | Total length of carved river channels. |
 | `heights` | `Float32Array` | — | — | — | — | Row-major heights in metres (`columns * rows`). |
 | `control` | `Uint8Array \| null` | `null` | — | — | — | RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given. |
+| `roads` | `readonly TerrainRoad[]` | `[]` | — | — | — | The roads its roads stages laid, in stage order. |
 
 ```rust
 /// Generated procedural heightfield and optional biome control map, ready for og.terrain.create.
@@ -38,7 +39,9 @@ pub struct HeightmapResult {
     pub heights: Float32Array,
     /// RGBA8 biome control-map pages (`columns * rows * 4 * pages`), or null when no biomes were given.
     pub control: Option<Uint8Array>,
+    /// The roads its roads stages laid, in stage order.
+    pub roads: List<TerrainRoad>,
 }
 ```
 
-<sub>Module `procgen` line 1208</sub>
+<sub>Module `procgen` line 1302</sub>
