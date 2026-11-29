@@ -195,15 +195,17 @@ pub const MAX_ATTRACTORS: usize = 4;
 pub const MAX_FIELD_CELLS: u32 = 16;
 
 /// A point in the emitter's space that pulls particles towards it (a
-/// negative strength pushes them away): a vortex's eye, a black hole, a
-/// heal gathering motes. With a `radius` the pull falls linearly from
-/// `strength` at the point to 0 at that distance; without (0), it is
-/// `strength / (1 + d²)` at distance `d`. Units per second².
+/// negative strength pushes them away) and optionally swirls them about the
+/// emitter's up axis (`swirl`): a vortex's eye, a black hole, a heal
+/// gathering motes. With a `radius` the force falls linearly from full
+/// strength at the point to 0 at that distance; without (0), it scales by
+/// `1 / (1 + d²)` at distance `d`. Units per second².
 #[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Attractor {
     pub position: Vec3,
     pub strength: f32,
     pub radius: f32,
+    pub swirl: f32,
 }
 
 /// A field of accelerations the particles move through.
@@ -684,6 +686,17 @@ pub struct ParticleEmitter {
     /// the air is overwritten at random (rain that builds, smoke that
     /// dies down: keep the rate and change this).
     pub emission: f32,
+    /// Continuous particles per world unit moved by the emitter (0: off):
+    /// footprints, dust kicked up by a running character, contrails that
+    /// keep constant density regardless of speed.
+    pub rate_over_distance: f32,
+    /// Starts a looping emitter already filled at its `start_tick`, as if it
+    /// had been running for its steady-state lifetime (`max_lifetime.max(duration)`):
+    /// fires, waterfalls, ambient motes present on frame 0.
+    pub prewarm: bool,
+    /// Quad pivot offset in units of the particle's size (`[0, 0]` centre,
+    /// `[0, -0.5]` bottom edge so flames and pillars rise from their spawn point).
+    pub pivot: [f32; 2],
 }
 
 impl Default for ParticleEmitter {
@@ -739,9 +752,46 @@ impl Default for ParticleEmitter {
             field: None,
             inherit_velocity: 0.0,
             emission: 1.0,
+            rate_over_distance: 0.0,
+            prewarm: false,
+            pivot: [0.0, 0.0],
             trail: None,
         }
     }
+}
+
+fn validate_curve(name: &str, keys: &[(f32, f32)]) -> Result<(), String> {
+    if keys.is_empty() || keys.len() > MAX_CURVE_KEYS {
+        return Err(format!(
+            "{name} has {} keys (1 to {MAX_CURVE_KEYS})",
+            keys.len()
+        ));
+    }
+    let mut prev = f32::NEG_INFINITY;
+    for &(t, v) in keys {
+        if !(t.is_finite() && v.is_finite()) || t < prev {
+            return Err(format!("{name} keys must be finite and ordered by time"));
+        }
+        prev = t;
+    }
+    Ok(())
+}
+
+fn validate_color_curve(name: &str, keys: &[(f32, [f32; 4])]) -> Result<(), String> {
+    if keys.is_empty() || keys.len() > MAX_CURVE_KEYS {
+        return Err(format!(
+            "{name} has {} keys (1 to {MAX_CURVE_KEYS})",
+            keys.len()
+        ));
+    }
+    let mut prev = f32::NEG_INFINITY;
+    for &(t, c) in keys {
+        if !t.is_finite() || !c.iter().all(|v| v.is_finite()) || t < prev {
+            return Err(format!("{name} keys must be finite and ordered by time"));
+        }
+        prev = t;
+    }
+    Ok(())
 }
 
 impl ParticleEmitter {
@@ -803,29 +853,63 @@ impl ParticleEmitter {
                 self.max_particles
             ));
         }
-        if self.size_over_life.keys.is_empty() || self.size_over_life.keys.len() > MAX_CURVE_KEYS {
-            return Err(format!(
-                "size_over_life has {} keys (1 to {MAX_CURVE_KEYS})",
-                self.size_over_life.keys.len()
-            ));
-        }
-        if self.color_over_life.keys.is_empty() || self.color_over_life.keys.len() > MAX_CURVE_KEYS
-        {
-            return Err(format!(
-                "color_over_life has {} keys (1 to {MAX_CURVE_KEYS})",
-                self.color_over_life.keys.len()
-            ));
-        }
-        if let Some(c) = &self.random_color_over_life
-            && (c.keys.is_empty() || c.keys.len() > MAX_CURVE_KEYS)
-        {
-            return Err(format!(
-                "random_color_over_life has {} keys (1 to {MAX_CURVE_KEYS})",
-                c.keys.len()
-            ));
+        validate_curve("size_over_life", &self.size_over_life.keys)?;
+        validate_color_curve("color_over_life", &self.color_over_life.keys)?;
+        if let Some(c) = &self.random_color_over_life {
+            validate_color_curve("random_color_over_life", &c.keys)?;
         }
         if !(self.rate.is_finite() && self.rate >= 0.0) {
             return Err(format!("rate {}", self.rate));
+        }
+        if !(self.rate_over_distance.is_finite() && self.rate_over_distance >= 0.0) {
+            return Err(format!("rate_over_distance {}", self.rate_over_distance));
+        }
+        if !(self.duration.is_finite() && self.duration >= 0.0) {
+            return Err(format!("duration {}", self.duration));
+        }
+        if !self.lifetime.iter().all(|&v| v.is_finite() && v >= 0.0) {
+            return Err(format!("lifetime {:?}", self.lifetime));
+        }
+        if !self.size.iter().all(|&v| v.is_finite() && v >= 0.0) {
+            return Err(format!("size {:?}", self.size));
+        }
+        if !self.speed.iter().all(|v| v.is_finite())
+            || !self.rotation_degrees.iter().all(|v| v.is_finite())
+            || !self.angular_velocity_degrees.iter().all(|v| v.is_finite())
+            || !self.spread_degrees.is_finite()
+            || !self.inherit_velocity.is_finite()
+            || !self.gravity.is_finite()
+            || !self.color.iter().all(|v| v.is_finite())
+            || !self.pivot.iter().all(|v| v.is_finite())
+            || !self.noise.strength.is_finite()
+            || !self.noise.frequency.is_finite()
+            || !self.noise.scroll.is_finite()
+        {
+            return Err("emitter fields must be finite".into());
+        }
+        if !(self.soft_distance.is_finite() && self.soft_distance >= 0.0) {
+            return Err(format!("soft_distance {}", self.soft_distance));
+        }
+        if !(self.drag.is_finite() && self.drag >= 0.0) {
+            return Err(format!("drag {}", self.drag));
+        }
+        if !(self.glow.is_finite() && self.glow >= 0.0) {
+            return Err(format!("glow {}", self.glow));
+        }
+        if !(self.emission.is_finite() && (0.0..=1.0).contains(&self.emission)) {
+            return Err(format!("emission {}", self.emission));
+        }
+        if !(self.roughness.is_finite() && (0.0..=1.0).contains(&self.roughness)) {
+            return Err(format!("roughness {}", self.roughness));
+        }
+        if !(self.wind.is_finite() && self.force_fields.is_finite()) {
+            return Err("wind and force_fields must be finite".into());
+        }
+        for b in &self.bursts {
+            if !(b.time.is_finite() && b.time >= 0.0 && b.interval.is_finite() && b.interval >= 0.0)
+            {
+                return Err(format!("burst time {} interval {}", b.time, b.interval));
+            }
         }
         if self.array.is_some() && !matches!(self.render, ParticleRender::Sprite { .. }) {
             return Err("a texture array is drawn by a sprite-mode emitter (render sprite)".into());
@@ -879,13 +963,8 @@ impl ParticleEmitter {
             ("spin_over_life", &self.spin_over_life),
             ("rate_over_time", &self.rate_over_time),
         ] {
-            if let Some(c) = c
-                && (c.keys.is_empty() || c.keys.len() > MAX_CURVE_KEYS)
-            {
-                return Err(format!(
-                    "{name} has {} keys (1 to {MAX_CURVE_KEYS})",
-                    c.keys.len()
-                ));
+            if let Some(c) = c {
+                validate_curve(name, &c.keys)?;
             }
         }
         if self.attractors.len() > MAX_ATTRACTORS {
@@ -893,6 +972,16 @@ impl ParticleEmitter {
                 "{} attractors (at most {MAX_ATTRACTORS})",
                 self.attractors.len()
             ));
+        }
+        for a in &self.attractors {
+            if !(a.position.is_finite()
+                && a.strength.is_finite()
+                && a.radius.is_finite()
+                && a.radius >= 0.0
+                && a.swirl.is_finite())
+            {
+                return Err("attractor fields must be finite with non-negative radius".into());
+            }
         }
         if let EmitterShape::Spline { count, .. } = self.shape
             && !(2..=MAX_SPLINE_POINTS as u32).contains(&count)

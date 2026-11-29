@@ -91,6 +91,9 @@ struct SystemSlots {
     seed: Slot,
     start_tick: Slot,
     stop_tick: Slot,
+    tint: Slot,
+    emission: Slot,
+    hue: Slot,
 }
 
 struct TransformSlots {
@@ -106,6 +109,8 @@ struct ColliderSlots {
     height: Slot,
     offset: Slot,
     quaternion: Slot,
+    sensor: Slot,
+    layers: Slot,
 }
 
 /// The records the system reads, with field slots pre-resolved once at enable.
@@ -131,6 +136,9 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         seed: Slot::of(&sys_l, "seed"),
         start_tick: Slot::of(&sys_l, "startTick"),
         stop_tick: Slot::of(&sys_l, "stopTick"),
+        tint: Slot::of(&sys_l, "tint"),
+        emission: Slot::of(&sys_l, "emission"),
+        hue: Slot::of(&sys_l, "hue"),
     };
     let (tr_id, tr_l) = layout(world, "og.Transform", RecordKind::Component)?;
     let tr_slots = TransformSlots {
@@ -154,6 +162,8 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
                 height: Slot::of(&l, "height"),
                 offset: Slot::of(&l, "offset"),
                 quaternion: Slot::of(&l, "quaternion"),
+                sensor: Slot::of(&l, "sensor"),
+                layers: Slot::of(&l, "layers"),
             };
             (id, l, slots)
         });
@@ -209,6 +219,15 @@ fn row_vec3(v: &Row<'_>, s: &Slot, d: Vec3) -> Vec3 {
 }
 
 #[inline]
+fn row_rgb(v: &Row<'_>, s: &Slot, d: Vec3) -> Vec3 {
+    Vec3::new(
+        v.lane(s, "r").map_or(d.x, |x| x as f32),
+        v.lane(s, "g").map_or(d.y, |x| x as f32),
+        v.lane(s, "b").map_or(d.z, |x| x as f32),
+    )
+}
+
+#[inline]
 fn row_quat(v: &Row<'_>, s: &Slot) -> Quat {
     Quat::from_xyzw(
         v.lane(s, "x").map_or(0.0, |x| x as f32),
@@ -251,9 +270,9 @@ impl Places<'_> {
     }
 }
 
-/// The boxes, spheres and capsules of og.Collider, as the renderer's CPU path
-/// places them (`extract::frame::colliders`; a terrain's height
-/// field is the renderer's alone).
+/// The solid, nonzero-layer boxes, spheres, capsules and cylinders of
+/// og.Collider, as the renderer's CPU path places them
+/// (`extract::frame::colliders`; a terrain's height field is the renderer's alone).
 fn colliders(
     ctx: &SystemContext<'_>,
     places: &Places<'_>,
@@ -267,25 +286,36 @@ fn colliders(
         for &e in a.entities() {
             let bytes = ctx.get_bytes(e, *id)?;
             let row = Row::new(l, &bytes);
+            if row.flag(&s.sensor).unwrap_or(false) || row.uint(&s.layers) == Some(0) {
+                continue;
+            }
             let world = places.world(ctx, e);
             let m = world
                 * Mat4::from_rotation_translation(
                     row_quat(&row, &s.quaternion),
                     row_vec3(&row, &s.offset, Vec3::ZERO),
                 );
+            let scale = world.to_scale_rotation_translation().0.abs().max_element();
             let shape_name = row.text(&s.shape);
-            let collider = match shape_name.as_deref() {
-                Some("box") => SceneCollider::Box {
+            let shape = shape_name
+                .as_deref()
+                .unwrap_or_else(|| match row.uint(&s.shape) {
+                    None | Some(0) => "box",
+                    Some(1) => "sphere",
+                    Some(2) => "capsule",
+                    Some(3) => "cylinder",
+                    _ => "",
+                });
+            let collider = match shape {
+                "box" => SceneCollider::Box {
                     transform: m,
                     half_extents: row_vec3(&row, &s.size, Vec3::ONE) * 0.5,
                 },
-                Some("sphere") => SceneCollider::Sphere {
+                "sphere" => SceneCollider::Sphere {
                     center: m.transform_point3(Vec3::ZERO),
-                    radius: row.num(&s.radius).map_or(0.5, |x| x as f32)
-                        * world.to_scale_rotation_translation().0.max_element(),
+                    radius: row.num(&s.radius).map_or(0.5, |x| x as f32) * scale,
                 },
-                Some("capsule") => {
-                    let scale = world.to_scale_rotation_translation().0.max_element();
+                "capsule" => {
                     let half = row.num(&s.height).map_or(1.0, |x| x as f32) * 0.5;
                     SceneCollider::Capsule {
                         a: m.transform_point3(Vec3::new(0.0, -half, 0.0)),
@@ -293,28 +323,12 @@ fn colliders(
                         radius: row.num(&s.radius).map_or(0.5, |x| x as f32) * scale,
                     }
                 }
-                None => match row.uint(&s.shape) {
-                    None | Some(0) => SceneCollider::Box {
-                        transform: m,
-                        half_extents: row_vec3(&row, &s.size, Vec3::ONE) * 0.5,
-                    },
-                    Some(1) => SceneCollider::Sphere {
-                        center: m.transform_point3(Vec3::ZERO),
-                        radius: row.num(&s.radius).map_or(0.5, |x| x as f32)
-                            * world.to_scale_rotation_translation().0.max_element(),
-                    },
-                    Some(2) => {
-                        let scale = world.to_scale_rotation_translation().0.max_element();
-                        let half = row.num(&s.height).map_or(1.0, |x| x as f32) * 0.5;
-                        SceneCollider::Capsule {
-                            a: m.transform_point3(Vec3::new(0.0, -half, 0.0)),
-                            b: m.transform_point3(Vec3::new(0.0, half, 0.0)),
-                            radius: row.num(&s.radius).map_or(0.5, |x| x as f32) * scale,
-                        }
-                    }
-                    _ => continue,
+                "cylinder" => SceneCollider::Cylinder {
+                    transform: m,
+                    radius: row.num(&s.radius).map_or(0.5, |x| x as f32),
+                    half_height: row.num(&s.height).map_or(1.0, |x| x as f32) * 0.5,
                 },
-                Some(_) => continue,
+                _ => continue,
             };
             out.push(collider);
         }
@@ -393,6 +407,13 @@ fn system(
         };
         let stop = row.uint(&sys_s.stop_tick).unwrap_or(0);
         let seed = row.uint(&sys_s.seed).unwrap_or(0);
+        let tint = row_rgb(&row, &sys_s.tint, Vec3::ONE);
+        let emission = row
+            .num(&sys_s.emission)
+            .map_or(1.0, |x| x as f32)
+            .clamp(0.0, 1.0);
+        let hue = row.num(&sys_s.hue).map_or(0.0, |x| x as f32);
+        let hue = if hue.is_finite() { hue } else { 0.0 };
         let transform = places.world(ctx, e);
         let sys = ParticleSystem {
             id: e.to_bits(),
@@ -405,12 +426,13 @@ fn system(
             time_scale: ctx.group_dt(groups.as_ref(), e, 1.0),
             // The tick's air where the system is (`wind::before_tick`).
             air: air.at(transform.w_axis.truncate()),
-            tint: glam::Vec3::ONE,
-            emission: 1.0,
-            hue: 0.0,
+            tint,
+            emission,
+            hue,
         };
+        let sub_collides = def.subs.iter().flatten().any(|ce| ce.collision.is_some());
         let colliders: &[SceneCollider] =
-            if em.collision.is_some() && em.space == SimulationSpace::World {
+            if (em.collision.is_some() && em.space == SimulationSpace::World) || sub_collides {
                 if solid.is_none() {
                     solid = Some(colliders(ctx, &places, next)?);
                 }
@@ -423,7 +445,8 @@ fn system(
         hosted.world = em.space == SimulationSpace::World;
         let cpu = &mut hosted.cpu;
         let mut fired = Vec::new();
-        let pull = if em.force_fields > 0.0 && em.space == SimulationSpace::World {
+        let sub_pulled = def.subs.iter().flatten().any(|ce| ce.force_fields > 0.0);
+        let pull = if (em.force_fields > 0.0 && em.space == SimulationSpace::World) || sub_pulled {
             &*forces.get_or_insert_with(|| fields.get())
         } else {
             &og_env::force::Forces::default()
@@ -488,6 +511,7 @@ fn put_slots(out: &mut Vec<u8>, slots: &[ParticleState]) {
 fn save(h: &Hosted, out: &mut Vec<u8>) {
     let u64_ = |out: &mut Vec<u8>, v: u64| out.extend_from_slice(&v.to_le_bytes());
     let f32_ = |out: &mut Vec<u8>, v: f32| out.extend_from_slice(&v.to_le_bytes());
+    let f64_ = |out: &mut Vec<u8>, v: f64| out.extend_from_slice(&v.to_le_bytes());
     out.extend_from_slice(&(h.systems.len() as u32).to_le_bytes());
     for (e, HostedSystem { cpu: c, world }) in &h.systems {
         u64_(out, *e);
@@ -500,9 +524,19 @@ fn save(h: &Hosted, out: &mut Vec<u8>) {
                 f32_(out, v);
             }
         }
+        u64_(out, c.clock.start_tick);
         u64_(out, c.clock.tick);
-        out.extend_from_slice(&c.clock.time.to_le_bytes());
+        f64_(out, c.clock.time);
         f32_(out, c.clock.scale);
+        match c.clock.stop {
+            Some((st, t)) => {
+                out.push(1);
+                u64_(out, st);
+                f64_(out, t);
+            }
+            None => out.push(0),
+        }
+        f64_(out, c.clock.distance);
         for v in c.origin.to_array() {
             f32_(out, v);
         }
@@ -548,10 +582,22 @@ fn load(bytes: &[u8]) -> og_core::Result<BTreeMap<u64, HostedSystem>> {
                 Some(Mat4::from_cols_array(&m))
             }
         };
+        let start_tick = r.u64()?;
+        let tick = r.u64()?;
+        let time = r.f64()?;
+        let scale = r.f32()?;
+        let stop = match r.u8()? {
+            0 => None,
+            _ => Some((r.u64()?, r.f64()?)),
+        };
+        let distance = r.f64()?;
         let clock = ParticleClock {
-            tick: r.u64()?,
-            time: r.f64()?,
-            scale: r.f32()?,
+            start_tick,
+            tick,
+            time,
+            scale,
+            stop,
+            distance,
         };
         let origin = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
         let mut children = Vec::new();
@@ -628,9 +674,12 @@ impl StateBlock for Block {
                         "prevTransform",
                         bf::Field::of(&c.prev_transform.map(|m| m.to_cols_array())),
                     )
+                    .field("startTick", bf::Field::of(&c.clock.start_tick))
                     .field("tick", bf::Field::of(&c.clock.tick))
                     .field("time", bf::Field::of(&c.clock.time))
                     .field("scale", bf::Field::of(&c.clock.scale))
+                    .field("stop", bf::Field::of(&c.clock.stop))
+                    .field("distance", bf::Field::of(&c.clock.distance))
                     .field("origin", bf::Field::of(&c.origin.to_array()))
                     .field("children", bf::Field::of(&children)),
             );

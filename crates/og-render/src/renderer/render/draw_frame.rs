@@ -246,8 +246,9 @@ impl Renderer {
         stages.end("camera, crowd plan, skinned culling");
         // Effects this frame.
         let post_fx = &scene.look.post;
-        let oit_order_free = self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND)
-            && scene.frame.debug == DebugView::None
+        let main_oit_capable = self.info.caps.contains(Caps::MRT | Caps::INDEPENDENT_BLEND)
+            && scene.frame.debug == DebugView::None;
+        let oit_order_free = main_oit_capable
             && scene.frame.views.is_empty()
             && scene.lighting.reflection_probes.is_empty();
         let textures = &self.cache.textures;
@@ -259,6 +260,7 @@ impl Renderer {
             self.particles.simulation == ParticleSimulation::Auto
                 && self.runs(FramePass::Particles),
             self.info.caps.contains(Caps::INDIRECT),
+            main_oit_capable,
             oit_order_free,
             textures.len(),
             |i| textures[i].alpha_bounds,

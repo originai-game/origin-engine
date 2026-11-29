@@ -15,7 +15,10 @@ use glam::{Mat4, Vec2, Vec3};
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+mod cpu_plan;
+mod draw_build;
 mod emitter;
+mod gpu_plan;
 mod pool;
 mod prepare;
 mod renderer;
@@ -111,6 +114,8 @@ struct PointsTable {
     field: Option<crate::particles::VectorField>,
     table: Vec<[f32; 4]>,
     shape_len: usize,
+    /// Bounding radius of sampled mesh vertices (0 for non-mesh shapes).
+    shape_radius: f32,
     /// Offset in vec4 elements inside `ParticlePool::points`.
     pool_offset: u32,
 }
@@ -121,6 +126,8 @@ struct GpuChild {
     max: u32,
     particle_base: u32,
     counter_idx: u32,
+    /// True until a frame running `clear` for this slab has committed.
+    needs_clear: bool,
 }
 
 struct GpuSystem {
@@ -130,6 +137,8 @@ struct GpuSystem {
     trail_base: u32,
     /// Number of particle trail slots allocated (`max` with trail, else `0`).
     trail_max: u32,
+    /// True until a frame running `clear` for this slab has committed.
+    needs_clear: bool,
     /// The system's time at its last tick, for its trail's newest sample.
     time: f32,
     last_tick: Option<u64>,
@@ -139,6 +148,9 @@ struct GpuSystem {
     /// True once a prior frame finished with zero live parent particles so
     /// subsequent dormant frames skip GPU simulation waves and origin shifts.
     was_empty: bool,
+    /// Seconds elapsed since parent became empty (allows sub-emitter children
+    /// to finish their full lifetime before going dormant).
+    child_idle_time: f32,
 }
 
 struct SystemState {
@@ -170,6 +182,8 @@ struct CompactDraw {
     indirect_offset: u64,
     /// Expected mesh index count (0 for non-indexed draws).
     index_count: u32,
+    /// Raw Mega-Pool slice used if a mesh's index count changed after prepare.
+    pool_fallback: PoolSlice,
 }
 
 /// Where a [`FrameSystem`]'s vertex data comes from when drawing.
@@ -262,8 +276,8 @@ pub(crate) fn reachable_draws(scene: &crate::RenderScene) -> Vec<(ParticleBlend,
         let kind = draw_kind(e);
         let material = e.effect.and_then(|h| scene.effect_material(h));
         let drawn = |kind| match kind {
-            DrawKind::Billboard | DrawKind::Mesh | DrawKind::Trail => material,
-            _ => None,
+            DrawKind::Billboard | DrawKind::Mesh | DrawKind::Trail | DrawKind::Distort => material,
+            DrawKind::Sprite => None,
         };
         let blend = drawn(kind)
             .and_then(|m| m.blend)
@@ -299,6 +313,8 @@ pub(crate) struct SpriteSystem {
     pub draw_entry: u32,
     /// Slot offset in `ParticlePool::particles`.
     pub particle_base: u32,
+    /// Live slot ranges in the system's slab (`slots[0].len() + slots[1].len() == max`).
+    pub slots: [std::ops::Range<u32>; 2],
     pub layer: i32,
     pub layers: u32,
     pub blend: crate::SpriteBlend,
@@ -309,7 +325,7 @@ pub(crate) struct SpriteSystem {
     pub frames: u32,
     pub columns: u32,
     pub rows: u32,
-    /// Its ring's slots: the instances of its range.
+    /// Live slot count expanded into sprite instances (`slots[0].len() + slots[1].len()`).
     pub max: u32,
     pub z: f32,
 }
@@ -326,6 +342,10 @@ struct SpriteParamsGpu {
     array: u32,
     soft: u32,
     particle_base: u32,
+    r0_start: u32,
+    r0_len: u32,
+    r1_start: u32,
+    dispatch_x: u32,
     z: f32,
     glow: f32,
     lit: f32,
@@ -358,8 +378,16 @@ pub(crate) struct ParticleFrame {
     pub distortion: bool,
     /// The meshes particles are drawn with (their f32 vertices are needed).
     pub meshes: Vec<usize>,
-    /// Planned compute waves and compaction tile count for `simulate`.
+    /// Planned compute waves and compaction counts for `simulate`.
     gpu_plan: FrameGpuPlan,
+}
+
+struct SimPipelines {
+    simulate: wgpu::ComputePipeline,
+    sub_scan: wgpu::ComputePipeline,
+    sub_emit: wgpu::ComputePipeline,
+    clear: wgpu::ComputePipeline,
+    shift: wgpu::ComputePipeline,
 }
 
 pub(crate) struct ParticleRenderer {
@@ -371,12 +399,7 @@ pub(crate) struct ParticleRenderer {
     /// Batched compute simulation: group 0 (frame) and group 1 (pool).
     sim_frame_layout: wgpu::BindGroupLayout,
     sim_pool_layout: wgpu::BindGroupLayout,
-    /// simulate, clear, shift.
-    sim: Deferred<(
-        wgpu::ComputePipeline,
-        wgpu::ComputePipeline,
-        wgpu::ComputePipeline,
-    )>,
+    sim: Deferred<SimPipelines>,
     /// Alive-particle compaction + indirect draw argument generation.
     compact_layout: wgpu::BindGroupLayout,
     compact_pipeline: Deferred<[wgpu::ComputePipeline; 3]>,
@@ -520,8 +543,9 @@ fn solid_mesh(s: &FrameSystem) -> bool {
 }
 
 /// OIT pipeline source for a particle system that joins the OIT pass.
+/// Systems routed to the half-resolution soft pass are never drawn in OIT too.
 pub(crate) fn oit_source_of(s: &FrameSystem) -> Option<crate::oit::Source> {
-    if s.blend != ParticleBlend::Alpha {
+    if s.blend != ParticleBlend::Alpha || s.half_res {
         return None;
     }
     let kind = match s.kind {
@@ -584,7 +608,10 @@ const SPRITE_PARAMS_STRIDE: u64 = 256;
 
 /// The sprite-mode instances' module (compute).
 pub(crate) fn sprites_source() -> String {
-    format!("{COMMON_WGSL}{DRAW_COMMON_WGSL}{SPRITES_WGSL}")
+    format!(
+        "{}{COMMON_WGSL}{DRAW_COMMON_WGSL}{SPRITES_WGSL}",
+        crate::LIBRARY_WGSL
+    )
 }
 
 /// The particle simulation's module (compute).
@@ -662,7 +689,13 @@ fn collider_buffer(device: &wgpu::Device, size: u64) -> wgpu::Buffer {
 }
 
 /// The box a system's particles can reach in their longest life.
-fn reach(e: &ParticleEmitter, transform: Mat4, tick_rate: f32) -> (Vec3, Vec3) {
+fn reach(
+    e: &ParticleEmitter,
+    transform: Mat4,
+    tick_rate: f32,
+    shape_radius: f32,
+    inherit_speed: f32,
+) -> (Vec3, Vec3) {
     let scale = transform
         .to_scale_rotation_translation()
         .0
@@ -673,14 +706,17 @@ fn reach(e: &ParticleEmitter, transform: Mat4, tick_rate: f32) -> (Vec3, Vec3) {
         EmitterShape::Sphere { radius, .. } => radius,
         EmitterShape::Cone { radius, .. } => radius,
         EmitterShape::Box { half_extents } => half_extents.length(),
-        EmitterShape::Mesh { .. } => 2.0,
+        EmitterShape::Mesh { .. } => shape_radius.max(0.5),
         EmitterShape::Spline { points, count, .. } => points[..count as usize]
             .iter()
             .map(|p| p.length())
             .fold(0.0, f32::max),
     } * scale;
     let life = e.max_lifetime() + 1.0 / tick_rate;
-    let speed = e.speed[0].abs().max(e.speed[1].abs()) * scale;
+    let peak =
+        |c: &crate::particles::Curve| c.keys.iter().map(|k| k.1.abs()).fold(0.0_f32, f32::max);
+    let speed_mul = e.speed_over_life.as_ref().map_or(1.0, |c| peak(c).max(1.0));
+    let speed = (e.speed[0].abs().max(e.speed[1].abs()) * scale + inherit_speed) * speed_mul;
     let field = match &e.field {
         Some(crate::particles::VectorField::Curl { strength, .. }) => strength.abs(),
         Some(crate::particles::VectorField::Grid {
@@ -691,16 +727,20 @@ fn reach(e: &ParticleEmitter, transform: Mat4, tick_rate: f32) -> (Vec3, Vec3) {
     let pull = (e.gravity.length()
         + e.noise.strength.abs()
         + field
-        + e.attractors.iter().map(|a| a.strength.abs()).sum::<f32>())
-        * crate::particles::force_scale(e, transform);
-    let peak = |c: &crate::particles::Curve| c.keys.iter().map(|k| k.1).fold(0.0, f32::max);
+        + e.attractors
+            .iter()
+            .map(|a| a.strength.abs() + a.swirl.abs())
+            .sum::<f32>())
+        * crate::particles::force_scale(e, transform)
+        * speed_mul;
     let side = e.size[0].abs().max(e.size[1].abs())
         * peak(&e.size_over_life).max(e.height_over_life.as_ref().map_or(0.0, peak));
     let stretch = match e.align {
         ParticleAlign::Velocity { stretch } => speed * stretch.abs(),
         _ => 0.0,
     };
-    let extent = (0.5 * (side + stretch) * scale).max(0.5);
+    let pivot_pad = 0.5 + e.pivot[0].abs().max(e.pivot[1].abs());
+    let extent = (pivot_pad * (side + stretch) * scale).max(0.5);
     let r = (shape + speed * life + 0.5 * pull * life * life + extent).min(500.0);
     let at = transform.w_axis.truncate();
     (at - Vec3::splat(r), at + Vec3::splat(r))
@@ -714,10 +754,24 @@ pub(crate) fn swept_bound(
     clock: &crate::particles::ParticleClock,
     path: &mut std::collections::VecDeque<(f64, Vec3)>,
     pull: f32,
+    shape_radius: f32,
 ) -> (Vec3, Vec3) {
-    let (lo, hi) = reach(e, sys.transform, tick_rate);
     let at = sys.transform.w_axis.truncate();
     let life = f64::from(e.max_lifetime()) + 2.0 / f64::from(tick_rate.max(1e-3));
+    let inherit_speed = if e.space == SimulationSpace::World && e.inherit_velocity.abs() > 0.0 {
+        let now = clock.at(sys.tick + 1, 1.0 / f64::from(tick_rate.max(1e-3)));
+        path.back().map_or(0.0, |&(pt, pp)| {
+            let dt = (now - pt) as f32;
+            if dt > 1e-4 {
+                ((at - pp).length() / dt) * e.inherit_velocity.abs()
+            } else {
+                0.0
+            }
+        })
+    } else {
+        0.0
+    };
+    let (lo, hi) = reach(e, sys.transform, tick_rate, shape_radius, inherit_speed);
     let air = (crate::particles::carrying_air(e, sys.air, None).length() * life as f32
         + 0.5 * pull * (life * life) as f32)
         .min(500.0);

@@ -26,15 +26,15 @@ struct CompactTile {
 @group(0) @binding(3) var<storage, read_write> compact_particles: array<Particle>;
 @group(0) @binding(4) var<storage, read_write> compact_trails: array<vec4<f32>>;
 @group(0) @binding(5) var<storage, read_write> indirect_args: array<atomic<u32>>;
-@group(0) @binding(6) var<uniform> compact_info: vec4<u32>;  // x: tile_count
+@group(0) @binding(6) var<uniform> compact_info: vec4<u32>;  // x: tile_count, y: tile_dispatch_x, z: indirect_count, w: scan_dispatch_x
 
 const TRAIL_POINTS: u32 = 8u;
 
 var<workgroup> wg_prefix: array<u32, 64>;
 
-fn prefix(alive: bool, l: u32) -> u32 {
+fn prefix_u32(val: u32, l: u32) -> u32 {
   // Hillis-Steele inclusive prefix sum across the 64-slot workgroup.
-  wg_prefix[l] = select(0u, 1u, alive);
+  wg_prefix[l] = val;
   workgroupBarrier();
   for (var stride = 1u; stride < 64u; stride = stride << 1u) {
     var add = 0u;
@@ -48,40 +48,55 @@ fn prefix(alive: bool, l: u32) -> u32 {
 
 @compute @workgroup_size(64)
 fn count(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
-  if (wid.x >= compact_info.x) { return; }
-  let tile = compact_tiles[wid.x];
+  let tile_idx = wid.x + wid.y * compact_info.y;
+  if (tile_idx >= compact_info.x) { return; }
+  let tile = compact_tiles[tile_idx];
   let slot = tile.slot_offset + lid.x;
   var alive = false;
   if (slot < tile.count) {
     let p = particles_pool[tile.src_base + slot];
     alive = (p.pos_age.w < p.vel_life.w) && (p.misc.x > 0.0);
   }
-  prefix(alive, lid.x);
-  if (lid.x == 0u) { compact_tiles[wid.x].live_count = wg_prefix[63]; }
+  prefix_u32(select(0u, 1u, alive), lid.x);
+  if (lid.x == 0u) { compact_tiles[tile_idx].live_count = wg_prefix[63]; }
 }
 
-// One invocation per system scans counts, not particles. The separate
-// dispatch makes every tile count visible before any offset is read.
-@compute @workgroup_size(1)
-fn scan(@builtin(global_invocation_id) id: vec3<u32>) {
-  if (id.x >= compact_info.x) { return; }
-  if (id.x != compact_tiles[id.x].first_tile) { return; }
-  let tile = compact_tiles[id.x];
-  var total = 0u;
-  for (var i = tile.first_tile; i < tile.end_tile; i++) {
-    compact_tiles[i].live_offset = total;
-    total += compact_tiles[i].live_count;
+// One 64-lane workgroup per compacted system scans its tiles in parallel
+// chunks, preserving exact tile order while eliminating the single-thread stall.
+@compute @workgroup_size(64)
+fn scan(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let sys_slot = wid.x + wid.y * compact_info.w;
+  if (sys_slot >= compact_info.z) { return; }
+  let ft = atomicLoad(&indirect_args[sys_slot * 8u + 7u]);
+  if (ft == 0xffffffffu) { return; }
+  let tile = compact_tiles[ft];
+  let et = tile.end_tile;
+  let l = lid.x;
+  var running = 0u;
+  for (var base = ft; base < et; base += 64u) {
+    let idx = base + l;
+    var c = 0u;
+    if (idx < et) { c = compact_tiles[idx].live_count; }
+    let inc = prefix_u32(c, l);
+    if (idx < et) {
+      compact_tiles[idx].live_offset = running + inc - c;
+    }
+    running += wg_prefix[63];
+    workgroupBarrier();
   }
-  atomicStore(&indirect_args[tile.compact_idx * 8u + 1u], total);
-  if (tile.compact_idx2 != 0xffffffffu) {
-    atomicStore(&indirect_args[tile.compact_idx2 * 8u + 1u], total);
+  if (l == 0u) {
+    atomicStore(&indirect_args[tile.compact_idx * 8u + 1u], running);
+    if (tile.compact_idx2 != 0xffffffffu) {
+      atomicStore(&indirect_args[tile.compact_idx2 * 8u + 1u], running);
+    }
   }
 }
 
 @compute @workgroup_size(64)
 fn compact(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
-  if (wid.x >= compact_info.x) { return; }
-  let tile = compact_tiles[wid.x];
+  let tile_idx = wid.x + wid.y * compact_info.y;
+  if (tile_idx >= compact_info.x) { return; }
+  let tile = compact_tiles[tile_idx];
   let l = lid.x;
   let slot = tile.slot_offset + l;
   let valid = slot < tile.count;
@@ -91,7 +106,7 @@ fn compact(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) 
     p = particles_pool[tile.src_base + slot];
     alive = (p.pos_age.w < p.vel_life.w) && (p.misc.x > 0.0);
   }
-  let local_end = prefix(alive, l);
+  let local_end = prefix_u32(select(0u, 1u, alive), l);
   if (alive) {
     let local_idx = local_end - 1u;
     let out_slot = tile.dst_base + tile.live_offset + local_idx;

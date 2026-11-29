@@ -33,4 +33,4 @@ pub struct VfxEvent {
 }
 ```
 
-<sub>Module `vfx` line 51</sub>
+<sub>Module `vfx` line 58</sub>

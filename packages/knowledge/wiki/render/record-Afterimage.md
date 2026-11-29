@@ -50,4 +50,4 @@ pub struct Afterimage {
 }
 ```
 
-<sub>Module `render` line 3094</sub>
+<sub>Module `render` line 3105</sub>

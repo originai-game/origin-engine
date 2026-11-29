@@ -97,7 +97,13 @@ impl Particles {
             "emitter" => {
                 self.given = value.trim().parse::<f64>().ok();
             }
-            "seed" => self.seed = value.trim().parse::<f64>().unwrap_or(0.0) as u32,
+            "seed" => {
+                let seed = value.trim().parse::<f64>().unwrap_or(0.0) as u32;
+                if seed != self.seed {
+                    self.seed = seed;
+                    self.again();
+                }
+            }
             "delay" => self.delay = value.trim().parse::<f32>().unwrap_or(0.0).max(0.0),
             "restart" => {
                 let k = key(value);
@@ -140,7 +146,7 @@ impl Particles {
     /// The first line of `e` the UI does not draw, for the host's warning;
     /// `None` when all of it draws.
     pub(crate) fn undrawn(e: &ParticleEmitter) -> Option<&'static str> {
-        let checks: [(bool, &'static str); 12] = [
+        let checks: [(bool, &'static str); 14] = [
             (!matches!(e.render, ParticleRender::Billboard), "render"),
             (
                 matches!(
@@ -158,6 +164,11 @@ impl Particles {
             (!e.events.is_empty(), "events"),
             (e.effect.is_some(), "effect"),
             (e.array.is_some(), "array"),
+            (e.sheet.blend, "sheet blend"),
+            (
+                e.blend == Some(ParticleBlend::Subtractive),
+                "subtractive blend",
+            ),
             (
                 matches!(
                     e.align,
@@ -251,7 +262,7 @@ impl Particles {
                 alpha,
             ];
             let mut quad = PaintQuad {
-                rect: [x - w / 2.0, y - h / 2.0, w, h],
+                rect: [x - (0.5 + e.pivot[0]) * w, y - (0.5 - e.pivot[1]) * h, w, h],
                 clip,
                 color,
                 radius: [0.0; 4],

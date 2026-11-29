@@ -580,10 +580,14 @@ input! {
         spread: Option<f32>,
         #[schemars(range(min = 0), extend("x-og-unit" = "particles/s"))]
         rate: Option<f32>,
+        #[schemars(range(min = 0), extend("x-og-unit" = "particles/m"))]
+        rate_over_distance: Option<f32>,
         bursts: Option<Vec<Burst>>,
         #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "s"))]
         duration: Option<f32>,
         looping: Option<bool>,
+        prewarm: Option<bool>,
+        pivot: Option<[f32; 2]>,
         #[schemars(extend("x-og-unit" = "s"))]
         lifetime: Option<[f32; 2]>,
         #[schemars(extend("x-og-unit" = "m/s"))]
@@ -786,6 +790,8 @@ input! {
         strength: f32,
         #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
         radius: Option<f32>,
+        #[schemars(extend("x-og-unit" = "m/s²"))]
+        swirl: Option<f32>,
     }
 }
 #[derive(Debug, Deserialize, JsonSchema)]

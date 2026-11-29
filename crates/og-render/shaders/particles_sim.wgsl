@@ -2,13 +2,14 @@
 // one Mega-Pool (`particles_pool`, `trails_pool`, `points_pool`) and simulate
 // in merged wave dispatches (`sim_tiles`) — one dispatch per wave across every
 // system in the scene. Sub-emitters (`Birth`, `Death`, `Collision`, `Life`)
-// spawn deterministically directly into their child slabs on the GPU.
+// run a deterministic count -> scan -> emit sequence in `sub_counters` scratch
+// so slot placement and RNG match the CPU path regardless of GPU scheduling.
 // Prepended by noise.wgsl, particle_common.wgsl and scene_colliders.wgsl.
 
 struct SimDispatch {
   tile_offset: u32,
   tile_count: u32,
-  _pad0: u32,
+  dispatch_x: u32,
   _pad1: u32,
 };
 
@@ -28,15 +29,18 @@ struct EmitterSim {
   speed_v: array<vec4<f32>, 2>,
   attract: array<vec4<f32>, 4>,
   attract_r: vec4<f32>,
+  attract_swirl: vec4<f32>,      // tangential orbital acceleration per attractor
+  attract_axis: vec4<f32>,       // xyz: unit up axis for swirl
   field: vec4<f32>,              // x: 0 none, 1 curl, 2 grid; y strength; z freq/size; w scroll/cells
   field_origin: array<vec4<f32>, 2>,
   motion: vec4<f32>,             // xyz: emitter velocity, w: inherit_velocity
   air: vec4<f32>,                // xyz: carrying air, w: force_fields share
   counts: vec4<f32>,             // x: speed keys, y: attractors, z: emission share, w: die on hit
-  trail: vec4<f32>,              // x: lifetime, y: width share, z: interval, w: sample index (-1 none)
+  trail: vec4<f32>,              // x: lifetime, y: width share, z: interval, w: first sample index (-1 none)
   spawn: vec4<u32>,              // x: first (low 32), y: count, z: first % max, w: bursts
   info: vec4<u32>,               // x: max particles, y: seed, z: collider list, w: points_base (vec4 offset)
-  pool: vec4<u32>,               // x: particle_base, y: trail_base, z: grid_base (vec4 offset), w: (sub_count << 20) | sub_base_vec4 (or clear counter idx)
+  pool: vec4<u32>,               // x: particle_base, y: trail_base, z: grid_base, w: trail sample count (or clear counter idx)
+  sub_info: vec4<u32>,           // x: sub_base (in sim_tiles), y: sub_count, z: scratch_tile_base, w: scratch_slot_base
 };
 
 // Group 0: frame bindings (2 storage buffers: colliders, force_fields).
@@ -49,7 +53,8 @@ struct EmitterSim {
 
 // Group 1: pooled simulation buffers (6 storage buffers; total = 8, WebGPU Compat limit).
 @group(1) @binding(0) var<storage, read> sim_entries: array<EmitterSim>;
-// Holds SimTile entries (entry_idx, slot_offset, 0, 0) followed by packed 4-vec4 SubEmitDesc records.
+// Holds SimTile entries (entry_idx, slot_offset, tile_local_idx, 0) and SubScan jobs,
+// followed by packed 4-vec4 SubEmitDesc records.
 @group(1) @binding(1) var<storage, read> sim_tiles: array<vec4<u32>>;
 @group(1) @binding(2) var<storage, read> points_pool: array<vec4<f32>>;
 @group(1) @binding(3) var<storage, read_write> particles_pool: array<Particle>;
@@ -58,6 +63,21 @@ struct EmitterSim {
 
 const TRAIL_POINTS: u32 = 8u;
 const IMPACT_SPEED: f32 = 0.5;
+
+var<workgroup> wg_prefix: array<u32, 64>;
+
+fn sim_prefix(val: u32, l: u32) -> u32 {
+  wg_prefix[l] = val;
+  workgroupBarrier();
+  for (var stride = 1u; stride < 64u; stride = stride << 1u) {
+    var add = 0u;
+    if (l >= stride) { add = wg_prefix[l - stride]; }
+    workgroupBarrier();
+    wg_prefix[l] += add;
+    workgroupBarrier();
+  }
+  return wg_prefix[l];
+}
 
 fn rand(seed: u32, n: u32, stream: u32) -> f32 {
   return hash_unit(seed ^ pcg(n + stream * 0x9e3779b9u));
@@ -200,19 +220,29 @@ fn grid_sample(ei: u32, g: vec3<f32>) -> vec3<f32> {
   return mix(mix(x00, x10, f.y), mix(x01, x11, f.y), f.z);
 }
 
-// The attractors' pull and the field at `pos` (forces in particles.rs).
+// The attractors' pull/swirl and the field at `pos` (forces in particles.rs).
 fn forces(ei: u32, pos: vec3<f32>) -> vec3<f32> {
   var a = vec3<f32>(0.0);
   let n_att = u32(sim_entries[ei].counts.y);
+  let axis = sim_entries[ei].attract_axis.xyz;
   for (var i = 0u; i < n_att; i++) {
     let at = sim_entries[ei].attract[i];
     let d = at.xyz - pos;
     let dist = length(d);
     if (dist < 1e-4) { continue; }
     let r = sim_entries[ei].attract_r[i];
-    var f = at.w / (1.0 + dist * dist);
-    if (r > 0.0) { f = at.w * max(1.0 - dist / r, 0.0); }
-    a += d * (f / dist);
+    let falloff = select(1.0 / (1.0 + dist * dist), max(1.0 - dist / r, 0.0), r > 0.0);
+    if (at.w != 0.0) {
+      a += d * (at.w * falloff / dist);
+    }
+    let swirl = sim_entries[ei].attract_swirl[i];
+    if (swirl != 0.0) {
+      let tangent = cross(axis, d);
+      let tlen = length(tangent);
+      if (tlen > 1e-4) {
+        a += tangent * (swirl * falloff / tlen);
+      }
+    }
   }
   let fld = sim_entries[ei].field;
   let kind = u32(fld.x);
@@ -363,7 +393,7 @@ fn integrate(ei: u32, p: Particle) -> StepOut {
 }
 
 // ---------------------------------------------------------------------------
-// GPU sub-emitters (`Birth`, `Death`, `Collision`, `Life`).
+// Deterministic GPU sub-emitters (`Birth`, `Death`, `Collision`, `Life`).
 // Each sub-emitter record occupies 4 vec4<u32> elements in `sim_tiles`:
 //   d0: (child_entry_idx, counter_idx, trigger, count_or_burst_count)
 //   d1: bitcast f32 (inherit_vel, rate, duration, looping)
@@ -405,144 +435,235 @@ fn child_spawned_before(d1: vec4<f32>, b0: vec4<f32>, b1: vec4<f32>, nb: u32, el
   return continuous + bursts;
 }
 
-fn spawn_child_one(child_ei: u32, counter_idx: u32, at: vec3<f32>, inherited: vec3<f32>, n_hash: u32) {
+// Computes how many children this slot emits for sub-emitter `sk`.
+fn sub_emit_count(
+  ei: u32,
+  sk: u32,
+  a0: f32,
+  a1: f32,
+  born: bool,
+  died: bool,
+  collided: bool,
+) -> u32 {
+  let base = sim_entries[ei].sub_info.x + sk * 4u;
+  let d0 = sim_tiles[base];
+  let trigger = d0.z;
+  let count = d0.w;
+  if (trigger == 3u) {
+    let d1 = bitcast<vec4<f32>>(sim_tiles[base + 1u]);
+    let b0 = bitcast<vec4<f32>>(sim_tiles[base + 2u]);
+    let b1 = bitcast<vec4<f32>>(sim_tiles[base + 3u]);
+    let s0 = child_spawned_before(d1, b0, b1, count, a0);
+    let s1 = child_spawned_before(d1, b0, b1, count, a1);
+    return select(0u, s1 - s0, s1 > s0);
+  }
+  let fire = ((trigger == 0u) && born) || ((trigger == 1u) && died) || ((trigger == 2u) && collided);
+  return select(0u, count, fire);
+}
+
+// Writes child particle `n` deterministically into `cbase + (n % cmax)`,
+// matching CPU `spawn_child`'s sequential `c.born` RNG and ring placement.
+fn spawn_child_at(child_ei: u32, n: u32, at: vec3<f32>, inherited: vec3<f32>) {
   let cmax = max(sim_entries[child_ei].info.x, 1u);
   let cseed = sim_entries[child_ei].info.y;
   let cbase = sim_entries[child_ei].pool.x;
   let r0 = sim_entries[child_ei].ranges0;
   let r1 = sim_entries[child_ei].ranges1;
   let r2 = sim_entries[child_ei].ranges2;
-  let life = max(mix(r0.x, r0.y, rand(cseed, n_hash, 0u)), 1e-3);
-  let speed = mix(r0.z, r0.w, rand(cseed, n_hash, 1u));
-  let size = mix(r1.x, r1.y, rand(cseed, n_hash, 2u));
-  let rot = mix(r1.z, r1.w, rand(cseed, n_hash, 3u));
-  let spin = mix(r2.x, r2.y, rand(cseed, n_hash, 4u));
-  let s = shape_sample(child_ei, vec4<f32>(rand(cseed, n_hash, 6u), rand(cseed, n_hash, 7u), rand(cseed, n_hash, 8u), rand(cseed, n_hash, 11u)));
+  let life = max(mix(r0.x, r0.y, rand(cseed, n, 0u)), 1e-3);
+  let speed = mix(r0.z, r0.w, rand(cseed, n, 1u));
+  let size = mix(r1.x, r1.y, rand(cseed, n, 2u));
+  let rot = mix(r1.z, r1.w, rand(cseed, n, 3u));
+  let spin = mix(r2.x, r2.y, rand(cseed, n, 4u));
+  let s = shape_sample(child_ei, vec4<f32>(rand(cseed, n, 6u), rand(cseed, n, 7u), rand(cseed, n, 8u), rand(cseed, n, 11u)));
   var dir = s.dir;
   let spread = sim_entries[child_ei].shape2.w;
-  if (spread > 0.0) { dir = cone_dir(dir, spread, rand(cseed, n_hash, 9u), rand(cseed, n_hash, 10u)); }
+  if (spread > 0.0) { dir = cone_dir(dir, spread, rand(cseed, n, 9u), rand(cseed, n, 10u)); }
   var age = 0.0;
-  if (rand(cseed, n_hash, 15u) >= sim_entries[child_ei].counts.z) { age = life; }
+  if (rand(cseed, n, 15u) >= sim_entries[child_ei].counts.z) { age = life; }
   var cp: Particle;
   cp.pos_age = vec4<f32>(at + s.pos, age);
   cp.vel_life = vec4<f32>(dir * speed + inherited, life);
-  cp.misc = vec4<f32>(size, rot, spin, rand(cseed, n_hash, 5u));
-  let ring_n = atomicAdd(&sub_counters[counter_idx], 1u);
-  particles_pool[cbase + (ring_n % cmax)] = cp;
-}
-
-fn emit_sub_events(
-  ei: u32,
-  p: Particle,
-  pid: u32,
-  a0: f32,
-  a1: f32,
-  born: bool,
-  died: bool,
-  collided: bool,
-) {
-  let sub_meta = sim_entries[ei].pool.w;
-  let sub_count = sub_meta >> 20u;
-  if (sub_count == 0u) { return; }
-  let sub_base = sub_meta & 0xfffffu;
-  var at = p.pos_age.xyz;
-  var vel = p.vel_life.xyz;
-  if (sim_entries[ei].ranges2.z > 0.5) {
-    at = (sim_entries[ei].transform * vec4<f32>(at, 1.0)).xyz;
-    vel = (sim_entries[ei].transform * vec4<f32>(vel, 0.0)).xyz;
-  }
-  for (var sk = 0u; sk < sub_count; sk++) {
-    let base = sub_base + sk * 4u;
-    let d0 = sim_tiles[base];
-    let child_ei = d0.x;
-    let counter_idx = d0.y;
-    let trigger = d0.z;
-    let count = d0.w;
-    let d1 = bitcast<vec4<f32>>(sim_tiles[base + 1u]);
-    let inherited = vel * d1.x;
-    let cmax = max(sim_entries[child_ei].info.x, 1u);
-    if (trigger == 3u) {
-      let b0 = bitcast<vec4<f32>>(sim_tiles[base + 2u]);
-      let b1 = bitcast<vec4<f32>>(sim_tiles[base + 3u]);
-      let s0 = child_spawned_before(d1, b0, b1, count, a0);
-      let s1 = child_spawned_before(d1, b0, b1, count, a1);
-      let n_emit = min(s1 - s0, cmax);
-      for (var em = 0u; em < n_emit; em++) {
-        let ord = s0 + em;
-        let n_hash = pcg(pid ^ pcg(ord + 1u) ^ pcg(sk * 0x9e3779b9u + 7u));
-        spawn_child_one(child_ei, counter_idx, at, inherited, n_hash);
-      }
-    } else {
-      let fire = ((trigger == 0u) && born) || ((trigger == 1u) && died) || ((trigger == 2u) && collided);
-      if (fire) {
-        let n_emit = min(count, cmax);
-        let tick_hash = bitcast<u32>(sim_entries[ei].noise.w);
-        for (var em = 0u; em < n_emit; em++) {
-          let n_hash = pcg(pid ^ pcg(tick_hash + em + 1u) ^ pcg(sk * 0x9e3779b9u + trigger * 17u));
-          spawn_child_one(child_ei, counter_idx, at, inherited, n_hash);
-        }
-      }
-    }
-  }
+  cp.misc = vec4<f32>(size, rot, spin, rand(cseed, n, 5u));
+  particles_pool[cbase + (n % cmax)] = cp;
 }
 
 @compute @workgroup_size(64)
 fn simulate(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
-  if (wid.x >= dispatch.tile_count) { return; }
-  let tile = sim_tiles[dispatch.tile_offset + wid.x];
+  let tile_idx = wid.x + wid.y * dispatch.dispatch_x;
+  if (tile_idx >= dispatch.tile_count) { return; }
+  let tile = sim_tiles[dispatch.tile_offset + tile_idx];
   let ei = tile.x;
   let slot = tile.y + lid.x;
   let max_particles = sim_entries[ei].info.x;
-  if (slot >= max_particles) { return; }
-  let p_idx = sim_entries[ei].pool.x + slot;
-  let count = sim_entries[ei].spawn.y;
-  let off = (slot + max_particles - sim_entries[ei].spawn.z) % max_particles;
-  let trails = sim_entries[ei].trail.x > 0.0;
-  let t_base = sim_entries[ei].pool.y;
-  if (off < count) {
-    let k = off + ((count - 1u - off) / max_particles) * max_particles;
-    let pid = sim_entries[ei].spawn.x + k;
-    let p = spawn(ei, pid, k);
-    particles_pool[p_idx] = p;
-    let alive = p.pos_age.w < p.vel_life.w;
-    if (trails && alive) {
-      for (var i = 0u; i < TRAIL_POINTS; i++) {
-        trails_pool[(t_base + slot) * TRAIL_POINTS + i] = vec4<f32>(p.pos_age.xyz, 0.0);
+  let sub_count = sim_entries[ei].sub_info.y;
+  var emit_counts = array<u32, 4>(0u, 0u, 0u, 0u);
+
+  if (slot < max_particles) {
+    let p_idx = sim_entries[ei].pool.x + slot;
+    let count = sim_entries[ei].spawn.y;
+    let off = (slot + max_particles - sim_entries[ei].spawn.z) % max_particles;
+    let trails = sim_entries[ei].trail.x > 0.0;
+    let t_base = sim_entries[ei].pool.y;
+    if (off < count) {
+      let k = off + ((count - 1u - off) / max_particles) * max_particles;
+      let pid = sim_entries[ei].spawn.x + k;
+      let p = spawn(ei, pid, k);
+      particles_pool[p_idx] = p;
+      let alive = p.pos_age.w < p.vel_life.w;
+      if (trails && alive) {
+        for (var i = 0u; i < TRAIL_POINTS; i++) {
+          trails_pool[(t_base + slot) * TRAIL_POINTS + i] = vec4<f32>(p.pos_age.xyz, 0.0);
+        }
+      }
+      if (alive && sub_count > 0u) {
+        let a1 = min(p.pos_age.w, p.vel_life.w);
+        for (var sk = 0u; sk < sub_count; sk++) {
+          emit_counts[sk] = sub_emit_count(ei, sk, 0.0, a1, true, false, false);
+        }
+      }
+    } else {
+      let p = particles_pool[p_idx];
+      if (p.pos_age.w < p.vel_life.w) {
+        let before_age = p.pos_age.w;
+        let before_pos = p.pos_age.xyz;
+        let res = integrate(ei, p);
+        let q = res.p;
+        particles_pool[p_idx] = q;
+        let alive = q.pos_age.w < q.vel_life.w;
+        let t_count = sim_entries[ei].pool.w;
+        if (trails && (sim_entries[ei].trail.w >= 0.0) && (t_count > 0u) && alive) {
+          let first_idx = u32(sim_entries[ei].trail.w);
+          for (var s = 0u; s < t_count; s++) {
+            let frac = f32(s + 1u) / f32(t_count);
+            let pt = mix(before_pos, q.pos_age.xyz, frac);
+            trails_pool[(t_base + slot) * TRAIL_POINTS + ((first_idx + s) % TRAIL_POINTS)] = vec4<f32>(pt, 0.0);
+          }
+        }
+        if (sub_count > 0u) {
+          let a1 = min(q.pos_age.w, q.vel_life.w);
+          let a0 = min(before_age, a1);
+          for (var sk = 0u; sk < sub_count; sk++) {
+            emit_counts[sk] = sub_emit_count(ei, sk, a0, a1, false, !alive, res.impact);
+          }
+        }
       }
     }
-    if (alive && ((sim_entries[ei].pool.w >> 20u) != 0u)) {
-      let a1 = min(p.pos_age.w, p.vel_life.w);
-      emit_sub_events(ei, p, pid, 0.0, a1, true, false, false);
-    }
-    return;
   }
-  let p = particles_pool[p_idx];
-  if (p.pos_age.w < p.vel_life.w) {
-    let before_age = p.pos_age.w;
-    let res = integrate(ei, p);
-    let q = res.p;
-    particles_pool[p_idx] = q;
-    let alive = q.pos_age.w < q.vel_life.w;
-    if (trails && (sim_entries[ei].trail.w >= 0.0) && alive) {
-      trails_pool[(t_base + slot) * TRAIL_POINTS + u32(sim_entries[ei].trail.w)] = vec4<f32>(q.pos_age.xyz, 0.0);
-    }
-    if ((sim_entries[ei].pool.w >> 20u) != 0u) {
-      let first_m = sim_entries[ei].spawn.z;
-      let last_m = (first_m + max_particles - 1u) % max_particles;
-      let back = (last_m + max_particles - slot) % max_particles;
-      let pid = sim_entries[ei].spawn.x - 1u - back;
-      let a1 = min(q.pos_age.w, q.vel_life.w);
-      let a0 = min(before_age, a1);
-      emit_sub_events(ei, q, pid, a0, a1, false, !alive, res.impact);
+
+  // Uniform across the workgroup: record per-slot counts and per-tile sums
+  // into `sub_counters` scratch for deterministic prefix-summed emission.
+  if (sub_count > 0u) {
+    let tile_local = tile.z;
+    let num_tiles = (max_particles + 63u) / 64u;
+    let tile_base = sim_entries[ei].sub_info.z;
+    let slot_base = sim_entries[ei].sub_info.w;
+    for (var sk = 0u; sk < sub_count; sk++) {
+      let c = emit_counts[sk];
+      if (slot < max_particles) {
+        atomicStore(&sub_counters[slot_base + sk * max_particles + slot], c);
+      }
+      sim_prefix(c, lid.x);
+      if (lid.x == 0u) {
+        atomicStore(&sub_counters[tile_base + sk * num_tiles + tile_local], wg_prefix[63]);
+      }
+      workgroupBarrier();
     }
   }
 }
 
-// Empties every slot of reset systems (and resets any child's atomic counter).
+// Stage 2 of deterministic GPU sub-emitters: one 64-lane workgroup per
+// (parent, child) prefix-sums tile counts and advances the child's running counter.
+@compute @workgroup_size(64)
+fn sub_scan(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let job_idx = wid.x + wid.y * dispatch.dispatch_x;
+  if (job_idx >= dispatch.tile_count) { return; }
+  let job = sim_tiles[dispatch.tile_offset + job_idx];
+  let parent_ei = job.x;
+  let sk = job.y;
+  let num_tiles = job.z;
+  let sub_base = sim_entries[parent_ei].sub_info.x;
+  let counter_idx = sim_tiles[sub_base + sk * 4u].y;
+  let tile_sum_base = sim_entries[parent_ei].sub_info.z + sk * num_tiles;
+  let base_born = atomicLoad(&sub_counters[counter_idx]);
+  let l = lid.x;
+  var running = 0u;
+  for (var base = 0u; base < num_tiles; base += 64u) {
+    let idx = base + l;
+    var c = 0u;
+    if (idx < num_tiles) { c = atomicLoad(&sub_counters[tile_sum_base + idx]); }
+    let inc = sim_prefix(c, l);
+    if (idx < num_tiles) {
+      atomicStore(&sub_counters[tile_sum_base + idx], base_born + running + inc - c);
+    }
+    running += wg_prefix[63];
+    workgroupBarrier();
+  }
+  if (l == 0u) {
+    atomicStore(&sub_counters[counter_idx], base_born + running);
+  }
+}
+
+// Stage 3 of deterministic GPU sub-emitters: spawns each slot's children into
+// strictly unique ring indices (skipping any overwritten prefix when wrapping).
+@compute @workgroup_size(64)
+fn sub_emit(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
+  let tile_idx = wid.x + wid.y * dispatch.dispatch_x;
+  if (tile_idx >= dispatch.tile_count) { return; }
+  let tile = sim_tiles[dispatch.tile_offset + tile_idx];
+  let ei = tile.x;
+  let slot = tile.y + lid.x;
+  let tile_local = tile.z;
+  let max_particles = sim_entries[ei].info.x;
+  let sub_count = sim_entries[ei].sub_info.y;
+  let sub_base = sim_entries[ei].sub_info.x;
+  let num_tiles = (max_particles + 63u) / 64u;
+  let tile_base = sim_entries[ei].sub_info.z;
+  let slot_base = sim_entries[ei].sub_info.w;
+  var at = vec3<f32>(0.0);
+  var vel = vec3<f32>(0.0);
+  if (slot < max_particles) {
+    let p = particles_pool[sim_entries[ei].pool.x + slot];
+    at = p.pos_age.xyz;
+    vel = p.vel_life.xyz;
+    if (sim_entries[ei].ranges2.z > 0.5) {
+      at = (sim_entries[ei].transform * vec4<f32>(at, 1.0)).xyz;
+      vel = (sim_entries[ei].transform * vec4<f32>(vel, 0.0)).xyz;
+    }
+  }
+  for (var sk = 0u; sk < sub_count; sk++) {
+    let d0 = sim_tiles[sub_base + sk * 4u];
+    let child_ei = d0.x;
+    let counter_idx = d0.y;
+    var my_count = 0u;
+    if (slot < max_particles) {
+      my_count = atomicLoad(&sub_counters[slot_base + sk * max_particles + slot]);
+    }
+    let inc = sim_prefix(my_count, lid.x);
+    let my_local_off = inc - my_count;
+    let tile_base_n = atomicLoad(&sub_counters[tile_base + sk * num_tiles + tile_local]);
+    let end_born = atomicLoad(&sub_counters[counter_idx]);
+    if (slot < max_particles && my_count > 0u) {
+      let d1 = bitcast<vec4<f32>>(sim_tiles[sub_base + sk * 4u + 1u]);
+      let inherited = vel * d1.x;
+      let cmax = max(sim_entries[child_ei].info.x, 1u);
+      let my_start = tile_base_n + my_local_off;
+      let dist_from_end = end_born - my_start;
+      let first_em = select(0u, dist_from_end - cmax, dist_from_end > cmax);
+      for (var em = first_em; em < my_count; em++) {
+        spawn_child_at(child_ei, my_start + em, at, inherited);
+      }
+    }
+    workgroupBarrier();
+  }
+}
+
+// Empties every slot of reset systems (and resets any child's running counter).
 @compute @workgroup_size(64)
 fn clear(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
-  if (wid.x >= dispatch.tile_count) { return; }
-  let tile = sim_tiles[dispatch.tile_offset + wid.x];
+  let tile_idx = wid.x + wid.y * dispatch.dispatch_x;
+  if (tile_idx >= dispatch.tile_count) { return; }
+  let tile = sim_tiles[dispatch.tile_offset + tile_idx];
   let ei = tile.x;
   let slot = tile.y + lid.x;
   let max_particles = sim_entries[ei].info.x;
@@ -560,8 +681,9 @@ fn clear(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) li
 // Moves every slot by the entry's translation (a move of the render origin).
 @compute @workgroup_size(64)
 fn shift(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_id) lid: vec3<u32>) {
-  if (wid.x >= dispatch.tile_count) { return; }
-  let tile = sim_tiles[dispatch.tile_offset + wid.x];
+  let tile_idx = wid.x + wid.y * dispatch.dispatch_x;
+  if (tile_idx >= dispatch.tile_count) { return; }
+  let tile = sim_tiles[dispatch.tile_offset + tile_idx];
   let ei = tile.x;
   let slot = tile.y + lid.x;
   let max_particles = sim_entries[ei].info.x;

@@ -256,4 +256,4 @@ pub struct Sprite {
 }
 ```
 
-<sub>Module `render` line 2956</sub>
+<sub>Module `render` line 2967</sub>

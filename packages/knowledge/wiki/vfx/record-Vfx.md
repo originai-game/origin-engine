@@ -21,7 +21,9 @@ Token `og.Vfx`, registered under the schema name `og.Vfx`; its value type is `Vf
 | `hue` | `number` | `0` | — | `rad` | — | Turns the hue of everything it draws, about the grey axis after its tint: the same fire blue for ice (about 3.1) or green for poison; white, grey and black stay. Trails', beams' and decals' textures keep their colours. |
 | `params` | `readonly number[]` | `[]` | — | — | a list of at most 4 `f32` (`List.f32.4`): reads a frozen copy, writes a whole array | Its values of the effect's `param` lines, in the order declared (og.vfx.info's params); past the list's length a param's default. Elements read them with `when` and `amount` (file:vfx): one file, a critical hit or a weaker cast. |
 | `despawn` | `boolean` | `true` | — | — | — | Despawn the entity on the tick after a non-looping effect ends. |
+| `layers` | `number` | `1` | — | — | — | Three.js layers, as Mesh.layers: its emitters and effect meshes are drawn by cameras whose masks share a bit with it. |
 | `ran` | `number` | `4294967295` | — | `tick` | read only | Written by og.vfx: the last tick it ran this effect through (its events, shakes and sounds up to there are sent). Writing startTick again plays it from the start. |
+| `elapsed` | `number` | `0` | — | `s` | read only | Written by og.vfx: scaled seconds elapsed since startTick (advances with the entity's og.TimeGroup). |
 
 ```rust
 /// Plays a composed effect at the entity's MatrixWorld from startTick (og.vfx.spawn makes one in a call).
@@ -55,11 +57,18 @@ pub struct Vfx {
     /// Despawn the entity on the tick after a non-looping effect ends.
     #[og::default(true)]
     pub despawn: bool,
+    /// Three.js layers, as Mesh.layers: its emitters and effect meshes are drawn by cameras whose masks share a bit with it.
+    #[og::default(1)]
+    pub layers: u32,
     /// Written by og.vfx: the last tick it ran this effect through (its events, shakes and sounds up to there are sent). Writing startTick again plays it from the start.
     #[og::default(4294967295)]
     #[og::unit(tick)]
     #[og::readonly]
     pub ran: u32,
+    /// Written by og.vfx: scaled seconds elapsed since startTick (advances with the entity's og.TimeGroup).
+    #[og::unit(s)]
+    #[og::readonly]
+    pub elapsed: f32,
 }
 ```
 

@@ -2002,6 +2002,25 @@
           "name": "layers",
           "column": "u32",
           "default": 1
+        },
+        {
+          "name": "tint",
+          "column": "Color",
+          "default": {
+            "r": 1,
+            "g": 1,
+            "b": 1
+          }
+        },
+        {
+          "name": "emission",
+          "column": "f32",
+          "default": 1
+        },
+        {
+          "name": "hue",
+          "column": "f32",
+          "default": 0
         }
       ]
     },
@@ -9551,9 +9570,20 @@
           "default": true
         },
         {
+          "name": "layers",
+          "column": "u32",
+          "default": 1
+        },
+        {
           "name": "ran",
           "column": "u32",
           "default": 4294967295,
+          "readonly": true
+        },
+        {
+          "name": "elapsed",
+          "column": "f32",
+          "default": 0,
           "readonly": true
         }
       ]

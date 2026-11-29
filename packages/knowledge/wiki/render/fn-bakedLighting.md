@@ -29,4 +29,4 @@ pub fn bakedLighting(
 }
 ```
 
-<sub>Module `render` line 4981</sub>
+<sub>Module `render` line 4992</sub>

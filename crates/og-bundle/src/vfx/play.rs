@@ -233,6 +233,17 @@ impl Vfx {
         !self.looping && tick >= start && tick - start >= self.length_ticks(rate)
     }
 
+    /// Whether a non-looping instance is over after advancing to `next_elapsed`
+    /// scaled seconds at tick rate `rate`.
+    pub fn ended_at(&self, next_elapsed: f32, rate: f32) -> bool {
+        if self.looping {
+            return false;
+        }
+        let len = self.length_ticks(rate);
+        let hi = (f64::from(next_elapsed) * f64::from(rate) - 1e-3).floor() as i64;
+        hi >= 0 && (hi as u64) >= len
+    }
+
     /// The first tick a step at `tick` runs for an instance that last ran
     /// through `ran`: the tick after it (the start for one that never ran,
     /// or whose start was written again), at most one cycle back. None
@@ -251,6 +262,29 @@ impl Vfx {
             _ => start,
         };
         Some(from.max(tick.saturating_sub(self.length_ticks(rate))))
+    }
+
+    /// What an instance cues while advancing from `prev_elapsed` to
+    /// `next_elapsed` scaled seconds (respecting `og.TimeGroup`), at world tick
+    /// rate `rate`. Partitions all integer cue ticks without gaps or duplicates.
+    pub fn cues_timed(
+        &self,
+        seed: u32,
+        values: &[f32; MAX_PARAMS],
+        prev_elapsed: f32,
+        next_elapsed: f32,
+        rate: f32,
+        clips: &[f32],
+    ) -> Vec<VfxCue<'_>> {
+        let lo = (f64::from(prev_elapsed) * f64::from(rate) - 1e-3).floor() as i64 + 1;
+        let hi = (f64::from(next_elapsed) * f64::from(rate) - 1e-3).floor() as i64;
+        let lo = lo.max(0);
+        if hi < lo {
+            return Vec::new();
+        }
+        let len = self.length_ticks(rate);
+        let lo = (lo as u64).max((hi as u64).saturating_sub(len));
+        self.cues(seed, values, 0, lo..=(hi as u64), rate, clips)
     }
 
     /// What an instance cues on the ticks `run`: its events in
@@ -315,11 +349,40 @@ impl Vfx {
     /// What an instance started at `start` draws at `tick`, in file order:
     /// each element inside its window, placed by the instance.
     pub fn draws(&self, at: &VfxInstance, start: u64, tick: u64, rate: f32) -> Vec<VfxDraw> {
-        let Some(cycle) = self.cycle_start(start, tick, rate) else {
+        if tick < start {
             return Vec::new();
+        }
+        let elapsed = (tick - start) as f32 / rate;
+        self.draws_at(at, elapsed, start, rate).2
+    }
+
+    /// What an instance draws at `elapsed` scaled seconds into playback,
+    /// returning `(cycle_num, t_in_cycle, draws)`.
+    pub fn draws_at(
+        &self,
+        at: &VfxInstance,
+        elapsed: f32,
+        start: u64,
+        rate: f32,
+    ) -> (u64, f32, Vec<VfxDraw>) {
+        if !elapsed.is_finite() || elapsed < 0.0 {
+            return (0, 0.0, Vec::new());
+        }
+        let len = self.length_ticks(rate);
+        let cycle_len = len as f64 / f64::from(rate);
+        let eps = 1e-4 / f64::from(rate);
+        let (cycle_num, t) = if self.looping {
+            let n = ((f64::from(elapsed) + eps) / cycle_len).floor().max(0.0) as u64;
+            let rem = (f64::from(elapsed) - n as f64 * cycle_len).max(0.0) as f32;
+            (n, rem)
+        } else {
+            if f64::from(elapsed) > cycle_len + eps {
+                return (0, 0.0, Vec::new());
+            }
+            (0, elapsed)
         };
+        let cycle = start + cycle_num * len;
         let (seed, scale, tint, hue, m) = (at.seed, at.scale, at.tint, at.hue, at.transform);
-        let t = (tick - cycle) as f32 / rate;
         let mut out = Vec::new();
         for (i, el) in self.elements.iter().enumerate() {
             let te = t - el.at;
@@ -482,6 +545,6 @@ impl Vfx {
                 kind,
             });
         }
-        out
+        (cycle_num, t, out)
     }
 }

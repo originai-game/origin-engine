@@ -65,12 +65,46 @@ pub struct ParticleClock {
     pub tick: u64,
     pub time: f64,
     pub scale: f32,
+    /// The `start_tick` this clock belongs to; changing `start_tick` resets it.
+    pub start_tick: u64,
+    /// Cached `(stop_tick, emitter_time)` once the system reaches `stop_tick`,
+    /// so later `time_scale` changes never shift when emission stopped.
+    pub stop: Option<(u64, f64)>,
+    /// Cumulative world distance moved while actively emitting since
+    /// `start_tick` (drives [`ParticleEmitter::rate_over_distance`]).
+    pub distance: f64,
 }
 
 impl ParticleClock {
+    /// A fresh clock anchored at `start_tick` with any looping prewarm offset.
+    pub fn at_start(e: &ParticleEmitter, start_tick: u64, scale: f32) -> Self {
+        ParticleClock {
+            tick: start_tick,
+            time: prewarm_seconds(e),
+            scale,
+            start_tick,
+            stop: None,
+            distance: 0.0,
+        }
+    }
+
     /// Seconds of the system's time at the start of `tick`.
     pub fn at(&self, tick: u64, dt: f64) -> f64 {
         self.time + tick.saturating_sub(self.tick) as f64 * (dt * f64::from(self.scale))
+    }
+
+    /// Seconds of emitter time at `stop_tick` (or infinity without one),
+    /// preferring the latched time once `stop_tick` was reached.
+    pub fn stop_time(&self, stop_tick: Option<u64>, start_tick: u64, dt: f64) -> f64 {
+        let Some(s) = stop_tick.map(|s| s.max(start_tick)) else {
+            return f64::INFINITY;
+        };
+        if let Some((saved, t)) = self.stop
+            && saved == s
+        {
+            return t;
+        }
+        self.at(s, dt)
     }
 }
 
@@ -83,6 +117,8 @@ pub struct ParticleTick {
     pub start_tick: u64,
     pub stop_tick: Option<u64>,
     pub time_scale: f32,
+    pub air: Vec3,
+    pub emission: f32,
     /// The system's clock as stepping one tick at a time leaves it.
     pub clock: ParticleClock,
 }
@@ -103,8 +139,8 @@ pub struct ParticleHistory {
 impl ParticleHistory {
     /// Records `sys` at its tick: its clock follows the tick before's as a
     /// tick-by-tick step would (re-anchored where the scale changes, from
-    /// the start tick after a gap), and ticks no live particle can come
-    /// from any more are dropped. The same tick again replaces it (a held
+    /// the start tick after a gap or restart), and ticks no live particle can
+    /// come from any more are dropped. The same tick again replaces it (a held
     /// clock).
     pub fn record(&mut self, e: &ParticleEmitter, sys: &ParticleSystem, tick_rate: f32) {
         let scale = time_scale(sys);
@@ -114,15 +150,20 @@ impl ParticleHistory {
         while self.ticks.back().is_some_and(|t| t.tick >= sys.tick) {
             self.ticks.pop_back();
         }
-        let clock = match self.ticks.back() {
-            Some(t) if t.tick + 1 == sys.tick => next_clock(t.clock, sys.tick, scale, dt),
+        let clock = match self.ticks.back().copied() {
+            Some(t) if t.tick + 1 == sys.tick && t.start_tick == sys.start_tick => {
+                advance_clock(e, t.clock, sys, sys.tick, dt, Some(t.transform))
+            }
             _ => {
                 self.ticks.clear();
-                ParticleClock {
-                    tick: sys.start_tick,
-                    time: 0.0,
-                    scale,
-                }
+                advance_clock(
+                    e,
+                    ParticleClock::at_start(e, sys.start_tick, scale),
+                    sys,
+                    sys.tick,
+                    dt,
+                    None,
+                )
             }
         };
         self.ticks.push_back(ParticleTick {
@@ -131,6 +172,8 @@ impl ParticleHistory {
             start_tick: sys.start_tick,
             stop_tick: sys.stop_tick,
             time_scale: scale,
+            air: sys.air,
+            emission: sys.emission,
             clock,
         });
         let window = window(e, scale, tick_rate);
@@ -175,18 +218,60 @@ pub fn time_scale(sys: &ParticleSystem) -> f32 {
     }
 }
 
-/// The clock of tick `tick` after `clock` stepped the tick before: the same
-/// clock, or re-anchored at `tick` where the scale changes.
-pub(crate) fn next_clock(clock: ParticleClock, tick: u64, scale: f32, dt: f64) -> ParticleClock {
-    if clock.scale == scale {
+/// Advances `clock` from the tick before `tick` to `tick`: restarts cleanly
+/// on `start_tick` changes, stays anchored at `start_tick` while delayed,
+/// re-anchors on `time_scale` changes, latches `stop_tick`, and accumulates
+/// world distance moved while emitting for `rate_over_distance`.
+pub(crate) fn advance_clock(
+    e: &ParticleEmitter,
+    clock: ParticleClock,
+    sys: &ParticleSystem,
+    tick: u64,
+    dt: f64,
+    prev_transform: Option<Mat4>,
+) -> ParticleClock {
+    let scale = time_scale(sys);
+    if clock.start_tick != sys.start_tick || tick < sys.start_tick {
+        return ParticleClock::at_start(e, sys.start_tick, scale);
+    }
+    let mut next = if tick == sys.start_tick {
+        ParticleClock::at_start(e, sys.start_tick, scale)
+    } else if clock.scale == scale {
         clock
     } else {
         ParticleClock {
             tick,
             time: clock.at(tick, dt),
             scale,
+            start_tick: clock.start_tick,
+            stop: clock.stop,
+            distance: clock.distance,
+        }
+    };
+    next.stop = match sys.stop_tick.map(|s| s.max(sys.start_tick)) {
+        None => None,
+        Some(s) => match next.stop {
+            Some((saved, t)) if saved == s => Some((saved, t)),
+            _ if tick >= s => Some((s, next.at(s, dt))),
+            _ => None,
+        },
+    };
+    if e.rate_over_distance > 0.0
+        && scale > 0.0
+        && let Some(pm) = prev_transform
+    {
+        let stop_tick = sys.stop_tick.map(|s| s.max(sys.start_tick));
+        let stopped = stop_tick.is_some_and(|s| tick >= s);
+        let duration = (e.duration.max(0.0) as f64).max(1e-6);
+        let t0 = next.at(tick, dt);
+        if !stopped && (e.looping || t0 < duration) {
+            let delta = (sys.transform.w_axis - pm.w_axis).truncate().length();
+            if delta.is_finite() {
+                next.distance += f64::from(delta);
+            }
         }
     }
+    next
 }
 
 /// A lifetime in ticks at `scale` (slowed particles live more ticks),

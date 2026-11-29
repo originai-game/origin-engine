@@ -20309,7 +20309,7 @@
     "TimeGroup": {
       "x-og-kind": "component",
       "x-og-module": "time",
-      "description": "Which time group the entity is in (0 to 15): its animation (og.anim, flipbooks, 2D skeletons), its scaled tweens and its og.nav agent advance by scaledDt times og.time.setGroupScale's scale for the group, and its og.ParticleSystem's particles spawn, age and move at the group's scale alone (they follow neither the global scale nor hit stop). Physics stays on the global scale: a body in a slowed group falls at the world's pace. An entity without one is at the global pace.",
+      "description": "Which time group the entity is in (0 to 15): its animation (og.anim, flipbooks, 2D skeletons), its scaled tweens and its og.nav agent advance by scaledDt times og.time.setGroupScale's scale for the group, and its og.ParticleSystem's particles and og.Vfx effects spawn, age and advance at the group's scale alone (they follow neither the global scale nor hit stop). Physics stays on the global scale: a body in a slowed group falls at the world's pace. An entity without one is at the global pace.",
       "type": "object",
       "properties": {
         "group": {
@@ -36954,6 +36954,28 @@
           "maximum": 4294967295,
           "description": "Three.js layers, as Mesh.layers: its particles (billboards and 2D sprite particles alike) are drawn by the cameras whose masks share a bit with it (og.Camera, og.CameraView, og.Mirror).",
           "default": 1
+        },
+        "tint": {
+          "$ref": "#/$defs/Color",
+          "description": "Multiplies the colour of the system's particles (linear; above 1 brightens).",
+          "default": {
+            "r": 1,
+            "g": 1,
+            "b": 1
+          }
+        },
+        "emission": {
+          "type": "number",
+          "description": "The share of the emitter's particles that are born (0 to 1): 0 pauses new spawns while living particles play out.",
+          "default": 1,
+          "minimum": 0,
+          "maximum": 1
+        },
+        "hue": {
+          "type": "number",
+          "description": "Turns the hue of the system's particles about the grey axis after `tint`: the same fire blue for ice (~3.1) or green for poison.",
+          "default": 0,
+          "x-og-unit": "rad"
         }
       },
       "additionalProperties": false
@@ -70344,6 +70366,13 @@
           "description": "Despawn the entity on the tick after a non-looping effect ends.",
           "default": true
         },
+        "layers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Three.js layers, as Mesh.layers: its emitters and effect meshes are drawn by cameras whose masks share a bit with it.",
+          "default": 1
+        },
         "ran": {
           "type": "integer",
           "minimum": 0,
@@ -70351,6 +70380,13 @@
           "description": "Written by og.vfx: the last tick it ran this effect through (its events, shakes and sounds up to there are sent). Writing startTick again plays it from the start.",
           "default": 4294967295,
           "x-og-unit": "tick",
+          "readOnly": true
+        },
+        "elapsed": {
+          "type": "number",
+          "description": "Written by og.vfx: scaled seconds elapsed since startTick (advances with the entity's og.TimeGroup).",
+          "default": 0,
+          "x-og-unit": "s",
           "readOnly": true
         }
       },
@@ -70480,6 +70516,13 @@
           "default": 0,
           "minimum": 0,
           "x-og-unit": "s"
+        },
+        "layers": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "Three.js layer mask (og.Vfx.layers).",
+          "default": 1
         }
       },
       "additionalProperties": false

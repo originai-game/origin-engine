@@ -1,0 +1,444 @@
+//! Determinism and contract tests for particle clock, scheduling, simulation,
+//! colliders, attractors, trails, and conical ring geometry.
+
+use glam::{Mat4, Vec3};
+use og_env::force::Forces;
+use og_render_data::{
+    Attractor, Burst, CpuParticles, Curve, EffectRing, EmitterHandle, ParticleClock,
+    ParticleCollision, ParticleEmitter, ParticleHistory, ParticleSystem, ParticleTrail,
+    SceneCollider, SheetMode, SimulationSpace, SpriteSheet, SubEmitter, SubTrigger, VectorField,
+    appearance, effect_ring, live_spawns, trail_samples,
+};
+
+fn sys(tick: u64, start_tick: u64, stop_tick: Option<u64>, time_scale: f32) -> ParticleSystem {
+    ParticleSystem {
+        start_tick,
+        stop_tick,
+        time_scale,
+        ..ParticleSystem::new(1, EmitterHandle(0), Mat4::IDENTITY, 7, tick)
+    }
+}
+
+#[test]
+fn clock_handles_restart_delayed_start_stop_latch_and_hitstop() {
+    let e = ParticleEmitter {
+        max_particles: 64,
+        rate: 60.0,
+        lifetime: [0.5, 0.5],
+        duration: 1.0,
+        looping: false,
+        bursts: vec![Burst {
+            time: 0.0,
+            count: 4,
+            cycles: 1,
+            interval: 0.0,
+        }],
+        ..Default::default()
+    };
+    let rate = 60.0;
+    let mut cpu = CpuParticles::default();
+    let forces = Forces::default();
+
+    // Delayed start at tick 10: changing time_scale before tick 10 must not spawn early or shift start.
+    for t in 0..10 {
+        let s = sys(t, 10, None, if t < 5 { 0.5 } else { 2.0 });
+        cpu.advance(&e, &s, rate, &[], &[], &[], None, None, &forces);
+        assert_eq!(cpu.alive(), 0, "must not spawn before delayed startTick");
+    }
+    cpu.advance(
+        &e,
+        &sys(10, 10, None, 1.0),
+        rate,
+        &[],
+        &[],
+        &[],
+        None,
+        None,
+        &forces,
+    );
+    assert!(cpu.alive() >= 4, "burst fires right on delayed startTick");
+
+    // Rewriting startTick to 15 resets and fires the burst again cleanly.
+    cpu.advance(
+        &e,
+        &sys(15, 15, None, 1.0),
+        rate,
+        &[],
+        &[],
+        &[],
+        None,
+        None,
+        &forces,
+    );
+    assert!(cpu.alive() >= 4, "rewriting startTick must restart emitter");
+    assert_eq!(cpu.clock.start_tick, 15);
+
+    // Latching stopTick at tick 18 must survive a subsequent time_scale change without resuming spawns.
+    let mut hist = ParticleHistory::default();
+    let mut c2 = CpuParticles::default();
+    let looping = ParticleEmitter {
+        looping: true,
+        bursts: Vec::new(),
+        ..e.clone()
+    };
+    for t in 0..20 {
+        let s = sys(t, 0, (t >= 5).then_some(5), if t < 10 { 1.0 } else { 2.0 });
+        hist.record(&looping, &s, rate);
+        c2.advance(
+            &looping,
+            &s,
+            rate,
+            &[],
+            &[],
+            &[],
+            None,
+            Some(&hist),
+            &forces,
+        );
+    }
+    let spawned_at_20 = c2.alive();
+    for t in 20..60 {
+        let s = sys(t, 0, Some(5), 2.0);
+        hist.record(&looping, &s, rate);
+        c2.advance(
+            &looping,
+            &s,
+            rate,
+            &[],
+            &[],
+            &[],
+            None,
+            Some(&hist),
+            &forces,
+        );
+    }
+    assert_eq!(c2.alive(), 0, "latched stopTick must never resume spawning");
+    assert!(spawned_at_20 > 0);
+
+    // Hitstop (time_scale == 0) must keep already-living particles in live_spawns.
+    let mut c3 = CpuParticles::default();
+    for t in 0..10 {
+        let s = sys(t, 0, None, 1.0);
+        c3.advance(&looping, &s, rate, &[], &[], &[], None, None, &forces);
+    }
+    let frozen = sys(11, 0, None, 0.0);
+    c3.advance(&looping, &frozen, rate, &[], &[], &[], None, None, &forces);
+    let live = live_spawns(&looping, &frozen, rate, &c3.clock);
+    assert!(
+        live.end > live.start,
+        "hitstop must keep live spawn window non-empty"
+    );
+}
+
+#[test]
+fn prewarm_distance_emission_swirl_field_scale_and_trails_behave_deterministically() {
+    let forces = Forces::default();
+    let rate = 60.0;
+
+    // Prewarm fills a looping emitter on its very first tick.
+    let pre = ParticleEmitter {
+        max_particles: 64,
+        rate: 30.0,
+        lifetime: [0.5, 0.5],
+        duration: 1.0,
+        looping: true,
+        prewarm: true,
+        ..Default::default()
+    };
+    let mut cpu = CpuParticles::default();
+    cpu.advance(
+        &pre,
+        &sys(0, 0, None, 1.0),
+        rate,
+        &[],
+        &[],
+        &[],
+        None,
+        None,
+        &forces,
+    );
+    assert!(
+        cpu.alive() >= 10,
+        "prewarm must populate emitter on tick 0 (got {})",
+        cpu.alive()
+    );
+
+    // rate_over_distance spawns proportionally to travel distance and zero when stationary.
+    let dist_em = ParticleEmitter {
+        max_particles: 64,
+        rate: 0.0,
+        rate_over_distance: 10.0,
+        lifetime: [1.0, 1.0],
+        duration: 2.0,
+        looping: true,
+        ..Default::default()
+    };
+    let mut dcpu = CpuParticles::default();
+    let s0 = ParticleSystem::new(2, EmitterHandle(0), Mat4::IDENTITY, 1, 0);
+    dcpu.advance(&dist_em, &s0, rate, &[], &[], &[], None, None, &forces);
+    assert_eq!(dcpu.alive(), 0, "stationary emitter emits 0 over distance");
+    let s1 = ParticleSystem::new(
+        2,
+        EmitterHandle(0),
+        Mat4::from_translation(Vec3::X * 0.5),
+        1,
+        1,
+    );
+    dcpu.advance(&dist_em, &s1, rate, &[], &[], &[], None, None, &forces);
+    assert_eq!(
+        dcpu.alive(),
+        5,
+        "0.5 m * 10 particles/m should spawn 5 particles"
+    );
+
+    // Attractor swirl applies tangential velocity perpendicular to radial vector & up axis.
+    let swirl_em = ParticleEmitter {
+        max_particles: 8,
+        rate: 0.0,
+        bursts: vec![Burst {
+            time: 0.0,
+            count: 1,
+            cycles: 1,
+            interval: 0.0,
+        }],
+        lifetime: [2.0, 2.0],
+        speed: [0.0, 0.0],
+        gravity: Vec3::ZERO,
+        attractors: vec![Attractor {
+            position: Vec3::new(-1.0, 0.0, 0.0),
+            strength: 0.0,
+            radius: 0.0,
+            swirl: 10.0,
+        }],
+        ..Default::default()
+    };
+    let mut scpu = CpuParticles::default();
+    for t in 0..5 {
+        scpu.advance(
+            &swirl_em,
+            &sys(t, 0, None, 1.0),
+            rate,
+            &[],
+            &[],
+            &[],
+            None,
+            None,
+            &forces,
+        );
+    }
+    let p = scpu.slots[0];
+    assert!(
+        p.vel_life[2].abs() > 0.05,
+        "swirl must accelerate tangentially along Z: {p:?}"
+    );
+
+    // VectorField::Grid acceleration scales with world transform scale.
+    let grid_em = ParticleEmitter {
+        max_particles: 4,
+        rate: 0.0,
+        bursts: vec![Burst {
+            time: 0.0,
+            count: 1,
+            cycles: 1,
+            interval: 0.0,
+        }],
+        lifetime: [2.0, 2.0],
+        speed: [0.0, 0.0],
+        gravity: Vec3::ZERO,
+        field: Some(VectorField::Grid {
+            cells: 1,
+            size: 1.0,
+            strength: 4.0,
+            vectors: vec![Vec3::X],
+        }),
+        ..Default::default()
+    };
+    let (mut g1, mut g2) = (CpuParticles::default(), CpuParticles::default());
+    for t in 0..3 {
+        let s1 = ParticleSystem::new(3, EmitterHandle(0), Mat4::IDENTITY, 1, t);
+        let s2 = ParticleSystem::new(
+            3,
+            EmitterHandle(0),
+            Mat4::from_scale(Vec3::splat(3.0)),
+            1,
+            t,
+        );
+        g1.advance(&grid_em, &s1, rate, &[], &[], &[], None, None, &forces);
+        g2.advance(&grid_em, &s2, rate, &[], &[], &[], None, None, &forces);
+    }
+    assert!(
+        (g2.slots[0].vel_life[0] - 3.0 * g1.slots[0].vel_life[0]).abs() < 1e-4,
+        "vector field acceleration must scale with transform scale"
+    );
+
+    // Multi-slot trail sampling under time_scale > 1 crosses >1 sample per tick without gaps.
+    let iv = ParticleTrail {
+        lifetime: 0.4,
+        width: 1.0,
+        head: true,
+    }
+    .interval(60.0);
+    let (_, count) = trail_samples(0.25, 0.2, iv);
+    assert!(
+        count >= 3,
+        "large dt must fill every crossed trail slot, got {count}"
+    );
+
+    // SheetMode::OverLife holds final frame at t == 1.0 instead of wrapping back to 0.
+    let sheet_em = ParticleEmitter {
+        sheet: SpriteSheet {
+            columns: 4,
+            rows: 1,
+            frames: 4,
+            mode: SheetMode::OverLife { cycles: 1.0 },
+            blend: false,
+        },
+        ..Default::default()
+    };
+    let end_p = og_render_data::ParticleState {
+        pos_age: [0.0, 0.0, 0.0, 1.0],
+        vel_life: [0.0, 0.0, 0.0, 1.0],
+        misc: [1.0, 0.0, 0.0, 0.0],
+    };
+    assert_eq!(
+        appearance(&sheet_em, &end_p, 4).3,
+        3,
+        "OverLife at t=1 holds last frame"
+    );
+}
+
+#[test]
+fn sub_emitters_scale_with_parent_colliders_push_out_and_conical_ring_normals_tilt() {
+    let forces = Forces::default();
+    let rate = 60.0;
+
+    // Sub-emitter inherits parent scale for child size and speed.
+    let child = ParticleEmitter {
+        max_particles: 8,
+        size: [1.0, 1.0],
+        speed: [2.0, 2.0],
+        gravity: Vec3::ZERO,
+        lifetime: [1.0, 1.0],
+        ..Default::default()
+    };
+    let parent = ParticleEmitter {
+        max_particles: 4,
+        rate: 0.0,
+        bursts: vec![Burst {
+            time: 0.0,
+            count: 1,
+            cycles: 1,
+            interval: 0.0,
+        }],
+        lifetime: [1.0, 1.0],
+        speed: [0.0, 0.0],
+        gravity: Vec3::ZERO,
+        sub_emitters: vec![SubEmitter {
+            trigger: SubTrigger::Event(og_render_data::ParticleEventKind::Birth),
+            emitter: EmitterHandle(1),
+            count: 1,
+            inherit_velocity: 0.0,
+        }],
+        ..Default::default()
+    };
+    let mut cpu = CpuParticles::default();
+    let scaled = ParticleSystem::new(
+        4,
+        EmitterHandle(0),
+        Mat4::from_scale(Vec3::splat(2.5)),
+        1,
+        0,
+    );
+    cpu.advance(
+        &parent,
+        &scaled,
+        rate,
+        &[],
+        &[],
+        &[Some(&child)],
+        None,
+        None,
+        &forces,
+    );
+    assert!(
+        (cpu.children[0].slots[0].misc[0] - 2.5).abs() < 1e-4,
+        "child size must scale"
+    );
+    let cvel = Vec3::from_slice(&cpu.children[0].slots[0].vel_life[..3]).length();
+    assert!((cvel - 5.0).abs() < 1e-3, "child speed must scale: {cvel}");
+
+    // Particle hitting a corner (wall + floor) bounces off the first plane and push_out resolves the second.
+    let col_em = ParticleEmitter {
+        max_particles: 4,
+        rate: 0.0,
+        bursts: vec![Burst {
+            time: 0.0,
+            count: 1,
+            cycles: 1,
+            interval: 0.0,
+        }],
+        lifetime: [2.0, 2.0],
+        speed: [0.0, 0.0],
+        gravity: Vec3::new(-30.0, -30.0, 0.0),
+        collision: Some(ParticleCollision {
+            bounce: 0.5,
+            friction: 0.1,
+            die: false,
+            against: og_render_data::CollisionTarget::Colliders,
+        }),
+        space: SimulationSpace::World,
+        ..Default::default()
+    };
+    let wall = SceneCollider::Plane {
+        normal: Vec3::X,
+        offset: 0.0,
+    };
+    let floor = SceneCollider::Plane {
+        normal: Vec3::Y,
+        offset: 0.0,
+    };
+    let mut ccpu = CpuParticles::default();
+    let start_pos = Mat4::from_translation(Vec3::new(0.02, 0.02, 0.0));
+    for t in 0..10 {
+        let s = ParticleSystem::new(5, EmitterHandle(0), start_pos, 1, t);
+        ccpu.advance(
+            &col_em,
+            &s,
+            rate,
+            &[],
+            &[wall.clone(), floor.clone()],
+            &[],
+            None,
+            None,
+            &forces,
+        );
+    }
+    assert!(
+        ccpu.slots[0].pos_age[0] >= -1e-4 && ccpu.slots[0].pos_age[1] >= -1e-4,
+        "multi-collider push_out must keep particle outside both wall and floor: pos={:?}",
+        &ccpu.slots[0].pos_age[..3]
+    );
+
+    // Conical effect_ring has non-Z normals perpendicular to the slanted wall; flat ring stays +Z.
+    let flat = effect_ring(&EffectRing {
+        inner: 0.5,
+        band: 0.5,
+        height: [0.0, 0.0],
+        ..Default::default()
+    });
+    assert!((Vec3::from(flat.vertices[0].normal) - Vec3::Z).length() < 1e-5);
+    let cone = effect_ring(&EffectRing {
+        inner: 0.5,
+        band: 0.5,
+        height: [0.0, 1.0],
+        ..Default::default()
+    });
+    let n = Vec3::from(cone.vertices[0].normal);
+    assert!((n.length() - 1.0).abs() < 1e-4);
+    assert!(
+        n.z.abs() < 0.9,
+        "conical ring normal must tilt outward, got {n:?}"
+    );
+    let _ = ParticleClock::default();
+    let _ = Curve::default();
+}

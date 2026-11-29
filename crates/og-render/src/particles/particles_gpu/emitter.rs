@@ -39,7 +39,7 @@ pub(crate) struct ParticleViewGpu {
 pub(super) struct SimDispatchGpu {
     pub tile_offset: u32,
     pub tile_count: u32,
-    pub _pad0: u32,
+    pub dispatch_x: u32,
     pub _pad1: u32,
 }
 
@@ -86,6 +86,7 @@ pub(super) struct EmitterDrawGpu {
     pub axis: [f32; 4],
     pub trail: [f32; 4],
     pub crop: [f32; 4],
+    pub pivot: [f32; 4],
     pub info: [u32; 4],
 }
 
@@ -108,6 +109,8 @@ pub(super) struct EmitterSimGpu {
     pub speed_v: [[f32; 4]; 2],
     pub attract: [[f32; 4]; 4],
     pub attract_r: [f32; 4],
+    pub attract_swirl: [f32; 4],
+    pub attract_axis: [f32; 4],
     pub field: [f32; 4],
     pub field_origin: [[f32; 4]; 2],
     pub motion: [f32; 4],
@@ -117,6 +120,7 @@ pub(super) struct EmitterSimGpu {
     pub spawn: [u32; 4],
     pub info: [u32; 4],
     pub pool: [u32; 4],
+    pub sub_info: [u32; 4],
 }
 
 /// Builds the lean draw-only uniform for a system or sub-emitter child.
@@ -216,6 +220,7 @@ pub(super) fn emitter_draw_gpu(
             .trail
             .map_or([0.0, 0.0, 0.0, -1.0], |t| [t.lifetime, t.width, 0.0, -1.0]),
         crop,
+        pivot: [e.pivot[0], e.pivot[1], 0.0, 0.0],
         info: [e.max_particles, seed, 0, 0],
     }
 }
@@ -239,6 +244,7 @@ pub(super) fn emitter_sim_gpu(
     trail_base: u32,
     collide_depth: bool,
     world_child: bool,
+    parent_scale: f32,
 ) -> EmitterSimGpu {
     let shape = if world_child {
         match e.shape {
@@ -248,19 +254,20 @@ pub(super) fn emitter_sim_gpu(
     } else {
         e.shape
     };
+    let child_s = if world_child { parent_scale } else { 1.0 };
     let (kind, a, b) = match shape {
         EmitterShape::Point => (0.0, 0.0, 0.0),
-        EmitterShape::Sphere { radius, surface } => (1.0, radius, surface as u32 as f32),
+        EmitterShape::Sphere { radius, surface } => (1.0, radius * child_s, surface as u32 as f32),
         EmitterShape::Cone {
             angle_degrees,
             radius,
-        } => (2.0, angle_degrees.to_radians(), radius),
+        } => (2.0, angle_degrees.to_radians(), radius * child_s),
         EmitterShape::Box { .. } => (3.0, 0.0, 0.0),
         EmitterShape::Mesh { .. } => (4.0, points_count as f32, 0.0),
         EmitterShape::Spline { .. } => (5.0, points_count as f32, 0.0),
     };
     let half = match shape {
-        EmitterShape::Box { half_extents } => half_extents,
+        EmitterShape::Box { half_extents } => half_extents * child_s,
         _ => Vec3::ZERO,
     };
     let (bounce, friction) = e.collision.map_or((0.0, 0.0), |c| (c.bounce, c.friction));
@@ -268,41 +275,47 @@ pub(super) fn emitter_sim_gpu(
     let (first, count, bursts) = step.map_or((0, 0, 0), |s| (s.first, s.count, s.bursts));
     let (speed_t, speed_v, speed_n) = curve_gpu(e.speed_over_life.as_ref());
     let local = !world_child && e.space == SimulationSpace::Local;
-    let (mut attract, mut attract_r) = ([[0.0; 4]; 4], [0.0; 4]);
-    let placed = (!world_child).then(|| crate::particles::placed_attractors(e, transform));
-    let pulls: &[crate::particles::Attractor] = match &placed {
-        Some(p) => p,
-        None => &e.attractors[..e.attractors.len().min(crate::particles::MAX_ATTRACTORS)],
+    let scale = if world_child {
+        parent_scale
+    } else {
+        crate::particles::transform_scale(transform)
+    };
+    let force = if world_child {
+        parent_scale
+    } else {
+        crate::particles::force_scale(e, transform)
+    };
+    let (mut attract, mut attract_r, mut attract_swirl) = ([[0.0; 4]; 4], [0.0; 4], [0.0; 4]);
+    let pulls = if world_child {
+        crate::particles::scaled_attractors(&e.attractors, parent_scale)
+    } else {
+        crate::particles::placed_attractors(e, transform)
     };
     for (i, att) in pulls.iter().enumerate() {
         attract[i] = att.position.extend(att.strength).to_array();
         attract_r[i] = att.radius;
+        attract_swirl[i] = att.swirl;
     }
+    let attract_axis = if world_child {
+        Vec3::Y
+    } else {
+        crate::particles::attractor_axis(e, transform)
+    };
     let field = match &e.field {
         None => [0.0; 4],
         Some(crate::particles::VectorField::Curl {
             strength,
             frequency,
             scroll,
-        }) => [1.0, *strength, *frequency, *scroll],
+        }) => [1.0, *strength * force, *frequency, *scroll],
         Some(crate::particles::VectorField::Grid {
             strength,
             size,
             cells,
             ..
-        }) => [2.0, *strength, *size, *cells as f32],
+        }) => [2.0, *strength * force, *size, *cells as f32],
     };
     let velocity = step.map_or(Vec3::ZERO, |s| s.velocity);
-    let scale = if world_child {
-        1.0
-    } else {
-        crate::particles::transform_scale(transform)
-    };
-    let force = if world_child {
-        1.0
-    } else {
-        crate::particles::force_scale(e, transform)
-    };
     let (prev_m, has_prev) = match prev_transform {
         Some(pm) if !local && !world_child => (pm, 1.0),
         _ => (transform, 0.0),
@@ -313,7 +326,12 @@ pub(super) fn emitter_sim_gpu(
         prev_transform: prev_m.to_cols_array_2d(),
         shape: [kind, a, b, has_prev],
         shape2: [half.x, half.y, half.z, e.spread_degrees.to_radians()],
-        ranges0: [e.lifetime[0], e.lifetime[1], e.speed[0], e.speed[1]],
+        ranges0: [
+            e.lifetime[0],
+            e.lifetime[1],
+            e.speed[0] * child_s,
+            e.speed[1] * child_s,
+        ],
         ranges1: [
             e.size[0] * scale,
             e.size[1] * scale,
@@ -339,6 +357,8 @@ pub(super) fn emitter_sim_gpu(
         speed_v,
         attract,
         attract_r,
+        attract_swirl,
+        attract_axis: attract_axis.extend(0.0).to_array(),
         field,
         field_origin: [[0.0; 4]; 2],
         motion: velocity.extend(e.inherit_velocity).to_array(),
@@ -355,6 +375,7 @@ pub(super) fn emitter_sim_gpu(
         spawn: [first as u32, count, (first % max as u64) as u32, bursts],
         info: [max, seed, u32::MAX, points_base],
         pool: [particle_base, trail_base, grid_base, 0],
+        sub_info: [0; 4],
     }
 }
 

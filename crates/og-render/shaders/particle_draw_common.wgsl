@@ -24,6 +24,7 @@ struct EmitterDraw {
   axis: vec4<f32>,               // xyz: upright/facing axis in emitter space; w: 1 effect mesh billboard
   trail: vec4<f32>,              // x: lifetime, y: width share, z: sample interval, w: newest sample index
   crop: vec4<f32>,               // tight opaque UV cutout [u0, v0, u1, v1] for billboards
+  pivot: vec4<f32>,              // xy: quad pivot offset in size units (default 0, 0)
   info: vec4<u32>,               // x: max particles, y: seed, z: unused, w: unused
 };
 

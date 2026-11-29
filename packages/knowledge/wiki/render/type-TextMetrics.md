@@ -26,4 +26,4 @@ pub struct TextMetrics {
 }
 ```
 
-<sub>Module `render` line 2841</sub>
+<sub>Module `render` line 2852</sub>

@@ -280,6 +280,9 @@ pub(crate) struct FxState {
     /// frame drew it (TAA's motion), and this frame's.
     pub drawn_baked: IdMap<u64, (u32, f32, Mat4)>,
     pub baked_now: IdMap<u64, (u32, f32, Mat4)>,
+    /// Per composed VFX emitter element id: `(cycle_key, start_tick, stop_tick)`
+    /// so `og.Vfx` under `og.TimeGroup` never restarts on scale changes or hitstop.
+    pub vfx_emitters: IdMap<u64, (u64, u64, Option<u64>)>,
 }
 
 // Its readers are 3D (terrain.rs).
@@ -489,6 +492,9 @@ pub(crate) fn extract_particles(
     let seed_s = Slot::of(layout, "seed");
     let start_s = Slot::of(layout, "startTick");
     let stop_s = Slot::of(layout, "stopTick");
+    let tint_s = Slot::of(layout, "tint");
+    let emission_s = Slot::of(layout, "emission");
+    let hue_s = Slot::of(layout, "hue");
     for (e, v) in sorted_column_rows(&rows) {
         if !v.flag(&visible_s).unwrap_or(true) {
             continue;
@@ -511,6 +517,10 @@ pub(crate) fn extract_particles(
         };
         let stop = v.uint(&stop_s).map_or(0, |x| x as u32);
         let seed = v.uint(&seed_s).map_or(0, |x| x as u32);
+        let tint = col_rgb(&v, &tint_s, Vec3::ONE);
+        let emission = v.num(&emission_s).map_or(1.0, |x| x as f32).clamp(0.0, 1.0);
+        let hue = v.num(&hue_s).map_or(0.0, |x| x as f32);
+        let hue = if hue.is_finite() { hue } else { 0.0 };
         let transform = h.tick_world_of(e);
         let air = air.get_or_insert_with(|| draw.atmo.air(world, h));
         out.push(ParticleSystem {
@@ -525,9 +535,9 @@ pub(crate) fn extract_particles(
             time_scale: groups
                 .as_ref()
                 .map_or(1.0, |g| world.group_scale(g, Entity::from_bits(e))),
-            tint: Vec3::ONE,
-            emission: 1.0,
-            hue: 0.0,
+            tint,
+            emission,
+            hue,
         });
     }
 }
@@ -702,6 +712,9 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
             let start_s = Slot::of(layout, "startTick");
             let stop_s = Slot::of(layout, "stopTick");
             let layers_s = Slot::of(layout, "layers");
+            let tint_s = Slot::of(layout, "tint");
+            let emission_s = Slot::of(layout, "emission");
+            let hue_s = Slot::of(layout, "hue");
             for (e, v) in sorted_column_rows(&rows) {
                 if !v.flag(&visible_s).unwrap_or(true) {
                     continue;
@@ -729,6 +742,10 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                 let stop = v.uint(&stop_s).map_or(0, |x| x as u32);
                 let seed = v.uint(&seed_s).map_or(0, |x| x as u32);
                 let layers = v.uint(&layers_s).map_or(1, |x| x as u32);
+                let tint = col_rgb(&v, &tint_s, Vec3::ONE);
+                let emission = v.num(&emission_s).map_or(1.0, |x| x as f32).clamp(0.0, 1.0);
+                let hue = v.num(&hue_s).map_or(0.0, |x| x as f32);
+                let hue = if hue.is_finite() { hue } else { 0.0 };
                 if layers != 1 {
                     scene
                         .effects
@@ -759,9 +776,9 @@ pub(crate) fn components(world: &World, rs: &mut RenderState, h: &mut Hierarchy,
                     time_scale: groups
                         .as_ref()
                         .map_or(1.0, |g| world.group_scale(g, Entity::from_bits(e))),
-                    tint: Vec3::ONE,
-                    emission: 1.0,
-                    hue: 0.0,
+                    tint,
+                    emission,
+                    hue,
                 });
             }
         }

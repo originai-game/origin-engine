@@ -37,4 +37,4 @@ pub struct GpuMemory {
 }
 ```
 
-<sub>Module `render` line 3600</sub>
+<sub>Module `render` line 3611</sub>

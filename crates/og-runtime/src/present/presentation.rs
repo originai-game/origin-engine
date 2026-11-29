@@ -29,6 +29,7 @@ const KEPT: usize = 64;
 /// The presentation state a world snapshot was taken with.
 struct Checkpoint {
     particles: IdMap<u64, Arc<og_render::ParticleHistory>>,
+    vfx_emitters: IdMap<u64, (u64, u64, Option<u64>)>,
     /// og.motion's drawn agents and the model's queued work.
     motion: crate::bind::motion::present::MotionCheckpoint,
     /// The renderer's ([`crate::RenderBackend::save_state`]): its frame
@@ -114,6 +115,7 @@ pub(crate) fn save(rs: &mut RenderState) -> u64 {
         c.next,
         Checkpoint {
             particles: rs.particle_history.clone(),
+            vfx_emitters: rs.fx.vfx_emitters.clone(),
             motion: rs.motion.checkpoint(),
             renderer,
             ui,
@@ -150,6 +152,7 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
         Some(at) => {
             let (k, c) = rs.checkpoints.kept.remove(at).expect("found");
             rs.particle_history = c.particles.clone();
+            rs.fx.vfx_emitters = c.vfx_emitters.clone();
             rs.motion.restore(&c.motion);
             if let Some(b) = rs.backend.as_mut() {
                 b.restore_state(c.renderer);
@@ -168,6 +171,7 @@ pub(crate) fn restore(rs: &mut RenderState, id: u64) {
         }
         None => {
             rs.particle_history = Default::default();
+            rs.fx.vfx_emitters.clear();
             rs.motion.forget();
             if let Some(b) = rs.backend.as_mut() {
                 b.restore_state(0);
@@ -197,13 +201,33 @@ pub(crate) fn hash(rs: &RenderState) -> u64 {
             for v in t.transform.to_cols_array() {
                 put(&v.to_bits().to_le_bytes());
             }
+            for v in t.air.to_array() {
+                put(&v.to_bits().to_le_bytes());
+            }
+            put(&t.emission.to_bits().to_le_bytes());
             put(&t.start_tick.to_le_bytes());
             put(&t.stop_tick.unwrap_or(u64::MAX).to_le_bytes());
             put(&t.time_scale.to_bits().to_le_bytes());
+            put(&t.clock.start_tick.to_le_bytes());
             put(&t.clock.tick.to_le_bytes());
             put(&t.clock.time.to_bits().to_le_bytes());
             put(&t.clock.scale.to_bits().to_le_bytes());
+            match t.clock.stop {
+                Some((st, stop_t)) => {
+                    put(&[1]);
+                    put(&st.to_le_bytes());
+                    put(&stop_t.to_bits().to_le_bytes());
+                }
+                None => put(&[0]),
+            }
+            put(&t.clock.distance.to_bits().to_le_bytes());
         }
+    }
+    for (id, &(ck, st, sp)) in rs.fx.vfx_emitters.iter() {
+        put(&id.to_le_bytes());
+        put(&ck.to_le_bytes());
+        put(&st.to_le_bytes());
+        put(&sp.unwrap_or(u64::MAX).to_le_bytes());
     }
     if let Some(next) = rs.ui_next.as_deref() {
         put(&next.store);

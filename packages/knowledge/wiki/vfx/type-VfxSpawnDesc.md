@@ -23,6 +23,7 @@ A desc: every field may be omitted and takes its default; `{}` is valid.
 | `params` | `readonly number[]` | `[]` | — | — | — | Its params' values (og.Vfx.params; at most 4). |
 | `seed` | `number` | `0` | — | — | — | Its seed (og.Vfx.seed); 0 takes one from the new entity's id, so each instance differs and a replay repeats it. |
 | `delay` | `number` | `0` | ≥ 0 | `s` | — | Seconds before it starts (og.Vfx.startTick that many ticks on, rounded up): a chain of blasts spawned at once goes off in turn. 0 starts it this tick. |
+| `layers` | `number` | `1` | — | — | — | Three.js layer mask (og.Vfx.layers). |
 
 ```rust
 /// Where and how og.vfx.spawn plays an effect.
@@ -60,7 +61,10 @@ pub struct VfxSpawnDesc {
     #[og::min(0)]
     #[og::unit(s)]
     pub delay: f32,
+    /// Three.js layer mask (og.Vfx.layers).
+    #[og::default(1)]
+    pub layers: u32,
 }
 ```
 
-<sub>Module `vfx` line 65</sub>
+<sub>Module `vfx` line 72</sub>

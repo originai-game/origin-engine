@@ -300,3 +300,166 @@ fn a_spawned_effect_sends_its_events_draws_its_elements_and_ends() {
     let first: Vec<(u32, String)> = first.into_iter().map(|s| (s.0, s.1)).collect();
     assert_eq!(first, again, "a restore replays the effect's events");
 }
+
+#[test]
+fn vfx_time_group_layers_and_particle_system_tints() {
+    #[derive(Clone, Default)]
+    struct Snapshot {
+        particle_layers: Vec<u32>,
+        mesh_layers: Vec<u32>,
+        particle_tints: Vec<(glam::Vec3, f32, f32)>,
+    }
+    struct Probe(Rc<RefCell<Snapshot>>);
+    impl RenderBackend for Probe {
+        fn tier(&self) -> String {
+            "none".into()
+        }
+        fn size(&self) -> (u32, u32) {
+            (320, 180)
+        }
+        fn render(&mut self, scene: &RenderScene) -> Result<(), String> {
+            let mut s = self.0.borrow_mut();
+            s.particle_layers = scene.effects.particle_layers.clone();
+            s.mesh_layers = scene
+                .effects
+                .effect_meshes
+                .iter()
+                .map(|m| m.layers)
+                .collect();
+            s.particle_tints = scene
+                .effects
+                .particles
+                .iter()
+                .map(|p| (p.tint, p.emission, p.hue))
+                .collect();
+            Ok(())
+        }
+        fn frame_stats(&self) -> og_render::FrameStats {
+            Default::default()
+        }
+        fn capture(&mut self, _: &RenderScene, _: u32, _: u32) -> Option<og_render::RgbaImage> {
+            None
+        }
+    }
+
+    let seen = Seen::default();
+    set_hooks(Rc::new(Game(seen.clone())));
+    og_host_begin_bundle();
+    let watch = og_system_define_system(
+        "Watch".into(),
+        &wire(json!({ "reads": [{ "kind": "event", "name": "og.VfxEvent" }], "writes": [] })),
+        WATCH,
+    );
+    let game = og_game_game(Some(&wire(json!({ "seed": 9, "systems": [watch] }))));
+    let options = json!({ "root": project().to_str().unwrap() }).to_string();
+    let engine = value(og_engine_create(game, options)).as_u64().unwrap() as u32;
+    let snap = Rc::new(RefCell::new(Snapshot::default()));
+    set_render_backend(engine, Some(Box::new(Probe(snap.clone())))).unwrap();
+
+    // Register TimeGroups and slow group 1 to half speed.
+    og_runtime::og_time_set_group_scale(engine, 1, 0.5).unwrap();
+    ticks(engine, 1);
+
+    // 1. og.Vfx with layers = 4 in TimeGroup 1 (half speed): events & despawn take ~2x ticks.
+    let hit = og_load_vfx(engine, "base/fx/hit".into()).unwrap();
+    let start = og_world_get_tick(engine);
+    let vfx_ent = og_vfx_spawn(engine, Some(&wire(json!({ "asset": hit, "layers": 4 }))))
+        .unwrap()
+        .as_f64()
+        .unwrap();
+    og_runtime::og_world_insert(
+        engine,
+        vfx_ent,
+        "og.TimeGroup".into(),
+        Some(&wire(json!({ "group": 1 }))),
+    )
+    .unwrap();
+
+    // At 0.5x speed, hit (duration 0.5 s -> 1.0 s real = 60 ticks) has impact around tick +12
+    // and mesh active around tick +12..+36 (0.1..0.3 s scaled).
+    ticks(engine, 24);
+    assert!(
+        og_world_alive(engine, vfx_ent),
+        "half-speed VFX still alive at 24 ticks"
+    );
+    {
+        let s = snap.borrow();
+        assert!(
+            s.particle_layers.contains(&4),
+            "Vfx layers must reach particle_layers: {:?}",
+            s.particle_layers
+        );
+        assert!(
+            s.mesh_layers.contains(&4),
+            "Vfx layers must reach effect_meshes: {:?}",
+            s.mesh_layers
+        );
+    }
+
+    // Freeze group 1 (hitstop) for 10 ticks: no new events should fire and entity must stay alive.
+    let before_freeze = seen.borrow().len();
+    assert_eq!(
+        before_freeze, 1,
+        "only impact should have fired by 24 ticks at 0.5x"
+    );
+    og_runtime::og_time_set_group_scale(engine, 1, 0.0).unwrap();
+    ticks(engine, 10);
+    assert_eq!(
+        seen.borrow().len(),
+        before_freeze,
+        "frozen TimeGroup must pause Vfx events"
+    );
+    assert!(
+        og_world_alive(engine, vfx_ent),
+        "frozen VFX must not despawn"
+    );
+
+    // Resume at full speed: linger fires once and VFX despawns cleanly.
+    og_runtime::og_time_set_group_scale(engine, 1, 1.0).unwrap();
+    ticks(engine, 30);
+    let names: Vec<String> = seen.borrow().iter().map(|s| s.1.clone()).collect();
+    assert_eq!(
+        names,
+        vec!["impact", "linger"],
+        "resumed VFX fires each event once"
+    );
+    assert!(
+        seen.borrow()[0].0 - start >= 12,
+        "half-speed impact must land around 12+ ticks, got {}",
+        seen.borrow()[0].0 - start
+    );
+    assert!(
+        !og_world_alive(engine, vfx_ent),
+        "resumed VFX despawns at end"
+    );
+
+    // 2. og.ParticleSystem tint, emission, and hue propagate to RenderScene.
+    let em = og_runtime::og_load_emitter(engine, "base/fx/sparks".into()).unwrap();
+    let pe = og_runtime::og_world_spawn(engine, None)
+        .unwrap()
+        .as_f64()
+        .unwrap();
+    og_runtime::og_world_insert(
+        engine,
+        pe,
+        "og.ParticleSystem".into(),
+        Some(&wire(json!({
+            "emitter": em,
+            "tint": { "r": 0.25, "g": 0.5, "b": 0.75 },
+            "emission": 0.4,
+            "hue": 1.25
+        }))),
+    )
+    .unwrap();
+    ticks(engine, 2);
+    let s = snap.borrow();
+    assert!(
+        s.particle_tints.iter().any(|&(tint, emission, hue)| {
+            (tint - glam::Vec3::new(0.25, 0.5, 0.75)).length() < 1e-4
+                && (emission - 0.4).abs() < 1e-4
+                && (hue - 1.25).abs() < 1e-4
+        }),
+        "ParticleSystem tint/emission/hue must reach RenderScene: {:?}",
+        s.particle_tints
+    );
+}

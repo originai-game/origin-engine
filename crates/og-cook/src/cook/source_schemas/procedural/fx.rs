@@ -237,7 +237,8 @@ impl ParticlesInput {
             ($($input:ident => $target:ident),* $(,)?) => { $(if let Some(v) = self.$input { em.$target = v; })* };
         }
         set!(max_particles => max_particles, spread => spread_degrees, rate => rate,
-            duration => duration, looping => looping, lifetime => lifetime, speed => speed,
+            rate_over_distance => rate_over_distance, duration => duration, looping => looping,
+            prewarm => prewarm, pivot => pivot, lifetime => lifetime, speed => speed,
             size => size, color => color, rotation => rotation_degrees,
             angular_velocity => angular_velocity_degrees, drag => drag, wind => wind,
             force_fields => force_fields, soft_distance => soft_distance, lit => lit,
@@ -461,6 +462,7 @@ impl ParticlesInput {
                     position: a.position.into(),
                     strength: a.strength,
                     radius: a.radius.unwrap_or(0.0),
+                    swirl: a.swirl.unwrap_or(0.0),
                 })
                 .collect();
         }

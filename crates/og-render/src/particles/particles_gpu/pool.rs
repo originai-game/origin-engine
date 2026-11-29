@@ -80,14 +80,42 @@ impl PendingCopies {
     }
 }
 
+/// Splits a 1D workgroup count into a 2D `(x, y)` grid that stays within
+/// WebGPU's `maxComputeWorkgroupsPerDimension` (65,535).
+pub(super) fn dispatch_2d(count: u32) -> (u32, u32) {
+    const MAX_X: u32 = 65_535;
+    if count <= MAX_X {
+        (count.max(1), 1)
+    } else {
+        let y = count.div_ceil(MAX_X);
+        let x = count.div_ceil(y);
+        (x, y)
+    }
+}
+
+/// Deferred GPU system state update applied on the next `prepare` only if the
+/// planned simulation waves actually ran in `simulate`.
+pub(super) struct GpuCommit {
+    pub(super) id: u64,
+    pub(super) shift_consumed: Vec3,
+    pub(super) last_tick: Option<u64>,
+    pub(super) prev_transform: Option<Mat4>,
+    pub(super) clock: crate::particles::ParticleClock,
+    pub(super) time: f32,
+    pub(super) was_empty: bool,
+    pub(super) child_idle_time: f32,
+}
+
 type SimFrameKey = (wgpu::TextureView, wgpu::TextureView, u64, u64, u64);
 type SpriteCacheKey = (u64, u64, u64, wgpu::Buffer);
 
 /// Cached bind groups rebuilt only when a referenced buffer grows or a texture
-/// view changes (e.g. viewport resize).
+/// view changes (e.g. viewport resize), plus deferred commit tracking.
 #[derive(Default)]
 pub(super) struct SimBindCache {
     pub(super) pending: PendingCopies,
+    pub(super) committed: bool,
+    pub(super) pending_commits: Vec<GpuCommit>,
     pub(super) sim_frame: Option<(SimFrameKey, wgpu::BindGroup)>,
     pub(super) sim_pool: Option<([u64; 6], wgpu::BindGroup)>,
     pub(super) compact: Option<([u64; 6], wgpu::BindGroup)>,
@@ -105,6 +133,8 @@ pub(super) enum SimWaveKind {
     Shift,
     Clear,
     Simulate,
+    SubScan,
+    SubEmit,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -119,6 +149,7 @@ pub(super) struct SimWave {
 pub(super) struct FrameGpuPlan {
     pub(super) waves: Vec<SimWave>,
     pub(super) compact_tiles: u32,
+    pub(super) compact_indirect: u32,
 }
 
 fn make_buffer(
@@ -293,6 +324,8 @@ impl ParticlePool {
         self.points_dirty = false;
         let mut cache = self.cache.lock().expect("particle sim cache");
         cache.pending = PendingCopies::default();
+        cache.committed = false;
+        cache.pending_commits.clear();
     }
 
     /// Flushes any grow-copies left over from an aborted frame that never ran
@@ -325,8 +358,9 @@ impl ParticlePool {
     }
 
     /// Ensures the persistent particle, trail and sub-counter pools cover all
-    /// live allocations, recording grow-copies for `simulate` when a buffer grows.
-    pub(super) fn ensure_persistent(&mut self, device: &wgpu::Device) {
+    /// live allocations (plus per-frame deterministic sub-emitter scratch),
+    /// recording grow-copies for `simulate` when a buffer grows.
+    pub(super) fn ensure_persistent(&mut self, device: &wgpu::Device, min_sub_counters: u32) {
         let storage_rw = wgpu::BufferUsages::STORAGE
             | wgpu::BufferUsages::COPY_SRC
             | wgpu::BufferUsages::COPY_DST;
@@ -362,7 +396,7 @@ impl ParticlePool {
                 .pending
                 .trails = Some(old);
         }
-        let need_c = u64::from(self.counter_ranges.end) * 4;
+        let need_c = u64::from(self.counter_ranges.end.max(min_sub_counters)) * 4;
         if need_c > self.sub_counters.size() {
             let grown = make_buffer(
                 device,
@@ -496,7 +530,14 @@ impl ParticlePool {
             self.indirect_args_gen += 1;
         }
         crate::traffic::write_buffer(queue, &self.indirect_args, 0, args_bytes);
-        let info = [self.compact_tiles_cpu.len() as u32, 0, 0, 0];
+        let tile_count = self.compact_tiles_cpu.len() as u32;
+        let indirect_count = self.indirect_init_cpu.len() as u32;
+        let info = [
+            tile_count,
+            dispatch_2d(tile_count).0,
+            indirect_count,
+            dispatch_2d(indirect_count).0,
+        ];
         crate::traffic::write_buffer(queue, &self.compact_info, 0, bytemuck::cast_slice(&info));
     }
 }

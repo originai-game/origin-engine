@@ -733,6 +733,17 @@ pub struct ParticleSystem {
     /// Three.js layers, as Mesh.layers: its particles (billboards and 2D sprite particles alike) are drawn by the cameras whose masks share a bit with it (og.Camera, og.CameraView, og.Mirror).
     #[og::default(1)]
     pub layers: u32,
+    /// Multiplies the colour of the system's particles (linear; above 1 brightens).
+    #[og::default(1, 1, 1)]
+    pub tint: Color,
+    /// The share of the emitter's particles that are born (0 to 1): 0 pauses new spawns while living particles play out.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::max(1)]
+    pub emission: f32,
+    /// Turns the hue of the system's particles about the grey axis after `tint`: the same fire blue for ice (~3.1) or green for poison.
+    #[og::unit(rad)]
+    pub hue: f32,
 }
 
 /// What happened to a particle (og.ParticleEvent.kind; an emitter's `events` and `subEmitter` lines name them).

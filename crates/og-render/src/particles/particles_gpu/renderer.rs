@@ -72,6 +72,10 @@ impl ParticleRenderer {
                 moved(&mut g.prev_transform);
             }
         }
+        let mut cache = self.pool.cache.lock().expect("particle sim cache");
+        for c in &mut cache.pending_commits {
+            moved(&mut c.prev_transform);
+        }
     }
 
     pub fn new(
@@ -136,7 +140,13 @@ impl ParticleRenderer {
                         },
                     )
                 };
-                (pipeline("simulate"), pipeline("clear"), pipeline("shift"))
+                SimPipelines {
+                    simulate: pipeline("simulate"),
+                    sub_scan: pipeline("sub_scan"),
+                    sub_emit: pipeline("sub_emit"),
+                    clear: pipeline("clear"),
+                    shift: pipeline("shift"),
+                }
             })
         };
         let compact_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -337,7 +347,7 @@ impl ParticleRenderer {
         }
 
         if !frame.gpu_plan.waves.is_empty() {
-            let (simulate, clear, shift) = self.sim.wait();
+            let sim = self.sim.wait();
             let (frame_group, pool_group) = {
                 let mut cache = self.pool.cache.lock().expect("particle sim cache");
                 let fkey = (
@@ -437,21 +447,25 @@ impl ParticleRenderer {
                     cache.sim_pool = Some((pkey, g.clone()));
                     g
                 };
+                cache.committed = true;
                 (fg, pg)
             };
             // Each wave gets its own compute pass so storage-buffer hazards
-            // between dependent waves (shift -> clear -> children -> parents)
-            // synchronize cleanly across all backends including wgpu-flash.
+            // between dependent waves (shift -> clear -> children -> parents ->
+            // sub_scan -> sub_emit) synchronize cleanly across all backends.
             for wave in &frame.gpu_plan.waves {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("particle sim"),
                     timestamp_writes: None,
                 });
                 let pipeline = match wave.kind {
-                    SimWaveKind::Shift => shift,
-                    SimWaveKind::Clear => clear,
-                    SimWaveKind::Simulate => simulate,
+                    SimWaveKind::Shift => &sim.shift,
+                    SimWaveKind::Clear => &sim.clear,
+                    SimWaveKind::Simulate => &sim.simulate,
+                    SimWaveKind::SubScan => &sim.sub_scan,
+                    SimWaveKind::SubEmit => &sim.sub_emit,
                 };
+                let (dx, dy) = dispatch_2d(wave.tile_count);
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(
                     0,
@@ -459,7 +473,7 @@ impl ParticleRenderer {
                     &[(u64::from(wave.dispatch_slot) * SIM_DISPATCH_STRIDE) as u32],
                 );
                 pass.set_bind_group(1, &pool_group, &[]);
-                pass.dispatch_workgroups(wave.tile_count, 1, 1);
+                pass.dispatch_workgroups(dx, dy, 1);
             }
         }
 
@@ -518,14 +532,21 @@ impl ParticleRenderer {
                     g
                 }
             };
-            for pipeline in compact {
+            let (tx, ty) = dispatch_2d(frame.gpu_plan.compact_tiles);
+            let (sx, sy) = dispatch_2d(frame.gpu_plan.compact_indirect);
+            let dispatches = [
+                (&compact[0], tx, ty),
+                (&compact[1], sx, sy),
+                (&compact[2], tx, ty),
+            ];
+            for (pipeline, dx, dy) in dispatches {
                 let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor {
                     label: Some("particle compact"),
                     timestamp_writes: None,
                 });
                 pass.set_pipeline(pipeline);
                 pass.set_bind_group(0, &group, &[]);
-                pass.dispatch_workgroups(frame.gpu_plan.compact_tiles, 1, 1);
+                pass.dispatch_workgroups(dx, dy, 1);
             }
         }
     }
@@ -660,7 +681,7 @@ impl ParticleRenderer {
                     layout: Some(&layout),
                     vertex: wgpu::VertexState {
                         module: &module,
-                        entry_point: Some("vs"),
+                        entry_point: Some("vs_half"),
                         compilation_options: Default::default(),
                         buffers: &[Some(PARTICLE_LAYOUT)],
                     },
@@ -816,6 +837,10 @@ impl ParticleRenderer {
         mesh: impl Fn(crate::MeshHandle) -> Option<(wgpu::BufferSlice<'b>, &'b wgpu::Buffer, u32)>,
     ) -> u32 {
         let mut draws = 0;
+        let mut last_pipeline: Option<usize> = None;
+        let mut last_texture: Option<Option<crate::TextureHandle>> = None;
+        let mut last_draw_entry: Option<u32> = None;
+        let mut last_effect: Option<Option<crate::EffectMaterialHandle>> = None;
         for s in frame.systems.iter().filter(|s| {
             s.layers & mask != 0
                 && s.kind != DrawKind::Sprite
@@ -835,15 +860,28 @@ impl ParticleRenderer {
             }) else {
                 continue;
             };
-            pass.set_pipeline(pipeline);
-            pass.set_bind_group(1, texture_group(s.texture), &[]);
-            pass.set_bind_group(
-                2,
-                group,
-                &[(u64::from(s.draw_entry) * EMITTER_DRAW_STRIDE) as u32],
-            );
-            let (effect, offset) = self.effects.bind(s.effect);
-            pass.set_bind_group(3, effect, &[offset]);
+            let pipeline_ptr = std::ptr::from_ref(pipeline) as usize;
+            if last_pipeline != Some(pipeline_ptr) {
+                pass.set_pipeline(pipeline);
+                last_pipeline = Some(pipeline_ptr);
+            }
+            if last_texture != Some(s.texture) {
+                pass.set_bind_group(1, texture_group(s.texture), &[]);
+                last_texture = Some(s.texture);
+            }
+            if last_draw_entry != Some(s.draw_entry) {
+                pass.set_bind_group(
+                    2,
+                    group,
+                    &[(u64::from(s.draw_entry) * EMITTER_DRAW_STRIDE) as u32],
+                );
+                last_draw_entry = Some(s.draw_entry);
+            }
+            if last_effect != Some(s.effect) {
+                let (effect, offset) = self.effects.bind(s.effect);
+                pass.set_bind_group(3, effect, &[offset]);
+                last_effect = Some(s.effect);
+            }
 
             if let VertexSource::Compact(c) = s.source {
                 if s.kind == DrawKind::Trail {
@@ -858,19 +896,27 @@ impl ParticleRenderer {
                 }
                 match s.mesh.map(&mesh) {
                     Some(Some((vertices, indices, count))) => {
-                        pass.set_vertex_buffer(
-                            0,
-                            self.pool.compact_particles.slice(c.particles_offset..),
-                        );
                         pass.set_vertex_buffer(1, vertices);
                         pass.set_index_buffer(indices.slice(..), wgpu::IndexFormat::Uint32);
                         if count == c.index_count {
+                            pass.set_vertex_buffer(
+                                0,
+                                self.pool.compact_particles.slice(c.particles_offset..),
+                            );
                             pass.draw_indexed_indirect(&self.pool.indirect_args, c.indirect_offset);
+                            draws += 1;
                         } else {
-                            let total: u32 = s.slots.iter().map(|r| r.end - r.start).sum();
-                            pass.draw_indexed(0..count, 0, 0..total);
+                            pass.set_vertex_buffer(
+                                0,
+                                self.pool
+                                    .particles
+                                    .slice(c.pool_fallback.particles_offset..),
+                            );
+                            for r in s.slots.iter().filter(|r| !r.is_empty()) {
+                                pass.draw_indexed(0..count, 0, r.clone());
+                                draws += 1;
+                            }
                         }
-                        draws += 1;
                     }
                     Some(None) => continue,
                     None => {

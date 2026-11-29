@@ -18,9 +18,14 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
         || rs.scene.has_visual_bodies()
         || rs.scene.world.fluids_3d.iter().any(|f| f.visual.is_some())
         || rs.scene.effects.particles.iter().any(|s| {
-            rs.scene
-                .emitter(s.emitter)
-                .is_some_and(|e| e.collision.is_some())
+            rs.scene.emitter(s.emitter).is_some_and(|e| {
+                e.collision.is_some()
+                    || e.sub_emitters.iter().any(|sub| {
+                        rs.scene
+                            .emitter(sub.emitter)
+                            .is_some_and(|ce| ce.collision.is_some())
+                    })
+            })
         });
     let Some(layout) = rs.draw.collider.as_ref().filter(|_| colliding) else {
         return;
@@ -164,9 +169,14 @@ pub(super) fn colliders(world: &World, rs: &mut RenderState, h: &mut Hierarchy) 
 pub(super) fn force_fields(world: &World, rs: &mut RenderState, h: &mut Hierarchy) {
     let pulled = rs.scene.has_visual_bodies()
         || rs.scene.effects.particles.iter().any(|s| {
-            rs.scene
-                .emitter(s.emitter)
-                .is_some_and(|e| e.force_fields > 0.0)
+            rs.scene.emitter(s.emitter).is_some_and(|e| {
+                e.force_fields > 0.0
+                    || e.sub_emitters.iter().any(|sub| {
+                        rs.scene
+                            .emitter(sub.emitter)
+                            .is_some_and(|ce| ce.force_fields > 0.0)
+                    })
+            })
         });
     rs.scene.world.force_fields = if pulled {
         crate::bind::forces::frame_forces(

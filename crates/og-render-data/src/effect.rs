@@ -426,15 +426,26 @@ pub fn effect_ring(r: &EffectRing) -> crate::MeshData {
         ),
         (inner, hi, 1.0, r.colors[2]),
     ];
+    let dr = inner - 1.0;
+    let dz = hi - ho;
+    let sign = if r.length >= 0.0 { 1.0 } else { -1.0 };
+    let (radial_n, z_n) = (dz * sign, -dr * sign);
+    let n_len = (radial_n * radial_n + z_n * z_n).sqrt();
+    let (nr, nz) = if n_len > 1e-6 {
+        (radial_n / n_len, z_n / n_len)
+    } else {
+        (0.0, 1.0)
+    };
     let mut vertices = Vec::with_capacity((segments as usize + 1) * 3);
     for i in 0..=segments {
         let u = i as f32 / segments as f32;
         let a = (r.start + r.length * u).to_radians();
         let (s, c) = og_core::math::sin_cos(a);
+        let normal = [c * nr, s * nr, nz];
         for (radius, z, v, color) in rows {
             vertices.push(crate::Vertex {
                 position: [c * radius, s * radius, z],
-                normal: [0.0, 0.0, 1.0],
+                normal,
                 uv: [u, v],
                 color,
                 tangent: [0.0; 4],

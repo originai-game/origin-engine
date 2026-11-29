@@ -40,4 +40,4 @@ pub struct VfxInfo {
 }
 ```
 
-<sub>Module `vfx` line 102</sub>
+<sub>Module `vfx` line 112</sub>

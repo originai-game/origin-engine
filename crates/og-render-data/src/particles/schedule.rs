@@ -27,6 +27,28 @@ pub struct TickStep {
     /// The emitter's velocity during this tick (its translation's move
     /// since the last tick/frame; 0 after a reset).
     pub velocity: Vec3,
+    /// Air velocity at the emitter during this tick (world, m/s).
+    pub air: Vec3,
+    /// System-level emission share during this tick (0..1).
+    pub emission: f32,
+}
+
+/// Virtual elapsed seconds prepended at `start_tick` when `prewarm` is enabled
+/// on a looping emitter.
+pub fn prewarm_seconds(e: &ParticleEmitter) -> f64 {
+    if e.prewarm && e.looping {
+        f64::from(e.max_lifetime().max(e.duration).max(0.0))
+    } else {
+        0.0
+    }
+}
+
+/// Cumulative particles spawned by world distance traveled (`rate_over_distance`).
+pub(super) fn dist_spawned(e: &ParticleEmitter, distance: f64) -> u64 {
+    if e.rate_over_distance <= 0.0 || distance <= 0.0 {
+        return 0;
+    }
+    (distance * f64::from(e.rate_over_distance)).floor() as u64
 }
 
 /// How many bursts (summed counts) have fired strictly before `end` seconds
@@ -97,30 +119,41 @@ pub fn live_spawns(
         return 0..0;
     }
     let dt = 1.0 / tick_rate.max(1e-3) as f64;
-    let stop = sys
-        .stop_tick
-        .map_or(f64::INFINITY, |s| clock.at(s.max(sys.start_tick), dt));
+    let stop = clock.stop_time(sys.stop_tick, sys.start_tick, dt);
     let index = |t: f64| {
         let (c, b) = spawned_before(e, t, stop);
         c + b
     };
     let now = clock.at(sys.tick + 1, dt);
-    let reach = f64::from(e.max_lifetime()) + 2.0 * dt * f64::from(clock.scale.max(0.0));
+    if e.rate_over_distance > 0.0 {
+        let total = index(now) + dist_spawned(e, clock.distance);
+        if total == 0 {
+            return 0..0;
+        }
+        return total.saturating_sub(u64::from(e.max_particles))..total;
+    }
+    // Keep at least two normal ticks of safety margin even when frozen (scale == 0).
+    let reach = f64::from(e.max_lifetime()) + 2.0 * dt * f64::from(clock.scale.max(1.0));
     index(now - reach)..index(now)
 }
 
-/// The spawns of `tick` for a system.
-pub fn tick_step(
+/// The spawns of `tick` for a system with distance interval `[d0, d1]`.
+#[allow(clippy::too_many_arguments)]
+fn tick_step_at(
     e: &ParticleEmitter,
     sys: &ParticleSystem,
     tick: u64,
     tick_rate: f32,
     transform: Mat4,
     clock: &ParticleClock,
+    d0: f64,
+    d1: f64,
 ) -> TickStep {
     let dt = 1.0 / tick_rate.max(1e-3) as f64;
     let stop_tick = sys.stop_tick.map(|s| s.max(sys.start_tick));
-    let stop = stop_tick.map_or(f64::INFINITY, |s| clock.at(s, dt));
+    let stop = clock.stop_time(sys.stop_tick, sys.start_tick, dt);
+    let m0 = dist_spawned(e, d0);
+    let m1 = dist_spawned(e, d1);
     let (time, first, count, bursts) = if tick < sys.start_tick {
         (0.0, 0, 0, 0)
     } else if stop_tick.is_some_and(|s| tick >= s) {
@@ -128,16 +161,17 @@ pub fn tick_step(
         // later time_scale change shifts `clock.at(stop_tick, dt)`.
         let (t0, t1) = (clock.at(tick, dt), clock.at(tick + 1, dt));
         let (c0, b0) = spawned_before(e, t0, stop);
-        (t1 as f32, c0 + b0, 0, 0)
+        (t1 as f32, c0 + b0 + m0, 0, 0)
     } else {
         let (t0, t1) = (clock.at(tick, dt), clock.at(tick + 1, dt));
         let (c0, b0) = spawned_before(e, t0, stop);
         let (c1, b1) = spawned_before(e, t1, stop);
         let bursts = b1 - b0;
+        let dist = m1.saturating_sub(m0);
         (
             t1 as f32,
-            c0 + b0,
-            (c1 - c0 + bursts).min(u32::MAX as u64) as u32,
+            c0 + b0 + m0,
+            (c1 - c0 + bursts + dist).min(u32::MAX as u64) as u32,
             bursts.min(u32::MAX as u64) as u32,
         )
     };
@@ -151,6 +185,81 @@ pub fn tick_step(
         prev_transform: None,
         dt: (1.0 / tick_rate.max(1e-3)) * clock.scale,
         velocity: Vec3::ZERO,
+        air: sys.air,
+        emission: sys.emission,
+    }
+}
+
+/// The spawns of `tick` for a system.
+pub fn tick_step(
+    e: &ParticleEmitter,
+    sys: &ParticleSystem,
+    tick: u64,
+    tick_rate: f32,
+    transform: Mat4,
+    clock: &ParticleClock,
+) -> TickStep {
+    tick_step_at(
+        e,
+        sys,
+        tick,
+        tick_rate,
+        transform,
+        clock,
+        clock.distance,
+        clock.distance,
+    )
+}
+
+/// Prepends virtual pre-warm steps ending at `prewarm_seconds(e)` so a looping
+/// `prewarm` emitter starts full at `sys.start_tick` (even when `start_tick == 0`).
+#[allow(clippy::too_many_arguments)]
+fn push_prewarm_steps(
+    e: &ParticleEmitter,
+    sys: &ParticleSystem,
+    window: u64,
+    scale: f32,
+    dt: f64,
+    transform: Mat4,
+    air: Vec3,
+    emission: f32,
+    steps: &mut Vec<TickStep>,
+) {
+    let prewarm_s = prewarm_seconds(e);
+    if prewarm_s <= 0.0 || sys.tick < sys.start_tick {
+        return;
+    }
+    let pre_scale = if scale > 0.0 { scale } else { 1.0 };
+    let pre_dt = dt * f64::from(pre_scale);
+    if pre_dt <= 0.0 {
+        return;
+    }
+    let real_n = sys.tick - sys.start_tick + 1;
+    let rem = window.saturating_sub(real_n);
+    if rem == 0 {
+        return;
+    }
+    let total_pre = (prewarm_s / pre_dt).ceil() as u64;
+    let run_pre = total_pre.min(rem);
+    for j in (0..run_pre).rev() {
+        let t_end = (prewarm_s - j as f64 * pre_dt).max(0.0);
+        let t_start = (t_end - pre_dt).max(0.0);
+        let (c0, b0) = spawned_before(e, t_start, f64::INFINITY);
+        let (c1, b1) = spawned_before(e, t_end, f64::INFINITY);
+        let bursts = b1 - b0;
+        steps.push(TickStep {
+            tick: sys.start_tick,
+            time: t_end as f32,
+            first: c0 + b0,
+            count: (c1 - c0 + bursts).min(u32::MAX as u64) as u32,
+            bursts: bursts.min(u32::MAX as u64) as u32,
+            transform,
+            prev_transform: None,
+            dt: (t_end - t_start) as f32,
+            velocity: Vec3::ZERO,
+            air,
+            emission,
+        });
     }
 }
 
@@ -160,13 +269,13 @@ pub fn tick_step(
 /// empty.
 ///
 /// With `history` holding the tick before `sys.tick`, every tick before
-/// `sys.tick` steps as recorded (its transform, start, stop, scale and
-/// clock), and `sys.tick` from the clock the tick before left; a restart
-/// replays the window from its first recorded tick. Without, the frame's
-/// system stands for them: `clock` is re-anchored at the system's time
-/// scale, from its start on a reset (as if the scale had always held), else
-/// from the first tick not yet stepped, and a moving emitter spawns along
-/// the path between the frames.
+/// `sys.tick` steps as recorded (its transform, start, stop, scale, air,
+/// emission and clock), and `sys.tick` from the clock the tick before left;
+/// a restart replays the window from its first recorded tick. Without, the
+/// frame's system stands for them: `clock` is re-anchored at the system's
+/// time scale, from its start on a reset or `start_tick` change, else from
+/// the first tick not yet stepped, and a moving emitter spawns along the
+/// path between the frames.
 #[allow(clippy::too_many_arguments)]
 pub fn plan_ticks(
     e: &ParticleEmitter,
@@ -183,21 +292,63 @@ pub fn plan_ticks(
     let window = window(e, scale, tick_rate);
     let rate = tick_rate.max(1e-3);
     let dt = 1.0 / rate as f64;
+    let start_changed = last_tick.is_some() && clock.start_tick != sys.start_tick;
+    let just_started = !start_changed
+        && last_tick.is_some_and(|l| l < sys.start_tick)
+        && sys.tick >= sys.start_tick;
+    if sys.tick < sys.start_tick {
+        let reset = last_tick.is_none() || start_changed;
+        *clock = ParticleClock::at_start(e, sys.start_tick, scale);
+        return reset;
+    }
     let before = sys.tick.checked_sub(1);
-    if let Some((h, prev)) = history.zip(before).and_then(|(h, b)| Some((h, h.at(b)?))) {
+    if let Some((h, prev)) = history
+        .zip(before)
+        .and_then(|(h, b)| Some((h, h.at(b)?)))
+        .filter(|(_, prev)| prev.start_tick == sys.start_tick)
+    {
         let first = h.ticks.front().map_or(sys.tick, |t| t.tick);
         let (reset, from) = match last_tick {
-            Some(last) if sys.tick >= last && sys.tick - last <= window && last + 1 >= first => {
-                (false, last + 1)
+            Some(last)
+                if !start_changed
+                    && sys.tick >= last
+                    && sys.tick - last <= window
+                    && last + 1 >= first =>
+            {
+                (false, (last + 1).max(sys.start_tick))
             }
-            _ => (true, sys.tick.saturating_sub(window - 1).max(first)),
+            _ => (
+                true,
+                sys.tick
+                    .saturating_sub(window - 1)
+                    .max(first)
+                    .max(sys.start_tick),
+            ),
         };
-        *clock = next_clock(prev.clock, sys.tick, scale, dt);
+        if (reset || just_started) && from == sys.start_tick {
+            let (first_transform, first_air, first_emission) =
+                match h.at(from).filter(|_| from < sys.tick) {
+                    Some(r) => (r.transform, r.air, r.emission),
+                    None => (sys.transform, sys.air, sys.emission),
+                };
+            push_prewarm_steps(
+                e,
+                sys,
+                window,
+                scale,
+                dt,
+                first_transform,
+                first_air,
+                first_emission,
+                steps,
+            );
+        }
+        *clock = advance_clock(e, prev.clock, sys, sys.tick, dt, Some(prev.transform));
         let now = *clock;
         steps.extend((from..=sys.tick).map(|t| {
-            let prev_m = t
-                .checked_sub(1)
-                .and_then(|p| h.at(p).map(|r| r.transform))
+            let prev_rec = t.checked_sub(1).and_then(|p| h.at(p));
+            let prev_m = prev_rec
+                .map(|r| r.transform)
                 .or_else(|| (!reset && t == from).then_some(prev_transform).flatten());
             let mut step = match h.at(t).filter(|_| t < sys.tick) {
                 Some(r) => {
@@ -206,12 +357,33 @@ pub fn plan_ticks(
                         start_tick: r.start_tick,
                         stop_tick: r.stop_tick,
                         time_scale: r.time_scale,
+                        air: r.air,
+                        emission: r.emission,
                         tick: t,
                         ..*sys
                     };
-                    tick_step(e, &at, t, tick_rate, r.transform, &r.clock)
+                    let d0 = prev_rec.map_or(r.clock.distance, |p| p.clock.distance);
+                    tick_step_at(
+                        e,
+                        &at,
+                        t,
+                        tick_rate,
+                        r.transform,
+                        &r.clock,
+                        d0,
+                        r.clock.distance,
+                    )
                 }
-                None => tick_step(e, sys, t, tick_rate, sys.transform, &now),
+                None => tick_step_at(
+                    e,
+                    sys,
+                    t,
+                    tick_rate,
+                    sys.transform,
+                    &now,
+                    prev.clock.distance,
+                    now.distance,
+                ),
             };
             if let Some(pm) = prev_m {
                 step.prev_transform = Some(pm);
@@ -222,26 +394,30 @@ pub fn plan_ticks(
         return reset;
     }
     let (reset, from) = match last_tick {
-        Some(last) if sys.tick >= last && sys.tick - last <= window => (false, last + 1),
+        Some(last) if !start_changed && sys.tick >= last && sys.tick - last <= window => {
+            (false, (last + 1).max(sys.start_tick))
+        }
         _ => (
             true,
             sys.tick.saturating_sub(window - 1).max(sys.start_tick),
         ),
     };
     if reset {
-        *clock = ParticleClock {
-            tick: sys.start_tick,
-            time: 0.0,
-            scale,
-        };
-    } else if clock.scale != scale {
-        *clock = ParticleClock {
-            tick: from,
-            time: clock.at(from, dt),
-            scale,
-        };
+        *clock = ParticleClock::at_start(e, sys.start_tick, scale);
     }
-    let clock = *clock;
+    if (reset || just_started) && from == sys.start_tick {
+        push_prewarm_steps(
+            e,
+            sys,
+            window,
+            scale,
+            dt,
+            sys.transform,
+            sys.air,
+            sys.emission,
+            steps,
+        );
+    }
     let n = (from..=sys.tick).count();
     let velocity = match (reset, prev_transform) {
         (false, Some(prev)) if n > 0 => {
@@ -249,7 +425,7 @@ pub fn plan_ticks(
         }
         _ => Vec3::ZERO,
     };
-    steps.extend((from..=sys.tick).enumerate().map(|(i, t)| {
+    for (i, t) in (from..=sys.tick).enumerate() {
         // Moving emitters spawn along the path between the frames.
         let (prev_m, transform) = match (reset, prev_transform) {
             (false, Some(prev)) if n > 0 => {
@@ -267,11 +443,15 @@ pub fn plan_ticks(
             }
             _ => (None, sys.transform),
         };
-        TickStep {
+        let d0 = clock.distance;
+        let step_sys = ParticleSystem { transform, ..*sys };
+        *clock = advance_clock(e, *clock, &step_sys, t, dt, prev_m);
+        let d1 = clock.distance;
+        steps.push(TickStep {
             prev_transform: prev_m,
             velocity,
-            ..tick_step(e, sys, t, tick_rate, transform, &clock)
-        }
-    }));
+            ..tick_step_at(e, &step_sys, t, tick_rate, transform, clock, d0, d1)
+        });
+    }
     reset
 }

@@ -67164,6 +67164,7 @@ pub mod vfx {
         pub params: Vec<f32>,
         pub seed: u32,
         pub delay: f32,
+        pub layers: u32,
     }
 
     impl Default for VfxSpawnDesc {
@@ -67180,6 +67181,7 @@ pub mod vfx {
                 params: Default::default(),
                 seed: Default::default(),
                 delay: Default::default(),
+                layers: 1,
             }
         }
     }
@@ -67202,6 +67204,7 @@ pub mod vfx {
                 params: field(o, "params", d.params)?,
                 seed: field(o, "seed", d.seed)?,
                 delay: field(o, "delay", d.delay)?,
+                layers: field(o, "layers", d.layers)?,
             })
         }
     }
@@ -67225,6 +67228,7 @@ pub mod vfx {
                     "params" => out.params = wire_field_over(r, "params", out.params)?,
                     "seed" => out.seed = wire_field_over(r, "seed", out.seed)?,
                     "delay" => out.delay = wire_field_over(r, "delay", out.delay)?,
+                    "layers" => out.layers = wire_field_over(r, "layers", out.layers)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -67269,6 +67273,9 @@ pub mod vfx {
             w.write_key("delay");
             self.delay.to_wire(w);
             n += 1;
+            w.write_key("layers");
+            self.layers.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -67295,6 +67302,7 @@ pub mod vfx {
             o.insert("params".into(), self.params.to_json());
             o.insert("seed".into(), self.seed.to_json());
             o.insert("delay".into(), self.delay.to_json());
+            o.insert("layers".into(), self.layers.to_json());
             Value::Object(o)
         }
     }
@@ -74866,6 +74874,9 @@ pub mod record {
             pub stop_tick: u32,
             pub visible: bool,
             pub layers: u32,
+            pub tint: Color,
+            pub emission: f32,
+            pub hue: f32,
         }
 
         impl Default for ParticleSystem {
@@ -74877,6 +74888,9 @@ pub mod record {
                     stop_tick: Default::default(),
                     visible: true,
                     layers: 1,
+                    tint: Color { r: 1.0_f32, g: 1.0_f32, b: 1.0_f32 },
+                    emission: 1.0_f32,
+                    hue: Default::default(),
                 }
             }
         }
@@ -74894,6 +74908,9 @@ pub mod record {
                     stop_tick: field(o, "stopTick", d.stop_tick)?,
                     visible: field(o, "visible", d.visible)?,
                     layers: field(o, "layers", d.layers)?,
+                    tint: field(o, "tint", d.tint)?,
+                    emission: field(o, "emission", d.emission)?,
+                    hue: field(o, "hue", d.hue)?,
                 })
             }
         }
@@ -74912,6 +74929,9 @@ pub mod record {
                         "stopTick" => out.stop_tick = wire_field_over(r, "stopTick", out.stop_tick)?,
                         "visible" => out.visible = wire_field_over(r, "visible", out.visible)?,
                         "layers" => out.layers = wire_field_over(r, "layers", out.layers)?,
+                        "tint" => out.tint = wire_field_over(r, "tint", out.tint)?,
+                        "emission" => out.emission = wire_field_over(r, "emission", out.emission)?,
+                        "hue" => out.hue = wire_field_over(r, "hue", out.hue)?,
                         _ => r.skip_value()?,
                     }
                 }
@@ -87821,7 +87841,9 @@ pub mod record {
             pub hue: f32,
             pub params: Vec<f32>,
             pub despawn: bool,
+            pub layers: u32,
             pub ran: u32,
+            pub elapsed: f32,
         }
 
         impl Default for Vfx {
@@ -87836,7 +87858,9 @@ pub mod record {
                     hue: Default::default(),
                     params: Default::default(),
                     despawn: true,
+                    layers: 1,
                     ran: 4294967295,
+                    elapsed: Default::default(),
                 }
             }
         }
@@ -87857,7 +87881,9 @@ pub mod record {
                     hue: field(o, "hue", d.hue)?,
                     params: field(o, "params", d.params)?,
                     despawn: field(o, "despawn", d.despawn)?,
+                    layers: field(o, "layers", d.layers)?,
                     ran: field(o, "ran", d.ran)?,
+                    elapsed: field(o, "elapsed", d.elapsed)?,
                 })
             }
         }
@@ -87879,7 +87905,9 @@ pub mod record {
                         "hue" => out.hue = wire_field_over(r, "hue", out.hue)?,
                         "params" => out.params = wire_field_over(r, "params", out.params)?,
                         "despawn" => out.despawn = wire_field_over(r, "despawn", out.despawn)?,
+                        "layers" => out.layers = wire_field_over(r, "layers", out.layers)?,
                         "ran" => out.ran = wire_field_over(r, "ran", out.ran)?,
+                        "elapsed" => out.elapsed = wire_field_over(r, "elapsed", out.elapsed)?,
                         _ => r.skip_value()?,
                     }
                 }

@@ -36,4 +36,4 @@ pub fn shaderMaterial(
 }
 ```
 
-<sub>Module `render` line 3469</sub>
+<sub>Module `render` line 3480</sub>

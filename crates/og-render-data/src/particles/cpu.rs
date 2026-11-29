@@ -184,7 +184,8 @@ fn spawn(
     }
     pos += vel * age;
     // What the emission leaves out takes its slot unborn (its age its life).
-    let age = if r(EMISSION_STREAM) < e.emission {
+    let emit_chance = e.emission * step.emission.clamp(0.0, 1.0);
+    let age = if r(EMISSION_STREAM) < emit_chance {
         age
     } else {
         life
@@ -259,25 +260,30 @@ enum PreparedCollider<'a> {
     },
     Sphere {
         center: Vec3,
+        radius: f32,
         radius_sq: f32,
     },
     Capsule {
         a: Vec3,
         b: Vec3,
+        radius: f32,
         radius_sq: f32,
     },
     Box {
+        transform: Mat4,
         inv: Mat4,
         inv_t: Mat4,
         half_extents: Vec3,
     },
     HeightField {
         data: &'a crate::TerrainData,
+        transform: Mat4,
         inv: Mat4,
         inv_t: Mat4,
     },
     Solid {
         shape: &'a SceneCollider,
+        transform: Mat4,
         inv: Mat4,
     },
 }
@@ -301,11 +307,13 @@ impl<'a> PreparedCollider<'a> {
             }
             SceneCollider::Sphere { center, radius } => PreparedCollider::Sphere {
                 center: *center,
+                radius: *radius,
                 radius_sq: radius * radius,
             },
             SceneCollider::Capsule { a, b, radius } => PreparedCollider::Capsule {
                 a: *a,
                 b: *b,
+                radius: *radius,
                 radius_sq: radius * radius,
             },
             SceneCollider::Box {
@@ -314,6 +322,7 @@ impl<'a> PreparedCollider<'a> {
             } => {
                 let inv = transform.inverse();
                 PreparedCollider::Box {
+                    transform: *transform,
                     inv,
                     inv_t: inv.transpose(),
                     half_extents: *half_extents,
@@ -323,6 +332,7 @@ impl<'a> PreparedCollider<'a> {
                 let inv = transform.inverse();
                 PreparedCollider::HeightField {
                     data,
+                    transform: *transform,
                     inv,
                     inv_t: inv.transpose(),
                 }
@@ -330,6 +340,7 @@ impl<'a> PreparedCollider<'a> {
             SceneCollider::Cylinder { transform, .. } | SceneCollider::Convex { transform, .. } => {
                 PreparedCollider::Solid {
                     shape: c,
+                    transform: *transform,
                     inv: transform.inverse(),
                 }
             }
@@ -343,11 +354,15 @@ impl<'a> PreparedCollider<'a> {
             PreparedCollider::Plane { normal, offset } => {
                 (*normal != Vec3::ZERO && normal.dot(p) < *offset).then_some(*normal)
             }
-            PreparedCollider::Sphere { center, radius_sq } => {
+            PreparedCollider::Sphere {
+                center, radius_sq, ..
+            } => {
                 let d = p - *center;
                 (d.length_squared() < *radius_sq).then(|| d.normalize_or(Vec3::Y))
             }
-            PreparedCollider::Capsule { a, b, radius_sq } => {
+            PreparedCollider::Capsule {
+                a, b, radius_sq, ..
+            } => {
                 let d = p - og_core::math::closest_on_segment(p, *a, *b);
                 (d.length_squared() < *radius_sq).then(|| d.normalize_or(Vec3::Y))
             }
@@ -355,6 +370,7 @@ impl<'a> PreparedCollider<'a> {
                 inv,
                 inv_t,
                 half_extents,
+                ..
             } => {
                 let l = inv.transform_point3(p);
                 if l.abs().cmpge(*half_extents).any() {
@@ -372,7 +388,9 @@ impl<'a> PreparedCollider<'a> {
                 };
                 Some(inv_t.transform_vector3(axis).normalize_or(Vec3::Y))
             }
-            PreparedCollider::HeightField { data, inv, inv_t } => {
+            PreparedCollider::HeightField {
+                data, inv, inv_t, ..
+            } => {
                 let l = inv.transform_point3(p);
                 let half = data.size * 0.5;
                 if l.x.abs() > half.x || l.z.abs() > half.y {
@@ -384,7 +402,7 @@ impl<'a> PreparedCollider<'a> {
                     inv_t.transform_vector3(n).normalize_or(Vec3::Y)
                 })
             }
-            PreparedCollider::Solid { shape, inv } => {
+            PreparedCollider::Solid { shape, inv, .. } => {
                 let l = inv.transform_point3(p);
                 let n = match shape {
                     SceneCollider::Cylinder {
@@ -421,6 +439,125 @@ impl<'a> PreparedCollider<'a> {
             }
         }
     }
+
+    /// Moves `p` onto the surface if it lies inside this collider (matching
+    /// `scene_colliders.wgsl` `push_out` with radius 0).
+    fn push_out(&self, p: Vec3) -> Option<Vec3> {
+        match self {
+            PreparedCollider::Plane { normal, offset } => {
+                if *normal == Vec3::ZERO {
+                    return None;
+                }
+                let depth = normal.dot(p) - *offset;
+                (depth < 0.0).then(|| p - *normal * depth)
+            }
+            PreparedCollider::Sphere {
+                center,
+                radius,
+                radius_sq,
+            } => {
+                let d = p - *center;
+                (d.length_squared() < *radius_sq)
+                    .then(|| *center + d.normalize_or(Vec3::Y) * *radius)
+            }
+            PreparedCollider::Capsule {
+                a,
+                b,
+                radius,
+                radius_sq,
+            } => {
+                let near = og_core::math::closest_on_segment(p, *a, *b);
+                let d = p - near;
+                (d.length_squared() < *radius_sq).then(|| near + d.normalize_or(Vec3::Y) * *radius)
+            }
+            PreparedCollider::Box {
+                transform,
+                inv,
+                half_extents,
+                ..
+            } => {
+                let mut l = inv.transform_point3(p);
+                let out = l.abs() - *half_extents;
+                if out.cmpge(Vec3::ZERO).any() {
+                    return None;
+                }
+                if out.x >= out.y && out.x >= out.z {
+                    l.x = half_extents.x * if l.x >= 0.0 { 1.0 } else { -1.0 };
+                } else if out.y >= out.z {
+                    l.y = half_extents.y * if l.y >= 0.0 { 1.0 } else { -1.0 };
+                } else {
+                    l.z = half_extents.z * if l.z >= 0.0 { 1.0 } else { -1.0 };
+                }
+                Some(transform.transform_point3(l))
+            }
+            PreparedCollider::HeightField {
+                data,
+                transform,
+                inv,
+                inv_t,
+            } => {
+                let l = inv.transform_point3(p);
+                let half = data.size * 0.5;
+                if l.x.abs() > half.x || l.z.abs() > half.y {
+                    return None;
+                }
+                let at = glam::Vec2::new(l.x, l.z);
+                let h = data.height(at);
+                if l.y >= h || data.hole(at) {
+                    return None;
+                }
+                let wp = transform.transform_point3(Vec3::new(l.x, h, l.z));
+                let n = inv_t
+                    .transform_vector3(data.normal(at))
+                    .normalize_or(Vec3::Y);
+                let depth = (p - wp).dot(n);
+                (depth < 0.0).then(|| p - n * depth)
+            }
+            PreparedCollider::Solid {
+                shape,
+                transform,
+                inv,
+            } => {
+                let mut l = inv.transform_point3(p);
+                match shape {
+                    SceneCollider::Cylinder {
+                        radius,
+                        half_height,
+                        ..
+                    } => {
+                        let radial = glam::Vec2::new(l.x, l.z).length();
+                        if radial >= *radius || l.y.abs() >= *half_height {
+                            return None;
+                        }
+                        if half_height - l.y.abs() < radius - radial {
+                            l.y = *half_height * if l.y >= 0.0 { 1.0 } else { -1.0 };
+                        } else {
+                            let dir = Vec3::new(l.x, 0.0, l.z).normalize_or(Vec3::X);
+                            l.x = dir.x * *radius;
+                            l.z = dir.z * *radius;
+                        }
+                        Some(transform.transform_point3(l))
+                    }
+                    SceneCollider::Convex { planes, .. } => {
+                        let mut nearest = (f32::NEG_INFINITY, Vec3::ZERO);
+                        for plane in planes.iter() {
+                            let distance = plane.truncate().dot(l) - plane.w;
+                            if distance >= 0.0 {
+                                return None;
+                            }
+                            if distance > nearest.0 {
+                                nearest = (distance, plane.truncate());
+                            }
+                        }
+                        let len_sq = nearest.1.length_squared().max(1e-12);
+                        l -= nearest.1 * (nearest.0 / len_sq);
+                        Some(transform.transform_point3(l))
+                    }
+                    _ => unreachable!(),
+                }
+            }
+        }
+    }
 }
 
 /// The CPU path's collision response, matching `particles_sim.wgsl`:
@@ -447,9 +584,13 @@ fn collide(
             let normal_part = n * vn;
             *vel = (*vel - normal_part) * (1.0 - c.friction) - normal_part * c.bounce;
             *pos = before + *vel * dt;
+            for other in colliders {
+                if let Some(pushed) = other.push_out(*pos) {
+                    *pos = pushed;
+                }
+            }
             return (true, -vn > IMPACT_SPEED);
         }
-        return (false, false);
     }
     (false, false)
 }
@@ -468,9 +609,9 @@ pub fn noise_origin(origin: Vec3, frequency: f32) -> ([i32; 3], Vec3) {
     ([x.0, y.0, z.0], Vec3::new(x.1, y.1, z.1))
 }
 
-/// The pull of the attractors (`attractors`: in the simulation space) at
-/// `p`.
-fn attract(attractors: &[Attractor], p: Vec3) -> Vec3 {
+/// The pull and tangential swirl of the attractors (`attractors`: in the
+/// simulation space, `axis`: unit up axis for swirl) at `p`.
+fn attract(attractors: &[Attractor], axis: Vec3, p: Vec3) -> Vec3 {
     let mut a = Vec3::ZERO;
     for at in attractors.iter().take(MAX_ATTRACTORS) {
         let d = at.position - p;
@@ -478,12 +619,21 @@ fn attract(attractors: &[Attractor], p: Vec3) -> Vec3 {
         if dist < 1e-4 {
             continue;
         }
-        let f = if at.radius > 0.0 {
-            at.strength * (1.0 - dist / at.radius).max(0.0)
+        let falloff = if at.radius > 0.0 {
+            (1.0 - dist / at.radius).max(0.0)
         } else {
-            at.strength / (1.0 + dist * dist)
+            1.0 / (1.0 + dist * dist)
         };
-        a += d * (f / dist);
+        if at.strength != 0.0 {
+            a += d * (at.strength * falloff / dist);
+        }
+        if at.swirl != 0.0 {
+            let tangent = axis.cross(d);
+            let tlen = tangent.length();
+            if tlen > 1e-4 {
+                a += tangent * (at.swirl * falloff / tlen);
+            }
+        }
     }
     a
 }
@@ -543,7 +693,7 @@ pub fn field_origin(field: &VectorField, origin: Vec3) -> ([i32; 3], Vec3) {
 /// length of the emitter scales by it, so a scaled effect is the same
 /// effect larger: its particles' size where they are born, and in world
 /// space (where the transform is applied at birth, not at draw) its
-/// accelerations too: gravity, noise and attractors. Velocities already
+/// accelerations too: gravity, noise, fields and attractors. Velocities already
 /// scale through the transform; drag is a rate and does not.
 pub fn transform_scale(transform: Mat4) -> f32 {
     let s = transform
@@ -560,6 +710,15 @@ pub fn force_scale(e: &ParticleEmitter, transform: Mat4) -> f32 {
     match e.space {
         SimulationSpace::World => transform_scale(transform),
         SimulationSpace::Local => 1.0,
+    }
+}
+
+/// The unit up axis about which [`Attractor::swirl`] rotates particles in
+/// `e`'s simulation space.
+pub fn attractor_axis(e: &ParticleEmitter, transform: Mat4) -> Vec3 {
+    match e.space {
+        SimulationSpace::World => transform.transform_vector3(Vec3::Y).normalize_or(Vec3::Y),
+        SimulationSpace::Local => Vec3::Y,
     }
 }
 
@@ -580,21 +739,18 @@ impl std::ops::Deref for PlacedAttractors {
 
 /// An emitter's attractors in its simulation space at a tick placed by
 /// `transform`: carried into the world for a world-space system, their
-/// pull scaled with it.
+/// pull, radius and swirl scaled with it.
 pub fn placed_attractors(e: &ParticleEmitter, transform: Mat4) -> PlacedAttractors {
     let s = force_scale(e, transform);
-    let mut items = [Attractor {
-        position: Vec3::ZERO,
-        strength: 0.0,
-        radius: 0.0,
-    }; MAX_ATTRACTORS];
+    let mut items = [Attractor::default(); MAX_ATTRACTORS];
     let mut len = 0;
     for a in e.attractors.iter().take(MAX_ATTRACTORS) {
         items[len] = match e.space {
             SimulationSpace::World => Attractor {
                 position: transform.transform_point3(a.position),
                 strength: a.strength * s,
-                ..*a
+                radius: a.radius * s,
+                swirl: a.swirl * s,
             },
             SimulationSpace::Local => *a,
         };
@@ -603,17 +759,36 @@ pub fn placed_attractors(e: &ParticleEmitter, transform: Mat4) -> PlacedAttracto
     PlacedAttractors { items, len }
 }
 
+/// Scales a sub-emitter's world-space attractors by the parent transform scale `s`.
+pub fn scaled_attractors(attractors: &[Attractor], s: f32) -> PlacedAttractors {
+    let mut items = [Attractor::default(); MAX_ATTRACTORS];
+    let mut len = 0;
+    for a in attractors.iter().take(MAX_ATTRACTORS) {
+        items[len] = Attractor {
+            position: a.position,
+            strength: a.strength * s,
+            radius: a.radius * s,
+            swirl: a.swirl * s,
+        };
+        len += 1;
+    }
+    PlacedAttractors { items, len }
+}
+
 /// The acceleration of `pulls` (attractors in the simulation space) and
-/// the field at `p` at `time` seconds.
+/// the field at `p` at `time` seconds, scaled by `scale`.
+#[allow(clippy::too_many_arguments)]
 fn forces(
     e: &ParticleEmitter,
     pulls: &[Attractor],
+    axis: Vec3,
     p: Vec3,
     time: f32,
     seed: u32,
     origin: Vec3,
+    scale: f32,
 ) -> Vec3 {
-    let mut a = attract(pulls, p);
+    let mut a = attract(pulls, axis, p);
     match &e.field {
         Some(
             f @ VectorField::Curl {
@@ -624,7 +799,7 @@ fn forces(
         ) => {
             let (whole, rest) = field_origin(f, origin);
             let q = p * *frequency + rest + Vec3::splat(time * scroll);
-            a += curl_noise(q, whole, seed) * *strength;
+            a += curl_noise(q, whole, seed) * (*strength * scale);
         }
         Some(
             f @ VectorField::Grid {
@@ -636,7 +811,7 @@ fn forces(
         ) => {
             let (_, rest) = field_origin(f, origin);
             let g = p / *size * *cells as f32 + rest;
-            a += grid_sample(*cells, vectors, g) * *strength;
+            a += grid_sample(*cells, vectors, g) * (*strength * scale);
         }
         None => {}
     }
@@ -733,6 +908,7 @@ pub fn carrying_air(e: &ParticleEmitter, air: Vec3, local: Option<Mat4>) -> Vec3
 fn integrate(
     e: &ParticleEmitter,
     pulls: &[Attractor],
+    axis: Vec3,
     p: &mut ParticleState,
     dt: f32,
     time: f32,
@@ -760,7 +936,7 @@ fn integrate(
             - Vec3::ONE;
         vel += n * (e.noise.strength * scale * dt);
     }
-    vel += forces(e, pulls, pos, time, seed, origin) * dt;
+    vel += forces(e, pulls, axis, pos, time, seed, origin, scale) * dt;
     // Drag closes on the air's velocity: on rest in still air, bit for bit
     // as before.
     let keep = 1.0 / (1.0 + e.drag.max(0.0) * dt);
@@ -833,13 +1009,26 @@ pub struct CpuParticles {
     pub steps: Vec<TickStep>,
 }
 
-/// The ring index a trail's sample goes to in a tick that ends at `time`
-/// after `dt` seconds of particle time, when the tick crosses a sample
-/// (each `interval` seconds; [`ParticleTrail::interval`]).
+/// The ring indices crossed by a tick ending at `time` after `dt` seconds of
+/// particle time (`interval`: [`ParticleTrail::interval`]): `(first_index, count)`
+/// in chronological order (`0..=TRAIL_POINTS`). Handles `dt > interval` (e.g.
+/// `time_scale > 1.0`) without skipping ring slots.
+pub fn trail_samples(time: f32, dt: f32, interval: f32) -> (usize, usize) {
+    let n1 = (time / interval).floor() as i64;
+    let n0 = ((time - dt) / interval).floor() as i64;
+    let count = (n1 - n0).clamp(0, TRAIL_POINTS as i64) as usize;
+    if count == 0 {
+        return (0, 0);
+    }
+    let first = (n1 - count as i64 + 1).rem_euclid(TRAIL_POINTS as i64) as usize;
+    (first, count)
+}
+
+/// The newest ring index a trail's sample goes to in a tick that ends at `time`
+/// after `dt` seconds of particle time, when the tick crosses a sample.
 pub fn trail_sample(time: f32, dt: f32, interval: f32) -> Option<usize> {
-    let n = (time / interval).floor();
-    (n > ((time - dt) / interval).floor())
-        .then(|| (n as i64).rem_euclid(TRAIL_POINTS as i64) as usize)
+    let (first, count) = trail_samples(time, dt, interval);
+    (count > 0).then(|| (first + count - 1) % TRAIL_POINTS)
 }
 
 /// A trail's newest sample at `time`: its ring index and its age in
@@ -866,13 +1055,22 @@ pub fn child_seed(seed: u32, k: usize) -> u32 {
 }
 
 /// A sub-emitter's particle `n`, born at `at` (world) with `inherited`
-/// velocity added to its own start velocity. A mesh shape is a point here.
-fn spawn_child(e: &ParticleEmitter, seed: u32, n: u32, at: Vec3, inherited: Vec3) -> ParticleState {
+/// velocity added to its own start velocity, scaled by the parent's `scale`
+/// and thinned by `emission_scale`. A mesh/spline shape is a point here.
+fn spawn_child(
+    e: &ParticleEmitter,
+    seed: u32,
+    n: u32,
+    at: Vec3,
+    inherited: Vec3,
+    scale: f32,
+    emission_scale: f32,
+) -> ParticleState {
     let r = |s: u32| rand(seed, n, s);
     let lerp = |range: [f32; 2], t: f32| range[0] + (range[1] - range[0]) * t;
     let life = lerp(e.lifetime, r(0)).max(1e-3);
-    let speed = lerp(e.speed, r(1));
-    let size = lerp(e.size, r(2));
+    let speed = lerp(e.speed, r(1)) * scale;
+    let size = lerp(e.size, r(2)) * scale;
     let rot = lerp(e.rotation_degrees, r(3)).to_radians();
     let spin = lerp(e.angular_velocity_degrees, r(4)).to_radians();
     let shape = match e.shape {
@@ -885,8 +1083,13 @@ fn spawn_child(e: &ParticleEmitter, seed: u32, n: u32, at: Vec3, inherited: Vec3
     } else {
         dir
     };
+    let age = if r(EMISSION_STREAM) < e.emission * emission_scale.clamp(0.0, 1.0) {
+        0.0
+    } else {
+        life
+    };
     ParticleState {
-        pos_age: (at + offset).extend(0.0).to_array(),
+        pos_age: (at + offset * scale).extend(age).to_array(),
         vel_life: (dir * speed + inherited).extend(life).to_array(),
         misc: [size, rot, spin, r(5)],
     }
@@ -924,10 +1127,32 @@ impl CpuParticles {
         points: &[[f32; 4]],
         colliders: &[SceneCollider],
         subs: &[Option<&ParticleEmitter>],
-        mut events: Option<&mut Vec<ParticleEvent>>,
+        events: Option<&mut Vec<ParticleEvent>>,
         history: Option<&ParticleHistory>,
         fields: &Forces,
     ) -> u32 {
+        self.advance_scaled(
+            e, sys, tick_rate, points, colliders, subs, events, history, fields, 1.0,
+        )
+    }
+
+    /// Like [`Self::advance`], with an additional renderer quality emission
+    /// thinning factor (`quality_thinning`, 0..1) applied without cloning `e`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn advance_scaled(
+        &mut self,
+        e: &ParticleEmitter,
+        sys: &ParticleSystem,
+        tick_rate: f32,
+        points: &[[f32; 4]],
+        colliders: &[SceneCollider],
+        subs: &[Option<&ParticleEmitter>],
+        mut events: Option<&mut Vec<ParticleEvent>>,
+        history: Option<&ParticleHistory>,
+        fields: &Forces,
+        quality_thinning: f32,
+    ) -> u32 {
+        let quality_thinning = quality_thinning.clamp(0.0, 1.0);
         let max = e.max_particles;
         if self.slots.len() != max as usize {
             self.slots = vec![ParticleState::default(); max as usize];
@@ -1009,8 +1234,16 @@ impl CpuParticles {
         let mut fired: Vec<ParticleEvent> = Vec::new();
         for step in &steps {
             let dt = step.dt;
+            let step_emission = step.emission.clamp(0.0, 1.0) * quality_thinning;
+            let spawn_step = TickStep {
+                emission: step_emission,
+                ..*step
+            };
             let pulls = placed_attractors(e, step.transform);
-            let air = carrying_air(e, sys.air, local.then_some(step.transform));
+            let axis = attractor_axis(e, step.transform);
+            let air = carrying_air(e, step.air, local.then_some(step.transform));
+            let fscale = force_scale(e, step.transform);
+            let pscale = transform_scale(step.transform);
             fired.clear();
             let mut report = |kind, n: u32, p: &ParticleState| {
                 let (mut at, mut vel) = (
@@ -1030,14 +1263,15 @@ impl CpuParticles {
                 });
             };
             living.clear();
-            let sample = interval.and_then(|iv| trail_sample(step.time, dt, iv));
+            let samples = interval.map_or((0, 0), |iv| trail_samples(step.time, dt, iv));
             for (slot, p) in self.slots.iter_mut().enumerate() {
                 let before = p.pos_age[3];
+                let before_pos = Vec3::from_slice(&p.pos_age[..3]);
                 let path = (!self.trail.is_empty())
                     .then(|| &mut self.trail[slot * TRAIL_POINTS..(slot + 1) * TRAIL_POINTS]);
                 match slot_spawn(slot as u32, max, step.first, step.count) {
                     Some((n, k)) => {
-                        *p = spawn(e, seed, n, k, step, dt, points);
+                        *p = spawn(e, seed, n, k, &spawn_step, dt, points);
                         if !p.alive() {
                             continue;
                         }
@@ -1056,6 +1290,7 @@ impl CpuParticles {
                         let hit = integrate(
                             e,
                             &pulls,
+                            axis,
                             p,
                             dt,
                             step.time,
@@ -1064,12 +1299,19 @@ impl CpuParticles {
                             self.origin,
                             air,
                             fields,
-                            force_scale(e, step.transform),
+                            fscale,
                         );
-                        if let (Some(path), Some(i)) = (path, sample)
+                        if let Some(path) = path
+                            && samples.1 > 0
                             && p.alive()
                         {
-                            path[i] = [p.pos_age[0], p.pos_age[1], p.pos_age[2], 0.0];
+                            let after_pos = Vec3::from_slice(&p.pos_age[..3]);
+                            let (first_idx, count) = samples;
+                            for s in 0..count {
+                                let frac = (s + 1) as f32 / count as f32;
+                                let pt = before_pos.lerp(after_pos, frac);
+                                path[(first_idx + s) % TRAIL_POINTS] = [pt.x, pt.y, pt.z, 0.0];
+                            }
                         }
                         if hit && hits {
                             report(
@@ -1098,19 +1340,22 @@ impl CpuParticles {
                 let cseed = child_seed(seed, k);
                 let c = &mut self.children[k];
                 let cmax = ce.max_particles.max(1) as u64;
+                let c_pulls = scaled_attractors(&ce.attractors, pscale);
+                let c_air = carrying_air(ce, step.air, None);
                 for q in c.slots.iter_mut().filter(|q| q.alive()) {
                     integrate(
                         ce,
-                        &ce.attractors,
+                        &c_pulls,
+                        Vec3::Y,
                         q,
                         dt,
                         step.time,
                         cseed,
                         &prepared_colliders,
                         self.origin,
-                        carrying_air(ce, sys.air, None),
+                        c_air,
                         fields,
-                        1.0,
+                        pscale,
                     );
                 }
                 if sub.trigger == SubTrigger::Life {
@@ -1124,8 +1369,15 @@ impl CpuParticles {
                         for _ in spawned(a0)..spawned(a1) {
                             let n = c.born;
                             c.born += 1;
-                            c.slots[(n % cmax) as usize] =
-                                spawn_child(ce, cseed, n as u32, at, vel * sub.inherit_velocity);
+                            c.slots[(n % cmax) as usize] = spawn_child(
+                                ce,
+                                cseed,
+                                n as u32,
+                                at,
+                                vel * sub.inherit_velocity,
+                                pscale,
+                                step_emission,
+                            );
                         }
                     }
                     continue;
@@ -1143,6 +1395,8 @@ impl CpuParticles {
                             n as u32,
                             ev.position,
                             ev.velocity * sub.inherit_velocity,
+                            pscale,
+                            step_emission,
                         );
                     }
                 }
@@ -1195,8 +1449,12 @@ pub fn appearance(
     let rotation = particle_rotation(e, p, t);
     let frame = match e.sheet.mode {
         SheetMode::Off => 0,
-        SheetMode::OverLife { cycles } => (t * cycles * frames as f32) as u32 % frames,
-        SheetMode::Fps(fps) => (p.pos_age[3] * fps) as u32 % frames,
+        SheetMode::OverLife { cycles } => {
+            let total = (cycles.max(0.0) * frames as f32).max(1.0);
+            let played = (t * cycles.max(0.0) * frames as f32).clamp(0.0, (total - 1e-4).max(0.0));
+            (played as u32) % frames
+        }
+        SheetMode::Fps(fps) => (p.pos_age[3] * fps.max(0.0)) as u32 % frames,
         SheetMode::Random => ((p.misc[3] * frames as f32) as u32).min(frames - 1),
     };
     (size, color, rotation, frame)

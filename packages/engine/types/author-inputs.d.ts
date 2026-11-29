@@ -5049,8 +5049,11 @@ readonly "lit"?: ((boolean) | (null));
 readonly "looping"?: ((boolean) | (null));
 readonly "maxParticles"?: ((number) | (null));
 readonly "noise"?: (((Input_particlesDefinitions["ParticleNoise"])) | ((null)));
+readonly "pivot"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
+readonly "prewarm"?: ((boolean) | (null));
 readonly "randomColorOverLife"?: (((Input_particlesDefinitions["ColorCurve"])) | ((null)));
 readonly "rate"?: ((number) | (null));
+readonly "rateOverDistance"?: ((number) | (null));
 readonly "rateOverTime"?: (((Input_particlesDefinitions["Curve"])) | ((null)));
 readonly "render"?: (((Input_particlesDefinitions["ParticleRender"])) | ((null)));
 readonly "rotation"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
@@ -5089,6 +5092,7 @@ readonly "Attractor": ({
 readonly "position": (ReadonlyArray<(number)> & { readonly length: 3 });
 readonly "radius"?: ((number) | (null));
 readonly "strength": (number);
+readonly "swirl"?: ((number) | (null));
 });
 readonly "Blend": ("alpha" | "additive" | "multiply" | "subtractive") & (string);
 readonly "Burst": ({

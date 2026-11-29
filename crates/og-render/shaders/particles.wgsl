@@ -72,7 +72,10 @@ fn sheet_uv(f: f32, c: vec2<f32>, columns: f32, rows: f32) -> vec2<f32> {
 fn particle_tex(in: ParticleOut) -> vec4<f32> {
   let a = textureSample(sprite_tex, sprite_sampler, in.uv);
   if (emitter.sheet2.z < 0.5) { return a; }
-  let b = textureSampleGrad(sprite_tex, sprite_sampler, in.uv_next.xy, dpdx(in.uv), dpdy(in.uv));
+  let dx = dpdx(in.uv);
+  let dy = dpdy(in.uv);
+  if (in.uv_next.z <= 0.0) { return a; }
+  let b = textureSampleGrad(sprite_tex, sprite_sampler, in.uv_next.xy, dx, dy);
   return mix(a, b, in.uv_next.z);
 }
 
@@ -96,8 +99,7 @@ fn particle_driven(in: ParticleOut) -> EffectDriven {
   return d;
 }
 
-@vertex
-fn vs(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
+fn vs_billboard(vi: u32, p: ParticleIn, res_scale: f32) -> ParticleOut {
   var o: ParticleOut;
   if (p.pos_age.w >= p.vel_life.w) {
     o.clip = vec4<f32>(2.0, 2.0, 2.0, 1.0);
@@ -108,6 +110,7 @@ fn vs(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
     mix(emitter.crop.x, emitter.crop.z, q.x) - 0.5,
     0.5 - mix(emitter.crop.w, emitter.crop.y, q.y),
   );
+  let corner = c - emitter.pivot.xy;
   o.oit_key = oit_key4(p.pos_age, vec3<f32>(f32(vi / 3u), p.misc.x, 0.0));
   let age = p.pos_age.w;
   let t = clamp(age / max(p.vel_life.w, 1e-6), 0.0, 1.0);
@@ -127,6 +130,7 @@ fn vs(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
   // What of a pixel's width a streak covers: 1 for one a pixel wide or
   // more (below).
   var coverage = 1.0;
+  var centered_offset = vec3<f32>(0.0);
   if (align == 1u && speed > 1e-4) {
     let axis = v2 / speed;
     let len = size.y + speed * emitter.render.y;
@@ -137,11 +141,12 @@ fn vs(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
     // anti-aliasing, 2011): thinner than that it would fall between the
     // pixel centres and flicker in and out along its length.
     let at = view.view_proj * vec4<f32>(center, 1.0);
-    let per_unit = abs((view.view_proj * vec4<f32>(up, 0.0)).y) * view.screen.y;
+    let per_unit = abs((view.view_proj * vec4<f32>(up, 0.0)).y) * (view.screen.y / res_scale);
     let pixel = 2.0 * max(at.w, 1e-4) / max(per_unit, 1e-6);
     let width = max(size.x, pixel);
     coverage = size.x / width;
-    offset = along * (c.y * len) + across * (c.x * width);
+    offset = along * (corner.y * len) + across * (corner.x * width);
+    centered_offset = along * (c.y * len) + across * (c.x * width);
   } else {
     if (align >= 2u) {
       let b = particle_basis(align, center);
@@ -153,12 +158,16 @@ fn vs(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
     let sn = sin(rot);
     // The height as a share of the width: exactly 1 for a square one,
     // whose corner is then the same arithmetic as before heights.
-    let cy = c.y * (size.y / max(size.x, 1e-6));
-    offset = (right * (c.x * cs - cy * sn) + up * (c.x * sn + cy * cs)) * size.x;
+    let aspect = size.y / max(size.x, 1e-6);
+    let cy = corner.y * aspect;
+    offset = (right * (corner.x * cs - cy * sn) + up * (corner.x * sn + cy * cs)) * size.x;
+    let ccy = c.y * aspect;
+    centered_offset = (right * (c.x * cs - ccy * sn) + up * (c.x * sn + ccy * cs)) * size.x;
   }
   let world = center + offset;
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
-  o.facing = vec2<f32>(dot(offset, right), dot(offset, up)) / max(max(size.x, size.y), 1e-6);
+  // Keep lit billboard normal centred on the quad regardless of pivot offset or rotation.
+  o.facing = vec2<f32>(dot(centered_offset, right), dot(centered_offset, up)) / max(max(size.x, size.y), 1e-6);
   // The sprite sheet frame.
   let columns = max(emitter.sheet.x, 1.0);
   let rows = max(emitter.sheet.y, 1.0);
@@ -167,15 +176,20 @@ fn vs(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
   // Where it is in the frames played so far (a blended sheet fades by
   // its fraction into the next; one playing once holds its last frame).
   var played = 0.0;
-  if (mode == 1u) { played = t * emitter.sheet2.x * frames; }
-  if (mode == 2u) { played = age * emitter.sheet2.x; }
+  var total = frames;
+  if (mode == 1u) {
+    let cycles = max(emitter.sheet2.x, 0.0);
+    total = max(cycles * frames, 1.0);
+    played = clamp(t * cycles * frames, 0.0, max(total - 1e-4, 0.0));
+  }
+  if (mode == 2u) { played = age * max(emitter.sheet2.x, 0.0); }
   var f = floor(played) % frames;
   if (mode == 3u) { f = min(floor(p.misc.w * frames), frames - 1.0); }
   o.uv = sheet_uv(f, c, columns, rows);
   var fade = 0.0;
   if (emitter.sheet2.z > 0.5 && (mode == 1u || mode == 2u)) {
     fade = fract(played);
-    if (mode == 1u && played >= ceil(emitter.sheet2.x) * frames - 1.0) { fade = 0.0; }
+    if (mode == 1u && played >= total - 1.0) { fade = 0.0; }
   }
   o.uv_next = vec3<f32>(sheet_uv((f + 1.0) % frames, c, columns, rows), fade);
   // A streak drawn wider than it is keeps its own width's place across
@@ -192,6 +206,16 @@ fn vs(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
   o.world = world;
   o.normal = -view.cam_forward.xyz;
   return o;
+}
+
+@vertex
+fn vs(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
+  return vs_billboard(vi, p, 1.0);
+}
+
+@vertex
+fn vs_half(@builtin(vertex_index) vi: u32, p: ParticleIn) -> ParticleOut {
+  return vs_billboard(vi, p, 2.0);
 }
 
 // The light a particle at `p` with normal `n` receives (emitter.look.x),
@@ -326,6 +350,7 @@ fn vs_trail(@builtin(vertex_index) vi: u32, p: ParticleIn, h: TrailIn) -> Partic
   let world = pos + across * ((c.x - 0.5) * width);
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
   o.uv = vec2<f32>(at.w / life, c.x);
+  o.uv_next = vec3<f32>(0.0);
   o.local = vec2<f32>(c.x - 0.5, 0.0);
   o.facing = o.local;
   o.shape_uv = o.uv;
@@ -436,6 +461,7 @@ fn vs_mesh(p: ParticleIn, m: MeshIn) -> ParticleOut {
   let world = center + pos;
   o.clip = frame.view_proj * vec4<f32>(world, 1.0);
   o.uv = m.uv;
+  o.uv_next = vec3<f32>(0.0);
   o.local = vec2<f32>(0.0);
   o.shape_uv = m.uv;
   o.oit_key = oit_key4(p.pos_age, vec3<f32>(p.misc.x, p.misc.w, 2.0));
@@ -485,14 +511,19 @@ fn is_alpha_blend() -> bool {
 }
 
 fn mesh_fragment(in: ParticleOut) -> vec4<f32> {
+  let tex = particle_tex(in);
   let n = normalize(in.normal);
   var c: vec4<f32>;
   if (effect_on()) {
     c = particle_hue(particle_effect_color(in, 1.0, n));
-    c.a *= particle_soft(in);
   } else {
-    c = particle_hue(in.color);
+    var base = in.color;
+    if (emitter.sheet2.y > 0.5) {
+      base *= tex;
+    }
+    c = particle_hue(base);
   }
+  c.a *= particle_soft(in);
   let albedo = c.rgb;
   if (emitter.look.x > 0.5 && emitter.look.w < 1.0) {
     c = particle_gloss(in.clip.xy, in.world, n, c, emitter.look.w);
@@ -536,12 +567,17 @@ fn fs_mesh_oit_front(in: ParticleOut) -> OitOutput {
 
 @fragment
 fn fs_mesh_oit_mark(in: ParticleOut) {
+  let tex = particle_tex(in);
   var a: f32;
   if (effect_on()) {
-    a = particle_effect_color(in, 1.0, normalize(in.normal)).a * particle_soft(in);
+    a = particle_effect_color(in, 1.0, normalize(in.normal)).a;
   } else {
     a = in.color.a;
+    if (emitter.sheet2.y > 0.5) {
+      a *= tex.a;
+    }
   }
+  a *= particle_soft(in);
   if (a <= 0.0) { discard; }
   oit_front_mark(in.clip, a);
 }

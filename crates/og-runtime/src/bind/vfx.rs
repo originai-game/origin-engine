@@ -381,6 +381,9 @@ pub fn og_vfx_spawn(world: u32, desc: Option<&[u8]>) -> Result<Value, String> {
         if given("params") {
             v["params"] = json!(d.params);
         }
+        if given("layers") {
+            v["layers"] = json!(d.layers);
+        }
         let v_bytes = crate::host::wire::encode_value(&v);
         crate::host::api::og_world_insert(world, bits as f64, COMPONENT.into(), Some(&v_bytes))?;
         Ok(e)
@@ -398,7 +401,9 @@ struct VfxSlots {
     hue: Slot,
     params: Slot,
     despawn: Slot,
+    layers: Slot,
     ran: Slot,
+    elapsed: Slot,
 }
 
 struct Records {
@@ -450,7 +455,9 @@ pub(crate) fn enable(world: &mut World, mount: crate::engine::Mount<'_>) -> og_c
         hue: Slot::of(&vfx_l, "hue"),
         params: Slot::of(&vfx_l, "params"),
         despawn: Slot::of(&vfx_l, "despawn"),
+        layers: Slot::of(&vfx_l, "layers"),
         ran: Slot::of(&vfx_l, "ran"),
+        elapsed: Slot::of(&vfx_l, "elapsed"),
     };
     let (src_id, src_l) = spawned(world, "og.AudioSource")?;
     let src_sound = Slot::of(&src_l, "sound");
@@ -523,6 +530,27 @@ pub(crate) fn layout_decl() -> Option<&'static Layout> {
     .as_ref()
 }
 
+fn patch_vfx_state(
+    vfx_l: &Layout,
+    vfx_s: &VfxSlots,
+    mut out: Vec<u8>,
+    tick: u64,
+    elapsed: f32,
+) -> og_core::Result<Vec<u8>> {
+    if let (Some(ran_at), Some(el_at)) = (vfx_s.ran.offset(), vfx_s.elapsed.offset())
+        && ran_at + 4 <= out.len()
+        && el_at + 4 <= out.len()
+    {
+        out[ran_at..ran_at + 4].copy_from_slice(&(tick as u32).to_le_bytes());
+        out[el_at..el_at + 4].copy_from_slice(&elapsed.to_le_bytes());
+        return Ok(out);
+    }
+    let mut v = vfx_l.decode(&out);
+    v["ran"] = json!(tick);
+    v["elapsed"] = json!(elapsed);
+    vfx_l.encode(Some(&out), Some(&v)).map_err(invalid)
+}
+
 fn system(
     ctx: &mut SystemContext<'_>,
     registry: &Mutex<Vec<Arc<Loaded>>>,
@@ -539,6 +567,7 @@ fn system(
     let time = ctx.time();
     let rate = time.rate as f32;
     let tick = time.tick;
+    let groups = ctx.time_groups();
     og_core::sort::sort_by_key(&mut rows, |e| e.index());
 
     // Index only children whose og.Parent is a live og.Vfx entity (O(P + V)
@@ -578,8 +607,14 @@ fn system(
             continue;
         }
         let asset = row.uint(&vfx_s.asset).unwrap_or(0);
+        let ran = row.uint(&vfx_s.ran).unwrap_or(UNSET);
         // The frame fired last tick, when og.flipbook ran.
-        let at = time.seconds(tick.saturating_sub(1).max(start) - start);
+        let at = if ran != UNSET && ran >= start {
+            row.num(&vfx_s.elapsed)
+                .unwrap_or_else(|| time.seconds(tick.saturating_sub(1).max(start) - start))
+        } else {
+            time.seconds(tick.saturating_sub(1).max(start) - start)
+        };
         let value = json!({ "entity": e.to_bits(), "asset": asset, "name": f.name, "time": at });
         let b = r.event.1.encode(None, Some(&value)).map_err(invalid)?;
         ctx.send_bytes(r.event.0, &b)?;
@@ -626,12 +661,33 @@ fn system(
             continue;
         }
         let fx = &l.vfx;
-        // The ticks to run: those after the last run (a startTick written
-        // again starts over), at most one cycle back.
         let ran = row.uint(&vfx_s.ran).unwrap_or(UNSET);
-        let Some(from) = fx.run_from(start, (ran != UNSET).then_some(ran), tick, rate) else {
+        let first_run = ran == UNSET || ran < start;
+        if !first_run && ran >= tick {
             continue;
+        }
+        let time_scale = ctx.group_dt(groups.as_ref(), e, 1.0).max(0.0);
+        if time_scale <= 0.0 {
+            if !first_run {
+                let prev_elapsed = row.num(&vfx_s.elapsed).map_or(0.0, |x| x as f32).max(0.0);
+                let out = patch_vfx_state(vfx_l, vfx_s, bytes, tick, prev_elapsed)?;
+                ctx.set_bytes(e, *vfx_id, &out)?;
+            }
+            continue;
+        }
+        let prev_elapsed = if first_run {
+            0.0
+        } else {
+            row.num(&vfx_s.elapsed).map_or(0.0, |x| x as f32).max(0.0)
         };
+        let steps = if first_run {
+            (tick - start + 1).min(fx.length_ticks(rate) + 1)
+        } else {
+            (tick - ran).min(fx.length_ticks(rate) + 1)
+        };
+        let next_elapsed = (f64::from(prev_elapsed)
+            + (steps as f64 * f64::from(time_scale)) / f64::from(rate))
+            as f32;
         let seed = row.uint(&vfx_s.seed).map_or(0, |x| x as u32);
         let scale = row.num(&vfx_s.scale).map_or(1.0, |x| x as f32);
         let tint = Vec3::new(
@@ -642,9 +698,10 @@ fn system(
         let hue = row.num(&vfx_s.hue).map_or(0.0, |x| x as f32);
         let hue = if hue.is_finite() { hue } else { 0.0 };
         let despawn = row.flag(&vfx_s.despawn).unwrap_or(true);
+        let layers = row.uint(&vfx_s.layers).map_or(1, |x| x as u32);
         row.list_f32(&vfx_s.params, &mut params_buf);
         let values = fx.values(&params_buf);
-        for cue in fx.cues(seed, &values, start, from..=tick, rate, &l.clips) {
+        for cue in fx.cues_timed(seed, &values, prev_elapsed, next_elapsed, rate, &l.clips) {
             match cue {
                 VfxCue::Event(ev) => {
                     let value = json!({ "entity": e.to_bits(), "asset": asset, "name": ev.name, "time": ev.time });
@@ -744,6 +801,7 @@ fn system(
                         "color": { "r": c.x, "g": c.y, "b": c.z },
                         "opacity": color[3],
                         "blend": if *blend == ParticleBlend::Additive { "additive" } else { "alpha" },
+                        "layers": layers,
                     });
                     let at = json!({ "position": { "x": o.x, "y": o.y, "z": o.z } });
                     ctx.spawn_bytes(vec![
@@ -773,19 +831,9 @@ fn system(
                 }
             }
         }
-        // Patch `ran` in-place in packed bytes (avoids full JSON decode + re-encode).
-        let mut out = bytes;
-        if let Some(at) = vfx_s.ran.offset()
-            && at + 4 <= out.len()
-        {
-            out[at..at + 4].copy_from_slice(&(tick as u32).to_le_bytes());
-        } else {
-            let mut v = vfx_l.decode(&out);
-            v["ran"] = json!(tick);
-            out = vfx_l.encode(Some(&out), Some(&v)).map_err(invalid)?;
-        }
+        let out = patch_vfx_state(vfx_l, vfx_s, bytes, tick, next_elapsed)?;
         ctx.set_bytes(e, *vfx_id, &out)?;
-        if fx.ended(start, tick, rate) {
+        if fx.ended_at(next_elapsed, rate) {
             if despawn {
                 ended.push(e);
             } else if let Some(kids) = children_of.get(&e.to_bits()) {

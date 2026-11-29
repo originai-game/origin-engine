@@ -2808,7 +2808,7 @@ export interface Time {
 }
 
 /**
- * Which time group the entity is in (0 to 15): its animation (og.anim, flipbooks, 2D skeletons), its scaled tweens and its og.nav agent advance by scaledDt times og.time.setGroupScale's scale for the group, and its og.ParticleSystem's particles spawn, age and move at the group's scale alone (they follow neither the global scale nor hit stop). Physics stays on the global scale: a body in a slowed group falls at the world's pace. An entity without one is at the global pace.
+ * Which time group the entity is in (0 to 15): its animation (og.anim, flipbooks, 2D skeletons), its scaled tweens and its og.nav agent advance by scaledDt times og.time.setGroupScale's scale for the group, and its og.ParticleSystem's particles and og.Vfx effects spawn, age and advance at the group's scale alone (they follow neither the global scale nor hit stop). Physics stays on the global scale: a body in a slowed group falls at the world's pace. An entity without one is at the global pace.
  *
  * The value of the `TimeGroup` component (token `og.TimeGroup`).
  */
@@ -14960,6 +14960,25 @@ export interface ParticleSystem {
    * @default 1
    */
   layers: number;
+  /**
+   * Multiplies the colour of the system's particles (linear; above 1 brightens).
+   *
+   * @default { r: 1, g: 1, b: 1 }
+   */
+  tint: Color;
+  /**
+   * The share of the emitter's particles that are born (0 to 1): 0 pauses new spawns while living particles play out.
+   *
+   * @default 1
+   * @range 0..1
+   */
+  emission: number;
+  /**
+   * Turns the hue of the system's particles about the grey axis after `tint`: the same fire blue for ice (~3.1) or green for poison.
+   *
+   * @unit rad (radians: every rotation, heading, yaw, joint or steering limit, arc, uv rotation and cone; a cone is given as its half-angle)
+   */
+  hue: number;
 }
 
 /**
@@ -39833,6 +39852,12 @@ export interface Vfx {
    */
   despawn: boolean;
   /**
+   * Three.js layers, as Mesh.layers: its emitters and effect meshes are drawn by cameras whose masks share a bit with it.
+   *
+   * @default 1
+   */
+  layers: number;
+  /**
    * Written by og.vfx: the last tick it ran this effect through (its events, shakes and sounds up to there are sent). Writing startTick again plays it from the start.
    *
    * @default 4294967295
@@ -39840,6 +39865,13 @@ export interface Vfx {
    * @readonly written by the engine
    */
   readonly ran: number;
+  /**
+   * Written by og.vfx: scaled seconds elapsed since startTick (advances with the entity's og.TimeGroup).
+   *
+   * @unit s (seconds of simulation time)
+   * @readonly written by the engine
+   */
+  readonly elapsed: number;
 }
 
 /**
@@ -39940,6 +39972,12 @@ export interface VfxSpawnDesc {
    * @unit s (seconds of simulation time)
    */
   readonly delay?: number;
+  /**
+   * Three.js layer mask (og.Vfx.layers).
+   *
+   * @default 1
+   */
+  readonly layers?: number;
 }
 
 /** A loaded composed effect. */
@@ -42264,7 +42302,7 @@ export declare namespace og {
    */
   const Time: ResourceType<{ readonly tick: FieldSpec<"u32">; readonly dt: FieldSpec<"f64">; readonly elapsed: FieldSpec<"f64">; readonly rate: FieldSpec<"u32">; readonly scale: FieldSpec<"f32">; readonly hitStopTicks: FieldSpec<"u32">; readonly scaledDt: FieldSpec<"f64">; readonly scaledElapsed: FieldSpec<"f64"> }, Time>;
   /**
-   * Which time group the entity is in (0 to 15): its animation (og.anim, flipbooks, 2D skeletons), its scaled tweens and its og.nav agent advance by scaledDt times og.time.setGroupScale's scale for the group, and its og.ParticleSystem's particles spawn, age and move at the group's scale alone (they follow neither the global scale nor hit stop). Physics stays on the global scale: a body in a slowed group falls at the world's pace. An entity without one is at the global pace.
+   * Which time group the entity is in (0 to 15): its animation (og.anim, flipbooks, 2D skeletons), its scaled tweens and its og.nav agent advance by scaledDt times og.time.setGroupScale's scale for the group, and its og.ParticleSystem's particles and og.Vfx effects spawn, age and advance at the group's scale alone (they follow neither the global scale nor hit stop). Physics stays on the global scale: a body in a slowed group falls at the world's pace. An entity without one is at the global pace.
    */
   const TimeGroup: ComponentType<{ readonly group: FieldSpec<"u32"> }, TimeGroup>;
   /**
@@ -42974,7 +43012,7 @@ export declare namespace og {
   /**
    * Emits particles from an og.load.emitter asset at the entity's MatrixWorld. The renderer simulates them from (seed, startTick, the tick), so they are deterministic and replay, and they never feed back into the simulation; with og.TimeGroup they run at the group's scale, read as the frame is drawn. An emitter's `collision` line bounces them off the drawn depth or the scene's colliders. An emitter with an `events` line is simulated in the tick once the game names og.ParticleEvent, so gameplay reads the particles shown, and snapshots carry them.
    */
-  const ParticleSystem: ComponentType<{ readonly emitter: FieldSpec<"ParticleEmitter">; readonly seed: FieldSpec<"u32">; readonly startTick: FieldSpec<"u32">; readonly stopTick: FieldSpec<"u32">; readonly visible: FieldSpec<"bool">; readonly layers: FieldSpec<"u32"> }, ParticleSystem>;
+  const ParticleSystem: ComponentType<{ readonly emitter: FieldSpec<"ParticleEmitter">; readonly seed: FieldSpec<"u32">; readonly startTick: FieldSpec<"u32">; readonly stopTick: FieldSpec<"u32">; readonly visible: FieldSpec<"bool">; readonly layers: FieldSpec<"u32">; readonly tint: FieldSpec<"Color">; readonly emission: FieldSpec<"f32">; readonly hue: FieldSpec<"f32"> }, ParticleSystem>;
   /**
    * A particle of an og.ParticleSystem was born, died or hit something in the last tick (read in the tick after, like every event): a bullet's spark that lands, a firework's shell that bursts, debris that rings a bell. Sent only for systems whose emitter names the kind on its `events` line; such systems are simulated in the tick (og.particles), with the engine's randomness, so the events replay. Registered when a game first names it: a world that never does keeps its hash. Sub-emitters' particles send none.
    */
@@ -46957,7 +46995,7 @@ export declare namespace og {
   /**
    * Plays a composed effect at the entity's MatrixWorld from startTick (og.vfx.spawn makes one in a call).
    */
-  const Vfx: ComponentType<{ readonly asset: FieldSpec<"VfxAsset">; readonly seed: FieldSpec<"u32">; readonly startTick: FieldSpec<"u32">; readonly scale: FieldSpec<"f32">; readonly tint: FieldSpec<"Color">; readonly emission: FieldSpec<"f32">; readonly hue: FieldSpec<"f32">; readonly params: ListSpec<"f32">; readonly despawn: FieldSpec<"bool">; readonly ran: FieldSpec<"u32"> }, Vfx>;
+  const Vfx: ComponentType<{ readonly asset: FieldSpec<"VfxAsset">; readonly seed: FieldSpec<"u32">; readonly startTick: FieldSpec<"u32">; readonly scale: FieldSpec<"f32">; readonly tint: FieldSpec<"Color">; readonly emission: FieldSpec<"f32">; readonly hue: FieldSpec<"f32">; readonly params: ListSpec<"f32">; readonly despawn: FieldSpec<"bool">; readonly layers: FieldSpec<"u32">; readonly ran: FieldSpec<"u32">; readonly elapsed: FieldSpec<"f32"> }, Vfx>;
   /**
    * A composed effect reached one of its `event` lines (an `impact` line included, named `impact`): the frame a fireball lands, a slash connects, a spell resolves. Read in the tick after, like every event; a replay sends the same.
    */

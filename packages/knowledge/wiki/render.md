@@ -553,7 +553,7 @@ pub struct Light2DKind;
 pub struct ReflectionProbeMode;
 ```
 
-<sub>Module `render` line 3408</sub>
+<sub>Module `render` line 3419</sub>
 
 ```rust
 /// A Shader handle field (0 is none): a material shader og.load.shader answered, kept for og.render.shaderMaterial.
@@ -561,7 +561,7 @@ pub struct ReflectionProbeMode;
 pub struct Shader;
 ```
 
-<sub>Module `render` line 3465</sub>
+<sub>Module `render` line 3476</sub>
 
 ```rust
 /// A LineMode field: the variant's index.
@@ -569,7 +569,7 @@ pub struct Shader;
 pub struct LineMode;
 ```
 
-<sub>Module `render` line 4451</sub>
+<sub>Module `render` line 4462</sub>
 
 ```rust
 /// A RenderTargetFormat field: the variant's index.
@@ -577,7 +577,7 @@ pub struct LineMode;
 pub struct RenderTargetFormat;
 ```
 
-<sub>Module `render` line 4697</sub>
+<sub>Module `render` line 4708</sub>
 
 ```rust
 /// A RenderTarget handle field (0 is none).
@@ -585,7 +585,7 @@ pub struct RenderTargetFormat;
 pub struct RenderTarget;
 ```
 
-<sub>Module `render` line 4705</sub>
+<sub>Module `render` line 4716</sub>
 
 ```rust
 /// A Post handle field (0 is none).
@@ -593,7 +593,7 @@ pub struct RenderTarget;
 pub struct Post;
 ```
 
-<sub>Module `render` line 4858</sub>
+<sub>Module `render` line 4869</sub>
 
 ## Constants
 
@@ -617,25 +617,25 @@ pub const PARTICLES_ARMED: u32 = 4294967295;
 pub const MAX_LIGHTS: u32 = 256;
 ```
 
-<sub>Module `render` line 3296</sub>
+<sub>Module `render` line 3307</sub>
 
 ```rust
 /// The most point and spot lights that shade one screen cluster (a 1/16 by 1/9 tile of the view and one of 24 depth slices); past it the ones brightest at the camera are kept there.
 pub const MAX_CLUSTER_LIGHTS: u32 = 64;
 ```
 
-<sub>Module `render` line 3299</sub>
+<sub>Module `render` line 3310</sub>
 
 ```rust
 /// The UI's layer among screen sprites and screen text (SpriteDesc and TextDesc with screen): those at or below it draw under every og.ui element, those above it over every one, modals, toasts and the screen transition included, in their layers' order either way.
 pub const UI_LAYER: i32 = 1000;
 ```
 
-<sub>Module `render` line 3302</sub>
+<sub>Module `render` line 3313</sub>
 
 ```rust
 /// The most og.ReflectionProbe components one frame samples, nearest the camera first; the rest are skipped.
 pub const MAX_REFLECTION_PROBES: u32 = 8;
 ```
 
-<sub>Module `render` line 3397</sub>
+<sub>Module `render` line 3408</sub>

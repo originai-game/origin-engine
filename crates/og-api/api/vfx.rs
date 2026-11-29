@@ -41,11 +41,18 @@ pub struct Vfx {
     /// Despawn the entity on the tick after a non-looping effect ends.
     #[og::default(true)]
     pub despawn: bool,
+    /// Three.js layers, as Mesh.layers: its emitters and effect meshes are drawn by cameras whose masks share a bit with it.
+    #[og::default(1)]
+    pub layers: u32,
     /// Written by og.vfx: the last tick it ran this effect through (its events, shakes and sounds up to there are sent). Writing startTick again plays it from the start.
     #[og::default(4294967295)]
     #[og::unit(tick)]
     #[og::readonly]
     pub ran: u32,
+    /// Written by og.vfx: scaled seconds elapsed since startTick (advances with the entity's og.TimeGroup).
+    #[og::unit(s)]
+    #[og::readonly]
+    pub elapsed: f32,
 }
 
 /// A composed effect reached one of its `event` lines (an `impact` line included, named `impact`): the frame a fireball lands, a slash connects, a spell resolves. Read in the tick after, like every event; a replay sends the same.
@@ -97,6 +104,9 @@ pub struct VfxSpawnDesc {
     #[og::min(0)]
     #[og::unit(s)]
     pub delay: f32,
+    /// Three.js layer mask (og.Vfx.layers).
+    #[og::default(1)]
+    pub layers: u32,
 }
 
 /// A loaded composed effect.

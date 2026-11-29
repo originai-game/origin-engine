@@ -1,0 +1,447 @@
+//! CPU particle simulation intake, hosted simulation sync, CPU vertex packing,
+//! and 2D CPU sprite emission.
+
+use super::draw_build::*;
+use super::*;
+
+/// Rodrigues hue rotation matching `hue_rotate` in `color.wgsl`.
+fn hue_rotate(rgb: Vec3, a: f32) -> Vec3 {
+    if a == 0.0 {
+        return rgb;
+    }
+    let k = Vec3::splat(0.57735);
+    let (s, c) = a.sin_cos();
+    rgb * c + k.cross(rgb) * s + k * k.dot(rgb) * (1.0 - c)
+}
+
+/// Appends the rows of `ranges`' slots (`per` items a slot) to the
+/// frame's CPU vertices; where each range starts (bytes).
+pub(super) fn pack<T: bytemuck::Pod>(
+    bytes: &mut Vec<u8>,
+    items: &[T],
+    per: usize,
+    ranges: &[std::ops::Range<u32>; 2],
+) -> [u64; 2] {
+    let all: &[u8] = bytemuck::cast_slice(items);
+    let row = per * std::mem::size_of::<T>();
+    ranges.clone().map(|r| {
+        let at = bytes.len() as u64;
+        bytes.extend_from_slice(&all[r.start as usize * row..r.end as usize * row]);
+        at
+    })
+}
+
+/// A sub-emitter's living particles and the births they are among.
+pub(super) fn child_live(c: &crate::particles::ChildParticles) -> (u32, std::ops::Range<u64>) {
+    let m = c.slots.len() as u64;
+    let last = c.born.wrapping_sub(1);
+    let (mut alive, mut oldest) = (0, c.born);
+    for (s, p) in c.slots.iter().enumerate() {
+        if p.alive() {
+            alive += 1;
+            oldest = oldest.min(last - (last % m + m - s as u64) % m);
+        }
+    }
+    (alive, oldest..c.born)
+}
+
+/// A host's own simulation of a system moved to the scene's render origin.
+pub(super) fn take_hosted(
+    cpu: &mut CpuParticles,
+    hosted: &CpuParticles,
+    space: SimulationSpace,
+    origin: Vec3,
+) {
+    cpu.clone_from(hosted);
+    let back = |slots: &mut [ParticleState]| {
+        for p in slots {
+            for (c, o) in p.pos_age.iter_mut().zip(origin.to_array()) {
+                *c -= o;
+            }
+        }
+    };
+    if origin != Vec3::ZERO {
+        if space == SimulationSpace::World {
+            back(&mut cpu.slots);
+            for p in &mut cpu.trail {
+                for (c, o) in p.iter_mut().zip(origin.to_array()) {
+                    *c -= o;
+                }
+            }
+        }
+        for c in &mut cpu.children {
+            back(&mut c.slots);
+        }
+    }
+}
+
+/// Sprite-mode particles as sprites (alive slots, in slot order).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn push_sprites(
+    e: &ParticleEmitter,
+    sys: &ParticleSystem,
+    slots: &[ParticleState],
+    (layer, layers): (i32, u32),
+    array: Option<(crate::TextureArrayHandle, u32)>,
+    world_override: bool,
+    out: &mut Vec<ExtraSprite>,
+) {
+    let columns = e.sheet.columns.max(1);
+    let rows = e.sheet.rows.max(1);
+    let blend = match e.blend() {
+        ParticleBlend::Additive => crate::SpriteBlend::Additive,
+        _ => crate::SpriteBlend::Alpha,
+    };
+    let z = sys.transform.w_axis.z;
+    let frames = array.map_or_else(|| sheet_frames(&e.sheet), |(_, n)| n);
+    let soft = e.round || (e.texture.is_none() && array.is_none());
+    let local = !world_override && e.space == SimulationSpace::Local;
+    let anchor = Vec2::new(0.5 + e.pivot[0], 0.5 + e.pivot[1]);
+    for p in slots.iter().filter(|p| p.alive()) {
+        let (mut size, mut color, mut rotation, frame) = appearance(e, p, frames);
+        let tinted = Vec3::new(
+            color[0] * sys.tint.x,
+            color[1] * sys.tint.y,
+            color[2] * sys.tint.z,
+        );
+        let rgb = hue_rotate(tinted, sys.hue);
+        color = [rgb.x, rgb.y, rgb.z, color[3]];
+        let mut pos = Vec3::from_slice(&p.pos_age[..3]);
+        let mut vel = Vec3::from_slice(&p.vel_life[..3]);
+        if local {
+            pos = sys.transform.transform_point3(pos);
+            vel = sys.transform.transform_vector3(vel);
+        }
+        if let ParticleAlign::Velocity { stretch } = e.align {
+            let speed = Vec2::new(vel.x, vel.y).length();
+            if speed > 1e-4 {
+                size[1] += speed * stretch.abs();
+                rotation = (-vel.x).atan2(vel.y);
+            }
+        }
+        let (col, row) = (frame % columns, frame / columns);
+        let (du, dv) = (1.0 / columns as f32, 1.0 / rows as f32);
+        let uv_rect = match array {
+            Some(_) => [0.0, 0.0, 1.0, 1.0],
+            None => [
+                col as f32 * du,
+                row as f32 * dv,
+                (col + 1) as f32 * du,
+                (row + 1) as f32 * dv,
+            ],
+        };
+        out.push(ExtraSprite {
+            sprite: Sprite {
+                texture: if array.is_some() { None } else { e.texture },
+                position: Vec3::new(pos.x, pos.y, z),
+                size: Vec2::from(size),
+                anchor,
+                rotation,
+                color,
+                uv_rect,
+                layer,
+                clip: None,
+            },
+            blend,
+            glow: e.glow,
+            soft,
+            array: array.map(|(a, _)| (a, frame)),
+            layers,
+        });
+    }
+}
+
+/// Steps a CPU-simulated 2D sprite-mode particle system (and its sub-emitters)
+/// without cloning `ParticleEmitter`.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn plan_cpu_sprites(
+    scene: &RenderScene,
+    sys: &ParticleSystem,
+    e: &ParticleEmitter,
+    subs: &[Option<&ParticleEmitter>],
+    hosted: Option<&CpuParticles>,
+    history: Option<&crate::particles::ParticleHistory>,
+    shape_pts: &[[f32; 4]],
+    colliders: &[crate::particles::SceneCollider],
+    tick_rate: f32,
+    quality_thinning: f32,
+    (layer, layers): (i32, u32),
+    array: Option<(crate::TextureArrayHandle, u32)>,
+    state: &mut SystemState,
+    out: &mut ParticleFrame,
+) -> Result<(), RenderError> {
+    match hosted {
+        Some(h) => take_hosted(&mut state.cpu, h, e.space, scene.frame.origin),
+        None => {
+            out.ticks += state.cpu.advance_scaled(
+                e,
+                sys,
+                tick_rate,
+                shape_pts,
+                colliders,
+                subs,
+                None,
+                history,
+                &scene.world.force_fields,
+                quality_thinning,
+            );
+        }
+    }
+    out.cpu_alive += state.cpu.alive() as u32;
+    push_sprites(
+        e,
+        sys,
+        &state.cpu.slots,
+        (layer, layers),
+        array,
+        false,
+        &mut out.sprites,
+    );
+    for (k, (c, ce)) in state.cpu.children.iter().zip(subs).enumerate() {
+        let Some(ce) = ce else { continue };
+        let child_layer = match ce.render {
+            ParticleRender::Sprite { layer } => layer,
+            _ => layer,
+        };
+        let child_array = match ce.array {
+            Some(a) => {
+                let n_layers = scene.texture_array(a).map(|d| d.layers.len() as u32);
+                let n_layers = n_layers.ok_or_else(|| {
+                    RenderError::InvalidHandle(format!(
+                        "emitter {}: sub-emitter {k}: texture array {}",
+                        sys.emitter.index(),
+                        a.index()
+                    ))
+                })?;
+                Some((a, array_frames(&ce.sheet, n_layers)))
+            }
+            None => None,
+        };
+        push_sprites(
+            ce,
+            sys,
+            &c.slots,
+            (child_layer, layers),
+            child_array,
+            true,
+            &mut out.sprites,
+        );
+    }
+    Ok(())
+}
+
+/// Per-system inputs needed to plan a 3D CPU-simulated system.
+pub(super) struct CpuSystemCtx<'a> {
+    pub scene: &'a RenderScene,
+    pub sys: &'a ParticleSystem,
+    pub e: &'a ParticleEmitter,
+    pub subs: &'a [Option<&'a ParticleEmitter>],
+    pub hosted: Option<&'a CpuParticles>,
+    pub history: Option<&'a crate::particles::ParticleHistory>,
+    pub shape_pts: &'a [[f32; 4]],
+    pub shape_radius: f32,
+    pub colliders: &'a [crate::particles::SceneCollider],
+    pub tick_rate: f32,
+    pub quality_thinning: f32,
+    pub seed: u32,
+    pub depth: f32,
+    pub layers: u32,
+    pub interval: Option<f32>,
+    pub pull: f32,
+    pub force_fields_peak: f32,
+    pub kind: DrawKind,
+    pub blend: ParticleBlend,
+    pub look: Look,
+    pub soft: f32,
+    pub effect: Option<crate::EffectMaterialHandle>,
+    pub mesh: Option<crate::MeshHandle>,
+    pub invisible_parent: bool,
+    pub main_oit_capable: bool,
+}
+
+/// Steps and packs a 3D CPU-simulated particle system (and its sub-emitters).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn plan_cpu_system(
+    cx: CpuSystemCtx<'_>,
+    state: &mut SystemState,
+    cpu_bytes: &mut Vec<u8>,
+    texture_bounds: &impl Fn(usize) -> [f32; 4],
+    draw_entries: &mut Vec<EmitterDrawGpu>,
+    out: &mut ParticleFrame,
+) -> Result<(), RenderError> {
+    let e = cx.e;
+    let sys = cx.sys;
+    match cx.hosted {
+        Some(h) => take_hosted(&mut state.cpu, h, e.space, cx.scene.frame.origin),
+        None => {
+            out.ticks += state.cpu.advance_scaled(
+                e,
+                sys,
+                cx.tick_rate,
+                cx.shape_pts,
+                cx.colliders,
+                cx.subs,
+                None,
+                cx.history,
+                &cx.scene.world.force_fields,
+                cx.quality_thinning,
+            );
+        }
+    }
+    out.cpu_alive += state.cpu.alive() as u32;
+    let stepped = state.cpu.last_tick == Some(sys.tick);
+    let slots = drawn(
+        state.cpu.slots.len() as u32,
+        stepped.then(|| crate::particles::live_spawns(e, sys, cx.tick_rate, &state.cpu.clock)),
+    );
+    let parent_bound = stepped.then(|| {
+        swept_bound(
+            e,
+            sys,
+            cx.tick_rate,
+            &state.cpu.clock,
+            &mut state.path,
+            cx.pull,
+            cx.shape_radius,
+        )
+    });
+    if !cx.invisible_parent {
+        let packed = Packed {
+            particles: pack(cpu_bytes, &state.cpu.slots, 1, &slots),
+            trails: match state.cpu.trail.is_empty() {
+                true => [0; 2],
+                false => pack(cpu_bytes, &state.cpu.trail, TRAIL_POINTS, &slots),
+            },
+        };
+        let draw_entry = draw_entries.len() as u32;
+        let mut draw = emitter_draw_gpu(
+            e,
+            sys.transform,
+            sys.tint,
+            sys.hue,
+            cx.seed,
+            e.texture.is_some(),
+            cx.soft,
+            billboard_crop(e, texture_bounds),
+            false,
+        );
+        newest_sample(&mut draw, cx.interval, state.cpu.time);
+        draw_entries.push(draw);
+        let cpu_half = qualifies_half_res(
+            cx.scene,
+            cx.kind,
+            cx.blend,
+            cx.look,
+            cx.soft,
+            cx.main_oit_capable,
+        );
+        out.systems.push(FrameSystem {
+            id: sys.id,
+            draw_entry,
+            blend: cx.blend,
+            texture: e.texture,
+            depth: cx.depth,
+            layers: cx.layers,
+            child: None,
+            slots,
+            source: VertexSource::Cpu(packed),
+            bound: parent_bound,
+            kind: cx.kind,
+            mesh: cx.mesh,
+            effect: cx.effect,
+            look: cx.look,
+            half_res: cpu_half,
+        });
+        if !state.cpu.trail.is_empty() {
+            push_trail(out, e, cx.scene, sys.emitter.index())?;
+        }
+    }
+    let parent_scale = crate::particles::transform_scale(sys.transform);
+    for (k, (c, ce)) in state.cpu.children.iter().zip(cx.subs).enumerate() {
+        let Some(ce) = ce else { continue };
+        if c.slots.is_empty() {
+            continue;
+        }
+        let (alive, live) = child_live(c);
+        out.cpu_alive += alive;
+        let cslots = drawn(c.slots.len() as u32, Some(live));
+        let packed = Packed {
+            particles: pack(cpu_bytes, &c.slots, 1, &cslots),
+            trails: [0; 2],
+        };
+        let cbound = child_bound(
+            ce,
+            sys,
+            parent_bound,
+            parent_scale,
+            cx.tick_rate,
+            cx.force_fields_peak,
+        );
+        push_child_draw(
+            cx.scene,
+            ChildDrawArgs {
+                sys,
+                parent_emitter: e,
+                child_idx: k,
+                ce,
+                seed: cx.seed,
+                depth: cx.depth,
+                layers: cx.layers,
+                slots: cslots,
+                source: VertexSource::Cpu(packed),
+                bound: cbound,
+                main_oit_capable: cx.main_oit_capable,
+            },
+            texture_bounds,
+            draw_entries,
+            out,
+        )?;
+    }
+    Ok(())
+}
+
+/// With a trail, the CPU system `out` just took draws its particles' trails
+/// too, from its draw entry, or (`head` off) them instead of its particles.
+fn push_trail(
+    out: &mut ParticleFrame,
+    e: &ParticleEmitter,
+    scene: &RenderScene,
+    emitter: usize,
+) -> Result<(), RenderError> {
+    let Some(t) = e.trail else {
+        return Ok(());
+    };
+    let (effect, material) = effect_of(scene, e, DrawKind::Trail, emitter)?;
+    let look = look_of(
+        DrawKind::Trail,
+        material,
+        material.and_then(|m| m.shader).map(|h| h.index()),
+    );
+    let last = out.systems.last_mut().expect("the system's");
+    if !t.head {
+        last.kind = DrawKind::Trail;
+        last.mesh = None;
+        last.half_res = false;
+        (last.effect, last.look) = (effect, look);
+        return Ok(());
+    }
+    let trail = FrameSystem {
+        id: last.id,
+        draw_entry: last.draw_entry,
+        blend: last.blend,
+        texture: last.texture,
+        depth: last.depth,
+        layers: last.layers,
+        child: None,
+        slots: last.slots.clone(),
+        source: last.source,
+        bound: last.bound,
+        kind: DrawKind::Trail,
+        mesh: None,
+        effect,
+        look,
+        half_res: false,
+    };
+    out.systems.push(trail);
+    Ok(())
+}
