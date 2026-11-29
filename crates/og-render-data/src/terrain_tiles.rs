@@ -49,8 +49,10 @@ pub const MAX_TERRAIN_PYRAMID: u32 = 16;
 /// The azimuths a tile's horizon is kept in (every 45° from +x towards +z
 /// in the terrain's space; [`HeightPyramid::horizon`]).
 pub const HORIZON_AZIMUTHS: usize = 8;
-/// A tile's level samples between two of its horizon texels.
-pub const HORIZON_SPACING: u32 = 8;
+/// A tile's level samples between two of its horizon texels: 4 (at 8 a
+/// low sun's terminator followed the bilinear texels' facets, stepped
+/// bands along every ridge's shadow).
+pub const HORIZON_SPACING: u32 = 4;
 /// Bits per horizon angle: 12 (a 0.044° step; 8 bits' 0.7° stepped a low
 /// sun's terminator into visible bands).
 pub const HORIZON_BITS: u32 = 12;

@@ -160,7 +160,7 @@ fn tile_ref(lvl: u32, u: vec2<f32>) -> TileRef {
 // words, then with holes the hole mask's words (three cells a word).
 fn height_rows() -> u32 {
   let side = u32(terrain.tiles.x) + 3u;
-  let horizon = (u32(terrain.tiles.x) + 7u) / 8u + 1u;
+  let horizon = (u32(terrain.tiles.x) + HORIZON_SPACING - 1u) / HORIZON_SPACING + 1u;
   let holes = select(0u, (side * side + 2u) / 3u, terrain.params.z > 0.5);
   return side + (horizon * horizon * 4u + side - 1u) / side + (holes + side - 1u) / side;
 }
@@ -175,7 +175,7 @@ fn height_word(p: vec2<i32>, slot: i32) -> f32 {
 // mask's words after the horizon's rows (terrain_tiles.rs pack_hole_words).
 fn hole_cell(c: vec2<u32>, slot: i32) -> bool {
   let side = u32(terrain.tiles.x) + 3u;
-  let horizon = (u32(terrain.tiles.x) + 7u) / 8u + 1u;
+  let horizon = (u32(terrain.tiles.x) + HORIZON_SPACING - 1u) / HORIZON_SPACING + 1u;
   let first = (side + (horizon * horizon * 4u + side - 1u) / side) * side;
   let i = min(c.y, side - 1u) * side + min(c.x, side - 1u);
   let w = u32(heights[u32(slot) * height_rows() * side + first + i / 3u]);
@@ -395,14 +395,14 @@ fn terrain_maps_from(first: Resident, s: vec2<f32>, gx: vec2<f32>, gy: vec2<f32>
 // ground in 8 azimuths (k · 45° from +x towards +z), 12 bits each over
 // -90° to 90°, two to a word, the words stored as numbers in the rows
 // under the tile's heights.
-const HORIZON_SPACING: f32 = 8.0;
+const HORIZON_SPACING: u32 = 4u;
 const HORIZON_WORDS: u32 = 4u;
 
 // One horizon texel's 8 elevations (radians) in a resident tile's slot.
 fn horizon_texel(r: TileRef, i: vec2<u32>) -> array<f32, 8> {
   let t = u32(terrain.tiles.x);
   let hs = t + 3u;
-  let side = (t + 7u) / 8u + 1u;
+  let side = (t + HORIZON_SPACING - 1u) / HORIZON_SPACING + 1u;
   let first = ((min(i.y, side - 1u) * side) + min(i.x, side - 1u)) * HORIZON_WORDS;
   var out: array<f32, 8>;
   for (var w = 0u; w < HORIZON_WORDS; w++) {
@@ -418,6 +418,9 @@ fn horizon_texel(r: TileRef, i: vec2<u32>) -> array<f32, 8> {
 struct Horizon {
   // The elevations, bilinear between the four texels around the point.
   angles: array<f32, 8>,
+  // How far apart the four texels' elevations lie in each azimuth: the
+  // bake's uncertainty at the point, which the bilinear mix hides.
+  spread: array<f32, 8>,
   ok: bool,
 };
 
@@ -431,7 +434,7 @@ fn terrain_horizon_from(o: Resident) -> Horizon {
   var h: Horizon;
   if (o.r.slot < 0.0) { return h; }
   let t = terrain.tiles.x;
-  let side = ceil(t / HORIZON_SPACING) + 1.0;
+  let side = ceil(t / f32(HORIZON_SPACING)) + 1.0;
   let g = clamp((o.u - o.r.tile * t) / t * (side - 1.0), vec2<f32>(0.0), vec2<f32>(side - 1.0));
   let i = vec2<u32>(floor(g));
   let f = g - floor(g);
@@ -442,6 +445,9 @@ fn terrain_horizon_from(o: Resident) -> Horizon {
   }
   for (var k = 0u; k < 8u; k++) {
     h.angles[k] = mix(mix(t4[0][k], t4[1][k], f.x), mix(t4[2][k], t4[3][k], f.x), f.y);
+    let lo = min(min(t4[0][k], t4[1][k]), min(t4[2][k], t4[3][k]));
+    let hi = max(max(t4[0][k], t4[1][k]), max(t4[2][k], t4[3][k]));
+    h.spread[k] = hi - lo;
   }
   h.ok = true;
   return h;
@@ -453,6 +459,13 @@ fn horizon_towards(h: Horizon, phi: f32) -> f32 {
   let a = fract(phi / (2.0 * PI)) * 8.0;
   let k = u32(floor(a)) % 8u;
   return mix(h.angles[k], h.angles[(k + 1u) % 8u], fract(a));
+}
+
+// The texels' spread (radians) towards azimuth `phi`, as `horizon_towards`.
+fn horizon_spread(h: Horizon, phi: f32) -> f32 {
+  let a = fract(phi / (2.0 * PI)) * 8.0;
+  let k = u32(floor(a)) % 8u;
+  return mix(h.spread[k], h.spread[(k + 1u) % 8u], fract(a));
 }
 
 // The sky a point with an up-facing ground sees past its horizon, cosine
