@@ -13,6 +13,7 @@
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
+use og_core::noise::{LATTICE_GRADIENTS, lattice_fbm2};
 use og_render_data::terrain::MAX_TERRAIN_LAYERS;
 
 mod constraints;
@@ -444,12 +445,27 @@ pub fn generate(
             let mut y = w * sz / longer * g.frequency;
             if g.warp > 0.0 {
                 let o = g.octaves.clamp(1, 4);
-                let (qx, _) = fbm(g, x + 5.2, y + 1.3, g.seed ^ 0x5bd1_e995, o);
-                let (qy, _) = fbm(g, x + 1.7, y + 9.2, g.seed ^ 0x1b87_3593, o);
+                let (qx, _) = lattice_fbm2(
+                    g.seed ^ 0x5bd1_e995,
+                    x + 5.2,
+                    y + 1.3,
+                    o,
+                    g.lacunarity,
+                    g.gain,
+                );
+                let (qy, _) = lattice_fbm2(
+                    g.seed ^ 0x1b87_3593,
+                    x + 1.7,
+                    y + 9.2,
+                    o,
+                    g.lacunarity,
+                    g.gain,
+                );
                 x += g.warp * qx;
                 y += g.warp * qy;
             }
-            let (f, ridged) = fbm(g, x, y, g.seed, g.octaves.clamp(1, 12));
+            let (f, ridged) =
+                lattice_fbm2(g.seed, x, y, g.octaves.clamp(1, 12), g.lacunarity, g.gain);
             let mut h = 0.5 + 0.5 * f;
             match g.mask {
                 Mask::None => {}
@@ -734,7 +750,7 @@ fn hydraulic(h: &mut [f32], cols: usize, rows: usize, cell: f32, e: &Hydraulic, 
             if len < 1.0e-6 {
                 // On a flat plateau pick a deterministic random direction
                 // instead of terminating on step 0.
-                let g = GRADIENTS[(rng.next() & 7) as usize];
+                let g = LATTICE_GRADIENTS[(rng.next() & 7) as usize];
                 dx = g.0;
                 dy = g.1;
             } else {
@@ -946,7 +962,8 @@ fn biomes(
                 c as f32 * cell[0] / longer * m.frequency,
                 r as f32 * cell[1] / longer * m.frequency,
             );
-            let noise = 0.5 + 0.5 * fbm(g, x, y, g.seed ^ 0x6d6f_6973, 4).0;
+            let noise =
+                0.5 + 0.5 * lattice_fbm2(g.seed ^ 0x6d6f_6973, x, y, 4, g.lacunarity, g.gain).0;
             let weights = m.flow + m.noise;
             let moisture = if weights > 0.0 {
                 ((m.flow * flow + m.noise * noise) / weights).clamp(0.0, 1.0)

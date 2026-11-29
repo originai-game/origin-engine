@@ -93,7 +93,7 @@ impl Terrain {
             // Patches in the world's metres; a short band dithered by the
             // copy's own value, so a cluster's edge thins out.
             let along = horizontal_scale(self.transform);
-            let n = cluster_noise(p * along / s.noise_scale.max(1e-3), seed);
+            let n = og_core::noise::value_fbm2(seed, p * along / s.noise_scale.max(1e-3));
             let edge = smoothstep(s.noise_threshold - 0.04, s.noise_threshold + 0.04, n);
             if unit(hash(h0 ^ 5)) >= edge {
                 return Some(None);
