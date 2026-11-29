@@ -139,6 +139,20 @@ fn load(eng: &Engine, world: &mut World, column: &str, value: &Value) -> Result<
                 other => return Err(format!("{path} is an {other}, not a glTF or scene")),
             }
         }
+        // A record's Geometry (og.Collider.mesh): a model's first geometry,
+        // registered with physics as the model loads.
+        "Geometry" => {
+            let index = load_gltf(eng, &path)?;
+            let assets = eng.assets.borrow();
+            match &assets.entries[index].payload {
+                Payload::Gltf { geometries, .. } => json!(
+                    geometries
+                        .first()
+                        .ok_or_else(|| format!("{path} has no geometry"))?
+                ),
+                _ => return Err(format!("{path} is not a glTF")),
+            }
+        }
         "TerrainData" => json!(bind::terrain::load(eng, &path)?.data),
         "InstanceSet" => json!(bind::terrain::instances::load(eng, &path)? as f64),
         "Video" => json!(bind::video::og_load_video(engine, path)?.video),

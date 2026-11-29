@@ -1,0 +1,8 @@
+{
+  "added": [
+    {
+      "member": "og.Collider.mesh in a scene",
+      "summary": "A cooked scene's og.Collider may name a model by content ref as its `mesh`: the model's first geometry, registered with physics as it loads."
+    }
+  ]
+}

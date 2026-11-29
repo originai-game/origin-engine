@@ -171,6 +171,14 @@ pub(crate) fn reachable_sources(
         );
     }
     for source in sources.iter() {
+        // A scene reaches what its entities name, generated ones included
+        // (a buildings scene's own models).
+        if let Some(doc) = &source.scene {
+            edges
+                .entry(source.rel.clone())
+                .or_default()
+                .extend(doc.references());
+        }
         if source.kind == &ui_packs::PACK {
             let layer = ui_packs::pack_layer(source)?;
             edges
