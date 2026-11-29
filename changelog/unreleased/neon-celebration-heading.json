@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "Celebrate.heading / Neon pack",
+      "change": "Neon's level-up heading uses its plate and an opaque pack ground behind its title so circuit rays cannot cross the letters. Its timing, typography and celebration effects are unchanged.",
+      "fix": "Restyle the plate through Celebrate.heading and the title through Celebrate.title in the Neon pack; preserve an opaque ground behind the title. No component props change."
+    }
+  ]
+}

@@ -106,6 +106,7 @@ radial light. `.badge`, `.value`, `.crest` and `.title` dress the protected
 foreground. `.heading` owns the heading's entrance and optional plate; `.title`
 and `.value` clear their text before the crest and scene dim exit. Pixel,
 Fantasy and Cartoon protect the heading with their pack's header artwork.
+Neon uses its opaque-backed plate to keep circuit rays clear of the heading.
 `.crest` selects the shaped opaque artwork
 (`nine-celebrate-crest`), not an icon. `.light` stages the backlight's entrance,
 `.flash` and `.shockwave` select the impact emitters, `.scrim` dims the scene
