@@ -1,7 +1,16 @@
 //! The maps `og materials make` writes from one source image: its colour
 //! made periodic, and a tangent-space normal map from its brightness.
 
-use super::periodic::{Plane, make_periodic};
+use super::periodic::{Plane, low_pass, make_periodic};
+
+/// An sRGB-encoded value in linear light.
+fn linear(v: f64) -> f64 {
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        og_core::math::double::pow((v + 0.055) / 1.055, 2.4)
+    }
+}
 
 /// An image as three channels of 0 to 1 (sRGB, as stored), row by row.
 pub(crate) struct Rgb {
@@ -40,6 +49,30 @@ impl Rgb {
             );
             for v in c.iter_mut() {
                 *v = (v.clamp(0.0, 1.0) * 255.0).round() / 255.0;
+            }
+        }
+    }
+
+    /// Brightness trends wider than `texels` (across, up) divided out of
+    /// the periodic image: each texel scaled by the mean luminance over
+    /// its luminance low-passed at that width, in linear light, so hue and
+    /// fine detail stay.
+    pub(crate) fn flatten(&mut self, texels: [f64; 2]) {
+        use og_core::math::double::pow;
+        let lum = self.luminance();
+        let mean = lum.iter().sum::<f64>() / lum.len() as f64;
+        let low = low_pass(&lum, self.width, self.height, texels);
+        let encode = |v: f64| {
+            if v <= 0.003_130_8 {
+                v * 12.92
+            } else {
+                1.055 * pow(v, 1.0 / 2.4) - 0.055
+            }
+        };
+        for c in &mut self.channels {
+            for (v, l) in c.iter_mut().zip(&low) {
+                let lit = encode(linear(*v) * mean / l.max(1e-4));
+                *v = (lit.clamp(0.0, 1.0) * 255.0).round() / 255.0;
             }
         }
     }
@@ -91,16 +124,9 @@ impl Rgb {
 
     /// Linear luminance (Rec. 709) of each texel.
     pub(crate) fn luminance(&self) -> Vec<f64> {
-        let lin = |v: f64| {
-            if v <= 0.04045 {
-                v / 12.92
-            } else {
-                og_core::math::double::pow((v + 0.055) / 1.055, 2.4)
-            }
-        };
         let [r, g, b] = &self.channels;
         (0..self.width * self.height)
-            .map(|i| 0.2126 * lin(r[i]) + 0.7152 * lin(g[i]) + 0.0722 * lin(b[i]))
+            .map(|i| 0.2126 * linear(r[i]) + 0.7152 * linear(g[i]) + 0.0722 * linear(b[i]))
             .collect()
     }
 

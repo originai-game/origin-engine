@@ -222,6 +222,9 @@ pub(crate) struct Material {
     /// span, for the normal map `og materials make` derives (0: none;
     /// below 0, the lighter is lower, as pale mortar between bricks).
     pub relief: f64,
+    /// Metres beyond which the source image's brightness trends are
+    /// divided out before its maps are made.
+    pub flatten: Option<f64>,
     /// Linear roughness at black and white; optional derived packed map.
     pub roughness_range: Option<[f64; 2]>,
     /// Cavity darkening strength and sampling radius in texels.

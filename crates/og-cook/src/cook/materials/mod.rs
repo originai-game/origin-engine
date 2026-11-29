@@ -8,7 +8,8 @@
 //! lands beside the map as `<map>.source.png`; `make` turns it into the
 //! map itself, periodic across (and up, unless it is a `facade` module,
 //! which repeats along a street but stands on the ground), and, with a
-//! `relief`, into the `normalMap` too. Nothing here judges an image: the
+//! `relief`, into the `normalMap` too; with `flatten`, the drawn light's
+//! trends wider than it are divided out first. Nothing here judges an image: the
 //! report gives the seam before and after against the step between
 //! neighbours inside, the size and the texels per metre.
 
@@ -34,7 +35,17 @@ pub(crate) fn declaration(
             }
             let relief = m.relief.unwrap_or(0.0);
             let facade = m.facade.unwrap_or(false);
-            if (facade || relief != 0.0 || m.roughness_range.is_some() || m.occlusion.is_some())
+            if m.flatten.is_some() && facade {
+                return Err(format!(
+                    "material '{}': a facade keeps its light from base to top, so it cannot flatten",
+                    m.name
+                ));
+            }
+            if (facade
+                || relief != 0.0
+                || m.flatten.is_some()
+                || m.roughness_range.is_some()
+                || m.occlusion.is_some())
                 && m.brief.is_none()
                 && m.generate.is_none()
             {
@@ -67,6 +78,7 @@ pub(crate) fn declaration(
                 generate: m.generate.map(|g| g.source),
                 facade,
                 relief,
+                flatten: m.flatten,
                 roughness_range: m.roughness_range,
                 occlusion: m.occlusion.map(|o| [o.strength, o.radius.into()]),
                 fields: m.surface,
@@ -92,6 +104,8 @@ pub struct Request {
     pub map: String,
     pub normal_map: Option<String>,
     pub relief: f64,
+    /// Metres beyond which brightness trends are divided out.
+    pub flatten: Option<f64>,
     pub roughness_map: Option<String>,
     pub roughness_range: Option<[f64; 2]>,
     pub ao_map: Option<String>,
@@ -151,6 +165,7 @@ pub fn requests(
             map,
             normal_map: if m.relief != 0.0 { normal_map } else { None },
             relief: m.relief,
+            flatten: m.flatten,
             roughness_map: if m.roughness_range.is_some() {
                 roughness_map
             } else {
@@ -252,6 +267,12 @@ pub fn make(r: &Request, source: &[u8]) -> Result<Made, String> {
     let mut rgb = maps::Rgb::from_rgba8(w, h, &rgba);
     let seam_before = rgb.seam(wrap_y);
     rgb.periodic(wrap_y);
+    // An edge whose jump is the same all along it (a board's gap on one,
+    // its face on the other) makes the periodic part a ramp from one side
+    // to the other; flatten levels it and any light the image was drawn in.
+    if let Some(m) = r.flatten {
+        rgb.flatten([m / r.tile[0] * w as f64, m / r.tile[1] * h as f64]);
+    }
     let seam_after = rgb.seam(wrap_y);
     let interior = rgb.interior(wrap_y);
     let mut files = vec![(r.map.clone(), png(w, h, &rgb.to_rgb8())?)];

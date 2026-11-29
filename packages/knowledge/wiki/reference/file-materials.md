@@ -38,6 +38,13 @@ readonly "source": (string);
 readonly "LibraryMaterial": ({
 readonly "brief"?: ((string) | (null));
 readonly "facade"?: ((boolean) | (null));
+/** Brightness trends wider than this many metres levelled in the made
+map, finer detail kept: the ramp the periodic step spreads over a
+tile when one edge differs from the other all along it (a board's
+gap on one, its face on the other) and any falloff the image was
+drawn with, so a surface spanning a tile's edge stays one tone. Not
+on a facade. Absent, the periodic map is kept as made. */
+readonly "flatten"?: ((number) | (null));
 /** Explicit image-map preparation input, not a TS executor or runtime handle. */
 readonly "generate"?: (((InputDefinitions["Generate"])) | ((null)));
 /** Material labels produced by grammar surfaces. */

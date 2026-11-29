@@ -113,6 +113,14 @@ pub struct LibraryMaterial {
     pub facade: Option<bool>,
     #[schemars(range(min = -1, max = 1), extend("x-og-unit" = "m"))]
     pub relief: Option<f64>,
+    /// Brightness trends wider than this many metres levelled in the made
+    /// map, finer detail kept: the ramp the periodic step spreads over a
+    /// tile when one edge differs from the other all along it (a board's
+    /// gap on one, its face on the other) and any falloff the image was
+    /// drawn with, so a surface spanning a tile's edge stays one tone. Not
+    /// on a facade. Absent, the periodic map is kept as made.
+    #[schemars(extend("exclusiveMinimum" = 0, "x-og-unit" = "m"))]
+    pub flatten: Option<f64>,
     #[schemars(inner(range(min = 0, max = 1)))]
     pub roughness_range: Option<[f64; 2]>,
     pub occlusion: Option<Occlusion>,
