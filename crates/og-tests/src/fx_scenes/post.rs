@@ -173,12 +173,7 @@ pub fn ao_scene(method: AoMethod) -> RenderScene {
         0.8,
         1.3,
     );
-    crate::kit::prop(&mut scene, "boulder").place(
-        &mut scene,
-        Vec3::new(-3.0, -0.15, 0.9),
-        2.0,
-        0.8,
-    );
+    crate::kit::boulder(&mut scene).place(&mut scene, Vec3::new(-3.0, -0.15, 0.9), 2.0, 0.8);
     // A hazy afternoon, the sun behind the back wall: the wall's shadow
     // falls over the corner, where the sky's light from everywhere is all
     // there is, so the occlusion in the corner, under the stacks, in the
@@ -413,7 +408,7 @@ pub fn gi_shelter_scene(probes: bool, ao: bool) -> RenderScene {
                 * Mat4::from_rotation_x(-0.18),
         );
     }
-    kit::prop(&mut scene, "boulder").place(&mut scene, Vec3::new(1.2, -0.1, -1.2), 0.9, 0.9);
+    kit::boulder(&mut scene).place(&mut scene, Vec3::new(1.2, -0.1, -1.2), 0.9, 0.9);
     // The farm's pines past the yard, its watchtower on the hill.
     let pine = kit::prop(&mut scene, "pine");
     for (x, z, h) in [

@@ -49,7 +49,7 @@ pub(crate) fn colonnade(scene: &mut RenderScene) {
 
     let column = kit::prop(scene, "column");
     let broken = kit::prop(scene, "column_broken");
-    let boulder = kit::prop(scene, "boulder");
+    let boulder = kit::boulder(scene);
     let turn = |i: usize, side: usize| hash2(i as i32, side as i32, 0xc01) * std::f32::consts::TAU;
     for i in 0..14 {
         let z = -6.0 - i as f32 * 9.0;

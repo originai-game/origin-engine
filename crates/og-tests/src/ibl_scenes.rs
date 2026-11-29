@@ -212,7 +212,7 @@ pub fn grounded_scene(grounded: bool) -> Result<RenderScene, String> {
     let crate_ = kit::prop(&mut scene, "crate");
     crate_.place(&mut scene, Vec3::new(-2.6, 0.0, -0.6), 0.3, 0.62);
     crate_.place(&mut scene, Vec3::new(-2.55, 0.62, -0.62), -0.2, 0.6);
-    kit::prop(&mut scene, "boulder").place(&mut scene, Vec3::new(2.2, -0.2, -0.8), 2.0, 1.1);
+    kit::boulder(&mut scene).place(&mut scene, Vec3::new(2.2, -0.2, -0.8), 2.0, 1.1);
     kit::prop(&mut scene, "column_broken").place(&mut scene, Vec3::new(0.3, 0.0, 0.0), 0.4, 0.9);
     let chrome = scene.add_material(Material {
         base_color: [0.95, 0.93, 0.88, 1.0],
@@ -311,7 +311,7 @@ pub fn sunny_scene(extract: bool) -> Result<RenderScene, String> {
     terrace(&mut scene);
     kit::prop(&mut scene, "column").place(&mut scene, Vec3::new(-2.6, 0.0, -1.2), 0.3, 4.2);
     kit::prop(&mut scene, "column_broken").place(&mut scene, Vec3::new(3.4, 0.0, -1.6), 1.1, 1.8);
-    kit::prop(&mut scene, "boulder").place(&mut scene, Vec3::new(5.5, -0.2, 1.0), 0.7, 1.0);
+    kit::boulder(&mut scene).place(&mut scene, Vec3::new(5.5, -0.2, 1.0), 0.7, 1.0);
     let sphere = scene.add_mesh(shapes::sphere(48, 32));
     let looks = [
         ([0.95, 0.78, 0.5, 1.0], 1.0, 0.35),

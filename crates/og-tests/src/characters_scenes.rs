@@ -97,7 +97,7 @@ const TENTACLES: [(f32, f32, f32); 5] = [
 
 /// The paving the kraken broke: boulders thrown up round the pit.
 fn pit(scene: &mut RenderScene) {
-    let boulder = kit::prop(scene, "boulder");
+    let boulder = kit::boulder(scene);
     for (x, z, yaw, h) in [
         (-3.6, 1.6, 0.4, 0.7),
         (-0.6, 1.4, 2.0, 0.45),

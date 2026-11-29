@@ -24,7 +24,6 @@ pub const MODELS: &[&str] = &[
     "column_broken",
     "arch",
     "watchtower",
-    "boulder",
     "pine",
     "ladder",
     "townhouse",
@@ -165,6 +164,66 @@ pub fn prop(scene: &mut RenderScene, name: &str) -> Prop {
         min: m.min,
         max: m.max,
     }
+}
+
+/// A generated rock ([`og_shape::generators::rock`]) as a prop: planar
+/// joints, bedding ledges and chipped edges under the kit's rock face
+/// (its colour and normal map, box-projected `tile` metres a repeat),
+/// tinted `tint`. Scenes place it as any kit model.
+pub fn rock(
+    scene: &mut RenderScene,
+    desc: &og_shape::generators::Rock,
+    tile: f32,
+    tint: [f32; 3],
+) -> Prop {
+    let m = og_shape::generators::rock(desc).expect("a kit rock's desc is valid");
+    let mut data = MeshData {
+        vertices: (0..m.positions.len())
+            .map(|i| Vertex {
+                position: m.positions[i],
+                normal: m.normals[i],
+                uv: [m.uvs[i][0] / tile, m.uvs[i][1] / tile],
+                color: [1.0; 4],
+                tangent: [0.0; 4],
+            })
+            .collect(),
+        indices: m.indices,
+    };
+    data.generate_tangents();
+    let (min, max) = data.bounds().expect("a rock has vertices");
+    let mesh = scene.add_mesh(data);
+    let color = scene.add_texture((*image("kit/ground/rock.color.jpg", ColorSpace::Srgb)).clone());
+    let normal =
+        scene.add_texture((*image("kit/ground/rock.normal.jpg", ColorSpace::Linear)).clone());
+    let material = scene.add_material(Material {
+        base_color: [tint[0], tint[1], tint[2], 1.0],
+        base_color_texture: Some(color),
+        normal_texture: Some(normal),
+        metallic: 0.0,
+        roughness: 0.88,
+        ..Default::default()
+    });
+    Prop {
+        parts: ModelParts {
+            parts: vec![(mesh, material)],
+        },
+        min,
+        max,
+    }
+}
+
+/// The kit's boulder: a [`rock`] about a metre across, blocky, two ledges
+/// and chipped edges, in grey stone.
+pub fn boulder(scene: &mut RenderScene) -> Prop {
+    rock(
+        scene,
+        &og_shape::generators::Rock {
+            seed: 7,
+            ..Default::default()
+        },
+        1.5,
+        [0.82, 0.8, 0.77],
+    )
 }
 
 /// The kit surface `name` as a material: its colour, its normal map and

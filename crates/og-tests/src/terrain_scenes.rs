@@ -9,6 +9,7 @@
 //! grass and the mountains' rock are the kit's (`crate::kit`).
 
 use crate::fx_scenes::{hash2, noise2, smooth, tiling_fbm};
+use crate::kit;
 use crate::scenes::texture;
 use glam::{Mat4, Vec2, Vec3};
 use og_render::{
@@ -356,7 +357,7 @@ pub fn meadow_set(scene: &mut RenderScene) {
     let turn = |i: u32| hash2(i as i32, 7, 0x3ead) * std::f32::consts::TAU;
     let facing = MEADOW_AHEAD.x.atan2(MEADOW_AHEAD.y);
 
-    let boulder = kit::prop(scene, "boulder");
+    let boulder = kit::boulder(scene);
     for (i, &(x, z)) in MEADOW_BOULDERS.iter().enumerate() {
         let r = 1.2 + i as f32 * 0.5;
         let foot = ground(Vec2::new(x, z)) - Vec3::Y * 0.3 * r;
@@ -507,17 +508,12 @@ fn island_pines(view: &[[f64; 2]; 2], rise: Vec2) -> Vec<og_worldgen::place::Pla
     pines
 }
 
-/// The lake scenes' island: the terrain, the afternoon and four plain
+/// The lake scenes' island: the terrain, the afternoon and four kit
 /// boulders on the meadow. They keep it until the water family dresses
 /// them; every other view of the island is [`island_meadow`].
 pub fn island_scene() -> RenderScene {
     let mut scene = island_terrain();
-    let boulder = scene.add_mesh(shapes::sphere(18, 12));
-    let stone = scene.add_material(Material {
-        base_color: [0.26, 0.25, 0.24, 1.0],
-        roughness: 0.9,
-        ..Default::default()
-    });
+    let boulder = kit::boulder(&mut scene);
     for (i, (x, z)) in [
         (-96.0f32, 120.0f32),
         (-104.0, 128.0),
@@ -529,11 +525,12 @@ pub fn island_scene() -> RenderScene {
     {
         let r = 1.2 + i as f32 * 0.5;
         let y = island_height(*x, *z);
-        scene.add_instance(
-            boulder,
-            stone,
-            Mat4::from_translation(Vec3::new(*x, y + r * 0.4, *z))
-                * Mat4::from_scale(Vec3::new(r * 2.2, r * 1.6, r * 2.0)),
+        // Half a metre sunk per metre of height, so it sits in the meadow.
+        boulder.place(
+            &mut scene,
+            Vec3::new(*x, y - 0.2 * r, *z),
+            1.9 * i as f32,
+            r * 1.6,
         );
     }
     afternoon(&mut scene);
@@ -1152,7 +1149,7 @@ pub fn holes_scene() -> RenderScene {
     }
     let broken = kit::prop(&mut scene, "column_broken");
     broken.place(&mut scene, Vec3::new(c.x - 3.5, floor, c.z - 2.0), 0.8, 2.8);
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     boulder.place(
         &mut scene,
         Vec3::new(c.x + 2.5, floor - 0.4, c.z + 1.5),
@@ -1603,7 +1600,7 @@ pub fn tiling_scene(anti_tiling: f32) -> RenderScene {
     let tower = kit::prop(&mut scene, "watchtower");
     tower.place(&mut scene, ground(-34.0, -30.0) - Vec3::Y * 0.4, 0.8, 19.0);
     // Stones fallen about the plateau, the larger ones few.
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     for k in 0..70 {
         let h = |i: i32| hash2(k, i, 0x57a1);
         let (d, a) = (20.0 + 90.0 * h(0), 6.3 * h(1));
@@ -1834,7 +1831,22 @@ pub fn steep_scene() -> RenderScene {
         ..Terrain::new(handle)
     });
     let ground = |x: f32, z: f32| Vec3::new(x, steep_height(x, z), z);
-    let boulder = kit::prop(&mut scene, "boulder");
+    // A cliff block: slabby, stepped ledges and chipped edges.
+    let boulder = kit::rock(
+        &mut scene,
+        &og_shape::generators::Rock {
+            size: Vec3::new(1.0, 1.1, 1.0).as_dvec3(),
+            seed: 3,
+            facets: 18,
+            anisotropy: 0.7,
+            ledges: 4,
+            ledge_depth: 0.4,
+            chips: 16,
+            ..Default::default()
+        },
+        6.0,
+        [0.9, 0.87, 0.83],
+    );
     let (rock_mesh, rock_material) = boulder.parts()[0];
     let unit = boulder.max - boulder.min;
     let mid = (boulder.min + boulder.max) * 0.5;
@@ -2051,7 +2063,7 @@ pub fn horizon_scene(horizon: bool) -> RenderScene {
     arch.place(&mut scene, ground(104.0, -15.0), 1.2, 9.5);
     column.place(&mut scene, ground(98.0, -23.0), 0.4, 7.0);
     broken.place(&mut scene, ground(110.0, -8.0), 2.1, 2.8);
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     boulder.place(&mut scene, ground(92.0, 13.0) - Vec3::Y * 0.6, 0.9, 3.4);
     boulder.place(&mut scene, ground(124.0, 20.0) - Vec3::Y * 0.4, 2.6, 2.2);
     let pine = kit::prop(&mut scene, "pine");
@@ -2330,7 +2342,22 @@ pub fn cliff_scene(blend: f32, view: &str) -> RenderScene {
             cast_shadows: true,
         });
     let ground = |x: f32, z: f32| Vec3::new(x, cliff_ground(x, z), z);
-    let boulder = kit::prop(&mut scene, "boulder");
+    // A cliff block: slabby, stepped ledges and chipped edges.
+    let boulder = kit::rock(
+        &mut scene,
+        &og_shape::generators::Rock {
+            size: Vec3::new(1.0, 1.1, 1.0).as_dvec3(),
+            seed: 3,
+            facets: 18,
+            anisotropy: 0.7,
+            ledges: 4,
+            ledge_depth: 0.4,
+            chips: 16,
+            ..Default::default()
+        },
+        6.0,
+        [0.9, 0.87, 0.83],
+    );
     let (rock_mesh, _) = boulder.parts()[0];
     let unit = boulder.max - boulder.min;
     let (mid, base) = ((boulder.min + boulder.max) * 0.5, boulder.min.y);
@@ -2811,7 +2838,7 @@ pub fn displaced_way() -> RenderScene {
             height,
         );
     }
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     boulder.place(
         &mut scene,
         ground(-4.6, crest - 2.4) - Vec3::Y * 0.2,
@@ -2908,7 +2935,7 @@ pub fn snow_track_scene() -> RenderScene {
     });
     let ground = |x: f32, z: f32| Vec3::new(x, snowfield_height(x, z), z);
     // Stones by the trail, half under the snow.
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     for (x, z, height, yaw) in [
         (-2.9f32, -1.6f32, 1.1f32, 0.4f32),
         (3.7, -5.2, 1.7, 2.1),

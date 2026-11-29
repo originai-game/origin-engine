@@ -472,7 +472,7 @@ pub fn garden_scene() -> RenderScene {
         0.5,
         5.0,
     );
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     boulder.place(
         &mut scene,
         Vec3::new(-3.4, ground(-3.4, 1.2) - 0.2, 1.2),

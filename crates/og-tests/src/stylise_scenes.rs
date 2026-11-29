@@ -331,7 +331,7 @@ pub fn surface_scene() -> RenderScene {
     }
     crate::lighting_scenes::wares(&mut scene, Vec3::new(1.6, 0.0, -2.0), -0.35);
     prop(&mut scene, "column").place(&mut scene, Vec3::new(-2.8, 0.0, 1.2), 0.3, 3.4);
-    prop(&mut scene, "boulder").place(&mut scene, Vec3::new(-1.2, 0.0, 3.0), 0.8, 0.9);
+    crate::kit::boulder(&mut scene).place(&mut scene, Vec3::new(-1.2, 0.0, 3.0), 0.8, 0.9);
     prop(&mut scene, "streetlamp").place(&mut scene, Vec3::new(4.6, 0.0, -0.5), 0.0, 4.2);
     let pine = prop(&mut scene, "pine");
     for k in 0..6 {
@@ -1451,7 +1451,7 @@ fn ruins(scene: &mut RenderScene) {
             p.place(scene, Vec3::new(side * 4.0, 0.0, z), 0.4 * k as f32, h);
         }
     }
-    let boulder = prop(scene, "boulder");
+    let boulder = crate::kit::boulder(scene);
     boulder.place(scene, Vec3::new(-2.4, 0.0, 2.0), 0.6, 1.1);
     boulder.place(scene, Vec3::new(2.8, 0.0, -0.5), 2.1, 0.7);
     let pine = prop(scene, "pine");

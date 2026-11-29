@@ -152,7 +152,7 @@ pub fn wind_scene(blowing: bool, tick: u64) -> RenderScene {
     arch.place(&mut scene, ground(Vec3::new(11.5, 0.0, -5.0)), 0.5, 7.0);
     let broken = kit::prop(&mut scene, "column_broken");
     broken.place(&mut scene, ground(Vec3::new(9.5, 0.0, 4.5)), 2.6, 2.2);
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     for (x, z, height, yaw) in [
         (-8.5f32, 3.5f32, 1.3f32, 0.7f32),
         (2.5, 2.0, 0.8, 3.9),

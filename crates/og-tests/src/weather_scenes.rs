@@ -265,7 +265,7 @@ fn puddles() -> RenderScene {
         let m = scene.add_mesh(kit::block(min, max, 1.6));
         scene.add_instance(m, stone, Mat4::IDENTITY);
     }
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     for (x, z, yaw, h) in [
         (-3.2f32, -7.0f32, 0.3f32, 0.9f32),
         (2.8, -10.5, 1.7, 1.3),
@@ -383,7 +383,7 @@ fn snow_buildup() -> RenderScene {
     barrel.place(&mut scene, Vec3::new(-3.6, 0.0, -6.6), 0.0, 1.0);
     barrel.place(&mut scene, Vec3::new(3.3, 0.0, -7.9), 0.8, 1.0);
     barrel.place(&mut scene, Vec3::new(-0.6, 0.0, -8.0), 2.1, 1.0);
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     for (x, z, yaw, h) in [
         (0.4f32, -3.6f32, 0.4f32, 0.7f32),
         (-1.2, -5.6, 2.0, 0.5),

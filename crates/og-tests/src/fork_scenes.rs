@@ -440,7 +440,7 @@ pub fn ao_screen_water_scene(water: bool) -> RenderScene {
     crate_.place(&mut scene, Vec3::new(-2.3, 1.4, -5.5), -0.3, 0.7);
     kit::prop(&mut scene, "winebarrel").place(&mut scene, Vec3::new(-1.2, 1.4, -5.4), 0.5, 1.0);
     kit::prop(&mut scene, "column_broken").place(&mut scene, Vec3::new(2.6, 1.4, -5.6), 1.1, 1.3);
-    kit::prop(&mut scene, "boulder").place(&mut scene, Vec3::new(-5.6, 1.3, -1.0), 0.7, 0.9);
+    kit::boulder(&mut scene).place(&mut scene, Vec3::new(-5.6, 1.3, -1.0), 0.7, 0.9);
     // What is left of the colonnade round the yard, and the town behind.
     for x in [-6.5, -2.2, 2.2, 6.5] {
         column.place(&mut scene, Vec3::new(x, 1.4, -8.0), 0.2 * x, 4.2);
@@ -972,7 +972,7 @@ pub fn viaduct_scene(visible: bool) -> RenderScene {
         scene.add_instance(stump, stone, Mat4::IDENTITY);
         scene.add_instance(plinth, stone, Mat4::from_translation(Vec3::X * x));
     }
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     for k in 0..46 {
         let h = |i: i32| hash2(k, i, 0x4b1d);
         let height = 0.8 + 3.4 * h(2) * h(2);

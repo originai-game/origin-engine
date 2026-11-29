@@ -20,7 +20,6 @@ prompt, IDs and checksums) are in the generated-sources archive
 | `column_broken.glb` | 5,891 | `meshy/model/showcase-kit-column_broken-v2/` | `bbc9278032ae1d912cb6e0fb6ffd174fa29b0ac48b7f265a1b1b51b2d7acbc55` |
 | `arch.glb` | 9,038 | `meshy/model/showcase-kit-arch-v1/` | `bdb1ec54f4ea7f7a46321531c2081c4b6278ad09d2b177fe0b38e924e2565425` |
 | `watchtower.glb` | 14,170 | `meshy/model/showcase-kit-watchtower-v1/` | `68fd5be60fc89fd66e1e7edafdf77ce788ee2bce63e3ebf8c6a468de4e9b5fc6` |
-| `boulder.glb` | 4,077 | `meshy/model/showcase-kit-boulder-v1/` | `c6943d632184979e4b114e65c4d6403e9515bb04375f2064bcb43d4379e06e3e` |
 | `pine.glb` | 9,037 | `meshy/model/showcase-kit-pine-v1/` | `3b7220f86ca3e135e07d2b87f0fd621afbc8512b2d30b611b8db73c275fbacac` |
 | `townhouse.glb` | 13,285 | `meshy/model/showcase-weather-townhouse-v1/` | `e5b8117dbbc225d4d6d82dae29b55c4b0c7cacf5250b7eb04e066e5639cb10d5` |
 | `torii.glb` | 7,394 | `meshy/model/showcase-shadows-torii-v3/` | `2afccbe818735ffd528590662f0b6ddbe5df563e38942fc882bcba346e0f96cc` |

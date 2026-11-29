@@ -111,7 +111,7 @@ fn metered(eye: Vec3, compensation: f32) -> Camera {
 fn islet(scene: &mut RenderScene, at: Vec2, size: f32) {
     use crate::kit;
     let foot = |x: f32, y: f32, z: f32| Vec3::new(at.x + x * size, y * size, at.y + z * size);
-    let boulder = kit::prop(scene, "boulder");
+    let boulder = kit::boulder(scene);
     boulder.place(scene, foot(0.0, -0.2, 0.0), 0.4, size * 0.55);
     for k in 0..7 {
         let a = k as f32 * std::f32::consts::TAU / 7.0 + 0.3;
@@ -495,7 +495,7 @@ fn river(scene: &mut RenderScene) {
         })
     };
     let pine = crate::kit::prop(scene, "pine");
-    let boulder = crate::kit::prop(scene, "boulder");
+    let boulder = crate::kit::boulder(scene);
     let (eye, target) = (Vec2::new(26.0, 10.0), Vec2::new(-8.0, -18.0));
     for j in 0..40 {
         for i in 0..40 {

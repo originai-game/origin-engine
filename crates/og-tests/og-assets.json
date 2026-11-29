@@ -55,12 +55,6 @@
       "visibility": "public"
     },
     {
-      "path": "assets/kit/boulder.glb",
-      "sha256": "284d6bd4915e5f63730c0c37245e30b1cdc181e06da4586a8c0a0f7442226c9f",
-      "size": 832480,
-      "visibility": "public"
-    },
-    {
       "path": "assets/kit/car.glb",
       "sha256": "a078a870e45ee41af2f0dd017953fb1a6c8375a6d1deb3a507cd33706ddcc40d",
       "size": 1577428,

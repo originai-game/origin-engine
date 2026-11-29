@@ -401,7 +401,7 @@ pub fn heath_scene(impostor_distance: f32) -> RenderScene {
     let broken = kit::prop(&mut scene, "column_broken");
     broken.place(&mut scene, ground(4.0, -54.0) - Vec3::Y * 0.2, 1.1, 2.6);
     broken.place(&mut scene, ground(22.0, -50.0) - Vec3::Y * 0.2, 2.9, 1.9);
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     for (x, z, size) in [
         (-6.0f32, -14.0f32, 1.6f32),
         (9.0, -24.0, 2.4),

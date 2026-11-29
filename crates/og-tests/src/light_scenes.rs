@@ -421,7 +421,7 @@ pub fn volumetric_fog_scene() -> RenderScene {
             14.0 + h(3) * 10.0,
         );
     }
-    let boulder = kit::prop(&mut scene, "boulder");
+    let boulder = kit::boulder(&mut scene);
     boulder.place(&mut scene, Vec3::new(-4.5, -0.3, -3.0), 1.2, 1.6);
     boulder.place(&mut scene, Vec3::new(5.5, -0.4, 1.0), 4.0, 1.2);
     kit::prop(&mut scene, "watchtower").place(&mut scene, Vec3::new(11.0, 0.0, -17.0), 2.4, 16.0);
