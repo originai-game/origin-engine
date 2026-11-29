@@ -13,7 +13,11 @@ const door = {
   dressing: { frame: 0.08, frameDepth: 0.1, inset: 0.1, fill: "leaf", mullions: 0, transoms: 0, bar: 0,
     sill: null, lintel: trim(0.22, 0.03, 0.12), canopy: trim(0.1, 0.9, 0.35) },
 } as const;
-const inner = { width: 0.9, height: 2.1, sill: 0, kind: 2, depth: 0, dressing: null } as const;
+const inner = {
+  width: 0.9, height: 2.1, sill: 0, kind: 2, depth: 0,
+  dressing: { frame: 0.06, frameDepth: 0.14, inset: 0, fill: "leaf", mullions: 0, transoms: 0, bar: 0,
+    sill: null, lintel: null, canopy: null },
+} as const;
 const part = (size: "abs" | "fill" | "repeat", length: number, opening: number | null) => ({ size, length, opening });
 const facades = [
   { parts: [part("repeat", 2.6, 0)] },
@@ -31,17 +35,19 @@ const course = (label: string, from: number, to: number, bottom: number, height:
 const fit = (at: "wall" | "corner" | "middle", kind: number, rooms: number[], from: number, to: number,
   width: number, depth: number, height: number, clear: number) =>
   ({ at, pieces: [{ kind, weight: 1 }], rooms, from, to, width, depth, height, count: 1, clear });
-const furnish = [
-  fit("middle", 3, [0], 0, 0, 1.2, 0.7, 0.8, 0.8),
-  fit("wall", 5, [0], 0, 0, 1.0, 0.55, 1.95, 0.4),
-  fit("wall", 7, [1, 2, 3], 0, 0, 1.0, 0.35, 1.8, 0.3),
-  fit("corner", 4, [0, 2, 3], 1, 9, 1.0, 2.0, 1.0, 0.5),
-  fit("wall", 6, [0, 2, 3], 1, 9, 0.9, 0.45, 0.52, 0.3),
-];
+// Each footprint is its model's widest (the cupboard's cornice, the
+// chest's lid), so no piece stands in a wall.
+const furnish = (n: number) => [
+  fit("middle", 3, [0], 0, 0, 1.2, 0.7, 0.8, 0.85),
+  fit("wall", 5, [0], 0, 0, 1.06, 0.59, 1.95, 0.4),
+  fit("wall", 7, [1, 2, 3, 4], 0, 0, 1.0, 0.35, 1.8, 0.3),
+  fit("corner", 4, [0, 2, 3, 4], 1, 9, 1.0, 2.0, 1.0, 0.5),
+  fit("wall", 6, [0, 2, 3, 4], 1, 9, 0.94, 0.49, 0.52, 0.3),
+].map((f) => ({ ...f, rooms: f.rooms.filter((r) => r < n) }));
 const interior = (rooms: number[]) => ({
   rooms, partition: 0.12, door: 2, loops: 0.25,
   stairs: { room: 1, width: 0.95, riser: 0.18, tread: 0.27 },
-  furnish,
+  furnish: furnish(rooms.length),
 });
 // The openings' kinds (0 to 2) place nothing; the furniture stands and
 // collides as boxes.

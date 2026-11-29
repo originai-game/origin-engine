@@ -1,19 +1,20 @@
 import { og, defineSystem } from "@origingame/engine";
 import type { Vector3 } from "@origingame/engine";
 
-// Views of the village: at eye level up the slope, a rendered wall and its
-// quoins close up, one house at three quarters, from above, inside a ground
-// floor and its floor close up, and its furnished storey above; then the
-// west road: at eye level, along its cut slope, its verge close up and its
-// lamps at dusk (`ground`: each y is metres above the ground there).
+// Views of the village: the street at eye level, a house on the steepest
+// plot with its foundation and its steps down along the facade, from
+// above, then the three-storey house: its ground floor, the storey above,
+// its stair well from the first floor and its top floor; then the west road:
+// at eye level, along its cut slope, its verge close up and its lamps at
+// dusk (`ground`: each y is metres above the ground there).
 const VIEWS = [
-  { eye: { x: 93, y: 23.4, z: 30 }, at: { x: 84, y: 24, z: -8 }, name: "eye level" },
-  { eye: { x: 88.9, y: 22.6, z: 27.5 }, at: { x: 85.7, y: 22.4, z: 26.2 }, name: "wall close-up" },
-  { eye: { x: 100.5, y: 27, z: 32.3 }, at: { x: 85.7, y: 23.5, z: 26.2 }, name: "three quarters" },
+  { eye: { x: 93, y: 23.4, z: 30 }, at: { x: 84, y: 24, z: -8 }, name: "street" },
+  { eye: { x: 17, y: 25.5, z: -41 }, at: { x: 8, y: 24.5, z: -30 }, name: "slope foundation and steps" },
   { eye: { x: 150, y: 85, z: 115 }, at: { x: 70, y: 20, z: 10 }, name: "aerial" },
-  { eye: { x: 75.5, y: 22.7, z: 25.5 }, at: { x: 83.6, y: 22.4, z: 21.1 }, name: "interior" },
-  { eye: { x: 77, y: 22.3, z: 24.8 }, at: { x: 78.6, y: 21, z: 23.6 }, name: "floor close-up" },
-  { eye: { x: 75.5, y: 26.1, z: 25.5 }, at: { x: 83.6, y: 25.3, z: 21.1 }, name: "upstairs" },
+  { eye: { x: 73.6, y: 21.7, z: 58.0 }, at: { x: 79.5, y: 21.0, z: 54.5 }, name: "ground floor" },
+  { eye: { x: 73.6, y: 25.0, z: 58.0 }, at: { x: 79.5, y: 24.3, z: 54.5 }, name: "upstairs" },
+  { eye: { x: 79.8, y: 28.0, z: 55.3 }, at: { x: 77.4, y: 24.2, z: 52.8 }, name: "stairwell" },
+  { eye: { x: 73.6, y: 28.3, z: 58.0 }, at: { x: 79.5, y: 27.6, z: 54.5 }, name: "top floor" },
   { eye: { x: -62, y: 1.7, z: -75.2 }, at: { x: -25, y: 1.2, z: -56 }, name: "road", ground: true },
   { eye: { x: -44.2, y: 1.7, z: -68 }, at: { x: -32.8, y: 0.5, z: -52.5 }, name: "cut slope", ground: true },
   { eye: { x: -42.9, y: 0.9, z: -73.6 }, at: { x: -34.7, y: 0.1, z: -67.6 }, name: "verge", ground: true },

@@ -55,9 +55,10 @@ export default file.materials({ materials: [
     brief: "painted wooden boards, off-white paint, grain showing through, slight flaking",
     relief: -0.002, roughnessRange: [0.45, 0.75], occlusion,
     surface: { ...maps("timber"), color: [1, 1, 1] } },
-  { name: "paint", labels: ["frame"], tile: [1.8, 1.8],
+  { name: "paint", labels: ["frame", "rail"], tile: [1.8, 1.8],
     surface: { ...maps("timber"), color: [1, 1, 1] } },
-  { name: "glass", labels: ["glass"], surface: { color: [0.03, 0.04, 0.05], roughness: 0.05, metalness: 0.3 } },
+  // One pane, facing out, seen from both sides: daylight reaches the rooms.
+  { name: "glass", labels: ["glass"], surface: { color: [0.82, 0.88, 0.9], opacity: 0.18, roughness: 0.04, doubleSided: true } },
   { name: "door", labels: ["leaf"], tile: [1.8, 1.8], vary: { value: 0.2, warmth: 0.1 },
     surface: { ...maps("boards"), color: [0.55, 0.35, 0.25] } },
   // The roads' strips (content/scatter/roads.ts): a carriageway and its
