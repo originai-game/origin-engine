@@ -40,7 +40,7 @@ use super::{CookError, Cx, Exec, Job, KindDef, Out, PlanState, Planned, Source, 
 use crate::format::{self, Area, BlobKind};
 use crate::look::{LookFile, LookValue as Value, MAX_EXTENDS, hex_to_linear};
 use og_blob::BlobWriter;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 mod author;
@@ -120,21 +120,21 @@ pub fn style_files(id: &str) -> Vec<(&'static str, &'static [u8])> {
         .collect()
 }
 
-/// Shared built-in assets explicitly named by a native layer.
-pub fn pack_files(layer: &og_ui_next::pack::Layer) -> Vec<(&'static str, &'static [u8])> {
-    let mut out: Vec<(&'static str, &'static [u8])> = Vec::new();
-    for r in layer.assets() {
-        for f in styles()
-            .iter()
-            .filter(|f| f.id() == r || f.id().strip_suffix(".ts") == Some(r))
-        {
-            let f = f.pair();
-            if !out.contains(&f) {
-                out.push(f);
-            }
-        }
-    }
-    out
+/// Built-in resources and their import declarations, by exact output ID.
+pub fn resource_files<'a>(
+    ids: impl IntoIterator<Item = &'a str>,
+) -> Vec<(&'static str, &'static [u8])> {
+    let ids: BTreeSet<_> = ids.into_iter().collect();
+    styles()
+        .iter()
+        .filter(|f| {
+            ids.contains(f.id())
+                || f.id()
+                    .strip_suffix(".ts")
+                    .is_some_and(|id| ids.contains(id))
+        })
+        .map(StyleFile::pair)
+        .collect()
 }
 
 /// The built-in asset's complete id (`"@canvas/paper.png"`) and bytes.

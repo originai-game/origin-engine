@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "og cook / built-in style resources",
+      "summary": "Built-in resources follow the references in evaluated declarations, including inherited values from TypeScript imports. Packs whose particle effects inherit a texture now cook with that texture instead of failing with a missing built-in output."
+    }
+  ]
+}

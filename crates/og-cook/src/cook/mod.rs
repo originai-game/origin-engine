@@ -705,7 +705,7 @@ fn authored(
         mut consumed,
         warnings: scan_warnings,
         mut prepared,
-    } = scan_sources(&project, cook_index, threads, &options.code)?;
+    } = scan_sources(&project, cook_index, &options.code)?;
     laps.lap("scan");
     let (rig_content, rigs) = pipeline::author::rigs(root, &project.source)?;
     prepared.extend(rig_content);

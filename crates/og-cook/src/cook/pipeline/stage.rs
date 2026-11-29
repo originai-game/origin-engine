@@ -179,6 +179,12 @@ pub(crate) fn reachable_sources(
                 .or_default()
                 .extend(doc.references());
         }
+        if let Some(fx) = &source.fx {
+            edges
+                .entry(source.rel.clone())
+                .or_default()
+                .extend(fx.references());
+        }
         if source.kind == &ui_packs::PACK {
             let layer = ui_packs::pack_layer(source)?;
             edges
@@ -243,7 +249,6 @@ pub(crate) struct Scanned {
 pub(crate) fn scan_sources(
     project: &Project,
     cook_index: &index::Index,
-    threads: usize,
     code: &CodeGraph,
 ) -> Result<Scanned, CookError> {
     let assets_dir = &project.assets_dir;
@@ -273,7 +278,6 @@ pub(crate) fn scan_sources(
     } = scan::scan_with(
         assets_dir,
         &|path| cook_index.read(path),
-        threads,
         code,
         &looks,
         &pack_sources,

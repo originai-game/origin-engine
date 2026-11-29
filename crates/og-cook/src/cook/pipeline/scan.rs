@@ -53,7 +53,6 @@ pub(crate) fn scan(assets_dir: &Path) -> Result<Scan, CookError> {
     scan_with(
         assets_dir,
         &|path| std::fs::read(path),
-        1,
         &CodeGraph::default(),
         &BTreeMap::new(),
         &[],
@@ -65,13 +64,9 @@ fn kind_by_extension(ext: &str) -> Option<Kind> {
     kinds::by_extension(ext)
 }
 
-/// The extensions of the texts the scan reads more than once.
-const TEXTS: [&str; 1] = ["json"];
-
 pub(crate) fn scan_with(
     assets_dir: &Path,
     read_file: &(impl Fn(&Path) -> std::io::Result<Vec<u8>> + Sync),
-    threads: usize,
     code: &CodeGraph,
     looks: &BTreeMap<String, crate::look::LookFile>,
     packs: &[Source],
@@ -81,34 +76,6 @@ pub(crate) fn scan_with(
         walk(assets_dir, "", &mut files)
             .map_err(|e| CookError(format!("{}: {e}", assets_dir.display())))?;
     }
-    // Every file the scan reads is read here, all at once. What follows
-    // takes them from `ahead` (a text as often as it is read, any other
-    // file once) and reads for itself what is not there, with its error.
-    let reads: Vec<PathBuf> = files
-        .iter()
-        .filter(|(rel, _)| {
-            let ext = ext(rel);
-            TEXTS.contains(&ext.as_str())
-        })
-        .map(|(_, path)| path.clone())
-        .collect();
-    let bytes = each(&reads, threads, |path| read_file(path));
-    let ahead: std::cell::RefCell<BTreeMap<PathBuf, Vec<u8>>> = std::cell::RefCell::new(
-        reads
-            .into_iter()
-            .zip(bytes)
-            .filter_map(|(path, bytes)| Some((path, bytes.ok()?)))
-            .collect(),
-    );
-    let read_file = |path: &Path| -> std::io::Result<Vec<u8>> {
-        let text = TEXTS.contains(&ext(&path.to_string_lossy()).as_str());
-        let read = if text {
-            ahead.borrow().get(path).cloned()
-        } else {
-            ahead.borrow_mut().remove(path)
-        };
-        read.map_or_else(|| read_file(path), Ok)
-    };
     // The engine's built-in assets the looks name join the bundle under
     // their reserved ids (`@canvas/paper.png`, every file of
     // `@styles/pixel/`), once each, read from the cook itself.
@@ -121,9 +88,12 @@ pub(crate) fn scan_with(
     let mut early_errors: Vec<(String, &'static str, String)> = Vec::new();
     for source in packs.iter().filter(|s| s.kind == &ui_packs::PACK) {
         let layer = ui_packs::pack_layer(source)?;
-        for (id, bytes) in look::pack_files(&layer) {
+        for (id, bytes) in look::resource_files(layer.assets()) {
             builtins.insert(id.to_string(), bytes);
         }
+    }
+    for (id, bytes) in look::resource_files(code.ids.iter().map(String::as_str)) {
+        builtins.insert(id.to_owned(), bytes);
     }
     let mut warnings: Vec<String> = Vec::new();
     // The engine string tables and emitters the bundle holds (its
@@ -153,14 +123,12 @@ pub(crate) fn scan_with(
     }
     // The default pack's fonts, icons and sounds join a project with a TSX
     // UI, with their import settings, read from the built-in styles. Of its
-    // images (its shapes, frames and effect textures) only those a
-    // `nine-<name>` class names (in the code or a pack the bundle holds),
-    // or the code or a text names by id (an emitter's `texture`), join:
-    // the runtime draws no other.
+    // images, only those a `nine-<name>` class or the code names join here.
+    // Evaluated declarations add their own resource closure below.
     {
         let pack = og_ui_next::pack::Layer::default_pack();
-        // Default effects join before image selection: their declarations
-        // name the textures they draw even when TSX names only a pack slot.
+        // A TSX UI can name only a default pack slot. Its effects are roots
+        // whose evaluated declarations select the resources they draw.
         let effects: BTreeSet<&str> = [&pack.materials, &pack.emitters]
             .into_iter()
             .filter(|_| code.tsx)
@@ -174,13 +142,6 @@ pub(crate) fn scan_with(
             builtins.insert(f.id().to_owned(), f.bytes());
         }
         let mut nine = code.nine.clone();
-        let texts: Vec<String> = files
-            .iter()
-            .filter(|(rel, _)| TEXTS.contains(&ext(rel).as_str()))
-            .filter_map(|(_, path)| read_file(path).ok())
-            .chain(builtins.values().map(|b| b.to_vec()))
-            .filter_map(|b| String::from_utf8(b).ok())
-            .collect();
         // The packs the bundle holds (the game's own, a look's built-in
         // one): the classes their variants write, and the images they have.
         let layers: Vec<og_ui_next::pack::Layer> = packs
@@ -216,9 +177,7 @@ pub(crate) fn scan_with(
         let images = || pack.images.iter().flat_map(|m| m.iter());
         let kept: BTreeSet<&str> = images()
             .filter(|(name, image)| {
-                super::graph::names_image(&nine, name)
-                    || code.ids.contains(&image.src)
-                    || texts.iter().any(|t| t.contains(image.src.as_str()))
+                super::graph::names_image(&nine, name) || code.ids.contains(&image.src)
             })
             .map(|(_, image)| image.src.as_str())
             .collect();
@@ -300,18 +259,24 @@ pub(crate) fn scan_with(
         .collect();
     external.extend(at.into_values());
     external.extend(table_inputs);
-    let read = |rel: &str, path: &Path| -> Result<Vec<u8>, CookError> {
-        match builtins.get(rel) {
-            Some(b) => Ok(b.to_vec()),
-            None => read_file(path).map_err(|e| CookError(format!("{}: {e}", path.display()))),
-        }
-    };
 
     // Project binaries are inputs of explicit file.import declarations, never
     // assets merely because a directory walk found their extension.
     let mut sources: Vec<Source> = Vec::new();
     let mut ignored = Vec::new();
-    for (rel, path) in &files {
+    // Newly referenced built-ins join this same queue, once per file. Imports
+    // affect evaluated values and watch inputs, not the set of output roots.
+    let mut next = 0;
+    while next < files.len() {
+        let (rel, path) = files[next].clone();
+        next += 1;
+        let (rel, path) = (&rel, &path);
+        let read = |rel: &str, path: &Path| -> Result<Vec<u8>, CookError> {
+            match builtins.get(rel) {
+                Some(b) => Ok(b.to_vec()),
+                None => read_file(path).map_err(|e| CookError(format!("{}: {e}", path.display()))),
+            }
+        };
         if rel.starts_with('@') && !builtins.contains_key(rel) {
             early_errors.push((
                 rel.clone(),
@@ -324,6 +289,7 @@ pub(crate) fn scan_with(
         let mut author_bytes = None;
         let mut imported_path = None;
         let mut imported_settings = imports::Settings::default();
+        let mut references = Vec::new();
         let kind = match (kind_by_extension(&extension), extension.as_str()) {
             (Some(kind), _)
                 if (builtins.contains_key(rel)
@@ -375,9 +341,9 @@ pub(crate) fn scan_with(
                     .map_err(|e| CookError(format!("{rel}: {e}")))?;
                 let schema = source_schemas::schema_for_kind(file_kind, None)
                     .map_err(|e| CookError(format!("{rel}: {e}")))?;
-                let compact = file_value.to_validation_json(schema.array_summary_threshold());
-                schema
-                    .check(&compact)
+                references = source_schemas::references::ReferenceSchema::new(schema)
+                    .map_err(|e| CookError(format!("{rel}: {e}")))?
+                    .collect_ir(file_value)
                     .map_err(|e| CookError(format!("{rel}: {e}")))?;
                 if file_kind == "import" {
                     let input = file_value
@@ -528,6 +494,17 @@ pub(crate) fn scan_with(
             );
         }
         sources.push(source);
+        for (id, bytes) in look::resource_files(references.iter().map(|r| r.id.as_str())) {
+            if builtins.contains_key(id) {
+                continue;
+            }
+            let path = look::style_path(id)
+                .expect("built-in style path")
+                .to_path_buf();
+            builtins.insert(id.to_owned(), bytes);
+            external.push(path.clone());
+            files.push((id.to_owned(), path));
+        }
     }
     let captured: BTreeSet<_> = sources
         .iter()

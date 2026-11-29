@@ -83,6 +83,15 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         for image in layer.images[0].values() {
             assert!(bundle.read(&image.src).is_ok(), "{}", image.src);
         }
+        // Pack effects can inherit their resources through TS imports. The
+        // evaluated emitter, not its source text, owns the delivery edge.
+        for id in layer.emitters.iter().flat_map(|m| m.values()) {
+            let bytes = bundle.read(id).unwrap();
+            let emitter = bundle.emitter(id, &bytes).unwrap();
+            for asset in emitter.resources.iter().filter_map(|r| r.asset()) {
+                assert!(bundle.read(asset).is_ok(), "{id}: {asset}");
+            }
+        }
         assert!(bundle.read("base/styles/child/pack.json").is_err());
         let plain = bundle.read("base/styles/plain").unwrap();
         let plain =
@@ -222,6 +231,41 @@ fn typed_styles_load_native_layers_and_refresh_inherited_inputs() {
         error.contains("content/styles/child.ts") && error.contains("north/missing"),
         "{error}"
     );
+
+    // A directly loaded effect needs its evaluated resource closure even
+    // without TSX or a pack that happens to name the same texture.
+    let bare = crate::temp::TempDir::new("style-effect-closure");
+    crate::init_project(&bare);
+    let rays = "@styles/shared/fx/candy/flourish/rays.particles.ts";
+    let report = cook_project(
+        &bare,
+        &CookOptions {
+            entry_only: true,
+            code: og_cook::cook::CodeGraph {
+                files: vec![bare.join("src/main.ts")],
+                ids: [rays.to_owned()].into(),
+                ..Default::default()
+            },
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert!(report.ok(), "{:?}", report.errors());
+    let bundle = Bundle::open(&bare.join("cooked")).unwrap();
+    let bytes = bundle.read(rays).unwrap();
+    let emitter = bundle.emitter(rays, &bytes).unwrap();
+    let resources: Vec<_> = emitter.resources.iter().filter_map(|r| r.asset()).collect();
+    assert_eq!(resources, ["@styles/shared/fx/ray.png"]);
+    let texture = resources[0];
+    let bytes = bundle.read(texture).unwrap();
+    assert!(bundle.texture(texture, &bytes).is_ok());
+    assert!(
+        bundle
+            .output("@styles/shared/fx/flourish/rays.particles.ts")
+            .is_err(),
+        "an imported declaration is not a second cooked output"
+    );
+    assert!(bundle.output("@styles/shared/fx/glint.png").is_err());
 }
 
 /// The public behaviour cook/load contract: canonical transitive subtrees,

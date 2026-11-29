@@ -23,7 +23,7 @@ impl Prepared {
         }
     }
 
-    fn references(&self) -> Vec<String> {
+    pub(crate) fn references(&self) -> Vec<String> {
         match self {
             Self::Emitter(v) => v
                 .resources
