@@ -62,7 +62,7 @@ fn joined<'a>(parts: impl Iterator<Item = &'a Mesh>) -> Mesh {
 
 /// The glb of `acc`, its materials `materials` (each map named by asset
 /// id, given to the glTF as `uri` makes it).
-pub(super) fn write(
+pub(crate) fn write(
     acc: &Acc,
     materials: &[&Material],
     uri: &dyn Fn(&str) -> String,

@@ -29,7 +29,7 @@
 //! textures the library names are read by each model, as a glTF's are.
 
 mod build;
-mod glb;
+pub(crate) mod glb;
 pub(crate) mod grammar;
 pub(crate) mod parse;
 pub(crate) mod terrain;
@@ -95,17 +95,16 @@ fn plan_check<'a>(
     }
 }
 
-/// Every district becomes a scene and the sources it places; the grammars
-/// and libraries they name are consumed.
-pub(crate) fn expand(
-    root: &Path,
-    sources: &mut Vec<Source>,
-    consumed: &mut BTreeSet<String>,
-    grammars: &BTreeMap<String, og_shape::generators::grammar::Grammar>,
-    records: &crate::cook::source_records::Records,
-    declarations: &BTreeMap<String, crate::cook::source_content::Content>,
-) -> Result<(), String> {
-    let packed = std::sync::Arc::new(records.packed()?);
+/// Each material library by id (its materials and the assets root its
+/// maps are under), and the images generated for them by path.
+pub(crate) type Libraries = (
+    BTreeMap<String, (Vec<parse::Material>, PathBuf)>,
+    BTreeMap<PathBuf, Vec<u8>>,
+);
+
+/// Every material library among `sources` (its materials and the assets
+/// root its maps are under), and the images generated for them by path.
+pub(crate) fn libraries(sources: &[Source]) -> Result<Libraries, String> {
     let libraries: BTreeMap<_, _> = sources
         .iter()
         .filter(|s| s.kind == &MATERIALS)
@@ -119,7 +118,7 @@ pub(crate) fn expand(
             ))
         })
         .collect::<Result<_, String>>()?;
-    let generated: BTreeMap<_, _> = sources
+    let generated = sources
         .iter()
         .filter(|s| {
             s.kind == &super::super::texture::TEXTURE
@@ -129,6 +128,58 @@ pub(crate) fn expand(
         })
         .map(|s| (s.path.clone(), s.bytes.clone()))
         .collect();
+    Ok((libraries, generated))
+}
+
+/// The maps of `materials` (a library under `module`) as a model at `rel`
+/// names them: by the path its glTF gives (`../` up to the assets root,
+/// then the map's asset path), with their bytes.
+pub(crate) fn library_images(
+    rel: &str,
+    materials: &[parse::Material],
+    module: &Path,
+    generated: &BTreeMap<PathBuf, Vec<u8>>,
+) -> Result<BTreeMap<String, Vec<u8>>, String> {
+    let mut images = BTreeMap::new();
+    for m in materials {
+        for path in [
+            &m.fields.map,
+            &m.fields.normal_map,
+            &m.fields.metalness_map,
+            &m.fields.ao_map,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let asset = format!("assets/{path}");
+            let bytes = if let Some(bytes) = generated.get(&module.join(&asset)) {
+                bytes.clone()
+            } else {
+                let checked = crate::cook::source_path::checked(module, &asset)
+                    .map_err(|e| format!("{path}: {e}"))?;
+                std::fs::read(checked).map_err(|e| format!("{path}: {e}"))?
+            };
+            images.insert(
+                format!("{}{path}", "../".repeat(rel.matches('/').count())),
+                bytes,
+            );
+        }
+    }
+    Ok(images)
+}
+
+/// Every district becomes a scene and the sources it places; the grammars
+/// and libraries they name are consumed.
+pub(crate) fn expand(
+    root: &Path,
+    sources: &mut Vec<Source>,
+    consumed: &mut BTreeSet<String>,
+    grammars: &BTreeMap<String, og_shape::generators::grammar::Grammar>,
+    records: &crate::cook::source_records::Records,
+    declarations: &BTreeMap<String, crate::cook::source_content::Content>,
+) -> Result<(), String> {
+    let packed = std::sync::Arc::new(records.packed()?);
+    let (libraries, generated) = libraries(sources)?;
     let mut extra = Vec::new();
     let terrains: BTreeSet<String> = sources
         .iter()
@@ -147,30 +198,7 @@ pub(crate) fn expand(
                 let (materials, module) = libraries.get(&d.materials).ok_or_else(|| {
                     format!("`{}` is not a material library content ID", d.materials)
                 })?;
-                for m in materials {
-                    for path in [
-                        &m.fields.map,
-                        &m.fields.normal_map,
-                        &m.fields.metalness_map,
-                        &m.fields.ao_map,
-                    ]
-                    .into_iter()
-                    .flatten()
-                    {
-                        let asset = format!("assets/{path}");
-                        let bytes = if let Some(bytes) = generated.get(&module.join(&asset)) {
-                            bytes.clone()
-                        } else {
-                            let checked = crate::cook::source_path::checked(module, &asset)
-                                .map_err(|e| format!("{path}: {e}"))?;
-                            std::fs::read(checked).map_err(|e| format!("{path}: {e}"))?
-                        };
-                        images.insert(
-                            format!("{}{path}", "../".repeat(s.rel.matches('/').count())),
-                            bytes,
-                        );
-                    }
-                }
+                images = library_images(&s.rel, materials, module, &generated)?;
                 // What it names is part of it, built or not.
                 consumed.insert(d.materials.clone());
                 consumed.extend(d.buildings.rules.iter().map(|r| r.grammar.clone()));
@@ -199,42 +227,9 @@ pub(crate) fn expand(
         if let Some(carve) = out.carve {
             carves.push(carve);
         }
-        let made = |rel: String, kind: Kind, bytes: Vec<u8>| Source {
-            // Generated glTF URIs are rooted at the captured material
-            // library's assets/. There is no authored model file to re-read.
-            path: root.join("assets").join(&rel),
-            rel,
-            kind,
-            bytes,
-            settings: Default::default(),
-            hash: 0,
-            gltf: None,
-            error: None,
-            encoded: Default::default(),
-            whole: Default::default(),
-            model: Default::default(),
-            video: None,
-            timeline: None,
-            motion_action: None,
-            strings: None,
-            table: None,
-            story: None,
-            font_pack: None,
-            fields: Default::default(),
-            fx: None,
-            terrains: Default::default(),
-            navmesh: None,
-            lightmap: None,
-            tileset: None,
-            tilemap: None,
-            animgraph: None,
-            flipbook: None,
-            rig2d: None,
-            scene: None,
-            authored_model: None,
-            conformed: None,
-            fracture: None,
-        };
+        // Generated glTF URIs are rooted at the captured material
+        // library's assets/. There is no authored model file to re-read.
+        let made = |rel: String, kind: Kind, bytes: Vec<u8>| Source::made(root, rel, kind, bytes);
         for (rel, input) in out.scenes {
             let mut doc = scene::Document::scene(input);
             doc.locate(content);

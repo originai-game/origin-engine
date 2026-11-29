@@ -183,6 +183,45 @@ pub(crate) struct Source {
 }
 
 impl Source {
+    /// A source the cook made (a district's model, a scatter's roads): at
+    /// `<root>/assets/<rel>`, with no file of its own to re-read.
+    pub(crate) fn made(root: &Path, rel: String, kind: Kind, bytes: Vec<u8>) -> Source {
+        Source {
+            path: root.join("assets").join(&rel),
+            rel,
+            kind,
+            bytes,
+            settings: Default::default(),
+            hash: 0,
+            gltf: None,
+            error: None,
+            encoded: Default::default(),
+            whole: Default::default(),
+            model: Default::default(),
+            video: None,
+            timeline: None,
+            motion_action: None,
+            strings: None,
+            table: None,
+            story: None,
+            font_pack: None,
+            fields: Default::default(),
+            fx: None,
+            terrains: Default::default(),
+            navmesh: None,
+            lightmap: None,
+            tileset: None,
+            tilemap: None,
+            animgraph: None,
+            flipbook: None,
+            rig2d: None,
+            scene: None,
+            authored_model: None,
+            conformed: None,
+            fracture: None,
+        }
+    }
+
     /// Decode one already schema-checked TS declaration for its domain job.
     /// This reads canonical author IR, never an intermediate author text format.
     fn input<T: serde::de::DeserializeOwned>(&self) -> Result<T, String> {

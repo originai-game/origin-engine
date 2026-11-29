@@ -1450,39 +1450,46 @@ pub fn og_procgen_spline_conform(
     })
 }
 
+/// og.procgen.splineAlong's desc as og-worldgen's (the cook's road copies
+/// read the same).
+pub fn spline_along(a: &wire::SplineAlongDesc) -> Result<og_worldgen::spline::Along, String> {
+    use og_worldgen::spline::{Along, Facing};
+    Ok(Along {
+        kind: u16::try_from(a.kind).map_err(|_| format!("kind {} is past 65535", a.kind))?,
+        tags: a.tags,
+        seed: a.seed,
+        spacing: a.spacing,
+        from: a.from,
+        to: a.to,
+        offsets: a.offsets.clone(),
+        jitter: a.jitter,
+        lateral: a.lateral_jitter,
+        chance: a.chance,
+        facing: match a.facing {
+            wire::SplineFacing::Along => Facing::Along,
+            wire::SplineFacing::Outward => Facing::Outward,
+            wire::SplineFacing::Inward => Facing::Inward,
+            wire::SplineFacing::Random => Facing::Random,
+        },
+        lean: a.lean,
+        scale: [a.min_scale, a.max_scale],
+        stretch: a.stretch,
+        on_ground: a.on_ground,
+        skip: ranges(&a.skip, "skip")?,
+    })
+}
+
 pub fn og_procgen_spline_along(
     desc: Option<&[u8]>,
     along: Option<&[u8]>,
 ) -> Result<wire::PlaceResult, String> {
-    use og_worldgen::spline::{self, Along, Facing, Ground};
+    use og_worldgen::spline::{self, Ground};
     let d: wire::SplineDesc = wire::decode(desc, "desc")?;
     let a: wire::SplineAlongDesc = wire::decode(along, "along")?;
     let (line, ground) = spline(&d)?;
     let laid = spline::along(
         &line,
-        &Along {
-            kind: u16::try_from(a.kind).map_err(|_| format!("kind {} is past 65535", a.kind))?,
-            tags: a.tags,
-            seed: a.seed,
-            spacing: a.spacing,
-            from: a.from,
-            to: a.to,
-            offsets: a.offsets.clone(),
-            jitter: a.jitter,
-            lateral: a.lateral_jitter,
-            chance: a.chance,
-            facing: match a.facing {
-                wire::SplineFacing::Along => Facing::Along,
-                wire::SplineFacing::Outward => Facing::Outward,
-                wire::SplineFacing::Inward => Facing::Inward,
-                wire::SplineFacing::Random => Facing::Random,
-            },
-            lean: a.lean,
-            scale: [a.min_scale, a.max_scale],
-            stretch: a.stretch,
-            on_ground: a.on_ground,
-            skip: ranges(&a.skip, "skip")?,
-        },
+        &spline_along(&a)?,
         ground
             .as_ref()
             .map(|(lattice, height)| Ground { lattice, height }),

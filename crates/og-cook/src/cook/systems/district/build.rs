@@ -26,7 +26,7 @@ pub(super) struct Output {
 }
 
 /// Triangles by material and detail level.
-pub(super) type Acc = BTreeMap<(String, u32), Mesh>;
+pub(crate) type Acc = BTreeMap<(String, u32), Mesh>;
 
 /// What one cell holds (the whole district without cells).
 #[derive(Default)]
