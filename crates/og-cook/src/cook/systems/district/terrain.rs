@@ -123,6 +123,11 @@ pub(crate) struct DistrictCarve {
     pub depth: f32,
     pub smooth: f32,
     pub section: Section,
+    /// The terrain layer its banks are painted with.
+    pub layer: Option<u32>,
+    /// Its pavements' height above the relief: its yards stand just
+    /// under it.
+    pub kerb: f32,
     /// What the district covers, which takes the relief.
     pub footprint: Vec<[Vec3; 3]>,
     /// Its roadways, lowered by `depth` (block interiors are not streets).
@@ -138,6 +143,7 @@ impl DistrictCarve {
         for v in [
             self.depth,
             self.smooth,
+            self.kerb,
             s.width,
             s.shoulder,
             s.depth,
@@ -149,6 +155,7 @@ impl DistrictCarve {
             h.write_u32(v.to_bits());
         }
         h.write_u64(u64::from(s.bowl) | u64::from(s.lower) << 1 | u64::from(s.raise) << 2);
+        h.write_u64(self.layer.map_or(u64::MAX, u64::from));
         for tris in [&self.footprint, &self.roadway] {
             h.write_u64(tris.len() as u64);
             for v in tris.iter().flatten() {
@@ -227,6 +234,8 @@ pub(super) fn carve(d: &District, plan: &Layout, on: &OnTerrain) -> DistrictCarv
         depth: on.depth,
         smooth: on.smooth,
         section: on.section,
+        layer: on.layer,
+        kerb: d.kerb as f32,
         roadway: triangles(&pieces.into_iter().map(|p| p.points).collect::<Vec<_>>()),
         footprint: triangles(&footprint),
         outlines: footprint,
@@ -313,8 +322,61 @@ pub(crate) fn apply(
                 spline::conform(&lattice, &mut heights, None, &line, &section, &[])?;
             }
         }
-        field.heights = heights.data;
-        // Inside: the relief, below the roadways by `depth`.
+        // The banks painted with the carve's layer, by how far the ground
+        // moved; the district's own ground is left to the terrain's.
+        let banked = heights.data;
+        let footprint = og_render_data::terrain_stamp::underside(grid, &carve.footprint, false);
+        let inside = |c: u32, r: u32| {
+            footprint
+                .as_ref()
+                .is_some_and(|&([fc, fr, fw, fh], ref v)| {
+                    c >= fc
+                        && c < fc + fw
+                        && r >= fr
+                        && r < fr + fh
+                        && v[((r - fr) * fw + c - fc) as usize].is_finite()
+                })
+        };
+        if let Some(layer) = carve.layer {
+            let control = field.control.as_mut().ok_or_else(|| {
+                format!("a district paints its banks with layer {layer}, but terrain `{rel}` has no materials stage or control maps")
+            })?;
+            let page = (columns * rows) as usize;
+            let pages = control.rgba.len() / (page * 4);
+            if layer as usize >= pages * 4 {
+                return Err(format!(
+                    "a district paints its banks with layer {layer}; terrain `{rel}` has {} layers' control",
+                    pages * 4
+                ));
+            }
+            let mut rgba = control.rgba.to_vec();
+            for r in 0..rows {
+                for c in 0..columns {
+                    let i = (r * columns + c) as usize;
+                    let moved = f64::from((banked[i] - before[i]).abs());
+                    let w = ((moved - 0.1) / 0.4).clamp(0.0, 1.0);
+                    if w <= 0.0 || inside(c, r) {
+                        continue;
+                    }
+                    for p in 0..pages {
+                        for k in 0..4 {
+                            let at = (p * page + i) * 4 + k;
+                            let own = f64::from(rgba[at]) * (1.0 - w);
+                            let paint = if p * 4 + k == layer as usize {
+                                255.0 * w
+                            } else {
+                                0.0
+                            };
+                            rgba[at] = (own + paint).round() as u8;
+                        }
+                    }
+                }
+            }
+            control.rgba = rgba.into();
+        }
+        field.heights = banked;
+        // Inside: the relief, below the roadways by `depth`; the blocks'
+        // yards, which the terrain draws, 2 cm under their pavements.
         let Some(([c0, r0, w, _], covered)) =
             og_render_data::terrain_stamp::underside(grid, &carve.footprint, false)
         else {
@@ -336,7 +398,12 @@ pub(crate) fn apply(
                     && r < rr + rh
                     && v[((r - rr) * rw + c - rc) as usize].is_finite()
             });
-            field.heights[at] = relief.heights[at] - if lowered { carve.depth } else { 0.0 };
+            field.heights[at] = relief.heights[at]
+                + if lowered {
+                    -carve.depth
+                } else {
+                    (carve.kerb - 0.02).max(0.0)
+                };
         }
     }
     Ok(())

@@ -264,4 +264,3 @@ pub(crate) fn expand(
     sources.extend(extra);
     Ok(())
 }
-

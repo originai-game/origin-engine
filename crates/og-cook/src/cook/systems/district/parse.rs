@@ -55,6 +55,8 @@ pub(crate) struct OnTerrain {
     pub smooth: f32,
     /// The banks round the district.
     pub section: og_worldgen::spline::Section,
+    /// The terrain layer the banks are painted with.
+    pub layer: Option<u32>,
 }
 
 /// A whole district.
@@ -189,6 +191,7 @@ pub(crate) fn district(d: input::DistrictInput) -> Result<District, String> {
                 depth: t.depth.unwrap_or(0.25),
                 smooth: t.smooth.unwrap_or(40.0),
                 section: og_generation::spline_section(&section),
+                layer: t.layer,
             }
         }),
     })

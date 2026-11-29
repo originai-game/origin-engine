@@ -2,8 +2,11 @@
 
 A 240 × 160 m cook-time district laid on a generated hillside (up to
 36 m of relief): its streets, pavements and lots follow the terrain
-smoothed over 40 m, the terrain takes that relief inside the district and
-banks into the hills round it. Seeded building heights, facade materials,
+smoothed over 30 m, the terrain takes that relief inside the district and
+banks into the hills round it at 2:1 in cut and 1.5:1 in fill, the banks
+painted with the terrain's stone layer under a kerb-stone coping. The
+terrain's materials stage lays turf on the flats, rock on the steep faces
+and earth on the crests. Seeded building heights, facade materials,
 residential entrances and shopfronts. The street-facing ground storey has
 recessed doors, framed shop windows and a projecting stone base course;
 rear and party walls use the separate windowed rule. These are authored

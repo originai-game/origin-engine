@@ -139,6 +139,11 @@ its roadways, and its banks (`section`) meet the terrain round it. */
 readonly "Terrain": ({
 /** Metres the ground lies below the roadways' surface (default 0.25). */
 readonly "depth"?: ((number) | (null));
+/** The terrain layer its banks are painted with (a rubble or stone
+face), over the terrain's own where the carve moved the ground by
+more than 0.1 m, fully past 0.5 m; omitted: the terrain's own. The
+terrain needs a materials stage or control maps. */
+readonly "layer"?: ((number) | (null));
 /** The banks round the district: og.procgen's SplineSection along its
 outline (its width and depth unused; shoulder, slopes, reach, round,
 lower and raise as the section states). */

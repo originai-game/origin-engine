@@ -1,0 +1,20 @@
+{
+  "breaking": [
+    {
+      "member": "file.district terrain",
+      "change": "A district laid on a terrain draws a kerb-stone coping round its edge where the ground past it is the terrain's: a 0.35 m cap 0.12 m above the kerb, its face running 0.8 m down into the bank. Its outline no longer meets the bank as a bare edge.",
+      "fix": "Nothing to write. A `kerb` material in the district's library dresses it, as it does the kerbs."
+    },
+    {
+      "member": "file.district terrain",
+      "change": "On a terrain, a block's yards are the terrain's own ground, 2 cm under its pavements, painted by the terrain's materials; the district no longer draws them with its library's `ground` material. A block without lots is a field of the terrain's ground, not a paved platform.",
+      "fix": "Paint yards with the terrain's materials stage (or control maps). A district off any terrain still draws `ground`."
+    }
+  ],
+  "added": [
+    {
+      "member": "file.district terrain.layer",
+      "summary": "The terrain layer a district's banks are painted with (a stone or rubble face), over the terrain's own where the carve moved the ground by more than 0.1 m, fully past 0.5 m. The terrain needs a materials stage or control maps."
+    }
+  ]
+}
