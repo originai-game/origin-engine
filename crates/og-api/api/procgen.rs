@@ -2826,6 +2826,56 @@ pub struct BuildingInterior {
     pub loops: f64,
     /// Stairs up to each next storey; absent, none.
     pub stairs: Option<BuildingStairs>,
+    /// The pieces its rooms take, rule by rule in order: each places among what the rules before it placed.
+    pub furnish: List<BuildingFurnish>,
+}
+
+/// Where a furnishing rule stands its pieces in a room.
+pub enum BuildingFurnishAt {
+    /// Back to a wall, facing into the room.
+    wall,
+    /// Back to a wall and one side to the next, in a corner whose two walls are both free.
+    corner,
+    /// In the open, square to the room's longest wall and `clear` from every wall.
+    middle,
+}
+
+/// Pieces a room takes (beds, tables, shelves): each a `width` × `depth` footprint on the floor that keeps `clear` metres from doors, the stairs and the other pieces, and stands under a window only below its sill. Places up to `count` per room, as many as fit.
+pub struct BuildingFurnish {
+    /// The rooms it furnishes, their indices in BuildingInterior.rooms; empty: every room.
+    pub rooms: List<u32>,
+    /// The first storey, from 0.
+    pub from: u32,
+    /// The last storey.
+    #[og::default(4294967295)]
+    pub to: u32,
+    /// Where each piece stands.
+    pub at: BuildingFurnishAt,
+    /// The pieces, each drawn by weight.
+    pub pieces: List<ModularPick>,
+    /// Its footprint along the wall.
+    #[og::default(1)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub width: f64,
+    /// Its footprint out from the wall.
+    #[og::default(0.5)]
+    #[og::min(0.001)]
+    #[og::unit(m)]
+    pub depth: f64,
+    /// Its height: it stands under a window only if no taller than the sill.
+    #[og::default(1)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub height: f64,
+    /// The most it places in one room.
+    #[og::default(1)]
+    pub count: u32,
+    /// Metres it keeps from doorways (either side), the stairs and the other pieces.
+    #[og::default(0.6)]
+    #[og::min(0)]
+    #[og::unit(m)]
+    pub clear: f64,
 }
 
 /// Steps down from each ground-floor door to the ground (riser 0: none).
@@ -2900,15 +2950,15 @@ pub struct BuildingShape {
     pub indices: Uint32Array,
 }
 
-/// A piece placed in an opening or at a corner.
+/// A piece placed in an opening, at a corner or in a room.
 pub struct BuildingPiece {
     /// Its kind.
     pub kind: u32,
-    /// The opening's bottom middle, or the corner's foot.
+    /// The opening's bottom middle, the corner's foot, or a furnishing's footprint's middle on its floor.
     pub position: Vector3,
-    /// Radians about +y turning the piece's +z out of its wall.
+    /// Radians about +y turning the piece's +z out of its wall (a furnishing's: into its room).
     pub yaw: f64,
-    /// The opening it fills (0 for a corner).
+    /// The opening it fills (0 for a corner; a furnishing's footprint width).
     #[og::unit(m)]
     pub width: f64,
     /// Its height.
@@ -2954,7 +3004,7 @@ pub struct BuildingResult {
     pub collision: BuildingShape,
     /// Every surface a character stands on: floors, terraces, thresholds, treads, steps (a navmesh bake's input).
     pub walkable: BuildingShape,
-    /// The pieces to place, in openings then corners.
+    /// The pieces to place: in the outer openings and at corners, then in the inner doors, then the furnishings.
     pub pieces: List<BuildingPiece>,
     /// Every storey's rooms.
     pub rooms: List<BuildingRoom>,
@@ -2968,7 +3018,7 @@ pub struct BuildingResult {
     pub top: f64,
 }
 
-/// Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
+/// Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs, furnishing hooks the game's rules fill. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
 #[og::aliases(
     "procedural building, house generator, building generator, facade, floor plan, rooms, interior generation, roof, straight skeleton, foundation on slope, modular building, plot"
 )]

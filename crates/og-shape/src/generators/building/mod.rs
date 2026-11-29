@@ -22,6 +22,9 @@
 //!   reached; stairs climb in a room the game names to a hole in the
 //!   floor above; a ground-floor door above the ground gets steps down to
 //!   it.
+//! - **Furnishing.** The game's rules stand its pieces in the rooms
+//!   (`furnish.rs`): against a wall, in a corner or in the open, clear of
+//!   doorways, stairs and each other, under a window only below its sill.
 //!
 //! It makes meshes by label (`wall`, `interior`, `reveal`, `floor`,
 //! `ceiling`, `terrace`, `foundation`, `roof`, `gable`, `eave`, `fascia`,
@@ -34,6 +37,7 @@
 //! bytes.
 
 mod acc;
+mod furnish;
 pub mod modular;
 mod rooms;
 mod trim;
@@ -42,6 +46,7 @@ use glam::{DVec2, DVec3};
 use og_core::math::double;
 
 use self::acc::{Acc, FLOOR, SOLID, at, dir};
+pub use self::furnish::{Furnish, FurnishAt};
 pub use self::trim::{Course, Dressing, Fill, Quoins, Trim};
 use super::Mesh;
 use super::grammar::face::{self, EPS, Face, Uv};
@@ -194,6 +199,8 @@ pub struct Interior {
     /// door too.
     pub loops: f64,
     pub stairs: Option<Stairs>,
+    /// The rules that stand the game's pieces in the rooms, in order.
+    pub furnish: Vec<Furnish>,
 }
 
 /// Steps down from a ground-floor door to the ground (a riser of 0: none).
@@ -627,6 +634,7 @@ pub fn build(b: &Building) -> Result<Built, String> {
     } else {
         0.0
     };
+    let mut blockers: Vec<Vec<furnish::Blocker>> = laid.iter().map(|_| Vec::new()).collect();
     for (k, l) in laid.iter().enumerate() {
         let last = k + 1 == laid.len();
         let n = l.outer.len();
@@ -686,6 +694,11 @@ pub fn build(b: &Building) -> Result<Built, String> {
                         l.floor + o.sill + o.height,
                     ];
                     holes.push(h);
+                    blockers[k].push(furnish::Blocker {
+                        a: a + e * h[0] - out_n * wall,
+                        b: a + e * h[1] - out_n * wall,
+                        sill: o.sill,
+                    });
                     let foot = a + e * mid;
                     out.pieces.push(Piece {
                         kind: o.kind,
@@ -842,6 +855,39 @@ pub fn build(b: &Building) -> Result<Built, String> {
             if let Some(fl) = &flights[k] {
                 stair(&mut acc, fl);
             }
+        }
+        // Then the furnishings, among the doors and stairs.
+        for (k, p) in plans.iter().enumerate() {
+            let mut doorways = std::mem::take(&mut blockers[k]);
+            for d in &p.doors {
+                let cut = &p.cuts[d.cut];
+                let along = (cut.b - cut.a).normalize();
+                let mid = cut.a + along * d.at;
+                doorways.push(furnish::Blocker {
+                    a: mid - along * (door.width / 2.0),
+                    b: mid + along * (door.width / 2.0),
+                    sill: 0.0,
+                });
+            }
+            let stairs: Vec<[DVec2; 4]> = [Some(k), k.checked_sub(1)]
+                .into_iter()
+                .flatten()
+                .filter_map(|j| flights[j].as_ref().map(|f| f.rect))
+                .collect();
+            out.pieces.extend(
+                furnish::furnish(
+                    &int.furnish,
+                    k,
+                    &p.rooms,
+                    &laid[k].inner,
+                    int.partition,
+                    &doorways,
+                    &stairs,
+                    laid[k].floor,
+                    b.seed ^ (k as u64).wrapping_mul(0xd1b5_4a32_d192_ed03),
+                )
+                .map_err(|e| format!("storey {k}: {e}"))?,
+            );
         }
     }
 

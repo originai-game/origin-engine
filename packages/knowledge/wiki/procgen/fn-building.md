@@ -6,7 +6,7 @@ Module [`procgen`](../procgen.md) · [index](../index.md)
 
 ### `og.procgen.building`
 
-Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
+Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs, furnishing hooks the game's rules fill. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
 
 Also known as: procedural building, house generator, building generator, facade, floor plan, rooms, interior generation, roof, straight skeleton, foundation on slope, modular building, plot
 
@@ -23,7 +23,7 @@ og.procgen.building(desc?: BuildingDesc): Result<BuildingResult>
 Binding symbol `og_procgen_building` · publish builds: kept
 
 ```rust
-/// Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
+/// Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs, furnishing hooks the game's rules fill. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
 #[og::aliases(
     "procedural building, house generator, building generator, facade, floor plan, rooms, interior generation, roof, straight skeleton, foundation on slope, modular building, plot"
 )]
@@ -37,4 +37,4 @@ pub fn building(
 }
 ```
 
-<sub>Module `procgen` line 2971</sub>
+<sub>Module `procgen` line 3021</sub>

@@ -3901,6 +3901,8 @@
         "BuildingRoof",
         "BuildingStairs",
         "BuildingInterior",
+        "BuildingFurnishAt",
+        "BuildingFurnish",
         "BuildingSteps",
         "BuildingDesc",
         "BuildingPart",
@@ -4344,7 +4346,7 @@
         },
         {
           "name": "building",
-          "doc": "Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.",
+          "doc": "Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs, furnishing hooks the game's rules fill. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.",
           "params": [
             {
               "name": "desc",
@@ -27129,6 +27131,13 @@
             }
           ],
           "description": "Stairs up to each next storey; absent, none."
+        },
+        "furnish": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/BuildingFurnish"
+          },
+          "description": "The pieces its rooms take, rule by rule in order: each places among what the rules before it placed."
         }
       },
       "required": [
@@ -27136,7 +27145,113 @@
         "partition",
         "door",
         "loops",
-        "stairs"
+        "stairs",
+        "furnish"
+      ],
+      "additionalProperties": false
+    },
+    "BuildingFurnishAt": {
+      "x-og-kind": "enum",
+      "x-og-module": "procgen",
+      "description": "Where a furnishing rule stands its pieces in a room.",
+      "type": "string",
+      "enum": [
+        "wall",
+        "corner",
+        "middle"
+      ],
+      "x-og-variants": {
+        "wall": "Back to a wall, facing into the room.",
+        "corner": "Back to a wall and one side to the next, in a corner whose two walls are both free.",
+        "middle": "In the open, square to the room's longest wall and `clear` from every wall."
+      }
+    },
+    "BuildingFurnish": {
+      "x-og-kind": "struct",
+      "x-og-module": "procgen",
+      "description": "Pieces a room takes (beds, tables, shelves): each a `width` × `depth` footprint on the floor that keeps `clear` metres from doors, the stairs and the other pieces, and stands under a window only below its sill. Places up to `count` per room, as many as fit.",
+      "type": "object",
+      "properties": {
+        "rooms": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "description": "The rooms it furnishes, their indices in BuildingInterior.rooms; empty: every room."
+        },
+        "from": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The first storey, from 0."
+        },
+        "to": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The last storey.",
+          "default": 4294967295
+        },
+        "at": {
+          "$ref": "#/$defs/BuildingFurnishAt",
+          "description": "Where each piece stands."
+        },
+        "pieces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/ModularPick"
+          },
+          "description": "The pieces, each drawn by weight."
+        },
+        "width": {
+          "type": "number",
+          "description": "Its footprint along the wall.",
+          "default": 1,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "depth": {
+          "type": "number",
+          "description": "Its footprint out from the wall.",
+          "default": 0.5,
+          "minimum": 0.001,
+          "x-og-unit": "m"
+        },
+        "height": {
+          "type": "number",
+          "description": "Its height: it stands under a window only if no taller than the sill.",
+          "default": 1,
+          "minimum": 0,
+          "x-og-unit": "m"
+        },
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295,
+          "description": "The most it places in one room.",
+          "default": 1
+        },
+        "clear": {
+          "type": "number",
+          "description": "Metres it keeps from doorways (either side), the stairs and the other pieces.",
+          "default": 0.6,
+          "minimum": 0,
+          "x-og-unit": "m"
+        }
+      },
+      "required": [
+        "rooms",
+        "from",
+        "to",
+        "at",
+        "pieces",
+        "width",
+        "depth",
+        "height",
+        "count",
+        "clear"
       ],
       "additionalProperties": false
     },
@@ -27379,7 +27494,7 @@
     "BuildingPiece": {
       "x-og-kind": "struct",
       "x-og-module": "procgen",
-      "description": "A piece placed in an opening or at a corner.",
+      "description": "A piece placed in an opening, at a corner or in a room.",
       "type": "object",
       "properties": {
         "kind": {
@@ -27390,15 +27505,15 @@
         },
         "position": {
           "$ref": "#/$defs/Vector3",
-          "description": "The opening's bottom middle, or the corner's foot."
+          "description": "The opening's bottom middle, the corner's foot, or a furnishing's footprint's middle on its floor."
         },
         "yaw": {
           "type": "number",
-          "description": "Radians about +y turning the piece's +z out of its wall."
+          "description": "Radians about +y turning the piece's +z out of its wall (a furnishing's: into its room)."
         },
         "width": {
           "type": "number",
-          "description": "The opening it fills (0 for a corner).",
+          "description": "The opening it fills (0 for a corner; a furnishing's footprint width).",
           "x-og-unit": "m"
         },
         "height": {
@@ -27531,7 +27646,7 @@
           "items": {
             "$ref": "#/$defs/BuildingPiece"
           },
-          "description": "The pieces to place, in openings then corners."
+          "description": "The pieces to place: in the outer openings and at corners, then in the inner doors, then the furnishings."
         },
         "rooms": {
           "type": "array",

@@ -7125,6 +7125,76 @@ export interface BuildingInterior {
   readonly loops: number;
   /** Stairs up to each next storey; absent, none. */
   readonly stairs: BuildingStairs | null;
+  /**
+   * The pieces its rooms take, rule by rule in order: each places among what the rules before it placed.
+   */
+  readonly furnish: readonly BuildingFurnish[];
+}
+
+/**
+ * Where a furnishing rule stands its pieces in a room.
+ * - `"wall"`: Back to a wall, facing into the room.
+ * - `"corner"`: Back to a wall and one side to the next, in a corner whose two walls are both free.
+ * - `"middle"`: In the open, square to the room's longest wall and `clear` from every wall.
+ */
+export type BuildingFurnishAt = "wall" | "corner" | "middle";
+
+/**
+ * Pieces a room takes (beds, tables, shelves): each a `width` × `depth` footprint on the floor that keeps `clear` metres from doors, the stairs and the other pieces, and stands under a window only below its sill. Places up to `count` per room, as many as fit.
+ */
+export interface BuildingFurnish {
+  /** The rooms it furnishes, their indices in BuildingInterior.rooms; empty: every room. */
+  readonly rooms: readonly number[];
+  /** The first storey, from 0. */
+  readonly from: number;
+  /**
+   * The last storey.
+   *
+   * @default 4294967295
+   */
+  readonly to: number;
+  /** Where each piece stands. */
+  readonly at: BuildingFurnishAt;
+  /** The pieces, each drawn by weight. */
+  readonly pieces: readonly ModularPick[];
+  /**
+   * Its footprint along the wall.
+   *
+   * @default 1
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly width: number;
+  /**
+   * Its footprint out from the wall.
+   *
+   * @default 0.5
+   * @range 0.001..
+   * @unit m (metres)
+   */
+  readonly depth: number;
+  /**
+   * Its height: it stands under a window only if no taller than the sill.
+   *
+   * @default 1
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly height: number;
+  /**
+   * The most it places in one room.
+   *
+   * @default 1
+   */
+  readonly count: number;
+  /**
+   * Metres it keeps from doorways (either side), the stairs and the other pieces.
+   *
+   * @default 0.6
+   * @range 0..
+   * @unit m (metres)
+   */
+  readonly clear: number;
 }
 
 /** Steps down from each ground-floor door to the ground (riser 0: none). */
@@ -7272,16 +7342,20 @@ export interface BuildingShape {
   readonly indices: Uint32Array;
 }
 
-/** A piece placed in an opening or at a corner. */
+/** A piece placed in an opening, at a corner or in a room. */
 export interface BuildingPiece {
   /** Its kind. */
   readonly kind: number;
-  /** The opening's bottom middle, or the corner's foot. */
+  /**
+   * The opening's bottom middle, the corner's foot, or a furnishing's footprint's middle on its floor.
+   */
   readonly position: Vector3;
-  /** Radians about +y turning the piece's +z out of its wall. */
+  /**
+   * Radians about +y turning the piece's +z out of its wall (a furnishing's: into its room).
+   */
   readonly yaw: number;
   /**
-   * The opening it fills (0 for a corner).
+   * The opening it fills (0 for a corner; a furnishing's footprint width).
    *
    * @unit m (metres)
    */
@@ -7340,7 +7414,9 @@ export interface BuildingResult {
    * Every surface a character stands on: floors, terraces, thresholds, treads, steps (a navmesh bake's input).
    */
   readonly walkable: BuildingShape;
-  /** The pieces to place, in openings then corners. */
+  /**
+   * The pieces to place: in the outer openings and at corners, then in the inner doors, then the furnishings.
+   */
   readonly pieces: readonly BuildingPiece[];
   /** Every storey's rooms. */
   readonly rooms: readonly BuildingRoom[];
@@ -42548,7 +42624,7 @@ export declare namespace og {
      */
     function splineRibbon(desc?: SplineDesc, ribbon?: SplineRibbonDesc): Result<SplineMesh>;
     /**
-     * Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
+     * Build a whole building on a plot: foundation conformed to the ground, storeys with setbacks, facades split into parts with openings, a roof of six kinds over any simple footprint, rooms with doors and stairs, furnishing hooks the game's rules fill. Returns meshes by label, a collision mesh, walkable floors, the pieces to place and the room graph.
      *
      * @param desc The plot, the ground, the massing, the facades, the roof and the interior.
      * @returns Refused for a footprint that has no area or crosses itself, a storey, opening or facade value outside its range, an index naming nothing, an opening wider than its part or above its ceiling, a storey too small for its rooms, or stairs that fit along no wall of their room.

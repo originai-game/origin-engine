@@ -3,7 +3,7 @@
 <a id="file-buildings"></a>
 ### `file:buildings`
 
-Buildings on a terrain's plots: each plot its plots stage laid (`settled.plots` of the cooked terrain, never regenerated) draws a rule by weight among those whose bounds accept it, and its building (og.procgen.building's mechanism) is built on the cooked heights; when it does not fit, the other accepting rules are tried in order, and a plot none fits stays empty. Every building cooks into one drawn model (`<id>#model`, a primitive per material, each part's material drawn by label from `materials`) and one collision model (`<id>#collision`: every solid surface, floors and treads included, which the scene's trimesh og.Collider names and a file.navmesh walks); the pieces its openings and corners place are one instance set (`<id>#instances`) drawn and collided per kind, as a scatter's. Everything is terrain-local: place this scene where the terrain's entity stands.
+Buildings on a terrain's plots: each plot its plots stage laid (`settled.plots` of the cooked terrain, never regenerated) draws a rule by weight among those whose bounds accept it, and its building (og.procgen.building's mechanism) is built on the cooked heights; when it does not fit, the other accepting rules are tried in order, and a plot none fits stays empty. Every building cooks into one drawn model (`<id>#model`, a primitive per material, each part's material drawn by label from `materials`) and one collision model (`<id>#collision`: every solid surface, floors and treads included, which the scene's trimesh og.Collider names and a file.navmesh walks); the pieces its openings, corners and furnishing rules place are one instance set (`<id>#instances`) drawn and collided per kind, as a scatter's. Everything is terrain-local: place this scene where the terrain's entity stands.
 
 Also known as: fill plots with buildings, settlement buildings, village houses, town on terrain, procedural houses, building generator, facades, roofs, interiors
 
@@ -21,16 +21,17 @@ material drawn by label from `materials`) and one collision model
 (`<id>#collision`: every solid surface, floors and treads included,
 which the scene's trimesh og.Collider names and a file.navmesh
 walks); the pieces its
-openings and corners place are one instance set
+openings, corners and furnishing rules place are one instance set
 (`<id>#instances`) drawn and collided per kind, as a scatter's.
 Everything is terrain-local: place this scene where the terrain's
 entity stands. */
 export type Input = ({
 /** The material library each part's label draws its material from. */
 readonly "materials": (InputDefinitions["ContentRef"]);
-/** Each piece kind (an opening's or corner's `kind`), by index;
-absent, no pieces are placed. */
-readonly "pieces"?: ((ReadonlyArray<(InputDefinitions["ScatterKind"])> | (number extends ((InputDefinitions["ScatterKind"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
+/** Each piece kind (an opening's, corner's or furnishing's
+`kind`), by index; null places nothing of that kind; absent, no
+pieces are placed. */
+readonly "pieces"?: ((ReadonlyArray<(((InputDefinitions["ScatterKind"])) | ((null)))> | (number extends ((((InputDefinitions["ScatterKind"])) | ((null)))) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 /** The rules, in order. */
 readonly "rules": (ReadonlyArray<(InputDefinitions["BuildingsRule"])> | (number extends ((InputDefinitions["BuildingsRule"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** Seeds the draws (a plot's rule, its building's seed). */
@@ -211,10 +212,37 @@ readonly "level": (InputDefinitions["og.BuildingLevel"]);
 /** Metres the ground floor stands above its level. */
 readonly "plinth": (number);
 });
+/** Pieces a room takes (beds, tables, shelves): each a `width` × `depth` footprint on the floor that keeps `clear` metres from doors, the stairs and the other pieces, and stands under a window only below its sill. Places up to `count` per room, as many as fit. */
+readonly "og.BuildingFurnish": ({
+/** Where each piece stands. */
+readonly "at": (InputDefinitions["og.BuildingFurnishAt"]);
+/** Metres it keeps from doorways (either side), the stairs and the other pieces. */
+readonly "clear": (number);
+/** The most it places in one room. */
+readonly "count": (number);
+/** Its footprint out from the wall. */
+readonly "depth": (number);
+/** The first storey, from 0. */
+readonly "from": (number);
+/** Its height: it stands under a window only if no taller than the sill. */
+readonly "height": (number);
+/** The pieces, each drawn by weight. */
+readonly "pieces": (ReadonlyArray<(InputDefinitions["og.ModularPick"])> | (number extends ((InputDefinitions["og.ModularPick"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** The rooms it furnishes, their indices in BuildingInterior.rooms; empty: every room. */
+readonly "rooms": (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** The last storey. */
+readonly "to": (number);
+/** Its footprint along the wall. */
+readonly "width": (number);
+});
+/** Where a furnishing rule stands its pieces in a room. */
+readonly "og.BuildingFurnishAt": ("wall" | "corner" | "middle") & (string);
 /** Each storey's floor planned into rooms by recursive cuts square to the front, each cut a partition wall with a door, so every room is reached. */
 readonly "og.BuildingInterior": ({
 /** The opening of every inner door, its index in BuildingDesc.openings. */
 readonly "door": (number);
+/** The pieces its rooms take, rule by rule in order: each places among what the rules before it placed. */
+readonly "furnish": (ReadonlyArray<(InputDefinitions["og.BuildingFurnish"])> | (number extends ((InputDefinitions["og.BuildingFurnish"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** The chance two rooms beside one cut, other than the pair it already joins, get a door too. */
 readonly "loops": (number);
 /** A partition wall's thickness. */
@@ -316,6 +344,13 @@ readonly "height": (number);
 readonly "overhang": (number);
 /** Metres it stands out of the wall's outer face. */
 readonly "projection": (number);
+});
+/** One piece a modular rule may draw. */
+readonly "og.ModularPick": ({
+/** The piece's kind (the game's model index). */
+readonly "kind": (number);
+/** Its share among the rule's pieces. */
+readonly "weight": (number);
 });
 /** The ground a spline lies on: heights over a rectangle of the world's sample lattice, as og.procgen.place's (sample [i, j] at (i · spacingX, j · spacingZ) metres; rows from -z, each from -x). */
 readonly "og.SplineGround": ({

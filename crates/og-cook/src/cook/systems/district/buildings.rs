@@ -9,8 +9,8 @@
 //! from the library per building as a district draws it), `<id>#collision`
 //! (every solid surface as one triangle mesh, which the scene's
 //! og.Collider of shape trimesh names and a navmesh bake walks) and
-//! `<id>#instances` (the pieces the openings and corners place, drawn and
-//! collided per kind as a scatter's).
+//! `<id>#instances` (the pieces the openings, corners and furnishing rules
+//! place, drawn and collided per kind as a scatter's).
 
 use glam::{DQuat, DVec2, Vec3};
 use og_core::hash::splitmix64;
@@ -263,13 +263,16 @@ fn make(
             .extend(made.collision.indices.iter().map(|i| first + i));
         // Without `pieces` the openings stay bare holes.
         for p in made.pieces.iter().filter(|_| input.pieces.is_some()) {
-            let kind = pieces.get(p.kind as usize).ok_or_else(|| {
+            let Some(kind) = pieces.get(p.kind as usize).ok_or_else(|| {
                 format!(
                     "{whose}: a piece of kind {} is not among the {} pieces",
                     p.kind,
                     pieces.len()
                 )
-            })?;
+            })?
+            else {
+                continue;
+            };
             let q = DQuat::from_rotation_y(p.yaw);
             if kind.role == Some(ScatterRole::Entity) {
                 let (model, asset) = match &kind.target {
@@ -345,6 +348,7 @@ fn make(
     )?;
     let set_ref = json!({"$ogRef": format!("{}#{}", s.rel, scene::INSTANCES)});
     for (k, kind) in pieces.iter().enumerate() {
+        let Some(kind) = kind else { continue };
         let role = kind.role.unwrap_or(ScatterRole::Draw);
         if role == ScatterRole::Entity || !set.instances.iter().any(|i| usize::from(i.kind) == k) {
             continue;

@@ -1,0 +1,25 @@
+{
+  "breaking": [
+    {
+      "member": "og.BuildingInterior.furnish",
+      "change": "A building interior lists its furnishing rules, `furnish`, as it lists its stairs; an interior without it is refused.",
+      "fix": "Write `furnish: []` for rooms left bare, or the rules that stand your pieces in them."
+    },
+    {
+      "member": "og.BuildingResult.pieces",
+      "change": "The pieces end with the furnishings the interior's rules place, after the openings', corners' and inner doors'; a furnishing's position is its footprint's middle on its floor and its yaw turns its +z into the room.",
+      "fix": "Read a piece by its `kind`, not by its place in the list."
+    },
+    {
+      "member": "file.buildings pieces",
+      "change": "An entry of `pieces` may be null: that kind places nothing. The pieces list also places the furnishings' kinds.",
+      "fix": "Write null for an opening kind you leave bare instead of giving every kind a model."
+    }
+  ],
+  "added": [
+    {
+      "member": "og.BuildingFurnish",
+      "summary": "Furnishing hooks: rules that stand the game's pieces in a building's rooms by storey and room, back to a wall, in a corner or in the open square to the longest wall, each a width × depth footprint kept `clear` of doorways, the stairs and the pieces placed before it, and under a window only when no taller than its sill; up to `count` per room, kinds drawn by weight. file.buildings places them through its `pieces` as it places the openings'."
+    }
+  ]
+}

@@ -1965,6 +1965,26 @@ pub fn building_of(
                 riser: s.riser,
                 tread: s.tread,
             }),
+            furnish: i
+                .furnish
+                .iter()
+                .map(|f| b::Furnish {
+                    rooms: f.rooms.iter().map(|r| *r as usize).collect(),
+                    from: f.from,
+                    to: f.to,
+                    at: match f.at {
+                        wire::BuildingFurnishAt::Wall => b::FurnishAt::Wall,
+                        wire::BuildingFurnishAt::Corner => b::FurnishAt::Corner,
+                        wire::BuildingFurnishAt::Middle => b::FurnishAt::Middle,
+                    },
+                    pieces: f.pieces.iter().map(|p| (p.kind, p.weight)).collect(),
+                    width: f.width,
+                    depth: f.depth,
+                    height: f.height,
+                    count: f.count,
+                    clear: f.clear,
+                })
+                .collect(),
         }),
     };
     Ok(b::Building {

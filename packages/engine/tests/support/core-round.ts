@@ -274,6 +274,9 @@ if (which === "startup") {
     if (b.rooms.length !== 15 || b.doors.length < 15 || b.walkable.indices.length === 0 || b.collision.indices.length === 0) {
       throw new Error("the building pin must plan every storey's rooms, join them and make colliders and floors");
     }
+    if (!b.pieces.some((p) => p.kind === 5) || !b.pieces.some((p) => p.kind === 8)) {
+      throw new Error("the building pin must furnish its rooms");
+    }
     return [
       ...b.parts.flatMap((p) => [...new TextEncoder().encode(p.label), ...f32s(p.mesh.positions), ...f32s(p.mesh.normals), ...f32s(p.mesh.uvs), ...u32s(p.mesh.indices)]),
       ...f32s(b.collision.positions), ...u32s(b.collision.indices), ...f32s(b.walkable.positions), ...u32s(b.walkable.indices),

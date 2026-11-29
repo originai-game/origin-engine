@@ -283,7 +283,7 @@ input! {
     /// (`<id>#collision`: every solid surface, floors and treads included,
     /// which the scene's trimesh og.Collider names and a file.navmesh
     /// walks); the pieces its
-    /// openings and corners place are one instance set
+    /// openings, corners and furnishing rules place are one instance set
     /// (`<id>#instances`) drawn and collided per kind, as a scatter's.
     /// Everything is terrain-local: place this scene where the terrain's
     /// entity stands.
@@ -297,10 +297,11 @@ input! {
         /// The rules, in order.
         #[schemars(length(min = 1, max = 4096))]
         rules: Vec<BuildingsRule>,
-        /// Each piece kind (an opening's or corner's `kind`), by index;
-        /// absent, no pieces are placed.
+        /// Each piece kind (an opening's, corner's or furnishing's
+        /// `kind`), by index; null places nothing of that kind; absent, no
+        /// pieces are placed.
         #[schemars(length(max = 65_536))]
-        pieces: Option<Vec<ScatterKind>>,
+        pieces: Option<Vec<Option<ScatterKind>>>,
         /// The material library each part's label draws its material from.
         #[schemars(extend("x-og-ref-kinds" = ["materials"]))]
         materials: ContentRef,

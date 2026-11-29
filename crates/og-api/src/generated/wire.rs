@@ -13773,6 +13773,7 @@ pub mod procgen {
         pub door: u32,
         pub loops: f64,
         pub stairs: Option<BuildingStairs>,
+        pub furnish: Vec<BuildingFurnish>,
     }
 
     impl Default for BuildingInterior {
@@ -13783,6 +13784,7 @@ pub mod procgen {
                 door: Default::default(),
                 loops: Default::default(),
                 stairs: Default::default(),
+                furnish: Default::default(),
             }
         }
     }
@@ -13799,6 +13801,7 @@ pub mod procgen {
                 door: field(o, "door", d.door)?,
                 loops: field(o, "loops", d.loops)?,
                 stairs: field(o, "stairs", d.stairs)?,
+                furnish: field(o, "furnish", d.furnish)?,
             })
         }
     }
@@ -13816,6 +13819,7 @@ pub mod procgen {
                     "door" => out.door = wire_field_over(r, "door", out.door)?,
                     "loops" => out.loops = wire_field_over(r, "loops", out.loops)?,
                     "stairs" => out.stairs = wire_field_over(r, "stairs", out.stairs)?,
+                    "furnish" => out.furnish = wire_field_over(r, "furnish", out.furnish)?,
                     _ => r.skip_value()?,
                 }
             }
@@ -13842,6 +13846,9 @@ pub mod procgen {
             w.write_key("stairs");
             self.stairs.to_wire(w);
             n += 1;
+            w.write_key("furnish");
+            self.furnish.to_wire(w);
+            n += 1;
             n
         }
     }
@@ -13862,6 +13869,199 @@ pub mod procgen {
             o.insert("door".into(), self.door.to_json());
             o.insert("loops".into(), self.loops.to_json());
             o.insert("stairs".into(), self.stairs.to_json());
+            o.insert("furnish".into(), self.furnish.to_json());
+            Value::Object(o)
+        }
+    }
+
+    /// `BuildingFurnishAt`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+    pub enum BuildingFurnishAt {
+        #[default]
+        Wall,
+        Corner,
+        Middle,
+    }
+
+    impl BuildingFurnishAt {
+        /// The variants' IDL names, in index order.
+        pub const NAMES: &'static [&'static str] = &["wall", "corner", "middle"];
+        /// Every variant, in index order.
+        pub const ALL: &'static [Self] = &[Self::Wall, Self::Corner, Self::Middle];
+        /// The IDL name.
+        pub fn as_str(self) -> &'static str {
+            Self::NAMES[self as usize]
+        }
+        /// The variant named `s`, or a refusal naming them all.
+        pub fn parse(s: &str) -> Result<Self, String> {
+            match Self::NAMES.iter().position(|n| *n == s) {
+                Some(i) => Ok(Self::ALL[i]),
+                None => Err(unknown_variant("BuildingFurnishAt", s, Self::NAMES)),
+            }
+        }
+    }
+
+    impl FromJson for BuildingFurnishAt {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::parse(variant(v, "BuildingFurnishAt", Self::NAMES)?)
+        }
+    }
+
+    impl FromWire for BuildingFurnishAt {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::parse(wire_variant(r, "BuildingFurnishAt", Self::NAMES)?)
+        }
+    }
+
+    impl ToWire for BuildingFurnishAt {
+        fn to_wire(&self, w: &mut WireWriter) {
+            w.write_str(self.as_str());
+        }
+    }
+
+    impl ToJson for BuildingFurnishAt {
+        fn to_json(&self) -> Value {
+            Value::String(self.as_str().into())
+        }
+    }
+
+    /// `BuildingFurnish`: packages/knowledge/wiki/procgen.md.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BuildingFurnish {
+        pub rooms: Vec<u32>,
+        pub from: u32,
+        pub to: u32,
+        pub at: BuildingFurnishAt,
+        pub pieces: Vec<ModularPick>,
+        pub width: f64,
+        pub depth: f64,
+        pub height: f64,
+        pub count: u32,
+        pub clear: f64,
+    }
+
+    impl Default for BuildingFurnish {
+        fn default() -> Self {
+            Self {
+                rooms: Default::default(),
+                from: Default::default(),
+                to: 4294967295,
+                at: Default::default(),
+                pieces: Default::default(),
+                width: 1.0_f64,
+                depth: 0.5_f64,
+                height: 1.0_f64,
+                count: 1,
+                clear: 0.6_f64,
+            }
+        }
+    }
+
+    impl FromJson for BuildingFurnish {
+        fn from_json(v: &Value) -> Result<Self, String> {
+            Self::from_json_over(v, Self::default())
+        }
+        fn from_json_over(v: &Value, d: Self) -> Result<Self, String> {
+            let o = object(v)?;
+            Ok(Self {
+                rooms: field(o, "rooms", d.rooms)?,
+                from: field(o, "from", d.from)?,
+                to: field(o, "to", d.to)?,
+                at: field(o, "at", d.at)?,
+                pieces: field(o, "pieces", d.pieces)?,
+                width: field(o, "width", d.width)?,
+                depth: field(o, "depth", d.depth)?,
+                height: field(o, "height", d.height)?,
+                count: field(o, "count", d.count)?,
+                clear: field(o, "clear", d.clear)?,
+            })
+        }
+    }
+
+    impl FromWire for BuildingFurnish {
+        fn from_wire(r: &mut WireReader<'_>) -> Result<Self, String> {
+            Self::from_wire_over(r, Self::default())
+        }
+        fn from_wire_over(r: &mut WireReader<'_>, mut out: Self) -> Result<Self, String> {
+            let count = r.read_map_len()?;
+            for _ in 0..count {
+                match r.read_key()? {
+                    "rooms" => out.rooms = wire_field_over(r, "rooms", out.rooms)?,
+                    "from" => out.from = wire_field_over(r, "from", out.from)?,
+                    "to" => out.to = wire_field_over(r, "to", out.to)?,
+                    "at" => out.at = wire_field_over(r, "at", out.at)?,
+                    "pieces" => out.pieces = wire_field_over(r, "pieces", out.pieces)?,
+                    "width" => out.width = wire_field_over(r, "width", out.width)?,
+                    "depth" => out.depth = wire_field_over(r, "depth", out.depth)?,
+                    "height" => out.height = wire_field_over(r, "height", out.height)?,
+                    "count" => out.count = wire_field_over(r, "count", out.count)?,
+                    "clear" => out.clear = wire_field_over(r, "clear", out.clear)?,
+                    _ => r.skip_value()?,
+                }
+            }
+            Ok(out)
+        }
+    }
+
+    impl BuildingFurnish {
+        #[doc(hidden)]
+        pub fn write_wire_fields(&self, w: &mut WireWriter) -> u32 {
+            let mut n = 0u32;
+            w.write_key("rooms");
+            self.rooms.to_wire(w);
+            n += 1;
+            w.write_key("from");
+            self.from.to_wire(w);
+            n += 1;
+            w.write_key("to");
+            self.to.to_wire(w);
+            n += 1;
+            w.write_key("at");
+            self.at.to_wire(w);
+            n += 1;
+            w.write_key("pieces");
+            self.pieces.to_wire(w);
+            n += 1;
+            w.write_key("width");
+            self.width.to_wire(w);
+            n += 1;
+            w.write_key("depth");
+            self.depth.to_wire(w);
+            n += 1;
+            w.write_key("height");
+            self.height.to_wire(w);
+            n += 1;
+            w.write_key("count");
+            self.count.to_wire(w);
+            n += 1;
+            w.write_key("clear");
+            self.clear.to_wire(w);
+            n += 1;
+            n
+        }
+    }
+
+    impl ToWire for BuildingFurnish {
+        fn to_wire(&self, w: &mut WireWriter) {
+            let pos = w.begin_map_patch();
+            let n = self.write_wire_fields(w);
+            w.end_map_patch(pos, n);
+        }
+    }
+
+    impl ToJson for BuildingFurnish {
+        fn to_json(&self) -> Value {
+            let mut o = Map::new();
+            o.insert("rooms".into(), self.rooms.to_json());
+            o.insert("from".into(), self.from.to_json());
+            o.insert("to".into(), self.to.to_json());
+            o.insert("at".into(), self.at.to_json());
+            o.insert("pieces".into(), self.pieces.to_json());
+            o.insert("width".into(), self.width.to_json());
+            o.insert("depth".into(), self.depth.to_json());
+            o.insert("height".into(), self.height.to_json());
+            o.insert("count".into(), self.count.to_json());
+            o.insert("clear".into(), self.clear.to_json());
             Value::Object(o)
         }
     }

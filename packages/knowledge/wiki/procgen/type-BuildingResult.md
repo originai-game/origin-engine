@@ -13,7 +13,7 @@ What og.procgen.building made.
 | `parts` | `readonly BuildingPart[]` | `[]` | — | — | — | One mesh per label, in label order. |
 | `collision` | `BuildingShape` | — | — | — | — | Every solid surface: walls, floors, roof, stairs (a static mesh collider). |
 | `walkable` | `BuildingShape` | — | — | — | — | Every surface a character stands on: floors, terraces, thresholds, treads, steps (a navmesh bake's input). |
-| `pieces` | `readonly BuildingPiece[]` | `[]` | — | — | — | The pieces to place, in openings then corners. |
+| `pieces` | `readonly BuildingPiece[]` | `[]` | — | — | — | The pieces to place: in the outer openings and at corners, then in the inner doors, then the furnishings. |
 | `rooms` | `readonly BuildingRoom[]` | `[]` | — | — | — | Every storey's rooms. |
 | `doors` | `readonly BuildingDoor[]` | `[]` | — | — | — | Outer doors and the doors between rooms; every room reaches every other on its storey. |
 | `floor` | `number` | `0` | — | `m` | — | The ground floor's height. |
@@ -28,7 +28,7 @@ pub struct BuildingResult {
     pub collision: BuildingShape,
     /// Every surface a character stands on: floors, terraces, thresholds, treads, steps (a navmesh bake's input).
     pub walkable: BuildingShape,
-    /// The pieces to place, in openings then corners.
+    /// The pieces to place: in the outer openings and at corners, then in the inner doors, then the furnishings.
     pub pieces: List<BuildingPiece>,
     /// Every storey's rooms.
     pub rooms: List<BuildingRoom>,
@@ -43,4 +43,4 @@ pub struct BuildingResult {
 }
 ```
 
-<sub>Module `procgen` line 2949</sub>
+<sub>Module `procgen` line 2999</sub>
