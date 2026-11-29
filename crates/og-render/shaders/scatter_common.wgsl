@@ -119,6 +119,18 @@ fn scatter_hidden(near: f32) -> f32 {
   return near - 1.0;
 }
 
+// Whether the dither cuts a pixel of a copy's mesh: past its share
+// against the impostor (`near`, scatter_hidden), or outside the share its
+// level keeps while it crosses to the next coarser one (`keep`, written by
+// the cull into the copy's look: zw, the noise it cuts below and from
+// 1 - w up; zero for a copy drawn whole). The finer level keeps
+// [0, 1 - t) and the coarser [1 - t, 1), so each pixel is drawn once.
+fn scatter_cut(near: f32, keep: vec2<f32>, pixel: vec2<f32>, turn: u32) -> bool {
+  if (near >= 1.0 && keep.x <= 0.0 && keep.y <= 0.0) { return false; }
+  let noise = ign(floor(pixel) + 5.588238 * f32(turn % 64u));
+  return noise < keep.x || noise >= min(1.0 - keep.y, near);
+}
+
 // A clip position outside the view: the copy's triangles are culled.
 const SCATTER_GONE = vec4<f32>(2.0, 2.0, 2.0, 1.0);
 

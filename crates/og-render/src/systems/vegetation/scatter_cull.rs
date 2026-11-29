@@ -45,6 +45,12 @@ pub const SCATTER_LEVELS: usize = 3;
 /// (`lod.rs`): a level of thinned leaves keeps the canopy's cover, and its
 /// error is how far a leaf's corner moved, not a hole in the silhouette.
 pub const LOD_PIXELS: f32 = 2.0;
+/// How far past a level's switch its finer level still draws, as a share
+/// of the switch's distance, the two crossfaded by the dither
+/// (`scatter_cull.wgsl` CULL_LOD_FADE, `scatter_common.wgsl` scatter_cut)
+/// so a copy changes level without popping; the card's crossfade is the
+/// last tenth before its distance.
+pub const LOD_FADE: f32 = 0.15;
 /// [`LOD_PIXELS`] in the passes off the main camera (shadow maps, probe
 /// faces, reflections), whose texels are coarser than the frame's pixels.
 pub const LOD_PIXELS_OFF_CAMERA: f32 = 8.0;
@@ -266,7 +272,9 @@ impl CullItem {
                 .last()
                 .unwrap_or(0)
         };
-        let first = level(near, self.scale.1.max(self.scale.0));
+        // A copy past a switch draws its finer level too through the
+        // crossfade (LOD_FADE).
+        let first = level(near / (1.0 + LOD_FADE), self.scale.1.max(self.scale.0));
         let mesh_far = if card_from > 0.0 {
             far.min(card_from)
         } else {

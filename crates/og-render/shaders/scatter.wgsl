@@ -34,6 +34,8 @@ struct ScatterOut {
   // without foliage) and what its crown hides (`meshlet_crown`).
   @location(9) season: vec4<f32>,
   @location(10) crown: vec2<f32>,
+  // The share of the dither its level keeps (scatter_cut).
+  @location(11) @interpolate(flat, either) keep: vec2<f32>,
 };
 
 fn scatter_hook(in: ScatterOut, front: bool) -> Hook {
@@ -68,6 +70,7 @@ fn scatter_vertex(v: ScatterVertex, i: ScatterInstance, f: ScatterFoliage, folia
   let model = scatter_shrunk(instance_matrix(i.m0, i.m1, i.m2, i.m3), size);
   var o: ScatterOut;
   o.fade = scatter_near(i.m3);
+  o.keep = i.look.zw;
   o.object = clump_id(i.m3);
   let scale = length(i.m1) * size;
   // A leaf in its year: drawn in to its anchor while in bud or fallen.
@@ -152,7 +155,7 @@ fn fs(in: ScatterOut, @builtin(front_facing) front: bool) -> @location(0) vec4<f
   let a2c = (mode & 16u) != 0u && material.emissive.w >= 0.0;
   let coverage = clamp((base.a - material.emissive.w) / max(fwidthFine(base.a), 1e-4) + 0.5, 0.0, 1.0);
   // One discard for the cut-off and the fade (Metal ignored a second one).
-  if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || dither_cut(scatter_hidden(in.fade), in.clip.xy, frame.drawn.w)) {
+  if ((material.emissive.w >= 0.0 && select(base.a < material.emissive.w, coverage <= 0.0, a2c)) || scatter_cut(in.fade, in.keep, in.clip.xy, frame.drawn.w)) {
     discard;
   }
   return scatter_lit(in, h, base, select(1.0, coverage, a2c), dpx, dpy, dlx, dly);
@@ -290,7 +293,7 @@ fn fs_prepass(in: ScatterOut, @builtin(front_facing) front: bool) -> ScatterPrep
   let params = shader_params();
   let base = surface_color(h, params, season_mix(material.base_color * in.color, in.season) * textureSample(base_color_tex, material_sampler, material_uv(UV_MAP, in.uv)));
   let flat_n = normalize(cross(dpdxFine(in.world), dpdyFine(in.world)));
-  if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || dither_cut(scatter_hidden(in.fade), in.clip.xy, frame.drawn.w)) {
+  if ((material.emissive.w >= 0.0 && base.a < material.emissive.w) || scatter_cut(in.fade, in.keep, in.clip.xy, frame.drawn.w)) {
     discard;
   }
   var n = normalize(in.normal);

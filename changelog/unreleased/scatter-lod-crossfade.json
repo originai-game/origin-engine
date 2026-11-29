@@ -1,0 +1,8 @@
+{
+  "fixed": [
+    {
+      "member": "og.TerrainScatter",
+      "summary": "Culled copies cross from one level of detail to the next through a dithered crossfade over the 15 % past each switch, in the lit, prepass and shadow passes alike, instead of popping; a model with more coarser levels than a scatter draws draws its mesh, the level nearest the geometric mean of their triangles and its coarsest, so copies reach a few hundred triangles before their card."
+    }
+  ]
+}
