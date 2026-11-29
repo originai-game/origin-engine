@@ -65,19 +65,6 @@ if [ "$os" = Linux ] && ! command -v mold >/dev/null; then
   else sudo apt-get update -qq && sudo apt-get install -y -qq mold; fi
 fi
 
-# Release-only wrapper, rebuilt from this checkout and renamed into place so
-# a running compiler keeps its executable. Windows uses the .exe on PATH;
-# ordinary Cargo builds need no wrapper in the checkout.
-og_say "og-repro-rustc: installing from crates/og-repro-rustc"
-cargo install --locked --quiet --path "$(dirname "$0")/../crates/og-repro-rustc" --root "$tmp/wrap"
-for exe in "$tmp/wrap/bin/og-repro-rustc" "$tmp/wrap/bin/og-repro-rustc.exe"; do
-  [ -f "$exe" ] || continue
-  name="$(basename "$exe")"
-  cp "$exe" "$BIN/.$name.new"
-  mv -f "$BIN/.$name.new" "$BIN/$name"
-done
-command -v og-repro-rustc >/dev/null || { og_err "og-repro-rustc: $BIN is not on PATH"; exit 1; }
-
 # wasm-bindgen-cli
 wb="$(og_lock_version wasm-bindgen)"
 if [ -z "$wb" ]; then
@@ -288,3 +275,21 @@ else
     wasmtime --version
   fi
 fi
+
+# og-repro-rustc builds og-core, whose build script runs
+# scripts/build-identity.ts with bun and hashes the include_bytes targets,
+# among them the pinned binaries of og-assets.json: so it is built last,
+# after bun, with the pinned assets present.
+bun "$(dirname "$0")/assets.ts" ensure
+# Release-only wrapper, rebuilt from this checkout and renamed into place so
+# a running compiler keeps its executable. Windows uses the .exe on PATH;
+# ordinary Cargo builds need no wrapper in the checkout.
+og_say "og-repro-rustc: installing from crates/og-repro-rustc"
+cargo install --locked --quiet --path "$(dirname "$0")/../crates/og-repro-rustc" --root "$tmp/wrap"
+for exe in "$tmp/wrap/bin/og-repro-rustc" "$tmp/wrap/bin/og-repro-rustc.exe"; do
+  [ -f "$exe" ] || continue
+  name="$(basename "$exe")"
+  cp "$exe" "$BIN/.$name.new"
+  mv -f "$BIN/.$name.new" "$BIN/$name"
+done
+command -v og-repro-rustc >/dev/null || { og_err "og-repro-rustc: $BIN is not on PATH"; exit 1; }
