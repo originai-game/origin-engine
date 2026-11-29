@@ -77,7 +77,7 @@ export function RacingStandings(props: RacingStandingsProps) {
                     </Text>
                   </Show>
                   <Show when={r().gap !== "" || (r().position === 1 && r().state !== "retired")}>
-                    <Text class={`shrink-0 text-reading font-bold tabular-nums whitespace-nowrap text-fg data-leader:text-fg-muted group-data-player/srow:text-hud-accent-fg compact:text-caption`} data-leader={r().gap === ""}>
+                    <Text class={`shrink-0 text-reading font-bold tabular-nums whitespace-nowrap text-fg data-leader:text-fg-muted group-data-player/srow:text-hud-accent-fg group-data-player/srow:data-leader:text-hud-accent-fg compact:text-caption`} data-leader={r().gap === ""}>
                       {r().gap !== "" ? r().gap : t("racing.standings.leader")}
                     </Text>
                   </Show>
