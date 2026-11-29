@@ -124,19 +124,6 @@ fn island_desc() -> og_api::wire::TerrainDesc {
                 ..Default::default()
             }),
             TerrainStage::Flow,
-            TerrainStage::Roads(RoadsDesc {
-                paths: vec![island_track()],
-                section: SplineSection {
-                    width: 9.0,
-                    shoulder: 1.5,
-                    depth: 0.2,
-                    reach: 6.0,
-                    ..Default::default()
-                },
-                smooth: 60.0,
-                layer: Some(2),
-                ..Default::default()
-            }),
             TerrainStage::Materials(MaterialsDesc {
                 rules: vec![
                     rule(
@@ -162,6 +149,19 @@ fn island_desc() -> og_api::wire::TerrainDesc {
                         ],
                     ),
                 ],
+                ..Default::default()
+            }),
+            TerrainStage::Roads(RoadsDesc {
+                paths: vec![island_track()],
+                section: SplineSection {
+                    width: 9.0,
+                    shoulder: 1.5,
+                    depth: 0.2,
+                    reach: 6.0,
+                    ..Default::default()
+                },
+                smooth: 60.0,
+                layer: Some(2),
                 ..Default::default()
             }),
         ],

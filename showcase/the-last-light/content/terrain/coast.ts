@@ -14,9 +14,6 @@ export default file.terrain({
     size: { x: SIZE, y: SIZE }, columns: SAMPLES, rows: SAMPLES, seed: 3, sea: 0,
     stages: [
       { kind: 'flow' },
-      // The path, trodden a hand's breadth into the turf (layer 2).
-      { kind: 'roads', paths: [PATH.map(([x, z]) => ({ x, y: z }))], smooth: 0, layer: 2,
-        section: { width: 1.2, shoulder: 0, depth: 0.09, reach: 0.6, round: 0.4, raise: false } },
       { kind: 'materials', breakup: { wavelength: 10 }, rules: [
         // Turf wherever it holds; rock where it is too steep or low.
         { layer: 0, bands: [{ input: 'height', min: 4, fade: 1.2, breakup: 0.6 }, { input: 'slope', max: 31, fade: 6, breakup: 4 }] },
@@ -25,6 +22,9 @@ export default file.terrain({
         // Wave-washed rock and the seabed.
         { layer: 3, bands: [{ input: 'height', max: 1, fade: 0.8, breakup: 0.3 }] },
       ] },
+      // The path, trodden a hand's breadth into the turf (layer 2).
+      { kind: 'roads', paths: [PATH.map(([x, z]) => ({ x, y: z }))], smooth: 0, layer: 2,
+        section: { width: 1.2, shoulder: 0, depth: 0.09, reach: 0.6, round: 0.4, raise: false } },
     ],
   },
   heightBlend: 0.5,
