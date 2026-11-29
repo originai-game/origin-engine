@@ -45,6 +45,18 @@ pub(crate) struct Cells {
     pub load: f64,
 }
 
+/// The terrain a district is laid on and how ([`super::terrain`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct OnTerrain {
+    pub id: String,
+    /// Metres the ground lies below the roadways.
+    pub depth: f32,
+    /// Metres the relief is smoothed over.
+    pub smooth: f32,
+    /// The banks round the district.
+    pub section: og_worldgen::spline::Section,
+}
+
 /// A whole district.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct District {
@@ -61,8 +73,8 @@ pub(crate) struct District {
     /// The `hlod` block, given to each cell's sub-scene as written.
     pub hlod: Option<crate::cook::source_schemas::world::scene::HlodInput>,
     pub merge: bool,
-    /// The terrain asset, in the district's local space, and carve depth.
-    pub terrain: Option<(String, f64)>,
+    /// The terrain it is laid on, in the terrain's own metres.
+    pub terrain: Option<OnTerrain>,
 }
 
 fn street(s: input::Street) -> StreetDesc {
@@ -170,9 +182,15 @@ pub(crate) fn district(d: input::DistrictInput) -> Result<District, String> {
         }),
         hlod: d.hlod,
         merge: d.merge.unwrap_or(true),
-        terrain: d
-            .terrain
-            .map(|t| (t.terrain.id, t.depth.unwrap_or(0.0).into())),
+        terrain: d.terrain.map(|t| {
+            let section = t.section.map(|s| s.into_inner()).unwrap_or_default();
+            OnTerrain {
+                id: t.terrain.id,
+                depth: t.depth.unwrap_or(0.25),
+                smooth: t.smooth.unwrap_or(40.0),
+                section: og_generation::spline_section(&section),
+            }
+        }),
     })
 }
 

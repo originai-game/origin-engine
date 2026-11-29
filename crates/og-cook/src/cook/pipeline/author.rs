@@ -726,8 +726,56 @@ pub(crate) fn sources(
         source.flipbook = Some(sheet);
         source.conformed = Some(bytes);
     }
-    district::expand(root, sources, consumed, &grammars, &records, &districts)
-        .map_err(CookError)?;
+    // Terrains before districts: a district laid on a terrain reads it as
+    // its generation leaves it, and its carve joins the terrain's surface.
+    field::bind(sources, fields);
+    let mut prepared = terrain::Terrains::new();
+    for (id, (input, captured, file)) in terrains {
+        let source = sources
+            .iter()
+            .find(|s| s.rel == id)
+            .expect("checked terrain source");
+        let models = |id: &str, node: Option<&str>| {
+            let asset = graph
+                .asset(id)
+                .ok_or_else(|| format!("modelGeometry '{id}' is not a content ID"))?;
+            let source = sources
+                .iter()
+                .find(|s| s.rel == asset)
+                .ok_or_else(|| format!("modelGeometry '{id}' has not been imported"))?;
+            let gltf = source
+                .gltf
+                .as_ref()
+                .ok_or_else(|| format!("modelGeometry '{id}' has no checked mesh"))?;
+            model::operand_geometry(gltf, node)
+        };
+        let terrain = terrain::declaration(input, &models).and_then(|doc| {
+            terrain::prepare(
+                root,
+                source,
+                doc,
+                source_content::diagnostic(&captured, &file, "", ""),
+            )
+        });
+        prepared.insert(
+            id,
+            terrain.map_err(|e| {
+                CookError(source_content::diagnostic(&captured, &file, "", e).to_string())
+            })?,
+        );
+    }
+    district::expand(
+        root, sources, consumed, &grammars, &records, &districts, &prepared,
+    )
+    .map_err(CookError)?;
+    for (id, p) in prepared.iter_mut() {
+        p.settle(
+            sources
+                .iter()
+                .find(|s| &s.rel == id)
+                .expect("checked terrain source"),
+        );
+    }
     let mut district_outputs: BTreeMap<_, BTreeMap<_, _>> = BTreeMap::new();
     for source in sources.iter() {
         if let Some((id, suffix)) = source.rel.split_once('#')
@@ -821,51 +869,21 @@ pub(crate) fn sources(
     rig2d::bind(sources, &graph)?;
     timeline::bind(sources, &graph)?;
     font_pack::bind(sources, &graph)?;
-    field::bind(sources, fields);
     effect::prepare(sources, &graph).map_err(CookError)?;
-    let mut prepared = terrain::Terrains::new();
-    for (id, (input, captured, file)) in terrains {
-        let source = sources
-            .iter()
-            .find(|s| s.rel == id)
-            .expect("checked terrain source");
-        let models = |id: &str, node: Option<&str>| {
-            let asset = &graph.outputs[id].asset;
-            let source = sources
-                .iter()
-                .find(|s| &s.rel == asset)
-                .ok_or_else(|| format!("modelGeometry '{id}' has not been imported"))?;
-            let gltf = source
-                .gltf
-                .as_ref()
-                .ok_or_else(|| format!("modelGeometry '{id}' has no checked mesh"))?;
-            model::operand_geometry(gltf, node)
-        };
-        let terrain = terrain::declaration(input, &models).and_then(|mut doc| {
-            for (a, n, _) in &mut doc.layers {
-                for r in [a, n].into_iter().flatten() {
-                    *r = graph.outputs[r.as_str()].asset.clone();
-                }
-            }
-            for r in [&mut doc.albedo_array, &mut doc.normal_array]
-                .into_iter()
-                .flatten()
-            {
+    // Layer textures name assets, known once the graph is finished.
+    for p in prepared.values_mut() {
+        let doc = &mut p.doc;
+        for (a, n, _) in &mut doc.layers {
+            for r in [a, n].into_iter().flatten() {
                 *r = graph.outputs[r.as_str()].asset.clone();
             }
-            terrain::prepare(
-                root,
-                source,
-                doc,
-                source_content::diagnostic(&captured, &file, "", ""),
-            )
-        });
-        prepared.insert(
-            id,
-            terrain.map_err(|e| {
-                CookError(source_content::diagnostic(&captured, &file, "", e).to_string())
-            })?,
-        );
+        }
+        for r in [&mut doc.albedo_array, &mut doc.normal_array]
+            .into_iter()
+            .flatten()
+        {
+            *r = graph.outputs[r.as_str()].asset.clone();
+        }
     }
     let prepared = std::sync::Arc::new(prepared);
     for source in sources.iter_mut() {

@@ -303,6 +303,12 @@ impl<'a> GraphBuilder<'a> {
         }
     }
 
+    /// The asset an output inserted so far names, before the graph is
+    /// finished (a terrain's model operands, read for a district laid on it).
+    pub(crate) fn asset(&self, id: &str) -> Option<&str> {
+        self.outputs.get(id).map(|o| o.asset.as_str())
+    }
+
     /// Actual scanner results until their P1/P2/P3 kind cutovers. These are
     /// not TS declarations and cannot pretend to supply generated subresources.
     pub(crate) fn insert_scanned(&mut self, entry: Entry, asset: String) -> Result<Output, String> {

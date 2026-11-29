@@ -2,6 +2,8 @@
 //! density's grammar requirement and named rule/prop dependencies remain domain
 //! checks. No inferred buildings or hidden gameplay composition are added.
 use super::{super::ContentRef, scene::HlodInput};
+use crate::cook::source_schemas::desc::Desc;
+use og_api::wire;
 use og_core::reflect::source::{InputSchema, schemars::JsonSchema};
 use serde::Deserialize;
 use std::sync::OnceLock;
@@ -172,14 +174,28 @@ pub struct Cells {
     pub load: Option<f64>,
 }
 
+/// The terrain the district is laid on, in the terrain's own metres about
+/// its centre. Its streets, pavements and lots follow the terrain's relief
+/// smoothed over `smooth` metres (the terrain before any district); the
+/// terrain takes that relief inside the district, lowered by `depth` under
+/// its roadways, and its banks (`section`) meet the terrain round it.
 #[derive(Deserialize, JsonSchema)]
 #[schemars(crate = "og_core::reflect::source::schemars")]
 #[serde(deny_unknown_fields)]
 pub struct Terrain {
     #[schemars(extend("x-og-ref-kinds" = ["terrain"]))]
     pub terrain: ContentRef,
+    /// Metres the ground lies below the roadways' surface (default 0.25).
     #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
     pub depth: Option<f32>,
+    /// Metres the relief is smoothed over (about a Gaussian this wide;
+    /// default 40, 0 keeps the terrain's own).
+    #[schemars(range(min = 0), extend("x-og-unit" = "m"))]
+    pub smooth: Option<f32>,
+    /// The banks round the district: og.procgen's SplineSection along its
+    /// outline (its width and depth unused; shoulder, slopes, reach, round,
+    /// lower and raise as the section states).
+    pub section: Option<Desc<wire::SplineSection>>,
 }
 
 impl DistrictInput {

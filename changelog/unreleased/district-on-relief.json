@@ -1,0 +1,9 @@
+{
+  "breaking": [
+    {
+      "member": "file.district terrain",
+      "change": "A district laid on a terrain follows its relief: streets, pavements, kerbs, lots and props lie on the terrain smoothed over `terrain.smooth` metres (default 40; the terrain before any district), and each building stands at its lowest corner's pavement. The terrain takes that relief inside the district, `terrain.depth` (default 0.25) below its roadways, and banks into the ground round the district's outline as `terrain.section` states (og.procgen's SplineSection). Before, the district and its carve were level at y 0 whatever the terrain.",
+      "fix": "Nothing to write for a district on level ground. On relief, read heights from the terrain (og.terrain.sample) instead of assuming y 0, and set `terrain.section` for the banks you want round the district."
+    }
+  ]
+}

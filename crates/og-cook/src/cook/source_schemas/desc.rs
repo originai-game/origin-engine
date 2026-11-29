@@ -54,6 +54,7 @@ idl_types!(
     MirrorAxis,
     SplineAlongDesc,
     BuildingDesc,
+    SplineSection,
 );
 
 /// The fields a cook struct supplies in place of an IDL desc's, by their

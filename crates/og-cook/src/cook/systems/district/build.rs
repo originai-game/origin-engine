@@ -11,6 +11,7 @@ use og_shape::generators::grammar::{self, Grammar};
 use og_shape::generators::layout::{self, Layout, LayoutDesc, Poly, Region};
 
 use super::parse::{District, Material, PropCollider};
+use super::terrain::Relief;
 use super::{glb, parse, texts};
 
 /// What a district expands to: its scene, its cells' scenes and its
@@ -192,6 +193,77 @@ fn polygon(outer: &[DVec3], hole: &[DVec3], n: DVec3, uv: &dyn Fn(DVec3) -> DVec
     m
 }
 
+/// A level mesh laid on `relief`, `lift` metres above it: cut along the
+/// relief's sample grid (every piece meets its neighbours at the same
+/// points, so no crack opens between them), each point at the relief's
+/// height, facing up its slope; uvs as the level mesh had them.
+fn drape(m: &Mesh, relief: &Relief, lift: f64) -> Mesh {
+    let step = relief.spacing();
+    let mut out = Mesh::default();
+    for t in m.indices.as_chunks::<3>().0 {
+        let p = t.map(|i| {
+            let q = m.positions[i as usize];
+            DVec2::new(f64::from(q[0]), f64::from(q[2]))
+        });
+        let uv = t.map(|i| m.uvs[i as usize]);
+        let area = (p[1] - p[0]).perp_dot(p[2] - p[0]);
+        if area.abs() <= 1e-12 {
+            continue;
+        }
+        let lo = p[0].min(p[1]).min(p[2]);
+        let hi = p[0].max(p[1]).max(p[2]);
+        let cells = |a: f64, b: f64| (a / step).floor() as i64..=(b / step).floor() as i64;
+        for cx in cells(lo.x, hi.x) {
+            for cz in cells(lo.y, hi.y) {
+                let (x0, z0) = (cx as f64 * step, cz as f64 * step);
+                let piece = Poly::new(p.to_vec(), None)
+                    .clip(DVec2::X, x0 + step, None)
+                    .clip(-DVec2::X, -x0, None)
+                    .clip(DVec2::Y, z0 + step, None)
+                    .clip(-DVec2::Y, -z0, None)
+                    .tidy();
+                if piece.len() < 3 || piece.area().abs() <= 1e-9 {
+                    continue;
+                }
+                let first = out.positions.len() as u32;
+                for q in &piece.points {
+                    // Barycentric in the level triangle, for its uv.
+                    let w1 = (q - p[0]).perp_dot(p[2] - p[0]) / -area;
+                    let w2 = (p[1] - p[0]).perp_dot(q - p[0]) / area;
+                    let w0 = 1.0 - w1 - w2;
+                    let [u, v] = [0, 1].map(|k| {
+                        (w0 * f64::from(uv[0][k])
+                            + w1 * f64::from(uv[1][k])
+                            + w2 * f64::from(uv[2][k])) as f32
+                    });
+                    out.positions
+                        .push([q.x as f32, (relief.at(*q) + lift) as f32, q.y as f32]);
+                    out.normals.push(relief.normal(*q).as_vec3().to_array());
+                    out.uvs.push([u, v]);
+                }
+                for k in 1..piece.len() as u32 - 1 {
+                    let tri = [first, first + k, first + k + 1];
+                    let [a, b, c] = tri.map(|i| glam::Vec3::from(out.positions[i as usize]));
+                    out.indices.extend(if (b - a).cross(c - a).y >= 0.0 {
+                        tri
+                    } else {
+                        [tri[0], tri[2], tri[1]]
+                    });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A level mesh at `lift`: on the relief, else as it stands at `lift`.
+fn level_at(m: Mesh, relief: Option<&Relief>, lift: f64) -> Mesh {
+    match relief {
+        Some(r) => drape(&m, r, lift),
+        None => m,
+    }
+}
+
 fn at(p: DVec2, y: f64) -> DVec3 {
     DVec3::new(p.x, y, p.y)
 }
@@ -257,8 +329,11 @@ pub(super) fn build(
     d: &District,
     materials: &[Material],
     prepared: &BTreeMap<String, Grammar>,
+    relief: Option<&Relief>,
 ) -> Result<Output, String> {
     let library = Library::new(materials);
+    // The relief under a point, else level at 0.
+    let relief_at = |p: DVec2| relief.map_or(0.0, |r| r.at(p));
     let mut grammars: BTreeMap<&str, &Grammar> = BTreeMap::new();
     for r in &d.buildings.rules {
         let g = prepared
@@ -343,7 +418,7 @@ pub(super) fn build(
         for (c, poly) in pieces {
             let look = street_look("road")?;
             let pts: Vec<DVec3> = poly.iter().map(|p| at(*p, 0.0)).collect();
-            let m = polygon(&pts, &[], DVec3::Y, &level);
+            let m = level_at(polygon(&pts, &[], DVec3::Y, &level), relief, 0.0);
             add_mesh(
                 cells
                     .entry(c)
@@ -376,7 +451,7 @@ pub(super) fn build(
                 acc,
                 &street_look("pavement")?,
                 0,
-                &polygon(&pave, &own, DVec3::Y, &level),
+                &level_at(polygon(&pave, &own, DVec3::Y, &level), relief, kerb),
                 centre(c),
             );
         }
@@ -384,7 +459,7 @@ pub(super) fn build(
             acc,
             &street_look("ground")?,
             0,
-            &polygon(&own, &[], DVec3::Y, &level),
+            &level_at(polygon(&own, &[], DVec3::Y, &level), relief, kerb),
             centre(c),
         );
         if kerb > 0.0 {
@@ -394,12 +469,33 @@ pub(super) fn build(
                 let (p, q) = (block.pavement[i], block.pavement[(i + 1) % n]);
                 let e = (q - p).normalize();
                 let out = DVec3::new(e.y, 0.0, -e.x);
-                let quad = [at(p, 0.0), at(q, 0.0), at(q, kerb), at(p, kerb)];
                 let len = p.distance(q);
-                let m = polygon(&quad, &[], out, &|x: DVec3| {
-                    DVec2::new((x - quad[0]).dot(at(e, 0.0)) % (len + 1.0), -x.y)
-                });
-                add_mesh(acc, &look, 0, &m, centre(c));
+                // On relief, cut where the pavement's drape is cut, so the
+                // kerb's top meets it.
+                let mut cuts = vec![0.0, 1.0];
+                if let Some(r) = relief {
+                    let step = r.spacing();
+                    for k in 0..2 {
+                        let (a, b) = (p[k].min(q[k]), p[k].max(q[k]));
+                        let mut g = (a / step).ceil() * step;
+                        while g < b {
+                            cuts.push((g - p[k]) / (q[k] - p[k]));
+                            g += step;
+                        }
+                    }
+                    cuts.sort_by(f64::total_cmp);
+                    cuts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+                }
+                for w in cuts.windows(2) {
+                    let (a, b) = (p + (q - p) * w[0], p + (q - p) * w[1]);
+                    let (ga, gb) = (relief_at(a), relief_at(b));
+                    let quad = [at(a, ga), at(b, gb), at(b, gb + kerb), at(a, ga + kerb)];
+                    let m = polygon(&quad, &[], out, &|x: DVec3| {
+                        let foot = DVec2::new(x.x, x.z);
+                        DVec2::new((foot - p).dot(e) % (len + 1.0), -(x.y - relief_at(foot)))
+                    });
+                    add_mesh(acc, &look, 0, &m, centre(c));
+                }
             }
         }
     }
@@ -438,11 +534,19 @@ pub(super) fn build(
             } else {
                 BTreeMap::new()
             };
+        // It stands at its lowest corner's pavement: on a slope its uphill
+        // side runs into the ground, as a terrace's does.
+        let base = kerb
+            + lot
+                .footprint
+                .iter()
+                .map(|p| relief_at(*p))
+                .fold(f64::INFINITY, f64::min);
         let built = grammar::build(
             g,
             &grammar::Lot {
                 footprint: lot.footprint.clone(),
-                base: kerb,
+                base,
                 seed: lot.seed,
             },
             &params,
@@ -457,7 +561,7 @@ pub(super) fn build(
             format!("b{k}")
         };
         let whose = format!("grammar `{}`", rule.grammar);
-        let mut top = kerb;
+        let mut top = base;
         for part in &built.parts {
             let look = library.draw(&part.label, lot.seed, &whose)?;
             top = part
@@ -501,8 +605,8 @@ pub(super) fn build(
         };
         let (ue, un) = (span(e), span(n));
         let foot = lot.footprint[0] + e * ((ue.0 + ue.1) / 2.0) + n * ((un.0 + un.1) / 2.0);
-        let size = DVec3::new(ue.1 - ue.0, top - kerb, un.1 - un.0);
-        let p = DVec3::new(foot.x, kerb + size.y / 2.0, foot.y) - o;
+        let size = DVec3::new(ue.1 - ue.0, top - base, un.1 - un.0);
+        let p = DVec3::new(foot.x, base + size.y / 2.0, foot.y) - o;
         cell.entities.push(texts::collider(
             &format!("{rel}/building-{k}"),
             p,
@@ -515,7 +619,7 @@ pub(super) fn build(
     for (n, s) in plan.sites.iter().enumerate() {
         let prop = &d.props[s.prop];
         let c = cell_of(s.position);
-        let p = at(s.position, kerb) - centre(c);
+        let p = at(s.position, kerb + relief_at(s.position)) - centre(c);
         let cell = cells.entry(c).or_default();
         let name = format!("{rel}/{}-{n}", prop.desc.name);
         cell.entities.push(texts::placed(
@@ -537,7 +641,7 @@ pub(super) fn build(
         carve: d
             .terrain
             .as_ref()
-            .map(|(id, depth)| super::terrain::carve(d, &plan, id.clone(), *depth)),
+            .map(|on| super::terrain::carve(d, &plan, on)),
     };
     let mut placed = Vec::new();
     let group = format!("district-{:08x}", hash_bytes(rel.as_bytes()) as u32);

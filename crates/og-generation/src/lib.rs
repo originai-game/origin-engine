@@ -1332,7 +1332,9 @@ pub fn og_procgen_place(desc: Option<&[u8]>) -> Result<wire::PlaceResult, String
     })
 }
 
-fn spline_section(s: &wire::SplineSection) -> og_worldgen::spline::Section {
+/// og.procgen's SplineSection as og-worldgen's (a district's banks read
+/// the same).
+pub fn spline_section(s: &wire::SplineSection) -> og_worldgen::spline::Section {
     og_worldgen::spline::Section {
         width: s.width,
         shoulder: s.shoulder,

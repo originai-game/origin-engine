@@ -178,15 +178,11 @@ pub(crate) fn expand(
     grammars: &BTreeMap<String, og_shape::generators::grammar::Grammar>,
     records: &crate::cook::source_records::Records,
     declarations: &BTreeMap<String, crate::cook::source_content::Content>,
+    terrains: &super::terrain::Terrains,
 ) -> Result<(), String> {
     let packed = std::sync::Arc::new(records.packed()?);
     let (libraries, generated) = libraries(sources)?;
     let mut extra = Vec::new();
-    let terrains: BTreeSet<String> = sources
-        .iter()
-        .filter(|s| s.kind == &super::terrain::TERRAIN)
-        .map(|s| s.rel.clone())
-        .collect();
     let mut carves = Vec::new();
     for s in sources.iter_mut() {
         if s.kind != &DISTRICT || s.error.is_some() {
@@ -203,12 +199,16 @@ pub(crate) fn expand(
                 // What it names is part of it, built or not.
                 consumed.insert(d.materials.clone());
                 consumed.extend(d.buildings.rules.iter().map(|r| r.grammar.clone()));
-                if let Some((id, _)) = &d.terrain
-                    && !terrains.contains(id)
-                {
-                    return Err(format!("terrain `{id}` is not a terrain content ID"));
-                }
-                build::build(&s.rel, &d, materials, grammars)
+                let relief = match &d.terrain {
+                    Some(on) => {
+                        let t = terrains.get(&on.id).ok_or_else(|| {
+                            format!("terrain `{}` is not a terrain content ID", on.id)
+                        })?;
+                        Some(terrain::Relief::of(&t.before_districts()?, on.smooth))
+                    }
+                    None => None,
+                };
+                build::build(&s.rel, &d, materials, grammars, relief.as_ref())
             })
             .map_err(|e| {
                 crate::cook::source_content::diagnostic(

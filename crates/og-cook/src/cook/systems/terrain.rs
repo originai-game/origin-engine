@@ -12,6 +12,8 @@ use og_blob::BlobWriter;
 pub(crate) struct Prepared {
     pub doc: TerrainDoc,
     pub hash: u64,
+    /// The hash of all but the settings, which a district's carve joins.
+    base: u64,
     pub files: Vec<std::path::PathBuf>,
     field: std::sync::OnceLock<Result<Field, String>>,
     inputs: std::collections::BTreeMap<String, Vec<u8>>,
@@ -54,6 +56,28 @@ impl Prepared {
             })
             .as_ref()
             .map_err(|message| self.diagnostic(message))
+    }
+
+    /// The terrain as its generation leaves it, before any district's
+    /// carve: what a district laid on it reads. Its stages come from the
+    /// same per-stage store the surface's do.
+    pub(crate) fn before_districts(&self) -> Result<Field, String> {
+        let mut store = super::terrain_stages::DiskStore::new(self.stages.clone());
+        field(
+            &self.doc,
+            &self.inputs,
+            &self.fields,
+            &mut store,
+            &mut |_, _| {},
+        )
+        .map_err(|message| self.diagnostic(&message))
+    }
+
+    /// Takes the district carves `s` (its source) now holds into its
+    /// surface and its stamp.
+    pub(crate) fn settle(&mut self, s: &Source) {
+        self.carves = s.settings.carves.clone();
+        self.hash = surface_hash(self.base, s);
     }
 
     /// The surface made again, uncached, with `stage` seeing the heights
@@ -141,13 +165,11 @@ pub(crate) fn prepare(
     if let Some(id) = &doc.preserve {
         hash.write_u64(super::field::get(&s.fields, id)?.hash);
     }
-    hash.write_u64(s.settings.hash());
+    let base = hash.finish();
     Ok(Prepared {
         doc,
-        hash: stamp(
-            &[Area::Terrain],
-            &[b"terrain surface", &hash.finish().to_le_bytes()],
-        ),
+        hash: surface_hash(base, s),
+        base,
         files: paths,
         field: Default::default(),
         inputs,
@@ -158,6 +180,17 @@ pub(crate) fn prepare(
         id: s.rel.clone(),
         origin,
     })
+}
+
+fn surface_hash(base: u64, s: &Source) -> u64 {
+    stamp(
+        &[Area::Terrain],
+        &[
+            b"terrain surface",
+            &base.to_le_bytes(),
+            &s.settings.hash().to_le_bytes(),
+        ],
+    )
 }
 
 /// The stamp's dependencies: each file the terrain reads, with its hash,

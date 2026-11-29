@@ -155,16 +155,7 @@ impl Settings {
         }
         h.write_u64(self.carves.len() as u64);
         for carve in &self.carves {
-            h.write_str(&carve.terrain);
-            h.write_u32(carve.depth.to_bits());
-            h.write_u64(carve.triangles.len() as u64);
-            for tri in &carve.triangles {
-                for v in tri {
-                    for c in v.to_array() {
-                        h.write_u32(c.to_bits());
-                    }
-                }
-            }
+            carve.hash(&mut h);
         }
         h.finish()
     }

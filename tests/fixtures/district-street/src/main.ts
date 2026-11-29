@@ -1,19 +1,32 @@
 import { og, defineSystem } from "@origingame/engine";
+import type { World } from "@origingame/engine";
+
+/** The cooked ground's height at (x, z): the district lies on its relief. */
+function ground(world: World, x: number, z: number): number {
+  const land = og.terrain.load(world, "base/terrain/land");
+  if (!land.ok) throw new Error(land.reason);
+  const s = og.terrain.sample(world, { data: land.value.data, origin: { x: 0, y: 0, z: 0 }, x, z });
+  if (!s.ok) throw new Error(s.reason);
+  return s.value.height;
+}
 
 const view = defineSystem("View", { writes: [og.Camera] }, (_query, time, world) => {
   const camera = world.resource(og.Camera);
   if (!camera.ok) throw new Error(camera.reason);
+  let floor: number;
   if (time.tick < 180) {
     const x = 75 + time.tick * 0.05;
-    camera.value.position = { x, y: 1.7, z: 80 };
-    camera.value.quaternion = og.transform.lookAt(camera.value.position, { x: x + 35, y: 4, z: 72 });
+    floor = ground(world, x, 80);
+    camera.value.position = { x, y: floor + 1.7, z: 80 };
+    camera.value.quaternion = og.transform.lookAt(camera.value.position, { x: x + 35, y: ground(world, x + 35, 72) + 4, z: 72 });
     og.assert.reachable("street view");
   } else {
-    camera.value.position = { x: 90, y: 55, z: -25 };
-    camera.value.quaternion = og.transform.lookAt(camera.value.position, { x: 90, y: 0, z: 40 });
+    floor = ground(world, 90, -25);
+    camera.value.position = { x: 90, y: floor + 55, z: -25 };
+    camera.value.quaternion = og.transform.lookAt(camera.value.position, { x: 90, y: ground(world, 90, 40), z: 40 });
     og.assert.reachable("block view");
   }
-  og.assert.always(camera.value.position.y > 1.6, "camera stays above the road");
+  og.assert.always(camera.value.position.y > floor + 1.6, "camera stays above the road");
 });
 
 export default og.game({

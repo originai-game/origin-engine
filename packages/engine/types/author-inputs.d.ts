@@ -1138,9 +1138,45 @@ readonly "grid"?: (((Input_districtDefinitions["Grid"])) | ((null)));
 readonly "kerb"?: ((number) | (null));
 readonly "streets"?: (ReadonlyArray<(Input_districtDefinitions["Street"])> | (number extends ((Input_districtDefinitions["Street"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 });
+/** The terrain the district is laid on, in the terrain's own metres about
+its centre. Its streets, pavements and lots follow the terrain's relief
+smoothed over `smooth` metres (the terrain before any district); the
+terrain takes that relief inside the district, lowered by `depth` under
+its roadways, and its banks (`section`) meet the terrain round it. */
 readonly "Terrain": ({
+/** Metres the ground lies below the roadways' surface (default 0.25). */
 readonly "depth"?: ((number) | (null));
+/** The banks round the district: og.procgen's SplineSection along its
+outline (its width and depth unused; shoulder, slopes, reach, round,
+lower and raise as the section states). */
+readonly "section"?: (((Input_districtDefinitions["og.SplineSection"])) | ((null)));
+/** Metres the relief is smoothed over (about a Gaussian this wide;
+default 40, 0 keeps the terrain's own). */
+readonly "smooth"?: ((number) | (null));
 readonly "terrain": (Input_districtDefinitions["ContentRef"]);
+});
+/** A cross-section stamped into the ground along a spline: a bed, a level shoulder, then banks that cut down into ground above the line and fill up from ground below it. */
+readonly "og.SplineSection": ({
+/** The bed is a bowl: depth at its centre, 0 at its edges (a river); otherwise flat (a road). */
+readonly "bowl"?: (boolean);
+/** The cut bank's rise per metre where the ground stands above the line (1 is 45°, 0.5 is 2:1). */
+readonly "cutSlope"?: (number);
+/** Metres the bed lies below the line (a river's bed, a road's box). */
+readonly "depth"?: (number);
+/** The fill bank's fall per metre where the ground lies below the line. */
+readonly "fillSlope"?: (number);
+/** It may lower the ground (cuts, a bed below the ground). */
+readonly "lower"?: (boolean);
+/** It may raise the ground (fills, embankments). */
+readonly "raise"?: (boolean);
+/** The widest a bank reaches past the shoulder; past it the ground is left, a bank that has not met the ground fading out over `round`. */
+readonly "reach"?: (number);
+/** Metres the bank's top and toe are rounded over. */
+readonly "round"?: (number);
+/** Metres either side of the bed kept level with the line; the level ground reaches one sample diagonal further, so the ground drawn between samples never rises into it. */
+readonly "shoulder"?: (number);
+/** The bed's full width. */
+readonly "width"?: (number);
 });
 }
 /** Effect material input, not text containing another author language. */
@@ -6848,7 +6884,7 @@ readonly "raise"?: (boolean);
 readonly "reach"?: (number);
 /** Metres the bank's top and toe are rounded over. */
 readonly "round"?: (number);
-/** Metres either side of the bed kept level with the line. */
+/** Metres either side of the bed kept level with the line; the level ground reaches one sample diagonal further, so the ground drawn between samples never rises into it. */
 readonly "shoulder"?: (number);
 /** The bed's full width. */
 readonly "width"?: (number);

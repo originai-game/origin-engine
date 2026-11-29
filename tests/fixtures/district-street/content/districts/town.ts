@@ -21,6 +21,11 @@ export default file.district({
     collider: { kind: "capsule", radius: 0.12, height: 4 },
   }],
   materials: ref("base/materials/london"),
-  terrain: { terrain: ref("base/terrain/land"), depth: 0.25 },
+  terrain: {
+    terrain: ref("base/terrain/land"),
+    depth: 0.25,
+    smooth: 40,
+    section: { shoulder: 1, cutSlope: 0.8, fillSlope: 0.6, reach: 20 },
+  },
   cells: { size: 64, load: 160 },
 });
