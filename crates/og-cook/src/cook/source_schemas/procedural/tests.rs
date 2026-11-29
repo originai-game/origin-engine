@@ -238,14 +238,18 @@ validScatterInput.positions[0] = 1;
 fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
     let terrain = json!({
         "source": {"kind": "heightfield", "field": {"columns": 3, "rows": 2, "heights": [-2, 3, 7, 11, -13, 17]}},
-        "size": [29, 13], "seed": 16777219, "tile": 16,
-        "process": {
-            "erosion": {"steps": 17, "tile": 32},
-            "thermal": {"talus": 32, "iterations": 3},
-            "channels": [{"points": [[-1, 3, 2], [4, 2, 7]], "width": 2.5, "river": true}],
-            "preserve": {"$ogRef": "base/field/cliffs"},
-            "biomes": [{"layer": 0, "altitude": [-13, 7], "weight": 0.7}]
+        "generate": {
+            "size": {"x": 29, "y": 13}, "columns": 3, "rows": 2, "seed": 16777219,
+            "stages": [
+                {"kind": "erosion", "steps": 17, "tile": 32},
+                {"kind": "thermal", "talus": 32, "iterations": 3},
+                {"kind": "channels", "lines": [{"points": [{"x": -1, "y": 3, "z": 2}, {"x": 4, "y": 2, "z": 7}], "width": 2.5, "river": true}]},
+                {"kind": "preserve", "border": 1},
+                {"kind": "flow"},
+                {"kind": "biomes", "rules": [{"layer": 0, "altitudeMin": -13, "altitudeMax": 7, "weight": 0.7}]}
+            ]
         },
+        "preserve": {"$ogRef": "base/field/cliffs"}, "tile": 16,
         "layers": [{"albedo": {"$ogRef": "base/texture/rock"}, "roughness": 0.4, "normalStrength": 2.3}],
         "edits": [
             {"kind": "brush", "mode": "paint", "center": [-2, 1, 3], "radius": 2, "layer": 0},
@@ -285,9 +289,16 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
     let decoded = TerrainInput::schema()
         .decode(fixtures[0].2.clone())
         .unwrap();
-    let terrain::TerrainSource::Heightfield { field, .. } = decoded.source else {
+    let Some(terrain::TerrainSource::Heightfield { field, .. }) = decoded.source else {
         panic!("heightfield source was not retained")
     };
+    // The IDL's reader filled what the fixture left out with its defaults.
+    let generate = decoded.generate.unwrap().0;
+    assert_eq!((generate.seed, generate.stages.len()), (16777219, 6));
+    let og_api::wire::TerrainStage::Erosion(erosion) = &generate.stages[0] else {
+        panic!("the first stage is erosion")
+    };
+    assert_eq!((erosion.steps, erosion.tile, erosion.overlap), (17, 32, 64));
     field.validate().unwrap();
     assert_eq!(field.heights, [-2., 3., 7., 11., -13., 17.]);
     let edits = decoded.edits.unwrap();
@@ -297,46 +308,40 @@ fn terrain_and_theme_compose_shared_inputs_and_typescript_contracts() {
     assert_eq!(decoded.typeface.as_deref(), Some("editorial"));
     assert_eq!(decoded.pack.unwrap().fonts[0].id, "base/font/display");
 
-    for (name, source) in [
+    for (name, value) in [
         (
             "image",
-            json!({"kind": "image", "source": "height.exr", "height": [-11, 39]}),
+            json!({"source": {"kind": "image", "source": "height.exr", "height": [-11, 39]}}),
         ),
         (
             "noise",
-            json!({"kind": "noise", "columns": 3, "rows": 7, "noise": {"octaves": 3, "lacunarity": 2}, "mask": {"kind": "island", "falloff": 0.3}}),
+            json!({"generate": {"columns": 3, "rows": 7, "noise": {"octaves": 3, "lacunarity": 2, "mask": {"kind": "island", "falloff": 0.3}}}}),
         ),
     ] {
-        let value = json!({"source": source});
         TerrainInput::schema().decode(value.clone()).unwrap();
         declarations.push_str(&format!("\nconst {name}Terrain: TerrainInput = {value};\n"));
     }
     for (kind, pointer, wrong) in [
+        ("terrain", "/generate/columns", json!(4098)),
         (
             "terrain",
-            "/source",
-            json!({"kind": "noise", "columns": 4098}),
+            "/generate/stages/1",
+            json!({"kind": "thermal", "talus": 89.1}),
         ),
+        (
+            "terrain",
+            "/generate/stages/2",
+            json!({"kind": "channels", "lines": [{"points": [{"x": 0, "y": 0}], "width": 1}]}),
+        ),
+        ("terrain", "/generate/stages/4", json!({"kind": "river"})),
         (
             "terrain",
             "/source",
             json!({"kind": "image", "source": "x.png", "noise": {}}),
         ),
         ("terrain", "/tile", json!(15)),
-        ("terrain", "/size", json!([29, 0])),
-        ("terrain", "/size", json!([29, 1e39])),
         ("terrain", "/layers", json!([{"roughness": 1.01}])),
-        (
-            "terrain",
-            "/process",
-            json!({"channels": [{"points": [[0, 0, 0]], "width": 1}]}),
-        ),
-        ("terrain", "/process", json!({"thermal": {"talus": 89.1}})),
-        (
-            "terrain",
-            "/process",
-            json!({"preserve": "base/field/cliffs"}),
-        ),
+        ("terrain", "/preserve", json!("base/field/cliffs")),
         (
             "terrain",
             "/edits",
@@ -371,15 +376,15 @@ const builtinTheme: ThemeInput = { extends: "@themes/candy", ornament: "studs" }
 // @ts-expect-error A heightfield is structured data, not an embedded script path.
 const badTerrainSource: TerrainInput = { source: { kind: "heightfield", field: "generate.ts" } };
 // @ts-expect-error Geometry comes from the shared model schema, not arbitrary mesh JSON.
-const badTerrainStamp: TerrainInput = { source: { kind: "noise" }, edits: [{ kind: "stamp", geometry: { kind: "boxGeometry", desc: { width: "3" } } }] };
+const badTerrainStamp: TerrainInput = { generate: {}, edits: [{ kind: "stamp", geometry: { kind: "boxGeometry", desc: { width: "3" } } }] };
 // @ts-expect-error Reflected placements retain fixed tuple lengths.
-const badTerrainTransform: TerrainInput = { source: { kind: "noise" }, edits: [{ kind: "stamp", geometry: { kind: "boxGeometry", desc: {} }, transform: { position: [1, 2] } }] };
+const badTerrainTransform: TerrainInput = { generate: {}, edits: [{ kind: "stamp", geometry: { kind: "boxGeometry", desc: {} }, transform: { position: [1, 2] } }] };
 // @ts-expect-error Pack numerical scales retain E2's input type.
 const badThemePack: ThemeInput = { pack: { theme: { duration: { flash: "fast" } } } };
 // @ts-expect-error Ornament slots are closed, not arbitrary data.
 const badThemeSlot: ThemeInput = { ornament: { unknown: "studs" } };
 // @ts-expect-error Nested author data is readonly.
-validTerrainInput.source.kind = "noise";
+validTerrainInput.generate.seed = 2;
 "#);
     let dir = TempDir::new("terrain-theme-contract");
     std::fs::write(dir.join("inputs.ts"), declarations).unwrap();

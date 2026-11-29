@@ -256,6 +256,13 @@ pub fn generate(api: &Api) -> Vec<Generated> {
 
 /// The wiki pages alone (`og api gen --wiki`): one page per module and an
 /// index, under [`WIKI_DIR`].
+/// The JSON Schema (2020-12) of every IDL data type under `$defs`, the text
+/// of `packages/engine/schema/api.schema.json`. og-cook's build reads it so
+/// an author input can take an IDL desc as its one schema.
+pub fn type_schema(api: &Api) -> String {
+    r#gen::tables::schema(&Index::new(api))
+}
+
 pub fn generate_wiki(api: &Api) -> Vec<Generated> {
     wiki_pages(&Index::new(api))
 }

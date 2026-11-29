@@ -5293,18 +5293,24 @@ readonly "collision"?: ((boolean) | (null));
 readonly "control"?: ((ReadonlyArray<(string)> | (number extends ((string)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 /** Brushes and stamps in their written order, after generation/processing. */
 readonly "edits"?: ((ReadonlyArray<(Input_terrainDefinitions["TerrainEdit"])> | (number extends ((Input_terrainDefinitions["TerrainEdit"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
+/** The heightfield og.procgen.heightmap makes: samples, size, seed, sea,
+an optional noise source and the stages, in order. Absent, `source`'s
+samples are the terrain as they are. */
+readonly "generate"?: (((Input_terrainDefinitions["og.TerrainDesc"])) | ((null)));
 readonly "heightBlend"?: ((number) | (null));
 /** Raw hole image relative to the owning module: black/transparent cuts cells. */
 readonly "holes"?: ((string) | (null));
 readonly "layers"?: ((ReadonlyArray<(Input_terrainDefinitions["TerrainLayerInput"])> | (number extends ((Input_terrainDefinitions["TerrainLayerInput"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "lod"?: (((Input_terrainDefinitions["TerrainLod"])) | ((null)));
 readonly "normalArray"?: (((Input_terrainDefinitions["ContentRef"])) | ((null)));
-readonly "process"?: (((Input_terrainDefinitions["TerrainProcess"])) | ((null)));
-/** Shared seed for the noise source and seeded processing stages. */
-readonly "seed"?: ((number) | (null));
-/** Positive world extents along X and Z, in metres. */
+/** The preserve stage's weights: a field of `generate`'s columns × rows, one channel, in 0..1. */
+readonly "preserve"?: (((Input_terrainDefinitions["ContentRef"])) | ((null)));
+/** Positive world extents along X and Z, in metres, for a terrain that
+is not generated (a metre per sample when absent); `generate.size` otherwise. */
 readonly "size"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-readonly "source": (Input_terrainDefinitions["TerrainSource"]);
+/** An image or an evaluated TS heightfield: `generate`'s source when it
+has no noise (its columns and rows then equal `generate`'s). */
+readonly "source"?: (((Input_terrainDefinitions["TerrainSource"])) | ((null)));
 readonly "tile"?: ((number) | (null));
 });
 export interface Input_terrainDefinitions {
@@ -5314,16 +5320,6 @@ readonly "clockwise"?: (boolean);
 readonly "end": (number);
 readonly "radius": (number);
 readonly "start": (number);
-});
-readonly "BiomeInput": ({
-readonly "altitude"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-readonly "altitudeFade"?: ((number) | (null));
-readonly "layer": (number);
-readonly "moisture"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-readonly "moistureFade"?: ((number) | (null));
-readonly "slope"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-readonly "slopeFade"?: ((number) | (null));
-readonly "weight"?: ((number) | (null));
 });
 readonly "BoxGeometry": ({
 /** Z extent, metres; unset 1. */
@@ -5473,15 +5469,6 @@ readonly "steps"?: ((number) | (null));
 /** Scale the imported UVs. Unset means [1, 1]. */
 readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 });
-readonly "FluvialInput": ({
-readonly "deposition"?: ((number) | (null));
-readonly "diffusion"?: ((number) | (null));
-readonly "erosion"?: ((number) | (null));
-readonly "overlap"?: ((number) | (null));
-readonly "steps"?: ((number) | (null));
-readonly "tile"?: ((number) | (null));
-readonly "uplift"?: ((number) | (null));
-});
 /** Exactly one geometry, named as the corresponding render mechanism. */
 readonly "Geometry": ((({
 readonly "desc": (Input_terrainDefinitions["ModelGeometry"]);
@@ -5598,12 +5585,6 @@ readonly "source": (Input_terrainDefinitions["ContentRef"]);
 /** Scale the imported UVs. Unset means [1, 1]. */
 readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 });
-readonly "MoistureInput": ({
-readonly "flow"?: ((number) | (null));
-readonly "frequency"?: ((number) | (null));
-readonly "noise"?: ((number) | (null));
-readonly "scale"?: ((number) | (null));
-});
 /** Ordered Path2 operations. */
 readonly "Path2Command": ((({
 readonly "args": (ReadonlyArray<(number)> & { readonly length: 2 });
@@ -5701,11 +5682,6 @@ readonly "thetaStart"?: ((number) | (null));
 /** Scale the imported UVs. Unset means [1, 1]. */
 readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 });
-readonly "RiversInput": ({
-readonly "depth"?: ((number) | (null));
-readonly "threshold"?: ((number) | (null));
-readonly "width"?: ((number) | (null));
-});
 readonly "Shape": ({
 readonly "commands": (ReadonlyArray<(Input_terrainDefinitions["Path2Command"])> | (number extends ((Input_terrainDefinitions["Path2Command"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
 /** Hole contours cannot contain more holes. */
@@ -5762,17 +5738,6 @@ readonly "twist"?: ((ReadonlyArray<(ReadonlyArray<(number)> & { readonly length:
 /** Scale the imported UVs. Unset means [1, 1]. */
 readonly "uvRepeat"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 });
-readonly "TerracesInput": ({
-readonly "blend"?: ((number) | (null));
-readonly "step"?: ((number) | (null));
-});
-readonly "TerrainChannel": ({
-readonly "depth"?: ((number) | (null));
-/** Consecutive XZ points must differ; river Y must not rise downstream. */
-readonly "points": (ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 3 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 3 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
-readonly "river"?: ((boolean) | (null));
-readonly "width": (number);
-});
 readonly "TerrainEdit": (((({
 readonly "center": (ReadonlyArray<(number)> & { readonly length: 3 });
 readonly "falloff"?: ((number) | (null));
@@ -5816,64 +5781,20 @@ readonly "ring"?: ((number) | (null));
 /** Zero uses the source sample spacing. */
 readonly "spacing"?: ((number) | (null));
 });
-readonly "TerrainMask": (((({
-readonly "kind": ("none") & (string);
-})) & { readonly "falloff"?: never; readonly "strength"?: never; }) | ((({
-readonly "falloff"?: ((number) | (null));
-readonly "kind": ("island") & (string);
-})) & { readonly "strength"?: never; }) | ((({
-readonly "kind": ("ridge") & (string);
-readonly "strength"?: ((number) | (null));
-})) & { readonly "falloff"?: never; }));
-readonly "TerrainNoise": ({
-/** Noise features across the longer world extent. */
-readonly "frequency"?: ((number) | (null));
-readonly "gain"?: ((number) | (null));
-readonly "lacunarity"?: ((number) | (null));
-readonly "octaves"?: ((number) | (null));
-readonly "warp"?: ((number) | (null));
-});
-/** Processing runs in domain order: fluvial, thermal, terraces, shore,
-drainage, authored channels and biome controls. It never evaluates TS. */
-readonly "TerrainProcess": ({
-readonly "biomes"?: ((ReadonlyArray<(Input_terrainDefinitions["BiomeInput"])> | (number extends ((Input_terrainDefinitions["BiomeInput"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-readonly "channels"?: ((ReadonlyArray<(Input_terrainDefinitions["TerrainChannel"])> | (number extends ((Input_terrainDefinitions["TerrainChannel"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
-readonly "erosion"?: (((Input_terrainDefinitions["FluvialInput"])) | ((null)));
-readonly "moisture"?: (((Input_terrainDefinitions["MoistureInput"])) | ((null)));
-readonly "preserve"?: (((Input_terrainDefinitions["ContentRef"])) | ((null)));
-readonly "preserveBorder"?: ((number) | (null));
-readonly "rivers"?: (((Input_terrainDefinitions["RiversInput"])) | ((null)));
-readonly "sea"?: ((number) | (null));
-readonly "shore"?: ((number) | (null));
-readonly "terraces"?: (((Input_terrainDefinitions["TerracesInput"])) | ((null)));
-readonly "thermal"?: (((Input_terrainDefinitions["ThermalInput"])) | ((null)));
-});
 readonly "TerrainSource": (((({
 /** Metres corresponding to image intensities zero and one. */
 readonly "height"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
 readonly "kind": ("image") & (string);
 /** PNG/EXR source relative to the owning module; first channel is height. */
 readonly "source": (string);
-})) & { readonly "columns"?: never; readonly "field"?: never; readonly "holes"?: never; readonly "mask"?: never; readonly "noise"?: never; readonly "rows"?: never; }) | ((({
+})) & { readonly "field"?: never; readonly "holes"?: never; }) | ((({
 /** The shared heightfield's domain validator checks rows × columns and finiteness. */
 readonly "field": (Input_terrainDefinitions["Heightfield"]);
 /** One byte per cell, `(columns - 1) × (rows - 1)` row-major; non-zero cuts the
 cell out (og.procgen.terrainVolume's holes). Exclusive with the `holes` image. */
 readonly "holes"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "kind": ("heightfield") & (string);
-})) & { readonly "columns"?: never; readonly "height"?: never; readonly "mask"?: never; readonly "noise"?: never; readonly "rows"?: never; readonly "source"?: never; }) | ((({
-readonly "columns"?: ((number) | (null));
-readonly "height"?: ((ReadonlyArray<(number)> & { readonly length: 2 }) | (null));
-readonly "kind": ("noise") & (string);
-readonly "mask"?: (((Input_terrainDefinitions["TerrainMask"])) | ((null)));
-readonly "noise"?: (((Input_terrainDefinitions["TerrainNoise"])) | ((null)));
-readonly "rows"?: ((number) | (null));
-})) & { readonly "field"?: never; readonly "holes"?: never; readonly "source"?: never; }));
-readonly "ThermalInput": ({
-readonly "iterations"?: ((number) | (null));
-readonly "rate"?: ((number) | (null));
-readonly "talus"?: ((number) | (null));
-});
+})) & { readonly "height"?: never; readonly "source"?: never; }));
 readonly "TorusGeometry": ({
 readonly "arc"?: ((number) | (null));
 /** Runtime descriptor flag; a cooked model is static source data. */
@@ -5908,6 +5829,187 @@ readonly "points": (ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 
 readonly "curve": (Input_terrainDefinitions["Curve"]);
 readonly "kind": ("curve") & (string);
 })) & { readonly "closed"?: never; readonly "points"?: never; }));
+/** One biome painting rule mapping altitude, slope and moisture bands onto a terrain layer index. */
+readonly "og.BiomeRuleDesc": ({
+/** Fade band outside altitude range. */
+readonly "altitudeFade"?: (number);
+/** Maximum altitude. */
+readonly "altitudeMax"?: (number);
+/** Minimum altitude. */
+readonly "altitudeMin"?: (number);
+/** Target terrain layer index (0 to 15). */
+readonly "layer"?: (number);
+/** Fade band outside moisture range. */
+readonly "moistureFade"?: (number);
+/** Maximum moisture (0 to 1). */
+readonly "moistureMax"?: (number);
+/** Minimum moisture (0 to 1). */
+readonly "moistureMin"?: (number);
+/** Fade band outside slope range. */
+readonly "slopeFade"?: (number);
+/** Maximum slope. */
+readonly "slopeMax"?: (number);
+/** Minimum slope. */
+readonly "slopeMin"?: (number);
+/** Relative rule weight. */
+readonly "weight"?: (number);
+});
+/** Moisture for the biomes: the drainage gathered through each sample mixed with fbm, 0 to 1. */
+readonly "og.MoistureDesc": ({
+/** Weight of drainage flow accumulation. */
+readonly "flow"?: (number);
+/** Moisture noise features across the terrain's longer extent. */
+readonly "frequency"?: (number);
+/** The moisture noise's amplitude multiplier per octave. */
+readonly "gain"?: (number);
+/** The moisture noise's frequency multiplier per octave. */
+readonly "lacunarity"?: (number);
+/** Weight of procedural moisture noise. */
+readonly "noise"?: (number);
+/** Flow count at which moisture reaches saturation. */
+readonly "scale"?: (number);
+});
+/** An authored valley or river centre line in terrain-local xyz metres. The river carver's parabolic section lowers toward the line's y minus depth, never raises ground. Repeated river lines form a network by sharing endpoints; the game specifies every branch. */
+readonly "og.TerrainChannelDesc": ({
+/** Distance below the line's y to carve the bed; zero places a valley floor at the line. */
+readonly "depth"?: (number);
+/** At least two finite xyz points with distinct consecutive xz positions. */
+readonly "points"?: (ReadonlyArray<(Input_terrainDefinitions["og.Vector3"])> | (number extends ((Input_terrainDefinitions["og.Vector3"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Mark as a river: y must not rise downstream; its declared segment lengths contribute to riverLength. */
+readonly "river"?: (boolean);
+/** Required full width in metres, 0.001..1000000; zero is refused. */
+readonly "width"?: (number);
+});
+/** A terrain's heightfield: its samples, its source and its stages, the one shape `file.terrain` cooks and og.procgen.heightmap runs (bit for bit the same on both). Each stage is cached by its parameters and its inputs, so editing a late stage re-runs only the stages from it on. */
+readonly "og.TerrainDesc": ({
+/** Samples along x. */
+readonly "columns"?: (number);
+/** The noise source; absent, the heights given beside the desc are the source. */
+readonly "noise"?: (((Input_terrainDefinitions["og.TerrainNoiseDesc"])) | ((null)));
+/** Samples along z. */
+readonly "rows"?: (number);
+/** The sea level: shore flattens around it, flow drains into it, rivers stop at it. */
+readonly "sea"?: (((number)) | ((null)));
+/** Seeds the noise, the erosion's drops and the moisture noise. */
+readonly "seed"?: (number);
+/** World extent along x and z; the samples span it edge to edge. */
+readonly "size"?: (Input_terrainDefinitions["og.Vector2"]);
+/** The steps, in order. */
+readonly "stages"?: (ReadonlyArray<(Input_terrainDefinitions["og.TerrainStage"])> | (number extends ((Input_terrainDefinitions["og.TerrainStage"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+});
+/** The noise source's macro shape. */
+readonly "og.TerrainMask": (((({
+/** The share of the half size over which the land fades to the lowest height; zero is refused. */
+readonly "falloff"?: (number);
+readonly "kind": ("island");
+})) & { readonly "strength"?: never; }) | ((({
+readonly "kind": ("ridge");
+/** How much of the noise is ridged (0: none, 1: all). */
+readonly "strength"?: (number);
+})) & { readonly "falloff"?: never; }));
+/** The noise source: fbm with its domain warp over the terrain's own extent and the mask, normalised so its lowest and highest samples stand at minHeight and maxHeight. Terrain-relative: two terrains do not join at a shared edge. */
+readonly "og.TerrainNoiseDesc": ({
+/** Noise features across the terrain's longer extent. */
+readonly "frequency"?: (number);
+/** Amplitude multiplier per octave. */
+readonly "gain"?: (number);
+/** Frequency multiplier per octave. */
+readonly "lacunarity"?: (number);
+/** The macro shape; absent is the fbm alone. */
+readonly "mask"?: (((Input_terrainDefinitions["og.TerrainMask"])) | ((null)));
+/** Height of the highest sample. */
+readonly "maxHeight"?: (number);
+/** Height of the lowest sample. */
+readonly "minHeight"?: (number);
+/** Fractal noise octaves. */
+readonly "octaves"?: (number);
+/** Domain warp strength (0: none). */
+readonly "warp"?: (number);
+});
+/** One step of a terrain, run in the order the stages list them; each reads the heights the step before it wrote. */
+readonly "og.TerrainStage": (((({
+/** Deposition coefficient G: a sample keeps G·Qs / A metres of the sediment Qs (m³) arriving from upstream (0: none). */
+readonly "deposition"?: (number);
+/** Hillslope diffusion Kd·Δt per step (linear creep, as FastScape): smooths slope breaks a sample or two wide, such as where eroded land meets the sea. 0: none. */
+readonly "diffusion"?: (number);
+/** Erodibility K·Δt of one step, per √m: a sample with drainage area A (m²) a distance L (m) above its receiver closes F / (1 + F) of the height between them, F = erosion·√A / L. */
+readonly "erosion"?: (number);
+readonly "kind": ("erosion");
+/** Samples each block reaches past its tile on every side, blending with its neighbour (at most half the tile). */
+readonly "overlap"?: (number);
+/** Time steps. */
+readonly "steps"?: (number);
+/** Samples between the blocks the drainage is solved on (in parallel); drainage organises within about a block. */
+readonly "tile"?: (number);
+/** Uplift per step on every sample that is not an outlet. */
+readonly "uplift"?: (number);
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "depth"?: never; readonly "iterations"?: never; readonly "lines"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "talus"?: never; readonly "threshold"?: never; readonly "width"?: never; }) | ((({
+/** Relaxation passes. */
+readonly "iterations"?: (number);
+readonly "kind": ("thermal");
+/** Fraction of excess height moved per pass. */
+readonly "rate"?: (number);
+/** Angle of repose above which rock/soil slumps. */
+readonly "talus"?: (number);
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "lines"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "threshold"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+/** The height the steps count from (a noise source's minHeight keeps its lowest sample on a step). */
+readonly "base"?: (number);
+/** The rising share of each step. */
+readonly "blend"?: (number);
+readonly "kind": ("terraces");
+/** Step height. */
+readonly "step"?: (number);
+})) & { readonly "border"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "iterations"?: never; readonly "lines"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "threshold"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+readonly "kind": ("shore");
+/** The band's half width in height. */
+readonly "width"?: (number);
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "iterations"?: never; readonly "lines"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "threshold"?: never; readonly "tile"?: never; readonly "uplift"?: never; }) | ((({
+readonly "kind": ("flow");
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "iterations"?: never; readonly "lines"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "threshold"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+/** Maximum carved channel depth. */
+readonly "depth"?: (number);
+readonly "kind": ("rivers");
+/** Upstream sample count required before carving a channel. */
+readonly "threshold"?: (number);
+/** Half-width of carved river channels. */
+readonly "width"?: (number);
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "deposition"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "iterations"?: never; readonly "lines"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "tile"?: never; readonly "uplift"?: never; }) | ((({
+readonly "kind": ("clamp");
+/** The highest height kept. */
+readonly "maxHeight"?: (number);
+/** The lowest height kept. */
+readonly "minHeight"?: (number);
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "iterations"?: never; readonly "lines"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "threshold"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+readonly "kind": ("channels");
+/** The lines; their river segments' lengths add to riverLength. */
+readonly "lines"?: (ReadonlyArray<(Input_terrainDefinitions["og.TerrainChannelDesc"])> | (number extends ((Input_terrainDefinitions["og.TerrainChannelDesc"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "iterations"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "threshold"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+/** Width in samples of the edge band pinned to the source; it overrides the weights. */
+readonly "border"?: (number);
+readonly "kind": ("preserve");
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "iterations"?: never; readonly "lines"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "moisture"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "rules"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "threshold"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }) | ((({
+readonly "kind": ("biomes");
+/** How moisture is made. */
+readonly "moisture"?: (Input_terrainDefinitions["og.MoistureDesc"]);
+/** The rules. */
+readonly "rules"?: (ReadonlyArray<(Input_terrainDefinitions["og.BiomeRuleDesc"])> | (number extends ((Input_terrainDefinitions["og.BiomeRuleDesc"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+})) & { readonly "base"?: never; readonly "blend"?: never; readonly "border"?: never; readonly "deposition"?: never; readonly "depth"?: never; readonly "diffusion"?: never; readonly "erosion"?: never; readonly "iterations"?: never; readonly "lines"?: never; readonly "maxHeight"?: never; readonly "minHeight"?: never; readonly "overlap"?: never; readonly "rate"?: never; readonly "step"?: never; readonly "steps"?: never; readonly "talus"?: never; readonly "threshold"?: never; readonly "tile"?: never; readonly "uplift"?: never; readonly "width"?: never; }));
+/** A 2D vector, as three.js Vector2. */
+readonly "og.Vector2": ({
+/** The x component. */
+readonly "x": (number);
+/** The y component. */
+readonly "y": (number);
+});
+/** A 3D vector, as three.js Vector3. The engine is right-handed with +Y up, as three.js. */
+readonly "og.Vector3": ({
+/** The x component. */
+readonly "x": (number);
+/** The y component. */
+readonly "y": (number);
+/** The z component. */
+readonly "z": (number);
+});
 }
 /** An ordered array of equally-sized external images. File resolution,
 dimensions and encoder compatibility remain texture-array domain checks. */

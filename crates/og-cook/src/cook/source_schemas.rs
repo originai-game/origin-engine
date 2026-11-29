@@ -8,6 +8,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
+pub mod desc;
 pub mod media;
 pub mod procedural;
 pub mod project;

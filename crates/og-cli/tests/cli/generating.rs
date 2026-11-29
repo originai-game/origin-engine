@@ -701,7 +701,7 @@ fn typed_terrains_load_module_images_noise_and_ordered_model_stamps() {
         write(
             "content/noise.ts",
             &format!(
-                "import {{file}} from '@origingame/engine/author'; export default file.terrain({{source:{{kind:'noise',columns:5,rows:3,height:[2,6],noise:{{octaves:2,frequency:1.7}}}},seed:{},tile:16}});",
+                "import {{file}} from '@origingame/engine/author'; export default file.terrain({{generate:{{columns:5,rows:3,seed:{},noise:{{minHeight:2,maxHeight:6,octaves:2,frequency:1.7}}}},tile:16}});",
                 if changed { 11 } else { 7 }
             ),
         );
@@ -2879,7 +2879,7 @@ fn generated_fields_load_losslessly_and_feed_particles() {
         "export const field = {columns:5,rows:3,heights:Float32Array.from({length:15},(_,i)=>100+i)};",
     )
     .unwrap();
-    std::fs::write(root.join("content/surface.ts"), "import {file,ref} from '@origingame/engine/author'; import {field} from '../lib/heights.ts'; export default file.terrain({source:{kind:'heightfield',field},size:[8,4],tile:16,process:{preserve:ref('base/protect'),channels:[{points:[[-4,80,0],[4,72,0]],width:4,depth:2,river:true}]}});").unwrap();
+    std::fs::write(root.join("content/surface.ts"), "import {file,ref} from '@origingame/engine/author'; import {field} from '../lib/heights.ts'; export default file.terrain({source:{kind:'heightfield',field},generate:{size:{x:8,y:4},columns:5,rows:3,stages:[{kind:'channels',lines:[{points:[{x:-4,y:80,z:0},{x:4,y:72,z:0}],width:4,depth:2,river:true}]},{kind:'preserve'}]},preserve:ref('base/protect'),tile:16});").unwrap();
     std::fs::write(
         root.join("content/marker.ts"),
         "import {file} from '@origingame/engine/author';export default file.prefab({entity:{name:'marker'}});",

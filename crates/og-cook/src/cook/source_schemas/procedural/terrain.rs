@@ -1,6 +1,9 @@
-//! Terrain source data and ordered processing, without embedded author scripts.
+//! Terrain source data, its generation (the IDL's TerrainDesc) and materials,
+//! without embedded author scripts.
 use super::{ContentRef, InputSchema, JsonSchema, OnceLock, Reflected};
+use crate::cook::source_schemas::desc::Desc;
 use crate::cook::{generator::Heightfield, source_schemas::world::geometry::Geometry};
+use og_api::wire::TerrainDesc;
 use serde::Deserialize;
 
 /// A terrain's source, processing and material declarations. Sample counts,
@@ -10,13 +13,20 @@ use serde::Deserialize;
 #[schemars(crate = "og_core::reflect::source::schemars", extend("x-og-aliases" = "generate terrain, river generation, drainage, procedural terrain, heightmap, mountains, valleys, hills, island, fluvial erosion, stream power, hydraulic erosion, thermal erosion, rivers, lakes, sea, shore, biomes, landscape, world generation, Unity Terrain, Gaea, World Machine"))]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct TerrainInput {
-    pub source: TerrainSource,
-    /// Shared seed for the noise source and seeded processing stages.
-    pub seed: Option<u32>,
-    /// Positive world extents along X and Z, in metres.
+    /// The heightfield og.procgen.heightmap makes: samples, size, seed, sea,
+    /// an optional noise source and the stages, in order. Absent, `source`'s
+    /// samples are the terrain as they are.
+    pub generate: Option<Desc<TerrainDesc>>,
+    /// An image or an evaluated TS heightfield: `generate`'s source when it
+    /// has no noise (its columns and rows then equal `generate`'s).
+    pub source: Option<TerrainSource>,
+    /// Positive world extents along X and Z, in metres, for a terrain that
+    /// is not generated (a metre per sample when absent); `generate.size` otherwise.
     #[schemars(extend("items" = {"type": "number", "format": "float", "exclusiveMinimum": 0}, "x-og-unit" = "m"))]
     pub size: Option<[f32; 2]>,
-    pub process: Option<TerrainProcess>,
+    /// The preserve stage's weights: a field of `generate`'s columns × rows, one channel, in 0..1.
+    #[schemars(extend("x-og-ref-kinds" = ["field"]))]
+    pub preserve: Option<ContentRef>,
     /// RGBA control images, one per four layers. Exclusive with biome rules.
     #[schemars(length(min = 1, max = 4), extend("x-og-input" = "bytes"))]
     pub control: Option<Vec<String>>,
@@ -67,157 +77,8 @@ pub enum TerrainSource {
         /// cell out (og.procgen.terrainVolume's holes). Exclusive with the `holes` image.
         holes: Option<Vec<u8>>,
     },
-    Noise {
-        #[schemars(range(min = 2, max = 4097))]
-        columns: Option<u32>,
-        #[schemars(range(min = 2, max = 4097))]
-        rows: Option<u32>,
-        #[schemars(extend("x-og-unit" = "m"))]
-        height: Option<[f32; 2]>,
-        noise: Option<TerrainNoise>,
-        mask: Option<TerrainMask>,
-    },
 }
 
-input! {
-    TerrainNoise {
-        #[schemars(range(min = 1, max = 12))]
-        octaves: Option<u32>,
-        /// Noise features across the longer world extent.
-        #[schemars(range(min = 0.001, max = 10000))]
-        frequency: Option<f32>,
-        #[schemars(range(min = 1, max = 8))]
-        lacunarity: Option<f32>,
-        #[schemars(range(min = 0, max = 1))]
-        gain: Option<f32>,
-        #[schemars(range(min = 0, max = 100))]
-        warp: Option<f32>,
-    }
-}
-#[derive(Debug, Deserialize, JsonSchema)]
-#[schemars(crate = "og_core::reflect::source::schemars")]
-#[serde(tag = "kind", rename_all = "kebab-case", deny_unknown_fields)]
-pub enum TerrainMask {
-    None,
-    Island {
-        #[schemars(range(max = 1), extend("exclusiveMinimum" = 0))]
-        falloff: Option<f32>,
-    },
-    Ridge {
-        #[schemars(range(min = 0, max = 1))]
-        strength: Option<f32>,
-    },
-}
-input! {
-    /// Processing runs in domain order: fluvial, thermal, terraces, shore,
-    /// drainage, authored channels and biome controls. It never evaluates TS.
-    TerrainProcess {
-        erosion: Option<FluvialInput>,
-        thermal: Option<ThermalInput>,
-        terraces: Option<TerracesInput>,
-        #[schemars(extend("x-og-unit" = "m"))]
-        sea: Option<f32>,
-        #[schemars(range(min = 0, max = 1_000_000), extend("x-og-unit" = "m"))]
-        shore: Option<f32>,
-        rivers: Option<RiversInput>,
-        channels: Option<Vec<TerrainChannel>>,
-        #[schemars(extend("x-og-ref-kinds" = ["field"]))]
-        preserve: Option<ContentRef>,
-        #[schemars(range(max = 4097), extend("x-og-unit" = "samples"))]
-        preserve_border: Option<u32>,
-        moisture: Option<MoistureInput>,
-        biomes: Option<Vec<BiomeInput>>,
-    }
-}
-input! {
-    FluvialInput {
-        #[schemars(range(max = 10000), extend("x-og-unit" = "steps"))]
-        steps: Option<u32>,
-        #[schemars(range(min = 0, max = 1))]
-        erosion: Option<f32>,
-        #[schemars(range(min = 0, max = 1))]
-        deposition: Option<f32>,
-        #[schemars(range(min = 0, max = 1000), extend("x-og-unit" = "m"))]
-        uplift: Option<f32>,
-        #[schemars(range(min = 0, max = 1000), extend("x-og-unit" = "m²"))]
-        diffusion: Option<f32>,
-        #[schemars(range(min = 16, max = 4096), extend("x-og-unit" = "samples"))]
-        tile: Option<u32>,
-        #[schemars(range(min = 1, max = 2048), extend("x-og-unit" = "samples"))]
-        overlap: Option<u32>,
-    }
-}
-input! {
-    ThermalInput {
-        #[schemars(range(min = 0, max = 89), extend("x-og-unit" = "degrees"))]
-        talus: Option<f32>,
-        #[schemars(range(max = 10000))]
-        iterations: Option<u32>,
-        #[schemars(range(min = 0, max = 1))]
-        rate: Option<f32>,
-    }
-}
-input! {
-    TerracesInput {
-        #[schemars(range(min = 0.001, max = 1_000_000), extend("x-og-unit" = "m"))]
-        step: Option<f32>,
-        #[schemars(range(min = 0, max = 1))]
-        blend: Option<f32>,
-    }
-}
-input! {
-    RiversInput {
-        #[schemars(range(min = 1))]
-        threshold: Option<u32>,
-        #[schemars(range(min = 0, max = 1_000_000), extend("x-og-unit" = "m"))]
-        depth: Option<f32>,
-        #[schemars(range(min = 0, max = 1_000_000), extend("x-og-unit" = "m"))]
-        width: Option<f32>,
-    }
-}
-input! {
-    TerrainChannel {
-        /// Consecutive XZ points must differ; river Y must not rise downstream.
-        #[schemars(length(min = 2), extend("x-og-unit" = "m"))]
-        points: Vec<[f32; 3]>,
-        #[schemars(range(min = 0.001, max = 1_000_000), extend("x-og-unit" = "m"))]
-        width: f32,
-        #[schemars(range(min = 0, max = 1_000_000), extend("x-og-unit" = "m"))]
-        depth: Option<f32>,
-        river: Option<bool>,
-    }
-}
-input! {
-    MoistureInput {
-        #[schemars(range(min = 0, max = 1_000_000))]
-        flow: Option<f32>,
-        #[schemars(range(min = 0.001, max = 1_000_000_000))]
-        scale: Option<f32>,
-        #[schemars(range(min = 0, max = 1_000_000))]
-        noise: Option<f32>,
-        #[schemars(range(min = 0.001, max = 10000))]
-        frequency: Option<f32>,
-    }
-}
-input! {
-    BiomeInput {
-        #[schemars(range(max = 15))]
-        layer: u32,
-        #[schemars(range(min = 0, max = 1))]
-        weight: Option<f32>,
-        #[schemars(extend("x-og-unit" = "m"))]
-        altitude: Option<[f32; 2]>,
-        #[schemars(range(min = 0, max = 1_000_000), extend("x-og-unit" = "m"))]
-        altitude_fade: Option<f32>,
-        #[schemars(extend("x-og-unit" = "degrees"))]
-        slope: Option<[f32; 2]>,
-        #[schemars(range(min = 0, max = 90), extend("x-og-unit" = "degrees"))]
-        slope_fade: Option<f32>,
-        moisture: Option<[f32; 2]>,
-        #[schemars(range(min = 0, max = 1))]
-        moisture_fade: Option<f32>,
-    }
-}
 input! {
     TerrainLod {
         /// Zero uses the source sample spacing.

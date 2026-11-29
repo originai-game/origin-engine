@@ -22,6 +22,9 @@ pub(crate) struct Prepared {
     /// The cooked surface ([`SURFACE_DIR`]), read back while its stamp is
     /// `hash`.
     cooked: std::path::PathBuf,
+    /// Its generation's finished stages
+    /// ([`super::terrain_stages::STAGE_DIR`]).
+    stages: std::path::PathBuf,
 }
 
 /// Each terrain's last surface, `<dir>/<id>.ogb`, stamped with its
@@ -42,7 +45,9 @@ impl Prepared {
                 if let Some(field) = Field::read(&self.cooked, self.hash) {
                     return Ok(field);
                 }
-                let field = self.make(&mut |_, _| {})?;
+                let mut store = super::terrain_stages::DiskStore::new(self.stages.clone());
+                let field = self.make(&mut store, &mut |_, _| {})?;
+                store.prune();
                 // A cache: a failed write only costs the next cook a rebuild.
                 let _ = field.write(&self.cooked, self.hash);
                 Ok(field)
@@ -53,15 +58,19 @@ impl Prepared {
 
     /// The surface made again, uncached, with `stage` seeing the heights
     /// after each stage that ran, by its name: the generator's
-    /// ([`og_worldgen::terrain::process`]), then `edits` and
+    /// ([`og_worldgen::terrain::Recipe::run`]), then `edits` and
     /// `districts` when the terrain has them.
     pub(crate) fn staged(&self, stage: &mut dyn FnMut(&str, &[f32])) -> Result<Field, String> {
-        self.make(stage)
+        self.make(&mut og_worldgen::graph::NoStore, stage)
             .map_err(|message| self.diagnostic(&message))
     }
 
-    fn make(&self, stage: &mut dyn FnMut(&str, &[f32])) -> Result<Field, String> {
-        let mut field = field(&self.doc, &self.inputs, &self.fields, stage)?;
+    fn make(
+        &self,
+        store: &mut dyn og_worldgen::graph::Store,
+        stage: &mut dyn FnMut(&str, &[f32]),
+    ) -> Result<Field, String> {
+        let mut field = field(&self.doc, &self.inputs, &self.fields, store, stage)?;
         if self.carves.iter().any(|c| c.terrain == self.id) {
             super::district::terrain::apply(&self.carves, &self.id, &mut field)?;
             stage("districts", &field.heights);
@@ -145,6 +154,7 @@ pub(crate) fn prepare(
         fields: s.fields.clone(),
         carves: s.settings.carves.clone(),
         cooked: root.join(SURFACE_DIR).join(format!("{}.ogb", s.rel)),
+        stages: root.join(super::terrain_stages::STAGE_DIR).join(&s.rel),
         id: s.rel.clone(),
         origin,
     })
@@ -223,7 +233,8 @@ pub(crate) fn decode_heightmap(name: &str, bytes: &[u8]) -> Result<Heightmap, St
 pub(crate) struct TerrainDoc {
     /// Explicit raw height image under the owning module, if image-sourced.
     pub heightmap: Option<String>,
-    pub generate: Option<super::terrain_generate::Generate>,
+    /// Its generation (og.procgen.heightmap's TerrainDesc), if generated.
+    pub generate: Option<og_api::wire::TerrainDesc>,
     pub heightfield: Option<super::super::generator::Heightfield>,
     pub preserve: Option<String>,
     pub edits: Vec<super::terrain_edit::Step>,
@@ -252,21 +263,17 @@ pub(crate) fn declaration(
     models: &crate::cook::formats::geometry::Models<'_>,
 ) -> Result<TerrainDoc, String> {
     use crate::cook::source_schemas::procedural::terrain::TerrainSource;
-    let mut g = super::terrain_generate::Generate {
-        seed: input.seed.unwrap_or(1),
-        ..Default::default()
-    };
+    let generate = input.generate.map(|d| d.0);
     let mut heightmap = None;
     let mut heightfield = None;
     let mut cut = None;
-    let noise_source = matches!(&input.source, TerrainSource::Noise { .. });
     let height = match input.source {
-        TerrainSource::Image { source, height } => {
+        Some(TerrainSource::Image { source, height }) => {
             let exr = source.to_ascii_lowercase().ends_with(".exr");
             heightmap = Some(source);
             height.unwrap_or(if exr { [0.0, 1.0] } else { [0.0, 100.0] })
         }
-        TerrainSource::Heightfield { field, holes } => {
+        Some(TerrainSource::Heightfield { field, holes }) => {
             field.validate()?;
             if let Some(h) = &holes {
                 if input.holes.is_some() {
@@ -286,48 +293,69 @@ pub(crate) fn declaration(
                 }
             }
             cut = holes;
-            g.columns = field.columns;
-            g.rows = field.rows;
             heightfield = Some(field);
             [0.0, 1.0]
         }
-        TerrainSource::Noise {
-            columns,
-            rows,
-            height,
-            noise,
-            mask,
-        } => {
-            g.columns = columns.unwrap_or(g.columns);
-            g.rows = rows.unwrap_or(g.rows);
-            if let Some(n) = noise {
-                if let Some(v) = n.octaves {
-                    g.octaves = v;
-                }
-                if let Some(v) = n.frequency {
-                    g.frequency = v;
-                }
-                if let Some(v) = n.lacunarity {
-                    g.lacunarity = v;
-                }
-                if let Some(v) = n.gain {
-                    g.gain = v;
-                }
-                if let Some(v) = n.warp {
-                    g.warp = v;
-                }
-            }
-            g.mask = super::terrain_generate::mask(mask);
-            height.unwrap_or([0.0, 100.0])
-        }
+        None => [0.0, 1.0],
     };
-    let processed = input.process.is_some() || noise_source;
-    let preserve = input
-        .process
-        .map(|p| super::terrain_generate::processing(&mut g, p))
-        .transpose()?
-        .flatten();
-    g.check()?;
+    let sourced = heightmap.is_some() || heightfield.is_some();
+    match &generate {
+        None if !sourced => return Err("a terrain needs generate, source or both".into()),
+        None if input.preserve.is_some() => {
+            return Err("preserve weights are the preserve stage's; give generate".into());
+        }
+        Some(_) if input.size.is_some() => {
+            return Err(
+                "a generated terrain's size is generate.size; do not also give size".into(),
+            );
+        }
+        Some(d) if d.noise.is_some() && sourced => {
+            return Err("generate.noise and source are both sources; give one".into());
+        }
+        Some(d) if d.noise.is_none() && !sourced => {
+            return Err("generate has no noise; give its source heights as source".into());
+        }
+        Some(d) => {
+            if let Some(f) = &heightfield
+                && [f.columns, f.rows] != [d.columns, d.rows]
+            {
+                return Err(format!(
+                    "the source heightfield is {} × {}: generate.columns × rows is {} × {}",
+                    f.columns, f.rows, d.columns, d.rows
+                ));
+            }
+            // Range and ordering checks without the samples, so a bad
+            // stage fails before any image is read.
+            let probe = d.noise.is_none().then(|| {
+                vec![0.0f32; d.columns.clamp(2, 4097) as usize * d.rows.clamp(2, 4097) as usize]
+            });
+            og_generation::terrain_recipe(d, probe, None)?;
+        }
+        None => {}
+    }
+    let preserve = input.preserve.map(|r| r.id);
+    if preserve.is_some()
+        && !generate
+            .iter()
+            .flat_map(|d| &d.stages)
+            .any(|s| matches!(s, og_api::wire::TerrainStage::Preserve(_)))
+    {
+        return Err("preserve weights are given but no stage is a preserve stage".into());
+    }
+    let biome_layers: Vec<u32> = generate
+        .iter()
+        .flat_map(|d| &d.stages)
+        .filter_map(|s| match s {
+            og_api::wire::TerrainStage::Biomes(b) => Some(&b.rules),
+            _ => None,
+        })
+        .flatten()
+        .map(|r| r.layer)
+        .collect();
+    let biomes = generate
+        .iter()
+        .flat_map(|d| &d.stages)
+        .any(|s| matches!(s, og_api::wire::TerrainStage::Biomes(_)));
     let albedo_array = input.albedo_array.map(|r| r.id);
     let normal_array = input.normal_array.map(|r| r.id);
     let arrayed = albedo_array.is_some() || normal_array.is_some();
@@ -374,10 +402,10 @@ pub(crate) fn declaration(
     if control.len() > layers.len().div_ceil(4).max(1) {
         return Err("control takes at most one map per four layers".into());
     }
-    if !g.biomes.is_empty() && !control.is_empty() {
+    if biomes && !control.is_empty() {
         return Err("biomes write control; do not also name control images".into());
     }
-    if g.biomes.iter().any(|b| b.layer as usize >= layers.len()) {
+    if biome_layers.iter().any(|&l| l as usize >= layers.len()) {
         return Err("biome.layer must name an existing terrain material layer".into());
     }
     let (lod_spacing, lod_ring) = input.lod.map_or((0.0, 0), |l| {
@@ -388,7 +416,7 @@ pub(crate) fn declaration(
         heightmap,
         heightfield,
         height,
-        generate: processed.then_some(g),
+        generate,
         preserve,
         size: input.size,
         tile: input.tile.unwrap_or(og_render_data::TERRAIN_TILE),
@@ -534,6 +562,7 @@ pub(crate) fn field(
     doc: &TerrainDoc,
     inputs: &std::collections::BTreeMap<String, Vec<u8>>,
     fields: &super::field::Fields,
+    store: &mut dyn og_worldgen::graph::Store,
     stage: &mut dyn FnMut(&str, &[f32]),
 ) -> Result<Field, String> {
     // The control maps, one page each, all of the first's size.
@@ -606,45 +635,43 @@ pub(crate) fn field(
     } else {
         None
     };
-    if let Some(mut g) = doc.generate.clone() {
-        if let Some(base) = &base {
-            g.columns = base.columns;
-            g.rows = base.rows;
-        }
-        let size = size_of(g.columns, g.rows);
-        if let Some(rel) = &doc.preserve {
-            let data = &super::field::get(fields, rel)?.data;
-            if data.dimensions != [g.columns, g.rows, 1] || data.channels != 1 {
-                return Err("preserve field must match terrain columns × rows × 1, one channel; no resampling".into());
-            }
-            g.preserve = data.values.clone();
-        }
-        g.check()?;
-        let made = match base {
+    if let Some(d) = &doc.generate {
+        let heights = match base {
             Some(map) => {
-                let field = super::super::generator::Heightfield {
-                    columns: map.columns,
-                    rows: map.rows,
-                    heights: map.values,
-                };
-                field.validate()?;
-                stage("source", &field.heights);
-                super::terrain_generate::process(&g, size, None, field.heights, stage)
+                if [map.columns, map.rows] != [d.columns, d.rows] {
+                    return Err(format!(
+                        "the source is {} × {} samples: generate.columns × rows is {} × {}",
+                        map.columns, map.rows, d.columns, d.rows
+                    ));
+                }
+                Some(map.values)
             }
-            None => super::terrain_generate::generate(&g, size, doc.height, stage),
+            None => None,
         };
+        let preserve = match &doc.preserve {
+            Some(rel) => {
+                let data = &super::field::get(fields, rel)?.data;
+                if data.dimensions != [d.columns, d.rows, 1] || data.channels != 1 {
+                    return Err("preserve field must match terrain columns × rows × 1, one channel; no resampling".into());
+                }
+                Some(data.values.clone())
+            }
+            None => None,
+        };
+        let made = og_generation::terrain_recipe(d, heights, preserve)?.run(store, stage)?;
+        let size = [d.size.x, d.size.y];
         if made.heights.iter().any(|h| !h.is_finite()) {
             return Err("terrain processing produced non-finite heights; reduce the input magnitude or stage parameters".into());
         }
         // The biomes' pages, then empty ones up to the layers'.
         let control = match made.control {
             Some(mut rgba) => {
-                let page = (g.columns * g.rows * 4) as usize;
+                let page = (d.columns * d.rows * 4) as usize;
                 let pages = doc.layers.len().div_ceil(4).max(rgba.len() / page);
                 rgba.resize(page * pages, 0);
                 Some(og_render_data::TerrainControl {
-                    width: g.columns,
-                    height: g.rows,
+                    width: d.columns,
+                    height: d.rows,
                     rgba: rgba.into(),
                 })
             }
@@ -652,20 +679,20 @@ pub(crate) fn field(
         };
         return edited(
             Field {
-                columns: g.columns,
-                rows: g.rows,
+                columns: d.columns,
+                rows: d.rows,
                 heights: made.heights,
                 control,
-                holes: holes(g.columns, g.rows)?,
+                holes: holes(d.columns, d.rows)?,
                 size,
                 exr: false,
-                generated: Some((g.sea, made.river_length)),
+                generated: Some((d.sea, made.river_length)),
             },
             &doc.edits,
             stage,
         );
     }
-    let map = base.expect("typed source supplies an image, heightfield or noise");
+    let map = base.expect("an ungenerated terrain has a source");
     stage("source", &map.values);
     edited(
         Field {
@@ -952,8 +979,9 @@ pub(crate) fn cook_terrain(
     }
     if let Some(g) = &doc.generate {
         notes.push(format!(
-            "generated: seed {}, {}{} m of rivers",
+            "generated: seed {}, {} stage(s), {}{} m of rivers",
             g.seed,
+            g.stages.len(),
             sea.map_or(String::new(), |s| format!("sea at {s} m, ")),
             river_length.round()
         ));
