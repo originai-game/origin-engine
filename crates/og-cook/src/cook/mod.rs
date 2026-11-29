@@ -437,7 +437,7 @@ pub fn cook_project_with_texture_cache(
     } = authored(root, options, &cook_index, texture_cache, &mut laps)?;
     // Projected scatter needs both resolved mesh operands and the checked
     // TS field snapshot, just like the terrain writer and navmesh baker.
-    scene::expand(&mut sources, &content);
+    scene::expand(root, &mut sources, &content);
     for s in sources.iter_mut().filter(|s| s.kind == &scene::SCENE) {
         s.hash = stage::source_hash(s);
     }

@@ -91,6 +91,9 @@ readonly "layers"?: ((ReadonlyArray<(InputDefinitions["ScatterLayer"])> | (numbe
 /** Copies at given places. */
 readonly "points"?: ((ReadonlyArray<(InputDefinitions["ScatterPoints"])> | (number extends ((InputDefinitions["ScatterPoints"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "project"?: (((InputDefinitions["ContentRef"])) | ((null)));
+/** Surfaces swept along the projected terrain's roads and copies
+laid along them. */
+readonly "roads"?: (((InputDefinitions["ScatterRoads"])) | ((null)));
 /** Without `project`, metres between the flat ground's samples
 (default 1). */
 readonly "spacing"?: ((number) | (null));
@@ -104,6 +107,46 @@ module access and target kinds. A field declares its allowed kinds with
 for source consumers such as parameterized model programs or theme recipes. */
 readonly "ContentRef": ({
 readonly "$ogRef": (string);
+});
+/** Instances laid along a spline: posts, lamps, rocks, kerb stones; with `stretch`, a panel between each two stations (a fence's rails, a wall's run). */
+readonly "ScatterAlong": ({
+/** The chance each is kept. */
+readonly "chance"?: (number);
+/** Which way they face. */
+readonly "facing"?: (InputDefinitions["og.SplineFacing"]);
+/** Distance along the line the first stands at. */
+readonly "from"?: (number);
+/** How far each moves along the line at random (half of it either way). */
+readonly "jitter"?: (number);
+/** Their kind, 0 to 65535. */
+readonly "kind"?: (number);
+/** How far each moves across the line at random (half of it either way). */
+readonly "lateralJitter"?: (number);
+/** How far they lean with the ground: 0 upright, 1 along its normal. */
+readonly "lean"?: (number);
+/** The largest uniform scale. */
+readonly "maxScale"?: (number);
+/** The smallest uniform scale. */
+readonly "minScale"?: (number);
+/** Lateral offsets, right positive: each station lays one at each (none: one on the line). */
+readonly "offsets"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** all (the default), ground (off bridges) or bridge (only on
+bridges, at the road's height). */
+readonly "on"?: (((InputDefinitions["ScatterRoadOn"])) | ((null)));
+/** Stand on the ground; otherwise at the line's heights (a bridge's railing). */
+readonly "onGround"?: (boolean);
+/** The stream's seed: `world.resource(og.Rng)`'s value `.fork("lamps").seed`. */
+readonly "seed"?: (number);
+/** Distance ranges along the line [from, to] laid nothing in. */
+readonly "skip"?: (ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Metres between two along the line. */
+readonly "spacing"?: (number);
+/** A panel's length along its own +Z: each is laid at the middle of two stations, stretched and pitched along their chord. 0: posts. */
+readonly "stretch"?: (number);
+/** Bits every one carries. */
+readonly "tags"?: (number);
+/** Distance along the line they stop at; 0 its end. */
+readonly "to"?: (number);
 });
 /** A band of one of PlaceDesc.fields: 1 from `min` to `max`, falling linearly to 0 over `fade` past either end. */
 readonly "ScatterBand": ({
@@ -203,8 +246,47 @@ readonly "positions": (ReadonlyArray<(number)> | (number extends ((number)) ? Re
 readonly "quaternions"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 readonly "scales"?: ((ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
 });
+readonly "ScatterRoadOn": ("all" | "ground" | "bridge") & (string);
+/** What a scatter lays on the roads its projected terrain's roads
+stages laid: each road's surface as strips of a cross-section, one
+material each, swept along it and draped on the conformed ground
+(one model, `<id>#roads`, an entity `roads` places), and copies
+along each road (lamps, posts, kerb stones) into the scatter's
+instances. The terrain's roads section sets the ground's bed; the
+strips set the surface on it, so make the carriageway as wide as
+the section's `width`. Two roads cross at a junction, so give the
+carriageway a higher `y` than the verges: it stays on top. */
+readonly "ScatterRoads": ({
+/** og.procgen.splineAlong's desc for each road: `kind` is the
+scatter's kind (a draw or collide kind), `seed` forks per road. */
+readonly "along"?: ((ReadonlyArray<(InputDefinitions["ScatterAlong"])> | (number extends ((InputDefinitions["ScatterAlong"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never)) | (null));
+/** Whether the surface casts shadows (default false). */
+readonly "castShadows"?: ((boolean) | (null));
+/** The material library (`file.materials`) the strips name their
+materials from: a material's `tile` is the metres one texture
+covers across and along the road. */
+readonly "materials": (InputDefinitions["ContentRef"]);
+readonly "strips": (ReadonlyArray<(InputDefinitions["ScatterStrip"])> | (number extends ((InputDefinitions["ScatterStrip"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+});
 readonly "ScatterRole": ("draw" | "collide" | "entity") & (string);
 readonly "ScatterShape": ("box" | "sphere" | "capsule" | "cylinder" | "cone") & (string);
+/** One strip of a road's cross-section and its material. */
+readonly "ScatterStrip": ({
+/** Metres a point stands above the ground, against z-fighting
+(default 0.03). */
+readonly "lift"?: ((number) | (null));
+/** A material of the library, by name. */
+readonly "material": (string);
+/** Lay it again mirrored across the centre line (a verge either
+side). */
+readonly "mirror"?: ((boolean) | (null));
+/** Where along the road it is laid (default all). */
+readonly "on"?: (((InputDefinitions["ScatterRoadOn"])) | ((null)));
+/** Its points, left to right seen along the road: metres right of
+the centre line and up from the ground (a point given twice is
+a hard edge, a kerb's face). */
+readonly "profile": (ReadonlyArray<(ReadonlyArray<(number)> & { readonly length: 2 })> | (number extends ((ReadonlyArray<(number)> & { readonly length: 2 })) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+});
 readonly "ScatterTarget": ((({
 readonly "asset": (InputDefinitions["ContentRef"]);
 readonly "kind": ("model") & (string);
@@ -273,6 +355,45 @@ readonly "seed"?: (number);
 /** Bits every one of its instances carries. */
 readonly "tags"?: (number);
 });
+/** Instances laid along a spline: posts, lamps, rocks, kerb stones; with `stretch`, a panel between each two stations (a fence's rails, a wall's run). */
+readonly "og.SplineAlongDesc": ({
+/** The chance each is kept. */
+readonly "chance"?: (number);
+/** Which way they face. */
+readonly "facing"?: (InputDefinitions["og.SplineFacing"]);
+/** Distance along the line the first stands at. */
+readonly "from"?: (number);
+/** How far each moves along the line at random (half of it either way). */
+readonly "jitter"?: (number);
+/** Their kind, 0 to 65535. */
+readonly "kind"?: (number);
+/** How far each moves across the line at random (half of it either way). */
+readonly "lateralJitter"?: (number);
+/** How far they lean with the ground: 0 upright, 1 along its normal. */
+readonly "lean"?: (number);
+/** The largest uniform scale. */
+readonly "maxScale"?: (number);
+/** The smallest uniform scale. */
+readonly "minScale"?: (number);
+/** Lateral offsets, right positive: each station lays one at each (none: one on the line). */
+readonly "offsets"?: (ReadonlyArray<(number)> | (number extends ((number)) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Stand on the ground; otherwise at the line's heights (a bridge's railing). */
+readonly "onGround"?: (boolean);
+/** The stream's seed: `world.resource(og.Rng)`'s value `.fork("lamps").seed`. */
+readonly "seed"?: (number);
+/** Distance ranges along the line [from, to] laid nothing in. */
+readonly "skip"?: (ReadonlyArray<(InputDefinitions["og.Vector2"])> | (number extends ((InputDefinitions["og.Vector2"])) ? Readonly<Int8Array | Uint8Array | Uint8ClampedArray | Int16Array | Uint16Array | Int32Array | Uint32Array | Float32Array | Float64Array> : never));
+/** Metres between two along the line. */
+readonly "spacing"?: (number);
+/** A panel's length along its own +Z: each is laid at the middle of two stations, stretched and pitched along their chord. 0: posts. */
+readonly "stretch"?: (number);
+/** Bits every one carries. */
+readonly "tags"?: (number);
+/** Distance along the line they stop at; 0 its end. */
+readonly "to"?: (number);
+});
+/** Which way an instance laid along a spline faces (its +Z). */
+readonly "og.SplineFacing": ("along" | "outward" | "inward" | "random") & (string);
 /** A 2D vector, as three.js Vector2. */
 readonly "og.Vector2": ({
 /** The x component. */

@@ -548,6 +548,12 @@ pub(crate) fn sources(
                     gpu.filter(|(_, l)| l.1.gpu == Some(true))
                         .map(|(n, _)| (scene::density_output(n), "texture".into()))
                         .chain([(scene::INSTANCES.into(), "instances".into())])
+                        .chain(
+                            input
+                                .roads
+                                .is_some()
+                                .then(|| (scene::ROADS.into(), "model".into())),
+                        )
                         .collect()
                 } else {
                     BTreeMap::new()

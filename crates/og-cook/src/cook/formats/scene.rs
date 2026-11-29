@@ -11,8 +11,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 mod input;
+mod roads;
 mod scatter;
 pub use input::{Document, SourceSite};
+pub(crate) use roads::ROADS;
 pub(crate) use scatter::{GpuLayer, INSTANCES, density_output, expand, placement};
 
 /// Direct placements plus those inherited from every reached prefab.

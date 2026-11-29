@@ -942,16 +942,30 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
     if line.stations.len() < 2 || to <= from {
         return Ok(Mesh::default());
     }
+    // A draped ribbon lies on the ground between its points too: its
+    // points and stations are no further apart than half the ground's
+    // spacing, so the ground's own slopes and bumps never cross it.
+    let step = ground
+        .filter(|_| r.drape)
+        .map(|g| g.lattice.spacing[0].min(g.lattice.spacing[1]) / 2.0);
     let mut stations = vec![line.at(from)];
-    stations.extend(
-        line.stations
-            .iter()
-            .filter(|s| s.distance > from && s.distance < to)
-            .copied(),
-    );
-    stations.push(line.at(to));
+    for s in line
+        .stations
+        .iter()
+        .filter(|s| s.distance > from && s.distance < to)
+        .chain([&line.at(to)])
+    {
+        if let Some(step) = step {
+            let last = stations.last().expect("the first station").distance;
+            let parts = ((s.distance - last) / step).ceil().max(1.0) as usize;
+            stations.extend(
+                (1..parts).map(|k| line.at(last + (s.distance - last) * k as f64 / parts as f64)),
+            );
+        }
+        stations.push(*s);
+    }
     let n = stations.len();
-    let u: Vec<f32> = if r.u.is_empty() {
+    let given: Vec<f32> = if r.u.is_empty() {
         let mut acc = 0.0f32;
         (0..m)
             .map(|j| {
@@ -965,6 +979,25 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
     } else {
         r.u.clone()
     };
+    // The profile, its faces split across at the same step.
+    // Widths scale the section across, so split it at the widest.
+    let widest = r.widths.iter().map(|w| w[1]).fold(1.0f64, f64::max);
+    let mut profile = vec![r.profile[0]];
+    let mut u = vec![given[0]];
+    for j in 1..m {
+        let (a, b) = (r.profile[j - 1], r.profile[j]);
+        let parts = step.map_or(1, |step| {
+            (f64::from((b[0] - a[0]).abs()) * widest / step)
+                .ceil()
+                .max(1.0) as usize
+        });
+        for k in 1..=parts {
+            let t = k as f32 / parts as f32;
+            profile.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            u.push(given[j - 1] + (given[j] - given[j - 1]) * t);
+        }
+    }
+    let m = profile.len();
     let mut p = Vec::with_capacity(n * m);
     let mut mesh = Mesh::default();
     for s in &stations {
@@ -980,7 +1013,7 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
         } else {
             keyed(&r.widths, s.distance)
         };
-        for (j, q) in r.profile.iter().enumerate() {
+        for (j, q) in profile.iter().enumerate() {
             let across = f64::from(q[0]) * scale;
             let (x, z) = (s.at[0] + right[0] * across, s.at[2] + right[1] * across);
             let y = match ground
@@ -994,7 +1027,7 @@ pub fn ribbon(line: &Line, r: &Ribbon, ground: Option<Ground>) -> Result<Mesh, S
             mesh.uvs.extend([u[j], v]);
         }
     }
-    let same = |a: usize, b: usize| r.profile[a] == r.profile[b];
+    let same = |a: usize, b: usize| profile[a] == profile[b];
     for i in 0..n {
         let (i0, i1) = (i.saturating_sub(1), (i + 1).min(n - 1));
         for j in 0..m {

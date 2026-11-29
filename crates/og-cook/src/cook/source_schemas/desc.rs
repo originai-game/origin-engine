@@ -52,6 +52,7 @@ idl_types!(
     PlaceLayer,
     CurveDesc,
     MirrorAxis,
+    SplineAlongDesc,
 );
 
 /// The fields a cook struct supplies in place of an IDL desc's, by their

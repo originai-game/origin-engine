@@ -14,7 +14,7 @@ use crate::cook::{
         ScatterCollider, ScatterField, ScatterInput, ScatterLayer, ScatterRole, ScatterShape,
         ScatterTarget,
     },
-    systems::terrain,
+    systems::{district, terrain},
 };
 use glam::{Quat, Vec2, Vec3};
 use og_api::wire;
@@ -646,6 +646,19 @@ pub(crate) fn placement(s: &Source, graph: &Graph) -> Result<Placement, String> 
             }
         }
     }
+    // Copies along the projected terrain's roads.
+    if let Some(roads) = &input.roads {
+        let f = surface.ok_or("scatter roads need project")?;
+        let check = |k: u32| match kind_of(k, "roads.along")? {
+            ScatterRole::Entity => Err(format!(
+                "scatter roads.along: kind {k} is an entity kind; along lays draw and collide kinds"
+            )),
+            _ => Ok(()),
+        };
+        out.set
+            .instances
+            .extend(super::roads::along(f, roads, &check)?);
+    }
     Ok(out)
 }
 
@@ -792,7 +805,12 @@ fn collider(c: &ScatterCollider) -> serde_json::Value {
     v
 }
 
-fn make(s: &Source, graph: &Graph) -> Result<Document, String> {
+fn make(
+    root: &std::path::Path,
+    s: &Source,
+    graph: &Graph,
+    libraries: &Result<district::Libraries, String>,
+) -> Result<(Document, Option<Source>), String> {
     let input: ScatterInput = s.input()?;
     let placed = placement(s, graph)?;
     if let Some(i) = placed.outside.first() {
@@ -926,12 +944,58 @@ fn make(s: &Source, graph: &Graph) -> Result<Document, String> {
             }
         }
     }
+    // The road surfaces: one model, drawn by an entity at the scatter's
+    // (the terrain's) frame.
+    let mut model = None;
+    if let Some(roads) = &input.roads {
+        let field = input
+            .project
+            .as_ref()
+            .map(|r| terrain::get(s, &graph.outputs[&r.id].asset)?.surface())
+            .transpose()?
+            .ok_or("scatter roads need project")?;
+        let (libraries, generated) = libraries.as_ref().map_err(Clone::clone)?;
+        let library = libraries
+            .get(&graph.outputs[&roads.materials.id].asset)
+            .ok_or_else(|| {
+                format!(
+                    "scatter roads: `{}` is not a material library content ID",
+                    roads.materials.id
+                )
+            })?;
+        let rel = format!("{}#{}", s.rel, super::roads::ROADS);
+        let (glb, images) = super::roads::surface(field, roads, &rel, library, generated)?;
+        let mut source = Source::made(root, rel.clone(), &crate::cook::model::MODEL, glb);
+        let read = |file: &str| {
+            images
+                .get(file)
+                .cloned()
+                .ok_or_else(|| format!("{file}: not a map of the road materials"))
+        };
+        source.gltf = Some(crate::cook::model::load_with(&source.bytes, &read)?);
+        source.settings.files = images;
+        model = Some(source);
+        doc.scene.entities.push(
+            serde_json::from_value(json!({
+                "name": "roads",
+                "model": {"$ogRef": rel},
+                "static": true,
+                "components": {
+                    "og.Transform": {"position": [0, 0, 0], "quaternion": [0, 0, 0, 1], "scale": [1, 1, 1]},
+                    "og.Model": {"castShadow": roads.cast_shadows.unwrap_or(false)},
+                },
+            }))
+            .map_err(|e| e.to_string())?,
+        );
+    }
     doc.instances = Some(std::sync::Arc::new(placed.set.encode()));
-    Ok(doc)
+    Ok((doc, model))
 }
 
-pub(crate) fn expand(sources: &mut [Source], graph: &Graph) {
-    for source in sources {
+pub(crate) fn expand(root: &std::path::Path, sources: &mut Vec<Source>, graph: &Graph) {
+    let libraries = district::libraries(sources);
+    let mut models = Vec::new();
+    for source in sources.iter_mut() {
         if source.scene.as_ref().is_none()
             || graph
                 .nodes
@@ -941,9 +1005,16 @@ pub(crate) fn expand(sources: &mut [Source], graph: &Graph) {
         {
             continue;
         }
-        match make(source, graph) {
-            Ok(doc) => source.scene = Some(std::sync::Arc::new(doc)),
+        match make(root, source, graph, &libraries) {
+            Ok((doc, model)) => {
+                source.scene = Some(std::sync::Arc::new(doc));
+                models.extend(model);
+            }
             Err(error) => source.error = Some(error),
         }
+    }
+    for mut m in models {
+        m.hash = crate::cook::pipeline::stage::source_hash(&m);
+        sources.push(m);
     }
 }
