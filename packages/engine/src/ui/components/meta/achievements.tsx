@@ -61,7 +61,7 @@ export function Achievements(props: AchievementsProps) {
                     <Icon class="size-6" name={a().hidden && a().state !== 'unlocked' ? 'lock' : a().icon} />
                   </View>
                 </View>
-                <View class="grow shrink basis-0 gap-0.5 group-data-claimed/row:opacity-muted">
+                <View class="grow shrink basis-0 gap-0.5">
                   <Text class={`text-fg text-start font-bold text-lg m-0 group-data-state-locked/row:text-fg-muted`}>
                     {a().hidden && a().state !== 'unlocked' ? t("general.achievements.hidden") : a().name}
                   </Text>
@@ -94,7 +94,7 @@ export function Achievements(props: AchievementsProps) {
                   </View>
                 </View>
                 <Show when={a().rarity}>
-                  <View class={`group/rarity min-w-24 items-end text-end m-0 group-data-claimed/row:opacity-muted compact:flex-row compact:items-baseline compact:w-full compact:gap-x-1 compact:pl-15`} role="group" label={t("general.achievements.rarity", { percent: a().rarity })} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'}>
+                  <View class={`group/rarity min-w-24 items-end text-end m-0 compact:flex-row compact:items-baseline compact:w-full compact:gap-x-1 compact:pl-15`} role="group" label={t("general.achievements.rarity", { percent: a().rarity })} data-tier-epic={(a().tier) === 'epic'} data-tier-legendary={(a().tier) === 'legendary'} data-tier-rare={(a().tier) === 'rare'}>
                     <Text class="whitespace-nowrap text-xl font-bold tabular-nums text-fg group-data-tier-legendary/rarity:text-gold">
                       {a().rarity}
                     </Text>

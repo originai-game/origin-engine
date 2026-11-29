@@ -37,13 +37,13 @@ export function RpgCompanions(props: RpgCompanionsProps) {
       <For each={props.members ?? []} key={(m) => m.id}>
         {(m) => (
         <View
-          class={`group/member flex-row gap-x-2.5 items-center min-w-0 compact:flex-col compact:items-stretch compact:gap-y-0.75 data-fallen:opacity-muted`}
+          class={`group/member flex-row gap-x-2.5 items-center min-w-0 compact:flex-col compact:items-stretch compact:gap-y-0.75`}
           role="group"
           label={m().fallen ? t("rpg.companions.member", { name: m().name, state: t("rpg.companions.fallen") }) : m().name}
           data-fallen={m().fallen}
           data-low={isLow(props, m())}
         >
-          <View class={`shrink-0 self-center compact:hidden`}>
+          <View class={`shrink-0 self-center compact:hidden group-data-fallen/member:grayscale`}>
             <HudPortrait portrait={m().portrait} dimmed={m().fallen} />
           </View>
           <View class={`flex-1 min-w-0 flex-col gap-y-1`}>
@@ -57,7 +57,9 @@ export function RpgCompanions(props: RpgCompanionsProps) {
                 </Text>
               </Show>
             </View>
-            <HudBar value={m().health} max={m().healthMax} ghost={m().ghost} low={isLow(props, m())} />
+            <View class={`group-data-fallen/member:grayscale`}>
+              <HudBar value={m().health} max={m().healthMax} ghost={m().ghost} low={isLow(props, m())} />
+            </View>
             <Show when={m().manaMax > 0 && !m().fallen}>
               <HudBar value={m().mana} max={m().manaMax} kind="mana" />
             </Show>

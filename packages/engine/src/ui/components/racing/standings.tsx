@@ -48,7 +48,7 @@ export function RacingStandings(props: RacingStandingsProps) {
             <For each={rows()} key={(r) => r.id}>
               {(r, i) => (
                 <View
-                  class={`group/srow flex-row items-center gap-x-2 w-full min-w-0 pr-3 bg-glass rounded-card data-off:hidden data-retired:opacity-muted data-player:bg-hud-accent compact:gap-x-1.5 compact:pr-2 compact:hidden compact:data-on:flex compact:group-data-fallback/standings:data-top:flex`}
+                  class={`group/srow flex-row items-center gap-x-2 w-full min-w-0 pr-3 bg-glass rounded-card data-off:hidden data-player:bg-hud-accent compact:gap-x-1.5 compact:pr-2 compact:hidden compact:data-on:flex compact:group-data-fallback/standings:data-top:flex`}
                   role="listitem"
                   label={r().name}
                   current={r().player}
@@ -62,10 +62,10 @@ export function RacingStandings(props: RacingStandingsProps) {
                     {formatNumber(r().position)}
                   </Text>
                   <View
-                    class={`shrink-0 w-1.25 h-5 bg-sheen compact:h-3.5`}
+                    class={`shrink-0 w-1.25 h-5 bg-sheen compact:h-3.5 group-data-retired/srow:grayscale`}
                     style={{ backgroundColor: r().color || undefined }}
                   />
-                  <Text class={`flex-1 min-w-0 text-reading font-semibold whitespace-nowrap overflow-hidden text-fg group-data-player/srow:text-hud-accent-fg compact:text-caption`}>{r().name}</Text>
+                  <Text class={`flex-1 min-w-0 text-reading font-semibold whitespace-nowrap overflow-hidden text-fg group-data-retired/srow:text-fg-muted group-data-player/srow:text-hud-accent-fg compact:text-caption`}>{r().name}</Text>
                   <Show when={r().state !== "racing"}>
                     <Text
                       class={`shrink-0 py-0 px-1.25 text-xs font-bold tracking-label uppercase whitespace-nowrap data-pitting:text-gold data-retired:text-foe-ink ${packClass("Chip", "frame")}`}

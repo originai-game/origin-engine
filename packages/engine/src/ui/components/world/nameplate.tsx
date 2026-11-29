@@ -115,7 +115,7 @@ export function Nameplate(props: NameplateProps) {
               </View>
             </Show>
           }>
-            <View class="shrink-0 flex-row items-center justify-center h-4 min-w-4.75 px-1 rounded-control bg-raised-pressed group-data-elite:bg-gold group-data-elite:text-gold-fg group-data-dead:opacity-dim" label={t("world.nameplate.level", { level: level() })}>
+            <View class="shrink-0 flex-row items-center justify-center h-4 min-w-4.75 px-1 rounded-control bg-raised-pressed group-data-elite:bg-gold group-data-elite:text-gold-fg group-data-dead:grayscale" label={t("world.nameplate.level", { level: level() })}>
               <Text class="text-2xs leading-none font-bold tabular-nums">{level()}</Text>
             </View>
           </Show>

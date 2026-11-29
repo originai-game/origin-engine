@@ -107,10 +107,10 @@ export function RpgLoot(props: RpgLootProps) {
                 </View>
                 <View class="grow shrink basis-0 min-w-0 gap-0.5">
                   <View class="flex-row items-baseline gap-2 min-w-0">
-                    <Text class={`grow shrink basis-0 min-w-0 text-fg group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic line-clamp-2 m-0 overflow-hidden group-data-not-available/row:opacity-dim`} label={item().name}>
+                    <Text class={`grow shrink basis-0 min-w-0 text-fg group-data-tier-uncommon/row:text-uncommon group-data-tier-rare/row:text-rare group-data-tier-epic/row:text-epic group-data-tier-legendary/row:text-legendary group-data-tier-mythic/row:text-mythic line-clamp-2 m-0 overflow-hidden group-data-not-available/row:text-fg-subtle`} label={item().name}>
                       {item().name}
                     </Text>
-                    <Text class="tabular-nums text-fg whitespace-nowrap font-bold group-data-not-available/row:opacity-dim">
+                    <Text class="tabular-nums text-fg whitespace-nowrap font-bold group-data-not-available/row:text-fg-subtle">
                       {t("rpg.loot.count", { count: formatNumber(item().count) })}
                     </Text>
                   </View>

@@ -1,0 +1,16 @@
+{
+  "simulation": "unchanged",
+  "breaking": [
+    {
+      "member": "ui built-in components: a dimmed state's words",
+      "change": "A state that greys an entry out no longer fades its words with opacity, which read 2.1 to 4.4:1 on a light row: RpgLoot's unavailable items, IdlePurchases' locked upgrades and DailyQuests' claimed quests step their words to `text-fg-subtle` and keep fading their picture; Achievements' claimed achievements keep their words and fade their badge; a fallen companion (RpgCompanions) and a downed squadmate (ShooterSquad) grey their portrait and bars, a retired driver (RacingStandings) greys their colour stripe and steps their name to `text-fg-muted`, and a dead foe's level (Nameplate) turns grey (`grayscale`), instead of fading the whole entry, so the red FALLEN, DOWN and RET tags keep their colour; ObjectiveTracker's done objectives read as its other rows.",
+      "fix": "Nothing to change in a game.",
+      "find": [
+        "RpgLoot",
+        "IdlePurchases",
+        "DailyQuests",
+        "Achievements"
+      ]
+    }
+  ]
+}

@@ -59,19 +59,19 @@ export function DailyQuests(props: DailyQuestsProps) {
                         <Icon class="size-6" name={q().state === 'claimed' ? 'check' : q().icon} />
                       </View>
                     </View>
-                    <View class="grow shrink basis-0 gap-1 group-data-state-claimed/row:opacity-muted">
-                      <Text class={`text-fg text-start font-semibold text-lg m-0`}>
+                    <View class="grow shrink basis-0 gap-1">
+                      <Text class={`text-fg text-start font-semibold text-lg m-0 group-data-state-claimed/row:text-fg-subtle`}>
                         {q().name}
                       </Text>
                       <View class="group/progress flex-row items-center w-full gap-1" data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
-                        <ProgressBar class="bg-layer-3" value={q().progress} valueText={q().progressText} tone={q().state === 'claimed' ? 'success' : ''} />
-                        <Text class="shrink-0 whitespace-nowrap font-bold tabular-nums text-fg group-data-state-done/progress:text-gold">
+                        <ProgressBar class="bg-layer-3 group-data-state-claimed/row:opacity-muted" value={q().progress} valueText={q().progressText} tone={q().state === 'claimed' ? 'success' : ''} />
+                        <Text class="shrink-0 whitespace-nowrap font-bold tabular-nums text-fg group-data-state-done/progress:text-gold group-data-state-claimed/row:text-fg-subtle">
                           {q().progressText}
                         </Text>
                       </View>
                     </View>
                     <View class="flex-row items-center max-w-9/20 gap-1 compact:max-w-full compact:w-full compact:justify-between">
-                      <View class={`text-fg min-w-22.5 max-w-full min-h-16 items-center justify-center bg-layer-3 rounded-card py-0.5 px-2 gap-0 compact:flex-row compact:gap-x-1 compact:min-h-0 compact:py-0.5 compact:px-3 data-state-done:text-gold data-state-done:bg-transparent group-data-state-claimed/row:opacity-muted`} label={t("general.quests.reward", { reward: q().reward })} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
+                      <View class={`text-fg min-w-22.5 max-w-full min-h-16 items-center justify-center bg-layer-3 rounded-card py-0.5 px-2 gap-0 compact:flex-row compact:gap-x-1 compact:min-h-0 compact:py-0.5 compact:px-3 data-state-done:text-gold data-state-done:bg-transparent group-data-state-claimed/row:text-fg-subtle`} label={t("general.quests.reward", { reward: q().reward })} data-state-claimed={(q().state) === 'claimed'} data-state-done={(q().state) === 'done'}>
                         <Icon class="size-6" name={q().rewardIcon} />
                         <Text class="text-center text-xl font-bold tabular-nums">{q().reward}</Text>
                       </View>

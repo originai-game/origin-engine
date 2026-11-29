@@ -51,13 +51,13 @@ export function ShooterSquad(props: ShooterSquadProps) {
           const cells = () => ((props.segment ?? 25) > 0 ? Math.floor((m().shieldMax ?? 0) / (props.segment ?? 25)) : 1);
           return (
             <View
-              class={`flex-1 flex-col gap-y-1 min-w-0 opacity-100 data-down:opacity-muted`}
+              class={`group/mate flex-1 flex-col gap-y-1 min-w-0`}
               role="group"
               label={m().status ? t("shooter.squad.mate", { name: m().name, status: m().status }) : m().name}
               data-down={down()}
             >
               <View class="flex-row items-baseline gap-x-2.5 min-w-0">
-                <View class="shrink-0 self-center size-10 compact:size-7 rounded-card bg-linear-to-b from-rim-strong via-rim to-rim-soft">
+                <View class="shrink-0 self-center size-10 compact:size-7 group-data-down/mate:grayscale rounded-card bg-linear-to-b from-rim-strong via-rim to-rim-soft">
                   <View class="absolute inset-0.5 rounded-block overflow-hidden bg-plate-hi">
                     <Show when={(m().portrait ?? 0) > 0} fallback={
                       <View class="size-full flex-row items-center justify-center">
@@ -81,7 +81,7 @@ export function ShooterSquad(props: ShooterSquadProps) {
                 </View>
               </View>
               <Show when={(m().shieldMax ?? 0) > 0}>
-                <View class="relative self-center w-full h-1.5 compact:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim">
+                <View class="relative self-center w-full h-1.5 compact:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale">
                   <View class={`absolute left-0 top-0 h-full bg-ally shadow-glow shadow-ally ${packClass("Bar", "fill")}`} style={{ width: `${shieldShare() * 100}%` }}>
                     <View class="absolute left-0 right-0 top-0 h-21/50 bg-linear-to-b from-sheen to-transparent to-42%" />
                   </View>
@@ -93,7 +93,7 @@ export function ShooterSquad(props: ShooterSquadProps) {
                 </View>
               </Show>
               <View
-                class="relative self-center w-full h-1.5 compact:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim"
+                class="relative self-center w-full h-1.5 compact:h-1 overflow-hidden -skew-x-22 bg-track shadow-plate ring ring-rim group-data-down/mate:grayscale"
                 role="meter"
                 label={t("shooter.vitals.health")}
                 valueMin={0}

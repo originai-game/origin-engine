@@ -62,9 +62,9 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                   <View class={`justify-center items-center gap-2 size-12 group-data-locked/row:opacity-dim compact:size-10 ${packClass("Slot", "frame")}`}>
                     <Icon class="size-16/25" name={u().locked ? 'lock' : u().icon} />
                   </View>
-                  <View class="grow shrink basis-0 gap-0.5 compact:grow compact:shrink compact:basis-0 group-data-locked/row:opacity-dim">
+                  <View class="grow shrink basis-0 gap-0.5 compact:grow compact:shrink compact:basis-0">
                     <View class="flex-row items-center w-full gap-2">
-                      <Text class={`text-fg shrink text-start whitespace-nowrap text-ellipsis text-base font-semibold overflow-hidden`}>
+                      <Text class={`text-fg shrink text-start whitespace-nowrap text-ellipsis text-base font-semibold overflow-hidden group-data-locked/row:text-fg-subtle`}>
                         {u().name}
                       </Text>
                       <Show when={u().level > 0}>
@@ -73,7 +73,7 @@ export function IdlePurchases(props: IdlePurchasesProps) {
                         </Text>
                       </Show>
                     </View>
-                    <Text class={`text-caption text-fg-muted text-start m-0`}>
+                    <Text class={`text-caption text-fg-muted text-start m-0 group-data-locked/row:text-fg-subtle`}>
                       {u().effect}
                     </Text>
                   </View>
