@@ -17,6 +17,7 @@ pub(super) mod needs;
 pub(super) mod options;
 pub(super) mod output;
 pub(super) mod plan;
+pub mod preview;
 pub(super) mod provided;
 pub(super) mod report;
 pub(super) mod scan;

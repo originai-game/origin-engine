@@ -1,0 +1,8 @@
+{
+  "added": [
+    {
+      "member": "og gen preview",
+      "summary": "Makes a file.terrain stage by stage as the cook does, without a GPU, the game or a cook, and writes hillshade, height (with contours), slope, layer-share and projected scatter-density PNGs, a labelled sheet.png and preview.json: per stage its time, height range and mean, volume, slopes (mean, p50, p90, max, flat and steep shares) and change from the stage before; layer coverage; scatter points per hectare. --stage NAME|all adds each stage's own hillshade and change images. Also exposed as the MCP tool gen_preview, which returns the report and the sheet as an image."
+    }
+  ]
+}

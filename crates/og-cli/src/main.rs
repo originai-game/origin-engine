@@ -10,9 +10,9 @@
 mod commands;
 use commands::{
     api, assets, bake_lightmaps, bake_probes, bake_projection, bundle, cache, check, compare, cook,
-    cost, create, dev, doctor, explore, export, flow, frame, i18n, materials, mcp, migrate, model,
-    prefab, probe, render, replay, run, script, serve_relay, session, sfx, source, sprite, style,
-    test, ui, upgrade, vfx_import, vfx_preview, video, world_server,
+    cost, create, dev, doctor, explore, export, flow, frame, gen_preview, i18n, materials, mcp,
+    migrate, model, prefab, probe, render, replay, run, script, serve_relay, session, sfx, source,
+    sprite, style, test, ui, upgrade, vfx_import, vfx_preview, video, world_server,
 };
 mod api_lookup;
 mod author_types;
@@ -151,8 +151,8 @@ commands:
                       --raw prints the whole answer frame
   mcp                 serve the og tool over MCP on stdio: probe, run_logs, run, test, check, cook,
                       build, create, explore, replay, ui, style, model, assets, prefab, doctor,
-                      render, compare, frame, cost, vfx, sfx, sprite, materials, i18n, flow,
-                      font, add, set, api_find, api_show and api_list, with the same JSON as the commands
+                      render, compare, frame, cost, vfx, sfx, sprite, materials, gen_preview, i18n,
+                      flow, font, add, set, api_find, api_show and api_list, with the same JSON as the commands
   dev [project] [--port P] [--exit-after N] [--json] [--engine]
                       watch src/ and assets/, rebuild and re-cook, hot-reload through the probe,
                       report each reload against the 300 ms budget and type-check each src/ change
@@ -231,6 +231,13 @@ commands:
                       the procedural sound presets (coin, jump, hit, click, ...): list them,
                       write one as an asset the cook synthesises (or render it to a WAV),
                       or write the whole library
+  gen preview <terrain> [project] [--stage NAME|all] [--out DIR] [--json]
+                      a generated terrain made stage by stage as the cook makes it, without a
+                      GPU or the game: hillshade, height with contours, slope, layer shares
+                      and scatter density PNGs, a labelled sheet.png, and preview.json with
+                      per-stage time, heights, volume, change and slopes (default out:
+                      og-out/gen-preview/<id>/); --stage adds that stage's own hillshade and
+                      change images (all: every stage)
   materials brief <library.ts> [--json]
   materials make <library.ts> [--json]
                       a material library's maps from images an image model draws: list the
@@ -568,6 +575,7 @@ fn main() -> ExitCode {
         ["vfx", "import", rest @ ..] => vfx_import::run(rest),
         ["vfx", "preview", rest @ ..] => vfx_preview::run(rest),
         ["frame", rest @ ..] => frame::run(rest),
+        ["gen", rest @ ..] => gen_preview::run(rest),
         [] => {
             eprint!("{USAGE}");
             ExitCode::from(2)

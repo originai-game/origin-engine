@@ -20,6 +20,7 @@ pub(super) mod explore;
 pub(super) mod export;
 pub(super) mod flow;
 pub(super) mod frame;
+pub(super) mod gen_preview;
 pub(super) mod i18n;
 pub(super) mod materials;
 pub(super) mod mcp;

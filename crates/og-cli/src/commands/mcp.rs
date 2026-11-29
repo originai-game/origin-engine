@@ -24,6 +24,7 @@
 use serde_json::{Map, Value, json};
 use std::collections::VecDeque;
 use std::io::{BufRead, Read, Write};
+use std::path::Path;
 use std::process::{Child, Command, ExitCode, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -129,7 +130,7 @@ impl Server {
                         "protocolVersion": version,
                         "capabilities": { "tools": {} },
                         "serverInfo": { "name": "og", "version": env!("CARGO_PKG_VERSION") },
-                        "instructions": "The Origin Engine tool. `api_list`, `api_find` and `api_show` query API members, checked file inputs and UI components (`api_show og.physics.castRay`, `api_show file:terrain`, `api_show Button`); `create`, `add`, `set`, `check`, `build`, `run`, `test`, `explore`, `replay`, `render`, `compare`, `frame`, `cost`, `ui`, `style`, `model`, `vfx`, `sfx`, `sprite`, `materials`, `i18n`, `flow`, `font`, `assets`, `prefab` and `doctor` operate the project; `probe` and `run_logs` inspect a running game (`api_show probe` lists the members). Run, test, dev and build prepare assets incrementally. Cook is for platform tooling, CI and troubleshooting.",
+                        "instructions": "The Origin Engine tool. `api_list`, `api_find` and `api_show` query API members, checked file inputs and UI components (`api_show og.physics.castRay`, `api_show file:terrain`, `api_show Button`); `create`, `add`, `set`, `check`, `build`, `run`, `test`, `explore`, `replay`, `render`, `compare`, `frame`, `cost`, `ui`, `style`, `model`, `vfx`, `sfx`, `sprite`, `materials`, `gen_preview`, `i18n`, `flow`, `font`, `assets`, `prefab` and `doctor` operate the project; `probe` and `run_logs` inspect a running game (`api_show probe` lists the members). Run, test, dev and build prepare assets incrementally. Cook is for platform tooling, CI and troubleshooting.",
                     }),
                 )
             }
@@ -173,6 +174,18 @@ impl Server {
         };
         match name {
             "probe" => return Ok(probe(a)),
+            "gen_preview" => {
+                let terrain = a
+                    .get("terrain")
+                    .and_then(Value::as_str)
+                    .ok_or("gen_preview: terrain is a file.terrain content ID or .ts path")?;
+                args.extend(["gen".into(), "preview".into(), terrain.into()]);
+                project(&mut args);
+                push(&mut args, "--stage", "stage");
+                push(&mut args, "--out", "out");
+                args.push("--json".into());
+                return Ok(gen_preview(&args));
+            }
             "run_logs" => return Ok(self.run_logs(a)),
             "api_find" => {
                 let words = a
@@ -797,6 +810,48 @@ fn og(args: &[String]) -> Value {
     json!({ "content": content, "isError": !out.status.success() })
 }
 
+/// `og gen preview --json` (`args`): its report, and its contact sheet
+/// as an image block so a client sees the terrain without opening files.
+fn gen_preview(args: &[String]) -> Value {
+    let mut r = og(args);
+    if r["isError"] == true {
+        return r;
+    }
+    let text = r["content"][0]["text"].as_str().unwrap_or("").to_owned();
+    let Ok(report) = serde_json::from_str::<Value>(&text) else {
+        return r;
+    };
+    if let Some(out) = report["out"].as_str()
+        && let Ok(png) = std::fs::read(Path::new(out).join("sheet.png"))
+    {
+        r["content"]
+            .as_array_mut()
+            .expect("content")
+            .push(json!({ "type": "image", "data": base64(&png), "mimeType": "image/png" }));
+    }
+    r["structuredContent"] = report;
+    r
+}
+
+/// Standard base64 with padding.
+fn base64(bytes: &[u8]) -> String {
+    const A: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for c in bytes.chunks(3) {
+        let n = (u32::from(c[0]) << 16)
+            | (u32::from(*c.get(1).unwrap_or(&0)) << 8)
+            | u32::from(*c.get(2).unwrap_or(&0));
+        for k in 0..4 {
+            out.push(if k <= c.len() {
+                A[(n >> (18 - 6 * k) & 63) as usize] as char
+            } else {
+                '='
+            });
+        }
+    }
+    out
+}
+
 fn exe() -> std::path::PathBuf {
     std::env::current_exe().unwrap_or_else(|_| "og".into())
 }
@@ -899,6 +954,17 @@ fn tools() -> Value {
                 "report": b("Include slowest assets report."), "args": args,
             }),
             &[],
+        ),
+        tool(
+            "gen_preview",
+            "`og gen preview --json`: a generated terrain made stage by stage as the cook makes it, without a GPU or the game. Writes hillshade, height (contours), slope, layer-share and scatter-density PNGs, a labelled sheet.png and preview.json (per stage: ms, height min/max/mean, volume, slope mean/p50/p90/max, flat and steep shares, change from the stage before; layer coverage; scatter points per hectare). Returns the report and the sheet as an image.",
+            json!({
+                "terrain": s("The file.terrain content ID or its content .ts path."),
+                "project": project,
+                "stage": s("Also draw this stage's own hillshade and change images (`all`: every stage)."),
+                "out": s("Output directory (default og-out/gen-preview/<id>/)."),
+            }),
+            &["terrain"],
         ),
         tool(
             "build",

@@ -1,0 +1,698 @@
+//! A generated terrain seen without a GPU or a game: `og gen preview`.
+//!
+//! The terrain is made as the cook makes it, from the project's checked
+//! content (only its closure and the scatters' are evaluated; nothing is
+//! cooked or written), and each stage that ran is measured as it finishes:
+//! its time, heights, volume, change from the stage before and slopes.
+//! The surface the cook would write is drawn as images an agent reads to
+//! judge it: hillshade, shaded height with contours, slope, the layers'
+//! shares and the density of the scatters projected onto it.
+//!
+//! The generator is reached only through [`terrain::Prepared::staged`],
+//! a named heights snapshot per stage, so a stage graph can feed the same
+//! report by its stage names.
+
+use std::path::Path;
+use std::time::Instant;
+
+use image::{Rgba, RgbaImage, imageops};
+use serde_json::{Value, json};
+
+use super::index;
+use crate::cook::{
+    CookOptions, Laps, authored,
+    source_project::Project,
+    source_schemas::procedural::ScatterInput,
+    systems::terrain::{self, Field},
+};
+
+/// One image of a preview: where it goes under the output directory, a
+/// short capitals label for a contact sheet, and its pixels.
+pub struct Image {
+    pub file: String,
+    pub label: String,
+    pub image: RgbaImage,
+}
+
+/// A terrain's preview: its report (as `preview.json`) and its images.
+pub struct Preview {
+    pub report: Value,
+    pub images: Vec<Image>,
+}
+
+/// Images are drawn with their longer side between these (samples are
+/// scaled up by a whole factor or down to the larger), so a small terrain
+/// is still legible and a large one stays a file an agent can read.
+const SHORTEST_SIDE: u32 = 512;
+const LONGEST_SIDE: u32 = 1024;
+/// The slope image's ramp runs from flat to this many degrees (and
+/// saturates past it), the same for every terrain so images compare.
+const SLOPE_RAMP: f32 = 60.0;
+/// Slopes counted as flat (buildable) and steep (cliff) in the report.
+const FLAT: f32 = 5.0;
+const STEEP: f32 = 35.0;
+/// Bins of the final heights' histogram.
+const HISTOGRAM: usize = 16;
+
+/// The terrain `asset` (a content ID, or the path of its `.ts` file under
+/// `root`) made stage by stage. `stages` names the stages whose own
+/// hillshade and change images are drawn too (`all`: every stage).
+pub fn terrain(root: &Path, asset: &str, stages: Option<&str>) -> Result<Preview, String> {
+    let started = Instant::now();
+    let project = Project::open(root).map_err(|e| e.to_string())?;
+    let entries =
+        crate::cook::source_index::Index::open(root, &project).map_err(|e| e.to_string())?;
+    let file = asset.replace('\\', "/");
+    let id = entries
+        .files
+        .get(file.trim_start_matches("./"))
+        .cloned()
+        .unwrap_or_else(|| asset.to_owned());
+    let entry = entries.entries.get(&id).ok_or_else(|| {
+        format!("{asset}: no such content entry (a content ID or a content .ts path)")
+    })?;
+    if entry.factory != "terrain" {
+        return Err(format!(
+            "{id} is a file.{}, not a file.terrain",
+            entry.factory
+        ));
+    }
+    // The terrain and every scatter, which may project onto it.
+    let mut roots = vec![id.clone()];
+    roots.extend(
+        entries
+            .entries
+            .values()
+            .filter(|e| e.factory == "scatter")
+            .map(|e| e.id.clone()),
+    );
+    let options = CookOptions {
+        roots: Some(roots),
+        progress: false,
+        ..CookOptions::default()
+    };
+    let cook_index = index::Index::open(root, &options);
+    let mut laps = Laps::new(started, false);
+    let made = authored(root, &options, &cook_index, None, &mut laps).map_err(|e| e.to_string())?;
+    let source = made
+        .sources
+        .iter()
+        .find(|s| s.rel == id)
+        .ok_or_else(|| format!("{id}: not prepared"))?;
+    if let Some(e) = &source.error {
+        return Err(format!("{id}: {e}"));
+    }
+    let prepared = terrain::get(source, &id)?;
+    let evaluate_ms = started.elapsed().as_secs_f64() * 1000.0;
+
+    // Each stage's heights as it finishes, timed from the one before (the
+    // first from the start, reading its inputs).
+    let mut snapshots: Vec<(String, f64, Vec<f32>)> = Vec::new();
+    let mut last = Instant::now();
+    let field = prepared.staged(&mut |name, heights| {
+        let ms = last.elapsed().as_secs_f64() * 1000.0;
+        snapshots.push((name.to_owned(), ms, heights.to_vec()));
+        last = Instant::now();
+    })?;
+    let g = Grid::of(&field);
+    if let Some(s) = stages
+        && s != "all"
+        && !snapshots.iter().any(|(n, ..)| n == s)
+    {
+        let ran: Vec<_> = snapshots.iter().map(|(n, ..)| n.as_str()).collect();
+        return Err(format!(
+            "{id} has no stage `{s}`; it ran: {}",
+            ran.join(", ")
+        ));
+    }
+    let wanted = |name: &str| stages.is_some_and(|s| s == "all" || s == name);
+    let mut records = Vec::new();
+    let mut images = Vec::new();
+    for (n, (name, ms, heights)) in snapshots.iter().enumerate() {
+        if heights.len() != g.n() {
+            return Err(format!(
+                "{id}: stage {name} has {} samples, the terrain {}",
+                heights.len(),
+                g.n()
+            ));
+        }
+        let before = n.checked_sub(1).map(|p| &snapshots[p].2);
+        let mut record = json!({ "stage": name, "ms": milli(*ms) });
+        if let Value::Object(m) = stats(&g, heights) {
+            record.as_object_mut().expect("an object").extend(m);
+        }
+        if let Some(before) = before {
+            record["change"] = change(&g, before, heights);
+        }
+        if wanted(name) {
+            images.push(Image {
+                file: format!("stages/{n:02}-{name}.hillshade.png"),
+                label: format!("{n} {}", name.to_uppercase()),
+                image: g.fit(&g.paint(|i| grey(g.shade(heights, i)))),
+            });
+            // A stage that left the heights as they were (biomes) has no change to draw.
+            if let Some(before) = before.filter(|b| b.as_slice() != heights.as_slice()) {
+                let (img, scale) = delta(&g, before, heights);
+                record["change"]["imageScale"] = milli(scale as f64);
+                images.push(Image {
+                    file: format!("stages/{n:02}-{name}.delta.png"),
+                    label: format!("{n} {} CHANGE", name.to_uppercase()),
+                    image: g.fit(&img),
+                });
+            }
+        }
+        records.push(record);
+    }
+    let stages_ms: f64 = snapshots.iter().map(|(_, ms, _)| ms).sum();
+    drop(snapshots);
+
+    let doc = &prepared.doc;
+    let sea = doc.generate.as_ref().and_then(|g| g.sea);
+    let (lo, hi) = range(&field.heights);
+    let mut main = vec![
+        Image {
+            file: "hillshade.png".into(),
+            label: "HILLSHADE".into(),
+            image: g.paint(|i| grey(g.shade(&field.heights, i))),
+        },
+        Image {
+            file: "height.png".into(),
+            label: format!("HEIGHT {} TO {} M", round1(lo), round1(hi)),
+            image: height_image(&g, &field.heights, sea),
+        },
+        Image {
+            file: "slope.png".into(),
+            label: format!("SLOPE 0 TO {SLOPE_RAMP} DEG"),
+            image: g.paint(|i| ramp(&SLOPE, g.slope(&field.heights, i) / SLOPE_RAMP)),
+        },
+    ];
+    let shares = layer_shares(&g, &field, doc);
+    let mut layers = Vec::new();
+    if !doc.layers.is_empty() {
+        main.push(Image {
+            file: "layers.png".into(),
+            label: "LAYERS".into(),
+            image: g.paint(|i| {
+                let k = g.shade(&field.heights, i) * 0.6 + 0.4;
+                let mut c = [0.0f32; 3];
+                for (l, (_, _, layer)) in doc.layers.iter().enumerate() {
+                    for (ch, v) in c.iter_mut().zip(layer.color.to_array()) {
+                        *ch += shares[l][i] * srgb(v);
+                    }
+                }
+                Rgba([to8(c[0] * k), to8(c[1] * k), to8(c[2] * k), 255])
+            }),
+        });
+        for (l, (_, _, layer)) in doc.layers.iter().enumerate() {
+            let coverage = shares[l].iter().map(|&v| v as f64).sum::<f64>() / g.n() as f64;
+            main.push(Image {
+                file: format!("layer-{l}.png"),
+                label: format!("LAYER {l}"),
+                image: g.paint(|i| grey(shares[l][i])),
+            });
+            layers.push(json!({
+                "layer": l,
+                "color": layer.color.to_array().map(|v| milli(v as f64)),
+                "coverage": milli(coverage),
+                "image": format!("layer-{l}.png"),
+            }));
+        }
+    }
+    let scatters = scatters(&made, &id, &field)?;
+    if !scatters.is_empty() {
+        main.push(Image {
+            file: "scatter.png".into(),
+            label: "SCATTER DENSITY".into(),
+            image: scatter_image(&g, &field, &scatters),
+        });
+    }
+    for img in &mut main {
+        img.image = g.fit(&img.image);
+    }
+
+    let mut histogram = [0u64; HISTOGRAM];
+    let span = (hi - lo).max(f32::MIN_POSITIVE);
+    for h in &field.heights {
+        histogram[(((h - lo) / span * HISTOGRAM as f32) as usize).min(HISTOGRAM - 1)] += 1;
+    }
+    let mut report = json!({
+        "terrain": id,
+        "samples": [field.columns, field.rows],
+        "size": field.size.map(|v| milli(v as f64)),
+        "cell": [milli(g.cell[0] as f64), milli(g.cell[1] as f64)],
+        "orientation": "image top is -z, left is -x; one pixel row per sample row",
+        "seaLevel": sea.map(|s| milli(s as f64)),
+        "landFraction": sea.map(|s| {
+            milli(field.heights.iter().filter(|h| **h > s).count() as f64 / g.n() as f64)
+        }),
+        "riverLength": field.generated.map(|(_, r)| milli(r as f64)),
+        "histogram": { "bins": histogram, "range": [milli(lo as f64), milli(hi as f64)] },
+        "final": stats(&g, &field.heights),
+        "stages": records,
+        "layers": layers,
+        "scatter": scatters.iter().map(|s| s.report(&g)).collect::<Vec<_>>(),
+        "timings": {
+            "evaluateMs": milli(evaluate_ms),
+            "stagesMs": milli(stages_ms),
+            "totalMs": milli(started.elapsed().as_secs_f64() * 1000.0),
+        },
+    });
+    main.extend(images);
+    report["images"] = json!(main.iter().map(|i| i.file.clone()).collect::<Vec<_>>());
+    Ok(Preview {
+        report,
+        images: main,
+    })
+}
+
+/// A terrain's sample grid: columns, rows and metres between samples.
+struct Grid {
+    columns: usize,
+    rows: usize,
+    cell: [f32; 2],
+    size: [f32; 2],
+}
+
+impl Grid {
+    fn new(columns: usize, rows: usize, size: [f32; 2]) -> Grid {
+        Grid {
+            columns,
+            rows,
+            size,
+            cell: [
+                size[0] / (columns.max(2) - 1) as f32,
+                size[1] / (rows.max(2) - 1) as f32,
+            ],
+        }
+    }
+
+    fn of(f: &Field) -> Grid {
+        Grid::new(f.columns as usize, f.rows as usize, f.size)
+    }
+
+    fn n(&self) -> usize {
+        self.columns * self.rows
+    }
+
+    /// The height gradient at sample `i` (central differences, one-sided
+    /// at the edges), metres per metre along x and z.
+    fn gradient(&self, h: &[f32], i: usize) -> (f32, f32) {
+        let (c, r) = (i % self.columns, i / self.columns);
+        let (c0, c1) = (c.saturating_sub(1), (c + 1).min(self.columns - 1));
+        let (r0, r1) = (r.saturating_sub(1), (r + 1).min(self.rows - 1));
+        let at = |c: usize, r: usize| h[r * self.columns + c];
+        let dx = (at(c1, r) - at(c0, r)) / ((c1 - c0).max(1) as f32 * self.cell[0]);
+        let dz = (at(c, r1) - at(c, r0)) / ((r1 - r0).max(1) as f32 * self.cell[1]);
+        (dx, dz)
+    }
+
+    /// Degrees from flat at sample `i`.
+    fn slope(&self, h: &[f32], i: usize) -> f32 {
+        let (dx, dz) = self.gradient(h, i);
+        (dx * dx + dz * dz).sqrt().atan().to_degrees()
+    }
+
+    /// Lambert shade at sample `i` under a sun from the north-west (-x,
+    /// -z, the image's top left) 45° up: 0 facing away, 1 facing it.
+    fn shade(&self, h: &[f32], i: usize) -> f32 {
+        let (dx, dz) = self.gradient(h, i);
+        let n = glam::Vec3::new(-dx, 1.0, -dz).normalize();
+        let sun = glam::Vec3::new(-0.5, std::f32::consts::FRAC_1_SQRT_2, -0.5);
+        n.dot(sun).max(0.0)
+    }
+
+    /// An image of one pixel per sample.
+    fn paint(&self, mut f: impl FnMut(usize) -> Rgba<u8>) -> RgbaImage {
+        RgbaImage::from_fn(self.columns as u32, self.rows as u32, |x, y| {
+            f(y as usize * self.columns + x as usize)
+        })
+    }
+
+    /// `img` scaled to the preview's size (see [`SHORTEST_SIDE`]).
+    fn fit(&self, img: &RgbaImage) -> RgbaImage {
+        let longer = img.width().max(img.height());
+        let (w, h) = if longer < SHORTEST_SIDE {
+            let k = SHORTEST_SIDE.div_ceil(longer);
+            (img.width() * k, img.height() * k)
+        } else if longer > LONGEST_SIDE {
+            let s = LONGEST_SIDE as f64 / longer as f64;
+            (
+                ((img.width() as f64 * s).round() as u32).max(1),
+                ((img.height() as f64 * s).round() as u32).max(1),
+            )
+        } else {
+            return img.clone();
+        };
+        imageops::resize(img, w, h, imageops::FilterType::Triangle)
+    }
+}
+
+fn milli(v: f64) -> Value {
+    json!((v * 1000.0).round() / 1000.0)
+}
+
+fn round1(v: f32) -> f32 {
+    (v * 10.0).round() / 10.0
+}
+
+fn range(h: &[f32]) -> (f32, f32) {
+    h.iter()
+        .fold((f32::MAX, f32::MIN), |(a, b), &x| (a.min(x), b.max(x)))
+}
+
+/// A stage's heights in figures: range, mean, volume above 0 m (each
+/// sample standing for one cell), and its slopes (mean, median, 90th
+/// percentile, steepest, shares flat and steep).
+fn stats(g: &Grid, h: &[f32]) -> Value {
+    let (lo, hi) = range(h);
+    let sum: f64 = h.iter().map(|&v| v as f64).sum();
+    let mean = sum / h.len().max(1) as f64;
+    // Slopes in half-degree bins, for the percentiles.
+    let mut bins = [0u64; 181];
+    let (mut total, mut max, mut flat, mut steep) = (0.0f64, 0.0f32, 0u64, 0u64);
+    for i in 0..h.len() {
+        let s = g.slope(h, i);
+        bins[((s * 2.0) as usize).min(180)] += 1;
+        total += s as f64;
+        max = max.max(s);
+        flat += u64::from(s < FLAT);
+        steep += u64::from(s > STEEP);
+    }
+    let n = h.len().max(1) as f64;
+    let percentile = |p: f64| {
+        let target = (p * n).ceil() as u64;
+        let mut seen = 0;
+        for (b, c) in bins.iter().enumerate() {
+            seen += c;
+            if seen >= target {
+                return b as f64 / 2.0;
+            }
+        }
+        90.0
+    };
+    json!({
+        "height": { "min": milli(lo as f64), "max": milli(hi as f64), "mean": milli(mean) },
+        "volume": milli(sum * (g.cell[0] * g.cell[1]) as f64),
+        "slope": {
+            "mean": milli(total / n),
+            "p50": percentile(0.5),
+            "p90": percentile(0.9),
+            "max": milli(max as f64),
+            "flat": milli(flat as f64 / n),
+            "steep": milli(steep as f64 / n),
+        },
+    })
+}
+
+/// What a stage changed: net metres per sample (its volume change over
+/// the area), mean and largest change, and the volume change in m³.
+fn change(g: &Grid, before: &[f32], after: &[f32]) -> Value {
+    let (mut net, mut abs, mut max) = (0.0f64, 0.0f64, 0.0f32);
+    for (a, b) in before.iter().zip(after) {
+        let d = b - a;
+        net += d as f64;
+        abs += d.abs() as f64;
+        max = max.max(d.abs());
+    }
+    let n = after.len().max(1) as f64;
+    json!({
+        "net": milli(net / n),
+        "meanAbs": milli(abs / n),
+        "maxAbs": milli(max as f64),
+        "volume": milli(net * (g.cell[0] * g.cell[1]) as f64),
+    })
+}
+
+/// A stage's change: lowered blue, raised red, white unchanged, over the
+/// largest change (returned, metres).
+fn delta(g: &Grid, before: &[f32], after: &[f32]) -> (RgbaImage, f32) {
+    let scale = before
+        .iter()
+        .zip(after)
+        .fold(0.0f32, |m, (a, b)| m.max((b - a).abs()))
+        .max(1e-6);
+    let img = g.paint(|i| {
+        let t = ((after[i] - before[i]) / scale).clamp(-1.0, 1.0);
+        let (r, gr, b) = if t < 0.0 {
+            (1.0 + t, 1.0 + t * 0.6, 1.0)
+        } else {
+            (1.0, 1.0 - t * 0.7, 1.0 - t)
+        };
+        Rgba([to8(r), to8(gr), to8(b), 255])
+    });
+    (img, scale)
+}
+
+fn to8(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+fn grey(v: f32) -> Rgba<u8> {
+    let g = to8(v);
+    Rgba([g, g, g, 255])
+}
+
+/// Linear to sRGB-encoded (the layer colours are linear).
+fn srgb(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if v <= 0.003_130_8 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
+}
+
+type Ramp = [(f32, [u8; 3])];
+
+/// Slope: green flat, yellow, orange, red, purple steep.
+const SLOPE: [(f32, [u8; 3]); 5] = [
+    (0.0, [38, 110, 60]),
+    (0.25, [205, 200, 80]),
+    (0.5, [225, 135, 50]),
+    (0.75, [185, 45, 40]),
+    (1.0, [95, 20, 70]),
+];
+/// Land, low to high: green, khaki, brown, grey, white.
+const LAND: [(f32, [u8; 3]); 5] = [
+    (0.0, [45, 120, 75]),
+    (0.3, [150, 175, 95]),
+    (0.55, [200, 175, 120]),
+    (0.8, [145, 110, 85]),
+    (1.0, [245, 245, 245]),
+];
+/// Sea, deep to shallow.
+const SEA: [(f32, [u8; 3]); 2] = [(0.0, [20, 40, 95]), (1.0, [90, 160, 205])];
+
+fn ramp(stops: &Ramp, t: f32) -> Rgba<u8> {
+    let t = t.clamp(0.0, 1.0);
+    let k = stops
+        .windows(2)
+        .position(|w| t <= w[1].0)
+        .unwrap_or(stops.len() - 2);
+    let ((a, ca), (b, cb)) = (stops[k], stops[k + 1]);
+    let f = ((t - a) / (b - a).max(1e-6)).clamp(0.0, 1.0);
+    let c = |i: usize| (ca[i] as f32 + (cb[i] as f32 - ca[i] as f32) * f).round() as u8;
+    Rgba([c(0), c(1), c(2), 255])
+}
+
+/// The step between contours: 1, 2 or 5 × 10ⁿ metres, about ten over `span`.
+fn contour_step(span: f32) -> f32 {
+    let raw = (span / 10.0).max(1e-3);
+    let p = 10f32.powf(raw.log10().floor());
+    [1.0, 2.0, 5.0, 10.0]
+        .into_iter()
+        .map(|m| m * p)
+        .find(|s| *s >= raw)
+        .unwrap_or(10.0 * p)
+}
+
+/// Height tinted low to high (below `sea`, blue by depth), shaded by the
+/// hillshade, with a dark contour every [`contour_step`] metres.
+fn height_image(g: &Grid, h: &[f32], sea: Option<f32>) -> RgbaImage {
+    let (lo, hi) = range(h);
+    let floor = sea.map_or(lo, |s| s.max(lo));
+    let step = contour_step(hi - lo);
+    let band = |v: f32| (v / step).floor() as i64;
+    g.paint(|i| {
+        let v = h[i];
+        let mut c = match sea {
+            Some(s) if v <= s => ramp(&SEA, (v - lo) / (s - lo).max(1e-6)),
+            _ => ramp(&LAND, (v - floor) / (hi - floor).max(1e-6)),
+        };
+        let k = 0.55 + 0.45 * g.shade(h, i);
+        let (col, row) = (i % g.columns, i / g.columns);
+        let line = (col + 1 < g.columns && band(h[i + 1]) != band(v))
+            || (row + 1 < g.rows && band(h[i + g.columns]) != band(v));
+        let k = if line { k * 0.45 } else { k };
+        for ch in &mut c.0[..3] {
+            *ch = (*ch as f32 * k).round() as u8;
+        }
+        c
+    })
+}
+
+/// Each layer's share of the ground at each sample, as the renderer
+/// blends them (`grass_layer_share` in terrain_lit.wgsl): its control
+/// weight (1 without a control map) times its slope and altitude bands,
+/// over all layers'; layer 0 where none shows.
+fn layer_shares(g: &Grid, f: &Field, doc: &terrain::TerrainDoc) -> Vec<Vec<f32>> {
+    let count = doc.layers.len();
+    let mut out = vec![vec![0.0f32; g.n()]; count];
+    let band = |x: f32, [lo, hi]: [f32; 2], fade: f32| {
+        let f = fade.max(1e-4);
+        let s = |e0: f32, e1: f32, x: f32| {
+            let t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+            t * t * (3.0 - 2.0 * t)
+        };
+        s(lo - f, lo, x) * (1.0 - s(hi, hi + f, x))
+    };
+    let control = |l: usize, i: usize| -> f32 {
+        let Some(c) = &f.control else { return 1.0 };
+        if l / 4 >= c.pages() as usize {
+            return 0.0;
+        }
+        let (col, row) = (i % g.columns, i / g.columns);
+        let x = (col * c.width as usize / g.columns).min(c.width as usize - 1);
+        let y = (row * c.height as usize / g.rows).min(c.height as usize - 1);
+        let page = c.width as usize * c.height as usize * 4;
+        c.rgba[(l / 4) * page + (y * c.width as usize + x) * 4 + l % 4] as f32 / 255.0
+    };
+    let mut w = vec![0.0f32; count];
+    for i in 0..g.n() {
+        let (slope, alt) = (g.slope(&f.heights, i), f.heights[i]);
+        for (l, (_, _, layer)) in doc.layers.iter().enumerate() {
+            w[l] = control(l, i)
+                * band(slope, layer.slope, layer.slope_fade)
+                * band(alt, layer.altitude, layer.altitude_fade);
+        }
+        let sum: f32 = w.iter().sum();
+        for l in 0..count {
+            out[l][i] = if sum < 1e-4 {
+                f32::from(l == 0)
+            } else {
+                w[l] / sum
+            };
+        }
+    }
+    out
+}
+
+/// A scatter projected onto the previewed terrain: its points' places.
+struct Scatter {
+    id: String,
+    target: String,
+    /// Terrain-space xz of the points on the terrain.
+    points: Vec<[f32; 2]>,
+    outside: usize,
+    holes: usize,
+}
+
+impl Scatter {
+    fn report(&self, g: &Grid) -> Value {
+        let area = (g.size[0] * g.size[1]) as f64 / 10_000.0;
+        json!({
+            "scatter": self.id,
+            "target": self.target,
+            "points": self.points.len(),
+            "outside": self.outside,
+            "inHoles": self.holes,
+            "perHectare": milli(self.points.len() as f64 / area.max(1e-9)),
+        })
+    }
+}
+
+/// The scatters of `made` that project onto `terrain`, their points
+/// placed on `field` as the cook places them.
+fn scatters(
+    made: &crate::cook::Authored,
+    terrain: &str,
+    field: &Field,
+) -> Result<Vec<Scatter>, String> {
+    use crate::cook::source_schemas::procedural::ScatterTarget;
+    let sampler = og_render_data::terrain::TerrainSampler {
+        size: glam::Vec2::from_array(field.size),
+        columns: field.columns,
+        rows: field.rows,
+        sample: |c, r| field.heights[(r * field.columns + c) as usize],
+    };
+    let mut out = Vec::new();
+    for s in &made.sources {
+        if made
+            .content
+            .nodes
+            .get(&s.rel)
+            .is_none_or(|n| n.entry.factory != "scatter")
+            || s.error.is_some()
+        {
+            continue;
+        }
+        let input: ScatterInput = s.input()?;
+        let Some(project) = &input.project else {
+            continue;
+        };
+        if made.content.outputs[&project.id].asset != terrain {
+            continue;
+        }
+        let target = match &input.target {
+            ScatterTarget::Model { asset } | ScatterTarget::Prefab { asset } => asset.id.clone(),
+        };
+        let mut scatter = Scatter {
+            id: s.rel.clone(),
+            target,
+            points: Vec::new(),
+            outside: 0,
+            holes: 0,
+        };
+        for p in input.positions.as_chunks::<3>().0 {
+            let xz = glam::Vec2::new(p[0], p[2]);
+            match sampler.cell_of(xz) {
+                None => scatter.outside += 1,
+                Some((c, r))
+                    if field
+                        .holes
+                        .as_ref()
+                        .is_some_and(|h| h[(r * (field.columns - 1) + c) as usize] != 0) =>
+                {
+                    scatter.holes += 1
+                }
+                Some(_) => scatter.points.push([p[0], p[2]]),
+            }
+        }
+        out.push(scatter);
+    }
+    Ok(out)
+}
+
+/// The scatters' points per square metre in bins of about 1/64 of the
+/// terrain's longer side, heat over the hillshade in grey; its ramp runs
+/// to the densest bin.
+fn scatter_image(g: &Grid, field: &Field, scatters: &[Scatter]) -> RgbaImage {
+    let bin = (g.columns.max(g.rows) / 64).max(1);
+    let (bx, bz) = (g.columns.div_ceil(bin), g.rows.div_ceil(bin));
+    let mut counts = vec![0u32; bx * bz];
+    for p in scatters.iter().flat_map(|s| &s.points) {
+        let c = ((p[0] / g.size[0] + 0.5) * (g.columns - 1) as f32).round() as usize;
+        let r = ((p[1] / g.size[1] + 0.5) * (g.rows - 1) as f32).round() as usize;
+        let (c, r) = (c.min(g.columns - 1) / bin, r.min(g.rows - 1) / bin);
+        counts[r * bx + c] += 1;
+    }
+    let most = counts.iter().copied().max().unwrap_or(0).max(1) as f32;
+    let heat = [
+        (0.0, [255, 255, 255]),
+        (0.33, [250, 220, 60]),
+        (0.66, [235, 110, 30]),
+        (1.0, [160, 20, 30]),
+    ];
+    g.paint(|i| {
+        let (c, r) = (i % g.columns / bin, i / g.columns / bin);
+        let t = counts[r * bx + c] as f32 / most;
+        let base = 0.35 + 0.5 * g.shade(&field.heights, i);
+        if t <= 0.0 {
+            return grey(base);
+        }
+        let h = ramp(&heat, t);
+        let a = 0.35 + 0.65 * t;
+        let mix = |ch: u8| to8(base * (1.0 - a) + ch as f32 / 255.0 * a);
+        Rgba([mix(h.0[0]), mix(h.0[1]), mix(h.0[2]), 255])
+    })
+}
