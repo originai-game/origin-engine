@@ -11,7 +11,11 @@ export interface MeterProps {
   label?: string | undefined;
 }
 
-/** A track whose fill wears its value's region: good, middling or poor. */
+/**
+ * A track whose fill wears its value's region: good, middling or poor. The
+ * pack draws its track (`Progress.track`); the fill is the region's colour,
+ * not the pack's drawn range, whose art has one colour of its own.
+ */
 export function Meter(props: MeterProps) {
   const min = () => (Number.isFinite(props.min) ? props.min! : 0);
   const max = () => (Number.isFinite(props.max) ? props.max! : 1);
@@ -24,18 +28,21 @@ export function Meter(props: MeterProps) {
       valueMin={min()}
       valueMax={max()}
       valueNow={value()}
-      class={`group/meter w-40 h-3 overflow-hidden rounded-capsule bg-fill-strong shadow-sunk ${props.class ?? ""}`}
+      class={`group/meter ${packClass("Progress", "track")} w-40 ${props.class ?? ""}`}
       data-suboptimum={props.region === "suboptimum"}
       data-poor={props.region === "poor"}
     >
       <View
-        class={`h-full rounded-capsule bg-success inset-shadow-lit ${packClass("Bar", "fill")} data-empty:hidden group-data-suboptimum/meter:bg-warn group-data-poor/meter:bg-danger`}
+        class={`h-full min-w-2 rounded-capsule bg-success inset-shadow-lit ${packClass("Bar", "fill")} data-empty:hidden group-data-suboptimum/meter:bg-warn group-data-poor/meter:bg-danger`}
         data-empty={fraction() <= 0}
         style={{ width: `${fraction() * 100}%` }}
       />
     </View>
   );
 }
+
+/** The gallery mounts it inside a panel, where a game puts it. */
+export const ground = "panel";
 
 export const fixtures: Record<string, Partial<MeterProps>> = {
   optimum: { value: 0.8 },

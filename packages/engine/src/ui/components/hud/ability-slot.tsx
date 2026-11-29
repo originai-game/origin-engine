@@ -75,7 +75,7 @@ export function AbilitySlot(props: AbilitySlotProps) {
           </View>
         </Show>
         <View class={`absolute items-center justify-center ${packClass("Ability", "face")} ${ult() ? packClass("Ability", "face", "ultimate") : ""}`}>
-          <Icon class={`${packClass("Ability", "icon")} ${off() || props.unaffordable || props.outOfRange ? packClass("Ability", "icon", "disabled") : ""}`} name={props.locked ? "lock" : props.icon} />
+          <Icon class={`${packClass("Ability", "icon")} ${off() || props.unaffordable || props.outOfRange ? packClass("Ability", "icon", "disabled") : ""} ${cooling() ? packClass("Ability", "icon", "cooling") : ""}`} name={props.locked ? "lock" : props.icon} />
           <Show when={props.unaffordable || props.outOfRange}>
             <View class={`absolute inset-0 ${packClass("Ability", "tint")}`} />
           </Show>

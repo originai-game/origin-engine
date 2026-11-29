@@ -52,15 +52,12 @@ export const CommandPrimitive = definePrimitive({
     return { ...box, groups, select: (value: string) => { box.highlight(value); box.pick(); } };
   },
   slots: (slot) => ({
-    root: slot({ class: "flex-col gap-2 w-full max-w-120 p-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border" }),
+    root: slot({}),
     input: slot({ render: "input", class: "w-full", attrs: () => ({ type: "search" }), use: (api) => [api.input] }),
     list: slot({ role: "listbox", class: "flex-col" }),
-    group: slot({ render: "text", class: "px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-label text-fg-muted" }),
-    item: slot<{ value: string; disabled?: boolean | undefined }>({
-      class: "flex-row items-center gap-2.5 min-h-11 px-3 rounded-control text-sm font-semibold text-fg transition duration-90 data-highlighted:bg-hover active:bg-pressed disabled:text-fg-subtle",
-      use: (api) => [api.option],
-    }),
-    empty: slot({ render: "text", class: "px-3 py-4 text-sm text-fg-muted text-center", present: (s, p) => p.api.visible().length === 0 && s.query !== "" }),
+    group: slot({ render: "text" }),
+    item: slot<{ value: string; disabled?: boolean | undefined }>({ use: (api) => [api.option] }),
+    empty: slot({ render: "text", present: (s, p) => p.api.visible().length === 0 && s.query !== "" }),
   }),
   agent: { actions: ["setQuery", "select"], items: (api) => api.visible().map((i) => ({ value: i.value, label: i.label })) },
 });
@@ -80,16 +77,16 @@ export interface CommandProps extends CommandOptions {
 
 /**
  * A searchable list of actions or items (ui-sdk's `Command`), the
- * `CommandPrimitive` dressed by the pack: its frame (`Command.root`), the
- * search field (`Field.frame` under `Command.input`), the group headings
- * (`Command.group`) and each item (`Command.item`, `data-highlighted:` on
- * the one Enter chooses).
+ * `CommandPrimitive` dressed by the pack: its frame (`Command.frame`), the
+ * search field (`Field.frame`), the group headings (`Command.label`), each
+ * item (`Command.item`, `data-highlighted:` on the one Enter chooses) and
+ * the line for no match (`Command.empty`).
  */
 export function Command(props: CommandProps): UiChild {
   const inst = CommandPrimitive.use(() => props);
   return inst.part("root", {
     id: props.id,
-    class: props.class,
+    class: `${packClass("Command", "frame")} ${props.class ?? ""}`,
     children: [
       inst.part("input", { label: props.label, placeholder: props.placeholder, autofocus: props.autofocus, class: packClass("Field", "frame") }),
       <Scroll class="max-h-80 flex-col">
@@ -98,13 +95,14 @@ export function Command(props: CommandProps): UiChild {
           children: (
             <For each={inst.api.groups()} key={(g) => g.group}>
               {(g) => [
-                <Show when={g().group}>{inst.part("group", { children: g().group })}</Show>,
+                <Show when={g().group}>{inst.part("group", { class: packClass("Command", "label"), children: g().group })}</Show>,
                 <For each={g().items} key={(i) => i.value}>
                   {(i) =>
                     inst.part("item", {
                       value: i().value,
                       disabled: i().disabled,
                       label: i().label,
+                      class: packClass("Command", "item"),
                       children: [
                         <Show when={i().icon}>
                           <Icon name={i().icon!} class="size-4.5 shrink-0" />
@@ -121,7 +119,7 @@ export function Command(props: CommandProps): UiChild {
             </For>
           ),
         })}
-        {inst.part("empty", { children: props.empty ?? "" })}
+        {inst.part("empty", { class: packClass("Command", "empty"), children: props.empty ?? "" })}
       </Scroll>,
     ],
   });

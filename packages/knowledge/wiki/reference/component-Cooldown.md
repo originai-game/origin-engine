@@ -15,6 +15,6 @@ A scene cell a game lays in a strip: its icon, the share still to run swept dark
 | `label` | `string` | Its accessible name (Dash). |
 | `onUse?` | `(e: UiEvent) => void` | Use. |
 
-Pack slots: `Ability.box`, `Ability.count`, `Ability.face`, `Ability.frame`, `Ability.icon`, `Ability.sweep`.
+Pack slots: `Ability.box`, `Ability.count`, `Ability.face`, `Ability.frame`, `Ability.icon`, `Ability.icon.cooling`, `Ability.sweep`.
 
 Fixtures: `default`, `ready`.

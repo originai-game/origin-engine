@@ -9,8 +9,8 @@
     "MenuList.label": "text-start font-display font-bold text-3xl leading-tight uppercase tracking-label group-data-current/entry:{lit-hot} portrait:text-4xl",
     "MenuList.label.md": "text-2xl portrait:text-3xl",
     "MenuList.line": "text-start text-sm uppercase tracking-label text-fg-muted whitespace-nowrap overflow-hidden",
-    "Button.plate.menu": "relative w-full justify-start pt-1.5 pb-3 pl-10 pr-4 nine-none bg-transparent text-fg-muted data-current:text-part-fg disabled:text-fg-subtle",
-    "Button.plate.menu-danger": "relative w-full justify-start pt-1.5 pb-3 pl-10 pr-4 nine-none bg-transparent text-fg-muted data-current:text-part-fg disabled:text-fg-subtle",
+    "Button.plate.menu": "relative w-full justify-start pt-1.5 pb-3 pl-10 pr-4 nine-none bg-transparent text-fg-muted data-current:text-part-fg disabled:text-fg-subtle focus-visible:text-part-fg focus-visible:outline-hairline focus-visible:outline-transparent",
+    "Button.plate.menu-danger": "relative w-full justify-start pt-1.5 pb-3 pl-10 pr-4 nine-none bg-transparent text-fg-muted data-current:text-part-fg disabled:text-fg-subtle focus-visible:text-part-fg focus-visible:outline-hairline focus-visible:outline-transparent",
     "Row.frame.selected": "nine-entry-on {row-on}"
   },
   "params": {

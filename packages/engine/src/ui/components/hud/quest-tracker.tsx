@@ -32,7 +32,7 @@ export function RpgQuestTracker(props: RpgQuestTrackerProps) {
               {props.name}
             </Text>
             <Show when={props.distance}>
-              <Text class={`shrink-0 max-w-9/20 text-xs font-bold tabular-nums whitespace-nowrap py-0 px-1.5 overflow-hidden ${packClass("Chip", "frame")}`}>
+              <Text class={`shrink-0 max-w-9/20 text-xs font-bold tabular-nums whitespace-nowrap text-ellipsis py-0 px-1.5 overflow-hidden ${packClass("Chip", "frame")}`}>
                 {props.distance}
               </Text>
             </Show>
@@ -41,13 +41,13 @@ export function RpgQuestTracker(props: RpgQuestTrackerProps) {
         <View class="gap-y-1 gap-x-2 p-0 m-0">
           <For each={props.steps}>
             {(s, i) => (
-            <View class={`group/step flex-row items-center opacity-muted gap-1.5 compact:hidden data-current:opacity-100 data-done:opacity-dim compact:data-current:flex`} data-done={s().done} data-current={i() === firstUndone()}>
+            <View class={`group/step flex-row items-center opacity-quiet gap-1.5 compact:hidden data-current:opacity-100 compact:data-current:flex`} data-done={s().done} data-current={i() === firstUndone()}>
               <View class={`shrink-0 rotate-45 inset-ring-regular inset-ring-gold mx-0.5 size-2 group-data-done/step:bg-none group-data-done/step:bg-gold`} />
               <Text class={`shrink min-w-0 text-caption font-semibold whitespace-nowrap truncate text-fg text-shadow-xs text-shadow-bg group-data-done/step:line-through`}>
                 {s().text}
               </Text>
               <Show when={s().tag}>
-                <Text class={`shrink-0 max-w-9/20 text-xs font-bold tabular-nums whitespace-nowrap py-0 px-1.5 overflow-hidden ${packClass("Chip", "frame")}`}>
+                <Text class={`shrink-0 max-w-9/20 text-xs font-bold tabular-nums whitespace-nowrap text-ellipsis py-0 px-1.5 overflow-hidden ${packClass("Chip", "frame")}`}>
                   {s().tag}
                 </Text>
               </Show>

@@ -33,7 +33,7 @@ export function Cooldown(props: CooldownProps) {
       data-ready={!cooling()}
     >
       <View class={`absolute items-center justify-center ${packClass("Ability", "face")}`}>
-        <Icon class={packClass("Ability", "icon")} name={props.icon} />
+        <Icon class={`${packClass("Ability", "icon")} ${cooling() ? packClass("Ability", "icon", "cooling") : ""}`} name={props.icon} />
         <Show when={cooling()}>
           <View class={`absolute inset-0 ${packClass("Ability", "sweep")}`} wipe={Math.min(Math.max((props.total ?? 1) > 0 ? props.remaining / (props.total ?? 1) : 1, 0), 1)} wipeCcw />
         </Show>

@@ -3,7 +3,7 @@
 <a id="component-Meter"></a>
 ### `Meter`
 
-A track whose fill wears its value's region: good, middling or poor.
+A track whose fill wears its value's region: good, middling or poor. The pack draws its track (`Progress.track`); the fill is the region's colour, not the pack's drawn range, whose art has one colour of its own.
 
 `import { Meter } from "@origingame/engine/ui/components"` (kit `controls`, `packages/engine/src/ui/controls/meter.tsx`).
 
@@ -16,6 +16,8 @@ A track whose fill wears its value's region: good, middling or poor.
 | `class?` | `string \| undefined` |  |
 | `label?` | `string \| undefined` |  |
 
-Pack slots: `Bar.fill`.
+Pack slots: `Bar.fill`, `Progress.track`.
+
+A piece of a panel: drawn on a panel's ground.
 
 Fixtures: `optimum`, `suboptimum`, `poor`.

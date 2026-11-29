@@ -22,6 +22,8 @@ One line of a list: what it is, its name over a supporting line, then what the g
 
 Pack slots: `Row.frame`, `Row.frame.selected`.
 
+A piece of a panel: drawn on a panel's ground.
+
 Fixtures: `default`, `disabled`, `loading`, `overflow`.
 
 Actions: `choose` (Choose this row (the enclosing collection's stable key)).

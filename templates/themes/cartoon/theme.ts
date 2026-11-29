@@ -17,6 +17,7 @@ export default file.theme({
     "panel-pad": "px-7 pt-5 pb-9", "small": "font-bold",
     "title": "self-center -mt-1 px-8 pt-2 pb-3 nine-header font-display text-2xl leading-none text-part-on text-stroke-3 text-stroke-part-fg text-shadow-pop",
     "button-ink": "text-part-on text-stroke-3 text-stroke-part-fg", "primary-ink": "text-part-fg text-stroke-0", "danger-ink": "", "ghost-hover": "hover:text-part-orange",
+    "ghost-on": "selected:text-part-on selected:text-stroke-3 selected:text-stroke-part-fg aria-pressed:text-part-on aria-pressed:text-stroke-3 aria-pressed:text-stroke-part-fg",
     "prompt-art": "nine-button-primary", "row-on": "text-part-fg",
     "line": "font-bold text-part-on text-stroke-2 text-stroke-part-fg group-data-current/entry:text-part-fg group-data-current/entry:text-stroke-0",
     "entry": "text-part-on text-stroke-2 text-stroke-part-fg data-current:text-part-fg data-current:text-stroke-0 data-current:-rotate-1 disabled:grayscale",

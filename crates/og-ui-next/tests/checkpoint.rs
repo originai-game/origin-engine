@@ -158,6 +158,77 @@ fn focus_ring_takes_the_focus_colour_of_the_ground_it_lies_on() {
 }
 
 #[test]
+fn a_menu_entry_under_focus_wears_its_bar_and_no_focus_ring() {
+    // Focus makes a menu entry the current one, so its `focus-visible:` ink
+    // changes nothing: the entry says it draws its own focus with a clear
+    // outline, and the pack's ring stays off the bar.
+    use og_ui_next::{
+        classes::{Classes, Env},
+        pack::{Layer, Pack, Scheme},
+    };
+    // The default pack with its slots, in the dark scheme.
+    let mut tree = pack_tree();
+    let pack = Pack::new(&[Layer::default_pack()]);
+    let mut classes = Classes::new(Some(&pack.theme_json(Scheme::Dark)))
+        .unwrap()
+        .0;
+    classes.set_variants(pack.variants().clone());
+    let classes = std::cell::RefCell::new(classes);
+    tree.set_resolver(Box::new(move |class, style, states, data| {
+        let env = Env {
+            dark: true,
+            states,
+            window: [800.0, 600.0],
+            ..Default::default()
+        };
+        classes.borrow_mut().record_data(class, style, &env, data)
+    }));
+    let mut fonts = face();
+    let mut atlas = Atlas::default();
+    let icons = IconAtlas::default();
+
+    let mut b = Batch::default();
+    b.create(1, UiHostTag::View);
+    b.class(1, "flex-col items-start size-full gap-8 p-8");
+    b.create(2, UiHostTag::View);
+    b.class(2, "w-32 h-12 bg-surface");
+    b.listen(2, UiEventKind::Press);
+    b.insert(1, 2);
+    b.create(3, UiHostTag::View);
+    b.class(3, "w-48");
+    b.insert(1, 3);
+    for (id, slot) in [(4, "@Button.plate.menu"), (5, "@Button.plate.menu-danger")] {
+        b.create(id, UiHostTag::View);
+        b.class(id, slot);
+        b.prop(id, "data-current", "true");
+        b.listen(id, UiEventKind::Press);
+        b.insert(3, id);
+    }
+    b.insert(0, 1);
+    tree.apply(b.ops()).unwrap();
+    tree.set_time(0.1, false);
+    tree.present(&mut fonts, &mut atlas, &icons);
+
+    // A ring is a visible quad wider than the control it is round.
+    let rings = |tree: &Tree, w: f32| {
+        let ring = |q: &&og_draw::paint::PaintQuad| {
+            q.rect[2] > w && q.rect[2] <= w + 16.0 && q.color[3] > 0.0
+        };
+        tree.drawn.quads.iter().filter(ring).count()
+    };
+    for (at, (id, w, ring)) in [(2, 128.0, 1), (4, 192.0, 0), (5, 192.0, 0)]
+        .into_iter()
+        .enumerate()
+    {
+        assert!(tree.key("Tab", false, false, false, false));
+        assert_eq!(tree.focused_id(), Some(id));
+        tree.set_time(at as f64 + 1.0, false);
+        tree.present(&mut fonts, &mut atlas, &icons);
+        assert_eq!(rings(&tree, w), ring, "element {id}");
+    }
+}
+
+#[test]
 fn tree_checkpoint_restores_focus_scroll_input_sound_rng_and_vcursor() {
     let mut tree = pack_tree();
     let mut fonts = face();

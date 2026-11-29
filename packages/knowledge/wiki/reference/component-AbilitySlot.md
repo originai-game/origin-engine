@@ -30,6 +30,6 @@ One ability or quick item: its icon on its face, the hotkey's cap, a cooldown sw
 | `maxLevel` | `number` | Ranks it has; 0 draws no pips. |
 | `onUse?` | `(e: UiEvent) => void` | Use. |
 
-Pack slots: `Ability.box`, `Ability.box.ultimate`, `Ability.chip.charges`, `Ability.chip.cost`, `Ability.chip.count`, `Ability.chip.key`, `Ability.chip.ready`, `Ability.chip.short`, `Ability.chip.ult`, `Ability.count`, `Ability.face`, `Ability.face.ultimate`, `Ability.frame`, `Ability.frame.disabled`, `Ability.frame.ready`, `Ability.frame.ultimate`, `Ability.icon`, `Ability.icon.disabled`, `Ability.pip`, `Ability.pip.on`, `Ability.ring`, `Ability.ring.fill`, `Ability.ring.ready`, `Ability.slash`, `Ability.sweep`, `Ability.sweep.ultimate`, `Ability.tint`.
+Pack slots: `Ability.box`, `Ability.box.ultimate`, `Ability.chip.charges`, `Ability.chip.cost`, `Ability.chip.count`, `Ability.chip.key`, `Ability.chip.ready`, `Ability.chip.short`, `Ability.chip.ult`, `Ability.count`, `Ability.face`, `Ability.face.ultimate`, `Ability.frame`, `Ability.frame.disabled`, `Ability.frame.ready`, `Ability.frame.ultimate`, `Ability.icon`, `Ability.icon.cooling`, `Ability.icon.disabled`, `Ability.pip`, `Ability.pip.on`, `Ability.ring`, `Ability.ring.fill`, `Ability.ring.ready`, `Ability.slash`, `Ability.sweep`, `Ability.sweep.ultimate`, `Ability.tint`.
 
 Fixtures: `default`, `ultimate`, `ready`.

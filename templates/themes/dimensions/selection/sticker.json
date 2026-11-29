@@ -9,8 +9,8 @@
     "MenuList.label": "text-start font-display text-3xl leading-tight",
     "MenuList.label.md": "text-2xl",
     "MenuList.line": "text-start text-sm {line} whitespace-nowrap overflow-hidden",
-    "Button.plate.menu": "relative w-full justify-start py-2 pl-7 pr-5 pb-3 nine-entry {entry} data-current:scale-105",
-    "Button.plate.menu-danger": "relative w-full justify-start py-2 pl-7 pr-5 pb-3 {entry-danger} data-current:scale-105",
+    "Button.plate.menu": "relative w-full justify-start py-2 pl-7 pr-5 pb-3 nine-entry {entry} data-current:scale-105 focus-visible:scale-105 focus-visible:outline-hairline focus-visible:outline-transparent",
+    "Button.plate.menu-danger": "relative w-full justify-start py-2 pl-7 pr-5 pb-3 {entry-danger} data-current:scale-105 focus-visible:scale-105 focus-visible:outline-hairline focus-visible:outline-transparent",
     "Row.frame.selected": "nine-entry-on {row-on}"
   },
   "params": {

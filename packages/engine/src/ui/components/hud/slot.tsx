@@ -55,6 +55,10 @@ export function HudSlot(props: HudSlotProps) {
   const ready = () => (props.ready ?? false) || (ultimate() && charge() >= 1);
   const cooling = () => cooldown() > 0 || (ultimate() && charge() < 1);
   const unaffordable = () => props.unaffordable ?? false;
+  /** Words stand over the art (the time left, the reason, the charge): the art sinks under them. */
+  const worded = () => (cooling() && (props.time ?? "") !== "") || (unaffordable() && (props.reason ?? "") !== "" && cooldown() <= 0) || (ultimate() && charge() < 1);
+  /** The time left in the largest step its length fits the cell in. */
+  const timeSize = () => ((props.time ?? "").length > 5 ? "text-xs" : (props.time ?? "").length > 4 || ultimate() ? "text-base" : "text-title");
   return (
     <View
       class={`relative w-fit max-w-full flex-col items-center gap-y-1.25 ${props.class ?? ""}`}
@@ -108,11 +112,11 @@ export function HudSlot(props: HudSlotProps) {
           <Show when={(props.icon ?? 0) > 0} fallback={
             <View class="absolute inset-0 flex-col items-center justify-center bg-linear-to-b from-raised-lo to-surface">
               <Show when={(props.glyph ?? "") !== ""}>
-                <Icon class={`size-1/2 text-fg text-shadow-tag ${cooling() || unaffordable() ? "opacity-dim" : ""}`} name={props.glyph} />
+                <Icon class={`size-1/2 text-fg text-shadow-tag ${worded() ? "opacity-faint" : cooling() || unaffordable() ? "opacity-dim" : ""}`} name={props.glyph} />
               </Show>
             </View>
           }>
-            <Image class={`absolute inset-0 size-full ${cooling() || unaffordable() ? "opacity-dim" : ""}`} src={props.icon ?? 0} />
+            <Image class={`absolute inset-0 size-full ${worded() ? "opacity-faint" : cooling() || unaffordable() ? "opacity-dim" : ""}`} src={props.icon ?? 0} />
           </Show>
           <Show when={unaffordable()}>
             <View class="absolute inset-0 bg-scrim opacity-soft pointer-events-none" />
@@ -122,12 +126,12 @@ export function HudSlot(props: HudSlotProps) {
           </Show>
           <Show when={cooling() && (props.time ?? "") !== ""}>
             <View class="absolute inset-0 flex-row items-center justify-center">
-              <Text class={`${ultimate() ? "text-base" : "text-title"} leading-none font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg text-shadow-tag`}>{props.time}</Text>
+              <Text class={`${timeSize()} leading-none font-bold tabular-nums whitespace-nowrap text-fg text-stroke-3 text-stroke-bg text-shadow-tag`}>{props.time}</Text>
             </View>
           </Show>
           <Show when={unaffordable() && (props.reason ?? "") !== "" && cooldown() <= 0}>
             <View class="absolute inset-0 flex-row items-center justify-center px-0.5">
-              <Text class="max-w-full max-h-21/25 text-center text-xs leading-none font-bold tracking-normal uppercase whitespace-nowrap overflow-hidden text-mana text-shadow-tag">{props.reason}</Text>
+              <Text class="max-w-full max-h-21/25 text-center text-xs leading-none font-bold tracking-normal uppercase overflow-hidden text-mana text-stroke-3 text-stroke-bg text-shadow-tag">{props.reason}</Text>
             </View>
           </Show>
           <Show when={ultimate() && charge() < 1}>
@@ -146,7 +150,7 @@ export function HudSlot(props: HudSlotProps) {
       </View>
       <Show when={(props.key ?? "") !== ""}>
         <Text
-          class={`min-w-6 max-w-16.75 px-1 pointer-coarse:hidden text-xs leading-loose font-bold text-center rounded-control shadow-key text-shadow-none whitespace-nowrap overflow-hidden ${ultimate() ? "text-gold-fg bg-linear-to-b from-gold-hi to-gold" : "text-key-fg bg-linear-to-b from-key-hi to-key-lo"}`}
+          class={`min-w-6 max-w-16.75 px-1 pointer-coarse:hidden text-xs leading-loose font-bold text-center rounded-control shadow-key text-shadow-none whitespace-nowrap text-ellipsis overflow-hidden ${ultimate() ? "text-gold-fg bg-linear-to-b from-gold-hi to-gold" : "text-key-fg bg-linear-to-b from-key-hi to-key-lo"}`}
         >
           {props.key}
         </Text>

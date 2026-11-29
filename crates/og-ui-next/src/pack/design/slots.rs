@@ -276,12 +276,12 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
     (
         "Button.plate.menu",
         "a front-end menu entry (MenuEntry: the main menu's, the pause menu's): type, not a box, dim until it is the current one, then in the ink of the MenuList.indicator gliding under it",
-        "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-transparent hover:shadow-none hover:inset-ring-0 active:bg-none active:bg-transparent data-current:text-fg disabled:bg-none disabled:bg-transparent disabled:text-fg-subtle disabled:inset-ring-0",
+        "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-transparent hover:shadow-none hover:inset-ring-0 active:bg-none active:bg-transparent data-current:text-fg focus-visible:text-fg focus-visible:outline-hairline focus-visible:outline-transparent disabled:bg-none disabled:bg-transparent disabled:text-fg-subtle disabled:inset-ring-0",
     ),
     (
         "Button.plate.menu-danger",
         "a menu entry that ends something (Quit game): in the danger's ink while current",
-        "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-transparent hover:shadow-none hover:inset-ring-0 active:bg-none active:bg-transparent data-current:text-danger-fg disabled:bg-none disabled:bg-transparent disabled:text-fg-subtle disabled:inset-ring-0",
+        "relative w-full justify-start py-2 px-4 rounded-button text-fg-muted bg-none bg-transparent shadow-none inset-shadow-none inset-ring-0 hover:bg-none hover:bg-transparent hover:shadow-none hover:inset-ring-0 active:bg-none active:bg-transparent data-current:text-danger-fg focus-visible:text-danger-fg focus-visible:outline-hairline focus-visible:outline-transparent disabled:bg-none disabled:bg-transparent disabled:text-fg-subtle disabled:inset-ring-0",
     ),
     (
         "MenuList.indicator",
@@ -512,6 +512,26 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Menu.label",
         "a group's heading in a menu",
         "px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-label text-fg-muted",
+    ),
+    (
+        "Command.frame",
+        "a command palette's panel, around its search field and its list",
+        "flex-col gap-2 w-full max-w-120 p-2 rounded-card bg-linear-to-b from-plate-hi to-plate-lo backdrop-blur-thin text-fg shadow-float inset-ring-hairline inset-ring-border",
+    ),
+    (
+        "Command.item",
+        "an item of a command palette; data-highlighted: is the one Enter chooses",
+        "flex-row items-center gap-2.5 min-h-11 px-3 rounded-control text-sm font-semibold text-fg transition duration-90 data-highlighted:bg-hover active:bg-pressed disabled:text-fg-subtle",
+    ),
+    (
+        "Command.label",
+        "a group's heading in a command palette",
+        "px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-label text-fg-muted",
+    ),
+    (
+        "Command.empty",
+        "what a command palette says when nothing matches",
+        "px-3 py-4 text-sm text-fg-muted text-center",
     ),
     (
         "Tooltip.frame",
@@ -832,6 +852,11 @@ pub const SLOTS: &[(&str, &str, &str)] = &[
         "Ability.icon.disabled",
         "the glyph of a slot that cannot be used, locked or out of reach",
         "opacity-dim",
+    ),
+    (
+        "Ability.icon.cooling",
+        "an ability's icon while its cooldown's count stands over it",
+        "opacity-faint",
     ),
     (
         "Ability.tint",
