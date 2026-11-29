@@ -7,7 +7,7 @@
 // never sent anywhere; telemetry is kept as the last 200 events.
 //
 // Purchases, ads, achievements, the player, friends, invites and share
-// (docs/platform-asks.md #19) are the platform's. Natively, in playtests and
+// (docs/design.md §2.8) are the platform's. Natively, in playtests and
 // on a dev page without a Player, the local platform fakes them
 // deterministically (LocalFake): outcomes come from per-method queues, never
 // from chance, and what they leave behind (purchases, achievements) is kept

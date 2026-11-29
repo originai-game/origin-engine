@@ -4,7 +4,7 @@
 //!   (`create`, `join`, `leave`, `send`) for its host and takes *events*
 //!   back (`joined`, `peer_joined`, `peer_left`, `message`, `left`,
 //!   `error`): the web shell maps them onto the platform's rooms
-//!   (docs/platform-asks.md), the native host onto the relay below. The
+//!   (docs/design.md §2.8), the native host onto the relay below. The
 //!   relay speaks exactly these shapes as WebSocket text frames.
 //! - [`state`]: a current world snapshot read without a
 //!   world: the shared hash lockstep compares (the snapshot with each

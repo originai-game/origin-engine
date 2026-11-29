@@ -5,7 +5,7 @@
 //! sources, the cook options and the cooker source identities). Each section is a named
 //! byte range aligned to a power of two, so a loader that places the blob at
 //! [`Blob::max_align`] can view a payload in place (`&[T]` for a plain-data
-//! `T`) instead of copying it. The exact byte layout is in `README.md`.
+//! `T`) instead of copying it. The constants and field reads below own the byte layout.
 //!
 //! - [`BlobWriter`] builds a blob. The same calls give the same bytes.
 //! - [`Blob::parse`] validates the structure (magic, sizes, bounds,

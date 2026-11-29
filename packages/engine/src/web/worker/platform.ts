@@ -11,7 +11,7 @@ declare const self: WorkerScope;
 /**
  * Rooms (docs/design.md §2.8): the engine's room ops (og_room_take) go to the
  * page as `room` messages, which the shell's room host carries (the Player's
- * room.*, docs/platform-asks.md #16); the page's `room-events` come back
+ * room.*, docs/design.md §2.8); the page's `room-events` come back
  * through og_room_deliver, in order, and `room-host` names what carries them.
  * Ops are taken after every frame and after events are delivered, so
  * lockstep's inputs leave on the frame that made them.

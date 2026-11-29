@@ -11918,7 +11918,7 @@
             "invite.list",
             "share"
           ],
-          "doc": "The service methods: purchases, ads, achievements, the player, friends, invites and share (docs/platform-asks.md #19). They need the platform's services, so a host without one answers it `unavailable`."
+          "doc": "The service methods: purchases, ads, achievements, the player, friends, invites and share (docs/web-export.md, Platform services). They need the platform's services, so a host without one answers it `unavailable`."
         },
         {
           "name": "HOST_EXTENSIONS",
@@ -11927,7 +11927,7 @@
             "point",
             "ai.mark"
           ],
-          "doc": "Methods one host defines: `point` (Origin Point) and `ai.mark` are OriginGame's, not core methods (docs/platform-asks.md)."
+          "doc": "Methods one host defines: `point` (Origin Point) and `ai.mark` are OriginGame's, not core methods (docs/design.md §2.8)."
         },
         {
           "name": "ERROR_CODES",

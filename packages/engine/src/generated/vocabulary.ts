@@ -9,10 +9,10 @@
 /** The core methods that are not service methods: the store and its save slots, the leaderboards, telemetry and the catalog's head — what any host answers from its own storage. The provider's CORE_METHODS is these plus SERVICE_METHODS; capabilities is these, the services and the extensions. */
 export const CORE_ONLY_METHODS = ["store.get", "store.set", "store.list", "leaderboard.submit", "leaderboard.top", "leaderboard.around", "telemetry", "catalog.head"] as const;
 
-/** The service methods: purchases, ads, achievements, the player, friends, invites and share (docs/platform-asks.md #19). They need the platform's services, so a host without one answers it `unavailable`. */
+/** The service methods: purchases, ads, achievements, the player, friends, invites and share (docs/web-export.md, Platform services). They need the platform's services, so a host without one answers it `unavailable`. */
 export const SERVICE_METHODS = ["purchase.products", "purchase.buy", "purchase.entitlements", "purchase.consume", "ad.ready", "ad.show", "achievement.unlock", "achievement.progress", "achievement.list", "player.get", "friends.list", "invite.send", "invite.list", "share"] as const;
 
-/** Methods one host defines: `point` (Origin Point) and `ai.mark` are OriginGame's, not core methods (docs/platform-asks.md). */
+/** Methods one host defines: `point` (Origin Point) and `ai.mark` are OriginGame's, not core methods (docs/design.md §2.8). */
 export const HOST_EXTENSIONS = ["point", "ai.mark"] as const;
 
 /** Every error code an answer may carry (PlatformError.code); a call may be retried later for RETRYABLE_CODES. */

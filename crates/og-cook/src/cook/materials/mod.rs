@@ -1,7 +1,7 @@
 //! A material library's maps from images an image model drew (`og
 //! materials brief` and `og materials make`). Authoring time only: the
 //! engine writes the requests and processes what comes back; generating
-//! the images is the platform's (docs/platform-asks.md, ask 32).
+//! the images is the platform's (docs/art.md, Briefs and platform boundary).
 //!
 //! A library's material that states a `brief` (what its maps show) and
 //! names its `map` is one request. The image the platform draws for it

@@ -20,7 +20,7 @@ import { CORE_ONLY_METHODS, ERROR_CODES, HOST_EXTENSIONS, RETRYABLE_CODES, SERVI
 /** The methods any host answers from its own storage: the store, the leaderboards, telemetry and the catalog. */
 export { CORE_ONLY_METHODS };
 
-/** Purchases, ads, achievements, the player, friends, invites and share (docs/platform-asks.md #19). */
+/** Purchases, ads, achievements, the player, friends, invites and share (docs/design.md §2.8). */
 export { SERVICE_METHODS };
 
 /** The methods any store or portal can answer: the core vocabulary — the core-only methods plus the service methods. */

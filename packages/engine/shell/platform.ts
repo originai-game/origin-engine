@@ -26,14 +26,14 @@
 //   ai.mark              ai.mark { kind, label, model? } → { marked }
 //   rooms                room.create { name?, capacity? }, room.join { room, name? },
 //                        room.leave {}, room.send { to?, channel?, data? | bytes? }
-//                        (docs/platform-asks.md #16): a result only acknowledges
+//                        (docs/design.md §2.8): a result only acknowledges
 //                        (a failed one becomes the engine's `error` event); every
 //                        room event arrives as a pushed `room` message in the
 //                        engine's own shape (joined, peer_joined, peer_left,
 //                        message, left), in order. A Player without room.join
 //                        carries no rooms: roomInfo's host is `none`.
-//   purchases, ads,      the same method names and arguments (docs/platform-asks.md
-//   achievements, the    #19): purchase.products/buy/entitlements/consume, ad.ready/
+//   purchases, ads,      the same method names and arguments (docs/web-export.md,
+//   achievements, the    Platform services): purchase.products/buy/entitlements/consume, ad.ready/
 //   player, friends,     show, achievement.unlock/progress/list, player.get,
 //   invites, share       friends.list, invite.send/list, share; each only where the
 //                        hello lists it, otherwise `unavailable` (never the browser's
@@ -249,7 +249,7 @@ export const HELLO_WAIT_MS = 1500;
 const ROOM_OPS: Record<string, string> = { create: "room.create", join: "room.join", leave: "room.leave", send: "room.send" };
 
 /**
- * The Player's rooms (docs/platform-asks.md #16), or null for a Player that has none. Ops go
+ * The Player's rooms (docs/design.md §2.8), or null for a Player that has none. Ops go
  * to it in order without waiting (a send never waits for a join's answer: the Player queues
  * them); `push` takes the events it pushes. A refused op becomes an `error` event naming it.
  */

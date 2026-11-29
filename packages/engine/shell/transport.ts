@@ -20,7 +20,7 @@
 // Field telemetry rides `crash` and `sample` (./telemetry.ts): the fields a
 // crash report and a sample carry beyond protocol 2's, what the play origin
 // must keep when it files them, and the throttle are docs/web-export.md
-// §Telemetry (the platform's side: docs/platform-asks.md #17).
+// §Source maps and telemetry.
 
 import { fingerprint, timeOf, type PlayerEvents, type PlayerResult } from "./player.ts";
 

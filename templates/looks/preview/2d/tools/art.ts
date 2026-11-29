@@ -29,7 +29,7 @@ const here = import.meta.dir;
 const repo = resolve(here, "../../../../..");
 const looks = join(repo, "templates/looks");
 const raw = join(repo, "target/look-previews/raw");
-const journal = join(here, "gateway-journal.md");
+const journal = join(raw, "generation.log");
 const gateway = process.env.OG_GATEWAY_URL ?? "https://api.origingame.ai";
 
 interface Entry extends Scene2d {

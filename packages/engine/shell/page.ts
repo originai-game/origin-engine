@@ -330,7 +330,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
   const config = readConfig();
   const at = (name: string) => fileUrl(config, name, location.href);
   const query = new URLSearchParams(location.search);
-  // A Play link to a room (`?room=<id>`, docs/platform-asks.md #16): the engine joins it at load
+  // A Play link to a room (`?room=<id>`, docs/design.md §2.8): the engine joins it at load
   // once a host carries rooms (the Player's room.*), og.RoomJoined answering as for roomJoin.
   const roomLink = query.get("room") ?? undefined;
   const t0 = performance.now();
@@ -974,7 +974,7 @@ export async function play(options: PlayOptions = {}): Promise<PlayHandle> {
     if (phase === "gate") start();
   };
   playerEvents.gesture = () => void audio.unlock().catch(() => {});
-  // A Player's notices (docs/platform-asks.md #19) and, on a dev page, the fake's ad pausing the game as the page's own pause does.
+  // A Player's notices (docs/web-export.md, Platform services) and, on a dev page, the fake's ad pausing the game as the page's own pause does.
   playerEvents.notice = (n) => shell.notify(n as PlatformNotice);
   shell.onPlatformPause(pauseFor);
   playerEvents.pause = () => {

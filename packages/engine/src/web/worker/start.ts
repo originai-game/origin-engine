@@ -165,7 +165,7 @@ export async function start(game: GameToken, data: Start, run: Run, gate: Gate, 
       boundHost()?.abi.og_engine_trace(TRACE_BEFORE_ENGINE, false);
     }
     // og.platform: calls go to the page, which answers them (the Player, or the browser's storage).
-    // The time is the browser's until the Player's answers carry its own (docs/platform-asks.md).
+    // The time is the browser's until the Player's answers carry its own (docs/web-export.md, Platform services).
     engine.setClock(systemClock("browser"));
     engine.attachPlatform(toPage("none", [], run.platformCounter));
     if (data.viewport) glue.og_web_set_viewport(engine.id, JSON.stringify(data.viewport));

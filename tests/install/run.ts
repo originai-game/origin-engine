@@ -501,8 +501,8 @@ function container(): void {
   run(step, ["bun", join(repo, "packages", "launcher", "build.ts"), launcher], repo);
   const mounts = ["-v", `${HERE}:/install:ro`, "-v", `${join(repo, "tests", "fixtures", "vfx-release")}:/fixtures/vfx-release:ro`, "-v", `${launcher}:/launcher:ro`, "-v", `${FROM}:/channel/${VERSION}:ro`];
   const inner = ["bun", "/install/run.ts", "--version", VERSION!, "--host-only", "--from", `/channel/${VERSION}`, "--installer", "/launcher/install.sh", ...(CORE ? ["--core"] : []), ...(PUBKEY ? ["--pubkey", PUBKEY] : [])];
-  // The container has no GPU: a sandbox without one runs og with OG_RENDERER=none (docs/platform-asks.md
-  // #20), so og test runs every suite's checks and leaves the frames unchecked, rather than failing at the adapter.
+  // The container has no GPU: OG_RENDERER=none (docs/ci.md, Resources and evidence)
+  // runs simulation checks and leaves frames unchecked, rather than failing at the adapter.
   const r = spawnSync("docker", ["run", "--rm", "--platform", "linux/amd64", "-e", "OG_RENDERER=none", ...mounts, "-w", "/tmp", IMAGE, ...inner], { encoding: "utf8", stdio: ["ignore", "inherit", "inherit"], timeout: 60 * 60_000 });
   if (r.status !== 0) step.fail(`the container run exited ${r.status}`);
 }

@@ -27626,12 +27626,12 @@ export interface QuestView {
 export declare const CORE_ONLY_METHODS: readonly ["store.get", "store.set", "store.list", "leaderboard.submit", "leaderboard.top", "leaderboard.around", "telemetry", "catalog.head"];
 
 /**
- * The service methods: purchases, ads, achievements, the player, friends, invites and share (docs/platform-asks.md #19). They need the platform's services, so a host without one answers it `unavailable`.
+ * The service methods: purchases, ads, achievements, the player, friends, invites and share (docs/web-export.md, Platform services). They need the platform's services, so a host without one answers it `unavailable`.
  */
 export declare const SERVICE_METHODS: readonly ["purchase.products", "purchase.buy", "purchase.entitlements", "purchase.consume", "ad.ready", "ad.show", "achievement.unlock", "achievement.progress", "achievement.list", "player.get", "friends.list", "invite.send", "invite.list", "share"];
 
 /**
- * Methods one host defines: `point` (Origin Point) and `ai.mark` are OriginGame's, not core methods (docs/platform-asks.md).
+ * Methods one host defines: `point` (Origin Point) and `ai.mark` are OriginGame's, not core methods (docs/design.md §2.8).
  */
 export declare const HOST_EXTENSIONS: readonly ["point", "ai.mark"];
 
